@@ -12,7 +12,7 @@ import {
   widgetRoutes,
   widgetYieldFlowRoutes,
 } from "../../../services/navigation/widget-routes";
-import { makeDirectTransactionLedger } from "../../../services/transaction-workflow/transaction-workflow-model";
+import { makeDirectTransactionRecord } from "../../../services/transaction-workflow/transaction-workflow-model";
 import type {
   YieldActionContinuationIntake,
   YieldTransactionFlowIntake,
@@ -148,7 +148,7 @@ export type YieldFlowHandoffState = Readonly<{
  */
 export class YieldFlowSession {
   /** What the Session's executions broadcast, so confirming again resumes it. */
-  readonly ledger = makeDirectTransactionLedger();
+  readonly record = makeDirectTransactionRecord();
   readonly handoff = Ref.makeUnsafe<YieldFlowHandoffState | null>(null);
   readonly destination: YieldTransactionFlowDestination;
   readonly intake: YieldTransactionFlowIntake;

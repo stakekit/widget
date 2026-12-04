@@ -597,6 +597,7 @@
       "below_minimum": "Inférieur au minimum",
       "enter_amount": "Saisissez un montant",
       "insufficient_token": "{{symbol}} insuffisant",
+      "ledger_live_unsupported": "Non disponible dans Ledger Live",
       "select_provider": "Sélectionnez un fournisseur",
       "select_validator": "Sélectionnez un validateur",
       "verify_identity": "Vérifiez d'abord votre identité",
@@ -885,6 +886,8 @@
       "disconnected": "Votre portefeuille s'est déconnecté. Reconnectez-le et réessayez.",
       "estimate_failed": "Les frais de réseau n'ont pas pu être estimés. Réessayez.",
       "unsignable": "Cette transaction ne peut pas être signée. Revenez en arrière et réessayez.",
+      "ledger_live_unsupported": "Ledger Live ne peut pas signer cette transaction.",
+      "blind_signing_disabled": "Activez la signature à l'aveugle dans l'application {{app}} de votre Ledger, puis réessayez.",
       "prepare_failed": "Cette transaction n'a pas pu être préparée. Réessayez.",
       "not_sent": "La transaction n'a pas pu être envoyée. Réessayez.",
       "failed": "La transaction a échoué. Réessayez.",
@@ -1114,6 +1117,10 @@
     "under_maintenance": {
       "title": "En maintenance",
       "description": "Yield.xyz est en maintenance de routine et devrait être de retour dans environ 5 à 10 minutes."
+    },
+    "ledger_live_update_required": {
+      "title": "Mettez à jour Ledger Live",
+      "description": "Mettez à jour Ledger Live vers la version {{version}} ou ultérieure pour continuer."
     },
     "network_not_supported": {
       "title": "Réseau non pris en charge",

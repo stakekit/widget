@@ -41,8 +41,8 @@ import {
 } from "../../../src/services/evm-rpc/evm-rpc";
 import {
   ConfidentialTransactionWorkflowInput,
-  type DirectTransactionLedger,
-  makeDirectTransactionLedger,
+  type DirectTransactionRecord,
+  makeDirectTransactionRecord,
   type TransactionWorkflowState,
 } from "../../../src/services/transaction-workflow/transaction-workflow-model";
 import {
@@ -135,15 +135,15 @@ const reset = makeErc20Approval({
 
 const makeInput = ({
   conversion = [],
-  ledger = makeDirectTransactionLedger(),
+  record = makeDirectTransactionRecord(),
 }: {
   readonly conversion?: ReadonlyArray<DirectTransaction>;
-  readonly ledger?: DirectTransactionLedger;
+  readonly record?: DirectTransactionRecord;
 } = {}) =>
   new ConfidentialTransactionWorkflowInput({
     conversion,
     inputToken: undefined,
-    ledger,
+    record,
     preparation,
     providersDetails: [],
     walletScope,
@@ -381,7 +381,7 @@ describe("confidential transaction workflow", () => {
           new ConfidentialTransactionWorkflowInput({
             conversion: [],
             inputToken: undefined,
-            ledger: makeDirectTransactionLedger(),
+            record: makeDirectTransactionRecord(),
             preparation: directDeposit,
             prepared: preparedAction(),
             providersDetails: [],
@@ -414,7 +414,7 @@ describe("confidential transaction workflow", () => {
         const signed: Array<string> = [];
         const broadcasts: Array<string> = [];
         const awaited: Array<string> = [];
-        const ledger = makeDirectTransactionLedger();
+        const record = makeDirectTransactionRecord();
         const workflow = yield* startWorkflow(
           capabilities({
             evmRpc: {
@@ -433,7 +433,7 @@ describe("confidential transaction workflow", () => {
                 Effect.as(signedPayload)
               ),
           }),
-          makeInput({ conversion: [wrap], ledger })
+          makeInput({ conversion: [wrap], record })
         );
 
         yield* awaitState(workflow, (state) => state._tag === "Completed");
@@ -441,7 +441,7 @@ describe("confidential transaction workflow", () => {
         expect(signed).toEqual(["conversion-wrap", "deposit"]);
         expect(broadcasts).toHaveLength(1);
         expect(awaited).toEqual(broadcasts);
-        expect(yield* Ref.get(ledger)).toEqual(
+        expect(yield* Ref.get(record)).toEqual(
           new Map([
             [
               "conversion-wrap",
@@ -458,7 +458,7 @@ describe("confidential transaction workflow", () => {
       Effect.gen(function* () {
         const signed: Array<string> = [];
         const waiting = yield* Deferred.make<void>();
-        const ledger = makeDirectTransactionLedger();
+        const record = makeDirectTransactionRecord();
         const kit = yield* makeTransactionWorkflowTestKit(
           capabilities({
             evmRpc: {
@@ -488,14 +488,14 @@ describe("confidential transaction workflow", () => {
           const scope = yield* Scope.make();
           const services = yield* Layer.buildWithScope(kit.layer, scope);
           const workflow = yield* TransactionWorkflowService.use(({ make }) =>
-            make(makeInput({ conversion: [wrap], ledger }))
+            make(makeInput({ conversion: [wrap], record }))
           ).pipe(Effect.provide(services), Scope.provide(scope));
           yield* until(workflow);
           yield* Scope.close(scope, Exit.void);
         });
 
         yield* run(() => Deferred.await(waiting));
-        const held = yield* Ref.get(ledger);
+        const held = yield* Ref.get(record);
         yield* run((workflow) =>
           awaitState(workflow, (state) => state._tag === "Completed")
         );
@@ -505,12 +505,12 @@ describe("confidential transaction workflow", () => {
       }).pipe(Effect.scoped)
   );
 
-  it.effect("skips a wrap its Ledger already confirmed", () =>
+  it.effect("skips a wrap its Record already confirmed", () =>
     Effect.gen(function* () {
       const signed: Array<string> = [];
-      const ledger = makeDirectTransactionLedger();
+      const record = makeDirectTransactionRecord();
       yield* Ref.set(
-        ledger,
+        record,
         new Map([
           [
             wrap.id,
@@ -529,7 +529,7 @@ describe("confidential transaction workflow", () => {
               Effect.as(signedPayload)
             ),
         }),
-        makeInput({ conversion: [wrap], ledger })
+        makeInput({ conversion: [wrap], record })
       );
 
       const completed = yield* awaitState(
@@ -553,7 +553,7 @@ describe("confidential transaction workflow", () => {
       Effect.gen(function* () {
         const signed: Array<string> = [];
         let receipts = 0;
-        const ledger = makeDirectTransactionLedger();
+        const record = makeDirectTransactionRecord();
         const workflow = yield* startWorkflow(
           capabilities({
             evmRpc: {
@@ -569,14 +569,14 @@ describe("confidential transaction workflow", () => {
                 Effect.as(signedPayload)
               ),
           }),
-          makeInput({ conversion: [wrap], ledger })
+          makeInput({ conversion: [wrap], record })
         );
 
         const failed = yield* awaitState(
           workflow,
           (state) => state._tag === "ConfirmationFailed"
         );
-        const afterRevert = yield* Ref.get(ledger);
+        const afterRevert = yield* Ref.get(record);
         yield* workflow.dispatch({ _tag: "Retry" });
         yield* awaitState(workflow, (state) => state._tag === "Completed");
 
@@ -645,7 +645,7 @@ describe("confidential transaction workflow", () => {
     "records and confirms a wrap the wallet broadcast itself without rebroadcasting it",
     () =>
       Effect.gen(function* () {
-        const ledger = makeDirectTransactionLedger();
+        const record = makeDirectTransactionRecord();
         const awaited: Array<string> = [];
         const workflow = yield* startWorkflow(
           capabilities({
@@ -667,13 +667,13 @@ describe("confidential transaction workflow", () => {
                   : signedPayload
               ),
           }),
-          makeInput({ conversion: [wrap], ledger })
+          makeInput({ conversion: [wrap], record })
         );
 
         yield* awaitState(workflow, (state) => state._tag === "Completed");
 
         expect(awaited).toEqual(["0xeeee"]);
-        expect((yield* Ref.get(ledger)).get(wrap.id)).toEqual({
+        expect((yield* Ref.get(record)).get(wrap.id)).toEqual({
           _tag: "Confirmed",
           hash: "0xeeee",
           transaction: wrap,
@@ -685,7 +685,7 @@ describe("confidential transaction workflow", () => {
     Effect.gen(function* () {
       const signed: Array<string> = [];
       let broadcasts = 0;
-      const ledger = makeDirectTransactionLedger();
+      const record = makeDirectTransactionRecord();
       const workflow = yield* startWorkflow(
         capabilities({
           evmRpc: {
@@ -701,11 +701,11 @@ describe("confidential transaction workflow", () => {
               Effect.as(signedPayload)
             ),
         }),
-        makeInput({ conversion: [wrap], ledger })
+        makeInput({ conversion: [wrap], record })
       );
 
       yield* awaitState(workflow, (state) => state._tag === "SubmissionFailed");
-      const afterRefusal = yield* Ref.get(ledger);
+      const afterRefusal = yield* Ref.get(record);
       yield* workflow.dispatch({ _tag: "Retry" });
       yield* awaitState(workflow, (state) => state._tag === "Completed");
 
@@ -720,7 +720,7 @@ describe("confidential transaction workflow", () => {
       Effect.gen(function* () {
         const signed: Array<string> = [];
         const broadcast: Array<string> = [];
-        const ledger = makeDirectTransactionLedger();
+        const record = makeDirectTransactionRecord();
         const workflow = yield* startWorkflow(
           capabilities({
             evmRpc: {
@@ -743,14 +743,14 @@ describe("confidential transaction workflow", () => {
                 Effect.as(signedPayload)
               ),
           }),
-          makeInput({ conversion: [wrap], ledger })
+          makeInput({ conversion: [wrap], record })
         );
 
         yield* awaitState(
           workflow,
           (state) => state._tag === "SubmissionFailed"
         );
-        const held = yield* Ref.get(ledger);
+        const held = yield* Ref.get(record);
         yield* workflow.dispatch({ _tag: "Retry" });
         yield* awaitState(workflow, (state) => state._tag === "Completed");
 
@@ -842,7 +842,7 @@ describe("confidential transaction workflow", () => {
   const convertWithAllowance = (
     conversion: ReadonlyArray<DirectTransaction>,
     initial: bigint,
-    ledger = makeDirectTransactionLedger()
+    record = makeDirectTransactionRecord()
   ) =>
     Effect.gen(function* () {
       const signed: Array<string> = [];
@@ -865,7 +865,7 @@ describe("confidential transaction workflow", () => {
               return signedPayload;
             }),
         }),
-        makeInput({ conversion, ledger })
+        makeInput({ conversion, record })
       );
       yield* awaitState(workflow, (state) => state._tag === "Completed");
       return signed;
@@ -875,9 +875,9 @@ describe("confidential transaction workflow", () => {
     "approves again when an approval that confirmed earlier no longer covers the amount",
     () =>
       Effect.gen(function* () {
-        const ledger = makeDirectTransactionLedger();
+        const record = makeDirectTransactionRecord();
         yield* Ref.set(
-          ledger,
+          record,
           new Map([
             [
               approve.id,
@@ -891,7 +891,7 @@ describe("confidential transaction workflow", () => {
         );
 
         expect(
-          yield* convertWithAllowance([approve, wrap], 0n, ledger)
+          yield* convertWithAllowance([approve, wrap], 0n, record)
         ).toEqual(["conversion-approval", "conversion-wrap", "deposit"]);
       })
   );
@@ -900,9 +900,9 @@ describe("confidential transaction workflow", () => {
     "keeps a confirmed approval done once the wrap that spent it was sent",
     () =>
       Effect.gen(function* () {
-        const ledger = makeDirectTransactionLedger();
+        const record = makeDirectTransactionRecord();
         yield* Ref.set(
-          ledger,
+          record,
           new Map([
             [
               approve.id,
@@ -925,7 +925,7 @@ describe("confidential transaction workflow", () => {
 
         // The wrap spent the allowance, so it reads zero again.
         expect(
-          yield* convertWithAllowance([approve, wrap], 0n, ledger)
+          yield* convertWithAllowance([approve, wrap], 0n, record)
         ).toEqual(["deposit"]);
       })
   );
@@ -936,9 +936,9 @@ describe("confidential transaction workflow", () => {
       Effect.gen(function* () {
         // The approval added this reset on an earlier confirm; it is still
         // pending, so the allowance stays short until it lands.
-        const ledger = makeDirectTransactionLedger();
+        const record = makeDirectTransactionRecord();
         yield* Ref.set(
-          ledger,
+          record,
           new Map([
             [
               reset.id,
@@ -973,7 +973,7 @@ describe("confidential transaction workflow", () => {
               }),
           }),
           // Planned upfront this time: the same reset as the one sent.
-          makeInput({ conversion: [reset, approve, wrap], ledger })
+          makeInput({ conversion: [reset, approve, wrap], record })
         );
 
         yield* awaitState(workflow, (state) => state._tag === "Completed");
@@ -1060,7 +1060,7 @@ describe("confidential transaction workflow", () => {
       conversion: [],
       finalizeUnwrap: { chainId: 11155111 },
       inputToken: undefined,
-      ledger: makeDirectTransactionLedger(),
+      record: makeDirectTransactionRecord(),
       preparation: {
         _tag: "Encrypt",
         amount: 7n,

@@ -10,7 +10,6 @@ import {
 
 import { WalletAddress } from "../../../../domain/identity/identifiers";
 import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope";
-import type { WidgetPersistence } from "../../../persistence/widget-persistence";
 import type { WalletRuntimeInvariantError } from "../../wallet-errors";
 import {
   disconnectedLedgerConnectorState,
@@ -55,18 +54,15 @@ const makeContextStream = ({
   controller,
   core,
   previous,
-  readStoredPublicKeys,
 }: {
   readonly controller: WalletController;
   readonly core: WalletCoreState;
   readonly previous?: WalletState["connection"];
-  readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
 }) =>
   makeCompleteWalletStateStream({
     controller,
     ...(previous === undefined ? {} : { previous }),
     projection: core,
-    readStoredPublicKeys,
   }).pipe(
     Stream.map(({ routing, state }): WalletStateContext => ({
       core,
@@ -140,11 +136,9 @@ export const makeWalletStateRuntime = Effect.fn("makeWalletStateRuntime")(
   function* ({
     controller,
     core,
-    readStoredPublicKeys,
   }: {
     readonly controller: WalletController;
     readonly core: WagmiCoreObservation;
-    readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
   }): Effect.fn.Return<
     WalletStateRuntime,
     WalletStateInitializationError,
@@ -154,7 +148,6 @@ export const makeWalletStateRuntime = Effect.fn("makeWalletStateRuntime")(
     const initialOption = yield* makeContextStream({
       controller,
       core: initialCore,
-      readStoredPublicKeys,
     }).pipe(Stream.runHead);
     if (Option.isNone(initialOption)) {
       return yield* WalletStateInitializationError.make({
@@ -206,7 +199,6 @@ export const makeWalletStateRuntime = Effect.fn("makeWalletStateRuntime")(
           controller,
           core: next,
           ...(previous === undefined ? {} : { previous }),
-          readStoredPublicKeys,
         })
       ),
       Stream.runForEach((context) =>

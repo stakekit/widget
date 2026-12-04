@@ -26,7 +26,6 @@ import {
 
 const transactionInput = {
   family: "yield" as const,
-  ledgerHwAppId: null,
   network: "ethereum" as Network,
   tx: JSON.stringify({
     chainId: 1,

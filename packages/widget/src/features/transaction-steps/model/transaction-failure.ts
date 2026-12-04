@@ -43,8 +43,12 @@ const describeSignFailure = (
   error: TransactionSignError
 ): TransactionFailure =>
   Match.valueTags(error.reason, {
+    BlindSigningDisabled: ({ app }) =>
+      plain(t("steps.failure.blind_signing_disabled", { app })),
     DecodeFailed: () => plain(t("steps.failure.unsignable")),
     EstimateFailed: () => plain(t("steps.failure.estimate_failed")),
+    LedgerLiveUnsupportedTransaction: () =>
+      plain(t("steps.failure.ledger_live_unsupported")),
     MissingBorrowMeta: () => plain(t("steps.failure.unsignable")),
     MissingUnsignedPayload: () => plain(t("steps.failure.unsignable")),
     UnsupportedBorrowSigningFormat: () => plain(t("steps.failure.unsignable")),

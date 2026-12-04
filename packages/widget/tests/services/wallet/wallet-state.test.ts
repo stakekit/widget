@@ -99,7 +99,6 @@ describe("Wallet State runtime", () => {
               current: SubscriptionRef.get(core),
               states: SubscriptionRef.changes(core),
             },
-            readStoredPublicKeys: Effect.succeed({}),
           });
           const connected = yield* state.contexts.pipe(
             Stream.filter(
@@ -163,7 +162,6 @@ describe("Wallet State runtime", () => {
                 current: SubscriptionRef.get(core),
                 states: SubscriptionRef.changes(core),
               },
-              readStoredPublicKeys: Effect.succeed({}),
             });
             const excluded = yield* state.contexts.pipe(
               Stream.filter(
@@ -236,7 +234,6 @@ describe("Wallet State runtime", () => {
               current: SubscriptionRef.get(core),
               states: SubscriptionRef.changes(core),
             },
-            readStoredPublicKeys: Effect.succeed({}),
           });
           const connecting = yield* state.contexts.pipe(
             Stream.filter(
@@ -288,7 +285,6 @@ describe("Wallet State runtime", () => {
                 current: SubscriptionRef.get(core),
                 states: SubscriptionRef.changes(core),
               },
-              readStoredPublicKeys: Effect.succeed({}),
             });
             const changed = yield* state.contexts.pipe(
               Stream.filter(
@@ -370,7 +366,6 @@ describe("Wallet State runtime", () => {
                 current: SubscriptionRef.get(core),
                 states: SubscriptionRef.changes(core),
               },
-              readStoredPublicKeys: Effect.succeed({}),
             });
             yield* SubscriptionRef.set(core, {
               connection,
@@ -392,13 +387,12 @@ describe("Wallet State runtime", () => {
   );
 
   it.effect(
-    "retires the previous connector while Cosmos enrichment is pending",
+    "publishes a connector's Additional Addresses, retiring the previous connector while they are pending",
     () =>
       Effect.gen(function* () {
         const publicKey = "A".repeat(44);
         const enrichmentStarted = yield* Deferred.make<void>();
-        const enrichmentRelease =
-          yield* Deferred.make<Record<string, string>>();
+        const enrichmentRelease = yield* Deferred.make<void>();
         const firstConnector = {
           id: "first",
           name: "First",
@@ -407,9 +401,14 @@ describe("Wallet State runtime", () => {
         } as unknown as Connector;
         const cosmosConnector = {
           $chainWallet: Stream.succeed({ chainId: "cosmoshub-4" } as never),
+          additionalAddresses: () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(enrichmentStarted, undefined);
+              yield* Deferred.await(enrichmentRelease);
+              return { cosmosPubKey: publicKey };
+            }),
           id: "cosmos",
           name: "Cosmos",
-          toBase64: () => "unused",
           type: "cosmosProvider",
           uid: "cosmos-uid",
         } as unknown as Connector;
@@ -427,10 +426,6 @@ describe("Wallet State runtime", () => {
                 current: SubscriptionRef.get(core),
                 states: SubscriptionRef.changes(core),
               },
-              readStoredPublicKeys: Effect.gen(function* () {
-                yield* Deferred.succeed(enrichmentStarted, undefined);
-                return yield* Deferred.await(enrichmentRelease);
-              }),
             });
             const connected = yield* state.contexts.pipe(
               Stream.filter(
@@ -448,9 +443,7 @@ describe("Wallet State runtime", () => {
             });
             yield* Deferred.await(enrichmentStarted);
             const whileEnriching = yield* state.context;
-            yield* Deferred.succeed(enrichmentRelease, {
-              [address]: publicKey,
-            });
+            yield* Deferred.succeed(enrichmentRelease, undefined);
 
             return {
               connected: yield* Fiber.join(connected),

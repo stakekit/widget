@@ -1,9 +1,5 @@
 import type { Account, Currency } from "@ledgerhq/wallet-api-client";
-import {
-  deserializeTransaction,
-  WalletAPIClient,
-  WindowMessageTransport,
-} from "@ledgerhq/wallet-api-client";
+import { deserializeTransaction } from "@ledgerhq/wallet-api-client";
 import { Effect, Result, Stream } from "effect";
 import type { CreateConnectorFn } from "wagmi";
 import { createConnector } from "wagmi";
@@ -21,11 +17,11 @@ import { parseWalletRoutingId, toWagmiAccount } from "../../wagmi-seam";
 import { makeCurrentValueStream } from "../current-value-stream";
 import { wagmiConnectResult } from "../wagmi-connect-result";
 import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
-import {
-  ledgerChainPriority,
-  type SupportedLedgerLiveFamilies,
-} from "./chains";
+import { ledgerChainPriority } from "./chains";
+import { getLedgerAdditionalAddresses } from "./ledger-additional-addresses";
+import { ledgerLiveClient } from "./ledger-live-client";
 import { configMeta, type ExtraProps } from "./ledger-live-connector-meta";
+import type { SupportedLedgerLiveFamilies } from "./ledger-live-currencies";
 import {
   makePrepareLedgerLiveTransaction,
   type PrepareLedgerLiveTransaction,
@@ -76,9 +72,7 @@ const createLedgerLiveConnector = ({
       Map<string, LedgerChainItem>
     > | null = null;
 
-    const transport = new WindowMessageTransport();
-    transport.connect();
-    const walletApiClient = new WalletAPIClient(transport);
+    const walletApiClient = ledgerLiveClient();
 
     const connect: ReturnType<CreateConnectorFn>["connect"] = async (args) => {
       config.emitter.emit("message", { type: "connecting" });
@@ -264,8 +258,9 @@ const createLedgerLiveConnector = ({
     const isAuthorized: ReturnType<CreateConnectorFn>["isAuthorized"] =
       async () => isLedgerDappBrowser;
 
+    // The document's Ledger Live client outlives a wagmi disconnect.
     const disconnect: ReturnType<CreateConnectorFn>["disconnect"] = async () =>
-      transport.disconnect();
+      undefined;
 
     const getChainId: ReturnType<CreateConnectorFn>["getChainId"] =
       async () => {
@@ -387,6 +382,23 @@ const createLedgerLiveConnector = ({
       noAccountPlaceholder,
       deserializeTransaction,
       prepareTransaction,
+      // The account the address names, not the current one, which an
+      // account switch may already have replaced.
+      additionalAddresses: (address) =>
+        getLedgerAdditionalAddresses({
+          accounts: ledgerAccounts,
+          address,
+          getPublicKey: (accountId) =>
+            Effect.tryPromise({
+              try: () => walletApiClient.account.getPublicKey(accountId),
+              catch: (cause) =>
+                new WalletIntegrationError({
+                  cause,
+                  message: "could not get public key",
+                  operation: "ledger-get-public-key",
+                }),
+            }),
+        }),
     };
   });
 

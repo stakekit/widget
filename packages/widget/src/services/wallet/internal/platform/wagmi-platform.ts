@@ -15,7 +15,6 @@ import {
   watchConnectors,
 } from "wagmi/actions";
 
-import type { WidgetPersistence } from "../../../persistence/widget-persistence";
 import { WalletModal } from "../../wallet-modal";
 import type { WalletCoreState } from "../../wallet-state";
 import { makeInitializeWallet } from "../runtime/initial-connection";
@@ -43,16 +42,9 @@ export type WagmiCoreObservation = {
   readonly states: Stream.Stream<WalletCoreState>;
 };
 
-type WagmiBuildConfigOptions = Omit<
-  BuildWagmiConfigOptions,
-  "persistPublicKey"
-> & {
-  readonly persistPublicKey: WidgetPersistence["Service"]["upsertStoredPublicKey"];
-};
-
 export type WagmiPlatformService = {
   readonly buildConfig: (
-    options: WagmiBuildConfigOptions
+    options: BuildWagmiConfigOptions
   ) => Effect.Effect<WalletController, WagmiPlatformError, Scope.Scope>;
   readonly initialize: (input: {
     readonly hasExternalProvider: boolean;
@@ -149,7 +141,7 @@ export class WagmiPlatform extends Context.Service<
         yield* WalletConnectProtocolPlatform;
       const walletModal = yield* WalletModal;
       const buildConfig = Effect.fn("buildConfig")(function* (
-        options: WagmiBuildConfigOptions
+        options: BuildWagmiConfigOptions
       ) {
         const controller = yield* buildWagmiConfig(
           options,

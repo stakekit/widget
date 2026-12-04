@@ -144,6 +144,10 @@ export const projectBorrowExecution = (
     isDone: completed,
     isRunning: status.isRunning,
     phase: status.phase,
+    /** A sign failure signing again cannot fix offers no Retry. */
+    retryable:
+      status.error !== null &&
+      (status.error._tag !== "TransactionSignError" || status.error.retryable),
     /** What is sent cannot be called back. */
     sent: isTransactionWorkflowSent(steps),
     state,
@@ -166,6 +170,7 @@ export const emptyBorrowExecutionView = {
   isDone: false,
   isRunning: false,
   phase: "disabled" as const,
+  retryable: false,
   sent: false,
   state: null,
   steps: noBorrowExecutionSteps,

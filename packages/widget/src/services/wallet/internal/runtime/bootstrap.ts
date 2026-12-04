@@ -20,6 +20,7 @@ import {
   type WalletBootstrapSourceReadError,
 } from "../../wallet-bootstrap-source";
 import { WalletConnectorSource } from "../../wallet-connector-source";
+import { makePublicKeyStore } from "../adapters/cosmos/public-key-store";
 import { SolanaPlatform } from "../platform/solana-platform";
 import {
   type WagmiCoreObservation,
@@ -180,7 +181,7 @@ export const bootstrapWallet = Effect.gen(function* () {
       ...walletConfig,
       enabledNetworks: snapshot.enabledNetworks,
       externalProviders: snapshot.externalProviders,
-      persistPublicKey: persistence.upsertStoredPublicKey,
+      publicKeys: makePublicKeyStore(persistence),
       queryParams: snapshot.initParams,
       solana: solanaWallets,
       walletListFactory: connectorSource.walletListFactory,

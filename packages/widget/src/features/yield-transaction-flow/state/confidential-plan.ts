@@ -38,7 +38,7 @@ const planConversion = Effect.fn("planConfidentialConversion")(function* (
   preparation: ConfidentialPreparation
 ) {
   if (preparation._tag !== "Encrypt" || !preparation.conversion) return [];
-  const sent = [...(yield* Ref.get(session.ledger)).values()].map(
+  const sent = [...(yield* Ref.get(session.record)).values()].map(
     ({ transaction }) => transaction
   );
   if (sent.some(({ type }) => type === "WRAP")) return sent;
@@ -59,7 +59,7 @@ const planConversion = Effect.fn("planConfidentialConversion")(function* (
 const planPendingConfidentialConversion = Effect.fn(
   "planPendingConfidentialConversion"
 )(function* (session: YieldFlowSession, preparation: ConfidentialPreparation) {
-  const sent = yield* Ref.get(session.ledger);
+  const sent = yield* Ref.get(session.record);
   return (yield* planConversion(session, preparation)).filter(
     ({ id }) => !sent.has(id)
   );

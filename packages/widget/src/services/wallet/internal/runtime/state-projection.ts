@@ -2,15 +2,11 @@ import { Effect, Schema, Stream } from "effect";
 import type { Chain } from "viem";
 import type { Connector } from "wagmi";
 
-import {
-  WalletAddress,
-  type WalletAddress as WalletAddressType,
-} from "../../../../domain/identity/identifiers";
-import { AdditionalAddresses } from "../../../../domain/wallet/address";
+import { WalletAddress } from "../../../../domain/identity/identifiers";
+import type { AdditionalAddresses } from "../../../../domain/wallet/address";
 import type { WalletNetwork } from "../../../../domain/wallet/network";
 import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope";
 import { config } from "../../../../shared/config/widget-defaults";
-import type { WidgetPersistence } from "../../../persistence/widget-persistence";
 import { isConnectorWithFilteredChains } from "../../wallet-connectors";
 import {
   disconnectedLedgerConnectorState,
@@ -24,13 +20,13 @@ import type { MiscChainsMap } from "../adapters/configured-chains";
 import type { CosmosChainsMap } from "../adapters/cosmos/chains";
 import {
   type CosmosChainWallet,
-  type CosmosConnector,
   isCosmosConnector,
 } from "../adapters/cosmos/cosmos-connector-meta";
 import type { EvmChainsMap } from "../adapters/evm/chains";
 import { isExternalProviderConnector } from "../adapters/external-provider";
 import { isLedgerLiveConnector } from "../adapters/ledger/ledger-live-connector-meta";
 import type { SubstrateChainsMap } from "../adapters/substrate/chains";
+import { getConnectorAdditionalAddresses } from "../additional-addresses";
 import type { WalletRoutingContext } from "./router";
 import type { WalletController } from "./wagmi-config";
 
@@ -361,69 +357,29 @@ const makeCosmosChainWalletStream = (
   return connector.$chainWallet.pipe(Stream.changes);
 };
 
-const getCosmosAdditionalAddresses = Effect.fn("getCosmosAdditionalAddresses")(
-  function* ({
-    address,
-    chainWallet,
-    connector,
-    readStoredPublicKeys,
-  }: {
-    readonly address: WalletAddressType;
-    readonly chainWallet: CosmosChainWallet;
-    readonly connector: CosmosConnector;
-    readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
-  }) {
-    const storedPublicKeys = yield* readStoredPublicKeys;
-    const storedPublicKey = storedPublicKeys[address];
-    const cosmosPubKey = storedPublicKey
-      ? storedPublicKey
-      : yield* chainWallet.getAccount.pipe(
-          Effect.map((account) => connector.toBase64(account.pubkey))
-        );
-
-    return yield* Schema.decodeEffect(AdditionalAddresses)({ cosmosPubKey });
+/**
+ * The Additional Addresses the connected connector knows for its account;
+ * null for a connector that knows none, or when asking it fails.
+ */
+const makeAdditionalAddresses = (connection: WalletCoreState["connection"]) => {
+  const connector = connection.connector;
+  const additionalAddresses = connector
+    ? getConnectorAdditionalAddresses(connector)
+    : null;
+  if (!connection.isConnected || !connection.address || !additionalAddresses) {
+    return Effect.succeed(null);
   }
-);
 
-const makeAdditionalAddresses = Effect.fn("makeAdditionalAddresses")(
-  function* ({
-    chainWallet,
-    connection,
-    readStoredPublicKeys,
-  }: {
-    readonly chainWallet: CosmosChainWallet | null;
-    readonly connection: WalletCoreState["connection"];
-    readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
-  }) {
-    const connector = connection.connector;
-    if (
-      !connection.isConnected ||
-      !connection.address ||
-      !chainWallet ||
-      !connector ||
-      !isCosmosConnector(connector)
-    ) {
-      return null;
-    }
-
-    return yield* Schema.decodeEffect(WalletAddress)(connection.address).pipe(
-      Effect.flatMap((address) =>
-        getCosmosAdditionalAddresses({
-          address,
-          chainWallet,
-          connector,
-          readStoredPublicKeys,
-        })
-      ),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Wallet state enrichment degraded").pipe(
-          Effect.annotateLogs({ cause, slice: "cosmos-additional-addresses" }),
-          Effect.as(null)
-        )
+  return Schema.decodeEffect(WalletAddress)(connection.address).pipe(
+    Effect.flatMap(additionalAddresses),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Wallet state enrichment degraded").pipe(
+        Effect.annotateLogs({ cause, slice: "additional-addresses" }),
+        Effect.as(null)
       )
-    );
-  }
-);
+    )
+  );
+};
 
 type CompleteWalletState = {
   readonly routing: WalletRoutingContext;
@@ -444,12 +400,10 @@ export const makeCompleteWalletStateStream = ({
   controller,
   previous,
   projection,
-  readStoredPublicKeys,
 }: {
   readonly controller: WalletController;
   readonly previous?: NormalizedWalletState;
   readonly projection: WalletCoreState;
-  readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
 }): Stream.Stream<CompleteWalletState> => {
   const connector = projection.connection.connector;
   const connectorChains = makeConnectorChainsStream({
@@ -461,6 +415,7 @@ export const makeCompleteWalletStateStream = ({
   const ledgerState = makeLedgerConnectorStateStream(connector).pipe(
     recoverWalletStateSlice("ledger-state", disconnectedLedgerConnectorState)
   );
+  // A new chain wallet or Ledger account asks the connector again.
   const cosmosChainWallet = makeCosmosChainWalletStream(connector).pipe(
     recoverWalletStateSlice("cosmos-chain-wallet", null)
   );
@@ -471,11 +426,7 @@ export const makeCompleteWalletStateStream = ({
   ).pipe(
     Stream.switchMap(([chains, ledger, chainWallet]) =>
       Stream.fromEffect(
-        makeAdditionalAddresses({
-          chainWallet,
-          connection: projection.connection,
-          readStoredPublicKeys,
-        }).pipe(
+        makeAdditionalAddresses(projection.connection).pipe(
           Effect.map((additionalAddresses) => {
             const state = normalizeWalletState({
               additionalAddresses,

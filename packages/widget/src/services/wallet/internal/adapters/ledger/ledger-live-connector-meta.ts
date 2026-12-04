@@ -10,6 +10,7 @@ import type { Connector } from "wagmi";
 import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
 import type { Chain } from "../../../wallet-descriptors";
 import type { WalletIntegrationError } from "../../../wallet-errors";
+import type { ConnectorAdditionalAddresses } from "../../connector-additional-addresses";
 import type { PrepareLedgerLiveTransaction } from "./prepare-ledger-live-transaction";
 
 export const configMeta = {
@@ -19,6 +20,7 @@ export const configMeta = {
 };
 
 export type ExtraProps = ConnectorWithFilteredChains & {
+  additionalAddresses: ConnectorAdditionalAddresses;
   $disabledChains: Stream.Stream<Chain[]>;
   $currentAccountId: Stream.Stream<string | undefined>;
   $accountsOnCurrentChain: Stream.Stream<Account[]>;

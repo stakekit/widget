@@ -20,7 +20,7 @@ import {
 } from "../../../src/services/transaction-workflow/internal/model";
 import {
   ConfidentialTransactionWorkflowInput,
-  makeDirectTransactionLedger,
+  makeDirectTransactionRecord,
   makeYieldTransactionWorkflowInput,
   TransactionConfirmationError,
   TransactionPrepareError,
@@ -69,7 +69,7 @@ const makeInput = (conversion: ReadonlyArray<DirectTransaction>) =>
   new ConfidentialTransactionWorkflowInput({
     conversion,
     inputToken: undefined,
-    ledger: makeDirectTransactionLedger(),
+    record: makeDirectTransactionRecord(),
     preparation: {
       _tag: "Encrypt",
       amount: 5n,
@@ -150,7 +150,7 @@ describe("Yield Steps view", () => {
     });
   });
 
-  it("shows a wrap its Ledger confirmed as done", () => {
+  it("shows a wrap its Record confirmed as done", () => {
     const preparing = initializeTransactionWorkflow(
       makeInput([wrap]),
       new Map([
@@ -179,7 +179,7 @@ describe("Yield Steps view", () => {
   });
 
   it("is resumable from Activity only once an API transaction is done", () => {
-    const ledger = new Map([
+    const record = new Map([
       [
         wrap.id,
         {
@@ -190,9 +190,9 @@ describe("Yield Steps view", () => {
       ],
     ]);
     const prepared = prepare(
-      initializeTransactionWorkflow(makeInput([approve, wrap]), ledger)
+      initializeTransactionWorkflow(makeInput([approve, wrap]), record)
     );
-    // The approval was skipped: done without signing, like the wrap's Ledger.
+    // The approval was skipped: done without signing, like the wrap's Record.
     const directDone = {
       ...prepared,
       batches: prepared.batches.map((batch) => ({

@@ -60,6 +60,11 @@ Run pnpm through the version pinned by mise: `mise exec -- pnpm ...`. Root
   public `YieldProviderId` constants from the backend's yield provider enum,
   read from `YIELD_PROVIDERS_ENUM_PATH` (set in `mise.local.toml`) or
   `--source <enum file>`. Commit the regenerated file.
+- `pnpm --filter @stakekit/widget gen:ledger-hw-app-ids` — regenerates the
+  yield → Ledger app id map from the backend's yield metadata, evaluated in a
+  clean, installed backend checkout (`YIELD_BACKEND_DIR` or `--source <dir>`;
+  build its libs first with `pnpm --filter "@stakekit/chains^..." run build`).
+  Commit the regenerated file.
 - `pnpm lint` — formatting, every workspace's oxlint and type checks, and the
   workflow checks (`lint:workflows`: actionlint with shellcheck, and zizmor's
   offline audits configured in `.github/zizmor.yml`).

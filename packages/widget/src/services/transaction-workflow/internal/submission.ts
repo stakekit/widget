@@ -10,7 +10,7 @@ import { BorrowOperations, YieldOperations } from "../../api/operations";
 import { EvmRpc } from "../../evm-rpc/evm-rpc";
 import { TrackingService } from "../../tracking/tracking-service";
 import {
-  type DirectTransactionLedger,
+  type DirectTransactionRecord,
   TransactionSubmissionError,
   type TransactionWorkflowContext,
   type TransactionWorkflowSubmission,
@@ -19,8 +19,8 @@ import {
   getCurrentWorkflowTrackingYieldId,
   requireCurrentWorkflow,
 } from "./current";
-import { recordDirectTransaction } from "./ledger";
 import { updateCurrentTransactionWorkflowTransaction } from "./model";
+import { recordDirectTransaction } from "./record";
 
 type TransactionWorkflowTransactionMeta =
   TransactionWorkflowContext["batches"][number]["transactions"][number]["meta"];
@@ -55,10 +55,10 @@ export const makeSubmitCurrent = Effect.gen(function* () {
 
   return Effect.fn("TransactionWorkflow.submitCurrent")(function* ({
     context,
-    ledger,
+    record,
   }: {
     readonly context: TransactionWorkflowContext;
-    readonly ledger: DirectTransactionLedger;
+    readonly record: DirectTransactionRecord;
   }) {
     const current = yield* requireCurrentWorkflow(context);
     const { batch, transaction, workflowId } = current;
@@ -117,7 +117,7 @@ export const makeSubmitCurrent = Effect.gen(function* () {
         const hash = TransactionHash.make(evmHash);
 
         return Effect.uninterruptibleMask((restore) =>
-          recordDirectTransaction(ledger, direct, {
+          recordDirectTransaction(record, direct, {
             _tag: "Sent",
             hash,
           }).pipe(
@@ -130,7 +130,7 @@ export const makeSubmitCurrent = Effect.gen(function* () {
             // interrupted one may still have reached it.
             Effect.tapError((error) =>
               error._tag === "EvmBroadcastRejectedError"
-                ? recordDirectTransaction(ledger, direct, null)
+                ? recordDirectTransaction(record, direct, null)
                 : Effect.void
             )
           )

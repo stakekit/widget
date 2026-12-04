@@ -18,7 +18,6 @@ import { config } from "../../../../shared/config/widget-defaults";
 import type { ExternalProviderSnapshot } from "../../../config/external-provider-snapshot";
 import type { HostProfile } from "../../../config/host-profile";
 import type { WidgetConfig } from "../../../config/widget-config-model";
-import type { WidgetPersistence } from "../../../persistence/widget-persistence";
 import { omitEnsUniversalResolver } from "../../default-wagmi-config";
 import type { CurrentRef } from "../../external-provider";
 import {
@@ -31,6 +30,7 @@ import { WalletIntegrationError } from "../../wallet-errors";
 import type { WalletModal } from "../../wallet-modal";
 import { getConfig as getMiscConfig } from "../adapters/config";
 import { getConfig as getCosmosConfig } from "../adapters/cosmos/config";
+import type { PublicKeyStore } from "../adapters/cosmos/public-key-store";
 import { getConfig as getEvmConfig } from "../adapters/evm/config";
 import { announcedWalletAvailability } from "../adapters/evm/injected-availability";
 import { externalProviderConnector } from "../adapters/external-provider";
@@ -125,7 +125,8 @@ export type BuildWagmiConfigOptions = {
   /** Absent when the Wallet Topology offers no Solana wallets. */
   solana: SolanaWallets | null;
   walletPolicy?: WalletPolicy | undefined;
-  persistPublicKey: WidgetPersistence["Service"]["upsertStoredPublicKey"];
+  /** Where Cosmos accounts' public keys are kept. */
+  publicKeys: PublicKeyStore;
   queryParams: InitParams;
   tonConnectManifestUrl: string | undefined;
 };
@@ -186,8 +187,7 @@ export const buildWagmiConfig = (
               enabledNetworks: opts.enabledNetworks,
               walletConnectProtocol,
               runWalletEffect,
-              persistPublicKey: (input) =>
-                runWalletEffect(opts.persistPublicKey(input)),
+              publicKeys: opts.publicKeys,
             })
           ),
           recoverEcosystemAdapter(

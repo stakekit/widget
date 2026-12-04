@@ -23,10 +23,10 @@ const getYieldFlowInputToken = (intake: YieldTransactionFlowIntake) =>
 
 /**
  * The workflow an Execution of `source` runs. A confidential one converts the
- * deposit's token first and resumes what the Session's Ledger recorded.
+ * deposit's token first and resumes what the Session's Direct Transaction Record holds.
  */
 export const getYieldFlowWorkflowInput = ({
-  session: { intake, ledger },
+  session: { intake, record },
   source,
 }: {
   readonly session: YieldFlowSession;
@@ -53,7 +53,7 @@ export const getYieldFlowWorkflowInput = ({
     ...facts,
     conversion: source.conversion,
     finalizeUnwrap: chainId === null ? null : { chainId },
-    ledger,
+    record,
     preparation,
     prepared,
     yieldId: preparation.command.yieldId,

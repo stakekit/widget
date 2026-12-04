@@ -2,7 +2,7 @@ import { Ref } from "effect";
 
 import type { DirectTransaction } from "../../../domain/action/direct-transaction";
 import type {
-  DirectTransactionLedger,
+  DirectTransactionOutcome,
   DirectTransactionRecord,
 } from "../transaction-workflow-model";
 
@@ -11,13 +11,13 @@ import type {
  * again.
  */
 export const recordDirectTransaction = (
-  ledger: DirectTransactionLedger,
+  record: DirectTransactionRecord,
   transaction: DirectTransaction,
-  record: Omit<DirectTransactionRecord, "transaction"> | null
+  outcome: Omit<DirectTransactionOutcome, "transaction"> | null
 ) =>
-  Ref.update(ledger, (current) => {
+  Ref.update(record, (current) => {
     const next = new Map(current);
-    if (record) next.set(transaction.id, { ...record, transaction });
+    if (outcome) next.set(transaction.id, { ...outcome, transaction });
     else next.delete(transaction.id);
     return next;
   });

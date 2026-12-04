@@ -3,6 +3,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { walletRuntime } from "../../../runtime/wallet-runtime";
+import { ledgerLiveUpdateRequired } from "../../../services/wallet/ledger-live-admission";
 import { WalletService } from "../../../services/wallet/wallet-service";
 import { disconnectedLedgerConnectorState } from "../../../services/wallet/wallet-state";
 
@@ -37,6 +38,21 @@ export const walletExternalProviderChainsEnabledResultAtom = walletRuntime
     ).pipe(Stream.unwrap)
   )
   .pipe(Atom.withLabel("walletExternalProviderChainsEnabledResultAtom"));
+
+/**
+ * Whether the hosting Ledger Live is too old for the widget, from `check`;
+ * it needs no Wallet Service, so a failing Wallet Bootstrap cannot skip it.
+ */
+export const makeLedgerLiveUpdateRequiredAtom = (
+  check: Effect.Effect<boolean>
+) =>
+  Atom.make(check).pipe(
+    Atom.keepAlive,
+    Atom.withLabel("walletLedgerLiveUpdateRequiredResultAtom")
+  );
+
+export const walletLedgerLiveUpdateRequiredResultAtom =
+  makeLedgerLiveUpdateRequiredAtom(ledgerLiveUpdateRequired);
 
 /** The Ledger connector's state; disconnected until the wallet is known. */
 export const walletLedgerStateAtom = Atom.make((get) =>

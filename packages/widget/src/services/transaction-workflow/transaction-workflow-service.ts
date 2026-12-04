@@ -68,7 +68,7 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
           initializeTransactionWorkflow(
             input,
             input._tag === "Confidential"
-              ? yield* Ref.get(input.ledger)
+              ? yield* Ref.get(input.record)
               : new Map()
           )
         );

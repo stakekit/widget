@@ -5,6 +5,7 @@ import { SignDoc, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { Effect, Fiber, Option, Queue, Schema, Stream } from "effect";
 import { type Mock, vi } from "vitest";
 
+import { WalletAddress } from "../../../src/domain/identity/identifiers";
 import type { CosmosChainsMap } from "../../../src/services/wallet/internal/adapters/cosmos/chains";
 import { createCosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector";
 import type { CosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector-meta";
@@ -14,6 +15,7 @@ import type { WalletConnectProtocol } from "../../../src/services/wallet/interna
 import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation";
 import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal";
+import { makeTestPublicKeyStore } from "../../utils/public-key-store";
 import { runWalletEffect } from "../../utils/run-wallet-effect";
 import {
   type FakeSignClient,
@@ -24,6 +26,7 @@ import {
 
 const chainId = "cosmoshub-4";
 const address = "cosmos1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu";
+const walletAddress = Schema.decodeSync(WalletAddress)(address);
 const otherAddress = "cosmos1zg69v7ys40x77y352eufp27daufrg4ncnjqz7q";
 const account = `cosmos:${chainId}:${address}`;
 const methods = ["cosmos_getAccounts", "cosmos_signDirect", "cosmos_signAmino"];
@@ -128,7 +131,7 @@ const makeConnector = ({
   readonly protocol: WalletConnectProtocol;
   readonly storage: ReturnType<typeof makeStorage>;
 }) => {
-  const persisted: Array<{ address: string; publicKey: string }> = [];
+  const publicKeys = makeTestPublicKeyStore();
   const descriptor = createCosmosConnector({
     wallet: makeCosmosWalletConnectWallet({
       iconUrl: "",
@@ -137,9 +140,7 @@ const makeConnector = ({
     }),
     cosmosChainsMap,
     cosmosWagmiChains: [wagmiChain, osmosisWagmiChain],
-    persistPublicKey: async (input) => {
-      persisted.push(input);
-    },
+    publicKeys: publicKeys.store,
     runWalletEffect,
   });
   const emitter = { emit: vi.fn() };
@@ -148,7 +149,12 @@ const makeConnector = ({
     emitter,
     storage,
   } as never) as unknown as CosmosConnector;
-  return { connector, emitter, persisted };
+  return {
+    connector,
+    emitter,
+    persisted: publicKeys.persisted,
+    publicKeys: publicKeys.store,
+  };
 };
 
 const makeFixture = Effect.fn("makeCosmosWalletConnectFixture")(function* (
@@ -229,6 +235,47 @@ describe("Cosmos WalletConnect connector", () => {
           },
         ]);
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live(
+    "sends the connected account's public key as an Additional Address",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeFixture();
+        yield* connectApproved(fixture);
+
+        expect(
+          yield* fixture.connector.additionalAddresses(walletAddress)
+        ).toEqual({ cosmosPubKey: toBase64(pubkey) });
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("sends the stored public key before asking the signer", () =>
+    Effect.gen(function* () {
+      const stored = toBase64(new Uint8Array(33).fill(3));
+      const fixture = yield* makeFixture();
+      yield* connectApproved(fixture);
+      // A key stored for the account since it connected takes precedence over
+      // the signer's, which connecting stored first.
+      yield* fixture.publicKeys.persist({
+        address: walletAddress,
+        publicKey: stored,
+      });
+
+      expect(
+        yield* fixture.connector.additionalAddresses(walletAddress)
+      ).toEqual({ cosmosPubKey: stored });
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("sends no Additional Address before connecting", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture();
+
+      expect(
+        yield* fixture.connector.additionalAddresses(walletAddress)
+      ).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
   it.live(
@@ -596,7 +643,7 @@ describe("Cosmos extension wallets", () => {
       wallet: makeExtensionWallet(wallet, "keplr"),
       cosmosChainsMap,
       cosmosWagmiChains: [wagmiChain],
-      persistPublicKey: async () => undefined,
+      publicKeys: makeTestPublicKeyStore().store,
       runWalletEffect,
     });
     const { availability } = descriptor;
@@ -702,7 +749,7 @@ describe("Cosmos extension wallet reconnect", () => {
       wallet: makeExtensionWallet(wallet, "keplr"),
       cosmosChainsMap,
       cosmosWagmiChains: [wagmiChain, osmosisWagmiChain],
-      persistPublicKey: async () => undefined,
+      publicKeys: makeTestPublicKeyStore().store,
       runWalletEffect,
     }).createConnector({} as never)({
       chains: [wagmiChain, osmosisWagmiChain],

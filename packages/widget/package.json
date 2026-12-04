@@ -51,6 +51,7 @@
     "clean": "rm -rf dist",
     "preview": "vite -c vite/vite.config.dev.ts preview --outDir dist/website",
     "gen:api": "tsx scripts/generated-api/generate-effect-openapi.ts",
+    "gen:ledger-hw-app-ids": "tsx scripts/ledger-hw-app-ids/generate-ledger-hw-app-ids.ts",
     "gen:yield-providers": "tsx scripts/yield-providers/generate-yield-provider-ids.ts",
     "test": "mise run test --",
     "test:unit": "vitest -c vite/vitest.config.ts --project unit --project unit-isolated run",

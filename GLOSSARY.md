@@ -150,6 +150,10 @@ the user declined in their wallet. It is reported as cancelled, never as a
 failure.
 _Avoid_: rejection, rejected request
 
+**Ledger Live**: The Ledger wallet app that hosts the Widget as a Live App and
+signs with the user's Ledger accounts.
+_Avoid_: Ledger (alone), ledger wallet
+
 ### Tokens and amounts
 
 **Token Identity**: Canonical network, exact symbol, and contract address when
@@ -506,9 +510,15 @@ _Avoid_: engine, executor
 which no Yield Action records.
 _Avoid_: conversion step, widget transaction
 
-**Direct Transaction Ledger**: A Flow Session's record of the Direct
+**Direct Transaction Record**: A Flow Session's record of the Direct
 Transactions it sent and confirmed, so a later Execution resumes them instead
 of sending them again.
+_Avoid_: Direct Transaction Ledger
+
+**Ledger Live Transaction**: The Ledger Live form of one Yield transaction,
+derived only from that transaction's own unsigned payload. The Yield API never
+produces it.
+_Avoid_: ledger tx, ledger-compatible transaction, ledger format
 
 **Held Hash**: A broadcast hash the API had not yet acknowledged when its
 Transaction Workflow ended, including one a wallet returns only after the

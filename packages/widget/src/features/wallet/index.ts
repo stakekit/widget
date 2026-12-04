@@ -3,6 +3,7 @@ export {
   walletConfigResultAtom,
   walletEnabledNetworksResultAtom,
   walletExternalProviderChainsEnabledResultAtom,
+  walletLedgerLiveUpdateRequiredResultAtom,
   walletStateResultAtom,
 } from "./state/root-atom";
 export { walletScopeAtom, walletConnectionStateAtom } from "./state/selectors";

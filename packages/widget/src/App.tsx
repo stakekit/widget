@@ -19,9 +19,11 @@ import { applicationRouterAtom } from "./app/runtime/application-router";
 import {
   walletEnabledNetworksResultAtom,
   walletExternalProviderChainsEnabledResultAtom,
+  walletLedgerLiveUpdateRequiredResultAtom,
 } from "./features/wallet/index";
 import { useWidgetConfig } from "./features/widget-configuration/index";
 import {
+  LedgerLiveUpdateRequired,
   NetworkNotSupported,
   NoEnabledYields,
 } from "./features/widget-shell/composition";
@@ -34,7 +36,8 @@ import { isLedgerDappBrowserProvider } from "./services/wallet/browser-environme
 
 preloadImages();
 
-const App = () => {
+/** The Widget once admitted: its notices, routes and route effects. */
+const AdmittedApp = () => {
   const layout = useWidgetConfig("layout");
   const enabledNetworks = useAtomValue(walletEnabledNetworksResultAtom);
   const externalProviderChainsEnabled = useAtomValue(
@@ -59,6 +62,24 @@ const App = () => {
 
   return routeContent;
 };
+
+/**
+ * Inside Ledger Live nothing mounts, routes and deep links included, until
+ * the Ledger Live version check settles; a Ledger Live too old for the
+ * Widget gets the update notice instead.
+ */
+const LedgerLiveAdmission = () => {
+  const updateRequired = useAtomValue(walletLedgerLiveUpdateRequiredResultAtom);
+
+  if (AsyncResult.isInitial(updateRequired)) return null;
+  if (AsyncResult.isSuccess(updateRequired) && updateRequired.value) {
+    return <LedgerLiveUpdateRequired />;
+  }
+  return <AdmittedApp />;
+};
+
+const App = () =>
+  useWidgetConfig("isLedgerLive") ? <LedgerLiveAdmission /> : <AdmittedApp />;
 
 const Root = () => (
   <Providers>

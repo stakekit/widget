@@ -1,356 +1,142 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import type { RawTransaction } from "@ledgerhq/wallet-api-core";
+import { Effect, Result } from "effect";
 import { vi } from "vitest";
 
-import { ValidatorAddress } from "../../../src/domain/identity/identifiers";
 import type { Network } from "../../../src/domain/network/network";
 import { makePrepareLedgerLiveTransaction } from "../../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction";
-import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions";
 
-const substrateMethod = vi.hoisted(() => ({
-  current: {
-    args: {} as Record<string, unknown>,
-    method: "bond",
-    section: "staking",
-  },
-}));
+/**
+ * The TON converter loads lazily. Its module fails to load once (a dropped
+ * chunk request), then loads: a failed load must not stay cached.
+ */
+const tonLoads = vi.hoisted(() => ({ failNext: false }));
 
-vi.mock("@polkadot/types", () => ({
-  TypeRegistry: class {
-    createType(type: string) {
-      if (type === "Extrinsic") {
-        return {
-          method: {
-            toHuman: () => substrateMethod.current,
-          },
-        };
+vi.mock(
+  "../../../src/services/wallet/internal/adapters/ledger/ton-ledger-transaction",
+  () => ({
+    get convertTonLedgerTransaction() {
+      if (tonLoads.failNext) {
+        tonLoads.failNext = false;
+        throw new Error("Failed to fetch dynamically imported module");
       }
+      return () => Result.succeed({ family: "ton" } as RawTransaction);
+    },
+  })
+);
 
-      return {};
-    }
-
-    setMetadata() {}
-  },
-}));
+// Yield API payloads, as the family converters' own tests build them.
+const ethereumDeposit =
+  '{"from":"0x8ba1f109551bD432803012645Ac136ddd64DBA72","gasLimit":"0x01d4c0","to":"0x9D39A5DE30e57443BfF2A8307A4256c8797A3497","data":"0x6e553f650000000000000000000000000000000000000000000000056bc75e2d631000000000000000000000000000008ba1f109551bd432803012645ac136ddd64dba72","nonce":7,"type":2,"maxFeePerGas":"0x06fc23ac00","maxPriorityFeePerGas":"0x59682f00","chainId":1}';
+// The same deposit on Harmony: a valid EVM payload for its own chain.
+const harmonyDeposit = ethereumDeposit.replace(
+  '"chainId":1}',
+  '"chainId":1666600000}'
+);
+const celoLock =
+  '{"from":"0x8ba1f109551bD432803012645Ac136ddd64DBA72","gasLimit":"0x0186a0","value":"0x4563918244f40000","to":"0x6cC083Aed9e3ebe302A6336dBC7c921C9f03349E","data":"0xf83d08ba","nonce":7,"type":0,"chainId":42220,"gasPrice":"0x05d22cfc40"}';
+// A CELO token transfer: valid EVM, but no Ledger Live celo mode.
+const celoTransfer =
+  '{"from":"0x8ba1f109551bD432803012645Ac136ddd64DBA72","gasLimit":"0x0186a0","to":"0x471EcE3750Da237f93B8E339c536989b8978a438","data":"0xa9059cbb00000000000000000000000081cef0668e15639d0b101bdc3067699309d73bed0000000000000000000000000000000000000000000000004563918244f40000","nonce":7,"type":0,"chainId":42220,"gasPrice":"0x05d22cfc40"}';
 
 type PrepareParams = {
-  family?: "borrow" | "yield";
-  network: Network;
-  tx: string;
-  txMeta?: YieldTransactionMeta;
+  readonly family: "borrow" | "yield";
+  readonly network: Network;
+  readonly tx: string;
 };
 
-const prepared = (params: PrepareParams) =>
+const prepare = (params: PrepareParams) =>
   makePrepareLedgerLiveTransaction.pipe(
-    Effect.flatMap((prepareTransaction) =>
-      prepareTransaction({ ...params, family: params.family ?? "yield" })
-    )
+    Effect.flatMap((prepareTransaction) => prepareTransaction(params))
   );
 
-const prepare = (params: PrepareParams) => prepared(params);
-
-const prepareFailure = (params: PrepareParams) => Effect.flip(prepared(params));
-
-const createTxMeta = (
-  overrides: Partial<YieldTransactionMeta>
-): YieldTransactionMeta =>
-  ({
-    actionId: "action-id",
-    actionType: "STAKE",
-    address: "address",
-    amount: "1",
-    amountRaw: null,
-    annotatedTransaction: null,
-    gasEstimate: undefined,
-    inputToken: {
-      decimals: 6,
-      name: "Cosmos",
-      network: "cosmos",
-      symbol: "ATOM",
-    },
-    providersDetails: [],
-    rawArguments: null,
-    structuredTransaction: null,
-    txId: "tx-id",
-    txType: "STAKE",
-    ...overrides,
-  }) as YieldTransactionMeta;
-
-const validatorAddress = Schema.decodeSync(ValidatorAddress);
-
-const tronTx = JSON.stringify({
-  raw_data: {
-    contract: [],
-    expiration: 0,
-    ref_block_bytes: "",
-    ref_block_hash: "",
-    timestamp: 0,
-  },
-  raw_data_hex: "",
-  txID: "",
-  visible: false,
-});
-
-const polkadotTx = JSON.stringify({
-  metadataRpc: "0x00",
-  specName: "polkadot",
-  specVersion: 1,
-  tx: {
-    address: "polkadot-address",
-    blockHash: "0x00",
-    blockNumber: "0x00",
-    era: "0x00",
-    genesisHash: "0x00",
-    metadataRpc: "0x00",
-    method: "0x00",
-    nonce: "0x00",
-    signedExtensions: [],
-    specVersion: "0x00",
-    tip: "0x00",
-    transactionVersion: "0x00",
-    version: 4,
-  },
-});
-
-const polkadotBondParams: PrepareParams = {
-  network: "polkadot",
-  tx: polkadotTx,
-  txMeta: createTxMeta({
-    amountRaw: "1000",
-    inputToken: {
-      decimals: 10,
-      name: "Polkadot",
-      network: "polkadot",
-      symbol: "DOT",
-    },
-  }),
-};
-
-const evmTx = JSON.stringify({
-  chainId: 1,
-  data: "0x1234",
-  from: "0x0000000000000000000000000000000000000001",
-  gasLimit: "21000",
-  gasPrice: "1",
-  nonce: 7,
-  to: "0x0000000000000000000000000000000000000002",
-  type: 0,
-  value: "0",
-});
-
-/** An internal transfer of 123 nanotons to the zero address, commented "Deposit". */
-const tonInternalMessage =
-  "te6cckEBAQEAPgAAeGIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL2AAAAAAAAAAAAAAAAAAAAAAARGVwb3NpdD094WI=";
-/** An inbound external message to the zero address. */
-const tonExternalMessage =
-  "te6cckEBAQEAJQAARYgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEuN2rAw==";
+const refusal = (params: PrepareParams) =>
+  Effect.flip(prepare(params)).pipe(Effect.map((error) => error._tag));
 
 describe("prepareLedgerLiveTransaction", () => {
-  it.effect("leaves the EVM nonce for Ledger Live to select", () =>
+  it.effect("routes a Yield EVM payload to the ethereum family", () =>
     Effect.gen(function* () {
-      const expected = {
-        amount: "0",
-        data: "1234",
-        family: "ethereum",
-        gasLimit: "21000",
-        gasPrice: "1",
-        recipient: "0x0000000000000000000000000000000000000002",
-      };
+      const prepared = yield* prepare({
+        family: "yield",
+        network: "ethereum",
+        tx: ethereumDeposit,
+      });
 
-      expect(
-        yield* prepare({ family: "borrow", network: "ethereum", tx: evmTx })
-      ).toEqual(expected);
-      expect(
-        yield* prepare({
-          network: "ethereum",
-          tx: evmTx,
-          txMeta: createTxMeta({}),
-        })
-      ).toEqual(expected);
+      expect(prepared.family).toBe("ethereum");
     })
   );
 
-  it.effect(
-    "builds Tron vote counts in TRX units distributed across validators",
-    () =>
-      Effect.gen(function* () {
-        const tx = (yield* prepare({
-          network: "tron",
-          tx: tronTx,
-          txMeta: createTxMeta({
-            amount: "1201",
-            inputToken: {
-              decimals: 6,
-              name: "Tron",
-              network: "tron",
-              symbol: "TRX",
-            },
-            rawArguments: {
-              amount: "1201",
-              validatorAddresses: [
-                validatorAddress("validator-1"),
-                validatorAddress("validator-2"),
-                validatorAddress("validator-3"),
-              ],
-            },
-            txType: "VOTE",
-          }),
-        })) as {
-          amount: string;
-          votes: Array<{ address: string; voteCount: number }>;
-        };
+  it.effect("routes celo to the celo family, not the EVM converter", () =>
+    Effect.gen(function* () {
+      const prepared = yield* prepare({
+        family: "yield",
+        network: "celo",
+        tx: celoLock,
+      });
 
-        expect(tx.amount).toBe("1201000000");
-        expect(tx.votes).toEqual([
-          { address: "validator-1", voteCount: 401 },
-          { address: "validator-2", voteCount: 400 },
-          { address: "validator-3", voteCount: 400 },
-        ]);
+      expect(prepared).toMatchObject({ family: "celo", mode: "lock" });
+    })
+  );
+
+  it.effect("refuses a payload its network's converter cannot map", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* refusal({ family: "yield", network: "celo", tx: celoTransfer })
+      ).toBe("LedgerLiveTransactionRefusedError");
+    })
+  );
+
+  it.effect("signs Borrow on an EVM network with the EVM converter", () =>
+    Effect.gen(function* () {
+      const prepared = yield* prepare({
+        family: "borrow",
+        network: "ethereum",
+        tx: ethereumDeposit,
+      });
+
+      expect(prepared.family).toBe("ethereum");
+    })
+  );
+
+  it.effect.each(["solana", "celo"] as const)(
+    "refuses Borrow on %s",
+    (network) =>
+      Effect.gen(function* () {
+        expect(
+          yield* refusal({ family: "borrow", network, tx: celoLock })
+        ).toBe("LedgerLiveTransactionRefusedError");
       })
   );
 
-  it.effect(
-    "uses the accrued reward amount for Cosmos claim reward modes",
-    () =>
-      Effect.gen(function* () {
-        const tx = (yield* prepare({
-          network: "cosmos",
-          tx: "{}",
-          txMeta: createTxMeta({
-            amount: "0.123456",
-            rawArguments: {
-              amount: "0.123456",
-              validatorAddress: validatorAddress("cosmosvaloper1validator"),
-            },
-            txType: "CLAIM_REWARDS",
-          }),
-        })) as {
-          amount: string;
-          mode: string;
-          validators: Array<{ address: string; amount: string }>;
-        };
+  it.effect("loads a lazy converter again after a failed load", () =>
+    Effect.gen(function* () {
+      const prepareTransaction = yield* makePrepareLedgerLiveTransaction;
+      const ton = { family: "yield", network: "ton", tx: "te6cc" } as const;
+      tonLoads.failNext = true;
 
-        expect(tx.mode).toBe("claimReward");
-        expect(tx.amount).toBe("123456");
-        expect(tx.validators).toEqual([
-          { address: "cosmosvaloper1validator", amount: "123456" },
-        ]);
+      const failure = yield* Effect.flip(prepareTransaction(ton));
+      const prepared = yield* prepareTransaction(ton);
+
+      expect(failure._tag).toBe("LedgerLiveConverterLoadError");
+      expect(prepared.family).toBe("ton");
+    })
+  );
+
+  it.effect.each(["yield", "borrow"] as const)(
+    "refuses %s on an EVM network Ledger Live is not offered on",
+    (family) =>
+      Effect.gen(function* () {
+        expect(
+          yield* refusal({ family, network: "harmony", tx: harmonyDeposit })
+        ).toBe("LedgerLiveTransactionRefusedError");
       })
   );
 
-  it.effect(
-    "falls back to zero for Cosmos claim modes without a known reward amount",
-    () =>
-      Effect.gen(function* () {
-        const tx = (yield* prepare({
-          network: "cosmos",
-          tx: "{}",
-          txMeta: createTxMeta({
-            amount: null,
-            rawArguments: {
-              validatorAddress: validatorAddress("cosmosvaloper1validator"),
-            },
-            txType: "CLAIM_REWARDS",
-          }),
-        })) as {
-          amount: string;
-          validators: Array<{ address: string; amount: string }>;
-        };
-
-        expect(tx.amount).toBe("0");
-        expect(tx.validators).toEqual([
-          { address: "cosmosvaloper1validator", amount: "0" },
-        ]);
-      })
-  );
-
-  it.effect("requires amount for Cosmos non-claim modes", () =>
+  it.effect("refuses a network without a Ledger Live converter", () =>
     Effect.gen(function* () {
       expect(
-        yield* prepareFailure({
-          network: "cosmos",
-          tx: "{}",
-          txMeta: createTxMeta({
-            amount: null,
-            rawArguments: {
-              validatorAddress: validatorAddress("cosmosvaloper1validator"),
-            },
-            txType: "STAKE",
-          }),
-        })
-      ).toMatchObject({
-        _tag: "LedgerTransactionPreparationError",
-        message: "Missing Cosmos Ledger arguments",
-      });
-    })
-  );
-
-  it.effect("requires yield transaction metadata for Polkadot", () =>
-    Effect.gen(function* () {
-      expect(
-        yield* prepareFailure({
-          network: "polkadot",
-          tx: polkadotTx,
-        })
-      ).toMatchObject({
-        _tag: "LedgerTransactionPreparationError",
-        message: "Missing yield transaction metadata",
-      });
-    })
-  );
-
-  it.effect("uses the Polkadot bond payee as Ledger reward destination", () =>
-    Effect.gen(function* () {
-      substrateMethod.current = {
-        args: {
-          payee: "Stash",
-          rewardDestination: "Controller",
-          value: "1,000",
-        },
-        method: "bond",
-        section: "staking",
-      };
-
-      const tx = (yield* prepare(polkadotBondParams)) as {
-        amount: string;
-        rewardDestination?: string;
-      };
-
-      expect(tx.amount).toBe("1000");
-      expect(tx.rewardDestination).toBe("Stash");
-    })
-  );
-
-  it.effect("hands Ledger Live a TON message as its transfer", () =>
-    Effect.gen(function* () {
-      expect(
-        yield* prepare({
-          network: "ton",
-          tx: JSON.stringify({ seqno: 0, message: tonInternalMessage }),
-          txMeta: createTxMeta({}),
-        })
-      ).toEqual({
-        family: "ton",
-        amount: "123",
-        recipient: "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",
-        fees: "0",
-        comment: {
-          text: "te6cckEBAQEADQAAFgAAAABEZXBvc2l0CC6i0Q==",
-          isEncrypted: false,
-        },
-      });
-    })
-  );
-
-  it.effect("rejects a TON message that is not an internal transfer", () =>
-    Effect.gen(function* () {
-      expect(
-        yield* prepareFailure({
-          network: "ton",
-          tx: JSON.stringify({ seqno: 0, message: tonExternalMessage }),
-          txMeta: createTxMeta({}),
-        })
-      ).toMatchObject({ _tag: "LedgerTransactionPreparationError" });
+        yield* refusal({ family: "yield", network: "cardano", tx: "84a4" })
+      ).toBe("LedgerLiveTransactionRefusedError");
     })
   );
 });

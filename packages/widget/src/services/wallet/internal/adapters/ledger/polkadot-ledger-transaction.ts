@@ -3,208 +3,155 @@ import type {
   RawTransaction,
 } from "@ledgerhq/wallet-api-core";
 import { TypeRegistry } from "@polkadot/types";
-import { Option, Result, Schema } from "effect";
+import type { Call } from "@polkadot/types/interfaces";
+import type { Codec } from "@polkadot/types/types";
+import { Result, Schema } from "effect";
 
-import type { YieldTransactionMeta } from "../../../wallet-transactions";
-import type { substratePayloadCodec } from "../substrate/transaction";
+import { decodeWalletPayload } from "../decode-wallet-payload";
+import { substratePayloadCodec } from "../substrate/transaction";
+import type { ConvertToLedgerLiveTransaction } from "./ledger-live-conversion";
 
-const SubstrateHumanMethod = Schema.Struct({
-  method: Schema.String,
-  args: Schema.optional(
-    Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))
-  ),
-});
-
-const PolkadotRewardDestination = Schema.Literals([
-  "None",
-  "Staked",
-  "Stash",
-  "Controller",
-  "Account",
-]);
-
-export type BuildPolkadotLedgerTransaction = (params: {
-  fee: string;
-  payload: typeof substratePayloadCodec.Type;
-  txMeta: YieldTransactionMeta;
-}) => Result.Result<RawTransaction, string>;
+const SubstratePayloadFromJson = Schema.fromJsonString(substratePayloadCodec);
 
 /**
- * Decoding a Polkadot extrinsic needs `@polkadot/types`, whose evaluation
- * inflates a large network registry. This module is reached only through a
- * dynamic import from the Ledger Live transaction preparer, so hosts that never
- * submit a Polkadot transaction never pay for it.
+ * The Yield API's Polkadot payload is a txwrapper signing payload whose call is
+ * SCALE-encoded against the runtime metadata it carries. Ledger Live rebuilds
+ * the staking call from a mode and its fields, so only the `staking` calls it
+ * has a mode for are mapped; anything else is refused. The payload carries no
+ * fee, so Ledger Live estimates it.
+ *
+ * Decoding needs `@polkadot/types`, whose evaluation inflates a large network
+ * registry. This module is reached only through a dynamic import, so hosts
+ * that never submit a Polkadot transaction never pay for it.
  */
-export const buildPolkadotLedgerTransaction: BuildPolkadotLedgerTransaction = ({
-  fee,
-  payload,
-  txMeta,
-}) => {
-  try {
-    const registry = new TypeRegistry();
-    registry.setMetadata(
-      registry.createType("Metadata", payload.tx.metadataRpc)
+export const convertPolkadotLedgerTransaction: ConvertToLedgerLiveTransaction =
+  ({ unsignedTransaction }) =>
+    decodeWalletPayload(SubstratePayloadFromJson, unsignedTransaction).pipe(
+      Result.flatMap(({ tx, specName }) => {
+        // Only Asset Hub Polkadot (`statemint`): staking lives there, the Yield
+        // API's `polkadot` network RPCs point at it, and Ledger Live signs with
+        // the `assethub_polkadot` account, so a relay-chain call would be
+        // rebuilt on Asset Hub.
+        if (specName !== "statemint") {
+          return Result.fail(`Unsupported Substrate chain: ${specName}`);
+        }
+        // Ledger Live's Polkadot transaction has no tip field to carry it.
+        if (!/^0x0*$/.test(tx.tip)) {
+          return Result.fail("Polkadot payload tips the block author");
+        }
+
+        return decodeCall(tx.metadataRpc, tx.method).pipe(
+          Result.flatMap((call) => toLedgerTransaction(call, tx.address))
+        );
+      })
     );
 
-    const extrinsic = registry.createType(
-      "Extrinsic",
-      { method: payload.tx.method },
-      { version: payload.tx.version }
-    );
-    const humanMethod = Schema.decodeUnknownOption(SubstrateHumanMethod)(
-      extrinsic.method.toHuman()
-    );
-    if (Option.isNone(humanMethod)) {
-      return Result.fail("Invalid Polkadot transaction");
-    }
-    const { method } = humanMethod.value;
-    const args = formatSubstrateArgs(humanMethod.value.args ?? null);
-    const recipient = payload.tx.address;
-
-    const ledgerTx = ((): RawPolkadotTransaction => {
-      switch (method) {
-        case "bond":
-          return {
-            mode: "bond",
-            family: "polkadot",
-            amount: readString(args.value, txMeta.amountRaw),
-            recipient,
-            fee,
-            rewardDestination: Schema.decodeUnknownOption(
-              PolkadotRewardDestination
-            )(args.payee).pipe(Option.getOrUndefined),
-          };
-        case "bondExtra":
-          return {
-            mode: "bond",
-            family: "polkadot",
-            amount: readString(args.maxAdditional),
-            recipient,
-            fee,
-            rewardDestination: "Stash",
-          };
-        case "unbond":
-          return {
-            mode: "unbond",
-            family: "polkadot",
-            amount: readString(args.value, txMeta.amountRaw),
-            recipient,
-            fee,
-          };
-        case "nominate":
-          return {
-            mode: "nominate",
-            family: "polkadot",
-            amount: "0",
-            recipient,
-            fee,
-            validators: readValidatorTargets(args.targets),
-          };
-        case "chill":
-          return {
-            mode: "chill",
-            family: "polkadot",
-            amount: "0",
-            recipient,
-            fee,
-          };
-        case "rebond":
-          return {
-            mode: "rebond",
-            family: "polkadot",
-            amount: readString(args.value, txMeta.amountRaw),
-            recipient,
-            fee,
-          };
-        case "withdrawUnbonded":
-          return {
-            mode: "withdrawUnbonded",
-            family: "polkadot",
-            amount: readString(args.value, "0"),
-            recipient,
-            numOfSlashingSpans: Number(
-              readString(args.numOfSlashingSpans, "0")
-            ),
-            fee,
-          };
-        default:
-          throw new Error(`Unsupported Polkadot Ledger method: ${method}`);
-      }
-    })();
-
-    return Result.succeed(ledgerTx);
-  } catch (error) {
-    return Result.fail(
-      error instanceof Error ? error.message : "Invalid Polkadot transaction"
-    );
-  }
-};
-
-const formatSubstrateArgs = (args: object | null): Record<string, unknown> => {
-  if (!args) return {};
-
-  return Object.entries(args).reduce<Record<string, unknown>>(
-    (acc, [key, value]) => {
-      acc[toCamelCase(key)] = normalizeSubstrateValue(value);
-
-      return acc;
+const decodeCall = (
+  metadataRpc: `0x${string}`,
+  method: string
+): Result.Result<Call, string> =>
+  Result.try({
+    try: () => {
+      const registry = new TypeRegistry();
+      registry.setMetadata(registry.createType("Metadata", metadataRpc));
+      return registry.createType("Call", method);
     },
-    {}
+    catch: () => "Invalid Polkadot call",
+  }).pipe(
+    Result.filterOrFail(
+      (call) => call.toHex() === method.toLowerCase(),
+      () => "Polkadot call has trailing bytes"
+    )
   );
-};
 
-const normalizeSubstrateValue = (value: unknown): unknown => {
-  if (Array.isArray(value)) {
-    return value.map(normalizeSubstrateValue);
+const toLedgerTransaction = (
+  call: Call,
+  recipient: string
+): Result.Result<RawTransaction, string> => {
+  if (call.section !== "staking") {
+    return Result.fail(
+      `Unsupported Polkadot call: ${call.section}.${call.method}`
+    );
   }
+  const args = Object.fromEntries(call.argsEntries);
+  const base = { family: "polkadot", recipient } as const;
 
-  if (typeof value === "string") {
-    const normalized = value.replace(/,/g, "");
-
-    return isNumericString(normalized) ? normalized : value;
-  }
-
-  if (typeof value === "object" && value !== null) {
-    return formatSubstrateArgs(value);
-  }
-
-  return value;
-};
-
-const toCamelCase = (key: string): string =>
-  key.includes("-") || key.includes("_")
-    ? key
-        .toLowerCase()
-        .replace(/([-_][a-z])/g, (group) =>
-          group.toUpperCase().replace("-", "").replace("_", "")
-        )
-    : key;
-
-const isNumericString = (value: string): boolean =>
-  /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(value.trim());
-
-const readString = (value: unknown, fallback?: string | null): string => {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "bigint") {
-    return value.toString();
-  }
-  if (fallback) return fallback;
-
-  return "0";
-};
-
-const readValidatorTargets = (value: unknown): string[] => {
-  if (!Array.isArray(value)) return [];
-
-  return value.flatMap((item) => {
-    if (typeof item === "string") return [item];
-    if (typeof item === "object" && item !== null && "Id" in item) {
-      return typeof item.Id === "string" ? [item.Id] : [];
+  switch (call.method) {
+    case "bond": {
+      const payee = enumVariant(args.payee);
+      // Ledger Live has no field for the Account destination's address.
+      return payee === "Staked" ||
+        payee === "Stash" ||
+        payee === "Controller" ||
+        payee === "None"
+        ? Result.succeed({
+            ...base,
+            mode: "bond",
+            amount: String(args.value),
+            rewardDestination: payee,
+          } satisfies RawPolkadotTransaction)
+        : Result.fail(`Unsupported Polkadot reward destination: ${payee}`);
     }
-    if (typeof item === "object" && item !== null && "id" in item) {
-      return typeof item.id === "string" ? [item.id] : [];
-    }
+    case "bondExtra":
+      // Ledger Live bonds extra when the account is already bonded and then
+      // ignores the destination; "Stash" only satisfies the schema.
+      return Result.succeed({
+        ...base,
+        mode: "bond",
+        amount: String(args.max_additional),
+        rewardDestination: "Stash",
+      });
+    case "unbond":
+    case "rebond":
+      return Result.succeed({
+        ...base,
+        mode: call.method,
+        amount: String(args.value),
+      });
+    case "nominate":
+      return readValidatorTargets(args.targets).pipe(
+        Result.map((validators): RawPolkadotTransaction => ({
+          ...base,
+          mode: "nominate",
+          amount: "0",
+          validators,
+        }))
+      );
+    case "chill":
+      return Result.succeed({ ...base, mode: "chill", amount: "0" });
+    case "withdrawUnbonded":
+      // Ledger Live withdraws everything unlocked; the amount is not sent.
+      return Result.succeed({
+        ...base,
+        mode: "withdrawUnbonded",
+        amount: "0",
+        numOfSlashingSpans: Number(String(args.num_slashing_spans)),
+      });
+    default:
+      return Result.fail(`Unsupported Polkadot call: staking.${call.method}`);
+  }
+};
 
-    return [];
-  });
+/** The variant name of a SCALE enum codec, e.g. `Stash` or `Id`. */
+const enumVariant = (codec: Codec | undefined): string | undefined =>
+  codec !== undefined && "type" in codec && typeof codec.type === "string"
+    ? codec.type
+    : undefined;
+
+/** `Vec<MultiAddress>` targets, accepted only as plain account ids. */
+const readValidatorTargets = (
+  targets: Codec | undefined
+): Result.Result<string[], string> => {
+  if (!Array.isArray(targets)) {
+    return Result.fail("Polkadot nominate has no targets");
+  }
+  const validators = targets.flatMap((target: Codec) =>
+    enumVariant(target) === "Id" && "value" in target
+      ? [String(target.value)]
+      : []
+  );
+
+  return validators.length === targets.length
+    ? Result.succeed(validators)
+    : Result.fail("Polkadot nominate targets are not account ids");
 };

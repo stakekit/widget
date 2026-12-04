@@ -11,6 +11,7 @@ import {
 } from "../../../domain/earn/campaign";
 import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards";
 import { isConfidentialYield } from "../../../domain/earn/confidential";
+import { isLedgerLiveEnterable } from "../../../domain/earn/ledger-live";
 import {
   getMaxAmount,
   getMinStakeAmount,
@@ -95,6 +96,7 @@ export type YieldEntryProjectionInput = Readonly<{
 
 /** Why the selected yield cannot be entered as selected, for the CTA. */
 type YieldEntrySelectionBlocker =
+  | "LedgerLiveUnsupported"
   | "SelectProvider"
   | "SelectValidator"
   | "YieldClosed";
@@ -103,14 +105,19 @@ const blockedSelection = (blocker: YieldEntrySelectionBlocker) =>
   ({ _tag: "Blocked", blocker }) as const;
 
 /**
- * What the enter needs chosen: the yield open to deposits, the provider it
- * requires and the validators it requires, built as its arguments.
+ * What the enter needs chosen: the yield open to deposits (and, in Ledger
+ * Live, one Ledger Live can enter), the provider it requires and the
+ * validators it requires, built as its arguments.
  */
 const resolveYieldEntrySelection = (
   selectedYield: EarnYieldWithProvider,
-  entry: YieldEntryInput
+  entry: YieldEntryInput,
+  isLedgerLive: boolean
 ) => {
   if (!selectedYield.status.enter) return blockedSelection("YieldClosed");
+  if (isLedgerLive && !isLedgerLiveEnterable(selectedYield)) {
+    return blockedSelection("LedgerLiveUnsupported");
+  }
   if (
     getYieldActionArg(selectedYield, "enter", "providerId")?.required &&
     !entry.selectedProviderOption
@@ -166,7 +173,11 @@ const makeYieldEntryActionCommand = ({
   const selectedYield = entry.yield;
   if (!wallet.address || !selectedYield || !entry.token) return null;
 
-  const selection = resolveYieldEntrySelection(selectedYield, entry);
+  const selection = resolveYieldEntrySelection(
+    selectedYield,
+    entry,
+    wallet.isLedgerLive
+  );
   if (selection._tag === "Blocked") return null;
   const { validatorArguments } = selection;
 
@@ -182,7 +193,6 @@ const makeYieldEntryActionCommand = ({
       arguments: {
         amount: executableAmount.toFixed(),
         inputToken: getTokenArgumentAddress(entry.token),
-        ...(wallet.isLedgerLive ? { ledgerWalletApiCompatible: true } : {}),
         ...(entry.tronResource ? { tronResource: entry.tronResource } : {}),
         ...(entry.useMaxAmount ? { useMaxAmount: true } : {}),
         ...(entry.selectedProviderOption
@@ -437,7 +447,12 @@ const getYieldEntryCtaBlocker = ({
   readonly minimum: BigNumber;
   readonly selectionBlocker: YieldEntrySelectionBlocker | null;
 }): YieldEntryCtaBlocker | null => {
-  if (selectionBlocker === "YieldClosed") return "YieldClosed";
+  if (
+    selectionBlocker === "YieldClosed" ||
+    selectionBlocker === "LedgerLiveUnsupported"
+  ) {
+    return selectionBlocker;
+  }
   if (kycBlocking) return "VerifyIdentity";
   if (balanceWarning) return "InsufficientBalance";
   // A force-max yield takes the whole balance, so a zero amount means none.
@@ -696,7 +711,11 @@ export const projectYieldEntry = ({
     minimum: minAmount ?? constraints.allowedMinimum,
   });
   const selection = input.entry.yield
-    ? resolveYieldEntrySelection(input.entry.yield, input.entry)
+    ? resolveYieldEntrySelection(
+        input.entry.yield,
+        input.entry,
+        input.wallet.isLedgerLive
+      )
     : null;
 
   return {
