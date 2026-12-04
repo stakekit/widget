@@ -28,9 +28,11 @@ export const convertPolkadotLedgerTransaction: ConvertToLedgerLiveTransaction =
   ({ unsignedTransaction }) =>
     decodeWalletPayload(SubstratePayloadFromJson, unsignedTransaction).pipe(
       Result.flatMap(({ tx, specName }) => {
-        // Asset Hub Polkadot (`statemint`), where staking now lives and whose
-        // RPCs the Yield API's `polkadot` network uses, or the relay chain.
-        if (specName !== "statemint" && specName !== "polkadot") {
+        // Only Asset Hub Polkadot (`statemint`): staking lives there, the Yield
+        // API's `polkadot` network RPCs point at it, and Ledger Live signs with
+        // the `assethub_polkadot` account, so a relay-chain call would be
+        // rebuilt on Asset Hub.
+        if (specName !== "statemint") {
           return Result.fail(`Unsupported Substrate chain: ${specName}`);
         }
         // Ledger Live's Polkadot transaction has no tip field to carry it.

@@ -382,25 +382,23 @@ const createLedgerLiveConnector = ({
       noAccountPlaceholder,
       deserializeTransaction,
       prepareTransaction,
-      additionalAddresses: () => {
-        const account = currentAccount.get();
-        const network = currentChain?.network;
-        if (!account || !network) return Effect.succeed(null);
-        const accountId = account.parentAccountId ?? account.id;
-
-        return getLedgerAdditionalAddresses({
-          network,
-          publicKey: Effect.tryPromise({
-            try: () => walletApiClient.account.getPublicKey(accountId),
-            catch: (cause) =>
-              new WalletIntegrationError({
-                cause,
-                message: "could not get public key",
-                operation: "ledger-get-public-key",
-              }),
-          }),
-        });
-      },
+      // The account the address names, not the current one, which an
+      // account switch may already have replaced.
+      additionalAddresses: (address) =>
+        getLedgerAdditionalAddresses({
+          accounts: ledgerAccounts,
+          address,
+          getPublicKey: (accountId) =>
+            Effect.tryPromise({
+              try: () => walletApiClient.account.getPublicKey(accountId),
+              catch: (cause) =>
+                new WalletIntegrationError({
+                  cause,
+                  message: "could not get public key",
+                  operation: "ledger-get-public-key",
+                }),
+            }),
+        }),
     };
   });
 

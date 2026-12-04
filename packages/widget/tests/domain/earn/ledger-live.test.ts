@@ -48,6 +48,15 @@ describe("Ledger Live entry allow-list", () => {
   });
 
   it("refuses Cosmos networks without a Ledger currency", () => {
-    expect(isLedgerLiveEnterable(yieldOn("akash"))).toBe(false);
+    for (const network of [
+      "akash",
+      "stargaze",
+      "umee",
+      "onomy",
+      "quicksilver",
+      "sei",
+    ]) {
+      expect(isLedgerLiveEnterable(yieldOn(network))).toBe(false);
+    }
   });
 });

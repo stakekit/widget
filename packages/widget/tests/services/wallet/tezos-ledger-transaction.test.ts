@@ -91,6 +91,27 @@ describe("convertTezosLedgerTransaction", () => {
     );
   });
 
+  it("decodes the largest tez fee, int64 max mutez, as a 9-byte Zarith", () => {
+    expect(
+      convert(
+        forged.delegate.replace("9703c1c407", `${"ff".repeat(8)}7fc1c407`)
+      )
+    ).toEqual(
+      Result.succeed({
+        ...delegateToBaker,
+        fees: "9223372036854775807",
+      } satisfies RawTezosTransaction)
+    );
+  });
+
+  it("refuses an overlong Zarith fee instead of overflowing the stack", () => {
+    expect(
+      convert(
+        forged.delegate.replace("9703c1c407", `${"ff".repeat(100_000)}01c1c407`)
+      )
+    ).toEqual(Result.fail("Invalid Tezos operation: Zarith number too long"));
+  });
+
   it.each([
     ["a transaction operation", forged.transfer],
     ["two delegations", forged.twoDelegations],

@@ -78,6 +78,11 @@ const BRANCH_LENGTH = 32;
 const REVEAL_TAG = 107;
 const DELEGATION_TAG = 110;
 const BLS_SIGNATURE_LENGTH = 96;
+// The manager fields a reveal or delegation carries (fee, counter, gas limit,
+// storage limit) are int64-bounded in the protocol (tez amounts are int64
+// mutez; gas and storage are capped far lower per operation), and a 64-bit
+// natural takes at most ceil(64 / 7) = 10 Zarith bytes.
+const ZARITH_MAX_BYTES = 10;
 
 // public_key_hash: one tag byte, then a 20-byte hash.
 const PUBLIC_KEY_HASH_LENGTH = 20;
@@ -187,10 +192,21 @@ const makeReader = (bytes: Uint8Array): Reader => {
 
   // Zarith natural: little-endian groups of 7 bits, high bit set on all but
   // the last byte.
-  const zarith = (shift = 0n): bigint => {
-    const next = byte();
-    const group = BigInt(next & 0x7f) << shift;
-    return (next & 0x80) === 0 ? group : group | zarith(shift + 7n);
+  const zarith = (): bigint => {
+    const window = bytes.subarray(offset, offset + ZARITH_MAX_BYTES);
+    const last = window.findIndex((next) => (next & 0x80) === 0);
+    if (last === -1) {
+      throw new MalformedOperation({
+        reason:
+          window.length < ZARITH_MAX_BYTES
+            ? "unexpected end of bytes"
+            : "Zarith number too long",
+      });
+    }
+    return take(last + 1).reduceRight(
+      (value, next) => (value << 7n) | BigInt(next & 0x7f),
+      0n
+    );
   };
 
   return { byte, done: () => offset === bytes.length, take, zarith };

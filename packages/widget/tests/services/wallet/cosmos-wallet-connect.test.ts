@@ -127,13 +127,11 @@ const makeStorage = () => {
 const makeConnector = ({
   protocol,
   storage,
-  storedPublicKeys = {},
 }: {
   readonly protocol: WalletConnectProtocol;
   readonly storage: ReturnType<typeof makeStorage>;
-  readonly storedPublicKeys?: Readonly<Record<string, string>>;
 }) => {
-  const publicKeys = makeTestPublicKeyStore(storedPublicKeys);
+  const publicKeys = makeTestPublicKeyStore();
   const descriptor = createCosmosConnector({
     wallet: makeCosmosWalletConnectWallet({
       iconUrl: "",
@@ -151,7 +149,12 @@ const makeConnector = ({
     emitter,
     storage,
   } as never) as unknown as CosmosConnector;
-  return { connector, emitter, persisted: publicKeys.persisted };
+  return {
+    connector,
+    emitter,
+    persisted: publicKeys.persisted,
+    publicKeys: publicKeys.store,
+  };
 };
 
 const makeFixture = Effect.fn("makeCosmosWalletConnectFixture")(function* (
@@ -159,7 +162,6 @@ const makeFixture = Effect.fn("makeCosmosWalletConnectFixture")(function* (
     readonly sessions?: ReadonlyArray<unknown>;
     readonly request?: FakeSignClient["state"]["respond"];
     readonly storage?: ReturnType<typeof makeStorage>;
-    readonly storedPublicKeys?: Readonly<Record<string, string>>;
   } = {}
 ) {
   const storage = options.storage ?? makeStorage();
@@ -170,13 +172,7 @@ const makeFixture = Effect.fn("makeCosmosWalletConnectFixture")(function* (
     })
   );
   return {
-    ...makeConnector({
-      protocol,
-      storage,
-      ...(options.storedPublicKeys
-        ? { storedPublicKeys: options.storedPublicKeys }
-        : {}),
-    }),
+    ...makeConnector({ protocol, storage }),
     opened: modal.opened,
     signClient,
     storage,
@@ -257,10 +253,14 @@ describe("Cosmos WalletConnect connector", () => {
   it.live("sends the stored public key before asking the signer", () =>
     Effect.gen(function* () {
       const stored = toBase64(new Uint8Array(33).fill(3));
-      const fixture = yield* makeFixture({
-        storedPublicKeys: { [address]: stored },
-      });
+      const fixture = yield* makeFixture();
       yield* connectApproved(fixture);
+      // A key stored for the account since it connected takes precedence over
+      // the signer's, which connecting stored first.
+      yield* fixture.publicKeys.persist({
+        address: walletAddress,
+        publicKey: stored,
+      });
 
       expect(
         yield* fixture.connector.additionalAddresses(walletAddress)

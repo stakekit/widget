@@ -1,11 +1,11 @@
-import { Effect, Option, Result } from "effect";
+import type { Account } from "@ledgerhq/wallet-api-client";
+import { Record as ERecord, Effect, Option, Result } from "effect";
 import { Base64, Hex } from "effect/encoding";
 
 import type { AdditionalAddresses } from "../../../../../domain/wallet/address";
-import {
-  isCosmosWalletNetwork,
-  type WalletNetwork,
-} from "../../../../../domain/wallet/network";
+import type { LedgerLiveNetwork } from "../../../../../domain/wallet/ledger-live-networks";
+import { isCosmosWalletNetwork } from "../../../../../domain/wallet/network";
+import { ledgerLiveCurrencies } from "./ledger-live-currencies";
 
 /** A compressed secp256k1 public key: 33 bytes, prefix 0x02 or 0x03. */
 const isCompressedSecp256k1 = (bytes: Uint8Array) =>
@@ -39,24 +39,47 @@ const toAdditionalAddresses = (
   );
 };
 
+/** Each Ledger Live currency id's network. */
+const networkByCurrencyId: ReadonlyMap<string, LedgerLiveNetwork> = new Map(
+  ERecord.toEntries(ledgerLiveCurrencies).map(([network, { currencyId }]) => [
+    currencyId,
+    network,
+  ])
+);
+
+type LedgerAccount = Pick<
+  Account,
+  "address" | "currency" | "id" | "parentAccountId"
+>;
+
 /**
- * The Additional Addresses the Yield API needs for a Ledger Live account:
- * its public key on a Cosmos network or Tezos, asked from Ledger Live each
- * time; null on any other network, or when Ledger Live returns no usable key
- * within 5 seconds, so the account still publishes without it.
+ * The Additional Addresses the Yield API needs for the Ledger Live account
+ * with `address` (a token account answers for its parent account): its
+ * public key on a Cosmos network or Tezos, asked from Ledger Live each time.
+ * Null when no account has the address, on any other network, or when
+ * Ledger Live returns no usable key within 5 seconds, so the account still
+ * publishes without it.
  */
 export const getLedgerAdditionalAddresses = <E>({
-  network,
-  publicKey,
+  accounts,
+  address,
+  getPublicKey,
 }: {
-  readonly network: WalletNetwork;
-  /** Asks Ledger Live for the account's public key. */
-  readonly publicKey: Effect.Effect<string, E>;
+  readonly accounts: ReadonlyArray<LedgerAccount>;
+  readonly address: string;
+  /** Asks Ledger Live for an account's public key. */
+  readonly getPublicKey: (accountId: string) => Effect.Effect<string, E>;
 }): Effect.Effect<AdditionalAddresses | null> => {
+  const account = accounts.find((candidate) => candidate.address === address);
+  const owner = account?.parentAccountId
+    ? accounts.find((candidate) => candidate.id === account.parentAccountId)
+    : account;
+  const network = owner ? networkByCurrencyId.get(owner.currency) : undefined;
+  if (!owner || !network) return Effect.succeed(null);
   const family = isCosmosWalletNetwork(network) ? "cosmos" : network;
   if (family !== "cosmos" && family !== "tezos") return Effect.succeed(null);
 
-  return publicKey.pipe(
+  return getPublicKey(owner.id).pipe(
     Effect.timeout("5 seconds"),
     Effect.map((key) => toAdditionalAddresses(family, key)),
     Effect.catch((cause) =>

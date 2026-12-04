@@ -34,4 +34,12 @@ describe("Ledger Live networks", () => {
       ].some(isLedgerLiveNetwork)
     ).toBe(false);
   });
+
+  it("leaves out Cosmos networks Ledger Live no longer lists", () => {
+    expect(
+      ["stargaze", "umee", "onomy", "quicksilver", "sei"].some(
+        isLedgerLiveNetwork
+      )
+    ).toBe(false);
+  });
 });

@@ -2,14 +2,22 @@ import { Effect } from "effect";
 
 import type { PublicKeyStore } from "../../src/services/wallet/internal/adapters/cosmos/public-key-store";
 
-/** A Public Key Store holding `stored`, recording what is persisted. */
+/**
+ * A Public Key Store like the persisted one: it starts from `seeded` and
+ * reads back what is persisted over it, recording each write.
+ */
 export const makeTestPublicKeyStore = (
-  stored: Readonly<Record<string, string>> = {}
+  seeded: Readonly<Record<string, string>> = {}
 ) => {
+  const keys = new Map(Object.entries(seeded));
   const persisted: Array<{ address: string; publicKey: string }> = [];
   const store: PublicKeyStore = {
-    persist: (input) => Effect.sync(() => void persisted.push(input)),
-    read: (address) => Effect.succeed(stored[address]),
+    persist: (input) =>
+      Effect.sync(() => {
+        persisted.push(input);
+        keys.set(input.address, input.publicKey);
+      }),
+    read: (address) => Effect.sync(() => keys.get(address)),
   };
   return { persisted, store } as const;
 };

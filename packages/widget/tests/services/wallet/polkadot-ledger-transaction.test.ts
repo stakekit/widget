@@ -152,6 +152,8 @@ describe("convertPolkadotLedgerTransaction", () => {
     ["a nomination pool call", payload(callData.poolUnbond)],
     ["a bond paying rewards to another account", payload(callData.bondAccount)],
     ["Kusama Asset Hub's payload", payload(callData.chill, "statemine")],
+    // Ledger Live signs with the Asset Hub account (`assethub_polkadot`).
+    ["a relay-chain payload", payload(callData.chill, "polkadot")],
     [
       // Ledger Live's Polkadot transaction has no tip field to carry it.
       "a payload tipping the block author",

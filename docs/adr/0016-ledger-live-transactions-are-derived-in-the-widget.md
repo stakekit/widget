@@ -10,7 +10,10 @@ Ledger Live shows its own confirmation and opens the right device app. Where
 they cannot (Solana, whose typed form holds one operation per transaction),
 the widget has Ledger Live sign the payload's exact bytes. The widget requires
 Ledger Live 4.24.0 or later, the first release that signs raw Solana bytes on
-desktop and mobile, and asks older ones to update. It owns the Ledger-only
+desktop and mobile: a Ledger Live that reports an older or unreadable version
+gets an update notice instead of the widget. When Ledger Live does not report
+its version at all, the widget still opens, so being admitted does not prove
+the minimum. It owns the Ledger-only
 knowledge this needs: hardware app ids per yield and which networks it can
 convert. A yield is enterable in Ledger Live when its network is one of those
 and the yield carries the Yield API's existing `supportsLedgerWalletApi`

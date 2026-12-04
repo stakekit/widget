@@ -10,11 +10,38 @@ import {
 import { AuthInfo, SignDoc, TxBody } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { Result } from "effect";
 
+import type { LedgerLiveNetwork } from "../../../../../domain/wallet/ledger-live-networks";
 import {
   getProtocolChainIdentity,
-  isCosmosWalletNetwork,
+  type WalletCosmosNetwork,
 } from "../../../../../domain/wallet/network";
 import type { ConvertToLedgerLiveTransaction } from "./ledger-live-conversion";
+
+type LedgerLiveCosmosNetwork = Extract<LedgerLiveNetwork, WalletCosmosNetwork>;
+
+/**
+ * The base denom Ledger Live builds each Cosmos network's messages and fees
+ * in: its currency's smallest unit (`ledger-live`
+ * `domain/entity/currency-crypto/src/currencies`).
+ */
+const cosmosBaseDenoms = {
+  cosmos: "uatom",
+  cronos: "basecro",
+  osmosis: "uosmo",
+  coreum: "ucore",
+  axelar: "uaxl",
+  secret: "uscrt",
+  desmos: "udsm",
+  persistence: "uxprt",
+  dydx: "adydx",
+  injective: "inj",
+  mantra: "amantra",
+} as const satisfies Record<LedgerLiveCosmosNetwork, string>;
+
+const isLedgerLiveCosmosNetwork = (
+  network: string
+): network is LedgerLiveCosmosNetwork =>
+  Object.hasOwn(cosmosBaseDenoms, network);
 
 type CosmosMessage =
   | { readonly type: "delegate"; readonly value: MsgDelegate }
@@ -33,16 +60,17 @@ type DecodedSignDoc = {
  * Live Cosmos mode that rebuilds the same messages. Ledger Live builds its own
  * transaction from these fields and acts on one validator, so anything it would
  * not reproduce is refused: other messages (including a deposit fee
- * `MsgSend`), several validators, mixed denoms, fee grants, timeouts and
- * extension options.
+ * `MsgSend`), several validators, any denom other than the network's base
+ * denom, fee grants, timeouts and extension options.
  */
 export const convertCosmosLedgerTransaction: ConvertToLedgerLiveTransaction = ({
   network,
   unsignedTransaction,
 }) => {
-  if (!isCosmosWalletNetwork(network)) {
-    return Result.fail(`${network} is not a Cosmos network`);
+  if (!isLedgerLiveCosmosNetwork(network)) {
+    return Result.fail(`${network} is not a Ledger Live Cosmos network`);
   }
+  const baseDenom = cosmosBaseDenoms[network];
 
   return decodeSignDoc(unsignedTransaction).pipe(
     Result.flatMap(({ chainId, body, authInfo }) => {
@@ -68,19 +96,24 @@ export const convertCosmosLedgerTransaction: ConvertToLedgerLiveTransaction = ({
       }).pipe(
         Result.flatMap(({ messages, fee }) =>
           toLedgerMode(messages).pipe(
-            Result.flatMap((tx) =>
-              fee.denom !== undefined &&
-              tx.denom !== undefined &&
-              fee.denom !== tx.denom
-                ? Result.fail(
-                    `Cosmos fee denom ${fee.denom} differs from ${tx.denom}`
-                  )
-                : Result.succeed<RawCosmosTransaction>({
-                    ...tx.transaction,
-                    ...(body.memo === "" ? {} : { memo: body.memo }),
-                    ...fee.fields,
-                  })
-            )
+            Result.flatMap((tx) => {
+              if (tx.denom !== undefined && tx.denom !== baseDenom) {
+                return Result.fail(
+                  `Cosmos staking denom ${tx.denom} is not ${network}'s ${baseDenom}`
+                );
+              }
+              if (fee.denom !== undefined && fee.denom !== baseDenom) {
+                return Result.fail(
+                  `Cosmos fee denom ${fee.denom} is not ${network}'s ${baseDenom}`
+                );
+              }
+
+              return Result.succeed<RawCosmosTransaction>({
+                ...tx.transaction,
+                ...(body.memo === "" ? {} : { memo: body.memo }),
+                ...fee.fields,
+              });
+            })
           )
         )
       );
