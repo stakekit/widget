@@ -335,7 +335,6 @@ const signEach = Effect.gen(function* () {
       .signTransaction({
         expectedOwner,
         family: "yield",
-        ledgerHwAppId: null,
         network: "ethereum",
         tx: transaction,
         txMeta: {} as never,

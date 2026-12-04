@@ -8,7 +8,7 @@ import {
   resolvePositionDetailsAmountActions,
   resolvePositionDetailsPageLayout,
 } from "../../../src/features/position-details/model/hub";
-import { yieldApiYieldFixture } from "../../fixtures";
+import { yieldApiYieldDtoFixture, yieldApiYieldFixture } from "../../fixtures";
 
 describe("position details hub model", () => {
   it("orders the amount actions exit first, then entering", () => {
@@ -77,6 +77,7 @@ describe("position details hub model", () => {
       integrationData: yieldApiYieldFixture({
         status: { enter: true, exit: true },
       }),
+      isLedgerLive: false,
       pendingActions: [{ pendingAction: { type: "UNLOCK" } }],
       positionBalancesByType: new Map(),
       exitBalance: null,
@@ -95,6 +96,7 @@ describe("position details hub model", () => {
     expect(
       positionDetailsHubHasContent({
         canUnstake: true,
+        isLedgerLive: false,
         integrationData: yieldApiYieldFixture({
           status: { enter: false, exit: true },
         }),
@@ -105,6 +107,7 @@ describe("position details hub model", () => {
     expect(
       positionDetailsHubHasContent({
         canUnstake: false,
+        isLedgerLive: false,
         integrationData: yieldApiYieldFixture({
           status: { enter: false, exit: false },
         }),
@@ -115,12 +118,38 @@ describe("position details hub model", () => {
     expect(
       positionDetailsHubHasContent({
         canUnstake: false,
+        isLedgerLive: false,
         integrationData: yieldApiYieldFixture({
           status: { enter: false, exit: false },
         }),
         pendingActions: [{ pendingAction: { type: "CLAIM_REWARDS" } }],
       })
     ).toBe(true);
+  });
+
+  it("in Ledger Live, offers entering only yields Ledger Live can enter, and the exit always", () => {
+    const position = (mechanics: { supportsLedgerWalletApi?: boolean }) => ({
+      canChangeUnstakeAmount: true,
+      canUnstake: true,
+      exitBalance: { amount: 1 },
+      integrationData: yieldApiYieldFixture({
+        mechanics: { ...yieldApiYieldDtoFixture().mechanics, ...mechanics },
+      }),
+      isLedgerLive: true,
+      positionBalancesByType: new Map(),
+      unstakeToken: { symbol: "ETH" },
+    });
+
+    expect(
+      resolvePositionDetailsActionCapabilities(
+        position({ supportsLedgerWalletApi: false })
+      )
+    ).toEqual({ canEnter: false, canExit: true });
+    expect(
+      resolvePositionDetailsActionCapabilities(
+        position({ supportsLedgerWalletApi: true })
+      )
+    ).toEqual({ canEnter: true, canExit: true });
   });
 
   it("shows the actions while the position is ready", () => {

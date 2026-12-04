@@ -14,8 +14,10 @@ import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope";
 import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc";
 import { TrackingService } from "../../tracking/tracking-service";
 import type {
+  WalletBlindSigningDisabledError,
   WalletOwnerMismatchError,
   WalletRuntimeInvariantError,
+  WalletTransactionUnsupportedError,
 } from "../../wallet/wallet-errors";
 import { WalletService } from "../../wallet/wallet-service";
 import type {
@@ -24,7 +26,7 @@ import type {
   WalletSignedPayloadResult,
 } from "../../wallet/wallet-transactions";
 import {
-  type DirectTransactionLedger,
+  type DirectTransactionRecord,
   makeTransactionSignError,
   type TransactionSignError,
   type TransactionSignFailureReason,
@@ -39,15 +41,17 @@ import type {
   ApiRecordedSource,
   HeldHashRegistration,
 } from "./held-hash-registration";
-import { recordDirectTransaction } from "./ledger";
 import { updateCurrentTransactionWorkflowTransaction } from "./model";
+import { recordDirectTransaction } from "./record";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 type WalletSignFailure =
   | TransactionSignWalletOperationCause
+  | WalletBlindSigningDisabledError
   | WalletOwnerMismatchError
-  | WalletRuntimeInvariantError;
+  | WalletRuntimeInvariantError
+  | WalletTransactionUnsupportedError;
 
 const walletSignFailureReason = (
   cause: WalletSignFailure,
@@ -58,6 +62,10 @@ const walletSignFailureReason = (
       _tag: "WalletOperationFailed" as const,
       cause,
       operation,
+    }),
+    WalletBlindSigningDisabledError: ({ app }) => ({
+      _tag: "BlindSigningDisabled" as const,
+      app,
     }),
     WalletCapabilityUnavailableError: (cause) => ({
       _tag: "WalletOperationFailed" as const,
@@ -86,6 +94,9 @@ const walletSignFailureReason = (
       _tag: "WalletOperationFailed" as const,
       cause,
       operation,
+    }),
+    WalletTransactionUnsupportedError: () => ({
+      _tag: "LedgerLiveUnsupportedTransaction" as const,
     }),
   });
 
@@ -179,13 +190,13 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
   return Effect.fn("TransactionWorkflow.prepareAndSign")(function* ({
     context,
     expectedOwner,
-    ledger,
+    record,
     recordSigned,
   }: {
     readonly context: TransactionWorkflowContext;
     /** The workflow's Wallet Scope Owner; the wallet signs only for it. */
     readonly expectedOwner: WalletScopeOwner;
-    readonly ledger: DirectTransactionLedger;
+    readonly record: DirectTransactionRecord;
     /** Records what the wallet returned in the workflow's state at once. */
     readonly recordSigned: (
       signed: WalletBroadcastResult | WalletSignedPayloadResult
@@ -243,7 +254,7 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
           .pipe(
             Effect.mapError((cause) => fail({ _tag: "EstimateFailed", cause })),
             Effect.flatMap((tx) =>
-              // A hash the wallet broadcast must reach the Ledger, even if the
+              // A hash the wallet broadcast must reach the Record, even if the
               // workflow ends meanwhile.
               Effect.uninterruptibleMask((restore) =>
                 restore(
@@ -251,7 +262,6 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
                     .signTransaction({
                       expectedOwner,
                       family: "yield",
-                      ledgerHwAppId: null,
                       network: direct.network,
                       tx,
                       txMeta: {
@@ -272,7 +282,7 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
                 ).pipe(
                   Effect.tap((signed) =>
                     signed.broadcasted
-                      ? recordDirectTransaction(ledger, direct, {
+                      ? recordDirectTransaction(record, direct, {
                           _tag: "Sent",
                           hash: signed.signedTx,
                         })
@@ -317,7 +327,6 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
                 : signRecordedTransaction(source, {
                     expectedOwner,
                     family: "yield",
-                    ledgerHwAppId: null,
                     network,
                     tx: serialized,
                     txMeta: {
@@ -380,7 +389,6 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
             signRecordedTransaction(source, {
               expectedOwner,
               family: "borrow",
-              ledgerHwAppId: null,
               network,
               tx,
               txMeta,

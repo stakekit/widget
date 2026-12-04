@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import type { CosmosChainsMap } from "../../../src/services/wallet/internal/adapters/cosmos/chains";
 import { getWalletManager } from "../../../src/services/wallet/internal/adapters/cosmos/wallet-manager";
 import type { WalletConnectProtocol } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol";
+import { makeTestPublicKeyStore } from "../../utils/public-key-store";
 import { runWalletEffect } from "../../utils/run-wallet-effect";
 
 const entry = (network: string, chainId: string, chainName: string) => ({
@@ -20,7 +21,7 @@ const entry = (network: string, chainId: string, chainName: string) => ({
 const managerChainNames = (cosmosChainsMap: Partial<CosmosChainsMap>) =>
   getWalletManager({
     cosmosChainsMap,
-    persistPublicKey: async () => {},
+    publicKeys: makeTestPublicKeyStore().store,
     runWalletEffect,
     walletConnectProtocol: {} as WalletConnectProtocol,
   }).walletManager.chainRecords.map((record) => record.name);

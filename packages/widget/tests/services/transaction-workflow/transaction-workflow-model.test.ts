@@ -320,6 +320,7 @@ describe("transaction workflow model", () => {
             ...common,
             network: "ethereum",
             reason: { _tag: "MissingUnsignedPayload" },
+            retryable: true,
           }),
         } as const,
         stage: { _tag: "Sign" },
@@ -367,6 +368,22 @@ describe("transaction workflow model", () => {
       getNextTransactionWorkflowStage({
         _tag: "Retry",
         state: { _tag: "Signing", context },
+      })
+    ).toBeNull();
+    expect(
+      getNextTransactionWorkflowStage({
+        _tag: "Retry",
+        state: {
+          _tag: "SignFailed",
+          context,
+          error: makeTransactionSignError({
+            batchId: "yield",
+            network: "ethereum",
+            reason: { _tag: "LedgerLiveUnsupportedTransaction" },
+            transactionId: TransactionId.make("yield-1"),
+            workflowId: TransactionWorkflowId.make("action-1"),
+          }),
+        },
       })
     ).toBeNull();
   });
@@ -467,6 +484,7 @@ describe("transaction workflow model", () => {
             ...common,
             network: "ethereum",
             reason: { _tag: "MissingUnsignedPayload" },
+            retryable: true,
           }),
         },
         phases("failed", "idle", "idle"),
@@ -636,6 +654,7 @@ describe("transaction workflow model", () => {
       message: "declined",
       network: "ethereum",
       reason: { _tag: "WalletRequestCancelled", operation: "transaction" },
+      retryable: true,
       transactionId: TransactionId.make("yield-2"),
       workflowId: TransactionWorkflowId.make("action-1"),
     });

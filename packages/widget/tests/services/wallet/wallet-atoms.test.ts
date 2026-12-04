@@ -27,6 +27,7 @@ import {
   getUnseenMipdProviders,
   scopedMipdSubscription,
 } from "../../../src/services/wallet/internal/runtime/wagmi-config";
+import { makeTestPublicKeyStore } from "../../utils/public-key-store";
 import { runWalletEffect } from "../../utils/run-wallet-effect";
 import { unusedWalletConnectProtocol } from "../../utils/wallet-connect";
 import { stubWalletModal } from "../../utils/wallet-modal";
@@ -359,7 +360,7 @@ describe("wallet Effect Atom boundaries", () => {
                 institutionalWallets: false,
                 isLedgerLive: false,
                 isSafe: false,
-                persistPublicKey: () => Effect.void,
+                publicKeys: makeTestPublicKeyStore().store,
                 queryParams,
                 solana: null,
                 tonConnectManifestUrl: undefined,
@@ -409,7 +410,7 @@ describe("wallet Effect Atom boundaries", () => {
                 institutionalWallets: false,
                 isLedgerLive: false,
                 isSafe: false,
-                persistPublicKey: () => Effect.void,
+                publicKeys: makeTestPublicKeyStore().store,
                 queryParams,
                 solana: null,
                 tonConnectManifestUrl: undefined,

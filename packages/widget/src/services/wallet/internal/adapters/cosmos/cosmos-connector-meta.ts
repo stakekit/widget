@@ -1,11 +1,11 @@
 import type { StdSignature } from "@cosmjs/amino";
-import type { toBase64 } from "@cosmjs/encoding";
 import type { SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import type { Effect, Stream } from "effect";
 import type { Connector } from "wagmi";
 
 import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
 import type { WalletIntegrationError } from "../../../wallet-errors";
+import type { ConnectorAdditionalAddresses } from "../../connector-additional-addresses";
 
 export const configMeta = { type: "cosmosProvider" };
 
@@ -31,6 +31,7 @@ export type CosmosChainWallet = Readonly<{
 }>;
 
 export type ExtraProps = ConnectorWithFilteredChains & {
+  additionalAddresses: ConnectorAdditionalAddresses;
   /** The connected chain wallet; `null` while disconnected. */
   $chainWallet: Stream.Stream<CosmosChainWallet | null>;
   signTransaction: ({
@@ -40,7 +41,6 @@ export type ExtraProps = ConnectorWithFilteredChains & {
     cw: CosmosChainWallet;
     tx: string;
   }) => Effect.Effect<string, Error>;
-  toBase64: typeof toBase64;
 };
 
 export type CosmosConnector = Connector & ExtraProps;

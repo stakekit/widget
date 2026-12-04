@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { getExtendedYieldType } from "../../../../domain/earn/yield";
 import { Stack, Tabs, Text } from "../../../../ui/index";
+import { useSKWallet } from "../../../wallet/index";
 import { getYieldTypeLabels } from "../../../yield-presentation/index";
 import {
   getLeadingPendingAction,
@@ -35,19 +36,23 @@ export const PositionDetailsActions = () => {
     null
   );
   const { integrationData } = positionDetails;
+  const isLedgerLive = useSKWallet()?.isLedgerLive ?? false;
 
   if (positionDetails.page._tag === "Loading") {
     return <PositionDetailsSkeleton />;
   }
   if (!integrationData || !positionDetails.positionBalancesByType) return null;
 
-  if (!positionDetailsHubHasContent(positionDetails)) {
+  if (!positionDetailsHubHasContent({ ...positionDetails, isLedgerLive })) {
     return <Text tone="muted">{t("position_details.no_actions")}</Text>;
   }
 
   const pendingActions = positionDetails.pendingActions ?? [];
   const actions = resolvePositionDetailsAmountActions(
-    resolvePositionDetailsActionCapabilities(positionDetails)
+    resolvePositionDetailsActionCapabilities({
+      ...positionDetails,
+      isLedgerLive,
+    })
   );
   const action =
     chosen !== null && actions.includes(chosen) ? chosen : actions[0];

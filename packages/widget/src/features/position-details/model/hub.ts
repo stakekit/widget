@@ -1,5 +1,7 @@
 import type { YieldPendingActionType } from "../../../domain/earn/action-models";
 import type { EarnBalance } from "../../../domain/earn/balance";
+import { isLedgerLiveEnterable } from "../../../domain/earn/ledger-live";
+import type { EarnYield } from "../../../domain/earn/yield-schema";
 import { getPendingActionUrgency } from "../../../domain/portfolio/position-callout";
 import type { PositionDetailsPageState } from "./page-state";
 
@@ -50,9 +52,18 @@ export const getLeadingPendingAction = <
   );
 };
 
-const positionDetailsEnterHasContent = (val: {
-  integrationData?: { status: { enter: boolean } } | null;
-}) => val.integrationData?.status.enter ?? false;
+type PositionDetailsEnterFacts = {
+  integrationData?: Pick<EarnYield, "mechanics" | "status" | "token"> | null;
+  /** Ledger Live enters only the yields it can sign; exits are never gated. */
+  isLedgerLive: boolean;
+};
+
+const positionDetailsEnterHasContent = ({
+  integrationData,
+  isLedgerLive,
+}: PositionDetailsEnterFacts) =>
+  !!integrationData?.status.enter &&
+  (!isLedgerLive || isLedgerLiveEnterable(integrationData));
 
 /**
  * `exitBalance` is the single active token sum; it is absent when the position
@@ -78,14 +89,15 @@ export const positionDetailsExitHasContent = (val: {
  * while the position has no unstakeable balance (everything locked or pending),
  * and offering an exit tab that renders nothing is a dead end.
  */
-export const resolvePositionDetailsActionCapabilities = (val: {
-  canChangeUnstakeAmount: boolean | null;
-  canUnstake: boolean;
-  exitBalance?: unknown;
-  integrationData?: { status: { enter: boolean } } | null;
-  positionBalancesByType?: unknown;
-  unstakeToken?: unknown;
-}): PositionDetailsActionCapabilities => ({
+export const resolvePositionDetailsActionCapabilities = (
+  val: PositionDetailsEnterFacts & {
+    canChangeUnstakeAmount: boolean | null;
+    canUnstake: boolean;
+    exitBalance?: unknown;
+    positionBalancesByType?: unknown;
+    unstakeToken?: unknown;
+  }
+): PositionDetailsActionCapabilities => ({
   canEnter: positionDetailsEnterHasContent(val),
   canExit: positionDetailsExitHasContent(val),
 });
@@ -94,11 +106,12 @@ const positionDetailsPendingHasContent = (val: {
   pendingActions?: readonly unknown[] | null;
 }) => !!val.pendingActions?.length;
 
-export const positionDetailsHubHasContent = (val: {
-  canUnstake: boolean;
-  integrationData?: { status: { enter: boolean } } | null;
-  pendingActions?: readonly unknown[] | null;
-}) =>
+export const positionDetailsHubHasContent = (
+  val: PositionDetailsEnterFacts & {
+    canUnstake: boolean;
+    pendingActions?: readonly unknown[] | null;
+  }
+) =>
   positionDetailsEnterHasContent(val) ||
   val.canUnstake ||
   positionDetailsPendingHasContent(val);

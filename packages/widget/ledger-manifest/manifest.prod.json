@@ -19,6 +19,7 @@
     }
   },
   "permissions": [
+    "account.getPublicKey",
     "account.list",
     "account.receive",
     "account.request",

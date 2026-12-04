@@ -106,7 +106,6 @@ export type WalletEvmTransactionInput = WalletEvmTransactionInputCommon &
   );
 
 type WalletSignTransactionInputFields = {
-  readonly ledgerHwAppId: string | null;
   readonly network: Network;
   readonly tx: NonNullable<LegacyTransaction["unsignedTransaction"]>;
 };

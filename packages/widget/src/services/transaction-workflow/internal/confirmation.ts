@@ -9,20 +9,20 @@ import {
 import { BorrowOperations, YieldOperations } from "../../api/operations";
 import { EvmRpc } from "../../evm-rpc/evm-rpc";
 import {
-  type DirectTransactionLedger,
+  type DirectTransactionRecord,
   TransactionConfirmationError,
   type TransactionConfirmationOutcome,
   type TransactionWorkflowContext,
   type TransactionWorkflowInput,
 } from "../transaction-workflow-model";
 import { requireCurrentWorkflow } from "./current";
-import { recordDirectTransaction } from "./ledger";
 import {
   confirmCurrentTransactionWorkflowTransaction,
   isTransactionWorkflowDoneStatus,
   reconcileBorrowTransactionWorkflowBatch,
   updateCurrentTransactionWorkflowTransaction,
 } from "./model";
+import { recordDirectTransaction } from "./record";
 
 class ConfirmationPendingError extends Data.TaggedError(
   "ConfirmationPendingError"
@@ -50,12 +50,12 @@ export const makeConfirmCurrent = Effect.gen(function* () {
     context,
     input,
     latestContextRef,
-    ledger,
+    record,
   }: {
     readonly context: TransactionWorkflowContext;
     readonly input: TransactionWorkflowInput;
     readonly latestContextRef: Ref.Ref<TransactionWorkflowContext>;
-    readonly ledger: DirectTransactionLedger;
+    readonly record: DirectTransactionRecord;
   }) {
     const current = yield* requireCurrentWorkflow(context);
     const { batch, transaction, workflowId } = current;
@@ -102,7 +102,7 @@ export const makeConfirmCurrent = Effect.gen(function* () {
 
       if (outcome !== "Confirmed") {
         // Nothing was spent, so Retry signs it again.
-        yield* recordDirectTransaction(ledger, direct, null);
+        yield* recordDirectTransaction(record, direct, null);
         yield* Ref.update(latestContextRef, (latest) =>
           updateCurrentTransactionWorkflowTransaction({
             context: latest,
@@ -122,7 +122,7 @@ export const makeConfirmCurrent = Effect.gen(function* () {
           : makeError("Dropped", "The transaction was dropped.", {});
       }
 
-      yield* recordDirectTransaction(ledger, direct, {
+      yield* recordDirectTransaction(record, direct, {
         _tag: "Confirmed",
         hash,
       });

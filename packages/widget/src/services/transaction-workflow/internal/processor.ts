@@ -5,7 +5,7 @@ import {
   getCurrentTransactionWorkflowBatch,
   getCurrentTransactionWorkflowTransaction,
   isFinalizePending,
-  makeDirectTransactionLedger,
+  makeDirectTransactionRecord,
   type TransactionWorkflowContext,
   type TransactionWorkflowInput,
   TransactionWorkflowInvariantError,
@@ -49,10 +49,10 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     readonly stateRef: SubscriptionRef.SubscriptionRef<TransactionWorkflowState>;
   }) => {
     // Only a confidential workflow holds Direct transactions.
-    const ledger =
+    const record =
       input._tag === "Confidential"
-        ? input.ledger
-        : makeDirectTransactionLedger();
+        ? input.record
+        : makeDirectTransactionRecord();
 
     /**
      * A failed action still changed the wallet if any of its transactions
@@ -151,7 +151,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
               prepareAndSign({
                 context,
                 expectedOwner: input.walletScope,
-                ledger,
+                record,
                 // The wallet's answer is the workflow's at once: a workflow
                 // ending before Submitting still holds a broadcast hash to
                 // register as a Held Hash.
@@ -204,7 +204,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     const submit = (context: TransactionWorkflowContext): Effect.Effect<void> =>
       runStage({
         active: { _tag: "Submitting", context },
-        operation: submitCurrent({ context, ledger }),
+        operation: submitCurrent({ context, record }),
         onFailure: (error) =>
           SubscriptionRef.set(stateRef, {
             _tag: "SubmissionFailed",
@@ -226,7 +226,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
               context,
               input,
               latestContextRef,
-              ledger,
+              record,
             }),
             onFailure: (error) =>
               Ref.get(latestContextRef).pipe(

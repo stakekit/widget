@@ -41,6 +41,27 @@ export class WalletBroadcastError extends Data.TaggedError(
   readonly customMessage: string | null;
 }> {}
 
+/**
+ * The wallet cannot sign this transaction as the API built it; signing it
+ * again gives the same answer, so only a different transaction can help.
+ */
+export class WalletTransactionUnsupportedError extends Data.TaggedError(
+  "WalletTransactionUnsupportedError"
+)<{
+  readonly cause: unknown;
+}> {}
+
+/**
+ * The hardware wallet's `app` refused a transaction that needs blind signing
+ * (contract data) while that setting is off; nothing was signed or sent.
+ */
+export class WalletBlindSigningDisabledError extends Data.TaggedError(
+  "WalletBlindSigningDisabledError"
+)<{
+  readonly app: string;
+  readonly cause: unknown;
+}> {}
+
 /** The user declined the request in the wallet; nothing was signed or sent. */
 export class WalletRequestCancelledError extends Data.TaggedError(
   "WalletRequestCancelledError"

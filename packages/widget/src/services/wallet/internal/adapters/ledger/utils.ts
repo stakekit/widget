@@ -17,9 +17,9 @@ import type { SubstrateChainsMap } from "../substrate/chains";
 import {
   ledgerChainPriority,
   type SupportedLedgerFamiliesWithCurrency,
-  type SupportedLedgerLiveFamilies,
   supportedLedgerFamiliesWithCurrency,
 } from "./chains";
+import type { SupportedLedgerLiveFamilies } from "./ledger-live-currencies";
 
 /** Ledger currency id to its crypto-currency family; token currencies map to their parent's family. */
 export type LedgerCurrencyFamilies = Map<

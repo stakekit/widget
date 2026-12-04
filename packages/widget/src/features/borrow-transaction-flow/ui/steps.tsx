@@ -94,7 +94,7 @@ export const BorrowStepsPage = () => {
       }))}
       numbered
       error={execution.error}
-      retry={execution.error ? execution.retry : null}
+      retry={execution.retryable ? execution.retry : null}
       retryHostHook="borrow-steps-retry"
       sent={execution.sent}
       // Borrow actions are not continued from Activity.

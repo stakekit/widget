@@ -6,7 +6,6 @@ import { vi } from "vitest";
 import type { Network } from "../../../src/domain/network/network";
 import { makePrepareLedgerLiveTransaction } from "../../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction";
 import { getConfig as getSubstrateConfig } from "../../../src/services/wallet/internal/adapters/substrate/config";
-import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions";
 import { runWalletEffect } from "../../utils/run-wallet-effect";
 import { unusedWalletConnectProtocol } from "../../utils/wallet-connect";
 
@@ -25,7 +24,7 @@ const encodeSignedExtrinsic = vi.hoisted(() =>
   vi.fn(() => "0xencoded-extrinsic")
 );
 
-const buildPolkadotLedgerTransaction = vi.hoisted(() =>
+const convertPolkadotLedgerTransaction = vi.hoisted(() =>
   vi.fn(() => Result.succeed({ family: "polkadot" } as RawTransaction))
 );
 
@@ -43,7 +42,7 @@ vi.mock(
   () => {
     evaluated.polkadotLedgerTransaction += 1;
 
-    return { buildPolkadotLedgerTransaction };
+    return { convertPolkadotLedgerTransaction };
   }
 );
 
@@ -138,27 +137,6 @@ const polkadotLedgerTx = JSON.stringify({
   tx: signerPayload,
 });
 
-const txMeta = {
-  actionId: "action-id",
-  actionType: "STAKE",
-  address: "address",
-  amount: "1",
-  amountRaw: "1000",
-  annotatedTransaction: null,
-  gasEstimate: undefined,
-  inputToken: {
-    decimals: 10,
-    name: "Polkadot",
-    network: "polkadot",
-    symbol: "DOT",
-  },
-  providersDetails: [],
-  rawArguments: null,
-  structuredTransaction: null,
-  txId: "tx-id",
-  txType: "STAKE",
-} as unknown as YieldTransactionMeta;
-
 describe("Polkadot registry lazy load", () => {
   it.live(
     "builds Substrate wallets and signs pre-encoded transactions without the registry",
@@ -206,29 +184,24 @@ describe("Polkadot registry lazy load", () => {
   );
 
   it.live(
-    "prepares non-Polkadot Ledger transactions without the Polkadot builder",
+    "prepares non-Polkadot Ledger transactions without the Polkadot converter",
     () =>
       Effect.gen(function* () {
         const prepareTransaction = yield* makePrepareLedgerLiveTransaction;
 
         expect(evaluated.polkadotLedgerTransaction).toBe(0);
 
-        yield* prepareTransaction({
-          family: "yield",
-          network: "cosmos",
-          tx: "{}",
-          txMeta: {
-            ...txMeta,
-            rawArguments: { validatorAddress: "cosmosvaloper1validator" },
-          } as YieldTransactionMeta,
-        });
+        // Whether the cosmos converter accepts it does not matter here.
+        yield* Effect.exit(
+          prepareTransaction({ family: "yield", network: "cosmos", tx: "{}" })
+        );
 
         expect(evaluated.polkadotLedgerTransaction).toBe(0);
       })
   );
 
   it.live(
-    "loads the Polkadot Ledger builder once, on the first Polkadot transaction",
+    "loads the Polkadot Ledger converter once, on the first Polkadot transaction",
     () =>
       Effect.gen(function* () {
         const prepareTransaction = yield* makePrepareLedgerLiveTransaction;
@@ -237,21 +210,19 @@ describe("Polkadot registry lazy load", () => {
           family: "yield",
           network: "polkadot",
           tx: polkadotLedgerTx,
-          txMeta,
         });
 
         expect(evaluated.polkadotLedgerTransaction).toBe(1);
-        expect(buildPolkadotLedgerTransaction).toHaveBeenCalledTimes(1);
+        expect(convertPolkadotLedgerTransaction).toHaveBeenCalledTimes(1);
 
         yield* prepareTransaction({
           family: "yield",
           network: "polkadot",
           tx: polkadotLedgerTx,
-          txMeta,
         });
 
         expect(evaluated.polkadotLedgerTransaction).toBe(1);
-        expect(buildPolkadotLedgerTransaction).toHaveBeenCalledTimes(2);
+        expect(convertPolkadotLedgerTransaction).toHaveBeenCalledTimes(2);
       })
   );
 });

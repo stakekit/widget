@@ -113,7 +113,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
       transaction.meta.submissionIndex === null
         ? transaction.meta.signedTx
         : null;
-    // No API records a Direct transaction; its Ledger holds the hash.
+    // No API records a Direct transaction; its Record holds the hash.
     if (!transaction || !hash || transaction.source._tag === "Direct") {
       return Effect.void;
     }

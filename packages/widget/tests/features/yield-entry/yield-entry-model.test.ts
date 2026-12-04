@@ -69,6 +69,7 @@ const entryInput = ({
   amount = "0",
   availableAmount = new BigNumber(2),
   connected = true,
+  isLedgerLive = false,
   token = eth,
   useMaxAmount = false,
   yieldDto = nativeYield,
@@ -76,6 +77,7 @@ const entryInput = ({
   readonly amount?: string;
   readonly availableAmount?: BigNumber | null;
   readonly connected?: boolean;
+  readonly isLedgerLive?: boolean;
   readonly token?: Token;
   readonly useMaxAmount?: boolean;
   readonly yieldDto?: typeof nativeYield;
@@ -107,7 +109,7 @@ const entryInput = ({
     wallet: {
       additionalAddresses: null,
       address: connected ? address : null,
-      isLedgerLive: false,
+      isLedgerLive,
     },
   }) as const;
 
@@ -462,6 +464,41 @@ describe("Enter input token", () => {
         submitted: false,
       }).validation.errors.stakeAmountGreaterThanAvailableAmount
     ).toBe(true);
+  });
+});
+
+describe("Ledger Live entry", () => {
+  const ledgerLiveYield = (supportsLedgerWalletApi: boolean) =>
+    yieldApiYieldFixture({
+      mechanics: {
+        ...yieldApiYieldDtoFixture().mechanics,
+        supportsLedgerWalletApi,
+      },
+    });
+  const project = (yieldDto: typeof nativeYield) =>
+    projectYieldEntry({
+      input: entryInput({ amount: "1", isLedgerLive: true, yieldDto }),
+      submitted: false,
+    });
+
+  it("enters a yield Ledger Live supports without a Ledger compatibility flag", () => {
+    expect(
+      project(ledgerLiveYield(true)).preparation?.command.arguments
+    ).toEqual({
+      amount: "1",
+      inputToken: "0x",
+    });
+  });
+
+  it("refuses a yield Ledger Live cannot enter, saying so on the call to action", () => {
+    const projection = project(ledgerLiveYield(false));
+
+    expect(projection.preparation).toBeNull();
+    expect(projection.cta).toMatchObject({
+      _tag: "Submit",
+      blocker: "LedgerLiveUnsupported",
+      disabled: true,
+    });
   });
 });
 

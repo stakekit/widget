@@ -6,10 +6,8 @@ import type { Chain } from "viem";
 import type { CreateConnectorFn } from "wagmi";
 import { createConnector } from "wagmi";
 
-import {
-  WalletAddress,
-  type WalletAddress as WalletAddressType,
-} from "../../../../../domain/identity/identifiers";
+import { WalletAddress } from "../../../../../domain/identity/identifiers";
+import { AdditionalAddresses } from "../../../../../domain/wallet/address";
 import type {
   WalletAvailability,
   WalletDescriptor,
@@ -29,6 +27,7 @@ import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
 import type { CosmosChainsAssets, CosmosChainsMap } from "./chains";
 import type { CosmosChainWallet, ExtraProps } from "./cosmos-connector-meta";
 import { configMeta } from "./cosmos-connector-meta";
+import type { PublicKeyStore } from "./public-key-store";
 
 export type CosmosWalletConnection = Readonly<{
   address: string;
@@ -94,17 +93,14 @@ export const createCosmosConnector = ({
   wallet,
   cosmosChainsMap,
   cosmosWagmiChains,
-  persistPublicKey,
+  publicKeys,
   runWalletEffect,
 }: {
   wallet: CosmosWallet;
   cosmosChainsMap: Partial<CosmosChainsMap>;
   cosmosWagmiChains: Chain[];
   runWalletEffect: RunWalletEffect;
-  persistPublicKey: (input: {
-    readonly address: WalletAddressType;
-    readonly publicKey: string;
-  }) => Promise<void>;
+  publicKeys: PublicKeyStore;
 }): WalletDescriptor => ({
   id: wallet.id,
   name: wallet.name,
@@ -148,10 +144,12 @@ export const createCosmosConnector = ({
       const persistAccountPublicKey = async (signer: CosmosChainWallet) => {
         const { address, pubkey } = await runWalletEffect(signer.getAccount);
 
-        await persistPublicKey({
-          address: Schema.decodeSync(WalletAddress)(address),
-          publicKey: toBase64(pubkey),
-        });
+        await runWalletEffect(
+          publicKeys.persist({
+            address: Schema.decodeSync(WalletAddress)(address),
+            publicKey: toBase64(pubkey),
+          })
+        );
       };
 
       const connect: ReturnType<CreateConnectorFn>["connect"] = async (
@@ -274,7 +272,28 @@ export const createCosmosConnector = ({
           await session.disconnect(currentChain);
         },
         signTransaction,
-        toBase64,
+        // The stored key first: reading it from the signer may prompt.
+        additionalAddresses: (address) =>
+          Effect.gen(function* () {
+            const signer = chainWallet.get();
+            if (!signer) return null;
+            const storedPublicKey = yield* publicKeys.read(address);
+            const cosmosPubKey = storedPublicKey
+              ? storedPublicKey
+              : toBase64((yield* signer.getAccount).pubkey);
+            return yield* Schema.decodeEffect(AdditionalAddresses)({
+              cosmosPubKey,
+            });
+          }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new WalletIntegrationError({
+                  cause,
+                  message: "could not read the Cosmos public key",
+                  operation: "cosmos-additional-addresses",
+                })
+            )
+          ),
       };
     }),
 });

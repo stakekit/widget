@@ -184,7 +184,6 @@ describe("Stellar wallet driver", () => {
           yield* makeStellarWalletDriver({ connector }).signTransaction({
             address: stellarAddress,
             family: "yield",
-            ledgerHwAppId: null,
             network: "stellar",
             tx: "unsigned-xdr",
             txMeta: {} as never,
@@ -217,7 +216,6 @@ describe("Stellar wallet driver", () => {
           makeStellarWalletDriver({ connector }).signTransaction({
             address: stellarAddress,
             family: "yield",
-            ledgerHwAppId: null,
             network: "stellar-testnet",
             tx: "unsigned-xdr",
             txMeta: {} as never,
@@ -244,7 +242,6 @@ describe("Stellar wallet driver", () => {
           makeStellarWalletDriver({ connector }).signTransaction({
             address: stellarAddress,
             family: "yield",
-            ledgerHwAppId: null,
             network: "stellar",
             tx: "unsigned-xdr",
             txMeta: {} as never,

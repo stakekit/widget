@@ -31,7 +31,7 @@ import type {
 } from "../wallet/wallet-errors";
 import type { YieldActionMeta } from "../wallet/wallet-transactions";
 
-export type DirectTransactionRecord = Readonly<{
+export type DirectTransactionOutcome = Readonly<{
   readonly _tag: "Confirmed" | "Sent";
   readonly hash: TransactionHash;
   /** What was sent, so a later confirm can resume it without planning again. */
@@ -42,14 +42,14 @@ export type DirectTransactionRecord = Readonly<{
  * The Direct transactions a Flow Session already broadcast. It outlives each
  * workflow, so confirming again resumes them instead of signing them again.
  */
-export type DirectTransactionLedger = Ref.Ref<
-  ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>
+export type DirectTransactionRecord = Ref.Ref<
+  ReadonlyMap<DirectTransaction["id"], DirectTransactionOutcome>
 >;
 
-export const makeDirectTransactionLedger = (): DirectTransactionLedger =>
-  Ref.makeUnsafe<ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>>(
-    new Map()
-  );
+export const makeDirectTransactionRecord = (): DirectTransactionRecord =>
+  Ref.makeUnsafe<
+    ReadonlyMap<DirectTransaction["id"], DirectTransactionOutcome>
+  >(new Map());
 
 type YieldTransactionWorkflowInputFields = {
   readonly actionMeta: YieldActionMeta;
@@ -136,7 +136,7 @@ type ConfidentialTransactionWorkflowInputFields = YieldActionFacts & {
   readonly finalizeUnwrap?: Readonly<{
     readonly chainId: ConfidentialChainId;
   }> | null;
-  readonly ledger: DirectTransactionLedger;
+  readonly record: DirectTransactionRecord;
   readonly preparation: ConfidentialPreparation;
   /**
    * The action Review already created from `preparation`, if it could; the
@@ -160,7 +160,7 @@ export class ConfidentialTransactionWorkflowInput extends Data.TaggedClass(
       conversion: [...input.conversion],
       finalizeUnwrap: input.finalizeUnwrap ?? null,
       inputToken: input.inputToken,
-      ledger: input.ledger,
+      record: input.record,
       preparation: input.preparation,
       prepared: input.prepared ?? null,
       providersDetails: input.providersDetails,
@@ -264,6 +264,13 @@ export type TransactionSignFailureReason =
   | { readonly _tag: "DecodeFailed"; readonly cause: Schema.SchemaError }
   /** A Direct transaction's gas or fees could not be estimated. */
   | { readonly _tag: "EstimateFailed"; readonly cause: EvmRpcError }
+  /**
+   * Ledger Live cannot sign the transaction as the API built it; signing it
+   * again gives the same answer.
+   */
+  | { readonly _tag: "LedgerLiveUnsupportedTransaction" }
+  /** The Ledger's `app` needs blind signing turned on to sign this. */
+  | { readonly _tag: "BlindSigningDisabled"; readonly app: string }
   /** The user declined in the wallet; nothing was signed or sent. */
   | {
       readonly _tag: "WalletRequestCancelled";
@@ -306,6 +313,10 @@ const transactionSignFailureMessage = (
       "This borrow transaction requires an unsupported signing method.",
     DecodeFailed: () => "The transaction payload could not be decoded.",
     EstimateFailed: () => "The transaction could not be estimated.",
+    LedgerLiveUnsupportedTransaction: () =>
+      "Ledger Live cannot sign this transaction.",
+    BlindSigningDisabled: ({ app }) =>
+      `Blind signing is disabled in the ${app} app on the Ledger.`,
     WalletRequestCancelled: () => "The request was cancelled in the wallet.",
     WalletOperationFailed: ({ operation }) =>
       Match.value(operation).pipe(
@@ -323,6 +334,8 @@ export class TransactionSignError extends Data.TaggedError(
   readonly message: string;
   readonly network: Network;
   readonly reason: TransactionSignFailureReason;
+  /** False when signing again gives the same answer, so retrying cannot help. */
+  readonly retryable: boolean;
   readonly transactionId: TransactionWorkflowTransactionId | null;
   readonly workflowId: TransactionWorkflowId;
 }> {}
@@ -337,6 +350,7 @@ export const makeTransactionSignError = (input: {
   new TransactionSignError({
     ...input,
     message: transactionSignFailureMessage(input.reason),
+    retryable: input.reason._tag !== "LedgerLiveUnsupportedTransaction",
   });
 
 export const getTransactionSignCustomMessage = (

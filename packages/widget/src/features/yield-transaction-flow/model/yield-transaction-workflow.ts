@@ -239,7 +239,7 @@ export const getYieldTransactionStepsView = (
     ),
     retryable:
       (machineState._tag === "PrepareFailed" && machineState.error.retryable) ||
-      machineState._tag === "SignFailed" ||
+      (machineState._tag === "SignFailed" && machineState.error.retryable) ||
       machineState._tag === "SubmissionFailed" ||
       machineState._tag === "ConfirmationFailed" ||
       machineState._tag === "AdvanceFailed",

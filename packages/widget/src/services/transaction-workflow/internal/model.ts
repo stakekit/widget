@@ -6,7 +6,7 @@ import type { YieldAction } from "../../../domain/earn/action-models";
 import { TransactionWorkflowId } from "../../../domain/identity/identifiers";
 import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope";
 import {
-  type DirectTransactionRecord,
+  type DirectTransactionOutcome,
   getCurrentTransactionWorkflowBatch,
   getCurrentTransactionWorkflowTransaction,
   type TransactionWorkflowContext,
@@ -68,7 +68,7 @@ const toTransaction = (
 });
 
 /**
- * A Direct transaction resumes from what its Ledger recorded: a sent one is
+ * A Direct transaction resumes from what its Record recorded: a sent one is
  * confirmed by its hash, a confirmed one is done. Until a wrap was sent, an
  * approval that confirmed earlier proves nothing about the allowance now, so
  * it is checked again; once one was, the wrap spent what the approval set.
@@ -78,7 +78,7 @@ const toDirectTransaction = ({
   transaction,
   wrapped,
 }: {
-  readonly recorded: DirectTransactionRecord | undefined;
+  readonly recorded: DirectTransactionOutcome | undefined;
   readonly transaction: DirectTransaction;
   readonly wrapped: boolean;
 }): TransactionWorkflowTransaction => {
@@ -252,7 +252,7 @@ const withCurrentTransaction = (
 
 const initializeTransactionWorkflowContext = (
   input: TransactionWorkflowInput,
-  recorded: ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>
+  recorded: ReadonlyMap<DirectTransaction["id"], DirectTransactionOutcome>
 ): TransactionWorkflowContext =>
   Match.value(input).pipe(
     Match.tag("Yield", (input) =>
@@ -314,13 +314,13 @@ const shouldConfirmWithoutSigning = (
 
 /**
  * The state a workflow starts in. A confidential one resumes the Direct
- * transactions its Ledger `recorded`.
+ * transactions its Record `recorded`.
  */
 export const initializeTransactionWorkflow = (
   input: TransactionWorkflowInput,
   recorded: ReadonlyMap<
     DirectTransaction["id"],
-    DirectTransactionRecord
+    DirectTransactionOutcome
   > = new Map()
 ): TransactionWorkflowState => {
   const context = initializeTransactionWorkflowContext(input, recorded);
@@ -664,7 +664,7 @@ export const getNextTransactionWorkflowStage = (
     case "PrepareFailed":
       return retry && state.error.retryable ? { _tag: "Prepare" } : null;
     case "SignFailed":
-      return retry ? { _tag: "Sign" } : null;
+      return retry && state.error.retryable ? { _tag: "Sign" } : null;
     case "SubmissionFailed":
       if (!retry) return null;
       // A Direct broadcast the node refused cannot be sent again as signed.

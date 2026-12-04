@@ -597,6 +597,7 @@
       "below_minimum": "Below minimum",
       "enter_amount": "Enter an amount",
       "insufficient_token": "Insufficient {{symbol}}",
+      "ledger_live_unsupported": "Not available in Ledger Live",
       "select_provider": "Select a provider",
       "select_validator": "Select a validator",
       "verify_identity": "Verify identity first",
@@ -1411,6 +1412,8 @@
       "disconnected": "Your wallet disconnected. Reconnect it and try again.",
       "estimate_failed": "The network fee couldn't be estimated. Try again.",
       "unsignable": "This transaction can't be signed. Go back and try again.",
+      "ledger_live_unsupported": "Ledger Live can't sign this transaction.",
+      "blind_signing_disabled": "Enable blind signing in the {{app}} app on your Ledger, then try again.",
       "prepare_failed": "This transaction couldn't be prepared. Try again.",
       "not_sent": "The transaction couldn't be sent. Try again.",
       "failed": "The transaction failed. Try again.",
@@ -1640,6 +1643,10 @@
     "under_maintenance": {
       "title": "Under maintenance",
       "description": "Yield.xyz is down for routine maintenance and should be back in about 5–10 minutes."
+    },
+    "ledger_live_update_required": {
+      "title": "Update Ledger Live",
+      "description": "Update Ledger Live to version {{version}} or later to continue."
     },
     "network_not_supported": {
       "title": "Network not supported",

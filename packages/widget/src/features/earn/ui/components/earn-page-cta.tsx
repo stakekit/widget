@@ -22,6 +22,8 @@ const blockerLabel = (
       return t("details.cta_blocker.enter_amount");
     case "InsufficientBalance":
       return t("details.cta_blocker.insufficient_token", { symbol });
+    case "LedgerLiveUnsupported":
+      return t("details.cta_blocker.ledger_live_unsupported");
     case "SelectProvider":
       return t("details.cta_blocker.select_provider");
     case "SelectValidator":

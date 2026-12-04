@@ -114,6 +114,29 @@ describe("Transaction failure copy", () => {
     ).toEqual({ cancelled: false, detail: null, message });
   });
 
+  it("says Ledger Live can't sign a transaction it refused", () => {
+    const error = signError({ _tag: "LedgerLiveUnsupportedTransaction" });
+
+    expect(describeTransactionFailure(t, error)).toEqual({
+      cancelled: false,
+      detail: null,
+      message: "Ledger Live can't sign this transaction.",
+    });
+    expect(error.retryable).toBe(false);
+  });
+
+  it("names the Ledger app whose blind signing must be enabled", () => {
+    const error = signError({ _tag: "BlindSigningDisabled", app: "Ethereum" });
+
+    expect(describeTransactionFailure(t, error)).toEqual({
+      cancelled: false,
+      detail: null,
+      message:
+        "Enable blind signing in the Ethereum app on your Ledger, then try again.",
+    });
+    expect(error.retryable).toBe(true);
+  });
+
   it("names an on-chain failure with its short reason", () => {
     expect(
       describeTransactionFailure(

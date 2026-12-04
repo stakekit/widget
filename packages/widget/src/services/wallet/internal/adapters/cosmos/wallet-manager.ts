@@ -3,7 +3,6 @@ import { Logger, WalletManager } from "@cosmos-kit/core";
 import { wallets as keplrWallets } from "@cosmos-kit/keplr-extension";
 import { wallets as leapWallets } from "@cosmos-kit/leap-extension";
 
-import type { WalletAddress } from "../../../../../domain/identity/identifiers";
 import { config } from "../../../../../shared/config/widget-defaults";
 import type { Chain, WalletList } from "../../../wallet-descriptors";
 import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol";
@@ -16,16 +15,14 @@ import {
 } from "./chains/chain-registry";
 import { type CosmosWallet, createCosmosConnector } from "./cosmos-connector";
 import { makeExtensionWallet } from "./extension-wallet";
+import type { PublicKeyStore } from "./public-key-store";
 import { makeCosmosWalletConnectWallet } from "./wallet-connect";
 
 export type CosmosWalletManagerOptions = {
   cosmosChainsMap: Partial<CosmosChainsMap>;
   walletConnectProtocol: WalletConnectProtocol;
   runWalletEffect: RunWalletEffect;
-  persistPublicKey: (input: {
-    readonly address: WalletAddress;
-    readonly publicKey: string;
-  }) => Promise<void>;
+  publicKeys: PublicKeyStore;
 };
 
 const cosmosHubRank = (chain: CosmosChainsAssets) =>
@@ -33,7 +30,7 @@ const cosmosHubRank = (chain: CosmosChainsAssets) =>
 
 export const getWalletManager = ({
   cosmosChainsMap,
-  persistPublicKey,
+  publicKeys,
   walletConnectProtocol,
   runWalletEffect,
 }: CosmosWalletManagerOptions): {
@@ -75,7 +72,7 @@ export const getWalletManager = ({
           wallet: wallet(),
           cosmosChainsMap,
           cosmosWagmiChains,
-          persistPublicKey,
+          publicKeys,
           runWalletEffect,
         })
     ),

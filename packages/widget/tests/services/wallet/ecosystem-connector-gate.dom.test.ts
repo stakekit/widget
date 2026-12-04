@@ -26,6 +26,7 @@ import {
   buildWagmiConfig,
 } from "../../../src/services/wallet/internal/runtime/wagmi-config";
 import { WalletIntegrationError } from "../../../src/services/wallet/wallet-errors";
+import { makeTestPublicKeyStore } from "../../utils/public-key-store";
 import { runWalletEffect } from "../../utils/run-wallet-effect";
 import { unusedWalletConnectProtocol } from "../../utils/wallet-connect";
 import { stubWalletModal } from "../../utils/wallet-modal";
@@ -195,7 +196,7 @@ const buildControllerEffect = (
         institutionalWallets: false,
         isLedgerLive: false,
         isSafe: false,
-        persistPublicKey: () => Effect.void,
+        publicKeys: makeTestPublicKeyStore().store,
         queryParams,
         solana: null,
         tonConnectManifestUrl: undefined,
@@ -367,7 +368,7 @@ describe("ecosystem connector gate", () => {
         const before = evaluated.cosmosWalletManager;
         const cosmosOptions = {
           enabledNetworks: cosmosNetworks,
-          persistPublicKey: async () => undefined,
+          publicKeys: makeTestPublicKeyStore().store,
           walletConnectProtocol: unusedWalletConnectProtocol,
           runWalletEffect,
         } as const;
@@ -477,7 +478,7 @@ describe("ecosystem connector gate", () => {
         const result = yield* getCosmosConfig({
           buildConnectors: true,
           enabledNetworks: cosmosNetworks,
-          persistPublicKey: async () => undefined,
+          publicKeys: makeTestPublicKeyStore().store,
           walletConnectProtocol: unusedWalletConnectProtocol,
           runWalletEffect,
         }).pipe(

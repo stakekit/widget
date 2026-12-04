@@ -14,7 +14,6 @@ import {
 } from "../../domain/wallet/wallet-scope";
 import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations";
 import { WidgetConfigService } from "../config/widget-config";
-import { WidgetPersistence } from "../persistence/widget-persistence";
 import { ExternalProviderError } from "./external-provider";
 import { areExternalProviderChainsEnabled } from "./internal/adapters/external-provider";
 import { isLedgerLiveConnector } from "./internal/adapters/ledger/ledger-live-connector-meta";
@@ -107,7 +106,6 @@ const classifySigningFailure =
 
 const makeWalletService = Effect.fn("makeWalletService")(function* () {
   const modal = yield* WalletModal;
-  const persistence = yield* WidgetPersistence;
   const storageCleanup = yield* WalletStorageCleanup;
   const accountOperations = yield* makeScopedSerialOperations();
   const connectionOperations = yield* makeScopedSerialOperations();
@@ -126,7 +124,6 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
   const state = yield* makeWalletStateRuntime({
     controller: bootstrap.controller,
     core: bootstrap.core,
-    readStoredPublicKeys: persistence.readStoredPublicKeys,
   }).pipe(
     Effect.mapError((cause) =>
       WalletBootstrapError.make({ cause, stage: "wallet-state" })

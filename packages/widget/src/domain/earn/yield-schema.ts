@@ -179,6 +179,13 @@ export const EarnYield = Schema.Struct({
     arguments: Schema.optionalKey(EarnYieldArguments),
     gasFeeToken: Token,
     requirements: Schema.optionalKey(EarnYieldRequirements),
+    // A malformed flag only reads as unsupported in Ledger Live.
+    supportsLedgerWalletApi: Schema.optionalKey(
+      TolerantNullOr(Schema.Boolean, {
+        operation: "yield",
+        field: "supportsLedgerWalletApi",
+      })
+    ),
   }),
   metadata: EarnYieldMetadata,
   outputToken: Schema.optionalKey(Token),

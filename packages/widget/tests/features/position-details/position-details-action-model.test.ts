@@ -499,6 +499,7 @@ describe("Position Details action model", () => {
       resolvePositionDetailsActionCapabilities({
         ...singleToken,
         canUnstake: true,
+        isLedgerLive: false,
       }).canExit
     ).toBe(true);
 
@@ -513,6 +514,7 @@ describe("Position Details action model", () => {
       resolvePositionDetailsActionCapabilities({
         ...twoTokens,
         canUnstake: true,
+        isLedgerLive: false,
       }).canExit
     ).toBe(false);
   });
@@ -720,8 +722,11 @@ describe("Position Details action model", () => {
     );
 
     expect(
-      resolvePositionDetailsActionCapabilities({ ...view, canUnstake: true })
-        .canExit
+      resolvePositionDetailsActionCapabilities({
+        ...view,
+        canUnstake: true,
+        isLedgerLive: false,
+      }).canExit
     ).toBe(true);
     expect(view.unstakeToken?.symbol).toBe(cShare.symbol);
   });

@@ -1,6 +1,5 @@
 import { Effect } from "effect";
 
-import type { WalletAddress } from "../../../../../domain/identity/identifiers";
 import type { Network } from "../../../../../domain/network/network";
 import {
   type WalletCosmosNetwork,
@@ -8,8 +7,6 @@ import {
 } from "../../../../../domain/wallet/network";
 import type { Chain, WalletList } from "../../../wallet-descriptors";
 import { WalletIntegrationError } from "../../../wallet-errors";
-import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
 import type {
   CosmosChainEntry,
   CosmosChainsAssets,
@@ -29,7 +26,7 @@ const logCosmosConnectorFailure = (operation: string, cause: unknown) =>
 
 const loadCosmosConnector = Effect.fn("loadCosmosConnector")(function* ({
   cosmosChainsMap,
-  persistPublicKey,
+  publicKeys,
   walletConnectProtocol,
   runWalletEffect,
 }: CosmosWalletManagerOptions) {
@@ -56,7 +53,7 @@ const loadCosmosConnector = Effect.fn("loadCosmosConnector")(function* ({
     try: () =>
       walletManagerModule.getWalletManager({
         cosmosChainsMap,
-        persistPublicKey,
+        publicKeys,
         walletConnectProtocol,
         runWalletEffect,
       }),
@@ -136,18 +133,15 @@ const setCosmosChainEntry = <Key extends WalletCosmosNetwork>(
 const queryFn = ({
   buildConnectors,
   enabledNetworks,
-  persistPublicKey,
+  publicKeys,
   walletConnectProtocol,
   runWalletEffect,
-}: {
+}: Pick<
+  CosmosWalletManagerOptions,
+  "publicKeys" | "runWalletEffect" | "walletConnectProtocol"
+> & {
   buildConnectors: boolean;
   enabledNetworks: ReadonlySet<Network>;
-  walletConnectProtocol: WalletConnectProtocol;
-  runWalletEffect: RunWalletEffect;
-  persistPublicKey: (input: {
-    readonly address: WalletAddress;
-    readonly publicKey: string;
-  }) => Promise<void>;
 }) =>
   Effect.gen(function* () {
     const networks = enabledNetworks;
@@ -199,7 +193,7 @@ const queryFn = ({
 
     const connector = yield* loadCosmosConnector({
       cosmosChainsMap,
-      persistPublicKey,
+      publicKeys,
       walletConnectProtocol,
       runWalletEffect,
     });
