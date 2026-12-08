@@ -6,7 +6,7 @@ import {
   type RatePart,
   type YieldRewardRate,
 } from "./reward-rate";
-import type { EarnValidator } from "./validator";
+import { type EarnValidator, isNonEarningValidator } from "./validator";
 
 /** Where a position's rate comes from. */
 export type PositionRateSources = {
@@ -18,7 +18,9 @@ export type PositionRateSources = {
    */
   readonly getShownCampaign: () => YieldCampaign | null;
   /** The validators the position is staked with; null for a provider's. */
-  readonly validators: ReadonlyArray<Pick<EarnValidator, "rewardRate">> | null;
+  readonly validators: ReadonlyArray<
+    Pick<EarnValidator, "rewardRate" | "status">
+  > | null;
   readonly yieldRewardRate: YieldRewardRate;
 };
 
@@ -35,18 +37,28 @@ export type PositionRate = {
   readonly personalized: boolean;
   /** Null when there is no campaign part the wallet earns to split out. */
   readonly composition: RateComposition | null;
+  /**
+   * False when the position is staked only with Non-earning Validators, so
+   * it earns nothing whatever its rate.
+   */
+  readonly earning: boolean;
 };
 
 // The rate of a position staked with validators: the mean of those with
-// rates, in the first one's rate type.
+// rates, a Non-earning Validator counting as zero, in the first one's rate
+// type.
 const getValidatorsRate = (
   validators: PositionRateSources["validators"]
 ): RatePart | null => {
-  const rated = (validators ?? []).flatMap(({ rewardRate }) =>
-    rewardRate
+  const rated = (validators ?? []).flatMap((validator) => {
+    const { rewardRate } = validator;
+    if (isNonEarningValidator(validator)) {
+      return [{ rate: exactZero(), rateType: rewardRate?.rateType }];
+    }
+    return rewardRate
       ? [{ rate: rewardRate.total, rateType: rewardRate.rateType }]
-      : []
-  );
+      : [];
+  });
   const [first] = rated;
   if (!first) return null;
   return {
@@ -71,6 +83,9 @@ const resolvePositionRate = ({
   validators,
   yieldRewardRate,
 }: PositionRateSources): PositionRate => {
+  const earning = !(
+    validators?.length && validators.every(isNonEarningValidator)
+  );
   const balance = balanceRewardRate
     ? getRateComposition(balanceRewardRate, null)
     : null;
@@ -82,6 +97,7 @@ const resolvePositionRate = ({
       headline: balance.total,
       personalized: true,
       composition: balance,
+      earning,
     };
   }
 
@@ -95,6 +111,7 @@ const resolvePositionRate = ({
       },
       personalized: false,
       composition: null,
+      earning,
     };
   }
   const rate = balance ?? yieldRate;
@@ -102,6 +119,7 @@ const resolvePositionRate = ({
     headline: rate.total,
     personalized: false,
     composition: rate,
+    earning,
   };
 };
 

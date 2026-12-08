@@ -19,11 +19,12 @@ import { PositionDetailsSkeleton } from "./position-details-skeleton";
 import { PositionDetailsValidatorModal } from "./position-details-validator-modal";
 
 /**
- * A position's actions under its summary: first a card for each one-click
- * action the position has, such as claiming rewards, the required one
- * leading, so it stays in view above the amount form; then the amount
- * actions (exit, and entering further) as tabs, the exit selected first,
- * the selected one's form in their panel; with one action, its form alone.
+ * A position's actions under its summary: first a card for each balance
+ * offering one-click actions, such as rewards to claim, the one the page
+ * leads with first, so it stays in view above the amount form; then, under
+ * a heading that sets them apart from those cards, the amount actions
+ * (exit, and entering further) as tabs, the exit selected first, the
+ * selected one's form in their panel; with one action, its form alone.
  * With a required action, the forms' calls to action step down to secondary.
  */
 export const PositionDetailsActions = () => {
@@ -71,21 +72,33 @@ export const PositionDetailsActions = () => {
     </Stack>
   );
 
+  const amountActions =
+    actions.length > 1 && action !== undefined ? (
+      <Tabs
+        tabs={actions.map((value) => ({ value, label: labels[value] }))}
+        value={action}
+        onValueChange={setChosen}
+        label={t("position_details.actions_label")}
+      >
+        {form}
+      </Tabs>
+    ) : (
+      form
+    );
+
   return (
     <Stack gap={16}>
       <PositionDetailsPendingActions />
 
-      {actions.length > 1 && action !== undefined ? (
-        <Tabs
-          tabs={actions.map((value) => ({ value, label: labels[value] }))}
-          value={action}
-          onValueChange={setChosen}
-          label={t("position_details.actions_label")}
-        >
-          {form}
-        </Tabs>
+      {pendingActions.length > 0 && actions.length > 0 ? (
+        <Stack gap={8}>
+          <Text variant="label" tone="muted">
+            {t("position_details.manage_position")}
+          </Text>
+          {amountActions}
+        </Stack>
       ) : (
-        form
+        amountActions
       )}
 
       <PositionDetailsValidatorModal />

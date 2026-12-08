@@ -1,17 +1,27 @@
 import { Option, Record } from "effect";
 
-import { isOptionalPendingAction } from "../action/pending-action";
+import {
+  isOptionalPendingAction,
+  isRedelegation,
+} from "../action/pending-action";
 import type { YieldPendingActionType } from "../earn/action-models";
 import type { EarnBalance } from "../earn/balance";
 import { isUnfinishedInstantExit } from "../earn/confidential-balance";
+import { type EarnValidator, isNonEarningValidator } from "../earn/validator";
 
 /**
  * What a position needs of the user, named when it is known: a finished
- * unstake or withdrawal to collect, a locked balance to unlock, or a locked
- * balance with nothing to unlock yet. Any other required pending action is
- * `other`.
+ * unstake or withdrawal to collect, a locked balance to unlock, a locked
+ * balance with nothing to unlock yet, or a Redelegation away from a
+ * Non-earning Validator, which the validator's status names. Any other
+ * required pending action is `other`.
  */
-type RequiredPositionAction = "withdraw" | "unlock" | "locked" | "other";
+type RequiredPositionAction =
+  | "withdraw"
+  | "unlock"
+  | "locked"
+  | "other"
+  | "redelegate";
 
 /** What a position asks of the user. */
 export type PositionAttention = {
@@ -22,15 +32,28 @@ export type PositionAttention = {
   readonly hasPendingClaimRewards: boolean;
 };
 
+/**
+ * What a pending action's urgency reads of the balance offering it: its
+ * type, whether it is encrypted, and the status of the validators it is
+ * staked with.
+ */
+export type PendingActionBalance = Pick<EarnBalance, "isEncrypted" | "type"> & {
+  readonly validator?: Pick<EarnValidator, "status"> | undefined;
+  readonly validators?:
+    | ReadonlyArray<Pick<EarnValidator, "status">>
+    | undefined;
+};
+
 type PendingActionOfBalance = {
   readonly type: YieldPendingActionType;
-  readonly balance: Pick<EarnBalance, "isEncrypted" | "type">;
+  readonly balance: PendingActionBalance;
 };
 
 /**
- * How much a pending action asks of the user: `required`, such as a
- * withdrawal that is ready or an unlock; `claim`, rewards to claim; or
- * nothing, for an optional action or an Instant Exit already under way.
+ * How much a pending action asks of the user: `required`, a Required Pending
+ * Action such as a withdrawal that is ready, an unlock or a Redelegation
+ * away from a Non-earning Validator; `claim`, rewards to claim; or nothing,
+ * for an optional action or an Instant Exit already under way.
  */
 export type PendingActionUrgency = "required" | "claim";
 
@@ -39,6 +62,13 @@ export const getPendingActionUrgency = ({
   type,
 }: PendingActionOfBalance): PendingActionUrgency | null => {
   if (type === "CLAIM_REWARDS") return "claim";
+  if (isRedelegation(type, balance.type)) {
+    const validators = [
+      ...(balance.validator ? [balance.validator] : []),
+      ...(balance.validators ?? []),
+    ];
+    return validators.some(isNonEarningValidator) ? "required" : null;
+  }
   if (isOptionalPendingAction(type) || isUnfinishedInstantExit(balance, type)) {
     return null;
   }
@@ -47,10 +77,9 @@ export const getPendingActionUrgency = ({
 
 /**
  * A pending action that pays the user out: rewards to claim, or a finished
- * unstake or withdrawal to collect. Its amount is a gain, so it reads in the
- * success tone.
+ * unstake or withdrawal to collect.
  */
-export const isPayoutPendingAction = (type: YieldPendingActionType) =>
+const isPayoutPendingAction = (type: YieldPendingActionType) =>
   type === "CLAIM_REWARDS" ||
   type === "CLAIM_UNSTAKED" ||
   type === "WITHDRAW" ||
@@ -71,12 +100,18 @@ export const getPositionAttention = ({
   const hasUnfinishedInstantExit = pendingActions.some(({ balance, type }) =>
     isUnfinishedInstantExit(balance, type)
   );
-  const requiredTypes = pendingActions
-    .filter((action) => getPendingActionUrgency(action) === "required")
-    .map(({ type }) => type);
+  const required = pendingActions.filter(
+    (action) => getPendingActionUrgency(action) === "required"
+  );
+  const redelegations = required.filter(({ balance, type }) =>
+    isRedelegation(type, balance.type)
+  );
   const requiredAction = getRequiredPositionAction({
     hasLockedBalance: balanceTypes.includes("locked"),
-    requiredTypes,
+    requiredTypes: required
+      .filter((action) => !redelegations.includes(action))
+      .map(({ type }) => type),
+    redelegationRequired: redelegations.length > 0,
   });
 
   return {
@@ -91,18 +126,25 @@ export const getPositionAttention = ({
   };
 };
 
-/** The most pressing action a position needs, named when it is known. */
+/**
+ * The most pressing action a position needs, named when it is known. A
+ * required Redelegation names itself only when nothing else is required.
+ */
 const getRequiredPositionAction = ({
   hasLockedBalance,
+  redelegationRequired,
   requiredTypes,
 }: {
   readonly hasLockedBalance: boolean;
+  readonly redelegationRequired: boolean;
+  /** The required actions' types, Redelegations left out. */
   readonly requiredTypes: ReadonlyArray<YieldPendingActionType>;
 }): RequiredPositionAction | null => {
   if (requiredTypes.some(isPayoutPendingAction)) return "withdraw";
   if (requiredTypes.includes("UNLOCK_LOCKED")) return "unlock";
   if (hasLockedBalance) return "locked";
   if (requiredTypes.length > 0) return "other";
+  if (redelegationRequired) return "redelegate";
   return null;
 };
 

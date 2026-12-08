@@ -9,7 +9,9 @@ import {
 } from "react";
 
 import { Icon } from "../primitives/icon";
+import { radius } from "../tokens/radius.stylex";
 import { space } from "../tokens/space.stylex";
+import { Card } from "./card";
 import { disclosureStyles } from "./disclosure-styles";
 import { focusRingStyles } from "./focus-ring";
 import { useReducedMotion } from "./use-reduced-motion";
@@ -42,6 +44,12 @@ type DisclosureProps = {
   readonly leading?: ReactNode;
   /** Badges or a decorative icon after the title, such as a status. */
   readonly badges?: ReactNode;
+  /**
+   * Sets the section on a filled card of its own, its title and content at
+   * the card's inset, as a section of a page made of cards, such as a
+   * position's details beside its summary.
+   */
+  readonly framed?: boolean;
   /** Renders as the trigger's `data-testid`. */
   readonly testId?: string;
   /**
@@ -57,7 +65,8 @@ type DisclosureProps = {
 /**
  * A section that shows or hides its content, such as more details. The
  * trigger is a button whose expanded state says whether it is open; it may
- * lead with an avatar and carry badges after its title.
+ * lead with an avatar and carry badges after its title. `framed`, it is a
+ * filled card whose trigger is the card's header.
  */
 export const Disclosure = ({
   title,
@@ -67,6 +76,7 @@ export const Disclosure = ({
   defaultOpen = false,
   leading,
   badges,
+  framed = false,
   testId,
   revealKey,
 }: DisclosureProps) => {
@@ -107,7 +117,7 @@ export const Disclosure = ({
     if (revealKey) reveal();
   }, [revealKey]);
 
-  return (
+  const section = (
     <Collapsible.Root open={isOpen} onOpenChange={changeOpen}>
       {/* Full width, in a container that may scroll: the ring draws inside. */}
       <Collapsible.Trigger
@@ -115,6 +125,7 @@ export const Disclosure = ({
         data-testid={testId}
         {...stylex.props(
           disclosureStyles.trigger,
+          framed && framedStyles.trigger,
           focusRingStyles.visible,
           focusRingStyles.inset
         )}
@@ -135,10 +146,21 @@ export const Disclosure = ({
       <Collapsible.Panel
         {...stylex.props(disclosureStyles.panel, styles.panel)}
       >
-        <div {...stylex.props(disclosureStyles.content)}>{children}</div>
+        <div
+          {...stylex.props(
+            disclosureStyles.content,
+            framed && framedStyles.content
+          )}
+        >
+          {children}
+        </div>
       </Collapsible.Panel>
     </Collapsible.Root>
   );
+
+  // The card pads nothing itself: the trigger spans it to its edges, so the
+  // whole header toggles, and its ring follows the card's corners.
+  return framed ? <Card padding={0}>{section}</Card> : section;
 };
 
 const styles = stylex.create({
@@ -153,5 +175,21 @@ const styles = stylex.create({
       default: "var(--collapsible-panel-height)",
       [enteringOrLeaving]: 0,
     },
+  },
+});
+
+// At the card's inset (`Card`'s default padding), the title lines up with
+// the label of a card beside it, and the content follows it at the gap a
+// card's own blocks keep.
+const framedStyles = stylex.create({
+  trigger: {
+    borderRadius: radius.card,
+    paddingBlock: space[16],
+    paddingInline: space[16],
+  },
+  content: {
+    paddingInline: space[16],
+    paddingBottom: space[16],
+    paddingTop: space[0],
   },
 });

@@ -137,6 +137,29 @@ export const Dust: Story = {
 };
 
 /**
+ * A position that earns nothing, such as one staked only with jailed
+ * validators: the badge warns in place of the rate, and nothing is
+ * projected.
+ */
+export const NotEarning: Story = {
+  args: { badge: "Not earning", badgeTone: "warning" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const badge = canvas.getByText("Not earning");
+
+    await expect(badge).toBeVisible();
+    await expect(getComputedStyle(badge).color).not.toBe(
+      getComputedStyle(canvas.getByText("$1,234.56")).color
+    );
+  },
+};
+
+export const NotEarningDark: Story = {
+  ...NotEarning,
+  globals: { colorScheme: "dark" },
+};
+
+/**
  * Side figures sit beside the hero and extra content, such as a borrow
  * position's LTV gauge, under them.
  */

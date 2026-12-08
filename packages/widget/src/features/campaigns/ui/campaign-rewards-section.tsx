@@ -199,7 +199,7 @@ const ReadyRewards = ({
       ))}
 
       {model.metrics.length > 0 ? (
-        <MetricGroup columns={3} framed>
+        <MetricGroup columns={3}>
           {model.metrics.map((metric) => (
             <Metric
               key={metric.id}
@@ -261,7 +261,7 @@ export const CampaignRewardsSection = ({
   if (!view) return null;
 
   return (
-    <Disclosure title={t("campaign.rewards.title")} defaultOpen>
+    <Disclosure title={t("campaign.rewards.title")} defaultOpen framed>
       <Stack gap={12} testId="campaign-rewards">
         {view._tag === "Loading" ? <RewardsSkeleton /> : null}
         {view._tag === "Unavailable" ? (

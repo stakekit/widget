@@ -1,6 +1,8 @@
 import type { YieldPendingActionType } from "../../../domain/earn/action-models";
-import type { EarnBalance } from "../../../domain/earn/balance";
-import { getPendingActionUrgency } from "../../../domain/portfolio/position-callout";
+import {
+  getPendingActionUrgency,
+  type PendingActionBalance,
+} from "../../../domain/portfolio/position-callout";
 import type { PositionDetailsPageState } from "./page-state";
 
 /**
@@ -32,7 +34,7 @@ export const resolvePositionDetailsAmountActions = ({
 export const getLeadingPendingAction = <
   A extends {
     readonly pendingAction: { readonly type: YieldPendingActionType };
-    readonly yieldBalance: Pick<EarnBalance, "isEncrypted" | "type">;
+    readonly yieldBalance: PendingActionBalance;
   },
 >(
   actions: ReadonlyArray<A>

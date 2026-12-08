@@ -273,12 +273,13 @@ type PricedEarnBalance =
     ? Balance
     : never;
 
-type PositionDetailsPendingActionView = PendingActionOffer<PricedEarnBalance> &
-  Readonly<{
-    readonly amountUsd: BigNumber | null;
-    /** Whether the prices that value `amount` are in, so `amountUsd` is too. */
-    readonly amountUsdStatus: PricesStatus;
-  }>;
+export type PositionDetailsPendingActionView =
+  PendingActionOffer<PricedEarnBalance> &
+    Readonly<{
+      readonly amountUsd: BigNumber | null;
+      /** Whether the prices that value `amount` are in, so `amountUsd` is too. */
+      readonly amountUsdStatus: PricesStatus;
+    }>;
 
 export const positionDetailsPricesAtom = Atom.family(
   (key: PositionDetailsWorkflowKey) =>

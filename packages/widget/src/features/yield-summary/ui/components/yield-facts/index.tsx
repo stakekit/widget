@@ -78,6 +78,7 @@ export const YieldFactsSection = ({
       title={t("earn_details.about")}
       defaultOpen
       testId="yield-facts"
+      framed
     >
       <Stack gap={16}>
         {description || documentation ? (

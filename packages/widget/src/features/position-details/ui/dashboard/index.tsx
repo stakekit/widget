@@ -13,14 +13,16 @@ import { PositionDetailsDisclosure } from "../components/position-details-disclo
 import { PositionDetailsLoadFailed } from "../components/position-details-load-failed";
 import { PositionHeader } from "../components/position-header";
 import { PositionSummaryCard } from "../components/position-summary-card";
+import { PositionValidators } from "../components/position-validators";
 import { PositionYieldFacts } from "../components/position-yield-facts";
 import { usePositionDetails } from "../use-position-details";
 import { PositionDetailsPane } from "./components/position-details-layout";
 
 /**
  * A position's own page, laid out as the Earn tab is: its actions on the
- * left, and on the right the position, its summary, its Details and the
- * yield's facts. A flow started from an action runs its Review, Steps and
+ * left, and on the right the position as cards: its summary, its
+ * validators, its Campaign rewards, its Details and the yield's facts. A
+ * flow started from an action runs its Review, Steps and
  * Complete in the left column while the right keeps the position. The trail
  * back to the positions list always leads the page.
  */
@@ -67,7 +69,7 @@ const PositionDetailsPageComponent = () => {
         secondaryLabel={t("split_view.details")}
         primary={
           shouldShowActions ? (
-            <PositionDetailsPane kind="actions">
+            <PositionDetailsPane>
               {head}
 
               <Stack grow gap={32} justify="between">
@@ -77,7 +79,7 @@ const PositionDetailsPageComponent = () => {
           ) : null
         }
         secondary={
-          <PositionDetailsPane kind="info">
+          <PositionDetailsPane>
             {shouldShowActions ? null : head}
 
             {positionDetails.page._tag === "Failed" ? (
@@ -85,6 +87,7 @@ const PositionDetailsPageComponent = () => {
             ) : (
               <>
                 <PositionSummaryCard />
+                <PositionValidators />
                 <PositionCampaignRewards />
                 <PositionDetailsDisclosure />
                 <PositionYieldFacts />

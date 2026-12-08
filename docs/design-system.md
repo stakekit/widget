@@ -117,7 +117,10 @@ One look per concept:
   panes take the fades, the 24px scroll padding that brings a control
   scrolled into view clear of them, and their height caps from one
   definition (`scrollPaneStyles`, `scrollPaneMaxHeightStyles`), each setting
-  the fade depths (`scrollFadeVars`) from its own measure.
+  the fade depths (`scrollFadeVars`) from its own measure. While a
+  `ScrollArea` overflows, its content runs on 24px past its last line, the
+  deepest fade, so scrolled to the end, as a `SplitView` details pane above
+  the Widget's footer, its last row sits clear of any fade.
   Every scrolling pane keeps its scrollbar's gutter whether or not its
   content overflows, so content that grows past the edge, such as a
   disclosure opening in a `SplitView` pane or a `SelectSheet` list filling
@@ -134,14 +137,23 @@ One look per concept:
   a `Modal` whose content scrolls itself (`contentScrolls`, as
   `SelectSheet`'s list) leaves the gutter to that content, and a `Select`
   list's options never change while it is open.
-- **Action cards.** An action a position offers, such as Claim, Withdraw or a
-  borrow position's Repay, is one `ActionCard`: a filled card with the
-  summary beside a small `soft` button that names the verb. Sibling action
-  cards sit 8px apart; the button keeps its row at every width. The action
-  the screen leads with, such as a withdrawal that is ready or rewards to
-  claim, is `primary`: the card tints in the accent and its button fills,
-  and the screen's own call to action (Unstake) steps down to secondary, so
-  one accent fill leads. A figure paid out to the user reads in `success`.
+- **Action cards.** What a position offers on one of its balances, such as
+  rewards to Claim or Restake, a withdrawal that is ready or a borrow
+  position's Repay, is one `ActionCard`: a filled card that names what the
+  actions are about, never a verb (a muted label naming the balance over
+  its amount and USD value), beside small `soft` buttons that each name a
+  verb, so no title repeats its button. An action offered several times on
+  one balance, such as one withdrawal per stake account, is a row of its
+  own in the card, its button at the row's end. An action that takes an
+  amount opens it in its card
+  (its button says it is expanded), with the amount's own button running
+  it. Sibling action cards sit 8px apart; the buttons keep their row at
+  every width. The card the screen leads with, such as a withdrawal that is
+  ready or rewards to claim, tints in the accent and its leading button
+  fills; an action the position needs because something is wrong, such as
+  moving off a jailed validator, tints in `warning` instead and says why.
+  The screen's own call to action (Unstake) then steps down to secondary,
+  so one fill leads. A figure paid out to the user reads in `success`.
 - **Back navigation.** A page has one way back, set by the Layout. In the
   Dashboard every page nested under a tab (a yield or borrow position, an
   Earn, Borrow or Activity flow's Review, Steps and Complete) leads with a
@@ -158,7 +170,9 @@ One look per concept:
   positions list's row carries the status, not the page), then a
   `PositionSummary` card with what the position is worth as the hero, its
   token amount under it and its reward rate as a `success` outline `Badge`
-  beside it ("4.06% APY"). Under a divider, label-value rows: "Earned · last
+  beside it ("4.06% APY"), or "Not earning" in `warning` for a position
+  staked only with jailed or inactive validators, which projects nothing.
+  Under a divider, label-value rows: "Earned · last
   7 days" and "Earned · all time", each signed in `success` or `danger`, in
   USD with the token amount in a muted caption where the position prices the
   token and in the token otherwise, the all-time row with an `InfoTip`
@@ -170,29 +184,43 @@ One look per concept:
   earn: a position with none (only funds on their way out, say) keeps its
   value but shows no rate, no projection and no rate composition, and its
   Manage row shows no rate either. Every row has one alignment: labels at
-  the start, values at the end. One-click `ActionCard`s (claim, withdraw
-  what is unlocked, other pending actions) come next, only when the
-  position has them, so a
-  required action stays in view. The amount actions follow as `Tabs`
+  the start, values at the end. One `ActionCard` per balance offering
+  one-click actions (rewards to claim or restake, what is unlocked, other
+  pending actions) comes next, only when the position has them, the card
+  the page leads with first, so a required action stays in view. The
+  amount actions follow under a muted "Manage position" label that sets
+  them apart from those cards, as `Tabs`
   (Unstake or Withdraw, selected first, and Stake or Deposit where the Layout
   offers entering; with one action, no tabs, its form alone), the selected
-  action's form in their panel. Everything else about the position (the
-  balance breakdown, the rate's composition, validators) sits in one
-  `Disclosure`, "Details", open by default, never repeating a figure
-  the summary shows; each validator there is a filled `Card` of its own,
-  8px apart, with no dividers: its logo and "Staked via …" lead, and its
-  facts open in a `Disclosure` inside the card. A position in a yield's
-  Campaign has a "Campaign rewards" `Disclosure`, open, just before the
-  Details: what the wallet earned over the whole campaign, paid out and
-  pending as framed `Metric`s, a `Notice` for why it does or doesn't earn,
-  and its payouts; the unpaid rewards also stay in the breakdown, labelled
-  as pending campaign rewards, since they are part of the balance. The
-  yield's facts follow the Details. In the Dashboard the
+  action's form in their panel. Every other section of the page is a filled
+  card at the summary's inset, 16px apart: a framed `Disclosure`
+  (`framed`), its whole header the trigger and its title lined up with the
+  summary's label. The validators the position is staked with come right
+  after the summary, each a filled `Card` of its own, 8px apart, with no
+  dividers: its logo and "Staked via …" lead, a Jailed or Inactive `Badge`
+  after them, and its facts open under that header. A position in a yield's
+  Campaign has a "Campaign rewards" card, open, next: what the wallet
+  earned over the whole campaign, paid out and pending as `Metric`s, a
+  `Notice` for why it does or doesn't earn, and its payouts; the unpaid
+  rewards also stay in the breakdown, labelled as pending campaign rewards,
+  since they are part of the balance. Everything else about the position
+  (the balance breakdown, its Shares, the rate's composition) sits in one
+  "Details" card, open by default, never repeating a figure the summary
+  shows: a single staked balance beside the rewards (unclaimed or a
+  Campaign's) is the summary's figure, so the breakdown leaves it out and
+  lists the rewards alone (a pending balance keeps its row for its timing,
+  and points, which the summary never counts, always stay), and Details
+  is left out when nothing remains in it. When the summary's token line
+  counts unclaimed rewards it says so in its muted caption ("0.1002 ATOM ·
+  incl. rewards"; under a token hero, "incl. rewards" alone). The yield's
+  facts close the page. In the Dashboard the
   Manage tab is the positions list alone, full width under its summary, and
   a position opens its own page laid out as the Earn tab is: a `SplitView`
   with the trail back to the positions list, the header and the actions on
-  the left, and the summary, the Details and the yield's facts on the
-  right. A flow started from an action runs its Review, Steps and Complete
+  the left, and the summary, the validators, the Campaign rewards, the
+  Details and the yield's facts on the right; the Compact Layout puts those
+  cards after the actions. A flow started from an action runs its Review,
+  Steps and Complete
   in the left pane while the right keeps the position. A borrow market
   position follows the same order: its
   net worth leads the `PositionSummary` with the collateral value under it,
@@ -202,7 +230,8 @@ One look per concept:
   collateral with its switches and the market's terms fill the
   Details.
 - **Yield facts.** What a yield is reads the same wherever it shows: one
-  `YieldFactsSection` (yield-summary), an "About" `Disclosure`, open, with
+  `YieldFactsSection` (yield-summary), an "About" card (a framed
+  `Disclosure`), open, with
   the yield's description and documentation link, then its facts (reward
   rate, reward token, price per share, capacity, risk, minimum, cooldown,
   warmup, lockup, withdrawal, TVL, fees, status, average position, type,
@@ -211,7 +240,9 @@ One look per concept:
   vault's capacity ("1.5 wBTC / 2 wBTC") over what is still available. The
   Earn details pane and a position's page both end with it, each leaving out
   the facts it already shows: Earn's metric cards, a position's summary rate
-  (and its rate altogether when none of its balances earns).
+  (and its rate altogether when none of its balances earns); a position's
+  page also leaves out the yield's status, its actions telling where the
+  position stands.
   The header names the provider and the network, so the facts never do.
 - **Named entities in rows.** A label-value row whose value names a
   network, a token, a provider, a yield or one validator leads the value

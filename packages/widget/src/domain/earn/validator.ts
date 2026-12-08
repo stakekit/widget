@@ -54,6 +54,15 @@ export type EarnValidator = typeof EarnValidator.Type;
 
 export type ValidatorInput = Omit<EarnValidator, "key">;
 
+/**
+ * A Non-earning Validator: jailed or inactive, so it pays no rewards whatever
+ * its rate. A validator of unknown status is taken to earn.
+ */
+export const isNonEarningValidator = ({
+  status,
+}: Pick<EarnValidator, "status">) =>
+  status === "jailed" || status === "inactive";
+
 export const validatorAddressIdentity = addressIdentity;
 
 export const validatorAddressIdentities = (addresses: Iterable<string>) => [
