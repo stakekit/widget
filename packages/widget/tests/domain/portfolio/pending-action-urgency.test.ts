@@ -84,4 +84,16 @@ describe("Pending Action urgency", () => {
       "jailed"
     );
   });
+
+  it("calls out the validator that requires the Redelegation, past one merely not active", () => {
+    expect(
+      toInactiveValidatorStatus([
+        { status: "deactivating" },
+        { status: "jailed" },
+      ])
+    ).toBe("jailed");
+    expect(toInactiveValidatorStatus([{ status: "deactivating" }])).toBe(
+      "other"
+    );
+  });
 });

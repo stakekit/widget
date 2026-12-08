@@ -341,11 +341,35 @@ const runPositionPendingActionAtom = Atom.family(
       .pipe(Atom.withLabel("runPositionPendingActionAtom"))
 );
 
+// From a choice until Review replaces the page the sheet stays open, but a
+// further choice would start the flow again, so the sheet ignores choices
+// while the open attempt's start runs or has started. A failed start leaves
+// the sheet open to choose again.
+const positionPendingActionStartingAtom = Atom.family(
+  (key: PositionDetailsWorkflowKey) =>
+    Atom.make((get) => {
+      const run = get(runPositionPendingActionAtom(key));
+      if (run.waiting) return true;
+      const { attemptId } = get(positionPendingActionModalViewAtom(key));
+      return (
+        attemptId !== null &&
+        run.pipe(
+          AsyncResult.value,
+          Option.exists(
+            (outcome) =>
+              outcome._tag === "Started" && outcome.attemptId === attemptId
+          )
+        )
+      );
+    }).pipe(Atom.withLabel("positionPendingActionStartingAtom"))
+);
+
 export const positionDetailsPendingActions = {
   closeModal: closePositionPendingActionModalAtom,
   modalView: positionPendingActionModalViewAtom,
   openModal: openPositionPendingActionModalAtom,
   run: runPositionPendingActionAtom,
   sheetMount: positionPendingActionSheetMountAtom,
+  starting: positionPendingActionStartingAtom,
   toggleValidator: togglePositionPendingActionValidatorAtom,
 } as const;

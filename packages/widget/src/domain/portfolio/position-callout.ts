@@ -160,10 +160,11 @@ const getRequiredPositionAction = ({
 };
 
 /**
- * How a position presents its first validator known not to be active: jailed
+ * How a position presents a validator known not to be active: jailed
  * validators get their own callout, every other provider status shares the
- * inactive one. A required Redelegation always has one to call out, since
- * only a jailed or inactive validator requires it.
+ * inactive one. A jailed or inactive validator, which requires a
+ * Redelegation, comes first, so a required Redelegation reads as its
+ * validator's status; else the first validator not active.
  */
 export type InactiveValidatorStatus = "jailed" | "other";
 
@@ -172,8 +173,14 @@ export const toInactiveValidatorStatus = (
     readonly status?: string | null | undefined;
   }> | null
 ): InactiveValidatorStatus | null => {
-  const status = providers?.find(
-    (provider) => !!provider.status && provider.status !== "active"
+  const status = (
+    providers?.find(
+      (provider) =>
+        provider.status === "jailed" || provider.status === "inactive"
+    ) ??
+    providers?.find(
+      (provider) => !!provider.status && provider.status !== "active"
+    )
   )?.status;
   if (!status) return null;
   return status === "jailed" ? "jailed" : "other";

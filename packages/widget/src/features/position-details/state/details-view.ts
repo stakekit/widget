@@ -13,6 +13,7 @@ import { getPositionRate } from "../../../domain/earn/position-rate";
 import { isForceMaxAmount } from "../../../domain/earn/stake";
 import { getYieldActionArg } from "../../../domain/earn/yield";
 import { exactDecimal } from "../../../domain/finance/exact";
+import { getHeldValidators } from "../../../domain/portfolio/positions";
 import { type TokenString, tokenString } from "../../../domain/token/token";
 import { walletScopeOwnerKey } from "../../../domain/wallet/wallet-scope";
 import {
@@ -144,7 +145,7 @@ export const positionDetailsViewAtom = Atom.family(
               ),
             validators:
               workflow.positionBalances?.type === "validators"
-                ? workflow.positionBalances.validators
+                ? getHeldValidators(workflow.positionBalances.balances)
                 : null,
             yieldRewardRate: integration.rewardRate,
           })

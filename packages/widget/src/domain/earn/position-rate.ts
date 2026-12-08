@@ -45,8 +45,8 @@ export type PositionRate = {
 };
 
 // The rate of a position staked with validators: the mean of those with
-// rates, a Non-earning Validator counting as zero, in the first one's rate
-// type.
+// rates, a Non-earning Validator counting as zero, in the rate type of the
+// first one that has one.
 const getValidatorsRate = (
   validators: PositionRateSources["validators"]
 ): RatePart | null => {
@@ -59,13 +59,12 @@ const getValidatorsRate = (
       ? [{ rate: rewardRate.total, rateType: rewardRate.rateType }]
       : [];
   });
-  const [first] = rated;
-  if (!first) return null;
+  if (rated.length === 0) return null;
   return {
     rate: rated
       .reduce((total, { rate }) => total.plus(rate), exactZero())
       .dividedBy(rated.length),
-    rateType: first.rateType,
+    rateType: rated.find(({ rateType }) => rateType !== undefined)?.rateType,
   };
 };
 

@@ -89,35 +89,45 @@ describe("Pending action cards", () => {
     ]);
   });
 
-  it("warns of a Redelegation away from a Non-earning Validator even when a payout leads", () => {
-    const staked = balance("active", "jailed");
-    const withdrawable = balance("withdrawable");
-    const rewards = balance("claimable");
+  it.each([
+    ["after", ["claim", "withdraw", "redelegate"]],
+    ["before", ["redelegate", "claim", "withdraw"]],
+  ] as const)(
+    "warns of a Redelegation away from a Non-earning Validator even when a payout leads, listed %s it",
+    (_order, ids) => {
+      const staked = balance("active", "jailed");
+      const withdrawable = balance("withdrawable");
+      const rewards = balance("claimable");
+      const offers = {
+        claim: offer("claim", "CLAIM_REWARDS", rewards),
+        redelegate: offer("redelegate", "RESTAKE", staked),
+        withdraw: offer("withdraw", "WITHDRAW", withdrawable),
+      };
 
-    expect(
-      shape(
-        getPendingActionCards([
-          offer("claim", "CLAIM_REWARDS", rewards),
-          offer("withdraw", "WITHDRAW", withdrawable),
-          offer("redelegate", "RESTAKE", staked),
-        ])
-      )
-    ).toEqual([
-      {
-        balance: "withdrawable",
-        buttons: ["withdraw"],
-        rows: [],
-        emphasis: "primary",
-      },
-      {
-        balance: "active",
-        buttons: ["redelegate"],
-        rows: [],
-        emphasis: "warning",
-      },
-      { balance: "claimable", buttons: ["claim"], rows: [], emphasis: null },
-    ]);
-  });
+      expect(shape(getPendingActionCards(ids.map((id) => offers[id])))).toEqual(
+        [
+          {
+            balance: "withdrawable",
+            buttons: ["withdraw"],
+            rows: [],
+            emphasis: "primary",
+          },
+          {
+            balance: "active",
+            buttons: ["redelegate"],
+            rows: [],
+            emphasis: "warning",
+          },
+          {
+            balance: "claimable",
+            buttons: ["claim"],
+            rows: [],
+            emphasis: null,
+          },
+        ]
+      );
+    }
+  );
 
   it("lists an action a balance offers more than once as rows, one each", () => {
     const unstaked = balance("withdrawable");

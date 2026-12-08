@@ -55,6 +55,8 @@ export const PositionDetailsValidatorModal = () => {
         }}
         selectedValidators={validatorAddressesHandling.selectedValidatorKeys}
         onItemClick={(val) => {
+          // A start under way: Review replaces the page next.
+          if (validatorAddressesHandling.starting) return;
           validatorAddressesHandling.onItemClick(val);
 
           if (validatorAddressesHandling.multiSelect) return;

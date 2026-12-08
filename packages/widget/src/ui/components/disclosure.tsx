@@ -179,8 +179,8 @@ const styles = stylex.create({
 });
 
 // At the card's inset (`Card`'s default padding), the title lines up with
-// the label of a card beside it, and the content follows it at the gap a
-// card's own blocks keep.
+// the label of a card beside it. The content keeps 4px above it so a focus
+// ring on its first control stays clear of the panel's clipped edge.
 const framedStyles = stylex.create({
   trigger: {
     borderRadius: radius.card,
@@ -190,6 +190,6 @@ const framedStyles = stylex.create({
   content: {
     paddingInline: space[16],
     paddingBottom: space[16],
-    paddingTop: space[0],
+    paddingTop: space[4],
   },
 });

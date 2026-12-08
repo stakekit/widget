@@ -108,6 +108,25 @@ export const getBalanceValidators = (balance: EarnBalance) => {
   return balance.validator ? [balance.validator] : [];
 };
 
+/**
+ * The validators of the balances that hold an amount, each once: a group
+ * spread over validators takes its `validators` from one balance, which may
+ * hold nothing, so a position's rate weighs these instead.
+ */
+export const getHeldValidators = (
+  balances: ReadonlyArray<EarnBalance>
+): PositionValidators => [
+  ...new Map(
+    balances
+      .filter(
+        (balance) =>
+          balance.isEncrypted === true || balance.amount.isGreaterThan(0)
+      )
+      .flatMap(getBalanceValidators)
+      .map((validator) => [validator.key, validator] as const)
+  ).values(),
+];
+
 export const toPositionsData = (
   balancesData: ReadonlyArray<EarnPosition>
 ): PositionsData =>

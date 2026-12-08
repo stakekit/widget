@@ -174,4 +174,35 @@ describe("Changing validator", () => {
 
     await app.unmount();
   });
+
+  it("starts one Review however often the validator is chosen before it shows", async ({
+    worker,
+  }) => {
+    const base = await setupJailedPosition(worker);
+    const app = await renderApp({
+      walletListFactory: base.customConnectors,
+      skProps: { apiKey: import.meta.env.VITE_API_KEY, layout: "dashboard" },
+    });
+
+    await userEvent.click(
+      app.getByRole("button", { name: "Change validator" })
+    );
+    const everstake = app.getByRole("dialog").getByText("Everstake");
+    await expect.element(everstake).toBeVisible();
+    const row = everstake.element() as HTMLElement;
+    row.click();
+    await waitForMs(0);
+    row.click();
+    await expect
+      .element(app.getByRole("button", { name: "Confirm" }))
+      .toBeVisible();
+
+    // One Review only: back leads to the position's page.
+    await userEvent.click(app.getByTestId("position-page-back"));
+    await expect
+      .element(app.getByRole("button", { name: "Change validator" }))
+      .toBeVisible();
+
+    await app.unmount();
+  });
 });

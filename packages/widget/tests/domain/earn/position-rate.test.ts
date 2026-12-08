@@ -197,4 +197,25 @@ describe("getPositionRate", () => {
     expect(rate.headline.rate.toNumber()).toBe(0);
     expect(rate.earning).toBe(false);
   });
+
+  it("gives the validators' mean the rate type of a validator that has one", () => {
+    const rate = getPositionRate({
+      balanceRewardRate: null,
+      getShownCampaign: () => null,
+      canEarnCampaign: () => true,
+      validators: [
+        { status: "jailed" },
+        {
+          rewardRate: yieldRewardRateFixture({ total: 0.05, rateType: "APR" }),
+          status: "active",
+        },
+      ],
+      yieldRewardRate: vaultRate(null),
+    });
+
+    expect([rate.headline.rate.toNumber(), rate.headline.rateType]).toEqual([
+      0.025,
+      "APR",
+    ]);
+  });
 });
