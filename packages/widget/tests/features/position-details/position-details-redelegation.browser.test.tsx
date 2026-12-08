@@ -1,0 +1,158 @@
+import { HttpResponse, http } from "msw";
+import { userEvent } from "vitest/browser";
+
+import { setup } from "../../app/journeys/trust-incentive-apy/setup";
+import {
+  yieldApiValidatorFixture,
+  yieldApiYieldDtoFixture,
+  yieldBalanceFixture,
+} from "../../fixtures";
+import { yieldApiRoute } from "../../mocks/api-routes";
+import { describe, expect, it, type TestWorker } from "../../utils/test-extend";
+import { renderApp } from "../../utils/test-utils";
+import { waitForMs } from "../../utils/wait";
+
+const jailedAddress = "0x1111111111111111111111111111111111111111";
+
+/** A position staked with a jailed validator, offering a Redelegation. */
+const setupJailedPosition = async (worker: TestWorker) => {
+  const base = await setup(worker);
+  const token = {
+    name: "USDA",
+    symbol: "USDA",
+    decimals: 18,
+    network: "avalanche-c" as const,
+    coinGeckoId: "angle-usd",
+    logoURI: "https://assets.stakek.it/tokens/usda.svg",
+  };
+  const baseYield = yieldApiYieldDtoFixture({ token });
+  const stakingYield = {
+    ...baseYield,
+    id: base.yieldId,
+    token,
+    tokens: [token],
+    inputTokens: [token],
+    network: token.network,
+    mechanics: { ...baseYield.mechanics, requiresValidatorSelection: true },
+    status: { enter: true, exit: true },
+  };
+  const validators = [
+    yieldApiValidatorFixture({
+      address: "0x2222222222222222222222222222222222222222",
+      name: "Everstake",
+      preferred: true,
+    }),
+  ];
+  worker.use(
+    http.get(yieldApiRoute("/v1/yields"), () =>
+      HttpResponse.json({
+        items: [stakingYield],
+        total: 1,
+        offset: 0,
+        limit: 1,
+      })
+    ),
+    http.get(yieldApiRoute(`/v1/yields/${base.yieldId}`), () =>
+      HttpResponse.json(stakingYield)
+    ),
+    http.get(yieldApiRoute("/v1/yields/:yieldId/validators"), () =>
+      HttpResponse.json({ items: validators, total: 1, offset: 0, limit: 20 })
+    ),
+    http.post(yieldApiRoute("/v1/yields/balances"), () =>
+      HttpResponse.json({
+        items: [
+          {
+            yieldId: base.yieldId,
+            balances: [
+              yieldBalanceFixture({
+                address: base.account,
+                type: "active",
+                amount: "0.1",
+                amountRaw: "100000000000000000",
+                amountUsd: "0.10",
+                token,
+                validator: yieldApiValidatorFixture({
+                  address: jailedAddress,
+                  name: "Chainflow",
+                  status: "jailed",
+                }),
+                pendingActions: [
+                  {
+                    intent: "manage",
+                    type: "RESTAKE",
+                    passthrough: "redelegate",
+                    arguments: {
+                      fields: [
+                        {
+                          name: "validatorAddress",
+                          label: "Validator",
+                          type: "address",
+                          required: true,
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+            ],
+          },
+        ],
+        errors: [],
+      })
+    )
+  );
+  base.setUrl({
+    accountId: base.account,
+    balanceId: `validator::${jailedAddress}`,
+    yieldId: base.yieldId,
+  });
+  return base;
+};
+
+const sheetOpen = () => document.querySelector('[role="dialog"]') !== null;
+const onPositionPage = () =>
+  document.querySelector('[data-testid^="pending-action-card-"]') !== null;
+
+describe("Changing validator", () => {
+  it("goes from the validator sheet straight to Review, the page never showing between them", async ({
+    worker,
+  }) => {
+    const base = await setupJailedPosition(worker);
+    const app = await renderApp({
+      walletListFactory: base.customConnectors,
+      skProps: { apiKey: import.meta.env.VITE_API_KEY, layout: "dashboard" },
+    });
+
+    await userEvent.click(
+      app.getByRole("button", { name: "Change validator" })
+    );
+    await expect.element(app.getByRole("dialog")).toBeVisible();
+
+    // Every DOM change from the choice on: the sheet closes only once the
+    // position's page is gone.
+    const pageWithoutSheet: boolean[] = [];
+    const observer = new MutationObserver(() => {
+      pageWithoutSheet.push(!sheetOpen() && onPositionPage());
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    await userEvent.click(app.getByText("Everstake"));
+    await expect
+      .element(app.getByRole("button", { name: "Confirm" }))
+      .toBeVisible();
+    await expect.poll(sheetOpen).toBe(false);
+    observer.disconnect();
+
+    expect(pageWithoutSheet).not.toContain(true);
+
+    // Back on the page, the sheet stays closed until asked for again.
+    await userEvent.click(app.getByTestId("position-page-back"));
+    await expect
+      .element(app.getByRole("button", { name: "Change validator" }))
+      .toBeVisible();
+    await waitForMs(300);
+    expect(sheetOpen()).toBe(false);
+
+    await app.unmount();
+  });
+});

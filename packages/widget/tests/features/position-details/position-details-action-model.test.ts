@@ -198,7 +198,7 @@ describe("Position Details action model", () => {
     }
 
     const closed = reconcilePendingActionModalReceipt({
-      receipt: { _tag: "Started", attemptId: first.state.attemptId },
+      receipt: { attemptId: first.state.attemptId },
       store: first,
     });
     expect(closed.state._tag).toBe("Closed");
@@ -210,7 +210,7 @@ describe("Position Details action model", () => {
     expect(reopened.state._tag).toBe("Open");
     expect(
       reconcilePendingActionModalReceipt({
-        receipt: { _tag: "Started", attemptId: first.state.attemptId },
+        receipt: { attemptId: first.state.attemptId },
         store: reopened,
       }).state._tag
     ).toBe("Open");
@@ -298,7 +298,7 @@ describe("Position Details action model", () => {
 
     expect(
       reconcilePendingActionModalReceipt({
-        receipt: { _tag: "Started", attemptId: first.attemptId },
+        receipt: { attemptId: first.attemptId },
         store: { ...makePendingActionModalStore(), state: second },
       }).state._tag
     ).toBe("Open");

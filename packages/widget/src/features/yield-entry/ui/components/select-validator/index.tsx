@@ -44,12 +44,18 @@ type SelectValidatorProps = {
     readonly value: string;
     readonly onValueChange: (value: string) => void;
   };
+  /**
+   * A single choice closes the sheet; off, the sheet stays open for its
+   * owner to close, such as when the choice starts a flow that navigates.
+   */
+  readonly closesOnSelect?: boolean;
 };
 
 /**
  * The validators of a yield to choose from, preferred ones first: one closes
- * the sheet, several stay open until confirmed. Validators past the preferred
- * ones show after "View all", then load page by page.
+ * the sheet unless `closesOnSelect` is off, several stay open until
+ * confirmed. Validators past the preferred ones show after "View all", then
+ * load page by page.
  */
 export const SelectValidator = ({
   trigger,
@@ -67,6 +73,7 @@ export const SelectValidator = ({
   selectedStake,
   confirm,
   search,
+  closesOnSelect = true,
 }: SelectValidatorProps) => {
   const { t } = useTranslation();
   const [viewMore, setViewMore] = useState(false);
@@ -142,6 +149,7 @@ export const SelectValidator = ({
           options: group.items.map(options),
         }))}
       {...selection()}
+      closesOnSelect={closesOnSelect}
       onSelect={(key) => {
         const validator = byKey.get(key);
         if (validator) onItemClick(validator);

@@ -221,7 +221,10 @@ One look per concept:
   Details and the yield's facts on the right; the Compact Layout puts those
   cards after the actions. A flow started from an action runs its Review,
   Steps and Complete
-  in the left pane while the right keeps the position. A borrow market
+  in the left pane while the right keeps the position. An action that needs
+  a validator, such as changing one, first opens the validator picker, with
+  its search, as Earn's; a choice goes straight to Review, the picker
+  staying open until Review replaces the page. A borrow market
   position follows the same order: its
   net worth leads the `PositionSummary` with the collateral value under it,
   debt and health factor (in the risk band's tone) beside it and the loan to

@@ -32,6 +32,7 @@ import {
   PositionDetailsExitResourcesKey,
   positionDetailsExitResourcesViewAtom,
   refreshPositionDetailsExitKycAtom,
+  setPositionDetailsValidatorSearchAtom,
 } from "./exit-resources";
 import { retryPositionDetailsLoad } from "./retry";
 import type { PositionDetailsWorkflowKey } from "./workflow";
@@ -275,6 +276,7 @@ export const positionDetailsViewAtom = Atom.family(
             : null,
         unstakeToken: workflow.unstakeToken,
         validatorsData: exitResources.validators,
+        validatorSearch: exitResources.validatorSearch,
       } as const;
     }).pipe(Atom.withLabel("positionDetailsViewAtom"))
 );
@@ -329,6 +331,17 @@ export const loadMorePositionDetailsValidatorsAtom = Atom.family(
       },
       { initialValue: undefined }
     )
+);
+
+export const setPositionDetailsValidatorSearchViewAtom = Atom.family(
+  (key: PositionDetailsWorkflowKey) =>
+    Atom.fnSync((search: string, context) => {
+      const workflow = context(positionDetailsWorkflowViewAtom(key));
+      context.set(
+        setPositionDetailsValidatorSearchAtom(getExitResourcesKey(workflow)),
+        search
+      );
+    })
 );
 
 export const refreshPositionDetailsKycAtom = Atom.family(

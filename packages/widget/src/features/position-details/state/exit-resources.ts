@@ -1,4 +1,4 @@
-import { Data, Option } from "effect";
+import { Data, Duration, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -9,6 +9,7 @@ import {
   YieldOpportunityKey,
   optionalYieldOpportunityAtom,
 } from "../../../resources/yield-opportunity/optional-yield-opportunity";
+import { appRuntime } from "../../../runtime/app-runtime";
 import {
   presentedValue,
   toPresentable,
@@ -47,6 +48,31 @@ const selectedYieldAtom = Atom.family((key: PositionDetailsExitResourcesKey) =>
   )
 );
 
+/** What the user typed in the validator picker's search field. */
+const validatorSearchAtom = Atom.family(
+  (_key: PositionDetailsExitResourcesKey) =>
+    Atom.make("").pipe(Atom.withLabel("positionDetailsValidatorSearchAtom"))
+);
+
+/** The search the validators are fetched with, once typing pauses. */
+const debouncedValidatorSearchAtom = Atom.family(
+  (key: PositionDetailsExitResourcesKey) => {
+    const result = appRuntime.atom((get) =>
+      get.stream(validatorSearchAtom(key)).pipe(
+        Stream.map((search) => search.trim()),
+        Stream.changes,
+        Stream.debounce(Duration.millis(300))
+      )
+    );
+    return Atom.make((get) =>
+      get(result).pipe(
+        AsyncResult.value,
+        Option.getOrElse(() => "")
+      )
+    ).pipe(Atom.withLabel("positionDetailsDebouncedValidatorSearchAtom"));
+  }
+);
+
 const validatorsResourceAtom = Atom.family(
   (key: PositionDetailsExitResourcesKey) =>
     Atom.make((get) => {
@@ -54,7 +80,7 @@ const validatorsResourceAtom = Atom.family(
       return yieldValidatorsPullAtom(
         new YieldValidatorsKey({
           network: selectedYield?.token.network ?? null,
-          search: null,
+          search: get(debouncedValidatorSearchAtom(key)) || null,
           yieldId:
             selectedYield && isYieldValidatorSelectionRequired(selectedYield)
               ? selectedYield.id
@@ -62,6 +88,13 @@ const validatorsResourceAtom = Atom.family(
         })
       );
     })
+);
+
+export const setPositionDetailsValidatorSearchAtom = Atom.family(
+  (key: PositionDetailsExitResourcesKey) =>
+    Atom.fnSync((search: string, context) =>
+      context.set(validatorSearchAtom(key), search)
+    )
 );
 
 export const positionDetailsExitResourcesViewAtom = Atom.family(
@@ -100,6 +133,7 @@ export const positionDetailsExitResourcesViewAtom = Atom.family(
           providerName: getKycProviderName(selectedYield),
         },
         validators: shouldFetchValidators ? validators : [],
+        validatorSearch: get(validatorSearchAtom(key)),
       } as const;
     })
 );

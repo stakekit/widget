@@ -1,6 +1,7 @@
 import { Data, Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { PendingAction } from "../../../../domain/earn/action-models";
 import type { EarnBalance } from "../../../../domain/earn/balance";
@@ -9,6 +10,7 @@ import type { YieldId } from "../../../../domain/identity/identifiers";
 import type { BalanceDataKey } from "../../../../domain/portfolio/positions";
 import { walletScopeOwnerKey } from "../../../../domain/wallet/wallet-scope";
 import { appRuntime } from "../../../../runtime/app-runtime";
+import { makeScopedEffectAtom } from "../../../../runtime/scoped-effect-atom";
 import { TrackingService } from "../../../../services/tracking/tracking-service";
 import {
   makeManageIntake,
@@ -76,6 +78,9 @@ const getAutomaticPendingActionModalState = (
     : closedPendingActionModalState;
 };
 
+// A choice the flow rejects closes the sheet; one the flow starts leaves it
+// open until the flow's Review replaces the page (`sheetMount`), so the
+// page never shows between them.
 const getPendingActionSubmissionReceipt = (
   get: ReadAtom,
   key: PositionDetailsWorkflowKey
@@ -83,11 +88,8 @@ const getPendingActionSubmissionReceipt = (
   get(runPositionPendingActionAtom(key)).pipe(
     AsyncResult.value,
     Option.flatMap((outcome) =>
-      outcome._tag === "Started" && outcome.attemptId
-        ? Option.some({
-            _tag: "Started" as const,
-            attemptId: outcome.attemptId,
-          })
+      outcome._tag === "Rejected" && outcome.attemptId
+        ? Option.some({ attemptId: outcome.attemptId })
         : Option.none()
     ),
     Option.getOrNull
@@ -129,6 +131,31 @@ const closePositionPendingActionModalAtom = Atom.family(
         )
       )
     )
+);
+
+/**
+ * Mounted while the sheet is on screen: when the page holding it goes, as
+ * when a started flow's Review replaces it, the sheet closes with it, so the
+ * page does not open on it again.
+ */
+const positionPendingActionSheetMountAtom = Atom.family(
+  (key: PositionDetailsWorkflowKey) =>
+    makeScopedEffectAtom({
+      acquire: () =>
+        AtomRegistry.AtomRegistry.use((registry) =>
+          Effect.addFinalizer(() =>
+            Effect.sync(() =>
+              registry.update(
+                pendingActionModalStoreAtom(getPendingActionModalKey(key)),
+                closePendingActionModal
+              )
+            )
+          )
+        ),
+      label: "positionPendingActionSheetMount",
+      makeValue: () => undefined,
+      runtime: appRuntime,
+    })
 );
 
 const openPositionPendingActionModalAtom = Atom.family(
@@ -242,12 +269,18 @@ const runPositionPendingActionAtom = Atom.family(
           );
         }
 
-        if (decision._tag === "Unavailable") {
-          return tracking.pipe(
-            Effect.as<PositionPendingActionOutcome>({ _tag: "Unavailable" })
-          );
-        }
-        if (!key.integrationId || !key.balanceId) {
+        if (
+          decision._tag === "Unavailable" ||
+          !key.integrationId ||
+          !key.balanceId
+        ) {
+          // The sheet's choice starts nothing, so nothing else closes it.
+          if (command._tag === "SubmitValidators") {
+            const storeAtom = pendingActionModalStoreAtom(
+              getPendingActionModalKey(key)
+            );
+            context.set(storeAtom, closePendingActionModal(context(storeAtom)));
+          }
           return tracking.pipe(
             Effect.as<PositionPendingActionOutcome>({ _tag: "Unavailable" })
           );
@@ -292,5 +325,6 @@ export const positionDetailsPendingActions = {
   modalView: positionPendingActionModalViewAtom,
   openModal: openPositionPendingActionModalAtom,
   run: runPositionPendingActionAtom,
+  sheetMount: positionPendingActionSheetMountAtom,
   toggleValidator: togglePositionPendingActionValidatorAtom,
 } as const;

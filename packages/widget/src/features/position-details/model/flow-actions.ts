@@ -75,8 +75,8 @@ export type PendingActionModalStore = Readonly<{
   readonly state: PendingActionModalState;
 }>;
 
+/** The flow a modal's choice started, or tried to: its attempt settled. */
 export type PendingActionSubmissionReceipt = Readonly<{
-  readonly _tag: "Started";
   readonly attemptId: PendingActionAttemptId;
 }>;
 
