@@ -152,6 +152,18 @@ minimumReleaseAge: 4320
 
 overrides:
   "@reown/appkit": 1.8.24
+  # Floors for Dependabot advisories in transitive dependencies; drop each once its dependents
+  # move past it. The Tron adapters pin tronweb 6.2.2 and 6.4.0, which pin axios 1.13.5 and
+  # 1.18.0 into the widget's bundle. The advisories are fixed in 1.20.0, which
+  # @stellar/stellar-sdk pins; 1.21.0 leaves the bundle one axios.
+  "axios@<1.21.0": ^1.21.0
+  # ethers (via tronweb) and viem pin ws 8 exactly. The other ws dependents take ranges, which
+  # resolve to the patched 7.5.14 and 8.23.1. A `ws@<range>` selector would also rewrite the
+  # `ws: *` peer of isows and isomorphic-ws, so these select the parent.
+  "ethers>ws": ^8.23.0
+  "viem>ws": ^8.23.0
+  # serve (the angular and cdn-script examples) pins 1.8.1.
+  "compression@<1.8.2": ^1.8.2
   # chain-registry's own range would drift onto the new schema (see the chain-registry catalog note).
   "chain-registry>@chain-registry/types": 0.50.410
   # oxlint's optional peer; pnpm would install it. The type-aware rules run on
