@@ -212,11 +212,11 @@ const toConnection = (
 });
 
 /**
- * Enables `chainId` in the extension and reads its account there. When the
- * extension lacks the chain, suggests `chainInfo` and enables it again; a
- * declined request fails without a suggestion.
+ * Enables `chainId` in the extension. When the extension lacks the chain,
+ * suggests `chainInfo` and enables it again; a declined request fails without
+ * a suggestion.
  */
-const connectChain = (
+const enableChain = (
   extension: CosmosExtension,
   chainId: string,
   chainInfo: KeplrChainInfo | undefined
@@ -234,9 +234,7 @@ const connectChain = (
         request(extension, "cosmos-experimentalSuggestChain", (provider) =>
           provider.experimentalSuggestChain(chainInfo)
         ).pipe(Effect.andThen(enable))
-    ),
-    Effect.andThen(getKey(extension, chainId)),
-    Effect.map((key) => toConnection(extension, chainId, key))
+    )
   );
 };
 
@@ -327,13 +325,24 @@ export const makeExtensionWallet = (
       };
     };
 
+    /**
+     * Follows `chainId`'s account, then reads it: an account the user
+     * switched to before the listener was attached shows in the read.
+     */
+    const watchAndRead = (chainId: string) =>
+      Effect.sync(() => watch(chainId)).pipe(
+        Effect.andThen(getKey(extension, chainId)),
+        Effect.map((key) => toConnection(extension, chainId, key)),
+        Effect.tapError(() => Effect.sync(() => unwatch()))
+      );
+
     return {
       connect: (chain: CosmosChain) =>
         runWalletEffect(
           Effect.gen(function* () {
             // An account read for the previous chain must not land mid-switch.
             yield* accountReads.interrupt;
-            const next = yield* connectChain(
+            yield* enableChain(
               extension,
               chain.chainId,
               chainInfos[chain.chainId]
@@ -344,8 +353,7 @@ export const makeExtensionWallet = (
                 chainId: chain.chainId,
               })
             );
-            watch(chain.chainId);
-            return next;
+            return yield* watchAndRead(chain.chainId);
           })
         ),
       restore: () =>
@@ -359,9 +367,8 @@ export const makeExtensionWallet = (
               });
             }
             // Restoring never suggests a chain: that would prompt on page load.
-            const next = yield* connectChain(extension, chainId, undefined);
-            watch(chainId);
-            return next;
+            yield* enableChain(extension, chainId, undefined);
+            return yield* watchAndRead(chainId);
           })
         ),
       isAuthorized: () =>

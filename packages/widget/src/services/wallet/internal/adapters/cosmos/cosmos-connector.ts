@@ -171,6 +171,23 @@ export const createCosmosConnector = ({
         });
       };
 
+      /**
+       * Holds the connection a connect produced, unless the wallet reported a
+       * newer account on the same chain while it ran. Returns the one held.
+       */
+      const adopt = (
+        before: CosmosWalletConnection | null,
+        next: CosmosWalletConnection
+      ) => {
+        if (
+          connection === before ||
+          connection?.wallet.chainId !== next.wallet.chainId
+        ) {
+          setConnection(next);
+        }
+        return connection ?? next;
+      };
+
       const connect: ReturnType<CreateConnectorFn>["connect"] = async (
         args
       ) => {
@@ -180,6 +197,7 @@ export const createCosmosConnector = ({
           args?.chainId === undefined
             ? undefined
             : fromWagmiChainId(args.chainId);
+        const before = connection;
         const next = args?.isReconnecting
           ? await session.restore()
           : await session.connect(
@@ -190,14 +208,16 @@ export const createCosmosConnector = ({
         currentChain =
           chains.find((chain) => chain.chainId === next.wallet.chainId) ??
           currentChain;
-        setConnection(next);
+        const held = adopt(before, next);
 
-        if (!args?.isReconnecting) await persistAccountPublicKey(next.wallet);
+        if (!args?.isReconnecting) await persistAccountPublicKey(held.wallet);
+        // The user may have switched accounts while the key was saved.
+        const latest = connection ?? held;
 
         return wagmiConnectResult(
           args?.withCapabilities,
-          [next.address],
-          toWagmiChainId(next.wallet.chainId)
+          [latest.address],
+          toWagmiChainId(latest.wallet.chainId)
         );
       };
 
@@ -210,13 +230,16 @@ export const createCosmosConnector = ({
 
         if (!wagmiChain || !chain) throw new Error("Chain not found");
 
+        const before = connection;
         const next = await session.connect(chain);
         currentChain = chain;
-        setConnection(next);
-        await persistAccountPublicKey(next.wallet);
+        const held = adopt(before, next);
+        await persistAccountPublicKey(held.wallet);
+        // The user may have switched accounts while the key was saved.
+        const latest = connection ?? held;
 
         onChainChanged(chainId.toString());
-        onAccountsChanged([next.address]);
+        onAccountsChanged([latest.address]);
 
         return wagmiChain;
       };

@@ -677,6 +677,8 @@ describe("Cosmos extension wallets", () => {
     options: {
       readonly chainsMap?: Partial<CosmosChainsMap>;
       readonly lifetime?: AbortSignal;
+      /** Runs before each public-key save, which waits for it. */
+      readonly beforePersist?: () => Promise<void>;
     } = {}
   ) => {
     const persisted: Array<{ address: string; publicKey: string }> = [];
@@ -694,6 +696,7 @@ describe("Cosmos extension wallets", () => {
       cosmosChainsMap: chainsMap,
       cosmosWagmiChains: wagmiChains,
       persistPublicKey: async (input) => {
+        await options.beforePersist?.();
         persisted.push(input);
       },
       runWalletEffect,
@@ -930,6 +933,128 @@ describe("Cosmos extension wallets", () => {
         address,
       ]);
     }).pipe(Effect.scoped)
+  );
+
+  it.effect("connects the account switched to while saving the chain", () =>
+    Effect.gen(function* () {
+      const keplr = yield* makeKeplr();
+      const storage = makeStorage();
+      const release = storage.pauseWrites();
+      const { connector } = makeExtensionConnector(storage);
+      const saving = vi.spyOn(storage, "setItem");
+
+      const connecting = connector.connect();
+      yield* Effect.promise(() =>
+        vi.waitFor(() => {
+          expect(saving).toHaveBeenCalled();
+        })
+      );
+      switchAccount(keplr, chainId, otherAddress);
+      release();
+
+      expect((yield* Effect.promise(() => connecting)).accounts).toEqual([
+        otherAddress,
+      ]);
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+        otherAddress,
+      ]);
+    }).pipe(Effect.scoped)
+  );
+
+  /** Holds public-key saves from `hold()` until its release is called. */
+  const makePersistGate = () => {
+    const gate = {
+      persisting: false,
+      held: undefined as PromiseWithResolvers<void> | undefined,
+    };
+    return {
+      gate,
+      hold: () => {
+        gate.persisting = false;
+        gate.held = Promise.withResolvers<void>();
+        return gate.held.resolve;
+      },
+      beforePersist: async () => {
+        gate.persisting = true;
+        await gate.held?.promise;
+      },
+    };
+  };
+
+  /** The accounts the connector last reported to wagmi. */
+  const lastAccounts = (emitter: { emit: ReturnType<typeof vi.fn> }) =>
+    emitter.emit.mock.calls
+      .filter(([event, data]) => event === "change" && "accounts" in data)
+      .at(-1)?.[1];
+
+  it.effect(
+    "connects the account switched to while saving its public key",
+    () =>
+      Effect.gen(function* () {
+        const keplr = yield* makeKeplr();
+        const persist = makePersistGate();
+        const { connector, emitter } = makeExtensionConnector(makeStorage(), {
+          beforePersist: persist.beforePersist,
+        });
+        const release = persist.hold();
+
+        const connecting = connector.connect();
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            expect(persist.gate.persisting).toBe(true);
+          })
+        );
+        switchAccount(keplr, chainId, otherAddress);
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            expect(lastAccounts(emitter)).toEqual({ accounts: [otherAddress] });
+          })
+        );
+        release();
+
+        expect((yield* Effect.promise(() => connecting)).accounts).toEqual([
+          otherAddress,
+        ]);
+        expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+          otherAddress,
+        ]);
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect(
+    "switches chains to the account switched to while saving its public key",
+    () =>
+      Effect.gen(function* () {
+        const keplr = yield* makeKeplr();
+        const persist = makePersistGate();
+        const { connector, emitter } = makeExtensionConnector(makeStorage(), {
+          beforePersist: persist.beforePersist,
+        });
+        yield* Effect.promise(() => connector.connect());
+        const release = persist.hold();
+
+        const switching = connector.switchChain?.({
+          chainId: osmosisChainId as unknown as number,
+        });
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            expect(persist.gate.persisting).toBe(true);
+          })
+        );
+        switchAccount(keplr, osmosisChainId, otherAddress);
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            expect(lastAccounts(emitter)).toEqual({ accounts: [otherAddress] });
+          })
+        );
+        release();
+        yield* Effect.promise(async () => switching);
+
+        expect(lastAccounts(emitter)).toEqual({ accounts: [otherAddress] });
+        expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+          otherAddress,
+        ]);
+      }).pipe(Effect.scoped)
   );
 
   it.effect("does not restore a saved chain the widget no longer offers", () =>
