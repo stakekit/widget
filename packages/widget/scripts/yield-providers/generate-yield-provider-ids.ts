@@ -6,21 +6,16 @@
  * `YIELD_PROVIDERS_ENUM_PATH`. The source is a local file outside this
  * repository, so the path is never stored here.
  */
-import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import ts from "typescript";
 
-import { repositoryRoot, widgetRoot } from "../paths";
+import { formatWithOxfmt } from "../oxfmt";
+import { widgetRoot } from "../paths";
 
 const outputPath = path.join(widgetRoot, "src/generated/yield-provider-ids.ts");
-const oxfmtBin = path.join(
-  repositoryRoot,
-  "node_modules/.bin",
-  `oxfmt${process.platform === "win32" ? ".CMD" : ""}`
-);
 
 type ProviderMember = { readonly name: string; readonly value: string };
 
@@ -102,25 +97,13 @@ const renderModule = (members: ReadonlyArray<ProviderMember>) =>
     "",
   ].join("\n");
 
-const formatOutput = () =>
-  new Promise<void>((resolve, reject) => {
-    const child = spawn(oxfmtBin, [path.relative(widgetRoot, outputPath)], {
-      cwd: widgetRoot,
-      stdio: "inherit",
-    });
-    child.on("error", reject);
-    child.on("exit", (code) =>
-      code === 0 ? resolve() : reject(new Error(`oxfmt exited with ${code}`))
-    );
-  });
-
 const sourcePath = resolveSourcePath();
 const members = readProviderMembers(
   sourcePath,
   await readFile(sourcePath, "utf8")
 );
 await writeFile(outputPath, renderModule(members));
-await formatOutput();
+await formatWithOxfmt([outputPath]);
 console.log(
   `Wrote ${members.length} yield provider IDs to ${path.relative(widgetRoot, outputPath)}`
 );

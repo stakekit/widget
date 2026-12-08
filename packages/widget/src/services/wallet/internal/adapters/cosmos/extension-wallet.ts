@@ -1,10 +1,16 @@
-import type { ChainWalletBase, MainWalletBase } from "@cosmos-kit/core";
-import { Effect, Option, Schema } from "effect";
+import type { SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx";
+import { Data, Effect, Option, Schema } from "effect";
 
+import { WalletAddress } from "../../../../../domain/identity/identifiers";
+import { isWalletRejection } from "../../../wallet-cancellation";
 import {
   WalletIntegrationError,
   WalletNotAvailableError,
 } from "../../../wallet-errors";
+import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts";
+import type { RunWalletEffect } from "../../runtime/effect-runner";
+import type { CosmosChain } from "./chains";
+import type { KeplrChainInfo } from "./chains/keplr-chain-info";
 import {
   CosmosExtensionChainRecord,
   type CosmosWallet,
@@ -12,13 +18,90 @@ import {
   cosmosExtensionChainStorageKey,
 } from "./cosmos-connector";
 import type { CosmosChainWallet } from "./cosmos-connector-meta";
+// Wallet logos from the wallets' cosmos-kit extension packages.
+import keplrIcon from "./icons/keplr.png";
+import leapIcon from "./icons/leap.svg";
 
-const waitForWalletDelay = (milliseconds: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+/** A browser extension that injects a Keplr-compatible provider. */
+type CosmosExtension = Readonly<{
+  id: string;
+  name: string;
+  iconUrl: string;
+  installUrl: string;
+  /** The page global holding the provider. */
+  global: "keplr" | "leap";
+  /** The window event the extension dispatches when its account changes. */
+  keystoreChangeEvent: string;
+}>;
 
-/** cosmos-kit registries carry a URL or a `{ major, minor }` pair. */
-const logoUrl = (logo: MainWalletBase["walletInfo"]["logo"]) =>
-  (typeof logo === "string" ? logo : (logo?.major ?? logo?.minor)) ?? "";
+/**
+ * Ids match cosmos-kit's wallet names, so connections wagmi stored before the
+ * widget owned these wallets still restore.
+ */
+export const keplrExtension: CosmosExtension = {
+  id: "keplr-extension",
+  name: "Keplr",
+  iconUrl: keplrIcon,
+  installUrl:
+    "https://chromewebstore.google.com/detail/keplr/dmkamcknogkgcdfhhbddcghachkejeap",
+  global: "keplr",
+  keystoreChangeEvent: "keplr_keystorechange",
+};
+
+export const leapExtension: CosmosExtension = {
+  id: "leap-extension",
+  name: "Leap",
+  iconUrl: leapIcon,
+  installUrl:
+    "https://chromewebstore.google.com/detail/leap-cosmos-wallet/fcfcfllfndlomdhbehjjcoimbgofdncg",
+  global: "leap",
+  keystoreChangeEvent: "leap_keystorechange",
+};
+
+const Method = Schema.declare(
+  (input: unknown): input is (...args: ReadonlyArray<unknown>) => unknown =>
+    typeof input === "function"
+);
+
+/** The Keplr-compatible methods the widget calls; Keplr and Leap inject them. */
+const KeplrProvider = Schema.Struct({
+  enable: Method,
+  experimentalSuggestChain: Method,
+  getKey: Method,
+  signDirect: Method,
+});
+type KeplrProvider = typeof KeplrProvider.Type;
+
+// A type guard rather than a decode: the methods run on the provider object.
+const isKeplrProvider = Schema.is(KeplrProvider);
+
+/** `getKey`'s account, as Keplr and Leap return it. */
+const Key = Schema.Struct({
+  bech32Address: WalletAddress,
+  pubKey: Schema.Uint8Array,
+});
+
+/** `signDirect`'s response: what the wallet signed and the base64 signature. */
+const SignDirectResponse = Schema.Struct({
+  signed: Schema.Struct({
+    bodyBytes: Schema.Uint8Array,
+    authInfoBytes: Schema.Uint8Array,
+  }),
+  signature: Schema.Struct({ signature: Schema.String }),
+});
+
+/**
+ * Keplr's defaults for `signDirect`: the wallet may adjust the fee, keeps the
+ * memo, and leaves balance checks to the chain.
+ */
+const signOptions = {
+  preferNoSetFee: false,
+  preferNoSetMemo: true,
+  disableBalanceCheck: true,
+};
+
+/** A later account change, chain switch or disconnect replaced the read. */
+class AccountReadSuperseded extends Data.TaggedError("AccountReadSuperseded") {}
 
 const extensionError = (operation: string, cause: unknown) =>
   new WalletIntegrationError({
@@ -27,149 +110,281 @@ const extensionError = (operation: string, cause: unknown) =>
     operation,
   });
 
-const makeChainWallet = (cw: ChainWalletBase): CosmosChainWallet => ({
-  chainId: cw.chainId,
-  getAccount: Effect.tryPromise({
-    try: async () => {
-      const getAccount = cw.client?.getAccount;
-      if (!getAccount) throw new Error("Wallet cannot read Cosmos accounts");
-      return getAccount.call(cw.client, cw.chainId);
-    },
-    catch: (cause) => extensionError("cosmos-get-account", cause),
-  }),
-  signDirect: (signDoc) =>
-    Effect.tryPromise({
-      try: async () => {
-        const signDirect = cw.client?.signDirect;
-        if (!signDirect || !cw.address) {
-          throw new Error("Wallet cannot sign Cosmos transactions");
-        }
-        return signDirect.call(cw.client, cw.chainId, cw.address, signDoc);
-      },
-      catch: (cause) => extensionError("cosmos-sign-direct", cause),
-    }),
+/** The provider the extension injected, read from the page on every call. */
+const injectedProvider = (extension: CosmosExtension) => {
+  if (typeof window === "undefined") return undefined;
+  const provider = window[extension.global];
+  return isKeplrProvider(provider) ? provider : undefined;
+};
+
+/**
+ * The injected provider once the page has loaded. An extension may inject
+ * after the widget starts, so its absence is final only when the document is
+ * complete, as Keplr documents and cosmos-kit did.
+ */
+const loadedProvider = (extension: CosmosExtension) =>
+  Effect.callback<KeplrProvider | undefined>((resume) => {
+    const provider = injectedProvider(extension);
+    if (
+      provider ||
+      typeof document === "undefined" ||
+      document.readyState === "complete"
+    ) {
+      resume(Effect.succeed(provider));
+      return;
+    }
+    const onReadyStateChange = () => {
+      if (document.readyState !== "complete") return;
+      document.removeEventListener("readystatechange", onReadyStateChange);
+      resume(Effect.sync(() => injectedProvider(extension)));
+    };
+    document.addEventListener("readystatechange", onReadyStateChange);
+    return Effect.sync(() =>
+      document.removeEventListener("readystatechange", onReadyStateChange)
+    );
+  });
+
+/** Calls the injected provider; fails when the extension is missing. */
+const request = (
+  extension: CosmosExtension,
+  operation: string,
+  call: (provider: KeplrProvider) => unknown
+) =>
+  Effect.gen(function* () {
+    const provider = yield* loadedProvider(extension);
+    if (!provider) {
+      return yield* new WalletNotAvailableError({ walletId: extension.id });
+    }
+    return yield* Effect.tryPromise({
+      try: async () => call(provider),
+      catch: (cause) => extensionError(operation, cause),
+    });
+  });
+
+const decodeResponse =
+  <S extends Schema.ConstraintDecoder<unknown>>(schema: S, operation: string) =>
+  (response: unknown) =>
+    Schema.decodeUnknownEffect(schema)(response).pipe(
+      Effect.mapError((cause) => extensionError(operation, cause))
+    );
+
+const getKey = (extension: CosmosExtension, chainId: string) =>
+  request(extension, "cosmos-getKey", (provider) =>
+    provider.getKey(chainId)
+  ).pipe(Effect.flatMap(decodeResponse(Key, "cosmos-getKey")));
+
+/** The connected signer reports a missing extension as a failed request. */
+const asSignerError =
+  (operation: string) =>
+  (error: WalletIntegrationError | WalletNotAvailableError) =>
+    error._tag === "WalletNotAvailableError"
+      ? extensionError(operation, error)
+      : error;
+
+const makeChainWallet = (
+  extension: CosmosExtension,
+  chainId: string,
+  address: string
+): CosmosChainWallet => ({
+  chainId,
+  getAccount: getKey(extension, chainId).pipe(
+    Effect.mapBoth({
+      onFailure: asSignerError("cosmos-getKey"),
+      onSuccess: (key) => ({ address: key.bech32Address, pubkey: key.pubKey }),
+    })
+  ),
+  signDirect: (signDoc: SignDoc) =>
+    request(extension, "cosmos-signDirect", (provider) =>
+      provider.signDirect(chainId, address, signDoc, signOptions)
+    ).pipe(
+      Effect.flatMap(decodeResponse(SignDirectResponse, "cosmos-signDirect")),
+      Effect.mapError(asSignerError("cosmos-signDirect"))
+    ),
+});
+
+const toConnection = (
+  extension: CosmosExtension,
+  chainId: string,
+  key: typeof Key.Type
+): CosmosWalletConnection => ({
+  address: key.bech32Address,
+  wallet: makeChainWallet(extension, chainId, key.bech32Address),
 });
 
 /**
- * The page globals cosmos-kit's extension clients read: Keplr's `window.keplr`
- * and Leap's `window.leap`.
+ * Enables `chainId` in the extension and reads its account there. When the
+ * extension lacks the chain, suggests `chainInfo` and enables it again; a
+ * declined request fails without a suggestion.
  */
-const isProviderOn = (schema: Schema.Decoder<unknown>) => {
-  const decode = Schema.decodeUnknownOption(schema);
-  return (page: unknown) => Option.isSome(decode(page));
+const connectChain = (
+  extension: CosmosExtension,
+  chainId: string,
+  chainInfo: KeplrChainInfo | undefined
+) => {
+  const enable = request(extension, "cosmos-enable", (provider) =>
+    provider.enable(chainId)
+  );
+  return enable.pipe(
+    Effect.catchIf(
+      (error) =>
+        chainInfo !== undefined &&
+        error._tag === "WalletIntegrationError" &&
+        !isWalletRejection(error),
+      () =>
+        request(extension, "cosmos-experimentalSuggestChain", (provider) =>
+          provider.experimentalSuggestChain(chainInfo)
+        ).pipe(Effect.andThen(enable))
+    ),
+    Effect.andThen(getKey(extension, chainId)),
+    Effect.map((key) => toConnection(extension, chainId, key))
+  );
 };
 
-const injectedProviders = {
-  keplr: isProviderOn(Schema.Struct({ keplr: Schema.ObjectKeyword })),
-  leap: isProviderOn(Schema.Struct({ leap: Schema.ObjectKeyword })),
-};
-
-export type CosmosInjectedProvider = keyof typeof injectedProviders;
-
-const isInjected = (provider: CosmosInjectedProvider) =>
-  typeof window !== "undefined" && injectedProviders[provider](window);
-
-/** A cosmos-kit extension wallet (Keplr, Leap). */
+/** A Keplr-compatible browser extension wallet (Keplr, Leap). */
 export const makeExtensionWallet = (
-  wallet: MainWalletBase,
-  provider: CosmosInjectedProvider
-): CosmosWallet => {
-  const { walletInfo } = wallet;
-  const hasClient = () =>
-    wallet.clientMutable.state === "Done" && !!wallet.client;
-  // cosmos-kit reads the extension once when the wallet manager mounts and
-  // keeps that client after the extension goes away. Check the page for the
-  // provider each time, and read the extension again when it has appeared.
-  const detectClient = async () => {
-    if (!isInjected(provider)) return false;
-    if (!hasClient()) await wallet.initClient();
-    return hasClient();
-  };
-  const signers = new Map<ChainWalletBase, CosmosChainWallet>();
-  const connection = (cw: ChainWalletBase): CosmosWalletConnection => {
-    if (!cw.address) {
-      throw new Error(cw.message ?? "Cosmos wallet did not return an account");
-    }
-    const signer = signers.get(cw) ?? makeChainWallet(cw);
-    signers.set(cw, signer);
-    return { address: cw.address, wallet: signer };
-  };
-  const requireClient = async () => {
-    if (!(await detectClient())) {
-      throw new WalletNotAvailableError({ walletId: walletInfo.name });
-    }
-  };
-  const installUrl = walletInfo.downloads?.find(
-    (download) => download.device === "desktop"
-  )?.link;
-
-  return {
-    id: walletInfo.name,
-    name: walletInfo.prettyName,
-    iconUrl: logoUrl(walletInfo.logo),
-    availability: {
-      _tag: "Injected",
-      detect: Effect.tryPromise({
-        try: detectClient,
-        catch: (cause) => extensionError("cosmos-detect", cause),
-      }).pipe(Effect.orElseSucceed(() => false)),
-      ...(installUrl === undefined ? {} : { installUrl }),
-    },
-    makeSession: ({ connectorId, storage }) => {
-      /**
-       * The chain wallet to restore: the saved chain's when cosmos-kit
-       * restored it, else any chain cosmos-kit restored. cosmos-kit restores
-       * only the chains of its stored accounts.
-       */
-      const restorable = async () => {
-        const savedChainId = Schema.decodeUnknownOption(
-          CosmosExtensionChainRecord
-        )(await storage?.getItem(cosmosExtensionChainStorageKey)).pipe(
-          Option.filter((record) => record.connectorId === connectorId),
+  extension: CosmosExtension,
+  {
+    chainInfos,
+    lifetime,
+    runWalletEffect,
+  }: {
+    /** Chain descriptions to suggest for chains the extension lacks. */
+    readonly chainInfos: Readonly<Record<string, KeplrChainInfo>>;
+    /** Aborts when the Wallet Runtime closes; the wallet stops listening. */
+    readonly lifetime: AbortSignal;
+    readonly runWalletEffect: RunWalletEffect;
+  }
+): CosmosWallet => ({
+  id: extension.id,
+  name: extension.name,
+  iconUrl: extension.iconUrl,
+  availability: {
+    _tag: "Injected",
+    detect: Effect.sync(() => injectedProvider(extension) !== undefined),
+    installUrl: extension.installUrl,
+  },
+  makeSession: ({ chains, connectorId, storage, onAccountChanged }) => {
+    /** The chain this connector last connected on, while the widget offers it. */
+    const savedChainId = Effect.promise(async () =>
+      storage?.getItem(cosmosExtensionChainStorageKey)
+    ).pipe(
+      Effect.map((stored) =>
+        Schema.decodeUnknownOption(CosmosExtensionChainRecord)(stored).pipe(
+          Option.filter(
+            (record) =>
+              record.connectorId === connectorId &&
+              chains.some((chain) => chain.chainId === record.chainId)
+          ),
           Option.map((record) => record.chainId),
           Option.getOrUndefined
-        );
-        const restored = wallet
-          .getChainWalletList(false)
-          .filter((cw) => !!cw.address);
-        return (
-          restored.find((cw) => cw.chainId === savedChainId) ?? restored[0]
-        );
-      };
+        )
+      )
+    );
 
-      return {
-        ready: async () => {
-          for (let retries = 0; retries <= 3; retries++) {
-            const { state } = wallet.clientMutable;
-            if (state === "Done" || state === "Error") return;
-            await waitForWalletDelay(1000);
-          }
-          throw new Error("Cosmos wallet client did not initialize");
-        },
-        connect: async (chain) => {
-          await requireClient();
-          const cw = wallet.getChainWallet(chain.chain_name);
-          if (!cw) throw new Error("Chain wallet not found");
-          if (!cw.address) await cw.connect();
-          const next = connection(cw);
-          await storage?.setItem(cosmosExtensionChainStorageKey, {
-            connectorId,
-            chainId: cw.chainId,
-          });
-          return next;
-        },
-        restore: async () => {
-          await requireClient();
-          const cw = await restorable();
-          if (!cw) throw new Error("No Cosmos wallet account to restore");
-          return connection(cw);
-        },
-        isAuthorized: async () => (await restorable()) !== undefined,
-        disconnect: async (chain) => {
-          await storage?.removeItem(cosmosExtensionChainStorageKey);
-          await wallet.getChainWallet(chain.chain_name)?.disconnect();
-        },
+    /** The latest account read; a newer read, `unwatch` or `lifetime` ends it. */
+    const accountReads = makeWalletConnectAttempts(
+      () => new AccountReadSuperseded()
+    );
+    lifetime.addEventListener(
+      "abort",
+      () => void runWalletEffect(accountReads.close),
+      { once: true }
+    );
+
+    /** Stops following the connected chain's account. */
+    let unwatch = () => {};
+    /** Reads the account again whenever the user switches it in the extension. */
+    const watch = (chainId: string) => {
+      unwatch();
+      const onKeystoreChange = () =>
+        void runWalletEffect(
+          accountReads
+            .run(
+              getKey(extension, chainId).pipe(
+                Effect.map((key) =>
+                  onAccountChanged(toConnection(extension, chainId, key))
+                )
+              )
+            )
+            .pipe(
+              Effect.catchTag("AccountReadSuperseded", () => Effect.void),
+              Effect.catch((cause) =>
+                Effect.logWarning(
+                  "Cosmos extension account change failed"
+                ).pipe(Effect.annotateLogs({ cause }))
+              )
+            )
+        );
+      window.addEventListener(extension.keystoreChangeEvent, onKeystoreChange, {
+        signal: lifetime,
+      });
+      unwatch = () => {
+        window.removeEventListener(
+          extension.keystoreChangeEvent,
+          onKeystoreChange
+        );
+        void runWalletEffect(accountReads.interrupt);
       };
-    },
-  };
-};
+    };
+
+    return {
+      connect: (chain: CosmosChain) =>
+        runWalletEffect(
+          Effect.gen(function* () {
+            // An account read for the previous chain must not land mid-switch.
+            yield* accountReads.interrupt;
+            const next = yield* connectChain(
+              extension,
+              chain.chainId,
+              chainInfos[chain.chainId]
+            );
+            yield* Effect.promise(async () =>
+              storage?.setItem(cosmosExtensionChainStorageKey, {
+                connectorId,
+                chainId: chain.chainId,
+              })
+            );
+            watch(chain.chainId);
+            return next;
+          })
+        ),
+      restore: () =>
+        runWalletEffect(
+          Effect.gen(function* () {
+            const chainId = yield* savedChainId;
+            if (chainId === undefined) {
+              return yield* new WalletIntegrationError({
+                message: "No Cosmos extension connection was saved",
+                operation: "cosmos-reconnect",
+              });
+            }
+            // Restoring never suggests a chain: that would prompt on page load.
+            const next = yield* connectChain(extension, chainId, undefined);
+            watch(chainId);
+            return next;
+          })
+        ),
+      isAuthorized: () =>
+        runWalletEffect(
+          savedChainId.pipe(
+            Effect.flatMap((chainId) =>
+              chainId === undefined
+                ? Effect.succeed(false)
+                : loadedProvider(extension).pipe(
+                    Effect.map((provider) => provider !== undefined)
+                  )
+            )
+          )
+        ),
+      disconnect: () => {
+        unwatch();
+        unwatch = () => {};
+        return runWalletEffect(
+          Effect.promise(async () =>
+            storage?.removeItem(cosmosExtensionChainStorageKey)
+          )
+        );
+      },
+    };
+  },
+});

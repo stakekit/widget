@@ -43,8 +43,7 @@ const unusedWalletConnectPresentation = {
  */
 const evaluated = vi.hoisted(() => ({
   cardanoConnector: 0,
-  cosmosWalletManager: 0,
-  failCosmosWalletManager: false,
+  cosmosWallets: 0,
   stellarConnectorCalls: 0,
   substrateConnector: 0,
   tonConnector: 0,
@@ -114,26 +113,12 @@ vi.mock(
 );
 
 vi.mock(
-  "../../../src/services/wallet/internal/adapters/cosmos/wallet-manager",
+  "../../../src/services/wallet/internal/adapters/cosmos/cosmos-wallets",
   () => {
-    evaluated.cosmosWalletManager += 1;
+    evaluated.cosmosWallets += 1;
 
     return {
-      getWalletManager: () => {
-        if (evaluated.failCosmosWalletManager) {
-          throw new TypeError(
-            "Cannot read properties of undefined (reading 'Init')"
-          );
-        }
-
-        return {
-          connector: { groupName: "Cosmos", wallets: [] },
-          walletManager: {
-            onMounted: async () => undefined,
-            onUnmounted: () => undefined,
-          },
-        };
-      },
+      getCosmosConnectors: () => ({ groupName: "Cosmos", wallets: [] }),
     };
   }
 );
@@ -361,10 +346,10 @@ describe("ecosystem connector gate", () => {
   );
 
   it.live(
-    "leaves the Cosmos wallet manager unloaded while keeping its chain map",
+    "leaves the Cosmos wallets unloaded while keeping its chain map",
     () =>
       Effect.gen(function* () {
-        const before = evaluated.cosmosWalletManager;
+        const before = evaluated.cosmosWallets;
         const cosmosOptions = {
           enabledNetworks: cosmosNetworks,
           persistPublicKey: async () => undefined,
@@ -379,7 +364,7 @@ describe("ecosystem connector gate", () => {
         expect(gated.connector).toBeNull();
         expect(Object.keys(gated.cosmosChainsMap)).toEqual(["cosmos"]);
         expect(gated.cosmosWagmiChains).toHaveLength(1);
-        expect(evaluated.cosmosWalletManager).toBe(before);
+        expect(evaluated.cosmosWallets).toBe(before);
 
         const open = yield* getCosmosConfig({
           ...cosmosOptions,
@@ -388,7 +373,7 @@ describe("ecosystem connector gate", () => {
 
         expect(open.connector).not.toBeNull();
         expect(open.cosmosChainsMap).toEqual(gated.cosmosChainsMap);
-        expect(evaluated.cosmosWalletManager).toBe(before + 1);
+        expect(evaluated.cosmosWallets).toBe(before + 1);
       }).pipe(Effect.scoped)
   );
 
@@ -466,31 +451,6 @@ describe("ecosystem connector gate", () => {
           "tron",
         ]);
       })
-  );
-
-  it.live(
-    "keeps cosmos chains when the wallet manager fails to initialize",
-    () =>
-      Effect.gen(function* () {
-        evaluated.failCosmosWalletManager = true;
-
-        const result = yield* getCosmosConfig({
-          buildConnectors: true,
-          enabledNetworks: cosmosNetworks,
-          persistPublicKey: async () => undefined,
-          walletConnectProtocol: unusedWalletConnectProtocol,
-          runWalletEffect,
-        }).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              evaluated.failCosmosWalletManager = false;
-            })
-          )
-        );
-
-        expect(result.connector).toBeNull();
-        expect(Object.keys(result.cosmosChainsMap)).toEqual(["cosmos"]);
-      }).pipe(Effect.scoped)
   );
 
   it.effect("skips ecosystem connectors in external provider mode", () =>

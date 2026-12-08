@@ -1,7 +1,13 @@
-import { decodeSignature } from "@cosmjs/amino";
-import { fromHex, toBase64, toHex } from "@cosmjs/encoding";
 import { SignDoc, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
-import { Array as EArray, Effect, Option, Schema, Stream } from "effect";
+import {
+  Array as EArray,
+  Effect,
+  Option,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
+import { Base64, Hex } from "effect/encoding";
 import type { Chain } from "viem";
 import type { CreateConnectorFn } from "wagmi";
 import { createConnector } from "wagmi";
@@ -26,7 +32,7 @@ import {
 import { makeCurrentValueStream } from "../current-value-stream";
 import { wagmiConnectResult } from "../wagmi-connect-result";
 import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
-import type { CosmosChainsAssets, CosmosChainsMap } from "./chains";
+import type { CosmosChain, CosmosChainsMap } from "./chains";
 import type { CosmosChainWallet, ExtraProps } from "./cosmos-connector-meta";
 import { configMeta } from "./cosmos-connector-meta";
 
@@ -63,16 +69,15 @@ export type CosmosConnectorStorage = Parameters<
 
 /** One wallet's connection lifecycle, bound to a single wagmi connector. */
 export type CosmosWalletSession = Readonly<{
-  /** Resolves once the wallet can be asked to connect. */
-  ready: () => Promise<void>;
-  connect: (chain: CosmosChainsAssets) => Promise<CosmosWalletConnection>;
+  connect: (chain: CosmosChain) => Promise<CosmosWalletConnection>;
   /**
    * Restores the persisted connection, on the chain it was made on, without
-   * prompting; rejects when nothing restorable exists.
+   * suggesting a chain or proposing a session (an extension may still ask the
+   * user to unlock it); rejects when nothing restorable exists.
    */
   restore: () => Promise<CosmosWalletConnection>;
   isAuthorized: () => Promise<boolean>;
-  disconnect: (chain: CosmosChainsAssets) => Promise<void>;
+  disconnect: (chain: CosmosChain) => Promise<void>;
 }>;
 
 export type CosmosWallet = Readonly<{
@@ -83,9 +88,13 @@ export type CosmosWallet = Readonly<{
   makeSession: (
     input: Readonly<{
       connectorId: string;
+      /** The chains the widget offers; a session restores only these. */
+      chains: ReadonlyArray<CosmosChain>;
       storage: CosmosConnectorStorage;
       /** The wallet ended the connection. */
       onEnded: () => void;
+      /** The wallet switched the connected chain's account. */
+      onAccountChanged: (next: CosmosWalletConnection) => void;
     }>
   ) => CosmosWalletSession;
 }>;
@@ -136,12 +145,20 @@ export const createCosmosConnector = ({
         chainWallet.set(next?.wallet ?? null);
       };
 
+      const { onAccountsChanged, onChainChanged, onDisconnect } =
+        makeWagmiConnectorEvents(config.emitter);
+
       const session = wallet.makeSession({
         connectorId: wallet.id,
+        chains,
         storage: config.storage,
         onEnded: () => {
           setConnection(null);
           config.emitter.emit("disconnect");
+        },
+        onAccountChanged: (next) => {
+          setConnection(next);
+          onAccountsChanged([next.address]);
         },
       });
 
@@ -150,7 +167,7 @@ export const createCosmosConnector = ({
 
         await persistPublicKey({
           address: Schema.decodeSync(WalletAddress)(address),
-          publicKey: toBase64(pubkey),
+          publicKey: Base64.encode(pubkey),
         });
       };
 
@@ -167,11 +184,11 @@ export const createCosmosConnector = ({
           ? await session.restore()
           : await session.connect(
               // The host's initial chain, when it is one of this connector's chains.
-              chains.find((chain) => chain.chain_id === requestedChainId) ??
+              chains.find((chain) => chain.chainId === requestedChainId) ??
                 currentChain
             );
         currentChain =
-          chains.find((chain) => chain.chain_id === next.wallet.chainId) ??
+          chains.find((chain) => chain.chainId === next.wallet.chainId) ??
           currentChain;
         setConnection(next);
 
@@ -189,7 +206,7 @@ export const createCosmosConnector = ({
       }) => {
         const wagmiChain = config.chains.find((c) => c.id === chainId);
         const routingId = fromWagmiChainId(chainId);
-        const chain = chains.find((chain) => chain.chain_id === routingId);
+        const chain = chains.find((chain) => chain.chainId === routingId);
 
         if (!wagmiChain || !chain) throw new Error("Chain not found");
 
@@ -204,9 +221,6 @@ export const createCosmosConnector = ({
         return wagmiChain;
       };
 
-      const { onAccountsChanged, onChainChanged, onDisconnect } =
-        makeWagmiConnectorEvents(config.emitter);
-
       const signTransaction = ({
         cw,
         tx,
@@ -215,7 +229,7 @@ export const createCosmosConnector = ({
         tx: string;
       }) =>
         Effect.try({
-          try: () => SignDoc.decode(fromHex(tx)),
+          try: () => SignDoc.decode(Result.getOrThrow(Hex.decode(tx))),
           catch: (cause) =>
             new WalletIntegrationError({
               cause,
@@ -228,11 +242,15 @@ export const createCosmosConnector = ({
             Effect.try({
               // The wallet may modify the document; encode what it signed.
               try: () =>
-                toHex(
+                Hex.encode(
                   TxRaw.encode({
                     authInfoBytes: response.signed.authInfoBytes,
                     bodyBytes: response.signed.bodyBytes,
-                    signatures: [decodeSignature(response.signature).signature],
+                    signatures: [
+                      Result.getOrThrow(
+                        Base64.decode(response.signature.signature)
+                      ),
+                    ],
                   }).finish()
                 ),
               catch: (cause) =>
@@ -247,7 +265,6 @@ export const createCosmosConnector = ({
 
       return {
         ...walletDetailsParams,
-        setup: () => session.ready(),
         id: wallet.id,
         name: wallet.id,
         type: configMeta.type,
@@ -267,14 +284,13 @@ export const createCosmosConnector = ({
             return false;
           }
         },
-        getChainId: async () => toWagmiChainId(currentChain.chain_id),
+        getChainId: async () => toWagmiChainId(currentChain.chainId),
         getProvider: async () => ({}),
         disconnect: async () => {
           setConnection(null);
           await session.disconnect(currentChain);
         },
         signTransaction,
-        toBase64,
       };
     }),
 });

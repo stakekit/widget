@@ -11,11 +11,6 @@ import { chunkRelativeAssetUrls, getConfig } from "./vite.config.base.ts";
 // (tests/app/journeys/overlays-in-host-dialogs).
 const sharedDependencies = ["scheduler"];
 
-const isNodeModule = /[/\\]node_modules[/\\]/;
-const isCosmosKit = /[/\\]node_modules[/\\]@cosmos-kit[/\\]/;
-const isNodePolyfillShim =
-  /[/\\]node_modules[/\\]vite-plugin-node-polyfills[/\\]shims[/\\]/;
-
 const config = getConfig({
   experimental: chunkRelativeAssetUrls,
   define: {
@@ -33,24 +28,15 @@ const config = getConfig({
     rolldownOptions: {
       output: {
         banner: '"use client";\n',
-        // Keep @cosmos-kit with its circular helpers in one chunk. Splitting that
-        // graph leaves `State` as an uninitialized live binding after a host
-        // re-bundles dist/package. A group also captures every dependency of
-        // its modules, so the dependencies the entry loads statically (Node
-        // polyfills, bn.js, …) take their own chunk first; in the cosmos-kit
-        // chunk they would make the entry import all of cosmos-kit. The node
-        // polyfill shims a lazy chunk alone needs (Recharts reads `global`)
-        // take their own small chunk for the same reason: in cosmos-kit's
-        // they would make the first chart load all of cosmos-kit.
+        // The dependencies the entry loads statically share one chunk, which
+        // hosts download in one request.
         codeSplitting: {
           groups: [
             {
               name: "vendor",
               tags: ["$initial"],
-              test: (id) => isNodeModule.test(id) && !isCosmosKit.test(id),
+              test: /[/\\]node_modules[/\\]/,
             },
-            { name: "node-polyfill-shims", test: isNodePolyfillShim },
-            { name: "cosmos-kit", test: isCosmosKit },
           ],
         },
       },

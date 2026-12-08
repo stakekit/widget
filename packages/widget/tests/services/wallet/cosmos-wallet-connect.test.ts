@@ -1,14 +1,27 @@
-import { fromHex, toBase64, toHex } from "@cosmjs/encoding";
-import type { MainWalletBase } from "@cosmos-kit/core";
 import { describe, expect, it } from "@effect/vitest";
 import { SignDoc, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
-import { Effect, Fiber, Option, Queue, Schema, Stream } from "effect";
-import { type Mock, vi } from "vitest";
+import {
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Queue,
+  Result,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
+import { Base64, Hex } from "effect/encoding";
+import { vi } from "vitest";
 
 import type { CosmosChainsMap } from "../../../src/services/wallet/internal/adapters/cosmos/chains";
+import type { KeplrChainInfo } from "../../../src/services/wallet/internal/adapters/cosmos/chains/keplr-chain-info";
 import { createCosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector";
 import type { CosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector-meta";
-import { makeExtensionWallet } from "../../../src/services/wallet/internal/adapters/cosmos/extension-wallet";
+import {
+  keplrExtension,
+  makeExtensionWallet,
+} from "../../../src/services/wallet/internal/adapters/cosmos/extension-wallet";
 import { makeCosmosWalletConnectWallet } from "../../../src/services/wallet/internal/adapters/cosmos/wallet-connect";
 import type { WalletConnectProtocol } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol";
 import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation";
@@ -48,13 +61,23 @@ const cosmosChainsMap = {
     type: "cosmos",
     network: "cosmos",
     wagmiChain,
-    chain: { chain_id: chainId, chain_name: "cosmoshub" },
+    chain: {
+      chainId,
+      chainName: "cosmoshub",
+      pickerName: "Cosmos",
+      rpcUrls: [],
+    },
   },
   osmosis: {
     type: "cosmos",
     network: "osmosis",
     wagmiChain: osmosisWagmiChain,
-    chain: { chain_id: osmosisChainId, chain_name: "osmosis" },
+    chain: {
+      chainId: osmosisChainId,
+      chainName: "osmosis",
+      pickerName: "Osmosis",
+      rpcUrls: [],
+    },
   },
 } as unknown as Partial<CosmosChainsMap>;
 
@@ -90,9 +113,9 @@ const respondAccounts: FakeSignClient["state"]["respond"] = async ({
     {
       address: otherAddress,
       algo: "secp256k1",
-      pubkey: toBase64(new Uint8Array(33).fill(3)),
+      pubkey: Base64.encode(new Uint8Array(33).fill(3)),
     },
-    { address, algo: "secp256k1", pubkey: toBase64(pubkey) },
+    { address, algo: "secp256k1", pubkey: Base64.encode(pubkey) },
   ];
 };
 
@@ -122,21 +145,24 @@ const makeStorage = () => {
 };
 
 const makeConnector = ({
+  chainsMap = cosmosChainsMap,
   protocol,
   storage,
 }: {
+  readonly chainsMap?: Partial<CosmosChainsMap>;
   readonly protocol: WalletConnectProtocol;
   readonly storage: ReturnType<typeof makeStorage>;
 }) => {
   const persisted: Array<{ address: string; publicKey: string }> = [];
+  const wagmiChains = Object.values(chainsMap).map((entry) => entry.wagmiChain);
   const descriptor = createCosmosConnector({
     wallet: makeCosmosWalletConnectWallet({
       iconUrl: "",
       runWalletEffect,
       walletConnectProtocol: protocol,
     }),
-    cosmosChainsMap,
-    cosmosWagmiChains: [wagmiChain, osmosisWagmiChain],
+    cosmosChainsMap: chainsMap,
+    cosmosWagmiChains: wagmiChains,
     persistPublicKey: async (input) => {
       persisted.push(input);
     },
@@ -144,7 +170,7 @@ const makeConnector = ({
   });
   const emitter = { emit: vi.fn() };
   const connector = descriptor.createConnector({} as never)({
-    chains: [wagmiChain, osmosisWagmiChain],
+    chains: wagmiChains,
     emitter,
     storage,
   } as never) as unknown as CosmosConnector;
@@ -153,6 +179,7 @@ const makeConnector = ({
 
 const makeFixture = Effect.fn("makeCosmosWalletConnectFixture")(function* (
   options: {
+    readonly chainsMap?: Partial<CosmosChainsMap>;
     readonly sessions?: ReadonlyArray<unknown>;
     readonly request?: FakeSignClient["state"]["respond"];
     readonly storage?: ReturnType<typeof makeStorage>;
@@ -166,7 +193,13 @@ const makeFixture = Effect.fn("makeCosmosWalletConnectFixture")(function* (
     })
   );
   return {
-    ...makeConnector({ protocol, storage }),
+    ...makeConnector({
+      ...(options.chainsMap === undefined
+        ? {}
+        : { chainsMap: options.chainsMap }),
+      protocol,
+      storage,
+    }),
     opened: modal.opened,
     signClient,
     storage,
@@ -219,7 +252,7 @@ describe("Cosmos WalletConnect connector", () => {
         ).toEqual([address]);
         // The session account's metadata, not the wallet's first account.
         expect(fixture.persisted).toEqual([
-          { address, publicKey: toBase64(pubkey) },
+          { address, publicKey: Base64.encode(pubkey) },
         ]);
         expect(fixture.signClient.state.requests).toEqual([
           {
@@ -253,6 +286,30 @@ describe("Cosmos WalletConnect connector", () => {
         ).toEqual({ accounts: [address], chainId });
         expect(after.signClient.state.proposals).toEqual([]);
         expect(yield* Queue.size(after.opened)).toBe(0);
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live(
+    "does not restore a session saved on a chain the widget no longer offers",
+    () =>
+      Effect.gen(function* () {
+        const before = yield* makeFixture();
+        yield* connectApproved(before);
+        const { cosmos: _cosmos, ...withoutCosmosHub } = cosmosChainsMap;
+
+        const after = yield* makeFixture({
+          chainsMap: withoutCosmosHub,
+          sessions: before.signClient.state.sessions,
+          storage: before.storage,
+        });
+
+        expect(
+          yield* Effect.promise(() => after.connector.isAuthorized())
+        ).toBe(false);
+        yield* Effect.tryPromise(() =>
+          after.connector.connect({ isReconnecting: true })
+        ).pipe(Effect.flip);
+        expect(after.signClient.state.proposals).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
@@ -339,13 +396,16 @@ describe("Cosmos WalletConnect connector", () => {
               input.request.params
             );
             return {
-              signed: { ...params.signDoc, bodyBytes: toBase64(walletBody) },
+              signed: {
+                ...params.signDoc,
+                bodyBytes: Base64.encode(walletBody),
+              },
               signature: {
                 pub_key: {
                   type: "tendermint/PubKeySecp256k1",
-                  value: toBase64(pubkey),
+                  value: Base64.encode(pubkey),
                 },
-                signature: toBase64(signature),
+                signature: Base64.encode(signature),
               },
             };
           },
@@ -359,7 +419,7 @@ describe("Cosmos WalletConnect connector", () => {
 
         const signed = yield* fixture.connector.signTransaction({
           cw: chainWallet,
-          tx: toHex(SignDoc.encode(signDoc).finish()),
+          tx: Hex.encode(SignDoc.encode(signDoc).finish()),
         });
 
         expect(fixture.signClient.state.requests.at(-1)).toEqual({
@@ -371,14 +431,14 @@ describe("Cosmos WalletConnect connector", () => {
               signerAddress: address,
               signDoc: {
                 chainId,
-                bodyBytes: toBase64(signDoc.bodyBytes),
-                authInfoBytes: toBase64(signDoc.authInfoBytes),
+                bodyBytes: Base64.encode(signDoc.bodyBytes),
+                authInfoBytes: Base64.encode(signDoc.authInfoBytes),
                 accountNumber: "42",
               },
             },
           },
         });
-        const tx = TxRaw.decode(fromHex(signed));
+        const tx = TxRaw.decode(Result.getOrThrow(Hex.decode(signed)));
         expect(tx.bodyBytes).toEqual(walletBody);
         expect(tx.authInfoBytes).toEqual(signDoc.authInfoBytes);
         expect(tx.signatures).toEqual([signature]);
@@ -405,7 +465,9 @@ describe("Cosmos WalletConnect connector", () => {
       const error = yield* fixture.connector
         .signTransaction({
           cw: chainWallet,
-          tx: toHex(SignDoc.encode(SignDoc.fromPartial({ chainId })).finish()),
+          tx: Hex.encode(
+            SignDoc.encode(SignDoc.fromPartial({ chainId })).finish()
+          ),
         })
         .pipe(Effect.flip);
 
@@ -485,7 +547,7 @@ describe("Cosmos WalletConnect connector", () => {
         {
           address: osmosisAddress,
           algo: "secp256k1",
-          pubkey: toBase64(pubkey),
+          pubkey: Base64.encode(pubkey),
         },
       ];
 
@@ -510,7 +572,7 @@ describe("Cosmos WalletConnect connector", () => {
         // Each chain's account, as the wallet reports it for that chain.
         const request: FakeSignClient["state"]["respond"] = async (input) =>
           input.chainId === `cosmos:${osmosisChainId}`
-            ? [{ address: osmosisAddress, pubkey: toBase64(pubkey) }]
+            ? [{ address: osmosisAddress, pubkey: Base64.encode(pubkey) }]
             : respondAccounts(input);
         const before = yield* makeFixture({ request });
         yield* connectApproved(before);
@@ -557,244 +619,414 @@ describe("Cosmos WalletConnect connector", () => {
 });
 
 describe("Cosmos extension wallets", () => {
+  const osmosisChainInfo = {
+    chainId: osmosisChainId,
+    chainName: "Osmosis",
+  } as unknown as KeplrChainInfo;
+
   /**
-   * Keplr over a fake page: cosmos-kit's client reads `window.keplr` when
-   * `initClient` runs and keeps that client afterwards, as the real one does.
+   * A Keplr-compatible extension on a fake page. It knows `knownChains`,
+   * holds one account per chain, and dispatches its keystore event on the page.
    */
-  const makeExtension = Effect.fn("makeKeplrExtension")(function* () {
-    const page: { keplr?: object } = {};
+  const makeKeplr = Effect.fn("makeKeplr")(function* (
+    options: {
+      readonly knownChains?: ReadonlyArray<string>;
+      readonly installed?: boolean;
+    } = {}
+  ) {
+    const state = {
+      known: new Set(options.knownChains ?? [chainId, osmosisChainId]),
+      enabled: new Set<string>(),
+      addresses: { [chainId]: address, [osmosisChainId]: osmosisAddress } as {
+        [chain: string]: string;
+      },
+      rejectEnable: false,
+      /** Holds a chain's `getKey` answers until the promise resolves. */
+      keyGates: {} as { [chain: string]: Promise<void> },
+    };
+    const provider = {
+      enable: vi.fn(async (chain: string) => {
+        if (state.rejectEnable) throw new Error("Request rejected");
+        if (!state.known.has(chain)) {
+          throw new Error(`There is no chain info for ${chain}`);
+        }
+        state.enabled.add(chain);
+      }),
+      experimentalSuggestChain: vi.fn(async (chainInfo: KeplrChainInfo) => {
+        state.known.add(chainInfo.chainId);
+      }),
+      getKey: vi.fn(async (chain: string) => {
+        if (!state.enabled.has(chain)) throw new Error("Chain not enabled");
+        const bech32Address = state.addresses[chain];
+        await state.keyGates[chain];
+        return { bech32Address, pubKey: pubkey };
+      }),
+      signDirect: vi.fn(),
+    };
+    const page = Object.assign(
+      new EventTarget(),
+      options.installed === false ? {} : { keplr: provider }
+    );
     vi.stubGlobal("window", page);
     yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
-    const clientMutable: { state: string; data: object | undefined } = {
-      state: "Done",
-      data: undefined,
-    };
-    const wallet = {
-      walletInfo: {
-        name: "keplr-extension",
-        prettyName: "Keplr",
-        logo: "",
-        downloads: [
-          {
-            device: "desktop",
-            browser: "chrome",
-            link: "https://chrome/keplr",
-          },
-          { link: "https://keplr.app/download" },
-        ],
-      },
-      clientMutable,
-      get client() {
-        return clientMutable.data;
-      },
-      initClient: async () => {
-        clientMutable.data = page.keplr && {};
-      },
-      getChainWallet: () => ({ chainId, address: undefined, connect: vi.fn() }),
-    } as unknown as MainWalletBase;
-    const descriptor = createCosmosConnector({
-      wallet: makeExtensionWallet(wallet, "keplr"),
-      cosmosChainsMap,
-      cosmosWagmiChains: [wagmiChain],
-      persistPublicKey: async () => undefined,
-      runWalletEffect,
-    });
-    const { availability } = descriptor;
-    if (availability._tag !== "Injected") {
-      return yield* Effect.die("Keplr is not an injected wallet");
-    }
-    const connector = descriptor.createConnector({} as never)({
-      chains: [wagmiChain],
-      emitter: { emit: vi.fn() },
-      storage: makeStorage(),
-    } as never) as unknown as CosmosConnector;
-    const connectFailure = Effect.promise(() =>
-      connector.connect().then(
-        () => undefined,
-        (error: unknown) => error
-      )
-    );
-    return { availability, connectFailure, page } as const;
+    return { page, provider, state };
   });
 
-  it.effect(
-    "detects an extension installed after the wallet manager read",
-    () =>
-      Effect.gen(function* () {
-        const { availability, page } = yield* makeExtension();
+  const makeExtensionConnector = (
+    storage = makeStorage(),
+    options: {
+      readonly chainsMap?: Partial<CosmosChainsMap>;
+      readonly lifetime?: AbortSignal;
+    } = {}
+  ) => {
+    const persisted: Array<{ address: string; publicKey: string }> = [];
+    const emitter = { emit: vi.fn() };
+    const chainsMap = options.chainsMap ?? cosmosChainsMap;
+    const wagmiChains = Object.values(chainsMap).map(
+      (entry) => entry.wagmiChain
+    );
+    const descriptor = createCosmosConnector({
+      wallet: makeExtensionWallet(keplrExtension, {
+        chainInfos: { [osmosisChainId]: osmosisChainInfo },
+        lifetime: options.lifetime ?? new AbortController().signal,
+        runWalletEffect,
+      }),
+      cosmosChainsMap: chainsMap,
+      cosmosWagmiChains: wagmiChains,
+      persistPublicKey: async (input) => {
+        persisted.push(input);
+      },
+      runWalletEffect,
+    });
+    const connector = descriptor.createConnector({} as never)({
+      chains: wagmiChains,
+      emitter,
+      storage,
+    } as never) as unknown as CosmosConnector;
+    return { connector, descriptor, emitter, persisted, storage };
+  };
 
-        expect(availability.installUrl).toBe("https://chrome/keplr");
-        expect(yield* availability.detect).toBe(false);
-        page.keplr = {};
-        expect(yield* availability.detect).toBe(true);
-      }).pipe(Effect.scoped)
+  const switchAccount = (
+    keplr: Effect.Success<ReturnType<typeof makeKeplr>>,
+    chain: string,
+    next: string
+  ) => {
+    keplr.state.addresses[chain] = next;
+    keplr.page.dispatchEvent(new Event("keplr_keystorechange"));
+  };
+
+  it.effect("connects the extension's account on the requested chain", () =>
+    Effect.gen(function* () {
+      const keplr = yield* makeKeplr();
+      const { connector, persisted } = makeExtensionConnector();
+
+      expect(
+        yield* Effect.promise(() =>
+          connector.connect({ chainId: osmosisChainId as unknown as number })
+        )
+      ).toEqual({ accounts: [osmosisAddress], chainId: osmosisChainId });
+      expect(keplr.provider.enable).toHaveBeenCalledWith(osmosisChainId);
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+        osmosisAddress,
+      ]);
+      expect(persisted).toEqual([
+        { address: osmosisAddress, publicKey: Base64.encode(pubkey) },
+      ]);
+    }).pipe(Effect.scoped)
   );
 
-  it.effect("stops detecting an extension removed after it was read", () =>
+  it.effect("suggests a chain the extension lacks, then connects on it", () =>
     Effect.gen(function* () {
-      const { availability, connectFailure, page } = yield* makeExtension();
-      page.keplr = {};
-      expect(yield* availability.detect).toBe(true);
+      const keplr = yield* makeKeplr({ knownChains: [chainId] });
+      const { connector } = makeExtensionConnector();
 
-      delete page.keplr;
-
-      expect(yield* availability.detect).toBe(false);
-      expect(yield* connectFailure).toEqual(
-        new WalletNotAvailableError({ walletId: "keplr-extension" })
+      expect(
+        yield* Effect.promise(() =>
+          connector.connect({ chainId: osmosisChainId as unknown as number })
+        )
+      ).toEqual({ accounts: [osmosisAddress], chainId: osmosisChainId });
+      expect(keplr.provider.experimentalSuggestChain).toHaveBeenCalledWith(
+        osmosisChainInfo
       );
     }).pipe(Effect.scoped)
   );
-});
 
-describe("Cosmos extension wallet reconnect", () => {
-  const addresses: Record<string, string> = {
-    [chainId]: address,
-    [osmosisChainId]: osmosisAddress,
-  };
+  it.effect("fails a declined connection as a cancellation", () =>
+    Effect.gen(function* () {
+      const keplr = yield* makeKeplr({ knownChains: [chainId] });
+      keplr.state.rejectEnable = true;
+      const { connector } = makeExtensionConnector();
 
-  /**
-   * Keplr over cosmos-kit after a page load: cosmos-kit has restored the
-   * accounts of `restored` chains only, as its manager does on mount.
-   */
-  const makeKeplr = (restored: ReadonlyArray<string> = []) => {
-    vi.stubGlobal("window", { keplr: {} });
-    const chainWallets = [
-      { chainId, chainName: "cosmoshub" },
-      { chainId: osmosisChainId, chainName: "osmosis" },
-    ].map(({ chainId, chainName }) => {
-      const cw: {
-        chainId: string;
-        chainName: string;
-        address: string | undefined;
-        client: object;
-        connect: Mock<() => Promise<void>>;
-        disconnect: Mock<() => Promise<void>>;
-      } = {
-        chainId,
-        chainName,
-        address: restored.includes(chainId) ? addresses[chainId] : undefined,
-        client: {
-          getAccount: async () => ({ address: cw.address, pubkey }),
-        },
-        connect: vi.fn(async () => {
-          cw.address = addresses[chainId];
-        }),
-        disconnect: vi.fn(async () => {
-          cw.address = undefined;
-        }),
-      };
-      return cw;
-    });
-    const wallet = {
-      walletInfo: { name: "keplr-extension", prettyName: "Keplr", logo: "" },
-      clientMutable: { state: "Done", data: {} },
-      client: {},
-      initClient: async () => undefined,
-      getChainWallet: (name: string) =>
-        chainWallets.find((cw) => cw.chainName === name),
-      getChainWalletList: () => chainWallets,
-    } as unknown as MainWalletBase;
-    return { chainWallets, wallet };
-  };
+      const failure = yield* Effect.tryPromise(() =>
+        connector.connect({ chainId: osmosisChainId as unknown as number })
+      ).pipe(Effect.flip);
 
-  const makeExtensionConnector = (wallet: MainWalletBase, storage: object) =>
-    createCosmosConnector({
-      wallet: makeExtensionWallet(wallet, "keplr"),
-      cosmosChainsMap,
-      cosmosWagmiChains: [wagmiChain, osmosisWagmiChain],
-      persistPublicKey: async () => undefined,
-      runWalletEffect,
-    }).createConnector({} as never)({
-      chains: [wagmiChain, osmosisWagmiChain],
-      emitter: { emit: vi.fn() },
-      storage,
-    } as never) as unknown as CosmosConnector;
-
-  const unstubWindow = Effect.addFinalizer(() =>
-    Effect.sync(() => vi.unstubAllGlobals())
+      expect(isWalletCancellation(failure)).toBe(true);
+      expect(keplr.provider.experimentalSuggestChain).not.toHaveBeenCalled();
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([]);
+    }).pipe(Effect.scoped)
   );
 
   it.effect("restores the chain it connected on after reload", () =>
     Effect.gen(function* () {
-      yield* unstubWindow;
-      const storage = makeStorage();
-      const before = makeKeplr();
+      const keplr = yield* makeKeplr();
+      const before = makeExtensionConnector();
       yield* Effect.promise(() =>
-        makeExtensionConnector(before.wallet, storage).connect({
+        before.connector.connect({
           chainId: osmosisChainId as unknown as number,
         })
       );
-      expect(before.chainWallets[1]?.connect).toHaveBeenCalledOnce();
+      keplr.provider.enable.mockClear();
 
-      const after = makeKeplr([osmosisChainId]);
-      const reloaded = makeExtensionConnector(after.wallet, storage);
+      const after = makeExtensionConnector(before.storage);
 
-      expect(yield* Effect.promise(() => reloaded.isAuthorized())).toBe(true);
-      expect(
-        yield* Effect.promise(() => reloaded.connect({ isReconnecting: true }))
-      ).toEqual({ accounts: [osmosisAddress], chainId: osmosisChainId });
-      expect(yield* Effect.promise(() => reloaded.getChainId())).toBe(
-        osmosisChainId
+      expect(yield* Effect.promise(() => after.connector.isAuthorized())).toBe(
+        true
       );
-      for (const cw of after.chainWallets) {
-        expect(cw.connect).not.toHaveBeenCalled();
-      }
+      expect(
+        yield* Effect.promise(() =>
+          after.connector.connect({ isReconnecting: true })
+        )
+      ).toEqual({ accounts: [osmosisAddress], chainId: osmosisChainId });
+      expect(keplr.provider.enable.mock.calls).toEqual([[osmosisChainId]]);
+      // The public key was saved when the account first connected.
+      expect(after.persisted).toEqual([]);
+    }).pipe(Effect.scoped)
+  );
+
+  it.live(
+    "restores a connection while the page loads before the extension injects",
+    () =>
+      Effect.gen(function* () {
+        const keplr = yield* makeKeplr();
+        const before = makeExtensionConnector();
+        yield* Effect.promise(() =>
+          before.connector.connect({
+            chainId: osmosisChainId as unknown as number,
+          })
+        );
+        // After reload the page is still loading and Keplr has not injected.
+        Reflect.deleteProperty(keplr.page, "keplr");
+        const loadingDocument = Object.assign(new EventTarget(), {
+          readyState: "loading" as DocumentReadyState,
+        });
+        vi.stubGlobal("document", loadingDocument);
+
+        const after = makeExtensionConnector(before.storage);
+        const authorized = after.connector.isAuthorized();
+        const restored = after.connector.connect({ isReconnecting: true });
+        yield* Effect.sleep("10 millis");
+        Object.assign(keplr.page, { keplr: keplr.provider });
+        loadingDocument.readyState = "complete";
+        loadingDocument.dispatchEvent(new Event("readystatechange"));
+
+        expect(yield* Effect.promise(() => authorized)).toBe(true);
+        expect(yield* Effect.promise(() => restored)).toEqual({
+          accounts: [osmosisAddress],
+          chainId: osmosisChainId,
+        });
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect("never restores or prompts without a saved connection", () =>
+    Effect.gen(function* () {
+      const keplr = yield* makeKeplr();
+      const before = makeExtensionConnector();
+      yield* Effect.promise(() => before.connector.connect());
+      yield* Effect.promise(() => before.connector.disconnect());
+      keplr.provider.enable.mockClear();
+
+      const after = makeExtensionConnector(before.storage);
+
+      expect(yield* Effect.promise(() => after.connector.isAuthorized())).toBe(
+        false
+      );
+      yield* Effect.tryPromise(() =>
+        after.connector.connect({ isReconnecting: true })
+      ).pipe(Effect.flip);
+      expect(keplr.provider.enable).not.toHaveBeenCalled();
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("follows the account the user switches to in the extension", () =>
+    Effect.gen(function* () {
+      const keplr = yield* makeKeplr();
+      const { connector, emitter } = makeExtensionConnector();
+      yield* Effect.promise(() => connector.connect());
+
+      switchAccount(keplr, chainId, otherAddress);
+      yield* Effect.promise(() =>
+        vi.waitFor(() => {
+          expect(emitter.emit).toHaveBeenCalledWith("change", {
+            accounts: [otherAddress],
+          });
+        })
+      );
+
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+        otherAddress,
+      ]);
+      const chainWallet = yield* connector.$chainWallet.pipe(
+        Stream.runHead,
+        Effect.map(Option.getOrNull)
+      );
+      keplr.provider.signDirect.mockResolvedValue({
+        signed: {
+          bodyBytes: new Uint8Array([1]),
+          authInfoBytes: new Uint8Array([2]),
+        },
+        signature: { signature: Base64.encode(signature) },
+      });
+      if (!chainWallet) return yield* Effect.die("Chain wallet missing");
+      yield* chainWallet.signDirect(SignDoc.fromPartial({ chainId }));
+      expect(keplr.provider.signDirect.mock.calls[0]?.[1]).toBe(otherAddress);
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("ignores an account read a chain switch superseded", () =>
+    Effect.gen(function* () {
+      const keplr = yield* makeKeplr();
+      const { connector, emitter } = makeExtensionConnector();
+      yield* Effect.promise(() => connector.connect());
+      const held = Promise.withResolvers<void>();
+      keplr.state.keyGates[chainId] = held.promise;
+
+      switchAccount(keplr, chainId, otherAddress);
+      yield* Effect.promise(async () =>
+        connector.switchChain?.({
+          chainId: osmosisChainId as unknown as number,
+        })
+      );
+      held.resolve();
+      yield* Effect.sleep("20 millis");
+
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+        osmosisAddress,
+      ]);
+      expect(emitter.emit).not.toHaveBeenCalledWith("change", {
+        accounts: [otherAddress],
+      });
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("stops following the account once the wallets are released", () =>
+    Effect.gen(function* () {
+      const keplr = yield* makeKeplr();
+      const wallets = yield* Scope.make();
+      const lifetime = yield* Effect.abortSignal.pipe(Scope.provide(wallets));
+      const { connector, emitter } = makeExtensionConnector(makeStorage(), {
+        lifetime,
+      });
+      yield* Effect.promise(() => connector.connect());
+
+      yield* Scope.close(wallets, Exit.void);
+      switchAccount(keplr, chainId, otherAddress);
+      yield* Effect.sleep("20 millis");
+
+      expect(
+        emitter.emit.mock.calls.filter(([event]) => event === "change")
+      ).toEqual([]);
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+        address,
+      ]);
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("does not restore a saved chain the widget no longer offers", () =>
+    Effect.gen(function* () {
+      const keplr = yield* makeKeplr();
+      const before = makeExtensionConnector();
+      yield* Effect.promise(() =>
+        before.connector.connect({
+          chainId: osmosisChainId as unknown as number,
+        })
+      );
+      keplr.provider.enable.mockClear();
+
+      const { osmosis: _osmosis, ...withoutOsmosis } = cosmosChainsMap;
+      const after = makeExtensionConnector(before.storage, {
+        chainsMap: withoutOsmosis,
+      });
+
+      expect(yield* Effect.promise(() => after.connector.isAuthorized())).toBe(
+        false
+      );
+      yield* Effect.tryPromise(() =>
+        after.connector.connect({ isReconnecting: true })
+      ).pipe(Effect.flip);
+      expect(keplr.provider.enable).not.toHaveBeenCalled();
     }).pipe(Effect.scoped)
   );
 
   it.effect(
-    "prefers the saved chain over other chains cosmos-kit restored",
+    "signs the document directly and encodes what the extension signed",
     () =>
       Effect.gen(function* () {
-        yield* unstubWindow;
-        const storage = makeStorage();
-        const before = makeKeplr();
-        yield* Effect.promise(() =>
-          makeExtensionConnector(before.wallet, storage).connect({
-            chainId: osmosisChainId as unknown as number,
-          })
+        const keplr = yield* makeKeplr();
+        const { connector } = makeExtensionConnector();
+        yield* Effect.promise(() => connector.connect());
+        const signDoc = SignDoc.fromPartial({
+          bodyBytes: new Uint8Array([1, 2, 3]),
+          authInfoBytes: new Uint8Array([4, 5]),
+          chainId,
+          accountNumber: 42n,
+        });
+        const walletAuthInfo = new Uint8Array([6, 6]);
+        keplr.provider.signDirect.mockResolvedValue({
+          signed: { ...signDoc, authInfoBytes: walletAuthInfo },
+          signature: {
+            pub_key: { type: "injective/PubKeyEthSecp256k1", value: "" },
+            signature: Base64.encode(signature),
+          },
+        });
+        const chainWallet = yield* connector.$chainWallet.pipe(
+          Stream.runHead,
+          Effect.map(Option.getOrNull)
         );
+        if (!chainWallet) return yield* Effect.die("Chain wallet missing");
 
-        const after = makeKeplr([chainId, osmosisChainId]);
-        const reloaded = makeExtensionConnector(after.wallet, storage);
+        const signed = yield* connector.signTransaction({
+          cw: chainWallet,
+          tx: Hex.encode(SignDoc.encode(signDoc).finish()),
+        });
 
-        expect(
-          yield* Effect.promise(() =>
-            reloaded.connect({ isReconnecting: true })
-          )
-        ).toEqual({ accounts: [osmosisAddress], chainId: osmosisChainId });
+        expect(keplr.provider.signDirect).toHaveBeenCalledWith(
+          chainId,
+          address,
+          signDoc,
+          {
+            preferNoSetFee: false,
+            preferNoSetMemo: true,
+            disableBalanceCheck: true,
+          }
+        );
+        const tx = TxRaw.decode(Result.getOrThrow(Hex.decode(signed)));
+        expect(tx.bodyBytes).toEqual(signDoc.bodyBytes);
+        expect(tx.authInfoBytes).toEqual(walletAuthInfo);
+        expect(tx.signatures).toEqual([signature]);
       }).pipe(Effect.scoped)
   );
 
-  it.effect(
-    "falls back to a restored chain and never prompts without one",
-    () =>
-      Effect.gen(function* () {
-        yield* unstubWindow;
-        const restored = makeKeplr([osmosisChainId]);
-        const connector = makeExtensionConnector(
-          restored.wallet,
-          makeStorage()
-        );
-        expect(yield* Effect.promise(() => connector.isAuthorized())).toBe(
-          true
-        );
-        expect(
-          yield* Effect.promise(() =>
-            connector.connect({ isReconnecting: true })
-          )
-        ).toEqual({ accounts: [osmosisAddress], chainId: osmosisChainId });
+  it.effect("detects the extension while its provider is on the page", () =>
+    Effect.gen(function* () {
+      const keplr = yield* makeKeplr({ installed: false });
+      const { connector, descriptor } = makeExtensionConnector();
+      const { availability } = descriptor;
+      if (availability._tag !== "Injected") {
+        return yield* Effect.die("Keplr is not an injected wallet");
+      }
 
-        const none = makeKeplr();
-        const fresh = makeExtensionConnector(none.wallet, makeStorage());
-        expect(yield* Effect.promise(() => fresh.isAuthorized())).toBe(false);
-        const failure = yield* Effect.tryPromise(() =>
-          fresh.connect({ isReconnecting: true })
-        ).pipe(Effect.flip);
-        expect(failure).toBeDefined();
-        for (const cw of none.chainWallets) {
-          expect(cw.connect).not.toHaveBeenCalled();
-        }
-      }).pipe(Effect.scoped)
+      expect(yield* availability.detect).toBe(false);
+      expect(
+        yield* Effect.promise(() =>
+          connector.connect().then(
+            () => undefined,
+            (error: unknown) => error
+          )
+        )
+      ).toEqual(new WalletNotAvailableError({ walletId: "keplr-extension" }));
+      Object.assign(keplr.page, { keplr: keplr.provider });
+      expect(yield* availability.detect).toBe(true);
+    }).pipe(Effect.scoped)
   );
 });

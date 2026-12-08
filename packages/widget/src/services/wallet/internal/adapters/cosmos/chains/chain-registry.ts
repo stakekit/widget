@@ -1,15 +1,19 @@
 import {
-  getCosmosAssets,
-  getCosmosRegistryChains,
-  getRegistryIdsToSKCosmosNetworks,
-} from "./get-chain-registry.ts" with { type: "macro" };
+  getProtocolChainIdentity,
+  type WalletCosmosNetwork,
+  walletCosmosNetworks,
+} from "../../../../../../domain/wallet/network";
+import { cosmosChains } from "../../../../../../generated/cosmos-chains";
+import type { CosmosChain } from "../chains";
 
-export const cosmosAssets: ReturnType<typeof getCosmosAssets> =
-  getCosmosAssets();
+/** Generated from the chain registry by `pnpm gen:cosmos-chains`. */
+export const cosmosRegistryChains: ReadonlyArray<CosmosChain> = cosmosChains;
 
-export const cosmosRegistryChains: ReturnType<typeof getCosmosRegistryChains> =
-  getCosmosRegistryChains();
-
-export const registryIdsToSKCosmosNetworks: ReturnType<
-  typeof getRegistryIdsToSKCosmosNetworks
-> = getRegistryIdsToSKCosmosNetworks();
+export const registryIdsToSKCosmosNetworks: Readonly<
+  Record<string, WalletCosmosNetwork>
+> = Object.fromEntries(
+  walletCosmosNetworks.map((network) => [
+    getProtocolChainIdentity(network).chainId,
+    network,
+  ])
+);

@@ -12,7 +12,7 @@ import {
   type WalletConnectTopic,
 } from "../../platform/wallet-connect-protocol";
 import type { RunWalletEffect } from "../../runtime/effect-runner";
-import type { CosmosChainsAssets } from "./chains";
+import type { CosmosChain } from "./chains";
 import {
   type CosmosConnectorStorage,
   type CosmosWallet,
@@ -124,12 +124,15 @@ type OwnedSession = Readonly<{
 }>;
 
 const makeSession = ({
+  chains,
   connectorId,
   onEnded,
   protocol,
   runWalletEffect,
   storage,
 }: {
+  /** The chains the widget offers; only their saved sessions restore. */
+  readonly chains: ReadonlyArray<CosmosChain>;
   readonly connectorId: string;
   readonly onEnded: () => void;
   readonly protocol: WalletConnectProtocol;
@@ -239,7 +242,11 @@ const makeSession = ({
     const record = Schema.decodeUnknownOption(CosmosWalletConnectRecord)(
       stored
     ).pipe(
-      Option.filter((record) => record.connectorId === connectorId),
+      Option.filter(
+        (record) =>
+          record.connectorId === connectorId &&
+          chains.some((chain) => chain.chainId === record.chainId)
+      ),
       Option.getOrUndefined
     );
     if (!record) return undefined;
@@ -252,12 +259,11 @@ const makeSession = ({
   });
 
   return {
-    ready: async () => {},
-    connect: (chain: CosmosChainsAssets) =>
+    connect: (chain: CosmosChain) =>
       runWalletEffect(
         attempts.run(
           Effect.gen(function* () {
-            const chainId = chain.chain_id;
+            const chainId = chain.chainId;
             const caipChain = Option.getOrUndefined(
               caipChainId("cosmos", chainId)
             );
@@ -366,8 +372,9 @@ export const makeCosmosWalletConnectWallet = ({
   name: "WalletConnect",
   iconUrl,
   availability: { _tag: "Remote" },
-  makeSession: ({ connectorId, onEnded, storage }) =>
+  makeSession: ({ chains, connectorId, onEnded, storage }) =>
     makeSession({
+      chains,
       connectorId,
       onEnded,
       protocol: walletConnectProtocol,

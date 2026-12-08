@@ -1,5 +1,3 @@
-import type { StdSignature } from "@cosmjs/amino";
-import type { toBase64 } from "@cosmjs/encoding";
 import type { SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import type { Effect, Stream } from "effect";
 import type { Connector } from "wagmi";
@@ -16,8 +14,9 @@ type CosmosAccount = Readonly<{
 
 type CosmosDirectSignResponse = Readonly<{
   /** The document the wallet signed; it may differ from the requested one. */
-  signed: SignDoc;
-  signature: StdSignature;
+  signed: Pick<SignDoc, "bodyBytes" | "authInfoBytes">;
+  /** The base64 signature over `signed`. */
+  signature: Readonly<{ signature: string }>;
 }>;
 
 /** The connected account's signer on one Cosmos chain. */
@@ -40,7 +39,6 @@ export type ExtraProps = ConnectorWithFilteredChains & {
     cw: CosmosChainWallet;
     tx: string;
   }) => Effect.Effect<string, Error>;
-  toBase64: typeof toBase64;
 };
 
 export type CosmosConnector = Connector & ExtraProps;

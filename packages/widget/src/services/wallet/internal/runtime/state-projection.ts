@@ -1,4 +1,5 @@
 import { Effect, Schema, Stream } from "effect";
+import { Base64 } from "effect/encoding";
 import type { Chain } from "viem";
 import type { Connector } from "wagmi";
 
@@ -24,7 +25,6 @@ import type { MiscChainsMap } from "../adapters/configured-chains";
 import type { CosmosChainsMap } from "../adapters/cosmos/chains";
 import {
   type CosmosChainWallet,
-  type CosmosConnector,
   isCosmosConnector,
 } from "../adapters/cosmos/cosmos-connector-meta";
 import type { EvmChainsMap } from "../adapters/evm/chains";
@@ -365,12 +365,10 @@ const getCosmosAdditionalAddresses = Effect.fn("getCosmosAdditionalAddresses")(
   function* ({
     address,
     chainWallet,
-    connector,
     readStoredPublicKeys,
   }: {
     readonly address: WalletAddressType;
     readonly chainWallet: CosmosChainWallet;
-    readonly connector: CosmosConnector;
     readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
   }) {
     const storedPublicKeys = yield* readStoredPublicKeys;
@@ -378,7 +376,7 @@ const getCosmosAdditionalAddresses = Effect.fn("getCosmosAdditionalAddresses")(
     const cosmosPubKey = storedPublicKey
       ? storedPublicKey
       : yield* chainWallet.getAccount.pipe(
-          Effect.map((account) => connector.toBase64(account.pubkey))
+          Effect.map((account) => Base64.encode(account.pubkey))
         );
 
     return yield* Schema.decodeEffect(AdditionalAddresses)({ cosmosPubKey });
@@ -411,7 +409,6 @@ const makeAdditionalAddresses = Effect.fn("makeAdditionalAddresses")(
         getCosmosAdditionalAddresses({
           address,
           chainWallet,
-          connector,
           readStoredPublicKeys,
         })
       ),

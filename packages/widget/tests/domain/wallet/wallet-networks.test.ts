@@ -16,7 +16,7 @@ import {
 } from "../../../src/domain/wallet/network";
 import type { SupportedSKChainIds as PublicSupportedSKChainIds } from "../../../src/public-api/types";
 import { miscChainsMap } from "../../../src/services/wallet/internal/adapters/configured-chains";
-import { getRegistryIdsToSKCosmosNetworks } from "../../../src/services/wallet/internal/adapters/cosmos/chains/get-chain-registry";
+import { registryIdsToSKCosmosNetworks } from "../../../src/services/wallet/internal/adapters/cosmos/chains/chain-registry";
 import { evmChainsMap } from "../../../src/services/wallet/internal/adapters/evm/chains";
 import { substrateChainsMap } from "../../../src/services/wallet/internal/adapters/substrate/chains";
 
@@ -126,7 +126,7 @@ describe("Wallet Network chain IDs", () => {
   });
 
   it("derives Cosmos registry reverse lookups from native identities", () => {
-    const registryIdsToNetworks = getRegistryIdsToSKCosmosNetworks();
+    const registryIdsToNetworks = registryIdsToSKCosmosNetworks;
 
     expect(Object.keys(registryIdsToNetworks)).toHaveLength(
       walletCosmosNetworks.length

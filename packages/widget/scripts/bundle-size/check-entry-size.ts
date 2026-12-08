@@ -2,7 +2,7 @@
  * Fails when an entry's initial JavaScript download outgrows its budget.
  *
  * A host downloads the entry and every chunk it imports statically before the
- * Widget runs. The wallet SDKs (Cardano, cosmos-kit, Tron, …) stay out of
+ * Widget runs. The wallet SDKs (Cardano, Tron, Solana, …) stay out of
  * that only because the Widget loads them through `import()`; one static
  * import pulls megabytes into every host. This check measures the gzip size
  * of that closure from each build's manifest.
@@ -23,7 +23,7 @@ import { widgetRoot } from "../paths";
 import { type BuildManifest, entryLoadFiles } from "./entry-load";
 
 // Measured on 2026-11-19: package 1.59 MB, bundle 0.95 MB (gzip). Neither
-// entry imports the cosmos-kit, TON or Solana code or Recharts statically,
+// entry imports the cosmos wallets, TON or Solana code or Recharts statically,
 // both ship their dependencies' production builds, and the bundle is printed
 // without whitespace.
 const budgets = [
