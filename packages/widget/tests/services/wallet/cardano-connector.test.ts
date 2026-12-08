@@ -11,6 +11,10 @@ import { Effect, Result } from "effect";
 import type { Connector } from "wagmi";
 
 import { getCardanoConnectors } from "../../../src/services/wallet/internal/adapters/cardano/cardano-connector";
+import {
+  isWalletCancellation,
+  isWalletRejection,
+} from "../../../src/services/wallet/wallet-cancellation";
 import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors";
 import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors";
 import { runWalletEffect } from "../../utils/run-wallet-effect";
@@ -447,6 +451,45 @@ describe("Cardano transaction signing", () => {
           },
         });
       }
+    })
+  );
+
+  it.effect("reports a declined CIP-30 request as the user's rejection", () =>
+    Effect.gen(function* () {
+      const tx = `84${body}a0f5f6`;
+      const declined = yield* signWith(
+        () => Promise.reject({ code: 2, info: "user declined sign tx" }),
+        tx
+      );
+      const proofFailed = yield* signWith(
+        () => Promise.reject({ code: 1, info: "proof generation failed" }),
+        tx
+      );
+
+      expect(Result.isFailure(declined.signed)).toBe(true);
+      expect(Result.isFailure(proofFailed.signed)).toBe(true);
+      if (Result.isFailure(declined.signed))
+        expect(isWalletRejection(declined.signed.failure)).toBe(true);
+      if (Result.isFailure(proofFailed.signed))
+        expect(isWalletRejection(proofFailed.signed.failure)).toBe(false);
+    })
+  );
+});
+
+describe("Cardano wallet connection", () => {
+  it.effect("reports a refused connection as the user's cancellation", () =>
+    Effect.gen(function* () {
+      injected.eternl = {
+        name: "Eternl",
+        icon: "data:image/svg+xml,Eternl",
+        apiVersion: "0.1.0",
+        enable: () => Promise.reject({ code: -3, info: "user canceled" }),
+      };
+
+      const error = yield* connectError(descriptors().byId("eternl"));
+
+      expect(error).toBeDefined();
+      expect(isWalletCancellation(error)).toBe(true);
     })
   );
 });
