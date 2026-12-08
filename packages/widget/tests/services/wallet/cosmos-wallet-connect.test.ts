@@ -940,7 +940,7 @@ describe("Cosmos extension wallets", () => {
       const keplr = yield* makeKeplr();
       const storage = makeStorage();
       const release = storage.pauseWrites();
-      const { connector } = makeExtensionConnector(storage);
+      const { connector, emitter } = makeExtensionConnector(storage);
       const saving = vi.spyOn(storage, "setItem");
 
       const connecting = connector.connect();
@@ -950,6 +950,11 @@ describe("Cosmos extension wallets", () => {
         })
       );
       switchAccount(keplr, chainId, otherAddress);
+      yield* Effect.promise(() =>
+        vi.waitFor(() => {
+          expect(lastAccounts(emitter)).toEqual({ accounts: [otherAddress] });
+        })
+      );
       release();
 
       expect((yield* Effect.promise(() => connecting)).accounts).toEqual([
@@ -1051,6 +1056,39 @@ describe("Cosmos extension wallets", () => {
         yield* Effect.promise(async () => switching);
 
         expect(lastAccounts(emitter)).toEqual({ accounts: [otherAddress] });
+        expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+          otherAddress,
+        ]);
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect(
+    "keeps the connected chain saved and followed when a switch fails",
+    () =>
+      Effect.gen(function* () {
+        const keplr = yield* makeKeplr();
+        const { connector, emitter, storage } = makeExtensionConnector();
+        yield* Effect.promise(() => connector.connect());
+        const locked = Promise.reject(new Error("Keplr is locked"));
+        locked.catch(() => {});
+        keplr.state.keyGates[osmosisChainId] = locked;
+
+        yield* Effect.tryPromise(async () =>
+          connector.switchChain?.({
+            chainId: osmosisChainId as unknown as number,
+          })
+        ).pipe(Effect.flip);
+
+        expect(storage.items.get("cosmos.extensionChain")).toEqual({
+          connectorId: keplrExtension.id,
+          chainId,
+        });
+        switchAccount(keplr, chainId, otherAddress);
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            expect(lastAccounts(emitter)).toEqual({ accounts: [otherAddress] });
+          })
+        );
         expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
           otherAddress,
         ]);

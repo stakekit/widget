@@ -289,11 +289,14 @@ export const makeExtensionWallet = (
       { once: true }
     );
 
+    /** The chain whose account the session follows. */
+    let watchedChainId: string | undefined;
     /** Stops following the connected chain's account. */
     let unwatch = () => {};
     /** Reads the account again whenever the user switches it in the extension. */
     const watch = (chainId: string) => {
       unwatch();
+      watchedChainId = chainId;
       const onKeystoreChange = () =>
         void runWalletEffect(
           accountReads
@@ -321,20 +324,29 @@ export const makeExtensionWallet = (
           extension.keystoreChangeEvent,
           onKeystoreChange
         );
+        watchedChainId = undefined;
+        unwatch = () => {};
         void runWalletEffect(accountReads.interrupt);
       };
     };
 
     /**
      * Follows `chainId`'s account, then reads it: an account the user
-     * switched to before the listener was attached shows in the read.
+     * switched to before the listener was attached shows in the read. When
+     * the read fails, follows the previous chain again.
      */
-    const watchAndRead = (chainId: string) =>
-      Effect.sync(() => watch(chainId)).pipe(
+    const watchAndRead = (chainId: string) => {
+      const previous = watchedChainId;
+      return Effect.sync(() => watch(chainId)).pipe(
         Effect.andThen(getKey(extension, chainId)),
         Effect.map((key) => toConnection(extension, chainId, key)),
-        Effect.tapError(() => Effect.sync(() => unwatch()))
+        Effect.tapError(() =>
+          Effect.sync(() =>
+            previous === undefined ? unwatch() : watch(previous)
+          )
+        )
       );
+    };
 
     return {
       connect: (chain: CosmosChain) =>
@@ -347,13 +359,15 @@ export const makeExtensionWallet = (
               chain.chainId,
               chainInfos[chain.chainId]
             );
+            const next = yield* watchAndRead(chain.chainId);
+            // Saved once connected, so a failed connect keeps the last chain.
             yield* Effect.promise(async () =>
               storage?.setItem(cosmosExtensionChainStorageKey, {
                 connectorId,
                 chainId: chain.chainId,
               })
             );
-            return yield* watchAndRead(chain.chainId);
+            return next;
           })
         ),
       restore: () =>
@@ -385,7 +399,6 @@ export const makeExtensionWallet = (
         ),
       disconnect: () => {
         unwatch();
-        unwatch = () => {};
         return runWalletEffect(
           Effect.promise(async () =>
             storage?.removeItem(cosmosExtensionChainStorageKey)
