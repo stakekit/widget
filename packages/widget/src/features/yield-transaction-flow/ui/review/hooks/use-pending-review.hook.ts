@@ -16,6 +16,7 @@ import {
   formatReviewDestination,
   getNetworkFeeWarning,
   getReviewUsdValue,
+  getRedelegationFacts,
   getSignaturesFact,
 } from "./review-facts";
 
@@ -64,6 +65,12 @@ export const usePendingActionReview = (
   const metaInfo: MetaInfoProps = { showMetaInfo: false };
   const resolveTokenLogo = useTokenLogoResolver();
   const facts = [
+    // A Redelegation names the validator it leaves and the one it moves to.
+    ...getRedelegationFacts({
+      from: manageFlow.providersDetails,
+      t,
+      to: manageFlow.redelegatesTo ?? [],
+    }),
     returnToken
       ? {
           label: t("review.you_receive"),

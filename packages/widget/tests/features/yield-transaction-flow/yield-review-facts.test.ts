@@ -6,6 +6,7 @@ import { getYieldFlowTransactionsToSign } from "../../../src/features/yield-tran
 import {
   getLockupPeriodFact,
   getNetworkFeeWarning,
+  getRedelegationFacts,
   getSignaturesFact,
   getUnlockPeriodFact,
 } from "../../../src/features/yield-transaction-flow/ui/review/hooks/review-facts";
@@ -172,5 +173,40 @@ describe("getNetworkFeeWarning", () => {
     ["a zero value", "0.5", "0"],
   ])("stays quiet without the USD of %s", (_, feeUsd, valueUsd) => {
     expect(warn(feeUsd, valueUsd)).toBeNull();
+  });
+});
+
+describe("getRedelegationFacts", () => {
+  it("names the validator a Redelegation leaves and the one it moves to", () => {
+    expect(
+      getRedelegationFacts({
+        from: [{ name: "Chainflow", logo: "https://chainflow.png" }],
+        t,
+        to: [{ name: "Everstake" }],
+      })
+    ).toEqual([
+      {
+        label: "From validator",
+        logo: {
+          name: "Chainflow",
+          shape: "square",
+          src: "https://chainflow.png",
+        },
+        testId: "review-redelegate-from",
+        value: "Chainflow",
+      },
+      {
+        label: "To validator",
+        logo: { name: "Everstake", shape: "square" },
+        testId: "review-redelegate-to",
+        value: "Everstake",
+      },
+    ]);
+  });
+
+  it("names nothing for an action that moves nowhere", () => {
+    expect(
+      getRedelegationFacts({ from: [{ name: "Chainflow" }], t, to: [] })
+    ).toEqual([]);
   });
 });

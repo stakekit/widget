@@ -823,6 +823,8 @@
     "lockup_period": "Période de blocage",
     "destination": "{{yieldName}} via {{providerName}}",
     "you_receive": "Vous recevez",
+    "redelegate_from": "Validateur actuel",
+    "redelegate_to": "Nouveau validateur",
     "confirm_anyway": "Confirmer quand même",
     "fee_warning": {
       "title": "Frais de réseau élevés",

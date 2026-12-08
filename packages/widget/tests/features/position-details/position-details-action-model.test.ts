@@ -279,6 +279,63 @@ describe("Position Details action model", () => {
     ]);
   });
 
+  it("opens a Redelegation with nothing chosen, its own validator left out", () => {
+    const source = yieldApiValidatorFixture({
+      address: "validator-jailed",
+      status: "jailed",
+    });
+    const staked = Schema.decodeSync(EarnBalance)(
+      yieldBalanceFixture({
+        pendingActions: [
+          {
+            arguments: {
+              fields: [
+                {
+                  label: "Validator",
+                  name: "validatorAddress",
+                  required: true,
+                  type: "address",
+                },
+              ],
+            },
+            intent: "manage",
+            passthrough: "redelegate",
+            type: "RESTAKE",
+          },
+        ],
+        token: selectedYield.token,
+        type: "active",
+        validator: source,
+      })
+    );
+    const destination = Schema.decodeSync(EarnValidator)(
+      yieldApiValidatorFixture({
+        address: "validator-active",
+        name: "Everstake",
+      })
+    );
+
+    const opened = openPendingActionModal({
+      input: { pendingAction: staked.pendingActions[0]!, yieldBalance: staked },
+      store: makePendingActionModalStore(),
+    });
+    const chosen = togglePendingActionValidator({
+      store: opened,
+      validator: destination,
+    });
+
+    expect(opened.state.selectedValidators.size).toBe(0);
+    expect([...opened.state.excludedValidators]).toEqual([
+      staked.validator?.key,
+    ]);
+    expect([...chosen.state.selectedValidators.values()]).toEqual([
+      destination,
+    ]);
+    expect(getPendingActionValidatorAddresses(chosen.state)).toEqual([
+      destination.address,
+    ]);
+  });
+
   it("does not apply an automatic receipt to a different pending action", () => {
     const first = makeAutomaticPendingActionModalState({
       pendingAction,

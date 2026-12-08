@@ -3,6 +3,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { isRedelegation } from "../../../../domain/action/pending-action";
 import type { PendingAction } from "../../../../domain/earn/action-models";
 import type { EarnBalance } from "../../../../domain/earn/balance";
 import type { EarnValidator } from "../../../../domain/earn/validator";
@@ -12,6 +13,10 @@ import { walletScopeOwnerKey } from "../../../../domain/wallet/wallet-scope";
 import { appRuntime } from "../../../../runtime/app-runtime";
 import { makeScopedEffectAtom } from "../../../../runtime/scoped-effect-atom";
 import { TrackingService } from "../../../../services/tracking/tracking-service";
+import {
+  YieldSummaryKey,
+  yieldSummaryAtom,
+} from "../../../yield-summary/index";
 import {
   makeManageIntake,
   startYieldTransactionFlowAtom,
@@ -286,6 +291,21 @@ const runPositionPendingActionAtom = Atom.family(
           );
         }
 
+        // A Redelegation's Review names the validators it moves to.
+        const redelegatesTo =
+          isRedelegation(
+            decision.selection.pendingAction.type,
+            decision.selection.yieldBalance.type
+          ) && decision.selection.chosenValidators.length > 0
+            ? (context(
+                yieldSummaryAtom(
+                  new YieldSummaryKey({
+                    validators: decision.selection.chosenValidators,
+                    yield: decision.prepared.integrationData,
+                  })
+                )
+              ).providers ?? [])
+            : [];
         const start = context
           .setResult(startYieldTransactionFlowAtom, {
             intake: makeManageIntake({
@@ -293,6 +313,7 @@ const runPositionPendingActionAtom = Atom.family(
               pendingActionType: decision.selection.pendingAction.type,
               prepared: decision.prepared,
               providersDetails: facts.providers,
+              redelegatesTo,
               walletScope: key.scope,
             }),
             mount: {

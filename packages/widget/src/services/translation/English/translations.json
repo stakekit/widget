@@ -1325,6 +1325,8 @@
     "lockup_period": "Lock-up period",
     "destination": "{{yieldName}} via {{providerName}}",
     "you_receive": "You receive",
+    "redelegate_from": "From validator",
+    "redelegate_to": "To validator",
     "confirm_anyway": "Confirm anyway",
     "fee_warning": {
       "title": "High network fee",

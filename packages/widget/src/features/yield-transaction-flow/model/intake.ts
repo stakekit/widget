@@ -92,6 +92,8 @@ export type ManageYieldTransactionFlowIntake = {
   readonly interactedToken: Token;
   readonly pendingActionType: YieldPendingActionType;
   readonly providersDetails: ReadonlyArray<YieldFlowProviderDetail>;
+  /** The validators a Redelegation moves the balance to. */
+  readonly redelegatesTo?: ReadonlyArray<YieldFlowProviderDetail>;
   readonly request: ManageActionCommand;
   readonly walletScope: WalletScopeKey;
 };
@@ -106,6 +108,7 @@ export const makeManageIntake = ({
   pendingActionType,
   prepared,
   providersDetails,
+  redelegatesTo = [],
   walletScope,
 }: {
   readonly balance: EarnBalance;
@@ -117,6 +120,7 @@ export const makeManageIntake = ({
     readonly integrationData: EarnYieldWithProvider;
   };
   readonly providersDetails: ReadonlyArray<YieldFlowProviderDetail>;
+  readonly redelegatesTo?: ReadonlyArray<YieldFlowProviderDetail>;
   readonly walletScope: WalletScopeKey;
 }): ManageYieldTransactionFlowIntake => {
   const confidentialHandle = getPendingActionDecryptHandle(
@@ -136,6 +140,7 @@ export const makeManageIntake = ({
     interactedToken: balance.token,
     pendingActionType,
     providersDetails,
+    ...(redelegatesTo.length > 0 ? { redelegatesTo } : {}),
     request: prepared.command,
     walletScope,
   };

@@ -126,6 +126,49 @@ export const getSignaturesFact = ({
   };
 };
 
+type ReviewValidator = Readonly<{
+  readonly logo?: string | undefined;
+  readonly name: string;
+}>;
+
+/**
+ * A Redelegation's two ends: the validator it leaves and the one it moves
+ * to, each with its logo; nothing for an action that moves nowhere.
+ */
+export const getRedelegationFacts = ({
+  from,
+  t,
+  to,
+}: {
+  readonly from: ReadonlyArray<ReviewValidator>;
+  readonly t: TFunction;
+  readonly to: ReadonlyArray<ReviewValidator>;
+}): ReadonlyArray<ReviewFact> => {
+  if (to.length === 0) return [];
+  const fact = (
+    end: "from" | "to",
+    validators: ReadonlyArray<ReviewValidator>
+  ): ReviewFact => {
+    const [first] = validators;
+    const value = validators.map(({ name }) => name).join(", ");
+    return {
+      label: t(`review.redelegate_${end}`),
+      ...(first
+        ? {
+            logo: {
+              name: first.name,
+              shape: "square" as const,
+              ...(first.logo ? { src: first.logo } : {}),
+            },
+          }
+        : {}),
+      testId: `review-redelegate-${end}`,
+      value,
+    };
+  };
+  return [fact("from", from), fact("to", to)];
+};
+
 /**
  * A period to the unit that keeps it honest: whole days from a day up,
  * otherwise hours, otherwise minutes, each rounded up below a day so a short

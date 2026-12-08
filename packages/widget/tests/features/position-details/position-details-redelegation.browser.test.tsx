@@ -36,7 +36,14 @@ const setupJailedPosition = async (worker: TestWorker) => {
     mechanics: { ...baseYield.mechanics, requiresValidatorSelection: true },
     status: { enter: true, exit: true },
   };
+  // The API lists the jailed validator too; the picker leaves it out.
   const validators = [
+    yieldApiValidatorFixture({
+      address: jailedAddress,
+      name: "Chainflow",
+      preferred: true,
+      status: "jailed",
+    }),
     yieldApiValidatorFixture({
       address: "0x2222222222222222222222222222222222222222",
       name: "Everstake",
@@ -114,7 +121,7 @@ const onPositionPage = () =>
   document.querySelector('[data-testid^="pending-action-card-"]') !== null;
 
 describe("Changing validator", () => {
-  it("goes from the validator sheet straight to Review, the page never showing between them", async ({
+  it("picks a validator other than the one it leaves, then reviews the move, the page never showing between them", async ({
     worker,
   }) => {
     const base = await setupJailedPosition(worker);
@@ -126,7 +133,9 @@ describe("Changing validator", () => {
     await userEvent.click(
       app.getByRole("button", { name: "Change validator" })
     );
-    await expect.element(app.getByRole("dialog")).toBeVisible();
+    const sheet = app.getByRole("dialog");
+    await expect.element(sheet.getByText("Everstake")).toBeVisible();
+    expect(sheet.getByText("Chainflow").query()).toBeNull();
 
     // Every DOM change from the choice on: the sheet closes only once the
     // position's page is gone.
@@ -144,6 +153,16 @@ describe("Changing validator", () => {
     observer.disconnect();
 
     expect(pageWithoutSheet).not.toContain(true);
+    await expect
+      .element(app.getByTestId("review-redelegate-from"))
+      .toBeVisible();
+    await expect.element(app.getByTestId("review-redelegate-to")).toBeVisible();
+    expect(
+      app.getByTestId("review-redelegate-from").element().textContent
+    ).toContain("Chainflow");
+    expect(
+      app.getByTestId("review-redelegate-to").element().textContent
+    ).toContain("Everstake");
 
     // Back on the page, the sheet stays closed until asked for again.
     await userEvent.click(app.getByTestId("position-page-back"));

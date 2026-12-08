@@ -223,8 +223,11 @@ One look per concept:
   Steps and Complete
   in the left pane while the right keeps the position. An action that needs
   a validator, such as changing one, first opens the validator picker, with
-  its search, as Earn's; a choice goes straight to Review, the picker
-  staying open until Review replaces the page. A borrow market
+  its search, as Earn's, leaving out the validator a change moves away
+  from; a choice goes straight to Review, the picker staying open until
+  Review replaces the page, and Review names the validator left ("From
+  validator") and the one chosen ("To validator"), each with its logo. A
+  borrow market
   position follows the same order: its
   net worth leads the `PositionSummary` with the collateral value under it,
   debt and health factor (in the risk band's tone) beside it and the loan to

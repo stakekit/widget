@@ -27,6 +27,7 @@ import {
 import { YieldSummaryKey, yieldSummaryAtom } from "../../yield-summary/index";
 import { resolvePositionDetailsPageState } from "../model/page-state";
 import { positionDetailsExitActions } from "./actions/exit";
+import { positionDetailsPendingActions } from "./actions/pending-action";
 import {
   loadMorePositionDetailsExitValidatorsAtom,
   PositionDetailsExitResourcesKey,
@@ -208,6 +209,12 @@ export const positionDetailsViewAtom = Atom.family(
         minimum,
       });
 
+      // The picker leaves out what the open action excludes, such as the
+      // validator a Redelegation moves away from.
+      const { excludedValidators } = get(
+        positionDetailsPendingActions.modalView(key)
+      );
+
       return {
         hasHiddenBalances: revealState === "hidden",
         hasRevealedBalances: revealState === "revealed",
@@ -275,7 +282,9 @@ export const positionDetailsViewAtom = Atom.family(
             ? minimum
             : null,
         unstakeToken: workflow.unstakeToken,
-        validatorsData: exitResources.validators,
+        validatorsData: exitResources.validators.filter(
+          (validator) => !excludedValidators.has(validator.key)
+        ),
         validatorSearch: exitResources.validatorSearch,
       } as const;
     }).pipe(Atom.withLabel("positionDetailsViewAtom"))
