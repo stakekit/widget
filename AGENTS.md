@@ -56,6 +56,11 @@ Run pnpm through the version pinned by mise: `mise exec -- pnpm ...`. Root
   import graph, copying code between Modules, or editing copy. The tests'
   limit (`packages/widget/.jscpd-tests.json`) is a ratchet: lower it when
   duplication drops, never raise it to pass.
+- `pnpm --filter @stakekit/widget gen:cosmos-chains` — regenerates the Cosmos
+  wallet chains and Keplr chain descriptions in `src/generated/` from the
+  pinned `chain-registry`. Run it after bumping `chain-registry`, review the
+  diff (a bump can drop chains the registry marks killed), and commit it; a
+  unit test fails while the files are stale.
 - `pnpm --filter @stakekit/widget gen:yield-providers` — regenerates the
   public `YieldProviderId` constants from the backend's yield provider enum,
   read from `YIELD_PROVIDERS_ENUM_PATH` (set in `mise.local.toml`) or

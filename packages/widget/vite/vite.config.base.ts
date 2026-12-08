@@ -2,7 +2,6 @@ import path from "node:path";
 
 import react from "@vitejs/plugin-react";
 import autoprefixer from "autoprefixer";
-import macros from "unplugin-macros/vite";
 import {
   defineConfig,
   mergeConfig,
@@ -110,7 +109,6 @@ export const getConfig = (
       plugins: [
         ...(options?.plugins ?? []),
         nodePolyfills({ include: ["buffer", "crypto", "stream"] }),
-        macros(),
         ...stylexPlugins({ command, injection: stylexInjection }),
         react({
           compiler: true,
@@ -119,8 +117,6 @@ export const getConfig = (
           exclude: [
             /[/\\]node_modules[/\\]|^\0rolldown\/runtime\.js$/,
             /[/\\]src[/\\]generated[/\\]/,
-            // Macro-inlined cosmos chain registry data.
-            /[/\\]adapters[/\\]cosmos[/\\]chains[/\\]chain-registry\.ts$/,
           ],
         }),
         hostBundlerOutputPlugin(),

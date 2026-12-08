@@ -193,8 +193,9 @@ session the widget approved for that namespace, holding the stored account).
 Explicit disconnects leave a marker that stops restoration. Reconnect never
 shows a QR.
 Cosmos connectors restore the chain they last connected on: extensions save it
-in wagmi storage and fall back to a chain cosmos-kit restored; WalletConnect
+in wagmi storage and enable it again without suggesting a chain; WalletConnect
 reuses any live Cosmos session holding a chain's account before proposing.
+Cosmos extensions follow the account the user switches to in Keplr or Leap.
 
 ### Signing
 

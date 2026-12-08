@@ -10,115 +10,43 @@ import type { Chain, WalletList } from "../../../wallet-descriptors";
 import { WalletIntegrationError } from "../../../wallet-errors";
 import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol";
 import type { RunWalletEffect } from "../../runtime/effect-runner";
-import type {
-  CosmosChainEntry,
-  CosmosChainsAssets,
-  CosmosChainsMap,
-} from "./chains";
+import type { CosmosChainEntry, CosmosChain, CosmosChainsMap } from "./chains";
 import { getWagmiChain } from "./chains/index";
-import type { CosmosWalletManagerOptions } from "./wallet-manager";
+import type { CosmosConnectorsOptions } from "./cosmos-wallets";
 
-const logCosmosConnectorFailure = (operation: string, cause: unknown) =>
-  Effect.logError("Cosmos wallet connector failed to load").pipe(
-    Effect.annotateLogs({
-      cause,
-      event: "cosmos_wallet_connector_failed",
-      operation,
-    })
-  );
-
-const loadCosmosConnector = Effect.fn("loadCosmosConnector")(function* ({
-  cosmosChainsMap,
-  persistPublicKey,
-  walletConnectProtocol,
-  runWalletEffect,
-}: CosmosWalletManagerOptions) {
-  const walletManagerModule = yield* Effect.tryPromise({
-    try: () => import("./wallet-manager"),
+const loadCosmosConnector = Effect.fn("loadCosmosConnector")(function* (
+  options: Omit<CosmosConnectorsOptions, "lifetime">
+) {
+  const cosmosWallets = yield* Effect.tryPromise({
+    try: () => import("./cosmos-wallets"),
     catch: (cause) =>
       new WalletIntegrationError({
         cause,
-        message: "Could not import cosmos wallet manager",
-        operation: "cosmos-wallet-manager-import",
+        message: "Could not import cosmos wallets",
+        operation: "cosmos-wallets-import",
       }),
   }).pipe(
     Effect.catch((error) =>
-      logCosmosConnectorFailure("cosmos-wallet-manager-import", error).pipe(
-        Effect.as(null)
-      )
-    )
-  );
-  if (!walletManagerModule) {
-    return null;
-  }
-
-  const initialized = yield* Effect.try({
-    try: () =>
-      walletManagerModule.getWalletManager({
-        cosmosChainsMap,
-        persistPublicKey,
-        walletConnectProtocol,
-        runWalletEffect,
-      }),
-    catch: (cause) =>
-      new WalletIntegrationError({
-        cause,
-        message: "Could not initialize cosmos wallet manager",
-        operation: "cosmos-wallet-manager-initialize",
-      }),
-  }).pipe(
-    Effect.catch((error) =>
-      logCosmosConnectorFailure("cosmos-wallet-manager-initialize", error).pipe(
-        Effect.as(null)
-      )
-    )
-  );
-  if (!initialized) {
-    return null;
-  }
-
-  const { connector, walletManager } = initialized;
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => walletManager.onUnmounted())
-  );
-
-  yield* Effect.matchEffect(
-    Effect.tryPromise({
-      try: () => walletManager.onMounted(),
-      catch: (cause) =>
-        new WalletIntegrationError({
-          cause,
-          message: "Could not mount cosmos wallet manager",
-          operation: "cosmos-wallet-manager-mount",
+      Effect.logError("Cosmos wallet connector failed to load").pipe(
+        Effect.annotateLogs({
+          cause: error,
+          event: "cosmos_wallet_connector_failed",
+          operation: error.operation,
         }),
-    }),
-    {
-      onFailure: () => {
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- @cosmos-kit/core declares _restoreAccounts private and untyped; it is the only restore path after a failed mount
-        const restorableWalletManager = walletManager as unknown as {
-          _restoreAccounts: () => Promise<void>;
-        };
-
-        return Effect.tryPromise({
-          try: () => restorableWalletManager._restoreAccounts(),
-          catch: (cause) =>
-            new WalletIntegrationError({
-              cause,
-              message: "Could not restore cosmos wallet accounts",
-              operation: "cosmos-wallet-manager-restore",
-            }),
-        }).pipe(Effect.ignore);
-      },
-      onSuccess: () => Effect.void,
-    }
+        Effect.as(null)
+      )
+    )
   );
+  if (!cosmosWallets) return null;
 
-  return connector;
+  // The extension wallets listen on the page until the Wallet Runtime closes.
+  const lifetime = yield* Effect.abortSignal;
+  return cosmosWallets.getCosmosConnectors({ ...options, lifetime });
 });
 
 const makeCosmosChainEntry = <Key extends WalletCosmosNetwork>(
   network: Key,
-  chain: CosmosChainsAssets
+  chain: CosmosChain
 ): CosmosChainEntry<Key> => ({
   type: "cosmos",
   network,
@@ -180,7 +108,7 @@ const queryFn = ({
 
     const cosmosChainsMap: Partial<CosmosChainsMap> = {};
     for (const next of registry.cosmosRegistryChains) {
-      const network = registry.registryIdsToSKCosmosNetworks[next.chain_id];
+      const network = registry.registryIdsToSKCosmosNetworks[next.chainId];
       if (network && chainsToUseSet.has(network)) {
         setCosmosChainEntry(
           cosmosChainsMap,

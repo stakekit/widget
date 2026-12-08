@@ -3,46 +3,35 @@ import { mainnet } from "viem/chains";
 
 import { Network } from "../../../../../../domain/network/network";
 import type { Chain } from "../../../../wallet-descriptors";
-import {
-  getWalletNetworkLogo,
-  getWalletTokenLogo,
-} from "../../../runtime/assets";
+import { getWalletNetworkLogo } from "../../../runtime/assets";
 import { toWagmiChainId } from "../../../wagmi-seam";
-import type { CosmosChainsAssets } from "../chains";
+import type { CosmosChain } from "../chains";
 
 const isNetwork = Schema.is(Network);
 
-const getChainIconUrl = (chain: CosmosChainsAssets) => {
-  if (chain.chain_id === "osmosis-1") {
+const getChainIconUrl = (chain: CosmosChain) => {
+  if (chain.chainId === "osmosis-1") {
     return getWalletNetworkLogo("osmosis");
   }
-  if (chain.chain_id === "mars-1") return getWalletTokenLogo("mars");
-  const registryLogo = chain.logo_URIs?.png ?? chain.logo_URIs?.svg;
-  if (registryLogo !== undefined) return registryLogo;
-  return isNetwork(chain.chain_name)
-    ? getWalletNetworkLogo(chain.chain_name)
+  if (chain.logoUrl !== undefined) return chain.logoUrl;
+  return isNetwork(chain.chainName)
+    ? getWalletNetworkLogo(chain.chainName)
     : undefined;
 };
 
-export const getWagmiChain = (
-  chain: CosmosChainsAssets
-): Chain & { cosmosChainName: string } => {
+export const getWagmiChain = (chain: CosmosChain): Chain => {
   const iconUrl = getChainIconUrl(chain);
+  const rpcUrls = chain.rpcUrls.length ? [...chain.rpcUrls] : [""];
   return {
-    id: toWagmiChainId(chain.chain_id),
+    id: toWagmiChainId(chain.chainId),
     ...(iconUrl === undefined ? {} : { iconUrl }),
 
-    name: chain.wagmiName,
-    cosmosChainName: chain.chain_name,
+    name: chain.pickerName,
     // TODO: change this
     nativeCurrency: mainnet.nativeCurrency,
     rpcUrls: {
-      default: {
-        http: chain.apis?.rpc?.map((r) => r.address) ?? [""],
-      },
-      public: {
-        http: chain.apis?.rpc?.map((r) => r.address) ?? [""],
-      },
+      default: { http: rpcUrls },
+      public: { http: rpcUrls },
     },
   };
 };

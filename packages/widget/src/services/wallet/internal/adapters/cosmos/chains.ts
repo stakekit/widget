@@ -1,17 +1,22 @@
-import type { chains } from "chain-registry";
-
 import type { WalletCosmosNetwork } from "../../../../../domain/wallet/network";
 import type { Chain } from "../../../wallet-descriptors";
 
-export type CosmosChain = (typeof chains)[number];
-export type WithWagmiName<T> = T & { readonly wagmiName: string };
-export type CosmosChainsAssets = WithWagmiName<CosmosChain>;
+/** A Cosmos chain the wallets connect on, generated from the chain registry by `pnpm gen:cosmos-chains`. */
+export type CosmosChain = Readonly<{
+  chainId: string;
+  /** The registry's name for the chain, e.g. `cosmoshub`. */
+  chainName: string;
+  /** The name the wallet picker shows. */
+  pickerName: string;
+  logoUrl?: string;
+  rpcUrls: ReadonlyArray<string>;
+}>;
 
 export type CosmosChainEntry<Key extends WalletCosmosNetwork> = {
   type: "cosmos";
   network: Key;
   wagmiChain: Chain;
-  chain: CosmosChainsAssets;
+  chain: CosmosChain;
 };
 
 export type CosmosChainsMap = {
