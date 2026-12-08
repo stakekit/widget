@@ -155,6 +155,9 @@ overrides:
   # resolve to the patched 7.5.14 and 8.23.1. A `ws@<range>` selector would also rewrite the
   # `ws: *` peer of isows and isomorphic-ws, so this selects the parent.
   "ethers>ws": ^8.23.0
+  # @solana/web3.js 1.x takes jayson ^4, which pins uuid 8 and stream-json 1. jayson 5 drops
+  # both and keeps the browser client web3.js imports; it makes request IDs with Web Crypto.
+  "@solana/web3.js>jayson": ^5.1.0
   # oxlint's optional peer; pnpm would install it. The type-aware rules run on
   # the tsrs that @effect/tsgo bundles (`effect-tsgo --tsrs-lint`).
   oxlint-tsgolint: "-"
