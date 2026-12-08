@@ -7,11 +7,11 @@ import { isCampaignRewardsBalance } from "../../../../domain/earn/campaign-rewar
 import { isConfidentialYield } from "../../../../domain/earn/confidential";
 import { isEncryptedBalance } from "../../../../domain/earn/confidential-vault";
 import { getPendingActionReturn } from "../../../../domain/earn/denomination";
-import { isNonEarningValidator } from "../../../../domain/earn/validator";
 import {
   getExtendedYieldType,
   isDepositYieldType,
 } from "../../../../domain/earn/yield";
+import { findNonEarningValidator } from "../../../../domain/portfolio/position-callout";
 import { humanizeEnumValue } from "../../../../shared/lib/formatters";
 import {
   formatTokenAmount,
@@ -19,10 +19,7 @@ import {
 } from "../../../../shared/lib/number-format";
 import { useWidgetPresentation } from "../../../../shared/react/widget-presentation";
 import { ActionCard, Stack, Text } from "../../../../ui/index";
-import {
-  getPendingActionCards,
-  type PendingActionCard,
-} from "../../model/pending-action-cards";
+import type { PendingActionCard } from "../../model/pending-action-cards";
 import { getPricedFiat } from "../../model/priced-fiat";
 import type { PositionDetailsPendingActionView as Offer } from "../../state/workflow-view";
 import { usePositionDetails } from "../use-position-details";
@@ -38,16 +35,16 @@ const leadTone = { primary: "accent", warning: "warning" } as const;
  * action. An action that takes an amount opens its amount in the card.
  */
 export const PositionDetailsPendingActions = () => {
-  const { pendingActions } = usePositionDetails();
+  const { pendingActionCards } = usePositionDetails();
   // Ephemeral choice: which action's amount is open. It resets when the
   // page remounts after a flow.
   const [opened, setOpened] = useState<string | null>(null);
 
-  if (!pendingActions?.length) return null;
+  if (pendingActionCards.length === 0) return null;
 
   return (
     <Stack gap={8}>
-      {getPendingActionCards(pendingActions).map((card) => (
+      {pendingActionCards.map((card) => (
         <BalanceActionCard
           key={card.id}
           card={card}
@@ -112,10 +109,18 @@ const BalanceActionCard = ({
     };
   };
 
-  const nonEarning = [
-    ...(balance.validator ? [balance.validator] : []),
-    ...(balance.validators ?? []),
-  ].find(isNonEarningValidator);
+  const nonEarning = findNonEarningValidator(balance);
+  // A row's amount: the one its action acts on, as entered or offered.
+  const rowTitle = (offer: Offer, index: number) => {
+    const rowAmount = offer.amount ?? offer.pendingAction.amount;
+    return rowAmount
+      ? `${formatTokenAmount(rowAmount, locale, "down")} ${balance.token.symbol}`
+      : t("position_details.action_card.row", {
+          action: labelOf(offer),
+          index: index + 1,
+          count: card.rows.length,
+        });
+  };
   const getBalanceLabel = () => {
     if (isCampaignRewardsBalance(balance)) {
       return t("position_details.balance_type.campaign_rewards");
@@ -192,13 +197,7 @@ const BalanceActionCard = ({
       actions={card.buttons.map(toAction)}
       items={card.rows.map((offer, index) => ({
         key: offer.id,
-        title: offer.pendingAction.amount
-          ? `${formatTokenAmount(offer.pendingAction.amount, locale, "down")} ${balance.token.symbol}`
-          : t("position_details.action_card.row", {
-              action: labelOf(offer),
-              index: index + 1,
-              count: card.rows.length,
-            }),
+        title: rowTitle(offer, index),
         action: toAction(offer),
       }))}
       testId={`pending-action-card-${balance.type}`}

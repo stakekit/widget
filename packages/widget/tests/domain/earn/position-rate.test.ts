@@ -184,4 +184,17 @@ describe("getPositionRate", () => {
     expect(rate.headline.rate.toNumber()).toBe(0);
     expect(rate.earning).toBe(false);
   });
+
+  it("earns nothing, even with a rate of its own, staked only with Non-earning Validators", () => {
+    const rate = getPositionRate({
+      balanceRewardRate: vaultRate(0.03),
+      getShownCampaign: () => cappedCampaign,
+      canEarnCampaign: () => true,
+      validators: [{ status: "jailed" }],
+      yieldRewardRate: vaultRate(0.042),
+    });
+
+    expect(rate.headline.rate.toNumber()).toBe(0);
+    expect(rate.earning).toBe(false);
+  });
 });

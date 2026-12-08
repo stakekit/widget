@@ -585,7 +585,7 @@ describe("Position Details action model", () => {
     registry.dispose();
   });
 
-  it("offers an action several balances share once", () => {
+  it("offers a claim several balances share once, on the rewards it claims", () => {
     const claim = {
       amount: null,
       arguments: null,
@@ -627,7 +627,7 @@ describe("Position Details action model", () => {
         withClaim("active", "1.5", [claim]),
         withClaim("claimable", "0.000001", [claim]),
       ])
-    ).toEqual([{ passthrough: "claim-all", type: "active" }]);
+    ).toEqual([{ passthrough: "claim-all", type: "claimable" }]);
   });
 
   it("projects a shared action's amount from the balance its row shows", () => {

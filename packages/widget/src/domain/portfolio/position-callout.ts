@@ -50,6 +50,21 @@ type PendingActionOfBalance = {
 };
 
 /**
+ * The first Non-earning Validator a balance is staked with, if any: what
+ * makes a Redelegation away from it required.
+ */
+export const findNonEarningValidator = <
+  Validator extends Pick<EarnValidator, "status">,
+>(balance: {
+  readonly validator?: Validator | undefined;
+  readonly validators?: ReadonlyArray<Validator> | undefined;
+}): Validator | undefined =>
+  [
+    ...(balance.validator ? [balance.validator] : []),
+    ...(balance.validators ?? []),
+  ].find(isNonEarningValidator);
+
+/**
  * How much a pending action asks of the user: `required`, a Required Pending
  * Action such as a withdrawal that is ready, an unlock or a Redelegation
  * away from a Non-earning Validator; `claim`, rewards to claim; or nothing,
@@ -63,11 +78,7 @@ export const getPendingActionUrgency = ({
 }: PendingActionOfBalance): PendingActionUrgency | null => {
   if (type === "CLAIM_REWARDS") return "claim";
   if (isRedelegation(type, balance.type)) {
-    const validators = [
-      ...(balance.validator ? [balance.validator] : []),
-      ...(balance.validators ?? []),
-    ];
-    return validators.some(isNonEarningValidator) ? "required" : null;
+    return findNonEarningValidator(balance) ? "required" : null;
   }
   if (isOptionalPendingAction(type) || isUnfinishedInstantExit(balance, type)) {
     return null;
@@ -149,8 +160,10 @@ const getRequiredPositionAction = ({
 };
 
 /**
- * How a position presents its first non-active validator: jailed validators
- * get their own callout, every other provider status shares the inactive one.
+ * How a position presents its first validator known not to be active: jailed
+ * validators get their own callout, every other provider status shares the
+ * inactive one. A required Redelegation always has one to call out, since
+ * only a jailed or inactive validator requires it.
  */
 export type InactiveValidatorStatus = "jailed" | "other";
 
@@ -160,7 +173,7 @@ export const toInactiveValidatorStatus = (
   }> | null
 ): InactiveValidatorStatus | null => {
   const status = providers?.find(
-    (provider) => provider.status !== "active"
+    (provider) => !!provider.status && provider.status !== "active"
   )?.status;
   if (!status) return null;
   return status === "jailed" ? "jailed" : "other";
@@ -174,7 +187,8 @@ type PositionCalloutInput = {
 /**
  * Every status a position can call out, the most pressing first, with when it
  * applies. A required action is named when it is known; only an unknown one
- * calls out `actionRequired`.
+ * calls out `actionRequired`. A required Redelegation reads as its
+ * validator's status.
  */
 const positionCallouts = {
   readyToWithdraw: ({ attention }) => attention.requiredAction === "withdraw",

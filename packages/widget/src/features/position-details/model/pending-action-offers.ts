@@ -94,7 +94,9 @@ const projectAmount = ({
  * An action is one transaction, named by its type and passthrough, and the
  * API can offer the same one on several balances, such as a claim on both
  * the staked balance and the rewards it claims, or a withdrawal on two
- * Campaigns' locked balances. Each takes the first balance offering it.
+ * Campaigns' locked balances. Each takes the first balance offering it,
+ * except that claiming or restaking rewards takes the rewards it acts on,
+ * so its card is theirs.
  */
 export const getPendingActionOffers = <
   Balance extends PendingActionOfferBalance,
@@ -110,7 +112,20 @@ export const getPendingActionOffers = <
   for (const balance of balances) {
     for (const pendingAction of balance.pendingActions) {
       const id = `${pendingAction.type}-${pendingAction.passthrough}`;
-      if (offers.has(id)) continue;
+      const actsOnRewards =
+        pendingAction.type === "CLAIM_REWARDS" ||
+        pendingAction.type === "RESTAKE_REWARDS";
+      const offered = offers.get(id);
+      if (
+        offered &&
+        !(
+          actsOnRewards &&
+          balance.type === "claimable" &&
+          offered.yieldBalance.type !== "claimable"
+        )
+      ) {
+        continue;
+      }
       const key = getPendingActionStateKey({
         actionType: pendingAction.type,
         balanceType: balance.type,

@@ -89,6 +89,36 @@ describe("Pending action cards", () => {
     ]);
   });
 
+  it("warns of a Redelegation away from a Non-earning Validator even when a payout leads", () => {
+    const staked = balance("active", "jailed");
+    const withdrawable = balance("withdrawable");
+    const rewards = balance("claimable");
+
+    expect(
+      shape(
+        getPendingActionCards([
+          offer("claim", "CLAIM_REWARDS", rewards),
+          offer("withdraw", "WITHDRAW", withdrawable),
+          offer("redelegate", "RESTAKE", staked),
+        ])
+      )
+    ).toEqual([
+      {
+        balance: "withdrawable",
+        buttons: ["withdraw"],
+        rows: [],
+        emphasis: "primary",
+      },
+      {
+        balance: "active",
+        buttons: ["redelegate"],
+        rows: [],
+        emphasis: "warning",
+      },
+      { balance: "claimable", buttons: ["claim"], rows: [], emphasis: null },
+    ]);
+  });
+
   it("lists an action a balance offers more than once as rows, one each", () => {
     const unstaked = balance("withdrawable");
 

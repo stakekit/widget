@@ -1,6 +1,9 @@
 import { isRedelegation } from "../../../domain/action/pending-action";
 import type { YieldPendingActionType } from "../../../domain/earn/action-models";
-import type { PendingActionBalance } from "../../../domain/portfolio/position-callout";
+import {
+  getPendingActionUrgency,
+  type PendingActionBalance,
+} from "../../../domain/portfolio/position-callout";
 import { getLeadingPendingAction } from "./hub";
 
 type CardOffer = {
@@ -23,16 +26,17 @@ export type PendingActionCard<Offer extends CardOffer> = Readonly<{
   /** The action the page leads with, when this card holds it. */
   lead: Offer | null;
   /**
-   * How the card leads the page: `warning` for a Redelegation away from a
-   * Non-earning Validator, else `primary`; null when it doesn't.
+   * How the card stands out: `warning` for a required Redelegation, away
+   * from a Non-earning Validator, which the card says; `primary` for the
+   * card holding the action the page leads with; null otherwise.
    */
   emphasis: "primary" | "warning" | null;
 }>;
 
 /**
  * A card per balance offering Pending Actions, in the order the API lists
- * them, the card holding the leading action (`getLeadingPendingAction`)
- * first.
+ * them: the card holding the leading action (`getLeadingPendingAction`)
+ * first, then those warning of a required Redelegation, then the rest.
  */
 export const getPendingActionCards = <Offer extends CardOffer>(
   offers: ReadonlyArray<Offer>
@@ -54,11 +58,17 @@ export const getPendingActionCards = <Offer extends CardOffer>(
         ).length === 1;
       const lead =
         leading !== null && actions.includes(leading) ? leading : null;
+      const warns = actions.some(
+        ({ pendingAction }) =>
+          isRedelegation(pendingAction.type, balance.type) &&
+          getPendingActionUrgency({
+            balance,
+            type: pendingAction.type,
+          }) === "required"
+      );
       const getEmphasis = () => {
-        if (lead === null) return null;
-        return isRedelegation(lead.pendingAction.type, balance.type)
-          ? "warning"
-          : "primary";
+        if (warns) return "warning";
+        return lead === null ? null : "primary";
       };
       return {
         id: actions.map(({ id }) => id).join("|"),
@@ -72,7 +82,8 @@ export const getPendingActionCards = <Offer extends CardOffer>(
   );
 
   return [
-    ...cards.filter(({ emphasis }) => emphasis !== null),
+    ...cards.filter(({ lead }) => lead !== null),
+    ...cards.filter(({ lead, emphasis }) => lead === null && emphasis !== null),
     ...cards.filter(({ emphasis }) => emphasis === null),
   ];
 };

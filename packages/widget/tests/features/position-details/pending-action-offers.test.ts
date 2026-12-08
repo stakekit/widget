@@ -25,11 +25,11 @@ const claimAll = {
 
 describe("getPendingActionOffers", () => {
   it.each([
-    { order: ["active", "claimable"], source: "active" },
-    { order: ["claimable", "active"], source: "claimable" },
+    { order: ["active", "claimable"] },
+    { order: ["claimable", "active"] },
   ] as const)(
-    "offers an action $order share once, from the balance listing it first",
-    ({ order, source }) => {
+    "offers a claim $order share once, from the rewards it claims",
+    ({ order }) => {
       const balances = {
         active: makeBalance({
           amount: "1.5",
@@ -55,7 +55,7 @@ describe("getPendingActionOffers", () => {
           passthrough: offer.pendingAction.passthrough,
         }))
       ).toEqual([
-        { amount: null, balanceType: source, passthrough: "claim-all" },
+        { amount: null, balanceType: "claimable", passthrough: "claim-all" },
       ]);
     }
   );

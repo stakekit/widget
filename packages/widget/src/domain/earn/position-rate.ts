@@ -70,9 +70,10 @@ const getValidatorsRate = (
 };
 
 /**
- * The balance's rate when its campaign part is the wallet's own: only under
- * the shown Campaign's per-wallet cap, since without one every wallet that
- * earns it earns the same. Otherwise the validators' mean, which has no
+ * Nothing for a position staked only with Non-earning Validators. Else the
+ * balance's rate when its campaign part is the wallet's own: only under the
+ * shown Campaign's per-wallet cap, since without one every wallet that earns
+ * it earns the same. Otherwise the validators' mean, which has no
  * composition and which the balance rate, built from the yield's, doesn't
  * know; else the balance's rate, which leaves out a campaign the wallet
  * doesn't earn; else the yield's rate.
@@ -86,6 +87,22 @@ const resolvePositionRate = ({
   const earning = !(
     validators?.length && validators.every(isNonEarningValidator)
   );
+  const yieldRate = getRateComposition(yieldRewardRate, null);
+  const validatorsRate = getValidatorsRate(validators);
+  const validatorsHeadline = validatorsRate && {
+    ...validatorsRate,
+    rateType: validatorsRate.rateType ?? yieldRate.total.rateType,
+  };
+  // Every validator counts as zero, so the mean is zero.
+  if (!earning && validatorsHeadline) {
+    return {
+      headline: validatorsHeadline,
+      personalized: false,
+      composition: null,
+      earning,
+    };
+  }
+
   const balance = balanceRewardRate
     ? getRateComposition(balanceRewardRate, null)
     : null;
@@ -101,14 +118,9 @@ const resolvePositionRate = ({
     };
   }
 
-  const yieldRate = getRateComposition(yieldRewardRate, null);
-  const validatorsRate = getValidatorsRate(validators);
-  if (validatorsRate) {
+  if (validatorsHeadline) {
     return {
-      headline: {
-        ...validatorsRate,
-        rateType: validatorsRate.rateType ?? yieldRate.total.rateType,
-      },
+      headline: validatorsHeadline,
       personalized: false,
       composition: null,
       earning,

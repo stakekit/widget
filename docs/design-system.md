@@ -188,8 +188,8 @@ One look per concept:
   one-click actions (rewards to claim or restake, what is unlocked, other
   pending actions) comes next, only when the position has them, the card
   the page leads with first, so a required action stays in view. The
-  amount actions follow under a muted "Manage position" label that sets
-  them apart from those cards, as `Tabs`
+  amount actions follow, under a muted "Manage position" label when such
+  cards precede them, as `Tabs`
   (Unstake or Withdraw, selected first, and Stake or Deposit where the Layout
   offers entering; with one action, no tabs, its form alone), the selected
   action's form in their panel. Every other section of the page is a filled

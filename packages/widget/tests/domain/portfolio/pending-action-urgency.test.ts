@@ -78,4 +78,10 @@ describe("Pending Action urgency", () => {
       })
     ).toBe("validatorsJailed");
   });
+
+  it("finds the jailed validator past one of unknown status", () => {
+    expect(toInactiveValidatorStatus([{}, { status: "jailed" }])).toBe(
+      "jailed"
+    );
+  });
 });

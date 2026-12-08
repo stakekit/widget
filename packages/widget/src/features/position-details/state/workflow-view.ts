@@ -42,6 +42,10 @@ import {
 } from "../../yield-entry/index";
 import { resolvePositionDetailsExitReceiveTokenSelection } from "../model/exit-receive-token";
 import {
+  getPendingActionCards,
+  type PendingActionCard,
+} from "../model/pending-action-cards";
+import {
   getPendingActionOffers,
   type PendingActionOffer,
 } from "../model/pending-action-offers";
@@ -340,4 +344,17 @@ export const positionDetailsPendingActionsViewAtom = Atom.family(
           }))
         : null;
     }).pipe(Atom.withLabel("positionDetailsPendingActionsViewAtom"))
+);
+
+/** The position's Pending Actions as the page shows them: a card per balance. */
+export const positionDetailsPendingActionCardsViewAtom = Atom.family(
+  (key: PositionDetailsWorkflowKey) =>
+    Atom.make(
+      (
+        get
+      ): ReadonlyArray<PendingActionCard<PositionDetailsPendingActionView>> =>
+        getPendingActionCards(
+          get(positionDetailsPendingActionsViewAtom(key)) ?? []
+        )
+    ).pipe(Atom.withLabel("positionDetailsPendingActionCardsViewAtom"))
 );

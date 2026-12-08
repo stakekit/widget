@@ -100,7 +100,9 @@ export const ActionCard = ({
               {label}
             </Text>
           )}
-          <Text breakAnywhere>{title}</Text>
+          <Text numeric breakAnywhere>
+            {title}
+          </Text>
           {description !== undefined && (
             <Text variant="caption" tone="muted">
               {description}
@@ -124,7 +126,9 @@ export const ActionCard = ({
           justify="between"
           gap={12}
         >
-          <Text breakAnywhere>{item.title}</Text>
+          <Text numeric breakAnywhere>
+            {item.title}
+          </Text>
           <ActionButton action={item.action} />
         </Stack>
       ))}

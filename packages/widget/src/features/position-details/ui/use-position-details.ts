@@ -45,6 +45,7 @@ export const usePositionDetails = () => {
   const {
     onPendingActionAmountChange,
     pendingActions,
+    pendingActionCards,
     onPendingActionClick,
     onValidatorsSubmit,
     validatorAddressesHandling,
@@ -69,6 +70,7 @@ export const usePositionDetails = () => {
     onUnstakeAmountChange: (amount: BigNumber) => setAmount(amount),
     onUnstakeClick: () => submitExit(undefined),
     onValidatorsSubmit,
+    pendingActionCards,
     pendingActions,
     validatorAddressesHandling,
   };

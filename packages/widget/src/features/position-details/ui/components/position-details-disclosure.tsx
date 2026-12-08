@@ -35,13 +35,17 @@ export const PositionDetailsDisclosure = () => {
   const conversions = [...(positionDetails.shareToAmountConversions ?? [])];
   const hasRows =
     overview.breakdownRows.length > 0 || overview.detailRows.length > 0;
+  // The rate's composition shows only for earning funds with one to split.
+  const composition = overview.hasEarningBalances
+    ? (positionRate?.composition ?? null)
+    : null;
 
   if (
     !hasRows &&
     !positionDetails.hasHiddenBalances &&
     !positionDetails.hasRevealedBalances &&
     conversions.length === 0 &&
-    !overview.hasEarningBalances
+    composition === null
   ) {
     return null;
   }
@@ -103,9 +107,9 @@ export const PositionDetailsDisclosure = () => {
           </Stack>
         ) : null}
 
-        {overview.hasEarningBalances ? (
+        {composition ? (
           <RewardRateBreakdown
-            composition={positionRate?.composition}
+            composition={composition}
             campaignUpTo={!personalized}
             title={t("details.apy_composition.title")}
             testId={
