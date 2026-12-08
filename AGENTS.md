@@ -69,6 +69,10 @@ Run pnpm through the version pinned by mise: `mise exec -- pnpm ...`. Root
   workflow checks (`lint:workflows`: actionlint with shellcheck, and zizmor's
   offline audits configured in `.github/zizmor.yml`).
 - `pnpm check` — lint, hygiene, tests, and builds.
+- `mise run audit` — `pnpm audit` over the lockfile; CI fails on any advisory
+  not accepted in `auditConfig.ignoreGhsas` in `pnpm-workspace.yaml`. Fix an
+  advisory with a narrow override or a lockfile update before accepting it, and
+  accept one only with its reason, as a comment beside it.
 - `pnpm --filter @stakekit/widget check:host-bundlers` — checks that esbuild
   hosts such as Angular can resolve the built `dist`; part of `build`.
 - `pnpm --filter @stakekit/widget check:stylex-css` — fails when the built

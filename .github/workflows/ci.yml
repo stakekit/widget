@@ -46,6 +46,8 @@ jobs:
         run: mise run lint:workflows
       - if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: mise run check-hygiene
+      - if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: mise run audit
 
   node-tests:
     runs-on: ubuntu-24.04

@@ -20,6 +20,17 @@ allowBuilds:
   usb: false
   utf-8-validate: false
 
+# Advisories `mise run audit` accepts, each with no fix the widget can take yet. Drop one
+# once its dependents move past it; Dependabot's alert stays open until then.
+auditConfig:
+  ignoreGhsas:
+    # zod < 4.6.6 (high): @reown/appkit-wallet pins zod 3.22.4, still in its 2.0.0, and
+    # zod has no patched 3.x. Reown AppKit runs only the WalletConnect modal.
+    - GHSA-mrhx-c7xc-m3w5
+    # elliptic <= 6.6.1 (low): no patched release. It comes in through the crypto polyfill
+    # and NEAR's secp256k1 in Stellar Wallets Kit.
+    - GHSA-848j-6mx2-7j84
+
 catalog:
   "@angular/build": 22.3.0
   "@angular/cli": 22.3.0
