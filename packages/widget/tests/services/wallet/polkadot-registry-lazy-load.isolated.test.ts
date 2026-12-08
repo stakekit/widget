@@ -54,25 +54,19 @@ const signPayload = vi.hoisted(() =>
   }))
 );
 
-vi.mock("@luno-kit/core/connectors", () => {
-  const baseConnector = (id: string, name: string) => ({
-    connect: async () => [],
-    disconnect: async () => undefined,
-    emit: () => undefined,
-    getAccounts: async () => [],
-    getSigner: async () => ({ signPayload }),
-    icon: "",
-    id,
-    isInstalled: () => true,
-    links: { browserExtension: "" },
-    name,
-    once: () => undefined,
-  });
-
-  return {
-    subwalletConnector: () => baseConnector("subwallet", "SubWallet"),
-    talismanConnector: () => baseConnector("talisman", "Talisman"),
-  };
+/** Talisman as the extension injects it into the page. */
+vi.stubGlobal("window", {
+  injectedWeb3: {
+    talisman: {
+      enable: async () => ({
+        accounts: {
+          get: async () => [{ address: "polkadot-address" }],
+          subscribe: () => () => undefined,
+        },
+        signer: { signPayload },
+      }),
+    },
+  },
 });
 
 const substrateNetworks = new Set<Network>(["polkadot"]);
@@ -108,18 +102,23 @@ const makeSubstrateConnector = () =>
 
     if (!wallet) throw new Error("Substrate wallet was not built");
 
-    return wallet.createConnector({} as never)({
+    const connector = wallet.createConnector({} as never)({
       chains: substrateChains as never,
       emitter: { emit: () => undefined } as never,
       providers: [],
       storage: null,
     }) as unknown as {
+      connect: () => Promise<unknown>;
       signTransaction: (payload: {
         metadataRpc: string;
         rawTx: string;
         tx: typeof signerPayload;
       }) => Effect.Effect<string, Error>;
     };
+
+    yield* Effect.promise(() => connector.connect());
+
+    return connector;
   });
 
 const signWithSubstrateConnector = (

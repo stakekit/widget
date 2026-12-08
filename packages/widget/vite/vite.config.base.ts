@@ -13,6 +13,7 @@ import { nodePolyfills } from "vite-plugin-node-polyfills";
 import type { InlineConfig } from "vitest/node";
 
 import { hostBundlerOutputPlugin } from "./host-bundler-output.ts";
+import { optionalPeerDependenciesPlugin } from "./optional-peer-dependencies.ts";
 import { productionDependenciesPlugin } from "./production-dependencies.ts";
 import { type StyleXInjection, stylexPlugins } from "./stylex.ts";
 
@@ -121,6 +122,7 @@ export const getConfig = (
         }),
         hostBundlerOutputPlugin(),
         productionDependenciesPlugin(),
+        optionalPeerDependenciesPlugin(),
       ],
       css: {
         postcss: {

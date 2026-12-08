@@ -4,7 +4,6 @@ import {
   WalletReadyState,
 } from "@tronweb3/tronwallet-abstract-adapter";
 import { BitKeepAdapter } from "@tronweb3/tronwallet-adapter-bitkeep";
-import { LedgerAdapter } from "@tronweb3/tronwallet-adapter-ledger";
 import { TronLinkAdapter } from "@tronweb3/tronwallet-adapter-tronlink";
 import { Effect, Schema, Stream } from "effect";
 import { createConnector } from "wagmi";
@@ -75,6 +74,41 @@ const adapterWallet = (
   signTransaction: (transaction) => adapter().signTransaction(transaction),
   isAuthorized: async () => adapter().connected && !!adapter().address,
 });
+
+/**
+ * The Ledger wallet. Its SDK bundles TronWeb, WebHID and its own account
+ * picker, most of the Tron family's weight, so `import()` loads it when the
+ * user connects a Ledger rather than with the family.
+ */
+const ledgerWallet = (): TronWallet => {
+  let ledger: TronAdapter | undefined;
+  // Concurrent connects share one load; a failed load is retried next time.
+  let loading: Promise<TronAdapter> | undefined;
+  const loadedLedger = () => {
+    if (!ledger) throw new Error("Ledger is not connected");
+    return ledger;
+  };
+  const wallet = adapterWallet(loadedLedger, configMeta.tronLedger.id);
+  return {
+    ...wallet,
+    address: () => ledger?.address ?? null,
+    connect: async (input) => {
+      loading ??= import("@tronweb3/tronwallet-adapter-ledger").then(
+        ({ LedgerAdapter }) => (ledger = new LedgerAdapter()),
+        (cause: unknown) => {
+          loading = undefined;
+          throw cause;
+        }
+      );
+      await loading;
+      await wallet.connect(input);
+    },
+    disconnect: async () => {
+      if (ledger) await wallet.disconnect();
+    },
+    isAuthorized: async () => ledger !== undefined && wallet.isAuthorized(),
+  };
+};
 
 const createTronConnector = ({
   wallet,
@@ -238,14 +272,12 @@ export const getTronConnectors = ({
         iconBackground: "#fff",
         availability: { _tag: "Remote" },
         chainGroup: tronChainGroup,
-        createConnector: (walletDetailsParams) => {
-          const ledger = new LedgerAdapter();
-          return createTronConnector({
+        createConnector: (walletDetailsParams) =>
+          createTronConnector({
             walletDetailsParams,
             metaConfig: "tronLedger",
-            wallet: adapterWallet(() => ledger, configMeta.tronLedger.id),
-          });
-        },
+            wallet: ledgerWallet(),
+          }),
       }),
     ],
   };

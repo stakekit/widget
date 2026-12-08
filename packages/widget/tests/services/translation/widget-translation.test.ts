@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { Deferred, Effect, Layer, Ref } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
@@ -510,4 +510,65 @@ describe("WidgetTranslation resource ownership", () => {
     });
     expect(i18n.exists("errors.removed")).toBe(false);
   });
+});
+
+describe("WidgetTranslation browser language", () => {
+  const browserLanguages = (languages: ReadonlyArray<string>) =>
+    vi.stubGlobal("navigator", { languages, language: languages[0] });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { languages: ["fr-CA", "en-US"], expected: "fr" },
+    { languages: ["fr"], expected: "fr" },
+    { languages: ["de-DE", "fr-FR"], expected: "en" },
+    { languages: [], expected: "en" },
+  ])(
+    "starts a standalone instance in $expected for $languages",
+    ({ languages, expected }) => {
+      browserLanguages(languages);
+
+      expect(createWidgetI18nInstance().language).toBe(expected);
+    }
+  );
+
+  it.effect("follows the browser when the host sets no language", () =>
+    Effect.gen(function* () {
+      browserLanguages(["fr-BE", "en"]);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const translation = yield* WidgetTranslation;
+
+          expect(translation.i18n.language).toBe("fr");
+        })
+      ).pipe(
+        Effect.provide(
+          makeTranslationLayer(makeSettings(), () => Effect.succeed({}))
+        )
+      );
+    })
+  );
+
+  it.effect("prefers the host's language over the browser's", () =>
+    Effect.gen(function* () {
+      browserLanguages(["fr-FR"]);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const translation = yield* WidgetTranslation;
+
+          expect(translation.i18n.language).toBe("en");
+        })
+      ).pipe(
+        Effect.provide(
+          makeTranslationLayer(makeSettings({ language: "en" }), () =>
+            Effect.succeed({})
+          )
+        )
+      );
+    })
+  );
 });

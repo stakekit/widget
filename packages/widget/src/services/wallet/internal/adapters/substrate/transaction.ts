@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import type { Hex } from "viem";
 
-const HexString = Schema.declare<Hex>(
+export const HexString = Schema.declare<Hex>(
   (input): input is Hex => typeof input === "string" && input.startsWith("0x"),
   { expected: "a 0x-prefixed hex string" }
 );

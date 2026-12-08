@@ -1,4 +1,3 @@
-import { BrowserWallet } from "@meshsdk/wallet";
 import { Effect, Stream } from "effect";
 import type { Chain } from "viem";
 import { createConnector } from "wagmi";
@@ -7,11 +6,9 @@ import type {
   WalletDetailsParams,
   WalletList,
 } from "../../../wallet-descriptors";
-import {
-  WalletIntegrationError,
-  WalletNotAvailableError,
-} from "../../../wallet-errors";
+import { WalletIntegrationError } from "../../../wallet-errors";
 import { getWalletNetworkLogo } from "../../runtime/assets";
+import type { RunWalletEffect } from "../../runtime/effect-runner";
 import { toWagmiAccount } from "../../wagmi-seam";
 import { cardano } from "../configured-chains";
 import { wagmiConnectResult } from "../wagmi-connect-result";
@@ -21,6 +18,14 @@ import {
   type ExtraProps,
   type StorageItem,
 } from "./cardano-connector-meta";
+import {
+  type Cip30Api,
+  enableCardanoWallet,
+  injectedCardanoWallets,
+  isCardanoWalletInjected,
+  signCardanoTransaction,
+  usedAddress,
+} from "./cip30";
 // Wallet logos from the wallets' Chrome Web Store listings, bundled because
 // the store's image CDN rate-limits hotlinked requests.
 import eternlIcon from "./icons/eternl.png";
@@ -38,7 +43,7 @@ type CardanoWallet = Readonly<{
 
 /**
  * Well-known CIP-30 extension wallets, offered before any is installed.
- * Ids are their `window.cardano` keys, which Mesh's `BrowserWallet` enables.
+ * Ids are their `window.cardano` keys.
  */
 const catalogue: ReadonlyArray<CardanoWallet> = [
   {
@@ -78,58 +83,45 @@ const catalogue: ReadonlyArray<CardanoWallet> = [
   },
 ];
 
-/** Whether the extension has injected its CIP-30 provider, per Mesh. */
-const isInjected = (id: string) =>
-  BrowserWallet.getInstalledWallets().some((wallet) => wallet.id === id);
-
 const createCardanoConnector = ({
   wallet,
   walletDetailsParams,
+  runWalletEffect,
 }: {
   wallet: CardanoWallet;
   walletDetailsParams: WalletDetailsParams;
+  runWalletEffect: RunWalletEffect;
 }) =>
   createConnector<unknown, ExtraProps, StorageItem>((config) => {
-    let connectedWallet: BrowserWallet | null = null;
+    let connectedApi: Cip30Api | null = null;
 
     return {
       ...walletDetailsParams,
       id: wallet.id,
       name: wallet.name,
       type: configMeta.type,
-      signTransaction: (tx: string) => {
-        const signer = connectedWallet;
-        return signer
-          ? Effect.tryPromise({
-              try: () => signer.signTx(tx),
-              catch: (cause) =>
-                new WalletIntegrationError({
-                  cause,
-                  message:
-                    cause instanceof Error ? cause.message : String(cause),
-                  operation: "cardano-sign-transaction",
-                }),
-            })
+      signTransaction: (tx: string) =>
+        connectedApi
+          ? signCardanoTransaction(connectedApi, tx)
           : Effect.fail(
               new WalletIntegrationError({
                 message: "No wallet connected",
                 operation: "cardano-sign-transaction",
               })
-            );
-      },
+            ),
       connect: async (args) => {
         config.emitter.emit("message", { type: "connecting" });
 
         await config.storage?.removeItem("cardano.disconnected");
 
-        if (!isInjected(wallet.id)) {
-          throw new WalletNotAvailableError({ walletId: wallet.id });
-        }
-        connectedWallet = await BrowserWallet.enable(wallet.id);
-
-        const address = await connectedWallet
-          .getUsedAddress()
-          .then((address) => address.toBech32());
+        const { api, address } = await runWalletEffect(
+          enableCardanoWallet(wallet.id).pipe(
+            Effect.flatMap((api) =>
+              usedAddress(api).pipe(Effect.map((address) => ({ api, address })))
+            )
+          )
+        );
+        connectedApi = api;
 
         await config.storage?.setItem("cardano.lastConnectedWallet", {
           address,
@@ -145,14 +137,13 @@ const createCardanoConnector = ({
       disconnect: async () => {
         await config.storage?.setItem("cardano.disconnected", true);
         await config.storage?.removeItem("cardano.lastConnectedWallet");
-        connectedWallet = null;
+        connectedApi = null;
       },
       getAccounts: async () => {
-        if (!connectedWallet) throw new Error("No wallet connected");
+        if (!connectedApi) throw new Error("No wallet connected");
 
-        return connectedWallet
-          .getUsedAddress()
-          .then((address) => [toWagmiAccount(address.toBech32())]);
+        const address = await runWalletEffect(usedAddress(connectedApi));
+        return [toWagmiAccount(address)];
       },
       switchChain: async () => cardano,
       getChainId: async () => cardano.id,
@@ -177,20 +168,20 @@ const createCardanoConnector = ({
     };
   });
 
-export const getCardanoConnectors = (): WalletList[number] => {
-  const detected = BrowserWallet.getInstalledWallets().map(
-    (wallet): CardanoWallet => {
-      const installUrl = catalogue.find(
-        ({ id }) => id === wallet.id
-      )?.installUrl;
-      return {
-        id: wallet.id,
-        name: wallet.name,
-        iconUrl: wallet.icon,
-        ...(installUrl === undefined ? {} : { installUrl }),
-      };
-    }
-  );
+export const getCardanoConnectors = ({
+  runWalletEffect,
+}: {
+  readonly runWalletEffect: RunWalletEffect;
+}): WalletList[number] => {
+  const detected = injectedCardanoWallets().map((wallet): CardanoWallet => {
+    const installUrl = catalogue.find(({ id }) => id === wallet.id)?.installUrl;
+    return {
+      id: wallet.id,
+      name: wallet.name,
+      iconUrl: wallet.icon,
+      ...(installUrl === undefined ? {} : { installUrl }),
+    };
+  });
   const listed = [
     ...detected,
     ...catalogue.filter(
@@ -207,7 +198,7 @@ export const getCardanoConnectors = (): WalletList[number] => {
       iconBackground: "#fff",
       availability: {
         _tag: "Injected",
-        detect: Effect.sync(() => isInjected(wallet.id)),
+        detect: Effect.sync(() => isCardanoWalletInjected(wallet.id)),
         ...(wallet.installUrl === undefined
           ? {}
           : { installUrl: wallet.installUrl }),
@@ -218,7 +209,11 @@ export const getCardanoConnectors = (): WalletList[number] => {
         iconUrl: getWalletNetworkLogo("cardano"),
       },
       createConnector: (walletDetailsParams) =>
-        createCardanoConnector({ wallet, walletDetailsParams }),
+        createCardanoConnector({
+          wallet,
+          walletDetailsParams,
+          runWalletEffect,
+        }),
     })),
   };
 };

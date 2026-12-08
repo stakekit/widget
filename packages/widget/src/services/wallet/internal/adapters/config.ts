@@ -71,7 +71,7 @@ const queryFn = async ({
             : null,
           filteredMiscChainsMap.cardano
             ? import("./cardano/cardano-connector").then((module) =>
-                module.getCardanoConnectors()
+                module.getCardanoConnectors({ runWalletEffect })
               )
             : null,
           filteredMiscChainsMap.ton

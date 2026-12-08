@@ -4,6 +4,8 @@ declare global {
   interface Window {
     keplr?: unknown;
     leap?: unknown;
+    /** CIP-30 wallets, keyed by wallet. */
+    cardano?: unknown;
     cactus?: unknown;
     mpcvaultPlugin?: unknown;
   }

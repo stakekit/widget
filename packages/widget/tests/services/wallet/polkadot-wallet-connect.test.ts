@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import { convertAddress } from "@luno-kit/core/utils";
 import { Effect, Fiber, FiberSet, Queue } from "effect";
 import { vi } from "vitest";
 
@@ -21,9 +20,14 @@ import {
 
 const polkadotChain = "polkadot:91b171bb158e2d3848fa23a9f1c25182";
 const bittensorChain = "polkadot:2f0555cc76fc2840a25a6ea3b9637146";
-/** Alice in the generic Substrate (42) and Polkadot (0) SS58 formats. */
+/**
+ * Alice (public key 0xd43593c7…a56da27d) in the generic Substrate (42) and
+ * Polkadot (0) SS58 formats.
+ */
 const alice = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY";
-const alicePolkadot = convertAddress(alice, 0);
+const alicePolkadot = "15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5";
+/** Bob (public key 0x8eaf0415…94f26a48) in the generic Substrate format. */
+const bob = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty";
 const methods = ["polkadot_signTransaction", "polkadot_signMessage"];
 const uri = "wc:proposal-1@2?relay-protocol=irn&symKey=00";
 
@@ -384,6 +388,41 @@ describe("Polkadot WalletConnect connector", () => {
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
+  it.live(
+    "matches the signer to a session account by public key, not address text",
+    () =>
+      Effect.gen(function* () {
+        const { connector, signClient } = yield* connected();
+        signClient.state.respond = async () => ({
+          id: 1,
+          signature: "0xsignature",
+          signedTransaction: "0xsigned-extrinsic",
+        });
+        const signAs = (address: string) =>
+          connector.signTransaction({
+            tx: { ...signerPayload, address } as never,
+            metadataRpc: "0x04",
+            rawTx: "{}",
+          });
+
+        expect(
+          yield* signAs(
+            "0xd43593c715fdd31c61141abd04a99fd6822c8558854ccde39a5684e7a56da27d"
+          )
+        ).toBe("0xsigned-extrinsic");
+        expect(signClient.state.requests).toMatchObject([
+          { request: { params: { address: alicePolkadot } } },
+        ]);
+
+        for (const foreign of [bob, "not-an-address", "0xd43593c7"]) {
+          expect(yield* Effect.flip(signAs(foreign))).toMatchObject({
+            operation: "substrate-sign",
+          });
+        }
+        expect(signClient.state.requests).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
   it.live("rejects malformed responses and foreign signers", () =>
     Effect.gen(function* () {
       const { connector, signClient } = yield* connected();
@@ -423,16 +462,71 @@ describe("Polkadot WalletConnect connector", () => {
 });
 
 describe("Substrate extension wallets", () => {
+  type Subscriber = (accounts: ReadonlyArray<{ address: string }>) => void;
+
+  /** A polkadot{.js}-style extension as it appears in `window.injectedWeb3`. */
+  const fakeExtension = ({
+    accounts = [alice],
+    signer,
+  }: {
+    readonly accounts?: ReadonlyArray<string>;
+    readonly signer?: unknown;
+  } = {}) => {
+    const subscribers = new Set<Subscriber>();
+    const enabledBy: Array<string> = [];
+    const signPayload = vi.fn(
+      async (_payload: unknown): Promise<Record<string, unknown>> => ({
+        id: 1,
+        signature: "0xsignature",
+      })
+    );
+    const injectedAccounts = (addresses: ReadonlyArray<string>) =>
+      addresses.map((address) => ({ address, name: "Account" }));
+    return {
+      enabledBy,
+      subscribers,
+      signPayload,
+      /** The user changes which accounts the extension shares. */
+      changeAccounts: (addresses: ReadonlyArray<string>) => {
+        for (const subscriber of subscribers) {
+          subscriber(injectedAccounts(addresses));
+        }
+      },
+      injected: {
+        version: "1.0.0",
+        enable: async (appName: string) => {
+          enabledBy.push(appName);
+          return {
+            accounts: {
+              get: async () => injectedAccounts(accounts),
+              subscribe: (subscriber: Subscriber) => {
+                subscribers.add(subscriber);
+                return () => {
+                  subscribers.delete(subscriber);
+                };
+              },
+            },
+            signer: signer ?? { signPayload },
+          };
+        },
+      },
+    };
+  };
+
+  const substrateGroup = Effect.fn("substrateGroup")(function* () {
+    return yield* getSubstrateConnectors({
+      chains: [substrateChainsMap.polkadot],
+      walletConnectProtocol: (yield* makeTestWalletConnect()).protocol,
+      runWalletEffect: yield* FiberSet.makeRuntimePromise(),
+    });
+  });
+
   /** The Talisman descriptor and connector, with `window` faked per test. */
   const talisman = Effect.fn("talismanExtension")(function* () {
     const injectedWeb3: Record<string, unknown> = {};
     vi.stubGlobal("window", { injectedWeb3 });
     yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
-    const group = yield* getSubstrateConnectors({
-      chains: [substrateChainsMap.polkadot],
-      walletConnectProtocol: (yield* makeTestWalletConnect()).protocol,
-      runWalletEffect: yield* FiberSet.makeRuntimePromise(),
-    });
+    const group = yield* substrateGroup();
     const descriptor = group.wallets[1]?.({} as never);
     if (!descriptor) return yield* Effect.die("Talisman missing");
     const connector = descriptor.createConnector({} as never)({
@@ -442,6 +536,48 @@ describe("Substrate extension wallets", () => {
     return { connector, descriptor, injectedWeb3 } as const;
   });
 
+  /** What `promise` rejected with; undefined when it resolved. */
+  const rejection = (promise: Promise<unknown>) =>
+    Effect.promise(() =>
+      promise.then(
+        () => undefined,
+        (error: unknown) => error
+      )
+    );
+
+  it.live("keeps the Talisman and SubWallet ids, names and install links", () =>
+    Effect.gen(function* () {
+      const group = yield* substrateGroup();
+      const descriptors = group.wallets.map((wallet) => {
+        const { id, name, availability } = wallet({} as never);
+        return {
+          id,
+          name,
+          installUrl:
+            availability._tag === "Injected"
+              ? availability.installUrl
+              : undefined,
+        };
+      });
+
+      expect(descriptors).toEqual([
+        { id: "walletconnect", name: "WalletConnect", installUrl: undefined },
+        {
+          id: "talisman",
+          name: "Talisman",
+          installUrl:
+            "https://chromewebstore.google.com/detail/talisman-wallet/fijngjgcjhjmmpcmkeiomlglpeiijkld",
+        },
+        {
+          id: "subwallet-js",
+          name: "SubWallet",
+          installUrl:
+            "https://chromewebstore.google.com/detail/subwallet-polkadot-wallet/onhogfjeacnfoofkfgppdlbmlmnplgbn",
+        },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
   it.live("detects the extension each time it is asked", () =>
     Effect.gen(function* () {
       const { descriptor, injectedWeb3 } = yield* talisman();
@@ -450,8 +586,6 @@ describe("Substrate extension wallets", () => {
         return yield* Effect.die("Talisman is not an injected wallet");
       }
 
-      expect(descriptor.name).toBe("Talisman");
-      expect(availability.installUrl).toMatch(/^https:\/\//);
       expect(yield* availability.detect).toBe(false);
       injectedWeb3.talisman = { enable: async () => ({}) };
       expect(yield* availability.detect).toBe(true);
@@ -462,15 +596,105 @@ describe("Substrate extension wallets", () => {
     Effect.gen(function* () {
       const { connector } = yield* talisman();
 
-      const failure = yield* Effect.promise(() =>
-        connector.connect().then(
-          () => undefined,
-          (error: unknown) => error
-        )
-      );
-      expect(failure).toEqual(
+      expect(yield* rejection(connector.connect())).toEqual(
         new WalletNotAvailableError({ walletId: "talisman" })
       );
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("enables the extension and connects with its accounts", () =>
+    Effect.gen(function* () {
+      const { connector, injectedWeb3 } = yield* talisman();
+      const extension = fakeExtension();
+      injectedWeb3.talisman = extension.injected;
+
+      expect(yield* Effect.promise(() => connector.connect())).toEqual({
+        accounts: [alice],
+        chainId: substrateChainsMap.polkadot.wagmiChain.id,
+      });
+      expect(extension.enabledBy).toEqual(["Talisman"]);
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+        alice,
+      ]);
+
+      // Connecting again reuses the enabled extension.
+      expect(yield* Effect.promise(() => connector.connect())).toMatchObject({
+        accounts: [alice],
+      });
+      expect(extension.enabledBy).toEqual(["Talisman"]);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("does not connect when the extension shares no account", () =>
+    Effect.gen(function* () {
+      const { connector, injectedWeb3 } = yield* talisman();
+      injectedWeb3.talisman = fakeExtension({ accounts: [] }).injected;
+
+      expect(yield* rejection(connector.connect())).toMatchObject({
+        _tag: "WalletIntegrationError",
+        operation: "substrate-connect",
+      });
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("follows the extension's account changes until disconnect", () =>
+    Effect.gen(function* () {
+      const { connector, injectedWeb3 } = yield* talisman();
+      const extension = fakeExtension();
+      injectedWeb3.talisman = extension.injected;
+      yield* Effect.promise(() => connector.connect());
+
+      extension.changeAccounts([bob, alice]);
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+        bob,
+        alice,
+      ]);
+
+      yield* Effect.promise(() => connector.disconnect());
+      expect(extension.subscribers.size).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("returns the extrinsic the extension signed", () =>
+    Effect.gen(function* () {
+      const { connector, injectedWeb3 } = yield* talisman();
+      const extension = fakeExtension();
+      injectedWeb3.talisman = extension.injected;
+      yield* Effect.promise(() => connector.connect());
+
+      extension.signPayload.mockResolvedValueOnce({
+        id: 1,
+        signature: "0xsignature",
+        signedTransaction: "0xsigned-extrinsic",
+      });
+      expect(yield* sign(connector)).toBe("0xsigned-extrinsic");
+      expect(extension.signPayload).toHaveBeenCalledWith({
+        ...signerPayload,
+        withSignedTransaction: true,
+      });
+
+      extension.signPayload.mockResolvedValueOnce({
+        id: 2,
+        signature: "0xsignature",
+        signedTransaction: new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0x0a]),
+      });
+      expect(yield* sign(connector)).toBe("0xdeadbeef0a");
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live(
+    "fails to sign when the extension's signer cannot sign payloads",
+    () =>
+      Effect.gen(function* () {
+        const { connector, injectedWeb3 } = yield* talisman();
+        injectedWeb3.talisman = fakeExtension({ signer: {} }).injected;
+        yield* Effect.promise(() => connector.connect());
+
+        expect(yield* Effect.flip(sign(connector))).toMatchObject({
+          _tag: "WalletIntegrationError",
+          message: "signer missing",
+          operation: "substrate-sign",
+        });
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 });

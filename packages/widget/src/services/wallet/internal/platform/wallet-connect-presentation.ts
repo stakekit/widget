@@ -14,6 +14,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { UserRejectedRequestError } from "viem";
+import { mainnet } from "viem/chains";
 
 import { getProtocolChainIdentity } from "../../../../domain/wallet/network";
 import { config } from "../../../../shared/config/widget-defaults";
@@ -288,22 +289,30 @@ export const makeWalletConnectPresentation = Effect.fn(
   return { connect } satisfies WalletConnectPresentation;
 });
 
-// AppKit declares its own networks' `assets` as possibly undefined, which its
-// `AppKitNetwork` rejects as an optional key: omit it when it is absent.
-const withDefinedAssets = <Network extends { readonly assets?: unknown }>({
-  assets,
-  ...network
-}: Network) => (assets === undefined ? network : { ...network, assets });
+// The non-EVM networks AppKit's chooser filters wallets by. They are defined
+// here because `@reown/appkit/networks` re-exports every viem chain.
+const solanaNetwork = {
+  id: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  chainNamespace: "solana",
+  caipNetworkId: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  name: "Solana",
+  nativeCurrency: { name: "Solana", symbol: "SOL", decimals: 9 },
+  rpcUrls: { default: { http: ["https://rpc.walletconnect.org/v1"] } },
+} satisfies AppKitNetwork;
+
+const tronNetwork = {
+  id: "0x2b6653dc",
+  chainNamespace: "tron",
+  caipNetworkId: "tron:0x2b6653dc",
+  name: "TRON",
+  nativeCurrency: { name: "TRX", symbol: "TRX", decimals: 6 },
+  rpcUrls: { default: { http: ["https://rpc.walletconnect.org/v1"] } },
+} satisfies AppKitNetwork;
 
 const loadModal = Effect.tryPromise({
   try: async (): Promise<WalletConnectModal> => {
-    const [
-      { createAppKit },
-      { mainnet, solana, tronMainnet },
-      { UniversalProvider },
-    ] = await Promise.all([
+    const [{ createAppKit }, { UniversalProvider }] = await Promise.all([
       import("@reown/appkit/core"),
-      import("@reown/appkit/networks"),
       import("@walletconnect/universal-provider"),
     ]);
     const cosmosChainId = getProtocolChainIdentity("cosmos").chainId;
@@ -347,8 +356,8 @@ const loadModal = Effect.tryPromise({
       universalProvider,
       networks: [
         mainnet,
-        withDefinedAssets(solana),
-        withDefinedAssets(tronMainnet),
+        solanaNetwork,
+        tronNetwork,
         cosmosNetwork,
         polkadotNetwork,
       ],

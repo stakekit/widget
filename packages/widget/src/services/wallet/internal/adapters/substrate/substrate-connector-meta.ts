@@ -3,9 +3,16 @@ import type { Effect } from "effect";
 import type { Connector } from "wagmi";
 
 import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
-import type { WalletIntegrationError } from "../../../wallet-errors";
+import { WalletIntegrationError } from "../../../wallet-errors";
 
 export const configMeta = { type: "substrateProvider" };
+
+export const substrateSigningError = (cause: unknown) =>
+  new WalletIntegrationError({
+    cause,
+    message: "Failed to sign transaction",
+    operation: "substrate-sign",
+  });
 
 export type ExtraProps = ConnectorWithFilteredChains & {
   signTransaction: (payload: {
