@@ -100,6 +100,7 @@ const {
   modalView: positionPendingActionModalViewAtom,
   openModal: openPositionPendingActionModalAtom,
   run: runPositionPendingActionAtom,
+  sheetMount: positionPendingActionSheetMountAtom,
 } = positionDetailsPendingActions;
 
 const address = Schema.decodeSync(WalletAddress)(
@@ -1260,7 +1261,7 @@ describe("Position Details exit command", () => {
     }
   );
 
-  it("closes only the validator modal attempt acknowledged by Started", async () => {
+  it("keeps the validator sheet open through a started flow, closing it when the sheet goes", async () => {
     const push = vi.fn<Push>();
     const trackEvent = vi.fn<TrackingService["Service"]["trackEvent"]>(
       () => Effect.void
@@ -1299,6 +1300,9 @@ describe("Position Details exit command", () => {
     });
     const modalAtom = positionPendingActionModalViewAtom(workflowKey);
     const unmount = registry.mount(modalAtom);
+    const unmountSheet = registry.mount(
+      positionPendingActionSheetMountAtom(workflowKey)
+    );
 
     try {
       registry.set(openPositionPendingActionModalAtom(workflowKey), {
@@ -1311,6 +1315,10 @@ describe("Position Details exit command", () => {
         _tag: "SubmitValidators",
       });
       await vi.waitFor(() => expect(push).toHaveBeenCalledOnce());
+      // The flow's Review replaces the page; the sheet stays until it does.
+      expect(registry.get(modalAtom)._tag).toBe("Open");
+
+      unmountSheet();
       await vi.waitFor(() =>
         expect(registry.get(modalAtom)._tag).toBe("Closed")
       );

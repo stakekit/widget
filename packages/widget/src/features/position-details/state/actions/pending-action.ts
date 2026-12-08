@@ -1,7 +1,9 @@
 import { Data, Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { isRedelegation } from "../../../../domain/action/pending-action";
 import type { PendingAction } from "../../../../domain/earn/action-models";
 import type { EarnBalance } from "../../../../domain/earn/balance";
 import type { EarnValidator } from "../../../../domain/earn/validator";
@@ -9,7 +11,12 @@ import type { YieldId } from "../../../../domain/identity/identifiers";
 import type { BalanceDataKey } from "../../../../domain/portfolio/positions";
 import { walletScopeOwnerKey } from "../../../../domain/wallet/wallet-scope";
 import { appRuntime } from "../../../../runtime/app-runtime";
+import { makeScopedEffectAtom } from "../../../../runtime/scoped-effect-atom";
 import { TrackingService } from "../../../../services/tracking/tracking-service";
+import {
+  YieldSummaryKey,
+  yieldSummaryAtom,
+} from "../../../yield-summary/index";
 import {
   makeManageIntake,
   startYieldTransactionFlowAtom,
@@ -30,6 +37,10 @@ import {
   resolvePositionPendingActionDecision,
   togglePendingActionValidator,
 } from "../../model/flow-actions";
+import {
+  PositionDetailsExitResourcesKey,
+  setPositionDetailsValidatorSearchAtom,
+} from "../exit-resources";
 import type { PositionDetailsWorkflowKey } from "../workflow";
 import { positionDetailsFlowFactsAtom } from "./facts";
 
@@ -76,6 +87,9 @@ const getAutomaticPendingActionModalState = (
     : closedPendingActionModalState;
 };
 
+// A choice the flow rejects closes the sheet; one the flow starts leaves it
+// open until the flow's Review replaces the page (`sheetMount`), so the
+// page never shows between them.
 const getPendingActionSubmissionReceipt = (
   get: ReadAtom,
   key: PositionDetailsWorkflowKey
@@ -83,11 +97,8 @@ const getPendingActionSubmissionReceipt = (
   get(runPositionPendingActionAtom(key)).pipe(
     AsyncResult.value,
     Option.flatMap((outcome) =>
-      outcome._tag === "Started" && outcome.attemptId
-        ? Option.some({
-            _tag: "Started" as const,
-            attemptId: outcome.attemptId,
-          })
+      outcome._tag === "Rejected" && outcome.attemptId
+        ? Option.some({ attemptId: outcome.attemptId })
         : Option.none()
     ),
     Option.getOrNull
@@ -129,6 +140,39 @@ const closePositionPendingActionModalAtom = Atom.family(
         )
       )
     )
+);
+
+/**
+ * Mounted while the sheet is on screen: when the page holding it goes, as
+ * when a started flow's Review replaces it, the sheet closes with it, and
+ * its search clears, so the page does not open on either again.
+ */
+const positionPendingActionSheetMountAtom = Atom.family(
+  (key: PositionDetailsWorkflowKey) =>
+    makeScopedEffectAtom({
+      acquire: () =>
+        AtomRegistry.AtomRegistry.use((registry) =>
+          Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              registry.update(
+                pendingActionModalStoreAtom(getPendingActionModalKey(key)),
+                closePendingActionModal
+              );
+              registry.set(
+                setPositionDetailsValidatorSearchAtom(
+                  new PositionDetailsExitResourcesKey({
+                    yieldId: key.integrationId,
+                  })
+                ),
+                ""
+              );
+            })
+          )
+        ),
+      label: "positionPendingActionSheetMount",
+      makeValue: () => undefined,
+      runtime: appRuntime,
+    })
 );
 
 const openPositionPendingActionModalAtom = Atom.family(
@@ -242,17 +286,38 @@ const runPositionPendingActionAtom = Atom.family(
           );
         }
 
-        if (decision._tag === "Unavailable") {
-          return tracking.pipe(
-            Effect.as<PositionPendingActionOutcome>({ _tag: "Unavailable" })
-          );
-        }
-        if (!key.integrationId || !key.balanceId) {
+        if (
+          decision._tag === "Unavailable" ||
+          !key.integrationId ||
+          !key.balanceId
+        ) {
+          // The sheet's choice starts nothing, so nothing else closes it.
+          if (command._tag === "SubmitValidators") {
+            const storeAtom = pendingActionModalStoreAtom(
+              getPendingActionModalKey(key)
+            );
+            context.set(storeAtom, closePendingActionModal(context(storeAtom)));
+          }
           return tracking.pipe(
             Effect.as<PositionPendingActionOutcome>({ _tag: "Unavailable" })
           );
         }
 
+        // A Redelegation's Review names the validators it moves to.
+        const redelegatesTo =
+          isRedelegation(
+            decision.selection.pendingAction.type,
+            decision.selection.yieldBalance.type
+          ) && decision.selection.chosenValidators.length > 0
+            ? (context(
+                yieldSummaryAtom(
+                  new YieldSummaryKey({
+                    validators: decision.selection.chosenValidators,
+                    yield: decision.prepared.integrationData,
+                  })
+                )
+              ).providers ?? [])
+            : [];
         const start = context
           .setResult(startYieldTransactionFlowAtom, {
             intake: makeManageIntake({
@@ -260,6 +325,7 @@ const runPositionPendingActionAtom = Atom.family(
               pendingActionType: decision.selection.pendingAction.type,
               prepared: decision.prepared,
               providersDetails: facts.providers,
+              redelegatesTo,
               walletScope: key.scope,
             }),
             mount: {
@@ -287,10 +353,35 @@ const runPositionPendingActionAtom = Atom.family(
       .pipe(Atom.withLabel("runPositionPendingActionAtom"))
 );
 
+// From a choice until Review replaces the page the sheet stays open, but a
+// further choice would start the flow again, so the sheet ignores choices
+// while the open attempt's start runs or has started. A failed start leaves
+// the sheet open to choose again.
+const positionPendingActionStartingAtom = Atom.family(
+  (key: PositionDetailsWorkflowKey) =>
+    Atom.make((get) => {
+      const run = get(runPositionPendingActionAtom(key));
+      if (run.waiting) return true;
+      const { attemptId } = get(positionPendingActionModalViewAtom(key));
+      return (
+        attemptId !== null &&
+        run.pipe(
+          AsyncResult.value,
+          Option.exists(
+            (outcome) =>
+              outcome._tag === "Started" && outcome.attemptId === attemptId
+          )
+        )
+      );
+    }).pipe(Atom.withLabel("positionPendingActionStartingAtom"))
+);
+
 export const positionDetailsPendingActions = {
   closeModal: closePositionPendingActionModalAtom,
   modalView: positionPendingActionModalViewAtom,
   openModal: openPositionPendingActionModalAtom,
   run: runPositionPendingActionAtom,
+  sheetMount: positionPendingActionSheetMountAtom,
+  starting: positionPendingActionStartingAtom,
   toggleValidator: togglePositionPendingActionValidatorAtom,
 } as const;

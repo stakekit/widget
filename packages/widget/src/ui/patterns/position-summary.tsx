@@ -34,6 +34,8 @@ type PositionSummaryProps = {
    * rate "4.06% APY", in `success`.
    */
   readonly badge?: string | undefined;
+  /** The badge warns instead, such as "Not earning". */
+  readonly badgeTone?: "success" | "warning";
   /** Side figures beside the hero, such as a borrow position's debt. */
   readonly metrics?: ReadonlyArray<PositionSummaryMetric>;
   /**
@@ -61,6 +63,7 @@ export const PositionSummary = ({
   value,
   subvalue,
   badge,
+  badgeTone = "success",
   metrics = [],
   rows = [],
   children,
@@ -122,7 +125,7 @@ export const PositionSummary = ({
           ))}
         </dl>
         {badge !== undefined && !loading && (
-          <Badge tone="success" variant="outline">
+          <Badge tone={badgeTone} variant="outline">
             {badge}
           </Badge>
         )}

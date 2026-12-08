@@ -99,6 +99,48 @@ describe("the Manage summary's average rate", () => {
     ).toEqual({ rate: "9", rateType: "apy" });
   });
 
+  it("rates a validator position by the validators of its balances that hold an amount", () => {
+    const staking = yieldApiYieldFixture({
+      id: "cosmos-atom-native-staking",
+      rewardRate: { rateType: "APY", total: 0.05, components: [] },
+    });
+    const validators = (
+      status: "active" | "jailed",
+      rates: ReadonlyArray<number>
+    ) =>
+      rates.map((total) =>
+        yieldApiValidatorFixture({
+          rewardRate: { rateType: "APY", total },
+          status,
+        })
+      );
+    const items = toPositionItems(
+      toPositionsData([
+        Schema.decodeSync(EarnPosition)({
+          yieldId: staking.id,
+          balances: [
+            // Listed first, holding nothing, with only jailed validators.
+            yieldBalanceFixture({
+              amount: "0",
+              amountUsd: "0",
+              token: staking.token,
+              validators: validators("jailed", [0.1, 0.1]),
+            }),
+            yieldBalanceFixture({
+              amount: "100",
+              amountUsd: "100",
+              token: staking.token,
+              validators: validators("active", [0.04, 0.08]),
+            }),
+          ],
+        }),
+      ]),
+      false
+    );
+
+    expect(average(items, [staking])).toEqual({ rate: "6", rateType: "apy" });
+  });
+
   describe("a position whose balance rate lists its own campaign part", () => {
     // The yield's 5.8% plus its campaign's 4.2%; the wallet earns 3% of it.
     const campaignVault = yieldApiYieldFixture({

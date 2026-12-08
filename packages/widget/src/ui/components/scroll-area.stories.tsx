@@ -89,6 +89,27 @@ export const FadesCutOffEdges: Story = {
 };
 
 /**
+ * Scrolled to the end, the last line sits at least as far above the bottom
+ * edge as the deepest fade, so no fade ever covers it.
+ */
+export const ClearsLastLineAtEnd: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const region = canvas.getByRole("region", { name: "Validators" });
+    const last = canvas.getByText(rows.at(-1) ?? "");
+
+    region.scrollTop = region.scrollHeight;
+    await waitFor(() =>
+      expect(fadeDepths(region)).toEqual({ top: 24, bottom: 0 })
+    );
+    await expect(
+      region.getBoundingClientRect().bottom -
+        last.getBoundingClientRect().bottom
+    ).toBeGreaterThanOrEqual(24);
+  },
+};
+
+/**
  * The area keeps a gutter for its scrollbar, so content reaching the end
  * edge, such as right-aligned figures, never sits under it.
  */

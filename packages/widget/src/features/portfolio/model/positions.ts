@@ -21,6 +21,7 @@ import {
 import {
   type BalanceDataKey,
   getEarningPositionBalances,
+  getHeldValidators,
   getPositionValueTotal,
   getTokenSumsUsd,
   type PositionData,
@@ -114,7 +115,10 @@ export const getPositionItemRate = (
   getPositionHeadlineRate({
     balanceRewardRate: position.rewardRate,
     getShownCampaign,
-    validators: position.type === "validators" ? position.validators : null,
+    validators:
+      position.type === "validators"
+        ? getHeldValidators(position.balancesWithAmount)
+        : null,
     yieldRewardRate,
   });
 

@@ -1,4 +1,4 @@
-import { Data, Option } from "effect";
+import { Data, Duration, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -9,6 +9,7 @@ import {
   YieldOpportunityKey,
   optionalYieldOpportunityAtom,
 } from "../../../resources/yield-opportunity/optional-yield-opportunity";
+import { appRuntime } from "../../../runtime/app-runtime";
 import {
   presentedValue,
   toPresentable,
@@ -47,21 +48,62 @@ const selectedYieldAtom = Atom.family((key: PositionDetailsExitResourcesKey) =>
   )
 );
 
+/** What the user typed in the validator picker's search field. */
+const validatorSearchAtom = Atom.family(
+  (_key: PositionDetailsExitResourcesKey) =>
+    Atom.make("").pipe(Atom.withLabel("positionDetailsValidatorSearchAtom"))
+);
+
+/** The search the validators are fetched with, once typing pauses. */
+const debouncedValidatorSearchAtom = Atom.family(
+  (key: PositionDetailsExitResourcesKey) => {
+    const result = appRuntime.atom((get) =>
+      get.stream(validatorSearchAtom(key)).pipe(
+        Stream.map((search) => search.trim()),
+        Stream.changes,
+        Stream.debounce(Duration.millis(300))
+      )
+    );
+    return Atom.make((get) =>
+      get(result).pipe(
+        AsyncResult.value,
+        Option.getOrElse(() => "")
+      )
+    ).pipe(Atom.withLabel("positionDetailsDebouncedValidatorSearchAtom"));
+  }
+);
+
+const getValidatorsPullAtom = (
+  selectedYield: Atom.Type<ReturnType<typeof selectedYieldAtom>>,
+  search: string | null
+) =>
+  yieldValidatorsPullAtom(
+    new YieldValidatorsKey({
+      network: selectedYield?.token.network ?? null,
+      search,
+      yieldId:
+        selectedYield && isYieldValidatorSelectionRequired(selectedYield)
+          ? selectedYield.id
+          : null,
+    })
+  );
+
+/** The validators of the search the picker shows. */
 const validatorsResourceAtom = Atom.family(
   (key: PositionDetailsExitResourcesKey) =>
-    Atom.make((get) => {
-      const selectedYield = get(selectedYieldAtom(key));
-      return yieldValidatorsPullAtom(
-        new YieldValidatorsKey({
-          network: selectedYield?.token.network ?? null,
-          search: null,
-          yieldId:
-            selectedYield && isYieldValidatorSelectionRequired(selectedYield)
-              ? selectedYield.id
-              : null,
-        })
-      );
-    })
+    Atom.make((get) =>
+      getValidatorsPullAtom(
+        get(selectedYieldAtom(key)),
+        get(debouncedValidatorSearchAtom(key)) || null
+      )
+    )
+);
+
+export const setPositionDetailsValidatorSearchAtom = Atom.family(
+  (key: PositionDetailsExitResourcesKey) =>
+    Atom.fnSync((search: string, context) =>
+      context.set(validatorSearchAtom(key), search)
+    )
 );
 
 export const positionDetailsExitResourcesViewAtom = Atom.family(
@@ -71,7 +113,13 @@ export const positionDetailsExitResourcesViewAtom = Atom.family(
       const shouldFetchValidators = Boolean(
         selectedYield && isYieldValidatorSelectionRequired(selectedYield)
       );
+      // The page waits for the unsearched list alone; a search loads inside
+      // the picker, so the page, and the picker with it, stays up.
+      const unsearchedResult = get(getValidatorsPullAtom(selectedYield, null));
       const validatorResult = get(get(validatorsResourceAtom(key)));
+      const validatorSearch = get(validatorSearchAtom(key));
+      const isDebouncing =
+        validatorSearch.trim() !== get(debouncedValidatorSearchAtom(key));
       const validators = getPullResultItems(validatorResult).flatMap(
         (page) => page.items
       );
@@ -91,8 +139,11 @@ export const positionDetailsExitResourcesViewAtom = Atom.family(
         ),
         isLoadingMoreValidators:
           validatorResult.waiting && validators.length > 0,
+        isSearchingValidators:
+          shouldFetchValidators &&
+          (isDebouncing || AsyncResult.isInitial(validatorResult)),
         isValidatorsLoading:
-          shouldFetchValidators && AsyncResult.isInitial(validatorResult),
+          shouldFetchValidators && AsyncResult.isInitial(unsearchedResult),
         kyc: {
           gate: kyc.gate,
           isBlocking: kyc.isBlocking,
@@ -100,6 +151,7 @@ export const positionDetailsExitResourcesViewAtom = Atom.family(
           providerName: getKycProviderName(selectedYield),
         },
         validators: shouldFetchValidators ? validators : [],
+        validatorSearch,
       } as const;
     })
 );

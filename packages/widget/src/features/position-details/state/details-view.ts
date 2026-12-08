@@ -13,6 +13,7 @@ import { getPositionRate } from "../../../domain/earn/position-rate";
 import { isForceMaxAmount } from "../../../domain/earn/stake";
 import { getYieldActionArg } from "../../../domain/earn/yield";
 import { exactDecimal } from "../../../domain/finance/exact";
+import { getHeldValidators } from "../../../domain/portfolio/positions";
 import { type TokenString, tokenString } from "../../../domain/token/token";
 import { walletScopeOwnerKey } from "../../../domain/wallet/wallet-scope";
 import {
@@ -27,11 +28,13 @@ import {
 import { YieldSummaryKey, yieldSummaryAtom } from "../../yield-summary/index";
 import { resolvePositionDetailsPageState } from "../model/page-state";
 import { positionDetailsExitActions } from "./actions/exit";
+import { positionDetailsPendingActions } from "./actions/pending-action";
 import {
   loadMorePositionDetailsExitValidatorsAtom,
   PositionDetailsExitResourcesKey,
   positionDetailsExitResourcesViewAtom,
   refreshPositionDetailsExitKycAtom,
+  setPositionDetailsValidatorSearchAtom,
 } from "./exit-resources";
 import { retryPositionDetailsLoad } from "./retry";
 import type { PositionDetailsWorkflowKey } from "./workflow";
@@ -142,7 +145,7 @@ export const positionDetailsViewAtom = Atom.family(
               ),
             validators:
               workflow.positionBalances?.type === "validators"
-                ? workflow.positionBalances.validators
+                ? getHeldValidators(workflow.positionBalances.balances)
                 : null,
             yieldRewardRate: integration.rewardRate,
           })
@@ -207,6 +210,12 @@ export const positionDetailsViewAtom = Atom.family(
         minimum,
       });
 
+      // The picker leaves out what the open action excludes, such as the
+      // validator a Redelegation moves away from.
+      const { excludedValidators } = get(
+        positionDetailsPendingActions.modalView(key)
+      );
+
       return {
         hasHiddenBalances: revealState === "hidden",
         hasRevealedBalances: revealState === "revealed",
@@ -222,6 +231,7 @@ export const positionDetailsViewAtom = Atom.family(
             : ("yield" as const),
         integrationData: integration,
         isLoadingMoreValidators: exitResources.isLoadingMoreValidators,
+        isSearchingValidators: exitResources.isSearchingValidators,
         kycGate: exitResources.kyc.gate,
         kycGateIsChecking: exitResources.kyc.isChecking,
         kycProviderName: exitResources.kyc.providerName,
@@ -274,7 +284,10 @@ export const positionDetailsViewAtom = Atom.family(
             ? minimum
             : null,
         unstakeToken: workflow.unstakeToken,
-        validatorsData: exitResources.validators,
+        validatorsData: exitResources.validators.filter(
+          (validator) => !excludedValidators.has(validator.key)
+        ),
+        validatorSearch: exitResources.validatorSearch,
       } as const;
     }).pipe(Atom.withLabel("positionDetailsViewAtom"))
 );
@@ -329,6 +342,17 @@ export const loadMorePositionDetailsValidatorsAtom = Atom.family(
       },
       { initialValue: undefined }
     )
+);
+
+export const setPositionDetailsValidatorSearchViewAtom = Atom.family(
+  (key: PositionDetailsWorkflowKey) =>
+    Atom.fnSync((search: string, context) => {
+      const workflow = context(positionDetailsWorkflowViewAtom(key));
+      context.set(
+        setPositionDetailsValidatorSearchAtom(getExitResourcesKey(workflow)),
+        search
+      );
+    })
 );
 
 export const refreshPositionDetailsKycAtom = Atom.family(

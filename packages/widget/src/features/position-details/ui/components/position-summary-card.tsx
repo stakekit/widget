@@ -29,6 +29,7 @@ export const PositionSummaryCard = () => {
       value={summary.value}
       subvalue={summary.subvalue}
       badge={summary.rate}
+      {...(summary.rateTone ? { badgeTone: summary.rateTone } : {})}
       rows={summary.rows}
       testId="position-summary"
     />

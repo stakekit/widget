@@ -249,6 +249,9 @@ validator choice.
 
 **Validator Reward Rate**: The current rate belonging to one Eligible Validator.
 
+**Non-earning Validator**: A validator a position is staked with that is jailed
+or inactive, so it pays no rewards whatever its Validator Reward Rate.
+
 **Effective Reward Rate**: The rate for the current Earn Selection: the
 unweighted mean of selected validators with rates, otherwise the Yield Reward
 Rate.
@@ -262,10 +265,12 @@ of the total.
 **Position Reward Rate**: The one rate a held position shows, in its row of
 the positions list, their average rate and its page alike: its balance's
 rate when that rate's campaign part is the wallet's own (personalized), else
-the validators' mean for a position staked with validators, else its
-balance's rate, which leaves out a campaign the wallet doesn't earn, else the
-Yield Reward Rate. A campaign part is the wallet's own only under a shown
-Campaign's per-wallet cap: not while Campaigns load, nor after it ends.
+the validators' mean, a Non-earning Validator counting as zero, for a position
+staked with validators, else its balance's rate, which leaves out a campaign
+the wallet doesn't earn, else the Yield Reward Rate. A campaign part is the
+wallet's own only under a shown Campaign's per-wallet cap: not while
+Campaigns load, nor after it ends. A position staked only with Non-earning
+Validators has none: it is not earning.
 
 **Reward Rate History**: A yield-scoped time series of Yield Reward Rate
 snapshots, not validator or Effective Reward Rates.
@@ -437,6 +442,17 @@ is neither empty nor fully known.
 
 **Pending Action**: An action a position balance currently offers, such as
 claiming rewards, withdrawing, or cancelling a pending deposit.
+
+**Required Pending Action**: A Pending Action the position needs taken, such
+as a payout to collect, an unlock, or a Redelegation away from a Non-earning
+Validator. Merging, cancelling a pending request, restaking rewards and a
+Redelegation away from an earning validator are optional; claiming rewards
+asks for attention without being required.
+_Avoid_: urgent action
+
+**Redelegation**: Moving a staked balance from one validator to another
+without unstaking it.
+_Avoid_: Restake, Move stake
 
 ### Transactions
 

@@ -2,7 +2,6 @@ import { ScrollArea as BaseScrollArea } from "@base-ui/react/scroll-area";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { focusRing } from "../tokens/border.stylex";
 import { color } from "../tokens/color.stylex";
 import { motion } from "../tokens/motion.stylex";
 import { radius } from "../tokens/radius.stylex";
@@ -71,15 +70,16 @@ const styles = stylex.create({
   // Base UI gives the content `min-width: fit-content`; sized as if empty
   // across, the content takes the viewport's width and no more, so a long
   // line, such as truncated text, truncates rather than scrolling the area
-  // sideways. While it overflows, the end leaves room for the ring of a
-  // control scrolled to it. It resets the resting gutter for any area
-  // inside it.
+  // sideways. While it overflows, the end runs as far past the last line as
+  // the deepest fade (`scrollPaneStyles`), so scrolled to the end the last
+  // line, and the ring of a control there, sits clear of any fade. It resets
+  // the resting gutter for any area inside it.
   content: {
     [scrollAreaVars.restingGutter]: space[8],
     contain: "inline-size",
     paddingBlockEnd: {
       default: 0,
-      ":is([data-has-overflow-y])": focusRing.extent,
+      ":is([data-has-overflow-y])": space[24],
     },
   },
   // The fades and scroll padding are every scrolling pane's

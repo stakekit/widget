@@ -10,6 +10,9 @@ export const useValidatorAddressesHandling = (
   const state = useAtomValue(
     positionDetailsPendingActions.modalView(workflowKey)
   );
+  const starting = useAtomValue(
+    positionDetailsPendingActions.starting(workflowKey)
+  );
   const close = useAtomSet(
     positionDetailsPendingActions.closeModal(workflowKey)
   );
@@ -26,7 +29,8 @@ export const useValidatorAddressesHandling = (
     pendingAction: isOpen ? state.pendingAction.pendingAction : null,
     selectedValidatorKeys: new Set(state.selectedValidators.keys()),
     showValidatorsModal: isOpen,
-    submitDisabled: state.selectedValidators.size === 0,
+    starting,
+    submitDisabled: starting || state.selectedValidators.size === 0,
     yieldBalance: isOpen ? state.pendingAction.yieldBalance : null,
   };
 };

@@ -1,6 +1,9 @@
+import { isRedelegation } from "../../../domain/action/pending-action";
 import type { YieldPendingActionType } from "../../../domain/earn/action-models";
-import type { EarnBalance } from "../../../domain/earn/balance";
-import { getPendingActionUrgency } from "../../../domain/portfolio/position-callout";
+import {
+  getPendingActionUrgency,
+  type PendingActionBalance,
+} from "../../../domain/portfolio/position-callout";
 import type { PositionDetailsPageState } from "./page-state";
 
 /**
@@ -25,14 +28,16 @@ export const resolvePositionDetailsAmountActions = ({
 
 /**
  * The pending action a position's page leads with: the first one the
- * position requires, such as a withdrawal that is ready, else its first
- * claim of rewards. Optional actions and an Instant Exit under way never
- * lead. The leading action's card is the page's primary action.
+ * position requires, such as a withdrawal that is ready, a required
+ * Redelegation only when nothing else is required (as the position's
+ * callout ranks them), else its first claim of rewards. Optional actions and
+ * an Instant Exit under way never lead. The leading action's card is the
+ * page's primary action.
  */
 export const getLeadingPendingAction = <
   A extends {
     readonly pendingAction: { readonly type: YieldPendingActionType };
-    readonly yieldBalance: Pick<EarnBalance, "isEncrypted" | "type">;
+    readonly yieldBalance: PendingActionBalance;
   },
 >(
   actions: ReadonlyArray<A>
@@ -43,8 +48,13 @@ export const getLeadingPendingAction = <
       type: action.pendingAction.type,
     });
 
+  const required = actions.filter((action) => urgencyOf(action) === "required");
   return (
-    actions.find((action) => urgencyOf(action) === "required") ??
+    required.find(
+      (action) =>
+        !isRedelegation(action.pendingAction.type, action.yieldBalance.type)
+    ) ??
+    required[0] ??
     actions.find((action) => urgencyOf(action) === "claim") ??
     null
   );

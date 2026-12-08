@@ -66,10 +66,18 @@ type PositionSummaryRow = {
 type PositionOverviewSummary = {
   /** The hero: the USD value when priced, else the token amount. */
   value: string;
-  /** The token amount under a USD hero. */
+  /**
+   * The token amount under a USD hero, then "incl. rewards" when it counts
+   * unclaimed rewards; under a token hero, that note alone.
+   */
   subvalue?: string;
-  /** The reward rate beside the hero, such as "4.06% APY". */
+  /**
+   * The reward rate beside the hero, such as "4.06% APY", or "Not earning"
+   * for a position staked only with Non-earning Validators.
+   */
   rate?: string;
+  /** Set when the rate badge warns: the position is not earning. */
+  rateTone?: "warning";
   /** What the wallet earned and is projected to earn, under the hero. */
   rows: PositionSummaryRow[];
 };
@@ -178,8 +186,14 @@ export const getPositionOverviewModel = ({
       t,
     }),
     hasEarningBalances,
-    omittedYieldFacts:
-      hasEarningBalances && summary.rate === undefined ? [] : ["reward-rate"],
+    // A position's page says where it stands through its actions, not
+    // through the yield's status; the Earn tab keeps that fact.
+    omittedYieldFacts: [
+      "status",
+      ...(hasEarningBalances && summary.rate === undefined
+        ? []
+        : (["reward-rate"] as const)),
+    ],
     summary,
   };
 };
@@ -217,27 +231,43 @@ const getPositionSummary = ({
     .join(" · ");
   // Hidden balances count zero, so a fully hidden position reads as hidden.
   const hidden = sums.length === 0 && hasEncryptedBalance(balances);
+  // The token line counts unclaimed rewards with the rest, and says so.
+  const rewardsNote = balances.some(
+    (balance) =>
+      !balance.token.isPoints &&
+      balance.amount.isGreaterThan(0) &&
+      isRewardsBalance(balance)
+  )
+    ? t("position_details.includes_rewards")
+    : undefined;
   const getHero = (): Pick<PositionOverviewSummary, "subvalue" | "value"> => {
     if (hidden) return { value: t("shared.confidential.hidden") };
     if (totalUsd.isGreaterThan(0)) {
+      const subvalue = [tokenLine, rewardsNote]
+        .filter((part) => !!part)
+        .join(" · ");
       return {
         value: formatUsd(totalUsd, locale),
-        ...(tokenLine ? { subvalue: tokenLine } : {}),
+        ...(subvalue ? { subvalue } : {}),
       };
     }
-    return { value: tokenLine || formatUsd(totalUsd, locale) };
+    return {
+      value: tokenLine || formatUsd(totalUsd, locale),
+      ...(tokenLine && rewardsNote ? { subvalue: rewardsNote } : {}),
+    };
   };
 
   const { headline } = rate;
   // The rate is only earned on earning balances; without any it is not shown.
+  const hasEarningBalances = earningBalances.length > 0;
   const hasRate =
-    earningBalances.length > 0 &&
-    headline.rate.isFinite() &&
-    !headline.rate.isZero();
-  const yearly = getEstimatedRewardsUsd({
-    amountUsd: getTokenSumsUsd(getPositionValueTotal(earningBalances)),
-    estimatedRewards: { rewardRateAverage: headline.rate },
-  })?.yearly;
+    hasEarningBalances && headline.rate.isFinite() && !headline.rate.isZero();
+  const yearly = rate.earning
+    ? getEstimatedRewardsUsd({
+        amountUsd: getTokenSumsUsd(getPositionValueTotal(earningBalances)),
+        estimatedRewards: { rewardRateAverage: headline.rate },
+      })?.yearly
+    : undefined;
   const rateLabel = rate.personalized
     ? t("position_details.personalized_apy")
     : formatRateTypeLabel(headline.rateType ?? "", t);
@@ -287,18 +317,20 @@ const getPositionSummary = ({
       : []),
   ];
 
-  return {
-    ...getHero(),
-    ...(hasRate
-      ? {
-          rate: t("position_details.rate_badge", {
-            label: rateLabel,
-            rate: formatRoundedPercent(headline.rate, locale),
-          }),
-        }
-      : {}),
-    rows,
+  const getRate = (): Pick<PositionOverviewSummary, "rate" | "rateTone"> => {
+    if (hasEarningBalances && !rate.earning) {
+      return { rate: t("position_details.not_earning"), rateTone: "warning" };
+    }
+    if (!hasRate) return {};
+    return {
+      rate: t("position_details.rate_badge", {
+        label: rateLabel,
+        rate: formatRoundedPercent(headline.rate, locale),
+      }),
+    };
   };
+
+  return { ...getHero(), ...getRate(), rows };
 };
 
 /**
@@ -328,6 +360,12 @@ const formatShares = ({
   return usd ? `${amounts} (${usd})` : amounts;
 };
 
+/**
+ * The position's balance rows, its rewards among them. A lone staked balance
+ * beside the rewards is the summary's figure, so it is left out; a pending
+ * one stays for its timing, and points, which the summary never counts,
+ * always stay.
+ */
 const getBreakdownRows = ({
   balanceRows,
   integrationData,
@@ -342,8 +380,19 @@ const getBreakdownRows = ({
   t: TFunction;
 }): PositionOverviewBreakdownRow[] => {
   const deposit = isDepositYieldType(getExtendedYieldType(integrationData));
+  const balancesBesideRewards = balanceRows.filter(
+    (row) => !isRewardsBalance(row)
+  );
+  const [lone] = balancesBesideRewards;
+  const omitted =
+    balancesBesideRewards.length === 1 &&
+    lone?.type === "active" &&
+    !lone.token.isPoints
+      ? lone
+      : null;
 
-  return balanceRows.map((row, index) => {
+  return balanceRows.flatMap((row, index) => {
+    if (row === omitted) return [];
     const amountSubValue = row.token.isPoints
       ? t("shared.points")
       : formatUsdSubValue(row.amountUsd, locale);
@@ -364,7 +413,7 @@ const getBreakdownRows = ({
     const collectable =
       !isEncryptedBalance(row) &&
       (row.type === "claimable" || row.type === "withdrawable");
-    return {
+    const breakdownRow: PositionOverviewBreakdownRow = {
       id: `${row.type}-${row.token.symbol}-${index}`,
       label: isCampaignRewardsBalance(row)
         ? t("position_details.balance_type.campaign_rewards")
@@ -375,8 +424,14 @@ const getBreakdownRows = ({
         ? t("shared.confidential.hidden")
         : formatTokenAmountWithSymbol(row, locale),
     };
+    return [breakdownRow];
   });
 };
+
+/** Rewards: unclaimed ones, and a Campaign's unpaid ones. */
+const isRewardsBalance = (
+  balance: Parameters<typeof isCampaignRewardsBalance>[0]
+) => balance.type === "claimable" || isCampaignRewardsBalance(balance);
 
 /**
  * What the Details disclosure lists of the position itself: its Shares. What

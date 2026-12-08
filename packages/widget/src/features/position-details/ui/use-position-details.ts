@@ -12,6 +12,7 @@ import {
   refreshPositionDetailsKycAtom,
   retryPositionDetailsAtom,
   setPositionDetailsExitAmountAtom,
+  setPositionDetailsValidatorSearchViewAtom,
   setPositionDetailsExitMaxAmountAtom,
   setPositionDetailsExitReceiveTokenAtom,
   submitPositionDetailsExitAtom,
@@ -42,9 +43,13 @@ export const usePositionDetails = () => {
     loadMorePositionDetailsValidatorsAtom(workflowKey)
   );
   const retry = useAtomSet(retryPositionDetailsAtom(workflowKey));
+  const setValidatorSearch = useAtomSet(
+    setPositionDetailsValidatorSearchViewAtom(workflowKey)
+  );
   const {
     onPendingActionAmountChange,
     pendingActions,
+    pendingActionCards,
     onPendingActionClick,
     onValidatorsSubmit,
     validatorAddressesHandling,
@@ -58,6 +63,7 @@ export const usePositionDetails = () => {
     onKycStatusRefresh: () => refreshKyc(undefined),
     onLoadMoreValidators: () => loadMoreValidators(undefined),
     onMaxClick: () => setMaxAmount(undefined),
+    onValidatorSearch: setValidatorSearch,
     onPendingActionAmountChange,
     onPendingActionClick,
     onReceiveTokenSelect: setReceiveToken,
@@ -69,6 +75,7 @@ export const usePositionDetails = () => {
     onUnstakeAmountChange: (amount: BigNumber) => setAmount(amount),
     onUnstakeClick: () => submitExit(undefined),
     onValidatorsSubmit,
+    pendingActionCards,
     pendingActions,
     validatorAddressesHandling,
   };

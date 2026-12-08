@@ -135,6 +135,8 @@ const t = (key: string, options?: Record<string, unknown>): string => {
     "position_details.projected_amount": `≈ ${text(options?.amount)}`,
     "position_details.earned_info_label": "About earned",
     "position_details.earned_info": "Tracked since first indexed",
+    "position_details.includes_rewards": "incl. rewards",
+    "position_details.not_earning": "Not earning",
     "details.validators_website": "Website",
     "shared.fees": "Fees",
     "shared.points": "Points",
@@ -266,7 +268,8 @@ describe("getPositionOverviewModel", () => {
     // The hero is the position total Manage shows, in its primary token.
     expect(model.summary).toEqual({
       value: "$42,262.00",
-      subvalue: "12.25 ETH",
+      // The token line counts the claimable rewards, and says so.
+      subvalue: "12.25 ETH · incl. rewards",
       rate: "2.50% Personalized APY",
       rows: [
         {
@@ -277,8 +280,9 @@ describe("getPositionOverviewModel", () => {
         },
       ],
     });
-    // The summary's rate is left out of the yield's facts.
-    expect(model.omittedYieldFacts).toEqual(["reward-rate"]);
+    // The summary's rate is left out of the yield's facts, and so is the
+    // yield's status: the page's actions tell where the position stands.
+    expect(model.omittedYieldFacts).toEqual(["status", "reward-rate"]);
   });
 
   it("projects nothing under a cent a year, as for a dust position", () => {
@@ -328,7 +332,7 @@ describe("getPositionOverviewModel", () => {
 
     expect(model.summary.rate).toBe("4.00% APY");
     // The yield's facts list the provider's website beside the validators'.
-    expect(model.omittedYieldFacts).toEqual(["reward-rate"]);
+    expect(model.omittedYieldFacts).toEqual(["status", "reward-rate"]);
   });
 
   it("averages only the validators with rates, in their rate type", () => {
@@ -350,6 +354,30 @@ describe("getPositionOverviewModel", () => {
     expect(model.summary.rate).toBe("3.00% APR");
   });
 
+  it("reads a position staked only with Non-earning Validators as not earning, projecting nothing", () => {
+    const model = positionOverview({
+      locale: "en",
+      presentationTime: null,
+      integrationData: makeYield(),
+      personalizedRewardRate: null,
+      positionBalancesByType: makePositionBalances(),
+      t: t as TFunction,
+      validators: [
+        {
+          rewardRate: yieldRewardRateFixture({ total: 0.14, rateType: "APR" }),
+          status: "jailed",
+        },
+      ],
+    });
+
+    expect(model.summary).toMatchObject({
+      rate: "Not earning",
+      rateTone: "warning",
+      rows: [],
+    });
+    expect(model.omittedYieldFacts).toEqual(["status", "reward-rate"]);
+  });
+
   it("estimates no earnings and leaves the rate to the yield's facts without one", () => {
     const model = positionOverview({
       locale: "en",
@@ -365,7 +393,7 @@ describe("getPositionOverviewModel", () => {
 
     expect(model.summary).not.toHaveProperty("rate");
     expect(model.summary.rows).toEqual([]);
-    expect(model.omittedYieldFacts).toEqual([]);
+    expect(model.omittedYieldFacts).toEqual(["status"]);
   });
 
   it("reads a fully hidden position as hidden, not as zero", () => {
@@ -489,7 +517,7 @@ describe("getPositionOverviewModel", () => {
     });
 
     expect(model.summary).toMatchObject({
-      subvalue: "5 USDC · 1,000 FOO",
+      subvalue: "5 USDC · 1,000 FOO · incl. rewards",
       value: "$5.00",
     });
   });
@@ -660,6 +688,15 @@ describe("getPositionOverviewModel", () => {
       personalizedRewardRate: null,
       positionBalancesByType: new Map([
         [
+          "active",
+          [
+            {
+              ...makeBalance({ amount: "1", amountUsd: "1", type: "active" }),
+              tokenPriceInUsd: new BigNumber(1),
+            },
+          ],
+        ],
+        [
           "entering",
           [
             {
@@ -673,9 +710,9 @@ describe("getPositionOverviewModel", () => {
       validators: null,
     });
 
-    expect(model.breakdownRows.map(({ subValue }) => subValue)).toEqual([
-      "$2.00",
-    ]);
+    expect(
+      model.breakdownRows.find((row) => row.id.startsWith("entering"))?.subValue
+    ).toBe("$2.00");
   });
 
   it("shows a pending balance whose cancel is in flight as cancelling, hidden or revealed", () => {
@@ -838,6 +875,156 @@ describe("getPositionOverviewModel", () => {
     expect(model.detailRows.map((row) => row.id)).not.toContain(
       "rewards-total"
     );
+  });
+
+  describe("a lone balance", () => {
+    const token = yieldApiYieldFixture().token;
+    const priced = (overrides: Parameters<typeof yieldBalanceFixture>[0]) => ({
+      ...makeBalance({ token, ...overrides }),
+      tokenPriceInUsd: new BigNumber(1),
+    });
+    const overview = (positionBalancesByType: PositionBalancesByType) =>
+      positionOverview({
+        locale: "en",
+        presentationTime: null,
+        integrationData: makeYield(),
+        personalizedRewardRate: null,
+        positionBalancesByType,
+        t: t as TFunction,
+        validators: null,
+      });
+
+    it("is left out of the breakdown, which the summary already shows, while its rewards stay", () => {
+      const model = overview(
+        new Map([
+          ["active", [priced({ amount: "10", amountUsd: "10" })]],
+          [
+            "claimable",
+            [priced({ amount: "0.5", amountUsd: "0.5", type: "claimable" })],
+          ],
+        ])
+      );
+
+      expect(model.summary).toMatchObject({
+        value: "$10.50",
+        subvalue: "10.5 ETH · incl. rewards",
+      });
+      expect(model.breakdownRows.map(({ label }) => label)).toEqual([
+        "Claimable",
+      ]);
+    });
+
+    it("leaves the breakdown empty without rewards", () => {
+      const model = overview(
+        new Map([["active", [priced({ amount: "10", amountUsd: "10" })]]])
+      );
+
+      expect(model.summary).toMatchObject({
+        value: "$10.00",
+        subvalue: "10 ETH",
+      });
+      expect(model.breakdownRows).toEqual([]);
+    });
+
+    it("counts a Campaign's unpaid rewards as rewards, not as a second balance", () => {
+      const model = overview(
+        new Map([
+          ["active", [priced({ amount: "10", amountUsd: "10" })]],
+          [
+            "locked",
+            [
+              priced({
+                amount: "1",
+                amountUsd: "1",
+                campaignId: "8f4f5c3a-1d2b-4c3e-9f00-2a7b6c5d4e01",
+                type: "locked",
+              }),
+            ],
+          ],
+        ])
+      );
+
+      expect(model.breakdownRows).toHaveLength(1);
+      expect(model.breakdownRows[0]?.id).toMatch(/^locked-/);
+      expect(model.summary.subvalue).toBe("11 ETH · incl. rewards");
+    });
+
+    it("stays beside another balance", () => {
+      const model = overview(
+        new Map([
+          ["active", [priced({ amount: "10", amountUsd: "10" })]],
+          [
+            "exiting",
+            [priced({ amount: "2", amountUsd: "2", type: "exiting" })],
+          ],
+        ])
+      );
+
+      expect(model.breakdownRows.map(({ label }) => label)).toEqual([
+        "Active",
+        "Exiting",
+      ]);
+    });
+
+    it("stays when it is pending, whose row tells where it stands", () => {
+      const model = overview(
+        new Map([
+          [
+            "exiting",
+            [priced({ amount: "2", amountUsd: "2", type: "exiting" })],
+          ],
+        ])
+      );
+
+      expect(model.breakdownRows.map(({ label }) => label)).toEqual([
+        "Exiting",
+      ]);
+    });
+
+    it("stays when it is points, which the summary never counts", () => {
+      const model = overview(
+        new Map([
+          [
+            "locked",
+            [
+              priced({
+                amount: "42",
+                amountUsd: null,
+                token: { ...token, isPoints: true, symbol: "PTS" },
+                type: "locked",
+              }),
+            ],
+          ],
+        ])
+      );
+
+      expect(model.breakdownRows.map(({ value }) => value)).toEqual(["42 PTS"]);
+    });
+  });
+
+  it("notes the rewards under a token hero when the position is unpriced", () => {
+    const token = yieldApiYieldFixture().token;
+    const unpriced = (type: "active" | "claimable", amount: string) => ({
+      ...makeBalance({ amount, amountUsd: null, token, type }),
+      tokenPriceInUsd: new BigNumber(0),
+    });
+    const model = positionOverview({
+      locale: "en",
+      presentationTime: null,
+      integrationData: makeYield(),
+      personalizedRewardRate: null,
+      positionBalancesByType: new Map([
+        ["active", [unpriced("active", "3")]],
+        ["claimable", [unpriced("claimable", "1")]],
+      ]),
+      t: t as TFunction,
+      validators: null,
+    });
+
+    expect(model.summary).toMatchObject({
+      value: "4 ETH",
+      subvalue: "incl. rewards",
+    });
   });
   it("names a deposit's balances as a deposit does", () => {
     const integrationData = makeYield();
@@ -1066,7 +1253,7 @@ describe("getPositionOverviewModel", () => {
       expect(model.detailRows.find((row) => row.id === "shares")?.value).toBe(
         "100 steakUSDC ($110.00)"
       );
-      expect(model.summary.subvalue).toBe("112 USDC");
+      expect(model.summary.subvalue).toBe("112 USDC · incl. rewards");
     });
 
     it("has no Shares when every balance holds its Value Token", () => {

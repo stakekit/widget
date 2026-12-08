@@ -8,7 +8,10 @@ import type {
   PendingActionAmountChange,
   PositionDetailsWorkflowKey,
 } from "../state/workflow";
-import { positionDetailsPendingActionsViewAtom } from "../state/workflow-view";
+import {
+  positionDetailsPendingActionCardsViewAtom,
+  positionDetailsPendingActionsViewAtom,
+} from "../state/workflow-view";
 import { useValidatorAddressesHandling } from "./use-validator-addresses-handling";
 
 export const usePendingActions = ({
@@ -20,6 +23,9 @@ export const usePendingActions = ({
 }) => {
   const pendingActions = useAtomValue(
     positionDetailsPendingActionsViewAtom(workflowKey)
+  );
+  const pendingActionCards = useAtomValue(
+    positionDetailsPendingActionCardsViewAtom(workflowKey)
   );
 
   const onPendingActionAmountChange = (
@@ -52,6 +58,7 @@ export const usePendingActions = ({
     onPendingActionAmountChange,
     validatorAddressesHandling,
     pendingActions,
+    pendingActionCards,
     onPendingActionClick,
     onValidatorsSubmit,
   };

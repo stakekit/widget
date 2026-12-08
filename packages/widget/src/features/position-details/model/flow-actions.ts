@@ -8,6 +8,7 @@ import {
 import {
   isPendingActionValidatorAddressesRequired,
   isPendingActionValidatorAddressRequired,
+  isRedelegation,
 } from "../../../domain/action/pending-action";
 import type { ExitReceiveToken } from "../../../domain/action/rules";
 import {
@@ -50,13 +51,14 @@ type PendingActionSelection = Readonly<{
 /** Selected validators by key, so subnets of one address stay distinct. */
 type PendingActionSelectedValidators = ReadonlyMap<
   EarnValidatorKey,
-  ValidatorAddress
+  EarnValidator
 >;
 
 export type PendingActionModalState =
   | Readonly<{
       readonly _tag: "Closed";
       readonly attemptId: null;
+      readonly excludedValidators: ReadonlySet<EarnValidatorKey>;
       readonly multiSelect: false;
       readonly pendingAction: null;
       readonly selectedValidators: PendingActionSelectedValidators;
@@ -64,6 +66,8 @@ export type PendingActionModalState =
   | Readonly<{
       readonly _tag: "Open";
       readonly attemptId: PendingActionAttemptId;
+      /** Validators the picker leaves out: a Redelegation's own. */
+      readonly excludedValidators: ReadonlySet<EarnValidatorKey>;
       readonly multiSelect: boolean;
       readonly pendingAction: PendingActionSelection;
       readonly selectedValidators: PendingActionSelectedValidators;
@@ -75,14 +79,15 @@ export type PendingActionModalStore = Readonly<{
   readonly state: PendingActionModalState;
 }>;
 
+/** The flow a modal's choice started, or tried to: its attempt settled. */
 export type PendingActionSubmissionReceipt = Readonly<{
-  readonly _tag: "Started";
   readonly attemptId: PendingActionAttemptId;
 }>;
 
 export const closedPendingActionModalState: PendingActionModalState = {
   _tag: "Closed",
   attemptId: null,
+  excludedValidators: new Set(),
   multiSelect: false,
   pendingAction: null,
   selectedValidators: new Map(),
@@ -94,24 +99,38 @@ export const makePendingActionModalStore = (): PendingActionModalStore => ({
   state: closedPendingActionModalState,
 });
 
+/**
+ * The picker opens on the validators the balance is staked with, chosen; a
+ * Redelegation moves away from them, so it opens with none chosen and leaves
+ * them out.
+ */
 const makeOpenPendingActionModalState = ({
   attemptId,
   pendingAction,
   yieldBalance,
 }: PendingActionSelection & {
   readonly attemptId: PendingActionAttemptId;
-}): PendingActionModalState => ({
-  _tag: "Open",
-  attemptId,
-  multiSelect: isPendingActionValidatorAddressesRequired(pendingAction),
-  pendingAction: { pendingAction, yieldBalance },
-  selectedValidators: new Map(
-    [
-      ...(yieldBalance.validators ?? []),
-      ...(yieldBalance.validator ? [yieldBalance.validator] : []),
-    ].map((validator) => [validator.key, validator.address])
-  ),
-});
+}): PendingActionModalState => {
+  const stakedWith = [
+    ...(yieldBalance.validators ?? []),
+    ...(yieldBalance.validator ? [yieldBalance.validator] : []),
+  ];
+  const movesAway = isRedelegation(pendingAction.type, yieldBalance.type);
+  return {
+    _tag: "Open",
+    attemptId,
+    excludedValidators: new Set(
+      movesAway ? stakedWith.map((validator) => validator.key) : []
+    ),
+    multiSelect: isPendingActionValidatorAddressesRequired(pendingAction),
+    pendingAction: { pendingAction, yieldBalance },
+    selectedValidators: new Map(
+      movesAway
+        ? []
+        : stakedWith.map((validator) => [validator.key, validator] as const)
+    ),
+  };
+};
 
 export const openPendingActionModal = ({
   input,
@@ -185,9 +204,9 @@ export const togglePendingActionValidator = ({
     selectedValidators.delete(validator.key);
   } else if (!store.state.multiSelect) {
     selectedValidators.clear();
-    selectedValidators.set(validator.key, validator.address);
+    selectedValidators.set(validator.key, validator);
   } else if (maxSelected === null || selectedValidators.size < maxSelected) {
-    selectedValidators.set(validator.key, validator.address);
+    selectedValidators.set(validator.key, validator);
   }
   return selectedValidators.size > 0
     ? { ...store, state: { ...store.state, selectedValidators } }
@@ -198,7 +217,9 @@ export const togglePendingActionValidator = ({
 export const getPendingActionValidatorAddresses = (
   state: PendingActionModalState
 ): ReadonlyArray<ValidatorAddress> => [
-  ...new Set(state.selectedValidators.values()),
+  ...new Set(
+    [...state.selectedValidators.values()].map(({ address }) => address)
+  ),
 ];
 
 export const pendingActionNeedsValidatorSelection = (
@@ -428,6 +449,7 @@ export type PendingActionTelemetry =
     }>;
 
 const noSelectedValidators: ReadonlyArray<ValidatorAddress> = [];
+const noChosenValidators: ReadonlyArray<EarnValidator> = [];
 
 export const resolvePositionPendingActionDecision = ({
   canMount,
@@ -454,6 +476,7 @@ export const resolvePositionPendingActionDecision = ({
     if (command._tag === "Select") {
       return {
         attemptId: null,
+        chosenValidators: noChosenValidators,
         pendingAction: command.pendingAction,
         selectedValidators: noSelectedValidators,
         yieldBalance: command.yieldBalance,
@@ -463,6 +486,8 @@ export const resolvePositionPendingActionDecision = ({
       ? {
           attemptId: modal.attemptId,
           ...modal.pendingAction,
+          // The validators chosen in the sheet, which Review names.
+          chosenValidators: [...modal.selectedValidators.values()],
           selectedValidators: getPendingActionValidatorAddresses(modal),
         }
       : null;

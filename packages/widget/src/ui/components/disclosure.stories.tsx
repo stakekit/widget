@@ -8,6 +8,7 @@ import { outlineUnclipped } from "../storybook/geometry";
 import { TokenAvatar } from "./avatar";
 import { Badge } from "./badge";
 import { Button } from "./button";
+import { Card } from "./card";
 import { CopyButton } from "./copy-button";
 import { Disclosure } from "./disclosure";
 import { ScrollArea } from "./scroll-area";
@@ -58,6 +59,70 @@ export const WithLeadingAndBadges: Story = {
 export const WithLeadingAndBadgesDark: Story = {
   ...WithLeadingAndBadges,
   globals: { colorScheme: "dark" },
+};
+
+/**
+ * Framed, the section is a filled card among cards: its title and content
+ * sit at the card's inset, lined up with a card beside it, and the whole
+ * header toggles it.
+ */
+export const Framed: Story = {
+  args: { defaultOpen: true, framed: true, title: "Details" },
+  render: (args) => (
+    <div style={{ width: 320 }}>
+      <Stack gap={16}>
+        <Card>
+          <Text variant="label" tone="muted">
+            Your position
+          </Text>
+        </Card>
+        <Disclosure {...args} />
+      </Stack>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("button", { name: "Details" });
+    const label = canvas.getByText("Your position");
+    const content = canvas.getByText("Rewards are paid every epoch.");
+    const titleRange = document.createRange();
+    titleRange.selectNodeContents(trigger.firstChild ?? trigger);
+    const left = (element: Element | Range) =>
+      Math.round(element.getBoundingClientRect().left);
+
+    await expect(left(titleRange)).toBe(left(label));
+    await expect(left(content)).toBe(left(label));
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(trigger);
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  },
+};
+
+export const FramedDark: Story = {
+  ...Framed,
+  globals: { colorScheme: "dark" },
+};
+
+/** Framed, the trigger's focus ring draws inside the card, whole. */
+export const FramedRingInsideScrollArea: Story = {
+  args: { defaultOpen: true, framed: true },
+  render: (args) => (
+    <div style={{ width: 320 }}>
+      <ScrollArea label="Details" maxHeight="sm">
+        <Disclosure {...args} />
+      </ScrollArea>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("button", {
+      name: "More details",
+    });
+
+    await userEvent.tab();
+    await userEvent.tab();
+    await expect(trigger).toHaveFocus();
+    await expect(outlineUnclipped(trigger)).toBe(true);
+  },
 };
 
 /**

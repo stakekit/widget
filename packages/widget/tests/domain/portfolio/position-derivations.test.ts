@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { EarnBalance, EarnPosition } from "../../../src/domain/earn/balance";
 import {
   BalanceDataKey,
+  getHeldValidators,
   getPositionBalances,
   getPositionData,
   getPositionValueTotal,
@@ -14,7 +15,11 @@ import {
   toPositionBalancesByType,
   toPositionsData,
 } from "../../../src/domain/portfolio/positions";
-import { yieldApiYieldFixture, yieldBalanceFixture } from "../../fixtures";
+import {
+  yieldApiValidatorFixture,
+  yieldApiYieldFixture,
+  yieldBalanceFixture,
+} from "../../fixtures";
 
 const makePosition = () => {
   const yieldDto = yieldApiYieldFixture();
@@ -293,5 +298,40 @@ describe("position derivations", () => {
 
     expect(byType.get("active")?.[0]?.tokenPriceInUsd.toFixed()).toBe("5");
     expect(byType.has("claimable")).toBe(false);
+  });
+
+  it("rates a group spread over validators by the validators of balances that hold an amount", () => {
+    const yieldDto = yieldApiYieldFixture();
+    const validator = (name: string, status: "active" | "jailed") =>
+      yieldApiValidatorFixture({ name, status });
+    const d = validator("D", "active");
+    const position = Schema.decodeSync(EarnPosition)({
+      balances: [
+        yieldBalanceFixture({
+          amount: "0",
+          token: yieldDto.token,
+          validators: [validator("A", "jailed"), validator("B", "jailed")],
+        }),
+        yieldBalanceFixture({
+          token: yieldDto.token,
+          validators: [validator("C", "active"), d],
+        }),
+        yieldBalanceFixture({
+          type: "claimable",
+          token: yieldDto.token,
+          validators: [d, validator("E", "active")],
+        }),
+      ],
+      outputTokenBalance: null,
+      yieldId: yieldDto.id,
+    });
+    const group = getPositionBalances(
+      getPositionData(toPositionsData([position]), position.yieldId),
+      "validators"
+    );
+
+    expect(
+      getHeldValidators(group?.balances ?? []).map(({ name }) => name)
+    ).toEqual(["C", "D", "E"]);
   });
 });

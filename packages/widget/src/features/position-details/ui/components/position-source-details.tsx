@@ -4,8 +4,8 @@ import { useTranslation } from "react-i18next";
 import { Avatar, Card, Disclosure, Stack, Text } from "../../../../ui/index";
 
 /**
- * Who the position is held through, on a filled card of its own, with its
- * facts behind a disclosure inside it.
+ * Who the position is held through, on a filled card of its own whose
+ * header opens its facts, when it has any.
  */
 export const PositionSourceDetails = ({
   children,
@@ -26,21 +26,20 @@ export const PositionSourceDetails = ({
   const title = t("position_details.via", { providerName: name, stakeType });
   const avatar = <Avatar src={logo} fallback={name} size="sm" />;
 
-  // The disclosure's trigger and content pad themselves, so its card pads
-  // less, and both cards keep the title at the same inset.
+  // Both cards keep the title at the card's inset, as every section of the
+  // page does.
   return hasDetails ? (
-    <Card padding={8}>
-      <Disclosure
-        title={title}
-        leading={avatar}
-        badges={headerAccessory}
-        testId="position-source-details-trigger"
-      >
-        {children}
-      </Disclosure>
-    </Card>
+    <Disclosure
+      title={title}
+      leading={avatar}
+      badges={headerAccessory}
+      testId="position-source-details-trigger"
+      framed
+    >
+      {children}
+    </Disclosure>
   ) : (
-    <Card padding={12}>
+    <Card>
       <Stack direction="row" align="center" gap={8}>
         {avatar}
         <Text weight="medium">{title}</Text>

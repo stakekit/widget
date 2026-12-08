@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 
-import { getExtendedYieldType } from "../../../../domain/earn/yield";
 import { formatTokenAmount } from "../../../../shared/lib/number-format";
 import { useWidgetPresentation } from "../../../../shared/react/widget-presentation";
 import {
@@ -14,59 +13,67 @@ import {
 import { RewardRateBreakdown } from "../../../yield-summary/views";
 import { usePositionDetails } from "../use-position-details";
 import { usePositionOverview } from "../use-position-overview";
-import { ProviderDetails } from "./provider-details";
 
 /**
  * Everything about the position itself the summary card does not show,
- * under one "Details", open at first: the balance breakdown, its Shares and
- * rewards, the reward rate's composition and the validators it is staked
- * with. The yield's facts follow in `PositionYieldFacts`.
+ * under one "Details" card, open at first: the balance breakdown (without a
+ * lone balance the summary already shows), its Shares and rewards, and the
+ * reward rate's composition. Nothing when it has none of these. The
+ * validators sit in their own section before it; the yield's facts follow
+ * in `PositionYieldFacts`.
  */
 export const PositionDetailsDisclosure = () => {
   const { t } = useTranslation();
   const { locale } = useWidgetPresentation();
   const positionDetails = usePositionDetails();
   const overview = usePositionOverview();
-  const { integrationData, positionRate } = positionDetails;
+  const { positionRate } = positionDetails;
   const personalized = positionRate?.personalized ?? false;
 
+  if (positionDetails.page._tag === "Loading" || !overview) return null;
+
+  const conversions = [...(positionDetails.shareToAmountConversions ?? [])];
+  const hasRows =
+    overview.breakdownRows.length > 0 || overview.detailRows.length > 0;
+  // The rate's composition shows only for earning funds with one to split.
+  const composition = overview.hasEarningBalances
+    ? (positionRate?.composition ?? null)
+    : null;
+
   if (
-    positionDetails.page._tag === "Loading" ||
-    !overview ||
-    !integrationData
+    !hasRows &&
+    !positionDetails.hasHiddenBalances &&
+    !positionDetails.hasRevealedBalances &&
+    conversions.length === 0 &&
+    composition === null
   ) {
     return null;
   }
-
-  const conversions = [...(positionDetails.shareToAmountConversions ?? [])];
-  const stakeType = t(
-    `position_details.stake_type.${getExtendedYieldType(integrationData)}`
-  );
-  // Validators show their own rates only when they set what the position
-  // earns: not over a Personalized Reward Rate, nor with nothing earning.
-  const showValidatorRates = overview.hasEarningBalances && !personalized;
 
   return (
     <Disclosure
       title={t("position_details.details")}
       testId="position-details-disclosure"
       defaultOpen
+      framed
     >
       <Stack gap={16}>
-        <DetailList>
-          {overview.breakdownRows.map((row) => (
-            <DetailRow
-              key={row.id}
-              label={row.label}
-              value={row.value}
-              tone={row.tone}
-              {...(row.subValue ? { caption: row.subValue } : {})}
-            />
-          ))}
-          {overview.detailRows.map((row) => (
-            <DetailRow key={row.id} label={row.label} value={row.value} />
-          ))}
-        </DetailList>
+        {hasRows ? (
+          <DetailList>
+            {overview.breakdownRows.map((row) => (
+              <DetailRow
+                key={row.id}
+                label={row.label}
+                value={row.value}
+                tone={row.tone}
+                {...(row.subValue ? { caption: row.subValue } : {})}
+              />
+            ))}
+            {overview.detailRows.map((row) => (
+              <DetailRow key={row.id} label={row.label} value={row.value} />
+            ))}
+          </DetailList>
+        ) : null}
 
         {positionDetails.hasHiddenBalances ? (
           <Stack gap={4}>
@@ -100,9 +107,9 @@ export const PositionDetailsDisclosure = () => {
           </Stack>
         ) : null}
 
-        {overview.hasEarningBalances ? (
+        {composition ? (
           <RewardRateBreakdown
-            composition={positionRate?.composition}
+            composition={composition}
             campaignUpTo={!personalized}
             title={t("details.apy_composition.title")}
             testId={
@@ -111,25 +118,6 @@ export const PositionDetailsDisclosure = () => {
                 : "reward-rate-breakdown"
             }
           />
-        ) : null}
-
-        {positionDetails.positionSource === "validator" ? (
-          <Stack gap={8}>
-            {positionDetails.providersDetails?.map((provider, index) => (
-              <ProviderDetails
-                {...provider}
-                key={provider.address ?? index}
-                rewardRate={
-                  showValidatorRates ? provider.rewardRate : undefined
-                }
-                rewardType={
-                  showValidatorRates ? provider.rewardType : undefined
-                }
-                stakeType={stakeType}
-                integrationData={integrationData}
-              />
-            ))}
-          </Stack>
         ) : null}
       </Stack>
     </Disclosure>

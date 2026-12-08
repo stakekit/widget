@@ -12,13 +12,16 @@ import { PositionDetailsLoadFailed } from "../components/position-details-load-f
 import { PositionDetailsSkeleton } from "../components/position-details-skeleton";
 import { PositionHeader } from "../components/position-header";
 import { PositionSummaryCard } from "../components/position-summary-card";
+import { PositionValidators } from "../components/position-validators";
 import { PositionYieldFacts } from "../components/position-yield-facts";
 import { usePositionDetails } from "../use-position-details";
 
 /**
  * A position's page in the compact Layout, in the Dashboard's order: the
  * header, the summary card, the actions (exiting, entering further and the
- * one-click actions), then the Details and the yield's facts.
+ * one-click actions), then the position's other cards, 16px apart as in the
+ * Dashboard's details pane: its validators, its Campaign rewards, its
+ * Details and the yield's facts.
  */
 const PositionDetails = () => {
   const { integrationData, onRetry, page } = usePositionDetails();
@@ -44,9 +47,12 @@ const PositionDetails = () => {
               <PositionHeader />
               <PositionSummaryCard />
               <PositionDetailsActions />
-              <PositionCampaignRewards />
-              <PositionDetailsDisclosure />
-              <PositionYieldFacts />
+              <Stack gap={16}>
+                <PositionValidators />
+                <PositionCampaignRewards />
+                <PositionDetailsDisclosure />
+                <PositionYieldFacts />
+              </Stack>
             </Stack>
           )),
           Match.exhaustive

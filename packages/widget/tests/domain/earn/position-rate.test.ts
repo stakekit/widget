@@ -142,4 +142,80 @@ describe("getPositionRate", () => {
       composition: null,
     });
   });
+
+  it("counts a Non-earning Validator as earning nothing in the validators' mean", () => {
+    const rate = getPositionRate({
+      balanceRewardRate: vaultRate(null),
+      getShownCampaign: () => null,
+      canEarnCampaign: () => true,
+      validators: [
+        {
+          rewardRate: yieldRewardRateFixture({ total: 0.08, rateType: "APR" }),
+          status: "active",
+        },
+        {
+          rewardRate: yieldRewardRateFixture({ total: 0.14, rateType: "APR" }),
+          status: "jailed",
+        },
+      ],
+      yieldRewardRate: vaultRate(0.042),
+    });
+
+    expect(rate.headline.rate.toNumber()).toBe(0.04);
+    expect(rate.earning).toBe(true);
+  });
+
+  it("is not earning when every validator is a Non-earning Validator", () => {
+    const rate = getPositionRate({
+      balanceRewardRate: vaultRate(null),
+      getShownCampaign: () => null,
+      canEarnCampaign: () => true,
+      validators: [
+        {
+          rewardRate: yieldRewardRateFixture({ total: 0.14, rateType: "APR" }),
+          status: "jailed",
+        },
+        { status: "inactive" },
+      ],
+      yieldRewardRate: vaultRate(0.042),
+    });
+
+    expect(rate.headline).toEqual({ rate: expect.anything(), rateType: "APR" });
+    expect(rate.headline.rate.toNumber()).toBe(0);
+    expect(rate.earning).toBe(false);
+  });
+
+  it("earns nothing, even with a rate of its own, staked only with Non-earning Validators", () => {
+    const rate = getPositionRate({
+      balanceRewardRate: vaultRate(0.03),
+      getShownCampaign: () => cappedCampaign,
+      canEarnCampaign: () => true,
+      validators: [{ status: "jailed" }],
+      yieldRewardRate: vaultRate(0.042),
+    });
+
+    expect(rate.headline.rate.toNumber()).toBe(0);
+    expect(rate.earning).toBe(false);
+  });
+
+  it("gives the validators' mean the rate type of a validator that has one", () => {
+    const rate = getPositionRate({
+      balanceRewardRate: null,
+      getShownCampaign: () => null,
+      canEarnCampaign: () => true,
+      validators: [
+        { status: "jailed" },
+        {
+          rewardRate: yieldRewardRateFixture({ total: 0.05, rateType: "APR" }),
+          status: "active",
+        },
+      ],
+      yieldRewardRate: vaultRate(null),
+    });
+
+    expect([rate.headline.rate.toNumber(), rate.headline.rateType]).toEqual([
+      0.025,
+      "APR",
+    ]);
+  });
 });
