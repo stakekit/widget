@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { HttpResponse, delay, http } from "msw";
 import { userEvent } from "vitest/browser";
 
 import { setup } from "../../app/journeys/trust-incentive-apy/setup";
@@ -171,6 +171,67 @@ describe("Changing validator", () => {
       .toBeVisible();
     await waitForMs(300);
     expect(sheetOpen()).toBe(false);
+
+    await app.unmount();
+  });
+
+  it("searches inside the open picker, which stays open until a result is chosen", async ({
+    worker,
+  }) => {
+    const base = await setupJailedPosition(worker);
+    // Only a search by name finds Figment, and its answer takes a while.
+    worker.use(
+      http.get(
+        yieldApiRoute("/v1/yields/:yieldId/validators"),
+        async ({ request }) => {
+          if (!new URL(request.url).searchParams.get("name")) return;
+          await delay(200);
+          return HttpResponse.json({
+            items: [
+              yieldApiValidatorFixture({
+                address: "0x3333333333333333333333333333333333333333",
+                name: "Figment",
+              }),
+            ],
+            total: 1,
+            offset: 0,
+            limit: 20,
+          });
+        }
+      )
+    );
+    const app = await renderApp({
+      walletListFactory: base.customConnectors,
+      skProps: { apiKey: import.meta.env.VITE_API_KEY, layout: "dashboard" },
+    });
+
+    await userEvent.click(
+      app.getByRole("button", { name: "Change validator" })
+    );
+    const sheet = app.getByRole("dialog");
+    await expect.element(sheet.getByText("Everstake")).toBeVisible();
+
+    const sheetClosed: boolean[] = [];
+    const observer = new MutationObserver(() => {
+      sheetClosed.push(!sheetOpen());
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    await userEvent.fill(
+      sheet.getByRole("combobox", {
+        name: "Search for validators by address or name",
+      }),
+      "Figment"
+    );
+    await expect.element(sheet.getByText("Figment")).toBeVisible();
+    observer.disconnect();
+    expect(sheetClosed).not.toContain(true);
+
+    await userEvent.click(sheet.getByText("Figment"));
+    await expect.element(app.getByTestId("review-redelegate-to")).toBeVisible();
+    expect(
+      app.getByTestId("review-redelegate-to").element().textContent
+    ).toContain("Figment");
 
     await app.unmount();
   });

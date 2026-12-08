@@ -29,6 +29,7 @@ export const PositionDetailsValidatorModal = () => {
     onValidatorSearch,
     hasMoreValidators,
     isLoadingMoreValidators,
+    isSearchingValidators,
     onLoadMoreValidators,
     validatorAddressesHandling,
     onValidatorsSubmit,
@@ -66,6 +67,7 @@ export const PositionDetailsValidatorModal = () => {
         closesOnSelect={false}
         search={{ value: validatorSearch, onValueChange: onValidatorSearch }}
         selectedStake={integrationDataValue}
+        isLoading={isSearchingValidators}
         validators={validatorsData}
         hasMore={hasMoreValidators}
         onLoadMore={onLoadMoreValidators}

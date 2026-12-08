@@ -231,6 +231,7 @@ export const positionDetailsViewAtom = Atom.family(
             : ("yield" as const),
         integrationData: integration,
         isLoadingMoreValidators: exitResources.isLoadingMoreValidators,
+        isSearchingValidators: exitResources.isSearchingValidators,
         kycGate: exitResources.kyc.gate,
         kycGateIsChecking: exitResources.kyc.isChecking,
         kycProviderName: exitResources.kyc.providerName,
