@@ -175,7 +175,7 @@ describe("Changing validator", () => {
     await app.unmount();
   });
 
-  it("searches inside the open picker, which stays open until a result is chosen", async ({
+  it("searches inside the open picker, which stays open until a result is chosen and opens again unfiltered", async ({
     worker,
   }) => {
     const base = await setupJailedPosition(worker);
@@ -232,6 +232,22 @@ describe("Changing validator", () => {
     expect(
       app.getByTestId("review-redelegate-to").element().textContent
     ).toContain("Figment");
+
+    // Back on the page, the picker opens again on the whole list.
+    await userEvent.click(app.getByTestId("position-page-back"));
+    await userEvent.click(
+      app.getByRole("button", { name: "Change validator" })
+    );
+    const reopened = app.getByRole("dialog");
+    await expect.element(reopened.getByText("Everstake")).toBeVisible();
+    await expect
+      .element(
+        reopened.getByRole("combobox", {
+          name: "Search for validators by address or name",
+        })
+      )
+      .toHaveValue("");
+    expect(reopened.getByText("Figment").query()).toBeNull();
 
     await app.unmount();
   });

@@ -37,6 +37,10 @@ import {
   resolvePositionPendingActionDecision,
   togglePendingActionValidator,
 } from "../../model/flow-actions";
+import {
+  PositionDetailsExitResourcesKey,
+  setPositionDetailsValidatorSearchAtom,
+} from "../exit-resources";
 import type { PositionDetailsWorkflowKey } from "../workflow";
 import { positionDetailsFlowFactsAtom } from "./facts";
 
@@ -140,8 +144,8 @@ const closePositionPendingActionModalAtom = Atom.family(
 
 /**
  * Mounted while the sheet is on screen: when the page holding it goes, as
- * when a started flow's Review replaces it, the sheet closes with it, so the
- * page does not open on it again.
+ * when a started flow's Review replaces it, the sheet closes with it, and
+ * its search clears, so the page does not open on either again.
  */
 const positionPendingActionSheetMountAtom = Atom.family(
   (key: PositionDetailsWorkflowKey) =>
@@ -149,12 +153,20 @@ const positionPendingActionSheetMountAtom = Atom.family(
       acquire: () =>
         AtomRegistry.AtomRegistry.use((registry) =>
           Effect.addFinalizer(() =>
-            Effect.sync(() =>
+            Effect.sync(() => {
               registry.update(
                 pendingActionModalStoreAtom(getPendingActionModalKey(key)),
                 closePendingActionModal
-              )
-            )
+              );
+              registry.set(
+                setPositionDetailsValidatorSearchAtom(
+                  new PositionDetailsExitResourcesKey({
+                    yieldId: key.integrationId,
+                  })
+                ),
+                ""
+              );
+            })
           )
         ),
       label: "positionPendingActionSheetMount",
