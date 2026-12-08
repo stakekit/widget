@@ -14,9 +14,11 @@ const readablePath = async (candidates: ReadonlyArray<string>) => {
       await access(candidate);
       return candidate;
     } catch (error) {
-      if (
-        !(error instanceof Error && "code" in error && error.code === "ENOENT")
-      ) {
+      if (!(
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT"
+      )) {
         throw error;
       }
     }

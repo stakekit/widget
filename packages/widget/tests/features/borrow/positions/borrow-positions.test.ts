@@ -507,7 +507,7 @@ describe("borrow position items", () => {
     expect(model.healthFactor).toEqual(new BigNumber("4.3708"));
     // The summary's caption carries the collateral value.
     const captionT = ((key: string, options?: { collateral?: string }) =>
-      options?.collateral ?? key) as TFunction;
+      options?.collateral ?? key) as unknown as TFunction;
     expect(
       getBorrowPositionDetailsModel({
         locale: "en",

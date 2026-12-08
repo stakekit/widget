@@ -12,6 +12,8 @@ task.source_freshness_hash_contents = true
 task.cache_max_size = "2GiB"
 
 [tools]
+# Node 26's bundled undici can throw an uncaught `socket idle timeout` after an
+# aborted HTTP/2 fetch (nodejs/undici#6143), which fails a Node test run.
 node = "24"
 "aqua:pnpm/pnpm" = "12"
 # Workflow checks (`lint:workflows`); actionlint runs shellcheck on `run:` scripts.

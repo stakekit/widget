@@ -56,6 +56,17 @@ export const WithFooter: Story = {
   },
 };
 
+/** Opens the sheet from its trigger; its first child is the grab handle. */
+const openSheet = async (canvasElement: HTMLElement) => {
+  await userEvent.click(
+    within(canvasElement).getByRole("button", { name: "Learn more" })
+  );
+  const sheet = await screen.findByRole("dialog");
+  const handle = sheet.firstElementChild;
+  if (handle === null) throw new Error("The sheet has no handle.");
+  return { sheet, handle };
+};
+
 /**
  * A bottom sheet below a 520px viewport, with a grab handle over its header:
  * dragged down far enough, or flicked, it closes; a shorter drag settles
@@ -65,14 +76,36 @@ export const Sheet: Story = {
   ...WithFooter,
   globals: { viewport: { value: "mobile1", isRotated: false } },
   play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole("button", { name: "Learn more" })
-    );
-    const sheet = await screen.findByRole("dialog");
-    const handle = sheet.firstElementChild;
-    if (handle === null) throw new Error("The sheet has no handle.");
+    const { handle } = await openSheet(canvasElement);
     await expect(handle).toHaveAttribute("aria-hidden", "true");
     await expect(getComputedStyle(handle).display).toBe("flex");
+  },
+};
+
+/** Dragged down from its handle past the dismiss share, the sheet closes. */
+export const SheetSwipedAway: Story = {
+  ...Sheet,
+  play: async ({ canvasElement }) => {
+    const { sheet, handle } = await openSheet(canvasElement);
+    const { left: x, top: y } = handle.getBoundingClientRect();
+    const drag = (type: string, dy: number) =>
+      handle.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          button: 0,
+          buttons: type === "pointerup" ? 0 : 1,
+          clientX: x,
+          clientY: y + dy,
+          isPrimary: true,
+          pointerId: 1,
+          pointerType: "mouse",
+        })
+      );
+    drag("pointerdown", 0);
+    drag("pointermove", 20);
+    drag("pointermove", 800);
+    drag("pointerup", 800);
+    await waitFor(() => expect(sheet).not.toBeInTheDocument());
   },
 };
 

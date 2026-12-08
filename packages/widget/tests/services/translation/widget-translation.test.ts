@@ -510,6 +510,22 @@ describe("WidgetTranslation resource ownership", () => {
     });
     expect(i18n.exists("errors.removed")).toBe(false);
   });
+
+  it("renders a host override of an empty string as blank copy", () => {
+    const i18n = createWidgetI18nInstance();
+    reconcileWidgetI18n({
+      i18n,
+      language: "en",
+      resources: composeWidgetTranslationResources({
+        apiErrors: undefined,
+        customTranslations: { en: { translation: { shared: { amount: "" } } } },
+        language: "en",
+        translationOverlay: "none",
+      }),
+    });
+
+    expect(i18n.t("shared.amount")).toBe("");
+  });
 });
 
 describe("WidgetTranslation browser language", () => {
