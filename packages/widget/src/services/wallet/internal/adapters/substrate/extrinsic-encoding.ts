@@ -1,6 +1,6 @@
 import { TypeRegistry } from "@polkadot/types";
 import type { SignerPayloadJSON } from "@polkadot/types/types";
-import { u8aToHex } from "@polkadot/util";
+import { Hex } from "effect/encoding";
 
 export const encodeSignedExtrinsic = ({
   metadataRpc,
@@ -23,5 +23,5 @@ export const encodeSignedExtrinsic = ({
 
   extrinsic.addSignature(tx.address, signature, tx);
 
-  return u8aToHex(extrinsic.toU8a());
+  return `0x${Hex.encode(extrinsic.toU8a())}`;
 };

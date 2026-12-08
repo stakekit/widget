@@ -1,0 +1,245 @@
+import type { SignerPayloadJSON } from "@polkadot/types/types";
+import { Effect, Option, Predicate, Schema, Semaphore } from "effect";
+
+import { WalletAddress } from "../../../../../domain/identity/identifiers";
+import type { WalletAvailability } from "../../../wallet-descriptors";
+import {
+  WalletIntegrationError,
+  WalletNotAvailableError,
+} from "../../../wallet-errors";
+import type { RunWalletEffect } from "../../runtime/effect-runner";
+import { InjectedMethod } from "../injected-method";
+// Wallet logos from LunoKit, which the widget used for these wallets before.
+import subwalletIcon from "./icons/subwallet.svg";
+import talismanIcon from "./icons/talisman.svg";
+import {
+  substrateSigningError,
+  type SubstrateWallet,
+} from "./substrate-connector-meta";
+import { HexString } from "./transaction";
+
+/** A browser extension that injects a polkadot{.js}-compatible provider. */
+export type SubstrateExtension = Readonly<{
+  id: string;
+  name: string;
+  iconUrl: string;
+  installUrl: string;
+  /** The extension's key in `window.injectedWeb3`. */
+  injectedKey: string;
+}>;
+
+/**
+ * Ids match LunoKit's connectors, so connections stored before the widget
+ * owned these wallets still restore.
+ */
+export const talismanExtension: SubstrateExtension = {
+  id: "talisman",
+  name: "Talisman",
+  iconUrl: talismanIcon,
+  installUrl:
+    "https://chromewebstore.google.com/detail/talisman-wallet/fijngjgcjhjmmpcmkeiomlglpeiijkld",
+  injectedKey: "talisman",
+};
+
+export const subwalletExtension: SubstrateExtension = {
+  id: "subwallet-js",
+  name: "SubWallet",
+  iconUrl: subwalletIcon,
+  installUrl:
+    "https://chromewebstore.google.com/detail/subwallet-polkadot-wallet/onhogfjeacnfoofkfgppdlbmlmnplgbn",
+  injectedKey: "subwallet-js",
+};
+
+/** What the extension registers in `window.injectedWeb3`. */
+const InjectedExtension = Schema.Struct({ enable: InjectedMethod });
+
+/** What `enable` resolves to: the extension's accounts and signer. */
+const Injected = Schema.Struct({
+  accounts: Schema.Struct({ get: InjectedMethod, subscribe: InjectedMethod }),
+  signer: Schema.Struct({ signPayload: Schema.optionalKey(InjectedMethod) }),
+});
+type Injected = typeof Injected.Type;
+
+// Type guards rather than decodes: the methods run on the injected objects.
+const isMethod = Schema.is(InjectedMethod);
+const isInjectedExtension = Schema.is(InjectedExtension);
+const isInjected = Schema.is(Injected);
+
+const InjectedAccounts = Schema.Array(
+  Schema.Struct({ address: WalletAddress })
+);
+
+const SignerResult = Schema.Struct({
+  signature: HexString,
+  // Absent or null: the extrinsic is encoded locally from `signature`.
+  signedTransaction: Schema.optionalKey(
+    Schema.NullOr(Schema.Union([HexString, Schema.Uint8Array]))
+  ),
+});
+
+const extensionError = (operation: string, cause: unknown) =>
+  new WalletIntegrationError({
+    cause,
+    message: "Substrate extension wallet request failed",
+    operation,
+  });
+
+/** The extension's entry in `window.injectedWeb3`, read on every call. */
+const injectedEntry = (extension: SubstrateExtension): unknown => {
+  if (typeof window === "undefined" || !("injectedWeb3" in window)) {
+    return undefined;
+  }
+  const injectedWeb3 = window.injectedWeb3;
+  return Predicate.hasProperty(injectedWeb3, extension.injectedKey)
+    ? injectedWeb3[extension.injectedKey]
+    : undefined;
+};
+
+export const extensionAvailability = (
+  extension: SubstrateExtension
+): WalletAvailability => ({
+  _tag: "Injected",
+  detect: Effect.sync(() => injectedEntry(extension) !== undefined),
+  installUrl: extension.installUrl,
+});
+
+const decodeAccounts = (accounts: unknown) =>
+  Schema.decodeUnknownEffect(InjectedAccounts)(accounts).pipe(
+    Effect.mapBoth({
+      onFailure: (cause) => extensionError("substrate-accounts", cause),
+      onSuccess: (decoded) => decoded.map((account) => account.address),
+    })
+  );
+
+/** Enables the extension and reads the accounts it shares with the page. */
+const enable = (extension: SubstrateExtension, appName: string) =>
+  Effect.gen(function* () {
+    const entry = injectedEntry(extension);
+    if (entry === undefined) {
+      return yield* new WalletNotAvailableError({ walletId: extension.id });
+    }
+    if (!isInjectedExtension(entry)) {
+      return yield* extensionError("substrate-enable", entry);
+    }
+    const injected = yield* Effect.tryPromise({
+      try: async () => entry.enable(appName),
+      catch: (cause) => extensionError("substrate-enable", cause),
+    });
+    if (!isInjected(injected)) {
+      return yield* new WalletIntegrationError({
+        message: `${extension.name} returned no signer`,
+        operation: "substrate-enable",
+      });
+    }
+    const accounts = yield* Effect.tryPromise({
+      try: async () => injected.accounts.get(),
+      catch: (cause) => extensionError("substrate-accounts", cause),
+    }).pipe(Effect.flatMap(decodeAccounts));
+    if (accounts.length === 0) {
+      return yield* new WalletIntegrationError({
+        message: `No accounts found in ${extension.name}. Make sure accounts are visible and access is granted.`,
+        operation: "substrate-connect",
+      });
+    }
+    return { injected, accounts };
+  });
+
+/**
+ * A polkadot{.js}-compatible browser extension wallet (Talisman, SubWallet).
+ * The extension's accounts are not chain-specific.
+ */
+export const makeExtensionWallet = (
+  extension: SubstrateExtension,
+  { runWalletEffect }: { readonly runWalletEffect: RunWalletEffect }
+): SubstrateWallet => {
+  const state: {
+    connection:
+      | {
+          readonly injected: Injected;
+          accounts: ReadonlyArray<string>;
+          unsubscribe: () => void;
+        }
+      | undefined;
+  } = { connection: undefined };
+
+  const release = () => {
+    state.connection?.unsubscribe();
+    state.connection = undefined;
+  };
+
+  /** Keeps the account list current as the user changes it in the extension. */
+  const subscribe = (injected: Injected) =>
+    Effect.try({
+      try: () => {
+        const unsubscribe = injected.accounts.subscribe((accounts: unknown) => {
+          const connection = state.connection;
+          const decoded =
+            Schema.decodeUnknownOption(InjectedAccounts)(accounts);
+          if (!connection || Option.isNone(decoded)) return;
+          connection.accounts = decoded.value.map((account) => account.address);
+        });
+        return isMethod(unsubscribe) ? () => void unsubscribe() : () => {};
+      },
+      catch: (cause) => extensionError("substrate-accounts-subscribe", cause),
+    }).pipe(
+      // Without a subscription the accounts read on connect stay in use.
+      Effect.catch((cause) =>
+        Effect.logWarning(
+          "Substrate extension account subscription failed"
+        ).pipe(
+          Effect.annotateLogs({ cause }),
+          Effect.as(() => {})
+        )
+      )
+    );
+
+  // One connect or disconnect at a time: a second connect then finds the
+  // first's connection, and a disconnect waits for a pending enable to end.
+  const permit = Semaphore.makeUnsafe(1);
+
+  return {
+    connect: () =>
+      runWalletEffect(
+        permit.withPermit(
+          Effect.gen(function* () {
+            if (state.connection) return;
+            // LunoKit announced the wallet's own name to the extension.
+            const { injected, accounts } = yield* enable(
+              extension,
+              extension.name
+            );
+            state.connection = {
+              injected,
+              accounts,
+              unsubscribe: () => {},
+            };
+            state.connection.unsubscribe = yield* subscribe(injected);
+          })
+        )
+      ),
+    disconnect: () => runWalletEffect(permit.withPermit(Effect.sync(release))),
+    getAccounts: async () => state.connection?.accounts ?? [],
+    canRestore: async () => true,
+    signPayload: (payload: SignerPayloadJSON) => {
+      const signer = state.connection?.injected.signer;
+      if (!signer?.signPayload) {
+        return Effect.fail(
+          new WalletIntegrationError({
+            message: "signer missing",
+            operation: "substrate-sign",
+          })
+        );
+      }
+      return Effect.tryPromise({
+        try: async () => signer.signPayload?.(payload),
+        catch: substrateSigningError,
+      }).pipe(
+        Effect.flatMap((result) =>
+          Schema.decodeUnknownEffect(SignerResult)(result).pipe(
+            Effect.mapError(substrateSigningError)
+          )
+        )
+      );
+    },
+  };
+};

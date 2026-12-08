@@ -1,23 +1,14 @@
-import {
-  type BaseConnector,
-  subwalletConnector,
-  talismanConnector,
-} from "@luno-kit/core/connectors";
 import type { SignerPayloadJSON } from "@polkadot/types/types";
-import { u8aToHex } from "@polkadot/util";
 import { Array as EArray, Effect, Option, Stream } from "effect";
+import { Hex } from "effect/encoding";
 import { createConnector } from "wagmi";
 import type { Chain } from "wagmi/chains";
 
 import type {
-  WalletAvailability,
   WalletDetailsParams,
   WalletList,
 } from "../../../wallet-descriptors";
-import {
-  WalletIntegrationError,
-  WalletNotAvailableError,
-} from "../../../wallet-errors";
+import type { WalletIntegrationError } from "../../../wallet-errors";
 import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol";
 import { getWalletNetworkLogo } from "../../runtime/assets";
 import type { RunWalletEffect } from "../../runtime/effect-runner";
@@ -26,23 +17,23 @@ import walletConnectIcon from "../evm/icons/wallet-connect.svg";
 import { wagmiConnectResult } from "../wagmi-connect-result";
 import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
 import type { SubstrateChain } from "./chains";
+import {
+  extensionAvailability,
+  makeExtensionWallet,
+  subwalletExtension,
+  talismanExtension,
+} from "./extension-wallet";
 import type { encodeSignedExtrinsic } from "./extrinsic-encoding";
 import {
   configMeta,
   type ExtraProps,
   type StorageItem,
+  substrateSigningError,
   type SubstrateWallet,
 } from "./substrate-connector-meta";
 import { makeSubstrateWalletConnect } from "./substrate-wallet-connect";
 
 type EncodeSignedExtrinsic = typeof encodeSignedExtrinsic;
-
-const substrateSigningError = (cause: unknown) =>
-  new WalletIntegrationError({
-    cause,
-    message: "Failed to sign transaction",
-    operation: "substrate-sign",
-  });
 
 const loadExtrinsicEncoder = Effect.tryPromise({
   try: (): Promise<EncodeSignedExtrinsic> =>
@@ -50,54 +41,6 @@ const loadExtrinsicEncoder = Effect.tryPromise({
       (module) => module.encodeSignedExtrinsic
     ),
   catch: substrateSigningError,
-});
-
-/** A LunoKit extension connector seen through the shared Substrate seam. */
-const lunoWallet = (connector: BaseConnector): SubstrateWallet => ({
-  connect: async () => {
-    // LunoKit reports a missing extension as a plain Error; check first so it
-    // surfaces as the wallet being unavailable.
-    if (!connector.isInstalled()) {
-      throw new WalletNotAvailableError({ walletId: connector.id });
-    }
-    await connector.connect(connector.name);
-  },
-  disconnect: () => connector.disconnect(),
-  // Extension accounts are not chain-specific.
-  getAccounts: () =>
-    connector
-      .getAccounts()
-      .then((accounts) => accounts.map((account) => account.address)),
-  canRestore: async () => true,
-  signPayload: (payload) =>
-    Effect.tryPromise({
-      try: () => connector.getSigner(),
-      catch: substrateSigningError,
-    }).pipe(
-      Effect.flatMap((signer) => {
-        const signPayload = signer?.signPayload?.bind(signer);
-
-        if (!signPayload) {
-          return Effect.fail(
-            new WalletIntegrationError({
-              message: "signer missing",
-              operation: "substrate-sign",
-            })
-          );
-        }
-
-        return Effect.tryPromise({
-          try: () => signPayload(payload),
-          catch: substrateSigningError,
-        });
-      })
-    ),
-});
-
-const lunoAvailability = (connector: BaseConnector): WalletAvailability => ({
-  _tag: "Injected",
-  detect: Effect.sync(() => connector.isInstalled()),
-  installUrl: connector.links.browserExtension,
 });
 
 const createSubstrateConnector = ({
@@ -157,7 +100,7 @@ const createSubstrateConnector = ({
                 return Effect.succeed(
                   typeof res.signedTransaction === "string"
                     ? res.signedTransaction
-                    : u8aToHex(res.signedTransaction)
+                    : `0x${Hex.encode(res.signedTransaction)}`
                 );
               }
 
@@ -285,8 +228,6 @@ const buildSubstrateWalletGroup = ({
   walletConnectProtocol: WalletConnectProtocol;
   runWalletEffect: RunWalletEffect;
 }): WalletList[number] => {
-  const subwallet = subwalletConnector();
-  const talisman = talismanConnector();
   const chains = substrateChains.map((chain) => chain.wagmiChain);
 
   const chainGroup = {
@@ -333,42 +274,28 @@ const buildSubstrateWalletGroup = ({
           });
         },
       }),
-      () => ({
-        id: talisman.id,
-        name: talisman.name,
-        iconUrl: talisman.icon,
-        iconBackground: "#fff",
-        chainGroup,
-        availability: lunoAvailability(talisman),
-        createConnector: (walletDetailsParams) =>
-          createSubstrateConnector({
-            wallet: () => lunoWallet(talisman),
-            encodeSignedExtrinsic,
-            id: talisman.id,
-            name: talisman.name,
-            type: configMeta.type,
-            walletDetailsParams,
-            chains,
-          }),
-      }),
-      () => ({
-        id: subwallet.id,
-        name: subwallet.name,
-        iconUrl: subwallet.icon,
-        iconBackground: "#fff",
-        chainGroup,
-        availability: lunoAvailability(subwallet),
-        createConnector: (walletDetailsParams) =>
-          createSubstrateConnector({
-            wallet: () => lunoWallet(subwallet),
-            encodeSignedExtrinsic,
-            id: subwallet.id,
-            name: subwallet.name,
-            type: configMeta.type,
-            walletDetailsParams,
-            chains,
-          }),
-      }),
+      ...[talismanExtension, subwalletExtension].map(
+        (extension): WalletList[number]["wallets"][number] =>
+          () => ({
+            id: extension.id,
+            name: extension.name,
+            iconUrl: extension.iconUrl,
+            iconBackground: "#fff",
+            chainGroup,
+            availability: extensionAvailability(extension),
+            createConnector: (walletDetailsParams) =>
+              createSubstrateConnector({
+                wallet: () =>
+                  makeExtensionWallet(extension, { runWalletEffect }),
+                encodeSignedExtrinsic,
+                id: extension.id,
+                name: extension.name,
+                type: configMeta.type,
+                walletDetailsParams,
+                chains,
+              }),
+          })
+      ),
     ],
   };
 };

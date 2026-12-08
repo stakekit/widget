@@ -9,6 +9,7 @@ import {
 } from "../../../wallet-errors";
 import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts";
 import type { RunWalletEffect } from "../../runtime/effect-runner";
+import { InjectedMethod } from "../injected-method";
 import type { CosmosChain } from "./chains";
 import type { KeplrChainInfo } from "./chains/keplr-chain-info";
 import {
@@ -58,17 +59,12 @@ export const leapExtension: CosmosExtension = {
   keystoreChangeEvent: "leap_keystorechange",
 };
 
-const Method = Schema.declare(
-  (input: unknown): input is (...args: ReadonlyArray<unknown>) => unknown =>
-    typeof input === "function"
-);
-
 /** The Keplr-compatible methods the widget calls; Keplr and Leap inject them. */
 const KeplrProvider = Schema.Struct({
-  enable: Method,
-  experimentalSuggestChain: Method,
-  getKey: Method,
-  signDirect: Method,
+  enable: InjectedMethod,
+  experimentalSuggestChain: InjectedMethod,
+  getKey: InjectedMethod,
+  signDirect: InjectedMethod,
 });
 type KeplrProvider = typeof KeplrProvider.Type;
 

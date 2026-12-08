@@ -14,7 +14,6 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { createInstance } from "i18next";
-import LanguageDetector from "i18next-browser-languagedetector";
 import { initReactI18next } from "react-i18next";
 
 import type { HostProfile } from "../config/host-profile";
@@ -99,32 +98,36 @@ export const composeWidgetTranslationResources = ({
     customTranslations ?? {}
   );
 
+const resolveSupportedLanguage = (
+  configured: SupportedLanguage | undefined,
+  detected: string | undefined
+): SupportedLanguage => {
+  if (configured) return configured;
+
+  return detected?.split("-")[0] === "fr" ? "fr" : "en";
+};
+
+/** The browser's most preferred language. */
+const browserLanguage = (): string | undefined =>
+  globalThis.navigator?.languages?.[0] ?? globalThis.navigator?.language;
+
 export const createWidgetI18nInstance = () => {
   const instance = createInstance();
 
-  void instance
-    .use(initReactI18next)
-    .use(LanguageDetector)
-    .init({
-      resources: structuredClone(localResources),
-      supportedLngs: Object.keys(localResources),
-      fallbackLng: "en",
-      initAsync: false,
-      interpolation: { escapeValue: false },
-      detection: { order: ["navigator", "localStorage"] },
-    });
+  void instance.use(initReactI18next).init({
+    resources: structuredClone(localResources),
+    lng: resolveSupportedLanguage(undefined, browserLanguage()),
+    supportedLngs: Object.keys(localResources),
+    fallbackLng: "en",
+    initAsync: false,
+    interpolation: { escapeValue: false },
+  });
   instance.services.formatter?.add("lowercase", (value) => value.toLowerCase());
 
   return instance;
 };
 
 type WidgetI18nInstance = ReturnType<typeof createWidgetI18nInstance>;
-
-const detectWidgetLanguage = (i18n: WidgetI18nInstance) => {
-  const detected = i18n.services.languageDetector?.detect();
-
-  return Array.isArray(detected) ? detected[0] : detected;
-};
 
 export const reconcileWidgetI18n = ({
   i18n,
@@ -149,16 +152,6 @@ export const reconcileWidgetI18n = ({
   void i18n.changeLanguage(language);
 };
 
-const resolveSupportedLanguage = (
-  configured: SupportedLanguage | undefined,
-  detected: string | readonly string[] | undefined
-): SupportedLanguage => {
-  if (configured) return configured;
-
-  const candidate = Array.isArray(detected) ? detected[0] : detected;
-  return candidate?.split("-")[0] === "fr" ? "fr" : "en";
-};
-
 const makeWidgetTranslation = Effect.fn("makeWidgetTranslation")(
   function* (): Effect.fn.Return<
     WidgetTranslation["Service"],
@@ -170,7 +163,7 @@ const makeWidgetTranslation = Effect.fn("makeWidgetTranslation")(
       HttpClient.filterStatusOk
     );
     const i18n = createWidgetI18nInstance();
-    const detectedLanguage = detectWidgetLanguage(i18n);
+    const detectedLanguage = browserLanguage();
     const apiErrorsByLanguage = yield* Ref.make(
       new Map<SupportedLanguage, ApiErrorTranslations>()
     );

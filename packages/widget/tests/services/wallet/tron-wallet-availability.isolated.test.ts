@@ -26,7 +26,10 @@ type FakeTronAdapter = EventEmitter & {
 const sdk = vi.hoisted(() => {
   const adapters = new Map<string, FakeTronAdapter>();
   const injected = new Set<string>();
+  // How often each adapter module was evaluated.
+  const evaluated = new Map<string, number>();
   const fakeAdapterModule = (name: string, exportName: string) => async () => {
+    evaluated.set(name, (evaluated.get(name) ?? 0) + 1);
     // vi.mock factories run before the file's static imports are bound.
     const { EventEmitter, WalletNotFoundError, WalletReadyState } =
       await import("@tronweb3/tronwallet-abstract-adapter");
@@ -54,7 +57,7 @@ const sdk = vi.hoisted(() => {
     }
     return { [exportName]: Adapter };
   };
-  return { adapters, fakeAdapterModule, injected };
+  return { adapters, evaluated, fakeAdapterModule, injected };
 });
 
 vi.mock(
@@ -188,5 +191,27 @@ describe("Tron wallet availability", () => {
         expect(error).toBeInstanceOf(WalletNotAvailableError);
         expect(error).toMatchObject({ walletId: "tronLink" });
       })
+  );
+
+  it.effect("loads the Ledger SDK only when the Ledger wallet connects", () =>
+    Effect.gen(function* () {
+      const { byId } = descriptors();
+      const connector = byId("tronLedger").createConnector({} as never)({
+        emitter: { emit: vi.fn() },
+        storage: null,
+      } as never) as unknown as Connector & {
+        connect: () => Promise<{ accounts: ReadonlyArray<string> }>;
+        isAuthorized: () => Promise<boolean>;
+      };
+
+      expect(yield* Effect.promise(() => connector.isAuthorized())).toBe(false);
+      expect(sdk.evaluated.get("tronLedger")).toBeUndefined();
+
+      sdk.injected.add("tronLedger");
+      const { accounts } = yield* Effect.promise(() => connector.connect());
+
+      expect(sdk.evaluated.get("tronLedger")).toBe(1);
+      expect(accounts).toEqual([tronAddress]);
+    })
   );
 });

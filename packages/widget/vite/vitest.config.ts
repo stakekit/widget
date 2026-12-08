@@ -13,7 +13,6 @@ const isolatedTestPattern = "tests/**/*.isolated.test.{ts,tsx}";
 const unitTestPatterns = ["tests/**/*.test.{ts,tsx}"] as const;
 const inlineTestDependencies = [
   /@ledgerhq/,
-  /@luno-kit/,
   /@solana\/wallet-adapter/,
   /@tronweb3/,
   /@zondax/,

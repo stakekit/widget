@@ -1,4 +1,3 @@
-import { isSameAddress } from "@luno-kit/core/utils";
 import type { SignerPayloadJSON } from "@polkadot/types/types";
 import { Array as EArray, Effect, Option, Predicate, Schema } from "effect";
 
@@ -12,17 +11,18 @@ import {
 } from "../../platform/wallet-connect-protocol";
 import type { RunWalletEffect } from "../../runtime/effect-runner";
 import type { SubstrateChain } from "./chains";
+import { isSameSubstrateAccount } from "./ss58";
 import type { SubstrateWallet } from "./substrate-connector-meta";
+import { HexString } from "./transaction";
 
 const signTransactionMethod = "polkadot_signTransaction";
 const methods = [signTransactionMethod, "polkadot_signMessage"];
 
-const Hex = Schema.TemplateLiteral(["0x", Schema.String]);
 const SignerResult = Schema.Struct({
   id: Schema.optionalKey(Schema.Finite),
-  signature: Hex,
+  signature: HexString,
   // Some wallets serialise the absent optional field as null.
-  signedTransaction: Schema.optionalKey(Schema.NullOr(Hex)),
+  signedTransaction: Schema.optionalKey(Schema.NullOr(HexString)),
 });
 
 /** WalletConnect identifies a Substrate chain by its genesis hash's first 16 bytes. */
@@ -152,7 +152,7 @@ export const makeSubstrateWalletConnect = ({
       // Wallets may report the signer in another SS58 format.
       const address = chainId
         ? caipAddresses(session.accounts, chainId).find((candidate) =>
-            isSameAddress(candidate, payload.address)
+            isSameSubstrateAccount(candidate, payload.address)
           )
         : undefined;
       if (!chainId || !address) {

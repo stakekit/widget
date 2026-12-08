@@ -32,6 +32,9 @@ export default {
     "@effect/language-service",
     "@effect/openapi-generator",
     "@effect/platform-node",
+    // wagmi's `walletConnect` connector imports it as an optional peer;
+    // `optionalPeerDependenciesPlugin` fails the build without it.
+    "@walletconnect/ethereum-provider",
     // Production imports of this package come from bundled third-party code.
     // vite.config.package.ts checks it stays external.
     ...(process.argv.includes("--production") ? ["scheduler"] : []),
