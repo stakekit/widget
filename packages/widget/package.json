@@ -61,7 +61,7 @@
     "test:browser": "vitest -c vite/vitest.config.ts --project browser run",
     "test:browser:diagnostic": "vitest -c vite/vitest.config.ts --project browser run --browser.traceView --reporter=default --reporter=html",
     "test:storybook": "vitest -c vite/vitest.config.ts --project storybook run",
-    "storybook": "storybook dev -p 6006",
+    "storybook": "storybook dev -p 6006 --open",
     "build-storybook": "storybook build",
     "test:changed": "vitest -c vite/vitest.config.ts run --project unit --project unit-isolated --project dom --changed",
     "test:changed:all": "vitest -c vite/vitest.config.ts run --changed",

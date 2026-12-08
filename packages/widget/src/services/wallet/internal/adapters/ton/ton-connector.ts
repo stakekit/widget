@@ -50,6 +50,9 @@ const createTonConnector = (
       manifestUrl:
         tonConnectManifestUrl ??
         "https://dapp.stakek.it/tonconnect-manifest.json",
+      // TON Connect UI 6 lists Gram Wallet among the other wallets by default;
+      // keep its own mobile button.
+      uiPreferences: { withSecondaryButton: true },
     });
 
     let deferred: {

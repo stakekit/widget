@@ -4,11 +4,12 @@ import {
   animate,
   motion as motionElement,
   type PanInfo,
+  preloadFeatures,
   useDragControls,
   useMotionValue,
 } from "motion/react";
 import type { PointerEvent, ReactElement, ReactNode, RefObject } from "react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { scrollStyles } from "../primitives/scroll";
 import { Text } from "../primitives/text";
@@ -219,6 +220,14 @@ export const Modal = ({
   // A modal shown again after being suspended keeps its original opener.
   if (open === true && suspended && !resuming) setResuming(true);
   if (open !== true && resuming) setResuming(false);
+
+  // Motion fetches its drag code when a draggable first mounts, and a press
+  // before it arrives never drags. Fetch it while the modal is still closed,
+  // so a sheet's first swipe works. A failed fetch is retried when the sheet
+  // mounts, as Motion does, so it is not the host's unhandled rejection.
+  useEffect(() => {
+    preloadFeatures().catch(() => undefined);
+  }, []);
 
   // Only a sheet drags, which shows its handle, and only from the handle and
   // header: its body keeps the touch for scrolling, and its controls their

@@ -32,6 +32,9 @@ const localResources = {
 
 declare module "i18next" {
   interface CustomTypeOptions {
+    // A host blanks copy by overriding it with "" (i18next 27 treats an empty
+    // string as missing by default).
+    returnEmptyString: true;
     resources: {
       [
         Key in keyof (typeof localResources)["en"]
@@ -121,6 +124,7 @@ export const createWidgetI18nInstance = () => {
     fallbackLng: "en",
     initAsync: false,
     interpolation: { escapeValue: false },
+    returnEmptyString: true,
   });
   instance.services.formatter?.add("lowercase", (value) => value.toLowerCase());
 

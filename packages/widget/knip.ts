@@ -2,13 +2,8 @@ import type { KnipConfig } from "knip";
 
 export default {
   entry: [
-    "src/index.package.ts!",
-    "src/index.bundle.ts!",
     "vite/*.ts!",
     "tests/package-types/*.ts",
-    "tests/utils/setup.browser.ts",
-    "tests/utils/setup.dom.ts",
-    "tests/utils/setup.storybook.ts",
     "tests/**/*.test.ts",
     "tests/**/*.test.tsx",
     ".storybook/{main,preview}.{ts,tsx}",

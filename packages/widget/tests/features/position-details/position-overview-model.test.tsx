@@ -70,7 +70,7 @@ const makeRewardsSummary = ({
 const text = (value: unknown): string =>
   typeof value === "string" || typeof value === "number" ? `${value}` : "";
 
-const t = (key: string, options?: Record<string, unknown>): string => {
+const translate = (key: string, options?: Record<string, unknown>): string => {
   const translations: Record<string, string> = {
     "earn_details.asset": `Asset (${text(options?.symbol)})`,
     "earn_details.auto_compound": "Auto-compound",
@@ -148,6 +148,9 @@ const t = (key: string, options?: Record<string, unknown>): string => {
 
   return translations[contextKey] ?? translations[key] ?? key;
 };
+
+// i18next brands TFunction, so a fake reaches it only through unknown.
+const t = translate as unknown as TFunction;
 
 const makeYield = (
   overrides?: Partial<EarnYieldWithProvider>
@@ -261,7 +264,7 @@ describe("getPositionOverviewModel", () => {
         ],
       }),
       positionBalancesByType: makePositionBalances(),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -308,7 +311,7 @@ describe("getPositionOverviewModel", () => {
           ],
         ],
       ]),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -323,7 +326,7 @@ describe("getPositionOverviewModel", () => {
       integrationData: makeYield(),
       personalizedRewardRate: null,
       positionBalancesByType: makePositionBalances(),
-      t: t as TFunction,
+      t,
       validators: [
         { rewardRate: yieldRewardRateFixture({ total: 0.03 }) },
         { rewardRate: yieldRewardRateFixture({ total: 0.05 }) },
@@ -342,7 +345,7 @@ describe("getPositionOverviewModel", () => {
       integrationData: makeYield(),
       personalizedRewardRate: null,
       positionBalancesByType: makePositionBalances(),
-      t: t as TFunction,
+      t,
       validators: [
         {
           rewardRate: yieldRewardRateFixture({ total: 0.03, rateType: "APR" }),
@@ -361,7 +364,7 @@ describe("getPositionOverviewModel", () => {
       integrationData: makeYield(),
       personalizedRewardRate: null,
       positionBalancesByType: makePositionBalances(),
-      t: t as TFunction,
+      t,
       validators: [
         {
           rewardRate: yieldRewardRateFixture({ total: 0.14, rateType: "APR" }),
@@ -387,7 +390,7 @@ describe("getPositionOverviewModel", () => {
       }),
       personalizedRewardRate: null,
       positionBalancesByType: makePositionBalances(),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -423,7 +426,7 @@ describe("getPositionOverviewModel", () => {
           ],
         ],
       ]),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -459,7 +462,7 @@ describe("getPositionOverviewModel", () => {
           ],
         ],
       ]),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -512,7 +515,7 @@ describe("getPositionOverviewModel", () => {
           ],
         ],
       ]),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -579,7 +582,7 @@ describe("getPositionOverviewModel", () => {
           ],
         ],
       ]),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -643,7 +646,7 @@ describe("getPositionOverviewModel", () => {
           ],
         ],
       ]),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -706,7 +709,7 @@ describe("getPositionOverviewModel", () => {
           ],
         ],
       ]),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -773,7 +776,7 @@ describe("getPositionOverviewModel", () => {
           ],
         ],
       ]),
-      t: t as TFunction,
+      t,
       validators: null,
     };
     const model = positionOverview(input);
@@ -826,7 +829,7 @@ describe("getPositionOverviewModel", () => {
           ],
         ],
       ]),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -843,7 +846,7 @@ describe("getPositionOverviewModel", () => {
       personalizedRewardRate: null,
       positionBalancesByType: makePositionBalances(),
       rewardsSummary: makeRewardsSummary({ last7D: "0.0123", total: "1.5" }),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -890,7 +893,7 @@ describe("getPositionOverviewModel", () => {
         integrationData: makeYield(),
         personalizedRewardRate: null,
         positionBalancesByType,
-        t: t as TFunction,
+        t,
         validators: null,
       });
 
@@ -1017,7 +1020,7 @@ describe("getPositionOverviewModel", () => {
         ["active", [unpriced("active", "3")]],
         ["claimable", [unpriced("claimable", "1")]],
       ]),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -1037,7 +1040,7 @@ describe("getPositionOverviewModel", () => {
       },
       personalizedRewardRate: null,
       positionBalancesByType: makePositionBalances(),
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
@@ -1067,7 +1070,7 @@ describe("getPositionOverviewModel", () => {
         integrationData: makeYield(),
         personalizedRewardRate: null,
         positionBalancesByType,
-        t: t as TFunction,
+        t,
         validators: null,
       });
 
@@ -1272,7 +1275,7 @@ describe("the position's Earned rows", () => {
       personalizedRewardRate: null,
       positionBalancesByType: makePositionBalances(),
       rewardsSummary,
-      t: t as TFunction,
+      t,
       validators: null,
     });
   const earnedOf = (model: ReturnType<typeof overview>) => {
@@ -1404,7 +1407,7 @@ describe("position reward eligibility", () => {
       locale: "en",
       personalizedRewardRate: null,
       positionBalancesByType,
-      t: t as TFunction,
+      t,
       validators: null,
     });
 
