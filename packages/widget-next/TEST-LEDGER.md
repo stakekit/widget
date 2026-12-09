@@ -290,7 +290,7 @@ Whoever merges `main` adds a `pending` row for every new old test file and updat
 | `tests/services/navigation/widget-navigation.test.ts`                                       | pending                                                                                                                                                                                                                                         |               |
 | `tests/services/navigation/widget-routes.test.ts`                                           | pending                                                                                                                                                                                                                                         |               |
 | `tests/services/page-visibility.dom.test.ts`                                                | dropped: the query cache reads `Query.Visibility` from `BrowserHost`; pausing while hidden is tested in `tests/queries/token-balances/token-balances.test.ts`                                                                                   |               |
-| `tests/services/persistence/persistence.test.ts`                                            | pending                                                                                                                                                                                                                                         |               |
+| `tests/services/persistence/persistence.test.ts`                                            | replaced by → `tests/features/preferences/terms-of-use.test.ts` (the `sk-widget@1//tosAccepted` key, absent, unreadable and failed writes; `WidgetPersistence` itself stays `#legacy`)                                                          |               |
 | `tests/services/revealed-balances.test.ts`                                                  | pending                                                                                                                                                                                                                                         |               |
 | `tests/services/semantic-invalidation.test.ts`                                              | pending                                                                                                                                                                                                                                         |               |
 | `tests/services/tracking/tracking-service.isolated.test.ts`                                 | pending                                                                                                                                                                                                                                         |               |
@@ -299,7 +299,7 @@ Whoever merges `main` adds a `pending` row for every new old test file and updat
 | `tests/services/transaction-workflow/transaction-workflow-model.test.ts`                    | pending                                                                                                                                                                                                                                         |               |
 | `tests/services/transaction-workflow/transaction-workflow-runtime.test.ts`                  | pending                                                                                                                                                                                                                                         |               |
 | `tests/services/translation/merge-deep.test.ts`                                             | pending                                                                                                                                                                                                                                         |               |
-| `tests/services/translation/widget-translation.test.ts`                                     | pending                                                                                                                                                                                                                                         |               |
+| `tests/services/translation/widget-translation.test.ts`                                     | ported → `tests/services/translation/widget-translation.test.ts`                                                                                                                                                                                |               |
 | `tests/services/wallet/browser-environment.dom.test.ts`                                     | pending                                                                                                                                                                                                                                         |               |
 | `tests/services/wallet/cardano-connector.test.ts`                                           | pending                                                                                                                                                                                                                                         |               |
 | `tests/services/wallet/cosmos-wallet-connect.test.ts`                                       | pending                                                                                                                                                                                                                                         |               |
@@ -375,15 +375,16 @@ Whoever merges `main` adds a `pending` row for every new old test file and updat
 
 ## New journeys
 
-Added before porting (issue 03); the issue that ports each area makes it pass on `journeys-next`.
+Added before porting (issue 03; `terms-of-use` with 16); the issue that ports each area makes it pass on `journeys-next`.
 
-| New journey                                               | journeys-next |
-| --------------------------------------------------------- | ------------- |
-| `tests/journeys/geo-blocking.browser.test.ts`             | pending       |
-| `tests/journeys/ledger-live-redirect.browser.test.ts`     | pending       |
-| `tests/journeys/page-views.browser.test.ts`               | pending       |
-| `tests/journeys/wallet-modal-steps-aside.browser.test.ts` | pending       |
-| `tests/journeys/zerion-chain-picker.browser.test.ts`      | pending       |
+| New journey                                                        | journeys-next |
+| ------------------------------------------------------------------ | ------------- |
+| `tests/journeys/features/preferences/terms-of-use.browser.test.ts` | passes        |
+| `tests/journeys/geo-blocking.browser.test.ts`                      | pending       |
+| `tests/journeys/ledger-live-redirect.browser.test.ts`              | pending       |
+| `tests/journeys/page-views.browser.test.ts`                        | pending       |
+| `tests/journeys/wallet-modal-steps-aside.browser.test.ts`          | pending       |
+| `tests/journeys/zerion-chain-picker.browser.test.ts`               | pending       |
 
 ## Story files
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { HtmlScene } from "effect/ui/html/testing";
 
@@ -13,9 +13,10 @@ import { standaloneTranslator } from "../../../src/services/translation/widget-t
 import { instanceSeed } from "../../support/instance-seed.ts";
 
 const share = (
-  geoBlock: WidgetInstanceShare["geoBlock"] = false
+  geoBlock: WidgetInstanceShare["geoBlock"] = false,
+  variant: "default" | "utila" = "default"
 ): Effect.Effect<WidgetInstanceShare> =>
-  Effect.map(instanceSeed({ apiKey: "key" }), (seed) => ({
+  Effect.map(instanceSeed({ apiKey: "key", variant }), (seed) => ({
     configuration: seed.configuration,
     initParams: seed.initParams,
     translator: standaloneTranslator(),
@@ -110,6 +111,69 @@ describe("GlobalModals", () => {
           expect.objectContaining({ key: "rich-error" }),
         ]),
       });
+    })
+  );
+});
+
+describe("GlobalModals terms of use", () => {
+  const keys = (root: unknown) =>
+    (root as { children: ReadonlyArray<{ key: string }> }).children.map(
+      (child) => child.key
+    );
+
+  it.effect(
+    "asks a host requiring them until this device acknowledges the terms",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(GlobalModals, {});
+        s.shared(WidgetInstanceKey, yield* share(false, "utila")).shared(
+          HelpRequestKey,
+          null
+        );
+        // Nothing asks while the stored answer is read.
+        assert.deepStrictEqual(keys(s.root), ["rich-error"]);
+
+        s.subscription("terms-acknowledgement", {
+          _tag: "ChangedTerms",
+          acknowledged: false,
+        });
+        // The terms show in place of the rich error dialog.
+        assert.deepStrictEqual(keys(s.root), ["terms"]);
+
+        s.subscription("terms-acknowledgement", {
+          _tag: "ChangedTerms",
+          acknowledged: true,
+        });
+        assert.deepStrictEqual(keys(s.root), ["rich-error"]);
+      })
+  );
+
+  it.effect("never asks a host that does not require them", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(GlobalModals, {});
+      s.shared(WidgetInstanceKey, yield* share())
+        .shared(HelpRequestKey, null)
+        .subscription("terms-acknowledgement", {
+          _tag: "ChangedTerms",
+          acknowledged: false,
+        });
+      assert.deepStrictEqual(keys(s.root), ["rich-error"]);
+    })
+  );
+
+  it.effect("asks after the geo-block notice is dismissed", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(GlobalModals, {});
+      s.shared(WidgetInstanceKey, yield* share(california, "utila"))
+        .shared(HelpRequestKey, null)
+        .subscription("terms-acknowledgement", {
+          _tag: "ChangedTerms",
+          acknowledged: false,
+        });
+      assert.deepStrictEqual(keys(s.root), ["geo-block"]);
+
+      s.childEmit(HelpDialog, "geo-block", { _tag: "Closed" });
+      assert.deepStrictEqual(keys(s.root), ["geo-block", "terms"]);
     })
   );
 });

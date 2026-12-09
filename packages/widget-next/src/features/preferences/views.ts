@@ -3,3 +3,9 @@ export {
   HelpDialog,
   helpTitles,
 } from "./components/help-dialog.ts";
+export {
+  AcknowledgeTerms,
+  TermsDialog,
+  termsAcknowledgement,
+} from "./components/terms-dialog.ts";
+export { PendingApprovalsNotice } from "./components/pending-approvals-notice.ts";
