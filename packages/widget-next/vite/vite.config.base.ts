@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import type { UserConfig } from "vite";
+import { nodePolyfills } from "vite-plugin-node-polyfills";
 
 import packageManifest from "../package.json" with { type: "json" };
 
@@ -19,6 +20,19 @@ export const baseConfig = {
   root: packageRoot,
   // The version `defineYieldWidget()` compares with another definition's.
   define: { __YIELD_WIDGET_VERSION__: JSON.stringify(packageManifest.version) },
+  // Wallet code reads Node's `Buffer` as a global (Solana, Ledger Live), and
+  // TON's cell codec reaches `crypto` and `stream`, as in the old package
+  // (`tests/services/wallet/wallet-families.browser.test.ts`).
+  plugins: [nodePolyfills({ include: ["buffer", "crypto", "stream"] })],
+  optimizeDeps: {
+    // Their shims, which the plugin adds to modules as it transforms them:
+    // discovering one mid-run reloads a test page.
+    include: [
+      "vite-plugin-node-polyfills/shims/buffer",
+      "vite-plugin-node-polyfills/shims/global",
+      "vite-plugin-node-polyfills/shims/process",
+    ],
+  },
   resolve: {
     alias: [
       {

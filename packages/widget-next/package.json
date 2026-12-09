@@ -69,6 +69,7 @@
     "typescript": "catalog:",
     "viem": "catalog:",
     "vite": "catalog:",
+    "vite-plugin-node-polyfills": "catalog:",
     "vitest": "catalog:",
     "vitest-browser-react": "catalog:",
     "wagmi": "catalog:"
