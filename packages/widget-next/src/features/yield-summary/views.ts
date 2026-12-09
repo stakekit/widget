@@ -12,3 +12,8 @@ export {
   isMorphoProvider,
   RewardTokenSymbols,
 } from "./components/reward-token-symbols.ts";
+export { YieldDetailsHeader } from "./components/yield-details-header.ts";
+export {
+  type YieldFactTips,
+  YieldFactsSection,
+} from "./components/yield-facts.ts";

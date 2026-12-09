@@ -106,12 +106,33 @@ export const PositionDetailsMessage = UiSchema.TaggedEnum({
   PressedHide: {},
   EndedReveal: { outcome: RevealOutcome },
   ToggledDetails: { open: Schema.Boolean },
+  ToggledFacts: { open: Schema.Boolean },
+  ToggledValidator: { key: Schema.String, open: Schema.Boolean },
+  ToggledFactTip: { id: Schema.String, open: Schema.Boolean },
   ToggledEarnedInfo: { open: Schema.Boolean },
   LostPosition: {},
   FailedYield: { error: ApiRequestError },
   FailedPositions: { error: ApiRequestError },
   FailedPrices: { error: ApiRequestError },
 });
+export type PositionDetailsMessage = typeof PositionDetailsMessage.Type;
+
+const PositionDetailsModel = Schema.Struct({
+  /** The presentation clock; null until it first ticked. */
+  now: Schema.NullOr(Schema.DateTimeUtc),
+  reveal: RevealState,
+  /** The Details card, open at first. */
+  detailsOpen: Schema.Boolean,
+  /** The info tip on what the position earned all time. */
+  earnedInfoOpen: Schema.Boolean,
+  /** The Yield's facts, open at first. */
+  factsOpen: Schema.Boolean,
+  /** The validators whose facts are open, by key. */
+  openValidators: Schema.Array(Schema.String),
+  /** The Yield facts' open info tip, by the fact it explains. */
+  factTip: Schema.NullOr(Schema.String),
+});
+export type PositionDetailsModel = typeof PositionDetailsModel.Type;
 
 /** The routes a position's page leaves for. */
 const PositionDetailsRoute = Route.union({ Positions: yieldRoutes.Positions });
@@ -122,15 +143,7 @@ const clockInterval = "1 minute";
 export const positionDetailsPage = Html.component({
   name: "PositionDetailsPage",
   props: Schema.Struct({ integrationId: YieldId, balanceId: BalanceDataKey }),
-  model: Schema.Struct({
-    /** The presentation clock; null until it first ticked. */
-    now: Schema.NullOr(Schema.DateTimeUtc),
-    reveal: RevealState,
-    /** The Details card, open at first. */
-    detailsOpen: Schema.Boolean,
-    /** The info tip on what the position earned all time. */
-    earnedInfoOpen: Schema.Boolean,
-  }),
+  model: PositionDetailsModel,
   message: PositionDetailsMessage,
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
   queries: {
@@ -160,6 +173,9 @@ export const positionDetailsPageInit = () => ({
   now: null,
   reveal: "idle" as const,
   detailsOpen: true,
+  factsOpen: true,
+  openValidators: [],
+  factTip: null,
   earnedInfoOpen: false,
 });
 
@@ -221,6 +237,19 @@ export const positionDetailsPageUpdate = positionDetailsPage.update({
       ? $.evolve({ reveal: outcome === "failed" ? "failed" : "idle" })
       : $.model,
   ToggledDetails: ($, { open }) => $.evolve({ detailsOpen: open }),
+  ToggledFacts: ($, { open }) => $.evolve({ factsOpen: open }),
+  ToggledValidator: ($, { key, open }) =>
+    $.evolve({
+      openValidators: [
+        ...$.model.openValidators.filter((shown) => shown !== key),
+        ...(open ? [key] : []),
+      ],
+    }),
+  // A tip closing leaves another that opened since alone.
+  ToggledFactTip: ($, { id, open }) =>
+    open || $.model.factTip === id
+      ? $.evolve({ factTip: open ? id : null })
+      : $.model,
   ToggledEarnedInfo: ($, { open }) => $.evolve({ earnedInfoOpen: open }),
   LostPosition: ($) =>
     $.run(

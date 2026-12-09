@@ -43,9 +43,6 @@ export default {
     // position page; drop these entries then.
     "src/features/portfolio/pages.ts!",
     "src/features/position-details/pages.ts!",
-    // The overview model's header helpers, which the position header (22)
-    // reads once it is placed; drop this entry then.
-    "src/features/position-details/model/position-overview.ts!",
     // Prices an action's amount (Position Details II, 23); drop then.
     "src/features/position-details/model/priced-fiat.ts!",
   ],

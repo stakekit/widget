@@ -9,6 +9,7 @@ import type { TFunction } from "i18next";
 
 import { formatTokenAmount } from "#legacy/shared/lib/number-format.ts";
 
+import type { Translator } from "../../../services/translation/widget-translation.ts";
 import {
   Button,
   DetailList,
@@ -22,6 +23,7 @@ import {
   Text,
 } from "../../../ui/index.ts";
 import type { RevealState } from "../../portfolio/views.ts";
+import { RewardRateBreakdown } from "../../yield-summary/views.ts";
 import {
   getPositionOverviewModel,
   type PositionOverviewModel,
@@ -162,8 +164,7 @@ export const PositionSummaryCard = <M>(
 export const PositionDetailsDisclosure = <M>(
   h: Html.H<M>,
   {
-    t,
-    locale,
+    translator,
     sources,
     overview,
     open,
@@ -172,8 +173,7 @@ export const PositionDetailsDisclosure = <M>(
     onReveal,
     onHide,
   }: Readonly<{
-    t: TFunction;
-    locale: string;
+    translator: Translator;
     sources: PositionDetailsSources;
     overview: PositionOverviewModel | null;
     open: boolean;
@@ -184,12 +184,24 @@ export const PositionDetailsDisclosure = <M>(
   }>
 ) => {
   if (sources.page._tag === "Loading" || overview === null) return null;
+  const { t, language: locale } = translator;
   const conversions = [...sources.shareConversions];
   const hasRows =
     overview.breakdownRows.length > 0 || overview.detailRows.length > 0;
   const hidden = sources.revealState === "hidden";
   const revealed = sources.revealState === "revealed";
-  if (!hasRows && !hidden && !revealed && conversions.length === 0) {
+  const personalized = sources.rate?.personalized ?? false;
+  // The rate's composition shows only for earning funds with one to split.
+  const composition = overview.hasEarningBalances
+    ? (sources.rate?.composition ?? null)
+    : null;
+  if (
+    !hasRows &&
+    !hidden &&
+    !revealed &&
+    conversions.length === 0 &&
+    composition === null
+  ) {
     return null;
   }
 
@@ -243,7 +255,17 @@ export const PositionDetailsDisclosure = <M>(
                 `1 ${conversion.symbol} = ${formatTokenAmount(conversion.rate, locale, "nearest")} ${conversion.shareSymbol}`
               )
           )
-        )
+        ),
+      composition !== null &&
+        RewardRateBreakdown(h, {
+          composition,
+          campaignUpTo: !personalized,
+          title: t("details.apy_composition.title"),
+          testId: personalized
+            ? "personalized-reward-rate-breakdown"
+            : "reward-rate-breakdown",
+          translator,
+        })
     ),
   });
 };
