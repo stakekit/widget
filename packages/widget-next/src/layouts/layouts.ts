@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 
 import { MarketId } from "#legacy/domain/borrow/ids.ts";
 import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
 
 import { BorrowPage, BorrowPositionPage } from "../features/borrow/pages.ts";
 import { CompactEarnPage } from "../features/earn/pages.ts";
@@ -36,7 +36,7 @@ import {
   widgetRouterLayer,
 } from "../services/navigation/router.ts";
 import type { Translator } from "../services/translation/widget-translation.ts";
-import { HostSlot, PageTransition, Stack, WidgetFrame } from "../ui/index.ts";
+import { PageTransition, Stack, WidgetFrame } from "../ui/index.ts";
 import { compactPages, dashboardPages } from "./route-tables.ts";
 import {
   CompactRoute,
@@ -45,10 +45,13 @@ import {
 } from "./routes.ts";
 import { shellOwners } from "./shell-owners.ts";
 import { tabPrefetchLanding, tabWarming } from "./tab-prefetch.ts";
-
-const WalletScopeSchema = Schema.declare(
-  (value: unknown): value is WalletScopeKey => value instanceof WalletScopeKey
-);
+import {
+  compactWalletGuards,
+  dashboardWalletGuards,
+  guardWalletScope,
+  sameWalletGuard,
+  WalletScopeSchema,
+} from "./wallet-scope-guard.ts";
 
 const LayoutProps = Schema.Struct({
   /** The first route of the Widget Instance (the `tab` init param). */
@@ -111,12 +114,11 @@ const changedRoute = <R extends { readonly _tag: string }>(
 };
 
 /**
- * A Layout's frame around its page: the header (the Layout's header row and
- * the `chain-picker` slot) above the page, eased in with a
- * transition when the page key changes. The frame grows open once the
- * mount animation's reveal gate lets it, and names the page only once the
- * mount animation is done, so the first page's settling does not ease the
- * frame meanwhile.
+ * A Layout's frame around its page: the Layout's header row above the
+ * page, eased in with a transition when the page key changes. The frame
+ * grows open once the mount animation's reveal gate lets it, and names the
+ * page only once the mount animation is done, so the first page's settling
+ * does not ease the frame meanwhile.
  */
 const layoutFrame = <M, R = never, RH = never>(
   h: Html.H<M>,
@@ -145,7 +147,7 @@ const layoutFrame = <M, R = never, RH = never>(
     onRevealed: options.onRevealed,
     poweredByLabel: props.poweredByLabel,
     brandName: props.brandName,
-    header: [options.header, HostSlot(h, { name: "chain-picker" })],
+    header: options.header,
     // The shell's owners sit above the routes, so their state outlives a page.
     page: shellOwners(h, () =>
       PageTransition(h, {
@@ -206,6 +208,7 @@ const dashboardHeader = <M>(h: Html.H<M>, controls: HeaderWalletControls) =>
 
 const CompactMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: CompactRoute },
+  ChangedWallet: { scope: Schema.NullOr(WalletScopeSchema) },
   RevealedFrame: {},
   EnteredEarnPage: {},
   EarnTokensReady: {},
@@ -255,12 +258,20 @@ export const CompactLayoutNoDeps = Html.component({
     earnTokensReady: Schema.Boolean,
     /** Manage's positions with an action to take, for its tab. */
     pendingActionsCount: Schema.Number,
+    /** The wallet the current wallet-scope routes started with. */
+    walletOwner: Schema.NullOr(WalletScopeSchema),
   }),
   message: CompactMessage,
   reads: {
     mountAnimation: MountAnimationKey,
     instance: WidgetInstanceKey,
-    wallet: WalletKey,
+    wallet: {
+      provider: WalletKey,
+      onChange: ({ connection }) =>
+        CompactMessage.ChangedWallet({
+          scope: walletScopeFromState(connection),
+        }),
+    },
   },
 }).make({
   init: ($) => {
@@ -274,10 +285,24 @@ export const CompactLayoutNoDeps = Html.component({
       firstTab: route._tag,
       earnTokensReady: false,
       pendingActionsCount: 0,
+      walletOwner: null,
     };
   },
   update: {
     ChangedRoute: ($, { route }) => {
+      const guarded = compactWalletGuards[route._tag];
+      const guard = guardWalletScope(
+        guarded,
+        sameWalletGuard(compactWalletGuards[$.model.route._tag], guarded)
+          ? $.model.walletOwner
+          : null,
+        walletScopeFromState($.reads.wallet.connection)
+      );
+      if (guard.leaveFor !== null) {
+        return $.run(
+          Router.replace(CompactRoute, guard.leaveFor).pipe(Command.asNoop)
+        );
+      }
       const change = changedRoute(
         $,
         route,
@@ -288,6 +313,7 @@ export const CompactLayoutNoDeps = Html.component({
         route,
         firstTab: null,
         scroll: change.scroll ? "pending" : $.model.scroll,
+        walletOwner: guard.owner,
       });
       const scrolled = change.scrollNow
         ? next.run(ScrollToTop.make().pipe(Command.asNoop))
@@ -295,6 +321,21 @@ export const CompactLayoutNoDeps = Html.component({
       return change.leftEarn
         ? scrolled.send(MountAnimationKey, completedMountAnimationStep("all"))
         : scrolled;
+    },
+    ChangedWallet: ($, { scope }) => {
+      const guard = guardWalletScope(
+        compactWalletGuards[$.model.route._tag],
+        $.model.walletOwner,
+        scope
+      );
+      if (guard.leaveFor !== null) {
+        return $.run(
+          Router.replace(CompactRoute, guard.leaveFor).pipe(Command.asNoop)
+        );
+      }
+      return guard.owner === $.model.walletOwner
+        ? $.model
+        : $.evolve({ walletOwner: guard.owner });
     },
     RevealedFrame: ($) =>
       $.send(
@@ -436,6 +477,7 @@ export const CompactLayout = Component.provide(
 
 const DashboardMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: DashboardRoute },
+  ChangedWallet: { scope: Schema.NullOr(WalletScopeSchema) },
   RevealedFrame: {},
   ExitedPages: {},
 });
@@ -484,12 +526,20 @@ export const DashboardLayoutNoDeps = Html.component({
      * leaves for another route.
      */
     borrowPosition: Schema.NullOr(BorrowPositionParams),
+    /** The wallet the current wallet-scope routes started with. */
+    walletOwner: Schema.NullOr(WalletScopeSchema),
   }),
   message: DashboardMessage,
   reads: {
     mountAnimation: MountAnimationKey,
     instance: WidgetInstanceKey,
-    wallet: WalletKey,
+    wallet: {
+      provider: WalletKey,
+      onChange: ({ connection }) =>
+        DashboardMessage.ChangedWallet({
+          scope: walletScopeFromState(connection),
+        }),
+    },
   },
 }).make({
   init: ($) => {
@@ -501,6 +551,7 @@ export const DashboardLayoutNoDeps = Html.component({
       route,
       scroll: "idle" as const,
       borrowPosition: borrowPositionParamsOf(route),
+      walletOwner: null,
     };
   },
   update: {
@@ -514,6 +565,19 @@ export const DashboardLayoutNoDeps = Html.component({
           Router.replace(DashboardRoute, fallback).pipe(Command.asNoop)
         );
       }
+      const guarded = dashboardWalletGuards[route._tag];
+      const guard = guardWalletScope(
+        guarded,
+        sameWalletGuard(dashboardWalletGuards[$.model.route._tag], guarded)
+          ? $.model.walletOwner
+          : null,
+        walletScopeFromState($.reads.wallet.connection)
+      );
+      if (guard.leaveFor !== null) {
+        return $.run(
+          Router.replace(DashboardRoute, guard.leaveFor).pipe(Command.asNoop)
+        );
+      }
       const change = changedRoute(
         $,
         route,
@@ -524,6 +588,7 @@ export const DashboardLayoutNoDeps = Html.component({
         route,
         scroll: change.scroll ? "pending" : $.model.scroll,
         borrowPosition: borrowPositionParamsOf(route) ?? $.model.borrowPosition,
+        walletOwner: guard.owner,
       });
       const scrolled = change.scrollNow
         ? next.run(ScrollToTop.make().pipe(Command.asNoop))
@@ -531,6 +596,21 @@ export const DashboardLayoutNoDeps = Html.component({
       return change.leftEarn
         ? scrolled.send(MountAnimationKey, completedMountAnimationStep("all"))
         : scrolled;
+    },
+    ChangedWallet: ($, { scope }) => {
+      const guard = guardWalletScope(
+        dashboardWalletGuards[$.model.route._tag],
+        $.model.walletOwner,
+        scope
+      );
+      if (guard.leaveFor !== null) {
+        return $.run(
+          Router.replace(DashboardRoute, guard.leaveFor).pipe(Command.asNoop)
+        );
+      }
+      return guard.owner === $.model.walletOwner
+        ? $.model
+        : $.evolve({ walletOwner: guard.owner });
     },
     // Dashboard Earn has no Earn page step: the frame's opening ends it.
     RevealedFrame: ($) =>

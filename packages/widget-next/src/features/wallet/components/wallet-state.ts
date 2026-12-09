@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { Schema, Stream } from "effect";
 import { Component, Subscription, UiSchema } from "effect/ui";
 
 import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
@@ -78,17 +78,22 @@ export const WalletState = Component.define({
         )
       )
     ),
+    // Read once the wallets have started: a Widget without a wallet (its
+    // region refused) has no enabled networks to judge.
     Subscription.make(
       "enabled-networks",
-      Stream.fromEffect(
-        WalletService.use((wallet) =>
-          Effect.succeed(
-            WalletStateMessage.ReadEnabledNetworks({
-              none: wallet.enabledNetworks.size === 0,
-            })
+      Stream.unwrap(
+        WalletService.useSync((wallet) =>
+          wallet.states.pipe(
+            Stream.take(1),
+            Stream.as(
+              WalletStateMessage.ReadEnabledNetworks({
+                none: wallet.enabledNetworks.size === 0,
+              })
+            )
           )
         )
-      )
+      ).pipe(Stream.orDie)
     ),
   ],
 });

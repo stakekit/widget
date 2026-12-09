@@ -1,5 +1,8 @@
-import { Layer } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
+import { createClient } from "viem";
+import { mainnet } from "viem/chains";
+import { createConfig, http } from "wagmi";
 
 import { apiLayer } from "#legacy/services/api/runtime.ts";
 import { WidgetDomainEvents } from "#legacy/services/events/widget-domain-events.ts";
@@ -8,10 +11,20 @@ import { GeoBlockService } from "#legacy/services/geoblocking.ts";
 import { WidgetPersistence } from "#legacy/services/persistence/widget-persistence.ts";
 import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
 import { TransactionWorkflowService } from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
+import { omitEnsUniversalResolver } from "#legacy/services/wallet/default-wagmi-config.ts";
 import { WalletChainSelection } from "#legacy/services/wallet/wallet-chain-selection.ts";
 import { WalletClipboard } from "#legacy/services/wallet/wallet-clipboard.ts";
+import type { Chain } from "#legacy/services/wallet/wallet-descriptors.ts";
+import {
+  WalletOwnerMismatchError,
+  WalletSwitchError,
+} from "#legacy/services/wallet/wallet-errors.ts";
 import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
 import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
+import {
+  disconnectedLedgerConnectorState,
+  disconnectedNormalizedWalletState,
+} from "#legacy/services/wallet/wallet-state.ts";
 import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
 import { ZamaService } from "#legacy/services/zama/zama-service.ts";
 
@@ -142,12 +155,84 @@ export const instanceLayer = (() => {
 })();
 
 /**
+ * The wallet of a Widget whose region the API refused (geo-blocking): none.
+ * It never reports a state, so the pages offer no wallet controls, as the
+ * old widget showed none; it finds no wallet for a command and no network
+ * to enable. The Layout keeps working behind the geo-block notice.
+ */
+const noWallet = Layer.sync(WalletService, () => {
+  const chains: [Chain, ...Chain[]] = [omitEnsUniversalResolver(mainnet)];
+  const state = {
+    connection: disconnectedNormalizedWalletState,
+    ledger: disconnectedLedgerConnectorState,
+  };
+  const disconnected = (operation: WalletOwnerMismatchError["operation"]) =>
+    Effect.fail(
+      new WalletOwnerMismatchError({ operation, reason: "disconnected" })
+    );
+  return WalletService.of({
+    addLedgerAccount: () => Effect.succeed({ _tag: "RejectedStale" } as const),
+    connect: () => Effect.void,
+    connectionAttempt: Effect.succeed({ _tag: "Idle" } as const),
+    connectors: Stream.make([]),
+    availability: Stream.make(new Map()),
+    detectAvailability: Effect.void,
+    connectionAttempts: Stream.make({ _tag: "Idle" } as const),
+    enabledNetworks: new Set(),
+    externalProviderChainsEnabled: Stream.make(true),
+    logout: Effect.void,
+    signMessage: () => disconnected("message"),
+    signTypedData: () => disconnected("typed-data"),
+    canSignPermit: Effect.succeed(false),
+    signPermit: () => disconnected("typed-data"),
+    signTransaction: () => disconnected("transaction"),
+    state: Effect.succeed(state),
+    states: Stream.never,
+    switchAccount: () => Effect.void,
+    switchChain: ({ chainId }) =>
+      Effect.fail(
+        new WalletSwitchError({
+          cause: "no wallet",
+          operation: "chain",
+          target: chainId,
+        })
+      ),
+    wagmiConfig: createConfig({
+      // Wagmi needs one chain; no connector uses it.
+      chains,
+      client: ({ chain }) => createClient({ chain, transport: http() }),
+      connectors: [],
+      multiInjectedProviderDiscovery: false,
+      storage: null,
+    }),
+  });
+});
+
+/**
  * The wallet and the Transaction Workflow (spec §4, §5), built over the
- * instance's services once its Wallet Topology is known. Building it reads
- * the enabled networks; it fails when the wallets cannot start.
+ * instance's services once its Wallet Topology is known. Building the wallet
+ * reads the enabled networks; it fails when the wallets cannot start, unless
+ * the API refused the user's region: then the Widget goes on without a
+ * wallet.
  */
 export const walletLayer = (() => {
-  const wallet = WalletService.defaultLayer;
+  const wallet = WalletService.defaultLayer.pipe(
+    Layer.catchCause((cause) =>
+      Layer.unwrap(
+        GeoBlockService.use((geoBlock) =>
+          geoBlock.states.pipe(
+            Stream.take(1),
+            Stream.runHead,
+            Effect.flatMap((blocked) =>
+              Option.exists(blocked, (state) => state !== false)
+                ? Effect.succeed(noWallet)
+                : Effect.failCause(cause)
+            )
+          )
+        )
+      )
+    )
+  );
   const evmRpc = EvmRpc.layer.pipe(Layer.provide(wallet));
   const zama = ZamaService.layer.pipe(Layer.provide(wallet));
   return Layer.mergeAll(

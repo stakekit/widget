@@ -10,13 +10,16 @@ import type {
  */
 export type WalletShare = Readonly<{
   /**
-   * Whether the wallets have started. Until then, and after a Wallet
-   * Bootstrap that failed, the wallet reads as disconnected.
+   * Whether the wallets have started. Until then, and in a Widget without a
+   * wallet (its region refused), the wallet reads as disconnected.
    */
   ready: boolean;
   connection: NormalizedWalletState;
   ledger: LedgerConnectorState;
-  /** The API enables no network the wallets can use: no yield to offer. */
+  /**
+   * The API enables no network the wallets can use: no yield to offer. Read
+   * once the wallets have started.
+   */
   noEnabledNetworks: boolean;
   /**
    * Whether the host's External Provider is on a chain the Widget enables;

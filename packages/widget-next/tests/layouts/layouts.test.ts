@@ -139,7 +139,10 @@ describe("CompactLayout", () => {
     Effect.gen(function* () {
       const s = yield* compact("/", mounted);
 
-      s.send({ _tag: "ChangedRoute", route: CompactRoute.EarnReview() });
+      s.shared(WalletKey, walletShare(connectedWallet())).send({
+        _tag: "ChangedRoute",
+        route: CompactRoute.EarnReview(),
+      });
       assert.strictEqual(s.model.scroll, "pending");
       s.expectNone();
 
@@ -174,7 +177,7 @@ describe("CompactLayout", () => {
         yield* share({ apiKey: "key", disableAutoScrollToTop: true })
       )
         .shared(MountAnimationKey, mounted)
-        .shared(WalletKey, walletShare());
+        .shared(WalletKey, walletShare(connectedWallet()));
 
       s.send({ _tag: "ChangedRoute", route: CompactRoute.EarnReview() });
       assert.strictEqual(s.model.scroll, "idle");
@@ -198,6 +201,95 @@ describe("CompactLayout tab warming", () => {
 
       s.props((props) => ({ ...props, walletScope: null }));
       assert.isFalse(warms(s.subscriptions));
+    })
+  );
+});
+
+describe("the Layouts' wallet-scope routes", () => {
+  const position = Option.getOrThrow(
+    CompactRoute.parse("/positions/yield-1/default")
+  );
+  const other = connectedWallet({
+    address: "0x2222222222222222222222222222222222222222",
+  });
+
+  const compactAt = (route: CompactRoute) =>
+    Effect.gen(function* () {
+      const s = yield* compact("/", mounted);
+      return s
+        .shared(WalletKey, walletShare(connectedWallet()))
+        .send({ _tag: "ChangedRoute", route });
+    });
+
+  it.effect(
+    "leaves a position's page for Earn once the wallet disconnects",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* compactAt(position);
+        assert.strictEqual(s.model.route._tag, "PositionDetails");
+
+        s.shared(WalletKey, walletShare())
+          .expectExact(Router.replace(CompactRoute, CompactRoute.Earn()))
+          .resolve(Router.Replace, "navigated");
+      })
+  );
+
+  it.effect(
+    "leaves an action's details for Activity when another owner connects",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* compactAt(
+          Option.getOrThrow(CompactRoute.parse("/activity/action-1"))
+        );
+
+        s.shared(WalletKey, walletShare(other))
+          .expectExact(Router.replace(CompactRoute, CompactRoute.Activity()))
+          .resolve(Router.Replace, "navigated");
+      })
+  );
+
+  it.effect("keeps the page while the same owner switches chains", () =>
+    Effect.gen(function* () {
+      const s = yield* compactAt(position);
+
+      s.shared(
+        WalletKey,
+        walletShare({ ...connectedWallet(), status: "connecting" })
+      );
+      s.expectExact();
+      assert.strictEqual(s.model.route._tag, "PositionDetails");
+    })
+  );
+
+  it.effect("sends a guarded route away without a wallet", () =>
+    Effect.gen(function* () {
+      const s = yield* compact("/", mounted);
+
+      s.send({ _tag: "ChangedRoute", route: position })
+        .expectExact(Router.replace(CompactRoute, CompactRoute.Earn()))
+        .resolve(Router.Replace, "navigated");
+      assert.strictEqual(s.model.route._tag, "Earn");
+    })
+  );
+
+  it.effect("leaves a Dashboard position's page for Manage", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(DashboardLayoutNoDeps, {
+        initialPath: "/",
+        ...frame,
+      });
+      s.shared(WidgetInstanceKey, yield* share())
+        .shared(MountAnimationKey, mounted)
+        .shared(WalletKey, walletShare(connectedWallet()))
+        .send({
+          _tag: "ChangedRoute",
+          route: Option.getOrThrow(
+            DashboardRoute.parse("/positions/yield-1/default")
+          ),
+        })
+        .shared(WalletKey, walletShare())
+        .expectExact(Router.replace(DashboardRoute, DashboardRoute.Positions()))
+        .resolve(Router.Replace, "navigated");
     })
   );
 });
@@ -276,6 +368,7 @@ describe("DashboardLayout while Borrow is off", () => {
         })
       )
         .shared(MountAnimationKey, mounted)
+        .shared(WalletKey, walletShare(connectedWallet()))
         .send({ _tag: "ChangedRoute", route: DashboardRoute.BorrowReview() });
       assert.strictEqual(s.model.route._tag, "BorrowReview");
     })

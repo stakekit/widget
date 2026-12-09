@@ -115,9 +115,9 @@ const walletFailure = "The wallets could not start";
  * Provider is on a chain the Widget does not enable, with the networks it
  * can switch to. It reports the wallet's chain state and runs the host's
  * `switchChain`. The wallets failing to start is a widget failure, as today:
- * the widget-unavailable notice in place of the Layout; unless the API
- * refused the user's region, when the Layout stays, without a wallet, for
- * the geo-block notice to show over it.
+ * the widget-unavailable notice in place of the Layout. When the API refused
+ * the user's region, the wallet layer goes on without a wallet instead, and
+ * the Layout keeps working behind the geo-block notice.
  */
 export const WalletScopeNoDeps = Html.component({
   name: "WalletScope",
@@ -154,11 +154,9 @@ export const WalletScopeNoDeps = Html.component({
       : undefined,
   update: {
     FailedWallets: ($) =>
-      $.reads.instance.geoBlock === false
-        ? $.evolve({ failed: true }).emit(
-            InstanceEvents.Failed({ message: walletFailure })
-          )
-        : $.model,
+      $.evolve({ failed: true }).emit(
+        InstanceEvents.Failed({ message: walletFailure })
+      ),
     ChangedWallet: ($, { chainState }) =>
       Equal.equals(chainState, $.model.chainState)
         ? $.model
