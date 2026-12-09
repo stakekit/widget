@@ -1,5 +1,18 @@
 # @stakekit/widget
 
+## [0.0.302](https://github.com/stakekit/widget/compare/@stakekit/widget@0.0.301...@stakekit/widget@0.0.302) (2026-12-09)
+
+
+### Features
+
+* **widget:** group position actions by balance and review validator changes ([#646](https://github.com/stakekit/widget/issues/646)) ([27912fc](https://github.com/stakekit/widget/commit/27912fcfcf8d03dbd03d519a41eeda8e303711c7))
+* **widget:** own the Keplr and Leap wallets and generate the Cosmos chain data ([#643](https://github.com/stakekit/widget/issues/643)) ([2dd8934](https://github.com/stakekit/widget/commit/2dd8934b426e6c2886273f3dea857e3dc7a78475))
+
+
+### Bug Fixes
+
+* **widget:** restore EVM WalletConnect and own the Cardano and Substrate wallets ([#645](https://github.com/stakekit/widget/issues/645)) ([d98074d](https://github.com/stakekit/widget/commit/d98074d7df863a68dcc86bd3e8e003a90eea2d86))
+
 ## [0.0.301](https://github.com/stakekit/widget/compare/@stakekit/widget@0.0.300...@stakekit/widget@0.0.301) (2026-11-27)
 
 
