@@ -3,12 +3,24 @@ import * as stylex from "@stylexjs/stylex";
 /** What `sx` takes: styles from `stylex.create`, nested, or falsy to skip. */
 type Sx = stylex.StyleXStyles;
 
-/** The part of an element builder `sx` writes: its classes and inline style. */
+/**
+ * The part of an element builder `sx` writes: its `class` and `style`
+ * attributes. Every builder has it, `h.el(tag)`'s included.
+ */
 interface Styleable {
   readonly elementAttrs: Readonly<Record<string, string>>;
-  class(...tokens: ReadonlyArray<string | false | null | undefined>): this;
   attr(name: string, value: string | undefined): this;
 }
+
+/** `existing` with `added` after it, `;`- or space-separated. */
+const appended = (
+  existing: string | undefined,
+  added: string,
+  separator: string
+) =>
+  existing === undefined || existing === ""
+    ? added
+    : `${existing}${separator}${added}`;
 
 /**
  * The bridge from StyleX to Effect UI's element builders (from the
@@ -24,7 +36,10 @@ export const sx =
     const classed =
       compiled.className === undefined || compiled.className === ""
         ? builder
-        : builder.class(compiled.className);
+        : builder.attr(
+            "class",
+            appended(builder.elementAttrs["class"], compiled.className, " ")
+          );
     if (compiled.style === undefined) return classed;
     const own = Object.entries(compiled.style).flatMap(([name, value]) =>
       value === undefined || value === null || value === ""
@@ -32,11 +47,8 @@ export const sx =
         : [`${name}:${String(value)}`]
     );
     if (own.length === 0) return classed;
-    const existing = classed.elementAttrs["style"];
     return classed.attr(
       "style",
-      existing === undefined || existing === ""
-        ? own.join(";")
-        : `${existing};${own.join(";")}`
+      appended(classed.elementAttrs["style"], own.join(";"), ";")
     );
   };

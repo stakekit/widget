@@ -29,7 +29,7 @@ export default defineConfig(({ command }) =>
   mergeConfig(baseConfig, {
     envDir: legacyPackageRoot,
     publicDir: path.join(packageRoot, "playground/public"),
-    plugins: [stylexPlugin("runtime"), DevToolsVite.plugin()],
+    plugins: [...stylexPlugin("runtime"), DevToolsVite.plugin()],
     resolve: {
       alias:
         command === "build"

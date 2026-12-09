@@ -27,7 +27,7 @@ export default defineConfig(
     // breaks them (Zama's encrypt worker).
     experimental: chunkRelativeAssetUrls,
     plugins: [
-      stylexPlugin("build"),
+      ...stylexPlugin("build"),
       splitStylexCssPlugin(),
       hostBundlerOutputPlugin(),
       optionalPeerDependenciesPlugin(),

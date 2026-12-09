@@ -20,8 +20,12 @@ import { entryLoadFiles, readManifest } from "./entry-load.ts";
 // now provides every per-instance service (issue 05), so the static closure
 // holds the API services, i18next with the bundled translations, and the
 // wallet and Transaction Workflow services with wagmi and viem. The wallet
-// SDKs stay lazy, as today.
-const budget = { entry: "src/define.ts", maxGzipBytes: 490_000 } as const;
+// SDKs stay lazy, as today. Raised on 2026-12-09 from 0.490 MB, measured at
+// 0.489 MB: the Design System foundations (issue 07: color schemes,
+// Appearance Presets and their color derivation, the theme root, the
+// primitives and the icon set's path data) added 0.012 MB to the frame
+// every Widget Instance renders.
+const budget = { entry: "src/define.ts", maxGzipBytes: 505_000 } as const;
 
 const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(3)} MB`;
 const read = (file: string) => readFile(join(packageRoot, "dist", file));

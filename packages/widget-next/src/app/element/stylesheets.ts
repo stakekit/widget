@@ -3,8 +3,7 @@ import { Option, Schema } from "effect";
 /**
  * The split StyleX output (spec §6). The package build replaces these two
  * literals once StyleX has written its CSS (`vite/split-css.ts`); in tests and
- * dev they stay markers, and StyleX inserts its rules into the document
- * instead.
+ * dev they stay markers, and the shadow sheet comes from the dev mirror.
  */
 const shadowCss = "__SK_SHADOW_CSS__";
 const pageCssJson = "__SK_PAGE_CSS__";
@@ -28,13 +27,35 @@ const decodePageCss = Schema.decodeUnknownOption(
 const sheets = new WeakMap<Document, CSSStyleSheet>();
 const pages = new WeakSet<Document>();
 
+/**
+ * Dev servers and tests inject StyleX's rules at runtime: the mirror in
+ * `vite/dev-shadow-styles.ts` keeps one shadow sheet per document equal to
+ * them, registered under this key.
+ */
+type DevShadowStyles = Readonly<{
+  sheetFor: (document: Document) => CSSStyleSheet;
+}>;
+
+const isDevShadowStyles = (value: unknown): value is DevShadowStyles =>
+  typeof value === "object" && value !== null && "sheetFor" in value;
+
+const devShadowStyles = (): DevShadowStyles | undefined => {
+  if (!import.meta.env.DEV) return undefined;
+  const registry: unknown = Reflect.get(
+    globalThis,
+    Symbol.for("@stakekit/widget-next/dev-shadow-styles")
+  );
+  return isDevShadowStyles(registry) ? registry : undefined;
+};
+
 /** The shadow part: one constructable sheet per document, shared by its roots. */
 export const shadowSheet = (document: Document): CSSStyleSheet => {
   const existing = sheets.get(document);
   if (existing) return existing;
+  const dev = devShadowStyles();
   const view = document.defaultView ?? globalThis;
-  const sheet = new view.CSSStyleSheet();
-  sheet.replaceSync(shadowCss);
+  const sheet = dev?.sheetFor(document) ?? new view.CSSStyleSheet();
+  if (dev === undefined) sheet.replaceSync(shadowCss);
   sheets.set(document, sheet);
   return sheet;
 };

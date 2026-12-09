@@ -2,16 +2,13 @@ import * as stylex from "@stylexjs/stylex";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import { Stack } from "./primitives/stack.ts";
+import { Text } from "./primitives/text.ts";
 import { sx } from "./sx.ts";
 import { color } from "./tokens/color.stylex.ts";
 import { elevation } from "./tokens/elevation.stylex.ts";
 import { radius } from "./tokens/radius.stylex.ts";
 import { space } from "./tokens/space.stylex.ts";
-import {
-  fontSize,
-  fontWeight,
-  lineHeight,
-} from "./tokens/typography.stylex.ts";
 
 const styles = stylex.create({
   frame: {
@@ -22,16 +19,6 @@ const styles = stylex.create({
     boxShadow: elevation.shell,
     display: "flex",
     flexDirection: "column",
-  },
-  title: {
-    margin: space[0],
-    fontSize: fontSize.heading,
-    fontWeight: fontWeight.semibold,
-    lineHeight: lineHeight.heading,
-  },
-  description: {
-    margin: space[0],
-    color: color.textMuted,
   },
 });
 
@@ -46,6 +33,7 @@ export const WidgetFrame = <M>(
 ) =>
   h.div
     .attr("part", "frame")
+    .attr("data-sk-frame", "")
     .attr("data-layout", options.layout)
     .pipe(sx(styles.frame));
 
@@ -68,12 +56,14 @@ export const WidgetNotice = <M>(
     readonly action?: { readonly label: string; readonly onPress: NoInfer<M> };
   }
 ) =>
-  h.div
+  Stack(h, { gap: 4 })
     .attr("role", "alert")
     .attr("data-testid", options.testId)
     .children(
-      h.p.pipe(sx(styles.title)).children(options.title),
-      h.p.pipe(sx(styles.description)).children(options.description),
+      Text(h, { variant: "heading", as: "p", weight: "semibold" }).children(
+        options.title
+      ),
+      Text(h, { as: "p", tone: "muted" }).children(options.description),
       options.action &&
         h.button
           .attr("type", "button")

@@ -235,7 +235,7 @@ Whoever merges `main` adds a `pending` row for every new old test file and updat
 | `tests/playground/wallet/playground-wallet.test.ts`                                         | ported → `tests/playground/wallet/playground-wallet.test.ts`                                                                                                  |               |
 | `tests/playground/widget-props.dom.test.ts`                                                 | ported → `tests/playground/host-input.test.ts`                                                                                                                |               |
 | `tests/public-api/public-api-conformance.test.ts`                                           | pending                                                                                                                                                       |               |
-| `tests/public-api/theme.test.ts`                                                            | pending                                                                                                                                                       |               |
+| `tests/public-api/theme.test.ts`                                                            | dropped: `theme` is removed from the contract (spec §2)                                                                                                       |               |
 | `tests/resources/action-simulation/action-simulation.test.ts`                               | ported → `tests/queries/action-simulation/action-simulation.test.ts`                                                                                          |               |
 | `tests/resources/activity-history/activity-history.test.ts`                                 | pending                                                                                                                                                       |               |
 | `tests/resources/campaign-rewards/campaign-rewards.test.ts`                                 | pending                                                                                                                                                       |               |
@@ -265,7 +265,7 @@ Whoever merges `main` adds a `pending` row for every new old test file and updat
 | `tests/scripts/generated-schema-safety.test.ts`                                             | pending                                                                                                                                                       |               |
 | `tests/scripts/host-bundler-output.test.ts`                                                 | pending                                                                                                                                                       |               |
 | `tests/scripts/module-cycle-policy.test.ts`                                                 | ported → `tests/scripts/module-cycle-policy.test.ts`                                                                                                          |               |
-| `tests/scripts/oxlint/design-system-plugin.test.ts`                                         | pending                                                                                                                                                       |               |
+| `tests/scripts/oxlint/design-system-plugin.test.ts`                                         | ported → `tests/scripts/oxlint/design-system-plugin.test.ts`                                                                                                  |               |
 | `tests/scripts/oxlint/effect-plugin.test.ts`                                                | ported → `tests/scripts/oxlint/effect-plugin.test.ts`                                                                                                         |               |
 | `tests/scripts/oxlint/layout-plugin.test.ts`                                                | ported → `tests/scripts/oxlint/layout-plugin.test.ts`                                                                                                         |               |
 | `tests/scripts/oxlint/widget-plugin.test.ts`                                                | ported → `tests/scripts/oxlint/widget-plugin.test.ts`                                                                                                         |               |
@@ -363,12 +363,12 @@ Whoever merges `main` adds a `pending` row for every new old test file and updat
 | `tests/ui/components/modal.browser.test.tsx`                                                | pending                                                                                                                                                       |               |
 | `tests/ui/components/scroll-area.browser.test.tsx`                                          | pending                                                                                                                                                       |               |
 | `tests/ui/patterns/split-view.browser.test.tsx`                                             | pending                                                                                                                                                       |               |
-| `tests/ui/primitives/layout.browser.test.tsx`                                               | pending                                                                                                                                                       |               |
-| `tests/ui/primitives/text.browser.test.tsx`                                                 | pending                                                                                                                                                       |               |
+| `tests/ui/primitives/layout.browser.test.tsx`                                               | ported → `tests/ui/primitives.browser.test.ts`                                                                                                                |               |
+| `tests/ui/primitives/text.browser.test.tsx`                                                 | ported → `tests/ui/primitives.browser.test.ts`                                                                                                                |               |
 | `tests/ui/reduced-motion.browser.test.tsx`                                                  | pending                                                                                                                                                       |               |
-| `tests/ui/theme/reset.test.ts`                                                              | pending                                                                                                                                                       |               |
+| `tests/ui/theme/reset.test.ts`                                                              | ported → `tests/ui/theme/reset.test.ts`                                                                                                                       |               |
 | `tests/ui/theme/theme-root.browser.test.tsx`                                                | pending                                                                                                                                                       |               |
-| `tests/ui/tokens/color-contrast.test.ts`                                                    | pending                                                                                                                                                       |               |
+| `tests/ui/tokens/color-contrast.test.ts`                                                    | ported → `tests/ui/tokens/color-contrast.test.ts`                                                                                                             |               |
 | `tests/utils/pointer-isolation.browser.test.ts`                                             | pending                                                                                                                                                       |               |
 | `tests/utils/test-extend.dom.test.ts`                                                       | pending                                                                                                                                                       |               |
 | `tests/utils/test-kits.test.ts`                                                             | pending                                                                                                                                                       |               |
@@ -384,3 +384,20 @@ Added before porting (issue 03); the issue that ports each area makes it pass on
 | `tests/journeys/page-views.browser.test.ts`               | pending       |
 | `tests/journeys/wallet-modal-steps-aside.browser.test.ts` | pending       |
 | `tests/journeys/zerion-chain-picker.browser.test.ts`      | pending       |
+
+## Story files
+
+Storybook is removed (spec §6): each old story file (`packages/widget/src/ui`) is replaced by the Cases of its part, which `tests/ui/cases.browser.test.ts` mounts in every color scheme and Appearance Preset and the playground's `?gallery` page shows. `check-hygiene:test-ledger` does not read this table.
+
+| Old story file                                  | Status                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------- |
+| `src/ui/artwork/logo.stories.tsx`               | replaced by → `src/ui/artwork/artwork.cases.ts`            |
+| `src/ui/artwork/morpho-mark.stories.tsx`        | replaced by → `src/ui/artwork/artwork.cases.ts`            |
+| `src/ui/artwork/spot.stories.tsx`               | replaced by → `src/ui/artwork/artwork.cases.ts`            |
+| `src/ui/primitives/box.stories.tsx`             | replaced by → `src/ui/primitives/box.cases.ts`             |
+| `src/ui/primitives/grid.stories.tsx`            | replaced by → `src/ui/primitives/grid.cases.ts`            |
+| `src/ui/primitives/icon.stories.tsx`            | replaced by → `src/ui/primitives/icon.cases.ts`            |
+| `src/ui/primitives/inline-icon.stories.tsx`     | replaced by → `src/ui/primitives/inline-icon.cases.ts`     |
+| `src/ui/primitives/stack.stories.tsx`           | replaced by → `src/ui/primitives/stack.cases.ts`           |
+| `src/ui/primitives/text.stories.tsx`            | replaced by → `src/ui/primitives/text.cases.ts`            |
+| `src/ui/primitives/visually-hidden.stories.tsx` | replaced by → `src/ui/primitives/visually-hidden.cases.ts` |

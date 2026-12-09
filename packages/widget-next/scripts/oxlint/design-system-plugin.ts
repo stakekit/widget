@@ -1,14 +1,21 @@
 /**
  * Design System rules (ADR draft 0015): outside `ui/`, nothing draws
  * elements with `h.*` or styles them (`.class`, `.style`, `sx`); inside it,
- * styles read colors and design values from tokens. Rewritten from the old
- * package's rules for Effect UI's `h` builders.
+ * styles read colors and design values from tokens; everywhere, `data-sk-*`
+ * attributes come from `skAttributes`. Rewritten from the old package's rules
+ * for Effect UI's `h` builders.
  *
  * Like the reference console's markup rules, a builder is recognised by the
  * convention that every view receives Effect UI's element helper as `h`.
  */
 import { Html } from "effect/ui/html";
 
+import {
+  isKnownSkAttributeReference,
+  skAttributeMarker,
+  skAttributeReferences,
+  unknownSkAttributeReferences,
+} from "../styles/sk-attribute-references.ts";
 import {
   excluding,
   type FileScope,
@@ -19,6 +26,7 @@ import {
   type Node,
   type Rule,
   scopedRule,
+  sourceAndTestFiles,
   sourceFiles,
 } from "./rule.ts";
 
@@ -297,13 +305,122 @@ const noRawDesignValue: Rule = scopedRule(designSystemStyleFiles, (context) => {
   return { Literal: check, TemplateLiteral: check };
 });
 
+/**
+ * Source and tests outside these rules' own tests, whose snippets misspell
+ * attributes on purpose.
+ */
+const skAttributeFiles: FileScope = excluding(sourceAndTestFiles, [
+  "tests/scripts/oxlint/design-system-plugin.test.ts",
+]);
+
+/** A string, or a template literal with no substitutions, as its text. */
+const staticText = (node: Node): string | undefined => {
+  if (isString(node)) return node.value;
+  return node.type === "TemplateLiteral" && node.expressions.length === 0
+    ? literalTexts(node)[0]
+    : undefined;
+};
+
+/**
+ * The name and value an element builder writes: `.attr("data-sk-x", value)`,
+ * or a `.attrs({ "data-sk-x": value })` entry. The value is `undefined`
+ * unless it is static text.
+ */
+const writtenAttribute = (
+  node: Node
+): Readonly<{ name: string; value: string | undefined }> | undefined => {
+  if (
+    node.type === "CallExpression" &&
+    memberName(node.callee) === "attr" &&
+    node.arguments[0] !== undefined
+  ) {
+    const name = staticText(node.arguments[0]);
+    const value = node.arguments[1];
+    return name === undefined
+      ? undefined
+      : { name, value: value === undefined ? undefined : staticText(value) };
+  }
+  const call = node.parent?.parent;
+  if (
+    isPair(node) &&
+    !node.computed &&
+    call?.type === "CallExpression" &&
+    memberName(call.callee) === "attrs"
+  ) {
+    const name = node.key.type === "Literal" ? staticText(node.key) : undefined;
+    return name === undefined
+      ? undefined
+      : { name, value: staticText(node.value) };
+  }
+  return undefined;
+};
+
+/** Every `data-sk-*` name and value written comes from `skAttributes`. */
+const knownSkAttribute: Rule = scopedRule(skAttributeFiles, (context) => {
+  const message =
+    "`data-sk-*` attributes and their values come from `skAttributes` (`ui/sk-attributes.ts`), and this one is not there. Fix the name or value, or add it to the list.";
+  const checkText = (node: Node) => {
+    if (
+      literalTexts(node).some(
+        (text) => unknownSkAttributeReferences(text).length > 0
+      )
+    ) {
+      context.report({ node, message });
+    }
+  };
+  // `h.div.attr("data-sk-tabs-indicator", "pill")`: a known name whose
+  // static value it does not list. An unknown name is a literal checkText
+  // reports.
+  const checkWritten = (node: Node) => {
+    const written = writtenAttribute(node);
+    if (
+      written?.name.startsWith("data-sk-") === true &&
+      unknownSkAttributeReferences(written.name).length === 0 &&
+      !isKnownSkAttributeReference(written)
+    ) {
+      context.report({ node, message });
+    }
+  };
+  return {
+    Literal: checkText,
+    TemplateLiteral: checkText,
+    CallExpression: checkWritten,
+    Property: checkWritten,
+  };
+});
+
+/**
+ * A `stylex.when` condition on a `data-sk-*` attribute names the marker of
+ * the element that carries it.
+ */
+const skAttributeMarkerRule: Rule = scopedRule(skAttributeFiles, (context) => {
+  const message =
+    "A `stylex.when` condition on a `data-sk-*` attribute names the marker of the element that carries it, as `skAttributes` lists (`ui/sk-attributes.ts`); any other marker never matches.";
+  return {
+    CallExpression(node) {
+      if (!isStylexWhen(node)) return;
+      const [selector, marker] = node.arguments;
+      if (selector === undefined) return;
+      const markers = literalTexts(selector)
+        .flatMap(skAttributeReferences)
+        .flatMap((found) => skAttributeMarker(found) ?? []);
+      const named = marker?.type === "Identifier" ? marker.name : undefined;
+      if (markers.some((expected) => expected !== named)) {
+        context.report({ node, message });
+      }
+    },
+  };
+});
+
 export default {
   meta: { name: "design-system" },
   rules: {
+    "known-sk-attribute": knownSkAttribute,
     "no-class-name-or-style-outside-design-system":
       noClassNameOrStyleOutsideDesignSystem,
     "no-color-literal-in-design-system": noColorLiteralInDesignSystem,
     "no-html-element-outside-design-system": noHtmlElementOutsideDesignSystem,
     "no-raw-design-value": noRawDesignValue,
+    "sk-attribute-marker": skAttributeMarkerRule,
   },
 };

@@ -1,0 +1,40 @@
+/*
+ * The Widget's scoped reset: the one global stylesheet the Design System owns.
+ * It reaches the element's shadow root with the StyleX rules (spec §6): the
+ * build splits it into the shadow sheet, and in dev and tests the shadow
+ * mirror registers it (`vite/stylex.ts`).
+ *
+ * Every rule applies only inside the theme root (`data-sk-root`), and
+ * `:where()` adds no specificity, so every StyleX class beats the reset.
+ * Host stylesheets do not cross the shadow boundary; inherited properties
+ * stop at the theme root, which sets its own.
+ */
+:where([data-sk-root]) * {
+  margin: 0;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where([data-sk-root]) :where(button, input, select, textarea) {
+  font-family: inherit;
+  font-size: 100%;
+}
+
+:where([data-sk-root]) input {
+  background: transparent;
+}
+
+:where([data-sk-root]) button {
+  all: unset;
+  cursor: pointer;
+}
+
+:where([data-sk-root]) input::-webkit-outer-spin-button,
+:where([data-sk-root]) input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+:where([data-sk-root]) input:where([type="number"]) {
+  -moz-appearance: textfield;
+}

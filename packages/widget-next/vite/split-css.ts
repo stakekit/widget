@@ -4,6 +4,8 @@ import path from "node:path";
 import postcss, { type AtRule } from "postcss";
 import type { Plugin } from "vite";
 
+import { shadowSelector } from "./shadow-selectors.ts";
+
 /**
  * Where the element's stylesheets go in the built code: string literals in
  * `src/app/element/stylesheets.ts`, replaced once StyleX has written its CSS.
@@ -32,17 +34,10 @@ const descriptor = (rule: AtRule, name: string) => {
   return value;
 };
 
-const htmlBody = /^html\s+body\s+/u;
-const rootCompound = /\S:root\b/u;
-
 /**
  * Splits compiled StyleX CSS into the two parts spec §6 names:
  *
- * - the shadow part: `:root` becomes `:host`, so the token defaults sit on the
- *   element and reach slotted content too; a compound on `:root` (a
- *   `createTheme` class on the document root, `.x.y:root`) is dropped, since
- *   the theme class alone matches the theme root; an `html body` prefix (the
- *   reset) is dropped;
+ * - the shadow part: every selector as `shadowSelector` maps it;
  * - the page part: `@property` rules as `CSS.registerProperty` definitions
  *   and `@font-face` rules as text, which shadow trees ignore.
  */
@@ -69,12 +64,9 @@ export const splitCss = (
     }
   });
   root.walkRules((rule) => {
-    const selectors = rule.selectors
-      .map((selector) => selector.replace(htmlBody, ""))
-      .flatMap((selector) => {
-        if (selector.trim() === ":root") return [":host"];
-        return rootCompound.test(selector) ? [] : [selector];
-      });
+    const selectors = rule.selectors.flatMap(
+      (selector) => shadowSelector(selector) ?? []
+    );
     if (selectors.length === 0) rule.remove();
     else rule.selectors = [...new Set(selectors)];
   });

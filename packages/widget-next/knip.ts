@@ -17,6 +17,10 @@ export default {
   ],
   project: [
     "src/**/*.ts!",
+    // The Design System's Cases: read by the Case test and the playground's
+    // gallery, never by an entry.
+    "!src/ui/**/*.cases.ts!",
+    "!src/ui/{cases,case-samples}.ts!",
     "playground/**/*.ts",
     "scripts/**/*.{ts,mts}",
     "tests/**/*.{ts,tsx}",

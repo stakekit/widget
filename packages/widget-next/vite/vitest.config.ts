@@ -113,7 +113,7 @@ export default mergeConfig(
           // widget/no-module-mock-in-shared-test rejects one.
           extends: true,
           cacheDir: testCacheDir("unit"),
-          plugins: [stylexPlugin("runtime")],
+          plugins: [...stylexPlugin("runtime")],
           test: {
             name: "unit",
             environment: "node",
@@ -126,10 +126,14 @@ export default mergeConfig(
         {
           extends: true,
           cacheDir: testCacheDir("browser"),
-          plugins: [stylexPlugin("runtime")],
+          plugins: [...stylexPlugin("runtime")],
           // Optimized up front: discovering it mid-run reloads the test page.
           optimizeDeps: {
-            include: ["@effect/vitest", "@stylexjs/stylex/lib/stylex-inject"],
+            include: [
+              "@effect/vitest",
+              "@stylexjs/stylex/lib/stylex-inject",
+              "axe-core",
+            ],
           },
           test: {
             name: "browser",
@@ -175,7 +179,7 @@ export default mergeConfig(
         {
           extends: true,
           cacheDir: testCacheDir("journeys-next"),
-          plugins: [stylexPlugin("runtime")],
+          plugins: [...stylexPlugin("runtime")],
           optimizeDeps: {
             include: ["@effect/vitest", "@stylexjs/stylex/lib/stylex-inject"],
           },

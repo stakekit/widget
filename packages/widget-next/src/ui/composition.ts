@@ -1,36 +1,25 @@
-import * as stylex from "@stylexjs/stylex";
+/**
+ * The Design System's composition interface, for application composition
+ * only (spec §6): the theme root and theme resolution for a color scheme,
+ * Appearance Preset, Presentation Settings and host Appearance; the
+ * operating system's display preferences; and the overlay stack.
+ */
 import { Context, Effect, Queue, Stream } from "effect";
 import { Subscription } from "effect/ui";
-import type { Html } from "effect/ui/html";
 
-import { sx } from "./sx.ts";
-import { color } from "./tokens/color.stylex.ts";
-import { font, fontSize, lineHeight } from "./tokens/typography.stylex.ts";
-
-const styles = stylex.create({
-  root: {
-    color: color.text,
-    display: "block",
-    fontFamily: font.sans,
-    fontSize: fontSize.body,
-    lineHeight: lineHeight.body,
-  },
-});
-
-/**
- * The theme root (spec §6): the element in the shadow root that carries the
- * widget's text defaults and `lang`. A minimal one until the Design System
- * foundations (07) add theme classes, Presentation Settings and Appearance
- * variables.
- */
-export const ThemeRoot = <M>(
-  h: Html.H<M>,
-  options: { readonly language: string | undefined }
-) =>
-  h.div
-    .attr("data-sk-root", "")
-    .attr("lang", options.language)
-    .pipe(sx(styles.root));
+export {
+  appearancePresets,
+  presetColorScheme,
+  resolveColorRoles,
+} from "./theme/appearance-presets.ts";
+export type { ColorScheme } from "./theme/color-schemes.ts";
+export { DisplayPreferences } from "./theme/display-preferences.ts";
+export {
+  type PresentationSettings,
+  ThemeRoot,
+  type ThemeSettings,
+} from "./theme/theme-root.ts";
+export type { ColorRole } from "./tokens/color.stylex.ts";
 
 type OverlayEntry = Readonly<{ escape: () => void }>;
 

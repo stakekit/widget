@@ -16,11 +16,38 @@ export const font = stylex.defineVars({
   figure: systemSans,
 });
 
+/**
+ * Letter spacing: the large `display` figures draw tighter than their
+ * glyphs' default, as large type does.
+ */
+export const tracking = stylex.defineConsts({
+  display: "-0.02em",
+});
+
 /** A host may lighten or strengthen the scale. */
 export const fontWeight = stylex.defineVars({
   regular: "400",
   medium: "500",
   semibold: "600",
+});
+
+/**
+ * The weight of the big figures a page leads with, the `display` role and
+ * the amount being entered. An Appearance Preset may set it apart from the
+ * scale, such as a regular-weight amount over semibold headings.
+ */
+export const figureWeight = stylex.defineVars({
+  display: "600",
+});
+
+/**
+ * The `heading` role's weight: a step of the scale under the title's
+ * `semibold`, `medium`, so the two read apart. The theme root sets it from
+ * the scale beside the preset's and host's weights, so they reach it; an
+ * Appearance Preset may keep its headings at `semibold`, as Utila does.
+ */
+export const roleWeight = stylex.defineVars({
+  heading: "500",
 });
 
 /**

@@ -1,6 +1,9 @@
 import { Schema } from "effect";
-import { UiSchema } from "effect/ui";
+import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+
+import type { HostProfile } from "#legacy/services/config/host-profile.ts";
+import type { WidgetLayout } from "#legacy/services/config/widget-config-model.ts";
 
 import type { WidgetConfig } from "../services/config/widget-config.ts";
 import type { ChainState } from "../services/host-events/host-events.ts";
@@ -8,7 +11,12 @@ import {
   standaloneTranslator,
   type Translator,
 } from "../services/translation/widget-translation.ts";
-import { ThemeRoot } from "../ui/composition.ts";
+import {
+  DisplayPreferences,
+  type PresentationSettings,
+  ThemeRoot,
+  type ThemeSettings,
+} from "../ui/composition.ts";
 import { HostSlot, WidgetFrame, WidgetNotice } from "../ui/index.ts";
 import {
   type InstanceSeed,
@@ -121,17 +129,83 @@ export const unavailableNotice = <M>(h: Html.H<M>, { t }: Translator) =>
   });
 
 /**
+ * Each Layout's Presentation Settings, before the Host Profile's overrides.
+ * The Design System names the settings after the difference, never the Layout.
+ */
+const layoutPresentation: Readonly<Record<WidgetLayout, PresentationSettings>> =
+  {
+    Compact: {
+      callToActionSize: "lg",
+      gutter: "md",
+      surfaceStyle: "filled",
+      tabsIndicator: "underline",
+    },
+    Dashboard: {
+      callToActionSize: "md",
+      gutter: "lg",
+      surfaceStyle: "filled",
+      tabsIndicator: "pill",
+    },
+  };
+
+/** A Layout's Presentation Settings under the Host Profile's overrides. */
+const presentationSettings = (
+  layout: WidgetLayout,
+  hostProfile: Pick<HostProfile, "presentation">
+): PresentationSettings => ({
+  ...layoutPresentation[layout],
+  ...hostProfile.presentation,
+});
+
+/** The look of a notice shown without a Widget Configuration. */
+const defaultPresentation: PresentationSettings = presentationSettings(
+  "Compact",
+  { presentation: {} }
+);
+
+/**
+ * The theme for the root's state (spec §6): the Widget Configuration's
+ * Appearance, Host Profile and Layout once one is accepted, the light default
+ * before. A `system` color scheme follows the operating system's.
+ */
+const themeSettingsOf = (
+  state: RootState,
+  systemColorScheme: ThemeSettings["colorScheme"]
+): ThemeSettings => {
+  if (state._tag !== "Ready") {
+    return {
+      appearance: {},
+      appearancePreset: "default",
+      colorScheme: "light",
+      presentation: defaultPresentation,
+    };
+  }
+  const { appearance, hostProfile, layout } = state.configuration;
+  return {
+    appearance,
+    appearancePreset: hostProfile.appearancePreset,
+    colorScheme:
+      appearance.colorScheme === "system"
+        ? systemColorScheme
+        : appearance.colorScheme,
+    presentation: presentationSettings(layout, hostProfile),
+  };
+};
+
+/**
  * The root the element mounts (spec §4): the theme root, the frame and the
  * `footer` slot, and inside the frame the Widget Instance, or a notice when
  * there is none. It owns the state the host's methods change; a failure of
  * the Widget Instance becomes the widget-unavailable notice and `yield-error`.
+ * It hosts the operating system's display preferences.
  */
-export const Root = Html.component({
+const RootNoDeps = Html.component({
   name: "YieldWidget",
   props: Schema.Struct({ state: RootStateSchema }),
   model: RootModel,
   message: RootMessage,
   events: RootEvents,
+  reads: { display: DisplayPreferences },
 }).make({
   init: () => ({
     selectedChainId: null,
@@ -187,6 +261,7 @@ export const Root = Html.component({
     };
     const ready = state._tag === "Ready" ? state.configuration : undefined;
     return ThemeRoot(h, {
+      ...themeSettingsOf(state, h.reads.display.colorScheme),
       language: state._tag === "Unavailable" ? state.language : ready?.language,
     }).children(
       WidgetFrame(h, { layout: ready?.layout }).children(...content()),
@@ -194,3 +269,5 @@ export const Root = Html.component({
     );
   },
 });
+
+export const Root = Component.provide(RootNoDeps, [DisplayPreferences]);
