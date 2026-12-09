@@ -301,7 +301,11 @@ type FrameWidth = keyof typeof widthStyles;
  * under reduced motion. A component: it owns whether it has opened, and
  * sends `onRevealed` once open.
  */
-export const WidgetFrame = <M, RH = never, RP = never>(
+export const WidgetFrame = <
+  M,
+  const H extends View.Input<M, unknown> = undefined,
+  RP = never,
+>(
   h: Html.H<M>,
   {
     width = "narrow",
@@ -344,7 +348,7 @@ export const WidgetFrame = <M, RH = never, RP = never>(
     /** Rendered as `data-layout`. */
     layout?: string | undefined;
     /** Above the page, such as the wallet controls and tabs. */
-    header?: View.Input<M, RH>;
+    header?: H;
     /** The footer's text before the brand name, such as "Powered by". */
     poweredByLabel: string;
     /** The brand the footer names after the label, such as "StakeKit". */

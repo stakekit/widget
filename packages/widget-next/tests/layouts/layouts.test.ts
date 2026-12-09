@@ -4,11 +4,14 @@ import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
 
+import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
+
 import {
   completedMountAnimationStep,
   MountAnimationKey,
 } from "../../src/features/mount-animation/index.ts";
 import { TrackEvent } from "../../src/features/tracking/views.ts";
+import { WalletKey } from "../../src/features/wallet/views.ts";
 import {
   WidgetInstanceKey,
   type WidgetInstanceShare,
@@ -23,11 +26,13 @@ import { CompactRoute, DashboardRoute } from "../../src/layouts/routes.ts";
 import type { HostInput } from "../../src/services/config/host-configuration.ts";
 import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
 import { instanceSeed } from "../support/instance-seed.ts";
+import { connectedWallet, walletShare } from "../support/wallet.ts";
 
 const frame = {
   revealOnMount: true,
   poweredByLabel: "Powered by",
   brandName: "StakeKit",
+  walletScope: null,
 };
 
 const share = (host: HostInput = { apiKey: "key" }) =>
@@ -49,7 +54,8 @@ const compact = (initialPath: string, mountAnimation = mounting) =>
     });
     return s
       .shared(WidgetInstanceKey, yield* share())
-      .shared(MountAnimationKey, mountAnimation);
+      .shared(MountAnimationKey, mountAnimation)
+      .shared(WalletKey, walletShare());
   });
 
 describe("CompactLayout", () => {
@@ -156,11 +162,32 @@ describe("CompactLayout", () => {
       s.shared(
         WidgetInstanceKey,
         yield* share({ apiKey: "key", disableAutoScrollToTop: true })
-      ).shared(MountAnimationKey, mounted);
+      )
+        .shared(MountAnimationKey, mounted)
+        .shared(WalletKey, walletShare());
 
       s.send({ _tag: "ChangedRoute", route: CompactRoute.EarnReview() });
       assert.strictEqual(s.model.scroll, "idle");
       s.send({ _tag: "ExitedPages" }).expectNone();
+    })
+  );
+});
+
+describe("CompactLayout tab warming", () => {
+  const scope = walletScopeFromState(connectedWallet());
+  const warms = (subscriptions: ReadonlyArray<string>) =>
+    subscriptions.some((key) => key.startsWith("warm-tabs:"));
+
+  it.effect("warms the tabs of the connected wallet's scope", () =>
+    Effect.gen(function* () {
+      const s = yield* compact("/positions");
+      assert.isFalse(warms(s.subscriptions));
+
+      s.props((props) => ({ ...props, walletScope: scope }));
+      assert.isTrue(warms(s.subscriptions));
+
+      s.props((props) => ({ ...props, walletScope: null }));
+      assert.isFalse(warms(s.subscriptions));
     })
   );
 });
@@ -176,6 +203,7 @@ describe("CompactLayout view", () => {
       review
         .shared(WidgetInstanceKey, yield* share())
         .shared(MountAnimationKey, mounted)
+        .shared(WalletKey, walletShare())
         .expect(back)
         .toExist();
     })
@@ -191,10 +219,9 @@ describe("DashboardLayout", () => {
           initialPath: "/borrow",
           ...frame,
         });
-        s.shared(WidgetInstanceKey, yield* share()).shared(
-          MountAnimationKey,
-          mounting
-        );
+        s.shared(WidgetInstanceKey, yield* share())
+          .shared(MountAnimationKey, mounting)
+          .shared(WalletKey, walletShare());
         assert.deepStrictEqual(s.model.route, DashboardRoute.Borrow());
 
         s.send({ _tag: "RevealedFrame" });

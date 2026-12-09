@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { GeoBlockService } from "#legacy/services/geoblocking.ts";
 import type { InitParams } from "#legacy/services/wallet/init-params.ts";
 import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
+import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
 import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
 
 import { walletChainState } from "../features/wallet/index.ts";
@@ -232,6 +233,7 @@ export const WalletScopeNoDeps = Html.component({
         ),
         poweredByLabel: t("shared.powered_by_label"),
         brandName: t("shared.stake_kit"),
+        walletScope: walletScopeFromState(wallet.connection),
       },
     };
     return Box(h).children(

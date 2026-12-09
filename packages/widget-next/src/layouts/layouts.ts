@@ -2,12 +2,23 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { Command, Component, Router, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+
 import {
   completedMountAnimationStep,
   MountAnimationKey,
 } from "../features/mount-animation/index.ts";
 import { type DetailsTab, detailsTabOf } from "../features/navigation/index.ts";
 import { trackEvent } from "../features/tracking/views.ts";
+import {
+  type HeaderWalletControls,
+  headerWalletControls,
+} from "../features/wallet/index.ts";
+import {
+  DisconnectButton,
+  WalletHeader,
+  WalletKey,
+} from "../features/wallet/views.ts";
 import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
 import {
   CompactHeader,
@@ -19,11 +30,16 @@ import {
   HostWindow,
   widgetRouterLayer,
 } from "../services/navigation/router.ts";
-import { HostSlot, PageTransition, WidgetFrame } from "../ui/index.ts";
+import type { Translator } from "../services/translation/widget-translation.ts";
+import { HostSlot, PageTransition, Stack, WidgetFrame } from "../ui/index.ts";
 import { compactPages, dashboardPages } from "./route-tables.ts";
 import { CompactRoute, DashboardRoute } from "./routes.ts";
 import { shellOwners } from "./shell-owners.ts";
 import { tabPrefetchLanding, tabWarming } from "./tab-prefetch.ts";
+
+const WalletScopeSchema = Schema.declare(
+  (value: unknown): value is WalletScopeKey => value instanceof WalletScopeKey
+);
 
 const LayoutProps = Schema.Struct({
   /** The first route of the Widget Instance (the `tab` init param). */
@@ -33,6 +49,8 @@ const LayoutProps = Schema.Struct({
   /** The frame footer's copy: "Powered by" and the brand. */
   poweredByLabel: Schema.String,
   brandName: Schema.String,
+  /** The connected wallet's scope, whose tabs the Layout warms. */
+  walletScope: Schema.NullOr(WalletScopeSchema),
 });
 
 /**
@@ -91,7 +109,7 @@ const changedRoute = <R extends { readonly _tag: string }>(
  * mount animation is done, so the first page's settling does not ease the
  * frame meanwhile.
  */
-const layoutFrame = <M, R>(
+const layoutFrame = <M, R = never, RH = never>(
   h: Html.H<M>,
   props: typeof LayoutProps.Type,
   options: Readonly<{
@@ -100,7 +118,7 @@ const layoutFrame = <M, R>(
     path: string;
     page: string;
     mountAnimation: Readonly<{ finished: boolean; revealReady: boolean }>;
-    header?: View.Content<M> | undefined;
+    header?: View.Content<M, RH> | undefined;
     onRevealed: M;
     onExitComplete: M;
     drawPage: (page: string) => View.Input<M, R>;
@@ -137,6 +155,50 @@ const layoutFrame = <M, R>(
   });
 };
 
+/**
+ * The Compact header with the wallet's controls: the network and account
+ * pills in the middle, the disconnect button at the end.
+ */
+const compactHeader = <M>(
+  h: Html.H<M>,
+  {
+    translator,
+    onBack,
+    controls,
+  }: Readonly<{
+    translator: Translator;
+    onBack: M | undefined;
+    controls: HeaderWalletControls;
+  }>
+) =>
+  CompactHeader(h, {
+    translator,
+    onBack,
+    wallet:
+      (controls.network || controls.account) &&
+      WalletHeader(h, { controls, size: "sm" }),
+    // The old header asked through Leave Confirmation while a flow is
+    // leave-guarded; that guard arrives with Steps (20).
+    disconnect:
+      controls.disconnect && DisconnectButton(h, { key: "disconnect" }),
+  });
+
+/**
+ * The Dashboard Layout's wallet controls in one row: the network and
+ * account pills, sized to the tabs' row, and the disconnect button. Without
+ * a wallet it leaves nothing. The Dashboard Layout (28) sets it at the end
+ * of the tabs' row.
+ */
+const dashboardHeader = <M>(h: Html.H<M>, controls: HeaderWalletControls) =>
+  controls.network || controls.account || controls.disconnect
+    ? Stack(h, { direction: "row", align: "center", gap: 8 })
+        .attr("data-testid", "header")
+        .children(
+          WalletHeader(h, { controls, size: "tabs" }),
+          controls.disconnect && DisconnectButton(h, { key: "disconnect" })
+        )
+    : undefined;
+
 const CompactMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: CompactRoute },
   RevealedFrame: {},
@@ -170,7 +232,11 @@ export const CompactLayoutNoDeps = Html.component({
     firstTab: Schema.NullOr(Schema.String),
   }),
   message: CompactMessage,
-  reads: { mountAnimation: MountAnimationKey, instance: WidgetInstanceKey },
+  reads: {
+    mountAnimation: MountAnimationKey,
+    instance: WidgetInstanceKey,
+    wallet: WalletKey,
+  },
 }).make({
   init: ($) => {
     const route = Option.getOrElse(
@@ -223,22 +289,21 @@ export const CompactLayoutNoDeps = Html.component({
           )
         : $.model,
   },
-  subscriptions: ({ model }) => [
+  subscriptions: ({ model, props }) => [
     Router.subscription(CompactRoute, model.route, (route) =>
       CompactMessage.ChangedRoute({ route })
     ),
     ...tabWarming({
       borrowEnabled: false,
-      // The wallet Feature (14) supplies the connected Wallet Scope, and
-      // Earn (17) when its token catalog is ready.
-      scope: undefined,
+      scope: props.walletScope ?? undefined,
+      // Earn (17) says when its token catalog is ready.
       earnTokensReady: false,
       borrowMarketsReady: false,
       landing: tabPrefetchLanding(CompactRoute.printPath(model.route)),
     }),
   ],
   view: (h, { route, firstTab }) => {
-    const { mountAnimation, instance } = h.reads;
+    const { mountAnimation, instance, wallet } = h.reads;
     const { configuration, translator } = instance;
     const tab = detailsTabOf(route._tag);
     const tabPage = (selected: DetailsTab) => {
@@ -257,10 +322,14 @@ export const CompactLayoutNoDeps = Html.component({
       path: CompactRoute.printPath(route),
       page: compactPages[route._tag],
       mountAnimation,
-      header: CompactHeader(h, {
+      header: compactHeader(h, {
         translator,
         onBack: tab === null ? CompactMessage.PressedBack() : undefined,
-        // The wallet Feature (14) fills `wallet` and `disconnect`.
+        controls: headerWalletControls({
+          placement: "row",
+          wallet,
+          configuration,
+        }),
       }),
       onRevealed: CompactMessage.RevealedFrame(),
       onExitComplete: CompactMessage.ExitedPages(),
@@ -305,7 +374,11 @@ export const DashboardLayoutNoDeps = Html.component({
   props: LayoutProps,
   model: Schema.Struct({ route: DashboardRoute, scroll: ScrollReset }),
   message: DashboardMessage,
-  reads: { mountAnimation: MountAnimationKey, instance: WidgetInstanceKey },
+  reads: {
+    mountAnimation: MountAnimationKey,
+    instance: WidgetInstanceKey,
+    wallet: WalletKey,
+  },
 }).make({
   init: ($) => ({
     route: Option.getOrElse(DashboardRoute.parse($.props.initialPath), () =>
@@ -348,12 +421,20 @@ export const DashboardLayoutNoDeps = Html.component({
     ),
   ],
   view: (h, { route }) =>
-    layoutFrame<typeof DashboardMessage.Type, never>(h, h.props, {
+    layoutFrame(h, h.props, {
       width: "wide",
       layout: "Dashboard",
       path: DashboardRoute.printPath(route),
       page: dashboardPages[route._tag],
       mountAnimation: h.reads.mountAnimation,
+      header: dashboardHeader(
+        h,
+        headerWalletControls({
+          placement: "tabs",
+          wallet: h.reads.wallet,
+          configuration: h.reads.instance.configuration,
+        })
+      ),
       onRevealed: DashboardMessage.RevealedFrame(),
       onExitComplete: DashboardMessage.ExitedPages(),
       drawPage: () => null,

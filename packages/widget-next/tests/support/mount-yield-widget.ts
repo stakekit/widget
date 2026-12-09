@@ -82,6 +82,7 @@ export type MountedYieldWidget = {
 const hookTestIds: Readonly<Record<string, string>> = {
   "chain-modal-container": "wallet-chain-trigger",
   "account-modal-container": "wallet-account-trigger",
+  header: "header",
 };
 
 const nextFrame = () => {

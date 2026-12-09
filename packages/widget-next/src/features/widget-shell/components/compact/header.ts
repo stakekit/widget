@@ -9,10 +9,11 @@ import { Box, Grid, IconButton, Stack } from "../../../../ui/index.ts";
  * controls centred and the disconnect button at its end. With none of them
  * to show, such as before a wallet connects on a tab page, it leaves no band.
  *
- * The wallet Feature (14) fills `wallet` (network and account, unless the
- * Host Profile `hidesHeaderWalletControl`) and `disconnect`.
+ * The Layout fills `wallet` (the wallet Feature's network and account
+ * pills, unless the Host Profile `hidesHeaderWalletControl`) and
+ * `disconnect`. Marked `data-testid="header"`.
  */
-export const CompactHeader = <M>(
+export const CompactHeader = <M, R = never>(
   h: Html.H<M>,
   {
     translator: { t },
@@ -23,8 +24,8 @@ export const CompactHeader = <M>(
     translator: Translator;
     /** Shown off the tab pages; sent by the back button. */
     onBack: NoInfer<M> | undefined;
-    wallet?: View.Input<M>;
-    disconnect?: View.Input<M>;
+    wallet?: View.Input<M, R>;
+    disconnect?: View.Input<M, R>;
   }>
 ) => {
   const hasWallet = wallet !== undefined && wallet !== null && wallet !== false;
@@ -32,18 +33,22 @@ export const CompactHeader = <M>(
     disconnect !== undefined && disconnect !== null && disconnect !== false;
   if (onBack === undefined && !hasWallet && !hasDisconnect) return undefined;
   // The wallet controls stay centred in the frame whatever the flanks hold.
-  return Grid(h, { columns: "flanked", align: "center", gap: 8 }).children(
-    Stack(h, { direction: "row", justify: "start" }).children(
-      onBack !== undefined &&
-        IconButton(h, {
-          icon: "CaretLeftIcon",
-          label: t("shared.back"),
-          onPress: onBack,
-        })
-    ),
-    hasWallet
-      ? Stack(h, { direction: "row", align: "center", gap: 8 }).children(wallet)
-      : Box(h),
-    Stack(h, { direction: "row", justify: "end" }).children(disconnect)
-  );
+  return Grid(h, { columns: "flanked", align: "center", gap: 8 })
+    .attr("data-testid", "header")
+    .children(
+      Stack(h, { direction: "row", justify: "start" }).children(
+        onBack !== undefined &&
+          IconButton(h, {
+            icon: "CaretLeftIcon",
+            label: t("shared.back"),
+            onPress: onBack,
+          })
+      ),
+      hasWallet
+        ? Stack(h, { direction: "row", align: "center", gap: 8 }).children(
+            wallet
+          )
+        : Box(h),
+      Stack(h, { direction: "row", justify: "end" }).children(disconnect)
+    );
 };
