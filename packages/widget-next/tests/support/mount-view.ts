@@ -7,7 +7,7 @@ import type { ThemeSettings } from "../../src/ui/composition.ts";
 import { caseStage } from "./case-stage.ts";
 
 /** The default theme: light, no preset, the Compact Layout's presentation. */
-const defaultTheme: ThemeSettings = {
+export const defaultTheme: ThemeSettings = {
   appearance: {},
   appearancePreset: "default",
   colorScheme: "light",

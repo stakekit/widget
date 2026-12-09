@@ -5,7 +5,11 @@ import { Html } from "effect/ui/html";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
-import { OverlayStack, overlayEntry } from "../../src/ui/composition.ts";
+import {
+  makeOverlayStack,
+  OverlayStack,
+  overlayEntry,
+} from "../../src/ui/composition.ts";
 
 const PopupMessage = UiSchema.TaggedEnum({ Closed: {} });
 
@@ -39,7 +43,7 @@ const Popups = Html.component({
     ),
 });
 
-const stack = OverlayStack.make();
+const stack = makeOverlayStack();
 
 layer(
   Layer.succeed(OverlayStack, stack).pipe(Layer.provideMerge(TestHost.layer())),

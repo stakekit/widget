@@ -35,6 +35,13 @@ export const pickerTriggerHeight = stylex.defineConsts({
   md: "44px",
 });
 
+/** Height caps a scroll area can take; unset, it fills its parent. */
+export const scrollAreaMaxHeight = stylex.defineConsts({
+  sm: "200px",
+  md: "320px",
+  lg: "480px",
+});
+
 /** Named widths, one per container size. */
 export const containerWidth = stylex.defineConsts({
   sm: "400px",

@@ -15,6 +15,9 @@ const browserTestPattern = "tests/**/*.browser.test.ts";
 const distTestPattern = "tests/**/*.dist.browser.test.ts";
 /** The element's tests also run in WebKit (Safari is in the browser floor). */
 const elementTestPattern = "tests/app/element/**/*.browser.test.ts";
+/** So do the popups' tests: focus, Escape and outside presses differ by engine. */
+const overlayTestPattern =
+  "tests/ui/components/{alert-dialog,info-tip,modal,overlays-in-host-dialogs,select,tooltip}.browser.test.ts";
 const journeysDir = path.join(packageRoot, "tests/journeys");
 const journeySupport = path.join(journeysDir, "support");
 
@@ -150,7 +153,7 @@ export default mergeConfig(
                 {
                   browser: "webkit",
                   provider: playwright(),
-                  include: [elementTestPattern],
+                  include: [elementTestPattern, overlayTestPattern],
                 },
               ],
             },

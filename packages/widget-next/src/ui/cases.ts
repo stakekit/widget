@@ -1,11 +1,3 @@
-/**
- * Every Design System Case (spec §6), for the browser test that mounts each
- * one in every color scheme and Appearance Preset, and for the playground's
- * `?gallery` page. A part's Cases sit beside it, in `*.cases.ts`; a new
- * Cases file joins `designSystemCases`.
- *
- * Test and gallery only: no entry imports it.
- */
 import * as stylex from "@stylexjs/stylex";
 import type { Case } from "effect/ui/testing";
 
@@ -14,6 +6,15 @@ import {
   MorphoMarkCases,
   SpotCases,
 } from "./artwork/artwork.cases.ts";
+/**
+ * Every Design System Case (spec §6), for the browser test that mounts each
+ * one in every color scheme and Appearance Preset, and for the playground's
+ * `?gallery` page. A part's Cases sit beside it, in `*.cases.ts`; a new
+ * Cases file joins `designSystemCases`.
+ *
+ * Test and gallery only: no entry imports it.
+ */
+import { AlertDialogCases } from "./components/alert-dialog.cases.ts";
 import {
   AvatarCases,
   IconAvatarCases,
@@ -35,17 +36,23 @@ import { DisclosureCases } from "./components/disclosure.cases.ts";
 import { DividerCases } from "./components/divider.cases.ts";
 import { ExternalLinkCases } from "./components/external-link.cases.ts";
 import { FieldCases, SearchInputCases } from "./components/field.cases.ts";
+import { InfoTipCases } from "./components/info-tip.cases.ts";
 import { ListRowCases } from "./components/list-row.cases.ts";
 import { MeterCases } from "./components/meter.cases.ts";
 import { MetricCases } from "./components/metric.cases.ts";
+import { ModalCases } from "./components/modal.cases.ts";
 import { NoticeCases } from "./components/notice.cases.ts";
+import { ScrollAreaCases } from "./components/scroll-area.cases.ts";
 import { SearchHighlightCases } from "./components/search-highlight.cases.ts";
+import { SelectCases } from "./components/select.cases.ts";
 import { StepsCases } from "./components/steps.cases.ts";
 import { TabsCases } from "./components/tabs.cases.ts";
 import {
   ChipGroupCases,
   SegmentedControlCases,
 } from "./components/toggles.cases.ts";
+import { TooltipCases } from "./components/tooltip.cases.ts";
+import { VirtualListCases } from "./components/virtual-list.cases.ts";
 import { BoxCases } from "./primitives/box.cases.ts";
 import { GridCases } from "./primitives/grid.cases.ts";
 import { IconCases } from "./primitives/icon.cases.ts";
@@ -109,6 +116,13 @@ export const designSystemCases: ReadonlyArray<GalleryCase> = [
   ...partCases("Disclosure", DisclosureCases),
   ...partCases("Steps", StepsCases),
   ...partCases("Tabs", TabsCases),
+  ...partCases("Tooltip", TooltipCases),
+  ...partCases("Select", SelectCases),
+  ...partCases("Modal", ModalCases),
+  ...partCases("AlertDialog", AlertDialogCases),
+  ...partCases("InfoTip", InfoTipCases),
+  ...partCases("ScrollArea", ScrollAreaCases),
+  ...partCases("VirtualList", VirtualListCases),
 ];
 
 /** A theme the Cases are checked in. */

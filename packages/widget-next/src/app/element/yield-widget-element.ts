@@ -29,7 +29,7 @@ import {
 } from "../../services/host-events/host-events.ts";
 import { HostWindow } from "../../services/navigation/router.ts";
 import { standaloneTranslator } from "../../services/translation/widget-translation.ts";
-import { OverlayStack } from "../../ui/composition.ts";
+import { makeOverlayStack, OverlayStack } from "../../ui/composition.ts";
 import {
   chainStateOf,
   type HelpType,
@@ -73,21 +73,32 @@ const isWalletListFactory = (value: unknown): value is WalletListFactory =>
   typeof value === "function";
 
 /**
+ * Whether Escape lands on a search field with a query, which clears it
+ * first (`SearchInput`): the popup around it closes on the next Escape.
+ */
+const clearsSearch = (target: EventTarget | undefined) =>
+  target instanceof HTMLInputElement &&
+  target.type === "search" &&
+  target.value !== "";
+
+/**
  * The element's window-capture `keydown` listener (spec §6): Escape pressed
  * inside the widget while one of its popups is open closes the topmost popup
  * and never reaches the host's listeners, such as a host dialog that would
  * close around the widget.
  */
 export const escapeGuard =
-  (element: Element, overlays: OverlayStack["Service"]) =>
+  (element: Element, overlays: OverlayStack) =>
   (event: KeyboardEvent): void => {
+    // The composed path sees through the shadow root; the window
+    // listener's target is the host element.
+    const path = event.composedPath();
     if (
       event.key !== "Escape" ||
       event.isComposing ||
       !overlays.isOpen() ||
-      // The composed path sees through the shadow root; the window
-      // listener's target is the host element.
-      !event.composedPath().includes(element)
+      !path.includes(element) ||
+      clearsSearch(path[0])
     ) {
       return;
     }
@@ -182,7 +193,7 @@ export class YieldWidgetElement extends HTMLElement {
   #connect: ConnectContext | undefined;
   #seed: InstanceSeed | undefined;
   /** The Widget Instance's open popups, for the Escape guard (spec §6). */
-  readonly #overlays = OverlayStack.make();
+  readonly #overlays = makeOverlayStack();
   /** Warnings already dispatched by this Widget Instance, by path and message. */
   #reported = new Set<string>();
   /** The chain state last dispatched, to dispatch only changes. */

@@ -1,0 +1,411 @@
+import * as stylex from "@stylexjs/stylex";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+import { VirtualList as KitVirtualList } from "effect/ui/kit";
+
+import { scrollStyles } from "../primitives/scroll.ts";
+import { Stack } from "../primitives/stack.ts";
+import { Text } from "../primitives/text.ts";
+import { sx } from "../sx.ts";
+import { color } from "../tokens/color.stylex.ts";
+import { layer } from "../tokens/layer.stylex.ts";
+import { radius } from "../tokens/radius.stylex.ts";
+import { scrollAreaMaxHeight } from "../tokens/size.stylex.ts";
+import { space } from "../tokens/space.stylex.ts";
+import { focusRingStyles } from "./focus-ring.ts";
+import { scrollFadeVars } from "./scroll-area.stylex.ts";
+import {
+  scrollPaneMaxHeightStyles,
+  scrollPaneStyles,
+} from "./scroll-pane-styles.ts";
+import { Spinner } from "./spinner.ts";
+
+/**
+ * A titled run of items; its title heads the run in the list. With
+ * `leading`, such as the token's avatar, the title shows in normal case
+ * after it; `caption`, such as "from 0.02%", aligns to the header's end.
+ */
+export type VirtualListGroup<M, T> = Readonly<{
+  key: string;
+  label: string;
+  leading?: View.Input<M>;
+  caption?: string | undefined;
+  items: ReadonlyArray<T>;
+}>;
+
+type ItemsOrGroups<M, T> =
+  | Readonly<{ items: ReadonlyArray<T>; groups?: never; stickyHeaders?: never }>
+  | Readonly<{
+      groups: ReadonlyArray<VirtualListGroup<M, T>>;
+      items?: never;
+      /** Keeps the current group's title at the top while its items scroll. */
+      stickyHeaders?: boolean;
+    }>;
+
+/** An option's element, such as a `ListRow` drawn as an option. */
+type OptionElement<M> = Html.Element<
+  M,
+  never,
+  Html.EventsOf<"div">,
+  HTMLDivElement,
+  "div"
+>;
+
+type ListOrListbox<M, T> =
+  | Readonly<{
+      listRole?: "list";
+      /** `index` counts items across groups; group titles do not count. */
+      renderItem: (item: T, index: number) => View.Input<M>;
+      renderOption?: never;
+      multiselectable?: never;
+    }>
+  | Readonly<{
+      /**
+       * The rows are options a combobox or listbox owner selects. The owner
+       * keeps the keyboard, so the scrolling region is no tab stop.
+       */
+      listRole: "listbox";
+      /** The option's own element, with the `option` role. */
+      renderOption: (item: T, index: number) => OptionElement<M>;
+      renderItem?: never;
+      /** Whether the listbox takes several choices. */
+      multiselectable?: boolean;
+    }>;
+
+export type VirtualListOptions<M, T> = ItemsOrGroups<M, T> &
+  ListOrListbox<M, T> &
+  Readonly<{
+    /** Tells two lists under one parent apart. */
+    key?: string;
+    /**
+     * Names the scrolling region, which keyboard users focus to scroll, or
+     * the listbox.
+     */
+    label: string;
+    getKey: (item: T) => string;
+    /** A row's expected height in pixels until it is measured. */
+    estimateSize?: number;
+    /** Caps the height; unset, the list fills its parent's height. */
+    maxHeight?: keyof typeof scrollPaneMaxHeightStyles;
+    /**
+     * With `maxHeight`, the list still asks its column for no more than the
+     * cap (or its rows' height when shorter), but grows past it into the
+     * space the column has left, and shrinks below it when the column is
+     * shorter. Its parent must be a column that stretches.
+     */
+    grow?: boolean;
+    /**
+     * The item, by the same index as `renderItem`, kept scrolled into view,
+     * such as the one arrow keys select.
+     */
+    activeIndex?: number | undefined;
+
+    /** The list element's id, for the control that owns it. */
+    listId?: string;
+    /**
+     * Sent when the last row comes into view while `hasMore` is set and no
+     * page is loading.
+     */
+    onEndReached?: M | undefined;
+    hasMore?: boolean;
+    /** Shows a spinner under the rows and holds `onEndReached`. */
+    loadingMore?: boolean;
+    /** Names the spinner while more items load. */
+    loadingMoreLabel?: string | undefined;
+  }>;
+
+type Row<M, T> =
+  | Readonly<{
+      kind: "header";
+      key: string;
+      group: Omit<VirtualListGroup<M, T>, "items">;
+    }>
+  | Readonly<{ kind: "item"; key: string; item: T; index: number }>;
+
+const toRows = <M, T>(
+  options: ItemsOrGroups<M, T>,
+  getKey: (item: T) => string
+): ReadonlyArray<Row<M, T>> => {
+  if (options.groups === undefined) {
+    return options.items.map((item, index) => ({
+      kind: "item",
+      key: getKey(item),
+      item,
+      index,
+    }));
+  }
+  const groups = options.groups;
+  // Where each group's items start, counted across groups.
+  const starts = groups.map((_, index) =>
+    groups.slice(0, index).reduce((sum, group) => sum + group.items.length, 0)
+  );
+  return groups.flatMap(
+    ({ items, ...group }, groupIndex): ReadonlyArray<Row<M, T>> => [
+      { kind: "header", key: `group:${group.key}`, group },
+      ...items.map((item, offset): Row<M, T> => ({
+        kind: "item",
+        key: getKey(item),
+        item,
+        index: (starts[groupIndex] ?? 0) + offset,
+      })),
+    ]
+  );
+};
+
+/** A group's title, after its avatar, with its caption at the end. */
+const groupHeader = <M>(
+  h: Html.H<M>,
+  group: Omit<VirtualListGroup<M, unknown>, "items">
+) =>
+  Stack(h, { direction: "row", align: "center", gap: 8 }).children(
+    group.leading === undefined
+      ? null
+      : // The label names the group; its avatar is decoration.
+        h.span
+          .attr("aria-hidden", "true")
+          .pipe(sx(styles.headerLeading))
+          .children(group.leading),
+    h.span.pipe(sx(styles.headerLabel)).children(
+      group.leading === undefined
+        ? Text(h, {
+            variant: "overline",
+            tone: "muted",
+            as: "div",
+            truncate: true,
+          }).children(group.label)
+        : Text(h, { weight: "medium", truncate: true }).children(group.label)
+    ),
+    group.caption === undefined
+      ? null
+      : h.span.pipe(sx(styles.headerCaption)).children(
+          Text(h, {
+            variant: "caption",
+            tone: "muted",
+            numeric: true,
+          }).children(group.caption)
+        )
+  );
+
+/**
+ * A long list that renders only the rows in view (kit `VirtualList`), in a
+ * focusable scrolling region. Rows are measured, so they may wrap and grow
+ * as the container narrows. The region is a size container, so its rows'
+ * container sizes follow the list's width. Items may come in titled groups,
+ * whose current title sticks to the top while its items scroll, and more
+ * load when the last row scrolls into view. An edge that cuts rows off
+ * fades them out; a sticky group title marks the top edge instead.
+ */
+export const VirtualList = <M, T>(
+  h: Html.H<M>,
+  options: VirtualListOptions<M, T>
+) => {
+  const {
+    key,
+    label,
+    getKey,
+    estimateSize = 64,
+    maxHeight,
+    grow = false,
+    activeIndex,
+    listId,
+    onEndReached,
+    hasMore = false,
+    loadingMore = false,
+    loadingMoreLabel,
+  } = options;
+  const rows = toRows(options, getKey);
+  const listbox = options.listRole === "listbox";
+  const sticky = options.stickyHeaders === true;
+  const headers = rows.flatMap((row, index) =>
+    row.kind === "header" ? [index] : []
+  );
+  const activeRow =
+    activeIndex === undefined
+      ? -1
+      : rows.findIndex(
+          (row) => row.kind === "item" && row.index === activeIndex
+        );
+  return KitVirtualList(h, {
+    ...(key === undefined ? {} : { key }),
+    props: {
+      keys: rows.map((row) => row.key),
+      itemSize: estimateSize,
+      overscan: 8,
+      ...(sticky ? { sticky: headers } : {}),
+      ...(activeRow < 0
+        ? {}
+        : {
+            scrollTo: {
+              target: { _tag: "Index", index: activeRow },
+              align: "nearest",
+              id: activeRow,
+            },
+          }),
+      ...(listbox ? { scrollContainer: "nearest" } : {}),
+    },
+    onEmit: {
+      // Once a scroll to the end comes to rest, so one scroll asks once.
+      Scrolled: ({ last, scrolling }) =>
+        onEndReached !== undefined &&
+        !scrolling &&
+        hasMore &&
+        !loadingMore &&
+        rows.length > 0 &&
+        last >= rows.length - 1
+          ? onEndReached
+          : undefined,
+    },
+    view: (list) => {
+      const fade = dynamicStyles.fade(
+        sticky || list.atStart ? 0 : 24,
+        list.atEnd ? 0 : 24
+      );
+      const regionStyles = sx([
+        scrollPaneStyles.pane,
+        styles.root,
+        scrollStyles.stableGutter,
+        focusRingStyles.visible,
+        focusRingStyles.inset,
+        fade,
+        maxHeight && scrollPaneMaxHeightStyles[maxHeight],
+        maxHeight && grow && styles.grow,
+        maxHeight && grow && growBasisStyles[maxHeight],
+      ]);
+      const listElement = list
+        .list(
+          h.div
+            .attrs({
+              id: listId,
+              ...(listbox
+                ? {
+                    role: "listbox",
+                    "aria-label": label,
+                    "aria-multiselectable":
+                      options.multiselectable === true ? "true" : undefined,
+                  }
+                : {}),
+            })
+            .pipe(sx(styles.list))
+        )
+        .children(
+          list.items.map((rowIndex) => {
+            const row = rows[rowIndex];
+            if (row === undefined) return null;
+            if (row.kind === "item" && options.listRole === "listbox") {
+              return list.item({
+                element: options.renderOption(row.item, row.index),
+                index: rowIndex,
+              });
+            }
+            // The kit says where each row is in the set, so a title is a
+            // row of it too: a list's item, or a listbox's disabled option.
+            return list
+              .item({
+                element: h.div
+                  .key(row.key)
+                  .attrs(
+                    row.kind === "header" && listbox
+                      ? { role: "option", "aria-disabled": "true" }
+                      : { role: "listitem" }
+                  )
+                  .pipe(
+                    sx([
+                      row.kind === "header" && styles.header,
+                      row.kind === "header" && sticky && styles.stickyRow,
+                    ])
+                  ),
+                index: rowIndex,
+              })
+              .children(
+                row.kind === "header"
+                  ? groupHeader(h, row.group)
+                  : options.renderItem?.(row.item, row.index)
+              );
+          })
+        );
+      const loadingRow = loadingMore
+        ? h.div
+            .pipe(sx(styles.loadingMore))
+            .children(
+              Spinner(
+                h,
+                loadingMoreLabel === undefined
+                  ? {}
+                  : { label: loadingMoreLabel }
+              )
+            )
+        : null;
+      // As a listbox the owner keeps the keyboard, so the region is neither
+      // a tab stop, where the arrow keys would scroll but not select, nor a
+      // second named landmark.
+      return listbox
+        ? h.div
+            .attr("tabindex", "-1")
+            .pipe(regionStyles)
+            .children(listElement, loadingRow)
+        : list
+            .viewport(h.div.attrs({ role: "region", "aria-label": label }))
+            // Always a tab stop, so the keyboard reaches it before it is
+            // measured to overflow.
+            .attr("tabindex", "0")
+            .pipe(regionStyles)
+            .children(listElement, loadingRow);
+    },
+  });
+};
+
+const styles = stylex.create({
+  root: {
+    containerType: "inline-size",
+    flexGrow: 1,
+    scrollbarWidth: "thin",
+    height: "100%",
+    minHeight: 0,
+    overflowY: "auto",
+    width: "100%",
+  },
+  // Grown, it lifts its cap: its flex basis is what it asks for, and the
+  // column's leftover space is what it takes beyond that. Its minimum stays
+  // 0, so a shorter column shrinks it.
+  grow: { maxHeight: "none", minHeight: 0 },
+  list: { width: "100%" },
+  stickyRow: {
+    position: "sticky",
+    zIndex: layer.sticky,
+    top: 0,
+  },
+  header: {
+    // As a `ListRow`'s corners, so where its fill shows, as over a pane of
+    // another color, it reads as one of the list's shapes.
+    borderRadius: radius.control,
+    paddingBlock: space[8],
+    // As a `ListRow`'s, so a title lines up with its rows' avatars.
+    paddingInline: space[12],
+    backgroundColor: color.background,
+    boxSizing: "border-box",
+  },
+  headerLeading: { display: "flex", flexShrink: 0 },
+  headerLabel: { flexGrow: 1, minWidth: 0 },
+  headerCaption: { flexShrink: 0, whiteSpace: "nowrap" },
+  loadingMore: {
+    paddingBlock: space[16],
+    display: "flex",
+    justifyContent: "center",
+  },
+});
+
+// Grown, the list asks for up to its cap.
+const growBasisStyles = stylex.create({
+  sm: { flexBasis: scrollAreaMaxHeight.sm },
+  md: { flexBasis: scrollAreaMaxHeight.md },
+  lg: { flexBasis: scrollAreaMaxHeight.lg },
+});
+
+const dynamicStyles = stylex.create({
+  // How far the rows run past each edge, which sets its fade
+  // (`scrollPaneStyles.pane`): the whole fade while rows lie past it.
+  fade: (start: number, end: number) => ({
+    [scrollFadeVars.start]: `${start}px`,
+    [scrollFadeVars.end]: `${end}px`,
+  }),
+});

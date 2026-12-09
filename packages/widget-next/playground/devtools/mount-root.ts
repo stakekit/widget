@@ -32,7 +32,7 @@ import {
 } from "../../src/services/host-events/host-events.ts";
 import { HostWindow } from "../../src/services/navigation/router.ts";
 import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
-import { OverlayStack } from "../../src/ui/composition.ts";
+import { makeOverlayStack, OverlayStack } from "../../src/ui/composition.ts";
 
 /** The root's state for one Host Configuration, dispatching its issues on `host`. */
 const rootState = (host: HTMLElement, input: HostInput) =>
@@ -84,7 +84,7 @@ export const mountRoot = (
     const container = document.createElement("div");
     shadow.replaceChildren(container);
 
-    const overlays = OverlayStack.make();
+    const overlays = makeOverlayStack();
     const guard = escapeGuard(host, overlays);
     yield* Effect.acquireRelease(
       Effect.sync(() =>

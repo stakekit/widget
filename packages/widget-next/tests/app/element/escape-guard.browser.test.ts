@@ -3,7 +3,7 @@ import { Effect, Fiber, Stream } from "effect";
 import { vi } from "vitest";
 
 import { escapeGuard } from "../../../src/app/element/yield-widget-element.ts";
-import { OverlayStack } from "../../../src/ui/composition.ts";
+import { makeOverlayStack } from "../../../src/ui/composition.ts";
 
 const press = (target: Element) =>
   target.dispatchEvent(
@@ -26,7 +26,7 @@ const setup = Effect.acquireRelease(
     const outside = document.createElement("button");
     host.attachShadow({ mode: "open" }).append(control);
     document.body.append(host, outside);
-    const overlays = OverlayStack.make();
+    const overlays = makeOverlayStack();
     const guard = escapeGuard(host, overlays);
     const hostListener = vi.fn();
     window.addEventListener("keydown", guard, { capture: true });

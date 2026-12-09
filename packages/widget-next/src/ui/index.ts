@@ -49,3 +49,10 @@ export {
   WidgetFrame,
   WidgetNotice,
 } from "./widget-frame.ts";
+export { AlertDialog } from "./components/alert-dialog.ts";
+export { InfoTip } from "./components/info-tip.ts";
+export { Modal } from "./components/modal.ts";
+export { ScrollArea } from "./components/scroll-area.ts";
+export { Select, type SelectOption } from "./components/select.ts";
+export { Tooltip, TooltipGroup } from "./components/tooltip.ts";
+export { VirtualList } from "./components/virtual-list.ts";

@@ -1,0 +1,91 @@
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { userEvent } from "vitest/browser";
+
+import { VirtualListCases } from "../../../src/ui/components/virtual-list.cases.ts";
+import { mountCase } from "../../support/mount-view.ts";
+import { focusedElement, step } from "../../support/overlay-stage.ts";
+
+const region = (root: Element, name: string) => {
+  const element = root.querySelector<HTMLElement>(
+    `[role="region"][aria-label="${name}"]`
+  );
+  if (element === null) throw new Error(`No ${name} region`);
+  return element;
+};
+
+const rendered = (root: Element) =>
+  [...root.querySelectorAll('[role="listitem"]')].map((row) => row.textContent);
+
+describe("VirtualList", () => {
+  it.live(
+    "renders the rows in view, is a Tab stop and loads more at its end",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(VirtualListCases.items);
+        const list = region(root, "Validators");
+        expect(list.getAttribute("tabindex")).toBe("0");
+        yield* step(() =>
+          expect.poll(() => rendered(root).length).toBeGreaterThan(5)
+        );
+        expect(rendered(root).length).toBeLessThan(60);
+        expect(rendered(root)[0]).toBe("Validator 1");
+
+        yield* step(() => userEvent.tab());
+        expect(focusedElement()).toBe(list);
+        list.scrollTop = list.scrollHeight;
+        yield* step(() =>
+          expect.poll(() => rendered(root).at(-1)).toBe("Validator 500")
+        );
+        yield* step(() =>
+          expect
+            .poll(
+              () => root.querySelector("[data-testid=pressed]")?.textContent
+            )
+            .toBe("end")
+        );
+      })
+  );
+
+  it.live(
+    "keeps the current group's title at the top while its items scroll",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(VirtualListCases.stickyGroups);
+        const list = region(root, "Yields");
+        yield* step(() =>
+          expect.poll(() => list.getAttribute("tabindex")).toBe("0")
+        );
+
+        list.scrollTop = 44 * 50;
+        yield* step(() =>
+          expect
+            .poll(() => {
+              const top = list.getBoundingClientRect().top;
+              const hit = root.ownerDocument.defaultView
+                ? (list.getRootNode() as ShadowRoot).elementFromPoint(
+                    list.getBoundingClientRect().left + 20,
+                    top + 10
+                  )
+                : null;
+              return hit?.closest("[data-index]")?.textContent ?? null;
+            })
+            .toMatch(/^Solana/u)
+        );
+      })
+  );
+
+  it.live("names its spinner while more load", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(VirtualListCases.loadingMore);
+
+      yield* step(() =>
+        expect
+          .poll(() =>
+            root.querySelector('[role="status"]')?.getAttribute("aria-label")
+          )
+          .toBe("Loading more")
+      );
+    })
+  );
+});
