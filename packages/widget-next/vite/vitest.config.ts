@@ -8,6 +8,8 @@ import { stylexPlugin } from "./stylex.ts";
 import {
   baseConfig,
   legacyPackageRoot,
+  nodePolyfillShims,
+  nodePolyfillsPlugin,
   packageRoot,
 } from "./vite.config.base.ts";
 
@@ -129,10 +131,11 @@ export default mergeConfig(
         {
           extends: true,
           cacheDir: testCacheDir("browser"),
-          plugins: [...stylexPlugin("runtime")],
+          plugins: [nodePolyfillsPlugin(), ...stylexPlugin("runtime")],
           // Optimized up front: discovering it mid-run reloads the test page.
           optimizeDeps: {
             include: [
+              ...nodePolyfillShims,
               "@effect/vitest",
               "@stylexjs/stylex/lib/stylex-inject",
               "axe-core",
@@ -192,9 +195,13 @@ export default mergeConfig(
         {
           extends: true,
           cacheDir: testCacheDir("journeys-next"),
-          plugins: [...stylexPlugin("runtime")],
+          plugins: [nodePolyfillsPlugin(), ...stylexPlugin("runtime")],
           optimizeDeps: {
-            include: ["@effect/vitest", "@stylexjs/stylex/lib/stylex-inject"],
+            include: [
+              ...nodePolyfillShims,
+              "@effect/vitest",
+              "@stylexjs/stylex/lib/stylex-inject",
+            ],
           },
           // The old package's `.env.test` holds the API settings the
           // journeys and the `#legacy` config read.

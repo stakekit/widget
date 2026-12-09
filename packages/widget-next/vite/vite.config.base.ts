@@ -11,6 +11,22 @@ export const packageRoot = path.resolve(import.meta.dirname, "..");
 export const legacyPackageRoot = path.resolve(packageRoot, "..", "widget");
 
 /**
+ * Wallet code reads Node's `Buffer` as a global (Solana, Ledger Live), and
+ * TON's cell codec reaches `crypto` and `stream`, as in the old package
+ * (`tests/services/wallet/wallet-families.browser.test.ts`). Every config
+ * that compiles the package lists it; `journeys-legacy` has the old package's.
+ */
+export const nodePolyfillsPlugin = () =>
+  nodePolyfills({ include: ["buffer", "crypto", "stream"] });
+
+/** The polyfills' shims: discovering one mid-run reloads a test page. */
+export const nodePolyfillShims = [
+  "vite-plugin-node-polyfills/shims/buffer",
+  "vite-plugin-node-polyfills/shims/global",
+  "vite-plugin-node-polyfills/shims/process",
+];
+
+/**
  * What every Vite and Vitest config of the package shares. `#legacy/<path>`
  * resolves to `packages/widget/src/<path>`, as the `paths` entry in
  * tsconfig.json does for type checking; dependency-cruiser limits it to the
@@ -20,19 +36,6 @@ export const baseConfig = {
   root: packageRoot,
   // The version `defineYieldWidget()` compares with another definition's.
   define: { __YIELD_WIDGET_VERSION__: JSON.stringify(packageManifest.version) },
-  // Wallet code reads Node's `Buffer` as a global (Solana, Ledger Live), and
-  // TON's cell codec reaches `crypto` and `stream`, as in the old package
-  // (`tests/services/wallet/wallet-families.browser.test.ts`).
-  plugins: [nodePolyfills({ include: ["buffer", "crypto", "stream"] })],
-  optimizeDeps: {
-    // Their shims, which the plugin adds to modules as it transforms them:
-    // discovering one mid-run reloads a test page.
-    include: [
-      "vite-plugin-node-polyfills/shims/buffer",
-      "vite-plugin-node-polyfills/shims/global",
-      "vite-plugin-node-polyfills/shims/process",
-    ],
-  },
   resolve: {
     alias: [
       {

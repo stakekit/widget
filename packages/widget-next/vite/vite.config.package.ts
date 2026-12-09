@@ -9,7 +9,11 @@ import { optionalPeerDependenciesPlugin } from "../../widget/vite/optional-peer-
 import { chunkRelativeAssetUrls } from "../../widget/vite/vite.config.base.ts";
 import { splitStylexCssPlugin } from "./split-css.ts";
 import { stylexPlugin } from "./stylex.ts";
-import { baseConfig, packageRoot } from "./vite.config.base.ts";
+import {
+  baseConfig,
+  nodePolyfillsPlugin,
+  packageRoot,
+} from "./vite.config.base.ts";
 
 /**
  * The package build (spec §8): one minified ESM build with every dependency
@@ -27,6 +31,7 @@ export default defineConfig(
     // breaks them (Zama's encrypt worker).
     experimental: chunkRelativeAssetUrls,
     plugins: [
+      nodePolyfillsPlugin(),
       ...stylexPlugin("build"),
       splitStylexCssPlugin(),
       hostBundlerOutputPlugin(),
