@@ -1,0 +1,65 @@
+import { walletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import type { InitParams } from "#legacy/services/wallet/init-params.ts";
+import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
+import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
+
+import {
+  type EarnEntryState,
+  reconcileEarnEntryOwner,
+} from "./earn-selection/entry-state.ts";
+import type { EarnEntryIntent } from "./earn-selection/types.ts";
+
+/** The wallet as Earn's entry follows it. */
+export type EarnEntryWalletInput = Readonly<{
+  /** Whether the wallets have started. */
+  ready: boolean;
+  connection: NormalizedWalletState;
+}>;
+
+/** The configuration and init params Earn's entry starts from. */
+export type EarnEntrySettings = Readonly<{
+  categoryGrouping: boolean;
+  initParams: InitParams | null;
+}>;
+
+/**
+ * The wallet scope Earn reads with and whether the wallet is still being
+ * resolved: until the wallets start, and while one connects.
+ */
+export const earnEntryWallet = ({ ready, connection }: EarnEntryWalletInput) =>
+  ({
+    walletScope: walletScopeFromState(connection),
+    walletResolution:
+      !ready || connection.status === "connecting" ? "pending" : "settled",
+  }) as const;
+
+/**
+ * Earn's entry state after the wallet or the settings changed: a new
+ * Wallet Scope Owner or category grouping starts the entry over, and the
+ * init params seed the first selection once the wallet is resolved.
+ */
+export const reconcileEarnEntry = (
+  previous: EarnEntryState | null,
+  wallet: EarnEntryWalletInput,
+  settings: EarnEntrySettings
+): EarnEntryState => {
+  const { walletScope, walletResolution } = earnEntryWallet(wallet);
+  return reconcileEarnEntryOwner(
+    previous,
+    walletScope ? walletScopeOwnerKey(walletScope) : null,
+    settings.categoryGrouping,
+    walletResolution,
+    settings.initParams
+  );
+};
+
+/** The entry once the user changed its intent: the init params are spent. */
+export const withEarnIntent = (
+  state: EarnEntryState,
+  intent: EarnEntryIntent
+): EarnEntryState => ({
+  ...state,
+  initializationPhase: "complete",
+  initParams: null,
+  intent,
+});

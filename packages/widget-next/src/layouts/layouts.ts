@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 
 import { BorrowPage } from "../features/borrow/pages.ts";
+import { CompactEarnPage } from "../features/earn/pages.ts";
 import {
   completedMountAnimationStep,
   MountAnimationKey,
@@ -204,6 +205,7 @@ const CompactMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: CompactRoute },
   RevealedFrame: {},
   EnteredEarnPage: {},
+  EarnTokensReady: {},
   SelectedTab: { tab: Schema.Literals(["earn", "positions", "activity"]) },
   PressedBack: {},
   ExitedPages: {},
@@ -232,6 +234,8 @@ export const CompactLayoutNoDeps = Html.component({
     scroll: ScrollReset,
     /** The tab page that mounted with the Widget and drops in slowly. */
     firstTab: Schema.NullOr(Schema.String),
+    /** The Earn token catalog settled, so the other tabs may warm. */
+    earnTokensReady: Schema.Boolean,
     /** Manage's positions with an action to take, for its tab. */
     pendingActionsCount: Schema.Number,
   }),
@@ -251,6 +255,7 @@ export const CompactLayoutNoDeps = Html.component({
       route,
       scroll: "idle",
       firstTab: route._tag,
+      earnTokensReady: false,
       pendingActionsCount: 0,
     };
   },
@@ -283,6 +288,7 @@ export const CompactLayoutNoDeps = Html.component({
       ),
     EnteredEarnPage: ($) =>
       $.send(MountAnimationKey, completedMountAnimationStep("earnPage")),
+    EarnTokensReady: ($) => $.evolve({ earnTokensReady: true }),
     SelectedTab: ($, { tab }) =>
       $.run(trackEvent("tabClicked", { selected: tab })).run(
         Router.push(CompactRoute, tabRoutes[tab]).pipe(Command.asNoop)
@@ -309,8 +315,7 @@ export const CompactLayoutNoDeps = Html.component({
     ...tabWarming({
       borrowEnabled: false,
       scope: props.walletScope ?? undefined,
-      // Earn (17) says when its token catalog is ready.
-      earnTokensReady: false,
+      earnTokensReady: model.earnTokensReady,
       borrowMarketsReady: false,
       landing: tabPrefetchLanding(CompactRoute.printPath(model.route)),
     }),
@@ -330,6 +335,12 @@ export const CompactLayoutNoDeps = Html.component({
       })
         .key(selected)
         .children(
+          selected === "earn"
+            ? CompactEarnPage(h, {
+                key: "earn",
+                onEmit: { TokensReady: () => CompactMessage.EarnTokensReady() },
+              })
+            : null,
           selected === "positions"
             ? CompactPositionsPage(h, { key: "positions" })
             : null

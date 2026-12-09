@@ -25,7 +25,7 @@ import { lineHeight } from "../tokens/typography.stylex.ts";
  * A muted line under the panel. `text` is null while what it says loads:
  * a placeholder holds the line's place so the layout below stays still.
  */
-type AmountPanelNote = Readonly<{
+export type AmountPanelNote = Readonly<{
   /** Stable across the line's states, so it keeps its place. */
   id: string;
   text: string | null;

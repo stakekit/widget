@@ -23,22 +23,31 @@ export default {
     // The wallet's connect actions and chain picker slot (14) until the
     // pages (17, 21, 28) place them; drop this entry then.
     "src/features/wallet/views.ts!",
+    "src/features/wallet/index.ts!",
+    // The Earn, yield entry, yield presentation and yield summary models
+    // copied unchanged (17) hold what the Earn intake and campaigns (18),
+    // position details (22) and the Dashboard Earn (28) read; Earn's own
+    // helpers left unread go with them. Narrow these entries as those land.
+    "src/features/earn/model/earn-selection/*.ts!",
+    "src/features/earn/model/earn-page.ts!",
+    "src/features/earn/components/earn-reads.ts!",
+    "src/features/earn/{index,views}.ts!",
+    "src/features/yield-entry/model/*.ts!",
+    "src/features/yield-presentation/{index,model/*}.ts!",
+    "src/features/yield-summary/{index,views,model/*}.ts!",
+    "src/features/yield-summary/components/yield-risk.ts!",
+    "src/features/widget-instance/{index,model/token-logo}.ts!",
     // The Borrow models Borrow II (26) and the Borrow Transaction Flow (27)
     // read; drop these entries then.
     "src/features/borrow-transaction-flow/index.ts!",
     "src/features/borrow-transaction-flow/model/review.ts!",
     "src/features/borrow/action-preparation/index.ts!",
     "src/features/borrow/action-preparation/model/action-context.ts!",
-    // Copied from Earn I (17), which uses them; drop with 17's merge.
-    "src/features/widget-shell/views.ts!",
     // Portfolio's views (21) until Position Details (22) places the position
     // page header, and its pages until the Dashboard Layout (28) mounts the
     // Manage page; drop these entries then.
     "src/features/portfolio/views.ts!",
     "src/features/portfolio/pages.ts!",
-    // Token logos (17, 21) until Earn (17) reads a network logo; drop this
-    // entry then.
-    "src/features/widget-instance/index.ts!",
   ],
   project: [
     "src/**/*.ts!",

@@ -49,7 +49,7 @@ export type { Tone } from "./tone.ts";
 export { VisuallyHidden } from "./primitives/visually-hidden.ts";
 export { HostSlot } from "./primitives/host-slot.ts";
 export { ActionCard } from "./patterns/action-card.ts";
-export { AmountPanel } from "./patterns/amount-panel.ts";
+export { AmountPanel, type AmountPanelNote } from "./patterns/amount-panel.ts";
 export { AssetHeader } from "./patterns/asset-header.ts";
 export { CompleteSummary } from "./patterns/complete-summary.ts";
 export { Entrance } from "./patterns/entrance.ts";

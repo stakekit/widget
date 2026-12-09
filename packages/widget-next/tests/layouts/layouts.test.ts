@@ -213,6 +213,7 @@ describe("CompactLayout view", () => {
       review
         .shared(WidgetInstanceKey, yield* share())
         .shared(MountAnimationKey, mounted)
+        // Earn's entry owner, above the routes, follows the wallet.
         .shared(WalletKey, walletShare())
         .expect(back)
         .toExist();

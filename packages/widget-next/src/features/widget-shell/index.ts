@@ -3,16 +3,11 @@ import { Component } from "effect/ui";
 
 /**
  * The state that outlives a page, owned by the shell above the routes and
- * shared down (spec §4). Empty until the Features fill them: Earn's entry
- * (17), the Activity filter (24) and the requested campaign details (22).
- * Borrow's entry owner is the Borrow Feature's.
+ * shared down (spec §4). Empty until the Features fill them: the Activity
+ * filter (24) and the requested campaign details (22). Earn's entry key and
+ * Borrow's entry owner are their Features'.
  */
 export const ShellOwnerShare = Schema.Null;
-
-export const EarnEntryKey = Component.sharedKey({
-  name: "EarnEntry",
-  schema: ShellOwnerShare,
-});
 
 export const ActivityFilterKey = Component.sharedKey({
   name: "ActivityFilter",
