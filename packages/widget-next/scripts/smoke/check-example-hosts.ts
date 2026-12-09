@@ -29,10 +29,12 @@ import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 
 import { defineNetworkFixture } from "@msw/playwright";
+import { HttpResponse, http } from "msw";
 import { type Browser, chromium } from "playwright";
 import { runnerImport } from "vite";
 
 import type { YieldWidgetElement } from "../../src/public-api/element.ts";
+import type * as ApiRoutes from "../../tests/mocks/api-routes.ts";
 import type * as MockHandlers from "../../tests/mocks/handlers.ts";
 import { baseConfig } from "../../vite/vite.config.base.ts";
 import { installPackedPackage } from "../pack.ts";
@@ -316,20 +318,32 @@ type GetMockHandlers = typeof MockHandlers.getHandlers;
 
 /**
  * The widget's MSW fixtures, loaded through Vite in production mode, so
- * `import.meta.env` resolves the API URLs as the package build did.
+ * `import.meta.env` resolves the API URLs as the package build did. The API
+ * enables the networks the hosts' wallets offer (Ethereum and Optimism): the
+ * Widget reports only chains the API enables in `yield-chain-state`.
  */
 const loadMockHandlers = async (): Promise<GetMockHandlers> => {
-  const { module } = await runnerImport<typeof MockHandlers>(
-    join(packageRoot, "tests/mocks/handlers.ts"),
-    {
-      configFile: false,
-      root: packageRoot,
-      mode: "production",
-      logLevel: "error",
-      resolve: baseConfig.resolve,
-    }
+  const options = {
+    configFile: false,
+    root: packageRoot,
+    mode: "production",
+    logLevel: "error",
+    resolve: baseConfig.resolve,
+  } as const;
+  const [{ module: handlers }, { module: routes }] = await Promise.all([
+    runnerImport<typeof MockHandlers>(
+      join(packageRoot, "tests/mocks/handlers.ts"),
+      options
+    ),
+    runnerImport<typeof ApiRoutes>(
+      join(packageRoot, "tests/mocks/api-routes.ts"),
+      options
+    ),
+  ]);
+  const hostNetworks = http.get(routes.yieldApiRoute("/v1/networks"), () =>
+    HttpResponse.json([{ id: "ethereum" }, { id: "optimism" }])
   );
-  return module.getHandlers;
+  return (appOrigin) => [hostNetworks, ...handlers.getHandlers(appOrigin)];
 };
 
 const checkHost = async (
