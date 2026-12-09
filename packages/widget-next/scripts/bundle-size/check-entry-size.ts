@@ -31,7 +31,12 @@ import { entryLoadFiles, readManifest } from "./entry-load.ts";
 // (issue 15) renders the global modals (help dialog, geo-block notice, rich
 // error dialog: kit Dialog and Drawer), the Compact tabs (kit Tabs), the
 // header and the mount animation's reveal gate in every Widget Instance.
-const budget = { entry: "src/define.ts", maxGzipBytes: 560_000 } as const;
+// Raised on 2026-12-09 from 0.560 MB, measured at 0.698 MB: the Features in
+// the initial closure (wallet 14, compact Earn 17, Portfolio 21, position
+// details 22, Borrow entry and market position 25–26, with their copied
+// models) and the buffer/crypto/stream polyfills Solana, Ledger Live and TON
+// need (0.008 MB). Still under the 0.95 MB cutover gate (spec §8).
+const budget = { entry: "src/define.ts", maxGzipBytes: 720_000 } as const;
 
 const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(3)} MB`;
 const read = (file: string) => readFile(join(packageRoot, "dist", file));
