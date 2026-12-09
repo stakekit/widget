@@ -1,6 +1,6 @@
 export {
   HostSlot,
+  PageOutlet,
   WidgetFrame,
   WidgetNotice,
-  WidgetRoot,
 } from "./widget-frame.ts";

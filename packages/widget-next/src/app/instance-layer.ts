@@ -1,0 +1,81 @@
+import { Layer } from "effect";
+import { Reactivity } from "effect/reactivity";
+import { Query } from "effect/ui";
+
+import { apiLayer } from "#legacy/services/api/runtime.ts";
+import { WidgetDomainEvents } from "#legacy/services/events/widget-domain-events.ts";
+import { EvmRpc } from "#legacy/services/evm-rpc/evm-rpc.ts";
+import { GeoBlockService } from "#legacy/services/geoblocking.ts";
+import { WidgetPersistence } from "#legacy/services/persistence/widget-persistence.ts";
+import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
+import { TransactionWorkflowService } from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
+import { WalletChainSelection } from "#legacy/services/wallet/wallet-chain-selection.ts";
+import { WalletClipboard } from "#legacy/services/wallet/wallet-clipboard.ts";
+import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
+import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
+import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
+import { ZamaService } from "#legacy/services/zama/zama-service.ts";
+
+import { WidgetHealth } from "../queries/widget-health/widget-health.ts";
+import { WidgetConfigService } from "../services/config/widget-config.ts";
+import { RichErrorService } from "../services/errors/rich-error-service.ts";
+import { ExternalNavigation } from "../services/navigation/external-navigation.ts";
+import { WidgetTranslation } from "../services/translation/widget-translation.ts";
+
+/**
+ * The services of one Widget Instance (spec §4), built once when it mounts:
+ * configuration, query cache, Reactivity, persistence, tracking (its host
+ * sink is `HostEvents`), translation, rich error, geo-blocking, the API,
+ * `ExternalNavigation` and the widget-health query. The old package's
+ * services come through `#legacy/services`, over the configuration and rich
+ * error this package reshaped.
+ */
+export const instanceLayer = (() => {
+  const legacyConfig = WidgetConfigService.legacyLayer;
+  const richErrors = RichErrorService.legacyLayer.pipe(
+    Layer.provideMerge(RichErrorService.layer)
+  );
+  const api = apiLayer.pipe(
+    Layer.provide([
+      legacyConfig,
+      richErrors,
+      GeoBlockService.layer,
+      RevealedBalances.layer,
+    ])
+  );
+  return Layer.mergeAll(
+    legacyConfig,
+    richErrors,
+    api,
+    WidgetHealth.layer.pipe(Layer.provide(api)),
+    GeoBlockService.layer,
+    RevealedBalances.layer,
+    WidgetPersistence.layer,
+    TrackingService.layer.pipe(Layer.provide(legacyConfig)),
+    WidgetTranslation.layer,
+    WidgetDomainEvents.layer,
+    WalletClipboard.layer,
+    WalletModal.layer,
+    ExternalNavigation.layer,
+    Query.layer(),
+    Reactivity.layer
+  );
+})();
+
+/**
+ * The wallet and the Transaction Workflow (spec §4, §5), built over the
+ * instance's services once its Wallet Topology is known. Building it reads
+ * the enabled networks; it fails when the wallets cannot start.
+ */
+export const walletLayer = (() => {
+  const wallet = WalletService.defaultLayer;
+  const evmRpc = EvmRpc.layer.pipe(Layer.provide(wallet));
+  const zama = ZamaService.layer.pipe(Layer.provide(wallet));
+  return Layer.mergeAll(
+    wallet,
+    evmRpc,
+    zama,
+    WalletChainSelection.layer.pipe(Layer.provide(wallet)),
+    TransactionWorkflowService.layer.pipe(Layer.provide([wallet, evmRpc, zama]))
+  );
+})();

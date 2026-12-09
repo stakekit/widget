@@ -2,43 +2,52 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { hostLayout } from "#legacy/services/config/widget-config-boundary.ts";
-
-import type { WidgetConfiguration } from "../services/config/host-configuration.ts";
+import type { WidgetConfig } from "../services/config/widget-config.ts";
 import type { ChainState } from "../services/host-events/host-events.ts";
 import {
-  HostSlot,
-  WidgetFrame,
-  WidgetNotice,
-  WidgetRoot,
-} from "../ui/index.ts";
+  standaloneTranslator,
+  type Translator,
+} from "../services/translation/widget-translation.ts";
+import { ThemeRoot } from "../ui/composition.ts";
+import { HostSlot, WidgetFrame, WidgetNotice } from "../ui/index.ts";
+import {
+  type InstanceSeed,
+  InstanceSeedSchema,
+  WidgetInstance,
+} from "./widget-instance.ts";
 
 /**
  * What the element gives the root after each flush:
  *
- * - `Ready`: the checked Widget Configuration;
+ * - `Ready`: the Widget Instance the element started on the first accepted
+ *   Host Configuration;
  * - `Unavailable`: no Host Configuration was accepted yet;
  * - `Refused`: another `<yield-widget>` is this document's Widget Instance
  *   (ADR draft 0001).
  */
 export type RootState =
-  | Readonly<{ _tag: "Ready"; configuration: WidgetConfiguration }>
+  | Readonly<{
+      _tag: "Ready";
+      seed: InstanceSeed;
+      /** The latest Widget Configuration, which the instance also reads. */
+      configuration: WidgetConfig;
+    }>
   | Readonly<{ _tag: "Unavailable"; language: string | undefined }>
   | Readonly<{ _tag: "Refused" }>;
 
-const rootStateTags: ReadonlyArray<unknown> = [
-  "Ready",
-  "Unavailable",
-  "Refused",
-];
-
-const RootStateSchema = Schema.declare(
-  (input: unknown): input is RootState =>
-    typeof input === "object" &&
-    input !== null &&
-    "_tag" in input &&
-    rootStateTags.includes(input._tag)
-);
+const RootStateSchema = Schema.Union([
+  Schema.TaggedStruct("Ready", {
+    seed: InstanceSeedSchema,
+    configuration: Schema.declare(
+      (value: unknown): value is WidgetConfig =>
+        typeof value === "object" && value !== null
+    ),
+  }),
+  Schema.TaggedStruct("Unavailable", {
+    language: Schema.UndefinedOr(Schema.String),
+  }),
+  Schema.TaggedStruct("Refused", {}),
+]);
 
 export const helpTypes = ["getInTouch", "whatIsStakeKit"] as const;
 
@@ -49,6 +58,8 @@ export const RootMessage = UiSchema.TaggedEnum({
   SwitchedChain: { chainId: Schema.Number },
   /** The host's `openHelp`; the help dialog arrives with the shell (15). */
   RequestedHelp: { type: Schema.Literals(helpTypes) },
+  /** The Widget Instance failed; it shows the widget-unavailable notice. */
+  FailedInstance: { message: Schema.String },
 });
 
 export const RootEvents = UiSchema.TaggedEnum({
@@ -56,11 +67,20 @@ export const RootEvents = UiSchema.TaggedEnum({
     selectedChainId: Schema.Number,
     chainIds: Schema.Array(Schema.Number),
   },
+  /** The element dispatches it as `yield-error`. */
+  Failed: { message: Schema.String },
 });
+
+const TranslatorSchema = Schema.declare(
+  (value: unknown): value is Translator =>
+    typeof value === "object" && value !== null && "t" in value
+);
 
 const RootModel = Schema.Struct({
   selectedChainId: Schema.NullOr(Schema.Number),
   help: Schema.NullOr(Schema.Literals(helpTypes)),
+  /** The copy of the notices shown without a Widget Instance. */
+  translator: TranslatorSchema,
 });
 
 export type RootModel = typeof RootModel.Type;
@@ -74,7 +94,7 @@ export type RootModel = typeof RootModel.Type;
  */
 export const chainStateOf = (
   state: RootState,
-  model: RootModel
+  model: Pick<RootModel, "selectedChainId">
 ): ChainState | undefined => {
   if (state._tag !== "Ready") return undefined;
   const wallet = state.configuration.externalProviders;
@@ -89,22 +109,22 @@ export const chainStateOf = (
   return { selectedChainId, chainIds };
 };
 
-const unavailableCopy = {
-  title: "Something went wrong",
-  description:
-    "The widget couldn't load. Please refresh the page or try again later.",
-};
-
-const refusedCopy = {
-  title: "Only one widget per page",
-  description: "This page already shows a Yield widget.",
-};
+/**
+ * The widget-unavailable notice: the initial Host Configuration was
+ * rejected, or the Widget Instance failed.
+ */
+export const unavailableNotice = <M>(h: Html.H<M>, { t }: Translator) =>
+  WidgetNotice(h, {
+    testId: "widget-unavailable",
+    title: t("help_modals.widget_unavailable.title"),
+    description: t("help_modals.widget_unavailable.description"),
+  });
 
 /**
- * The root the element mounts: a placeholder frame until root composition
- * (05) provides the Widget Instance's Layers and the Layouts. It owns the
- * state the host's methods change. Copy is English until the translation
- * service arrives (05).
+ * The root the element mounts (spec §4): the theme root, the frame and the
+ * `footer` slot, and inside the frame the Widget Instance, or a notice when
+ * there is none. It owns the state the host's methods change; a failure of
+ * the Widget Instance becomes the widget-unavailable notice and `yield-error`.
  */
 export const Root = Html.component({
   name: "YieldWidget",
@@ -113,11 +133,16 @@ export const Root = Html.component({
   message: RootMessage,
   events: RootEvents,
 }).make({
-  init: () => ({ selectedChainId: null, help: null }),
+  init: () => ({
+    selectedChainId: null,
+    help: null,
+    translator: standaloneTranslator(),
+  }),
   update: {
     SwitchedChain: ($, { chainId }) => {
-      const model = { ...$.model, selectedChainId: chainId };
-      const chainState = chainStateOf($.props.state, model);
+      const chainState = chainStateOf($.props.state, {
+        selectedChainId: chainId,
+      });
       return chainState?.selectedChainId === chainId
         ? $.evolve({ selectedChainId: chainId }).emit(
             RootEvents.ChangedChainState(chainState)
@@ -125,29 +150,46 @@ export const Root = Html.component({
         : $.model;
     },
     RequestedHelp: ($, { type }) => $.evolve({ help: type }),
+    FailedInstance: ($, { message }) => $.emit(RootEvents.Failed({ message })),
   },
-  view: (h) => {
+  view: (h, { translator }) => {
     const { state } = h.props;
-    const ready = state._tag === "Ready" ? state.configuration : undefined;
-    const language =
-      state._tag === "Unavailable" ? state.language : ready?.language;
     const content = () => {
       switch (state._tag) {
         case "Ready":
-          return HostSlot(h, { name: "chain-picker" });
+          return [
+            HostSlot(h, { name: "chain-picker" }),
+            WidgetInstance(h, {
+              key: "instance",
+              props: { seed: state.seed, translator },
+              onEmit: {
+                Failed: ({ message }) =>
+                  RootMessage.FailedInstance({ message }),
+              },
+              onFailure: () =>
+                RootMessage.FailedInstance({
+                  message: "The widget failed unexpectedly",
+                }),
+              fallback: () => unavailableNotice(h, translator),
+            }),
+          ];
         case "Unavailable":
-          return WidgetNotice(h, {
-            testId: "widget-unavailable",
-            ...unavailableCopy,
-          });
+          return [unavailableNotice(h, translator)];
         case "Refused":
-          return WidgetNotice(h, { testId: "widget-refused", ...refusedCopy });
+          return [
+            WidgetNotice(h, {
+              testId: "widget-refused",
+              title: translator.tNext("widget_refused.title"),
+              description: translator.tNext("widget_refused.description"),
+            }),
+          ];
       }
     };
-    return WidgetRoot(h, { language }).children(
-      WidgetFrame(h, { layout: ready && hostLayout(ready) }).children(
-        content()
-      ),
+    const ready = state._tag === "Ready" ? state.configuration : undefined;
+    return ThemeRoot(h, {
+      language: state._tag === "Unavailable" ? state.language : ready?.language,
+    }).children(
+      WidgetFrame(h, { layout: ready?.layout }).children(...content()),
       HostSlot(h, { name: "footer" })
     );
   },

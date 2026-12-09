@@ -1,10 +1,8 @@
 import { onTestFinished } from "vitest";
 
-import { formatAddress } from "#legacy/shared/lib/general.ts";
-
 import { setup } from "./external-provider/setup.ts";
 import type { WidgetConfig } from "./support/contract.ts";
-import { mountWidget } from "./support/mount-widget.ts";
+import { legacyKnownBug, mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it, vi } from "./support/test-extend.ts";
 
 const externalProviders = {
@@ -30,29 +28,36 @@ const silenceConsoleErrors = () => {
 };
 
 describe("Widget error fallback", () => {
-  it("shows the widget-unavailable notice when the Wallet Runtime invariant fails", async ({
-    worker,
-  }) => {
-    setup(worker);
-    silenceConsoleErrors();
-    const app = await mountWidget({ externalProviders });
-    await expect
-      .element(app.getByText(formatAddress(externalProviders.currentAddress)))
-      .toBeInTheDocument();
+  // The old Widget showed the widget-unavailable notice here: removing the
+  // external provider after Wallet Bootstrap broke the Wallet Runtime
+  // invariant. Under the element's contract the removal is refused instead
+  // (spec §2): the widget keeps its mount value and keeps working.
+  legacyKnownBug(
+    "contract change: removing externalProviders is a yield-config-error (spec §2), the old widget showed the unavailable notice"
+  )(
+    "keeps working and reports a yield-config-error when the host removes the external provider",
+    async ({ worker }) => {
+      setup(worker);
+      const configErrors = vi.fn();
+      const app = await mountWidget(
+        { externalProviders },
+        { listeners: { "yield-config-error": configErrors } }
+      );
 
-    // Removing the external provider after Wallet Bootstrap violates the
-    // Wallet Runtime invariant.
-    await app.update({ externalProviders: undefined });
+      await app.update({ externalProviders: undefined });
 
-    await expect
-      .element(
-        app.getByTestId("widget-unavailable").getByText("Something went wrong")
-      )
-      .toBeInTheDocument();
-    expect(app.root.textContent).not.toContain("WalletRuntimeInvariantError");
+      await expect
+        .poll(() => configErrors.mock.calls.map(([event]) => event.detail))
+        .toContainEqual({
+          issues: [expect.objectContaining({ path: "externalProviders" })],
+        });
+      await expect
+        .element(app.getByTestId("widget-unavailable"))
+        .not.toBeInTheDocument();
 
-    await app.unmount();
-  });
+      await app.unmount();
+    }
+  );
 
   it("shows the widget-unavailable notice when Wallet Runtime initialization throws", async ({
     worker,

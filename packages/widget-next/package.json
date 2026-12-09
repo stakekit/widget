@@ -47,6 +47,7 @@
     "dependency-cruiser": "catalog:",
     "effect": "catalog:",
     "esbuild": "catalog:",
+    "i18next": "catalog:",
     "jscpd": "catalog:",
     "knip": "catalog:",
     "motion": "catalog:",

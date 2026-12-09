@@ -8,20 +8,12 @@ import { elevation } from "./tokens/elevation.stylex.ts";
 import { radius } from "./tokens/radius.stylex.ts";
 import { space } from "./tokens/space.stylex.ts";
 import {
-  font,
   fontSize,
   fontWeight,
   lineHeight,
 } from "./tokens/typography.stylex.ts";
 
 const styles = stylex.create({
-  root: {
-    color: color.text,
-    display: "block",
-    fontFamily: font.sans,
-    fontSize: fontSize.body,
-    lineHeight: lineHeight.body,
-  },
   frame: {
     padding: space[16],
     borderRadius: radius.shell,
@@ -44,20 +36,6 @@ const styles = stylex.create({
 });
 
 /**
- * The element's shadow skeleton until the theme root (05, 07) replaces it:
- * the widget's text defaults over the frame and the `footer` slot below it.
- * `lang` is the configured language, when the host set one.
- */
-export const WidgetRoot = <M>(
-  h: Html.H<M>,
-  options: { readonly language: string | undefined }
-) =>
-  h.div
-    .attr("data-sk-root", "")
-    .attr("lang", options.language)
-    .pipe(sx(styles.root));
-
-/**
  * The widget's frame, the host's only styling hook (`::part(frame)`, spec
  * §2). A placeholder for the `WidgetFrame` component that animates its
  * height (15).
@@ -77,13 +55,17 @@ export const HostSlot = <M, C extends View.Children<M> = []>(
   options: { readonly name: "chain-picker" | "footer"; readonly fallback?: C }
 ) => h.slot.attr("name", options.name).children(options.fallback ?? []);
 
-/** A notice in place of the widget's pages: a title and what it means. */
+/**
+ * A notice in place of the widget's pages: a title, what it means and, when
+ * trying again may help, an action.
+ */
 export const WidgetNotice = <M>(
   h: Html.H<M>,
   options: {
     readonly testId: string;
     readonly title: string;
     readonly description: string;
+    readonly action?: { readonly label: string; readonly onPress: NoInfer<M> };
   }
 ) =>
   h.div
@@ -91,5 +73,20 @@ export const WidgetNotice = <M>(
     .attr("data-testid", options.testId)
     .children(
       h.p.pipe(sx(styles.title)).children(options.title),
-      h.p.pipe(sx(styles.description)).children(options.description)
+      h.p.pipe(sx(styles.description)).children(options.description),
+      options.action &&
+        h.button
+          .attr("type", "button")
+          .on("click", options.action.onPress)
+          .children(options.action.label)
     );
+
+/**
+ * Where a Layout shows its current page, named by the page key that keeps
+ * one page mounted across its routes. Empty until the Features fill the
+ * Layouts' route tables.
+ */
+export const PageOutlet = <M>(
+  h: Html.H<M>,
+  options: { readonly page: string }
+) => h.div.attr("data-page", options.page);

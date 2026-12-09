@@ -1,7 +1,7 @@
 /**
  * Effect UI rules added for `widget-next` (spec §3, §6): no React or Atoms,
  * `effect/ui` only where components live (and Route and Router in
- * services/navigation), Commands beside their components, and none of the
+ * services/navigation, Query in queries), Commands beside their components, and none of the
  * kit parts that fail inside the widget's shadow root.
  */
 import {
@@ -98,10 +98,26 @@ const commandServiceInComponentFiles: Rule = scopedRule(
 );
 
 const effectUiModule = /^effect\/ui(?:\/|$)/u;
-const navigationImports: Record<string, true> = { Route: true, Router: true };
+/** Where else `effect/ui` may be imported, and which names. */
+const scopedImports: ReadonlyArray<{
+  readonly files: ReadonlyArray<string>;
+  readonly names: Record<string, true>;
+}> = [
+  {
+    files: ["src/services/navigation/**"],
+    names: { Route: true, Router: true },
+  },
+  { files: ["src/queries/**"], names: { Query: true } },
+  // A Feature's main interface holds its shared keys (ADR draft 0007).
+  { files: ["src/features/*/index.ts"], names: { Component: true } },
+];
 
-/** Only `import { Route, Router } from "effect/ui"`, type-only or not. */
-const importsOnlyRouting = (specifier: string, node: ModuleNode) =>
+/** Only `import { … } from "effect/ui"` of `allowed` names, type-only or not. */
+const importsOnly = (
+  allowed: Record<string, true>,
+  specifier: string,
+  node: ModuleNode
+) =>
   specifier === "effect/ui" &&
   node.type === "ImportDeclaration" &&
   node.specifiers.length > 0 &&
@@ -109,25 +125,28 @@ const importsOnlyRouting = (specifier: string, node: ModuleNode) =>
     (entry) =>
       entry.type === "ImportSpecifier" &&
       entry.imported.type === "Identifier" &&
-      navigationImports[entry.imported.name] === true
+      allowed[entry.imported.name] === true
   );
 
-/** `effect/ui` only where components live, and routing in services/navigation. */
+/**
+ * `effect/ui` only where components live, routing in services/navigation and
+ * `Query` in queries.
+ */
 const effectUiImportScope: Rule = scopedRule(
   excluding(sourceFiles, componentFiles),
   (context) => {
-    const inNavigation = inScope(context.filename, {
-      files: ["src/services/navigation/**"],
-    });
+    const allowed = scopedImports.find((scope) =>
+      inScope(context.filename, { files: scope.files })
+    )?.names;
     return moduleSpecifierVisitor((specifier, node) => {
       if (
         effectUiModule.test(specifier) &&
-        !(inNavigation && importsOnlyRouting(specifier, node))
+        !(allowed && importsOnly(allowed, specifier, node))
       ) {
         context.report({
           node,
           message:
-            "Only the Design System, Feature components, Layouts, the root and services/navigation (Route and Router only) import effect/ui.",
+            "Only the Design System, Feature components, Layouts, the root, services/navigation (Route and Router only), queries (Query only) and a Feature's index.ts (Component only, for shared keys) import effect/ui.",
         });
       }
     });

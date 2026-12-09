@@ -1,6 +1,11 @@
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Layer, Scope } from "effect";
 import type { Renderer } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
+
+import {
+  WalletConnectorSource,
+  type WalletListFactory,
+} from "#legacy/services/wallet/wallet-connector-source.ts";
 
 import {
   checkHostConfiguration,
@@ -11,6 +16,10 @@ import {
   type MountedConfiguration,
 } from "../../services/config/host-configuration.ts";
 import {
+  type ConnectContext,
+  WidgetConfigService,
+} from "../../services/config/widget-config.ts";
+import {
   type ChainState,
   type ConfigurationIssue,
   dispatchHostEvent,
@@ -18,6 +27,9 @@ import {
   HostEvents,
   type HostEventType,
 } from "../../services/host-events/host-events.ts";
+import { HostWindow } from "../../services/navigation/router.ts";
+import { standaloneTranslator } from "../../services/translation/widget-translation.ts";
+import { OverlayStack } from "../../ui/composition.ts";
 import {
   chainStateOf,
   type HelpType,
@@ -26,7 +38,9 @@ import {
   RootMessage,
   type RootModel,
   type RootState,
+  unavailableNotice,
 } from "../root.ts";
+import type { InstanceSeed } from "../widget-instance.ts";
 import { attributes } from "./attributes.ts";
 import { installPageCss, shadowSheet } from "./stylesheets.ts";
 import { version } from "./version.ts";
@@ -45,6 +59,41 @@ const instances = new WeakMap<Document, YieldWidgetElement>();
 
 const isHelpType = (value: unknown): value is HelpType =>
   helpTypes.some((type) => type === value);
+
+/**
+ * Harness only, not part of the contract: a `WalletListFactory` set under
+ * this key before the element connects replaces the widget's wallet list,
+ * as the parity harness's mock connectors do (`mountWidget`'s `wallets`).
+ */
+export const walletsTestSeam: unique symbol = Symbol.for(
+  "@stakekit/widget-next/wallets"
+);
+
+const isWalletListFactory = (value: unknown): value is WalletListFactory =>
+  typeof value === "function";
+
+/**
+ * The element's window-capture `keydown` listener (spec §6): Escape pressed
+ * inside the widget while one of its popups is open closes the topmost popup
+ * and never reaches the host's listeners, such as a host dialog that would
+ * close around the widget.
+ */
+export const escapeGuard =
+  (element: Element, overlays: OverlayStack["Service"]) =>
+  (event: KeyboardEvent): void => {
+    if (
+      event.key !== "Escape" ||
+      event.isComposing ||
+      !overlays.isOpen() ||
+      // The composed path sees through the shadow root; the window
+      // listener's target is the host element.
+      !event.composedPath().includes(element)
+    ) {
+      return;
+    }
+    event.stopPropagation();
+    overlays.escape();
+  };
 
 /** The configured language of a rejected Host Configuration, for its notice. */
 const languageOf = (host: HostInput) =>
@@ -129,6 +178,11 @@ export class YieldWidgetElement extends HTMLElement {
   #state: RootState | undefined;
   /** The configuration the Widget Instance mounted with, for the read tiers. */
   #configuration: MountedConfiguration | undefined;
+  /** What the Widget Instance read when the element connected (spec §7). */
+  #connect: ConnectContext | undefined;
+  #seed: InstanceSeed | undefined;
+  /** The Widget Instance's open popups, for the Escape guard (spec §6). */
+  readonly #overlays = OverlayStack.make();
   /** Warnings already dispatched by this Widget Instance, by path and message. */
   #reported = new Set<string>();
   /** The chain state last dispatched, to dispatch only changes. */
@@ -144,6 +198,11 @@ export class YieldWidgetElement extends HTMLElement {
 
   connectedCallback(): void {
     installPageCss(this.ownerDocument);
+    this.ownerDocument.defaultView?.addEventListener(
+      "keydown",
+      this.#guardEscape,
+      { capture: true }
+    );
     // A property a host set before the element was defined is an own
     // property shadowing its accessor: apply it through the accessor.
     for (const field of hostConfigurationFields) {
@@ -162,6 +221,11 @@ export class YieldWidgetElement extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    this.ownerDocument.defaultView?.removeEventListener(
+      "keydown",
+      this.#guardEscape,
+      { capture: true }
+    );
     // Released at once, so an element connected in the same task can mount.
     if (instances.get(this.ownerDocument) === this) {
       instances.delete(this.ownerDocument);
@@ -253,7 +317,17 @@ export class YieldWidgetElement extends HTMLElement {
       this.#render({ _tag: "Refused" });
       return;
     }
-    const check = checkHostConfiguration(this.#host, this.#configuration);
+    this.#connect ??= {
+      href: this.ownerDocument.URL,
+      isLedgerLive: Boolean(
+        new URL(this.ownerDocument.URL).searchParams.get("embed")
+      ),
+    };
+    const check = checkHostConfiguration(
+      this.#host,
+      this.#configuration,
+      this.#connect
+    );
     if (check._tag === "Rejected") {
       this.#dispatch("yield-config-error", { issues: check.issues });
       // An update is rejected whole; a Widget Instance keeps what it applied.
@@ -269,8 +343,24 @@ export class YieldWidgetElement extends HTMLElement {
     this.#configuration ??= {
       host: check.host,
       configuration: check.configuration,
+      initParams: check.initParams,
     };
-    this.#render({ _tag: "Ready", configuration: check.configuration });
+    if (this.#seed) {
+      Effect.runSync(this.#seed.service.apply(check.configuration));
+    } else {
+      this.#seed = {
+        service: Effect.runSync(
+          WidgetConfigService.make(check.configuration, check.initParams)
+        ),
+        configuration: check.configuration,
+        initParams: check.initParams,
+      };
+    }
+    this.#render({
+      _tag: "Ready",
+      seed: this.#seed,
+      configuration: check.configuration,
+    });
     // The root has no props-change hook, so the element reports the chain
     // state a flush changed.
     const chainState = this.#currentChainState();
@@ -292,13 +382,37 @@ export class YieldWidgetElement extends HTMLElement {
       return;
     }
     const scope = Effect.runSync(Scope.make());
+    const window = this.ownerDocument.defaultView;
+    const wallets: unknown = Reflect.get(this, walletsTestSeam);
+    const services = Layer.mergeAll(
+      HostEvents.layer(this),
+      Layer.succeed(OverlayStack, this.#overlays),
+      isWalletListFactory(wallets)
+        ? WalletConnectorSource.layer(wallets)
+        : WalletConnectorSource.defaultLayer,
+      ...(window ? [Layer.succeed(HostWindow, window)] : [])
+    );
     const root = Effect.runSync(
       BrowserHost.mountEffect(Root, { state }, this.#container, {
         // The page owns the document head.
         head: false,
         key: "yield-widget",
-        onEmit: (event) => this.#dispatchChainState(event),
-      }).pipe(Effect.provide(HostEvents.layer(this)), Scope.provide(scope))
+        onEmit: (event) => {
+          switch (event._tag) {
+            case "ChangedChainState":
+              return this.#dispatchChainState(event);
+            case "Failed":
+              return this.#dispatch("yield-error", { message: event.message });
+          }
+        },
+        // The root itself failed: nothing of it can render the notice.
+        fallback: (_failure, h) => {
+          this.#dispatch("yield-error", {
+            message: "The widget failed unexpectedly",
+          });
+          return unavailableNotice(h, standaloneTranslator());
+        },
+      }).pipe(Effect.provide(services), Scope.provide(scope))
     );
     this.#mounted = { scope, root };
   }
@@ -315,11 +429,15 @@ export class YieldWidgetElement extends HTMLElement {
     this.#dispatch("yield-chain-state", { selectedChainId, chainIds });
   }
 
+  readonly #guardEscape = escapeGuard(this, this.#overlays);
+
   #unmount() {
     const mounted = this.#mounted;
     this.#mounted = undefined;
     this.#state = undefined;
     this.#configuration = undefined;
+    this.#connect = undefined;
+    this.#seed = undefined;
     this.#reported = new Set();
     this.#chainState = undefined;
     if (mounted) Effect.runFork(Scope.close(mounted.scope, Exit.void));

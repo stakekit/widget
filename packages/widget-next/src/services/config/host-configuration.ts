@@ -1,18 +1,28 @@
 import { Equal, Result } from "effect";
 
+import type { decodeHostConfiguration as decodeLegacyHostConfiguration } from "#legacy/services/config/widget-config-boundary.ts";
 import {
-  type DecodedHostConfiguration,
+  decodeInitParams,
+  type InitParams,
+} from "#legacy/services/wallet/init-params.ts";
+
+import type { ConfigurationIssue } from "../host-events/host-events.ts";
+import {
   decodeHostConfiguration,
   type HostConfigurationWarning,
   type InvalidHostConfiguration,
   type InvalidHostConfigurationIssue,
-  type MountFixedHostSettings,
-} from "#legacy/services/config/widget-config-boundary.ts";
+} from "./host-decode.ts";
+import {
+  type ConnectContext,
+  normalizeWidgetConfig,
+  type WidgetConfig,
+} from "./widget-config.ts";
 
-import type { ConfigurationIssue } from "../host-events/host-events.ts";
-
-/** The old package's Host Configuration, which the legacy decode reads. */
-type LegacyHostConfiguration = Parameters<typeof decodeHostConfiguration>[0];
+/** The old package's Host Configuration, whose value types carry over. */
+type LegacyHostConfiguration = Parameters<
+  typeof decodeLegacyHostConfiguration
+>[0];
 
 /**
  * The Host Configuration fields of `<yield-widget>`, one property each (spec
@@ -91,12 +101,6 @@ export type HostConfiguration = {
 };
 
 /**
- * The checked Widget Configuration the root renders. Until 05 copies and
- * reshapes the configuration service, this is the old package's decode.
- */
-export type WidgetConfiguration = DecodedHostConfiguration;
-
-/**
  * What a host wrote, field by field. A JavaScript host can write anything;
  * the check decodes it.
  */
@@ -104,16 +108,22 @@ export type HostInput = Readonly<
   Partial<Record<HostConfigurationField, unknown>>
 >;
 
-/** The Host Configuration and Widget Configuration a Widget Instance mounted with. */
+/**
+ * What a Widget Instance mounted with: the Host Configuration, its Widget
+ * Configuration and the init params decoded when the element connected.
+ */
 export type MountedConfiguration = Readonly<{
   host: HostInput;
-  configuration: WidgetConfiguration;
+  configuration: WidgetConfig;
+  initParams: InitParams;
 }>;
 
 export type ConfigurationCheck =
   | Readonly<{
       _tag: "Accepted";
-      configuration: WidgetConfiguration;
+      configuration: WidgetConfig;
+      /** The mount's init params, decoded on the first accepted check. */
+      initParams: InitParams;
       /** What applies: the request with the ignored changes undone. */
       host: HostInput;
       /** Dropped values and ignored changes (`yield-config-warning`). */
@@ -136,9 +146,7 @@ const mountFixedFields = [
   "borrowApiUrl",
   "borrowEnabled",
   "yieldsApiUrl",
-] as const satisfies ReadonlyArray<
-  HostConfigurationField & keyof MountFixedHostSettings
->;
+] as const satisfies ReadonlyArray<HostConfigurationField>;
 
 /**
  * Read at Wallet Bootstrap: the host fields of today's Wallet Topology
@@ -181,10 +189,6 @@ const semanticIssues: Record<SemanticIssue, ConfigurationIssue> = {
     path: "externalProviders",
     message: "institutional wallets cannot be combined with externalProviders",
   },
-  "zerion-chain-modal-missing": {
-    path: "variant",
-    message: "the Zerion variant needs a chain-picker slot",
-  },
 };
 
 /** A decode failure names only the paths; a semantic issue says what is wrong. */
@@ -220,29 +224,7 @@ const warningOf = (warning: HostConfigurationWarning): ConfigurationIssue => {
         path: `${warning.field}.${warning.path}`,
         message: "invalid value dropped",
       };
-    case "Theme":
-      return { path: "theme", message: "not a Host Configuration field" };
   }
-};
-
-/**
- * Today's `chainModal` is the `chain-picker` slot (spec §2), which a host may
- * leave empty: the built-in picker is its fallback. The legacy decode still
- * requires a `chainModal` for Zerion; this stand-in satisfies it, and is never
- * rendered.
- */
-const slotChainModal = () => null;
-
-const decode = (
-  host: HostInput,
-  mountFixed: MountFixedHostSettings | undefined
-) => {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- host values are unchecked input; the legacy decode checks each field as unknown.
-  const legacy = {
-    ...host,
-    ...(host.variant === "zerion" && { chainModal: slotChainModal }),
-  } as LegacyHostConfiguration;
-  return decodeHostConfiguration(legacy, mountFixed);
 };
 
 /**
@@ -255,10 +237,14 @@ const decode = (
  * - adding or removing `externalProviders` is an error, and the mount value
  *   stays;
  * - an invalid update is rejected whole; the caller keeps what it applied.
+ *
+ * The first accepted check reads `connect`: Ledger Live mode and the init
+ * params (spec §7). Later checks keep the mount's.
  */
 export const checkHostConfiguration = (
   requested: HostInput,
-  mounted: MountedConfiguration | undefined
+  mounted: MountedConfiguration | undefined,
+  connect: ConnectContext
 ): ConfigurationCheck => {
   const warnings: Array<ConfigurationIssue> = [];
   const errors: Array<ConfigurationIssue> = [];
@@ -292,26 +278,26 @@ export const checkHostConfiguration = (
     }
   }
 
-  const { configuration: mountedConfiguration } = mounted ?? {};
-  const decoded = decode(
-    host,
-    mountedConfiguration && {
-      apiKey: mountedConfiguration.apiKey,
-      baseUrl: mountedConfiguration.baseUrl,
-      borrowApiUrl: mountedConfiguration.borrowApiUrl,
-      borrowEnabled: mountedConfiguration.borrowEnabled,
-      yieldsApiUrl: mountedConfiguration.yieldsApiUrl,
-    }
-  );
+  const decoded = decodeHostConfiguration(host);
   if (Result.isFailure(decoded)) {
     return {
       _tag: "Rejected",
       issues: [...errors, ...issuesOf(decoded.failure)],
     };
   }
+  const configuration = normalizeWidgetConfig(
+    decoded.success.configuration,
+    mounted?.configuration.isLedgerLive ?? connect.isLedgerLive
+  );
   return {
     _tag: "Accepted",
-    configuration: decoded.success.configuration,
+    configuration,
+    initParams:
+      mounted?.initParams ??
+      decodeInitParams({
+        externalProviderInitToken: configuration.externalProviders?.initToken,
+        href: connect.href,
+      }),
     host,
     warnings: [...warnings, ...decoded.success.warnings.map(warningOf)],
     errors,

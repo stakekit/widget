@@ -110,7 +110,7 @@ tester.run(
 run("effect-ui-import-scope", {
   filename: service,
   message:
-    "Only the Design System, Feature components, Layouts, the root and services/navigation (Route and Router only) import effect/ui.",
+    "Only the Design System, Feature components, Layouts, the root, services/navigation (Route and Router only), queries (Query only) and a Feature's index.ts (Component only, for shared keys) import effect/ui.",
   valid: [
     'import { Effect } from "effect"',
     'import * as AsyncResult from "effect/reactivity/AsyncResult"',
@@ -155,6 +155,51 @@ tester.run(
       filename: `${root}src/services/navigation/routes.ts`,
       errors: 1,
     })),
+  }
+);
+
+tester.run(
+  "effect-ui-import-scope in queries",
+  plugin.rules["effect-ui-import-scope"],
+  {
+    valid: ['import { Query } from "effect/ui"'].map((code) => ({
+      code,
+      filename: `${root}src/queries/widget-health/widget-health.ts`,
+    })),
+    invalid: [
+      'import { Component } from "effect/ui"',
+      'import { Query, Route } from "effect/ui"',
+      'import { Html } from "effect/ui/html"',
+    ].map((code) => ({
+      code,
+      filename: `${root}src/queries/widget-health/widget-health.ts`,
+      errors: 1,
+    })),
+  }
+);
+
+tester.run(
+  "effect-ui-import-scope in a Feature's index.ts",
+  plugin.rules["effect-ui-import-scope"],
+  {
+    valid: [
+      {
+        code: 'import { Component } from "effect/ui"',
+        filename: `${root}src/features/earn/index.ts`,
+      },
+    ],
+    invalid: [
+      {
+        code: 'import { Component, Command } from "effect/ui"',
+        filename: `${root}src/features/earn/index.ts`,
+        errors: 1,
+      },
+      {
+        code: 'import { Component } from "effect/ui"',
+        filename: `${root}src/features/earn/views.ts`,
+        errors: 1,
+      },
+    ],
   }
 );
 

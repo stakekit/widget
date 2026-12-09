@@ -16,10 +16,12 @@ import { gzipSync } from "node:zlib";
 import { packageRoot } from "../paths.ts";
 import { entryLoadFiles, readManifest } from "./entry-load.ts";
 
-// Measured on 2026-12-09 at 0.103 MB gzip: the element, its placeholder root
-// and Effect UI, with the legacy Host Configuration decode and its generated
-// API schemas (issue 04).
-const budget = { entry: "src/define.ts", maxGzipBytes: 108_000 } as const;
+// Measured on 2026-12-09 at 0.472 MB gzip (0.103 MB in issue 04): the root
+// now provides every per-instance service (issue 05), so the static closure
+// holds the API services, i18next with the bundled translations, and the
+// wallet and Transaction Workflow services with wagmi and viem. The wallet
+// SDKs stay lazy, as today.
+const budget = { entry: "src/define.ts", maxGzipBytes: 490_000 } as const;
 
 const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(3)} MB`;
 const read = (file: string) => readFile(join(packageRoot, "dist", file));

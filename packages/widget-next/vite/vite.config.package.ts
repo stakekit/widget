@@ -2,6 +2,10 @@ import path from "node:path";
 
 import { defineConfig, mergeConfig } from "vite";
 
+// The old package's build output fixes, until cutover moves them here: the
+// wallet and Zama dependencies the root now bundles need them (issue 05).
+import { hostBundlerOutputPlugin } from "../../widget/vite/host-bundler-output.ts";
+import { optionalPeerDependenciesPlugin } from "../../widget/vite/optional-peer-dependencies.ts";
 import { splitStylexCssPlugin } from "./split-css.ts";
 import { stylexPlugin } from "./stylex.ts";
 import { baseConfig, packageRoot } from "./vite.config.base.ts";
@@ -16,7 +20,12 @@ import { baseConfig, packageRoot } from "./vite.config.base.ts";
 export default defineConfig(
   mergeConfig(baseConfig, {
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    plugins: [stylexPlugin("build"), splitStylexCssPlugin()],
+    plugins: [
+      stylexPlugin("build"),
+      splitStylexCssPlugin(),
+      hostBundlerOutputPlugin(),
+      optionalPeerDependenciesPlugin(),
+    ],
     build: {
       outDir: "dist",
       emptyOutDir: true,

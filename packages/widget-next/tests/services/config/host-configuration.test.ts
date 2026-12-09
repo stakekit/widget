@@ -6,10 +6,20 @@ import {
   type MountedConfiguration,
 } from "../../../src/services/config/host-configuration.ts";
 
-const accepted = (host: HostConfiguration): MountedConfiguration => {
-  const check = checkHostConfiguration(host, undefined);
+/** A document without init params, outside Ledger Live. */
+const connect = { href: "https://host.test/", isLedgerLive: false };
+
+const accepted = (
+  host: HostConfiguration,
+  context: typeof connect = connect
+): MountedConfiguration => {
+  const check = checkHostConfiguration(host, undefined, context);
   if (check._tag !== "Accepted") throw new Error("expected Accepted");
-  return { host: check.host, configuration: check.configuration };
+  return {
+    host: check.host,
+    configuration: check.configuration,
+    initParams: check.initParams,
+  };
 };
 
 const provider = { provider: {}, type: "generic", currentAddress: "0xabc" };
@@ -18,11 +28,12 @@ describe("checkHostConfiguration", () => {
   it("accepts a Host Configuration and decodes it", () => {
     const check = checkHostConfiguration(
       { apiKey: "key", language: "fr", layout: "dashboard" },
-      undefined
+      undefined,
+      connect
     );
     expect(check).toMatchObject({
       _tag: "Accepted",
-      configuration: { apiKey: "key", language: "fr", layout: "dashboard" },
+      configuration: { apiKey: "key", language: "fr", layout: "Dashboard" },
       warnings: [],
       errors: [],
     });
@@ -32,7 +43,8 @@ describe("checkHostConfiguration", () => {
     expect(
       checkHostConfiguration(
         { apiKey: "key", language: "de" as "en" },
-        undefined
+        undefined,
+        connect
       )
     ).toEqual({
       _tag: "Rejected",
@@ -42,7 +54,11 @@ describe("checkHostConfiguration", () => {
 
   it("rejects a cross-field rule with its message", () => {
     expect(
-      checkHostConfiguration({ apiKey: "key", borrowEnabled: true }, undefined)
+      checkHostConfiguration(
+        { apiKey: "key", borrowEnabled: true },
+        undefined,
+        connect
+      )
     ).toEqual({
       _tag: "Rejected",
       issues: [{ path: "layout", message: 'Borrow needs layout "dashboard"' }],
@@ -51,7 +67,11 @@ describe("checkHostConfiguration", () => {
 
   it("accepts the Zerion variant without a chain picker", () => {
     expect(
-      checkHostConfiguration({ apiKey: "key", variant: "zerion" }, undefined)
+      checkHostConfiguration(
+        { apiKey: "key", variant: "zerion" },
+        undefined,
+        connect
+      )
     ).toMatchObject({ _tag: "Accepted", configuration: { variant: "zerion" } });
   });
 
@@ -61,7 +81,8 @@ describe("checkHostConfiguration", () => {
         apiKey: "key",
         appearance: { colors: { light: { accent: 3 as unknown as string } } },
       },
-      undefined
+      undefined,
+      connect
     );
     expect(check).toMatchObject({
       _tag: "Accepted",
@@ -88,7 +109,8 @@ describe("checkHostConfiguration", () => {
         walletPolicy: { order: ["metamask"] },
         hideGasFee: true,
       },
-      mounted
+      mounted,
+      connect
     );
     expect(check).toMatchObject({
       _tag: "Accepted",
@@ -112,7 +134,11 @@ describe("checkHostConfiguration", () => {
     // Borrow stays off at mount, so the compact layout remains valid.
     const mounted = accepted({ apiKey: "key" });
     expect(
-      checkHostConfiguration({ apiKey: "key", borrowEnabled: true }, mounted)
+      checkHostConfiguration(
+        { apiKey: "key", borrowEnabled: true },
+        mounted,
+        connect
+      )
     ).toMatchObject({
       _tag: "Accepted",
       warnings: [{ path: "borrowEnabled" }],
@@ -121,14 +147,13 @@ describe("checkHostConfiguration", () => {
 
   it("refuses to add or remove externalProviders after mount", () => {
     const without = accepted({ apiKey: "key" });
-    expect(
-      checkHostConfiguration(
-        { apiKey: "key", externalProviders: provider as never },
-        without
-      )
-    ).toMatchObject({
+    const added = checkHostConfiguration(
+      { apiKey: "key", externalProviders: provider as never },
+      without,
+      connect
+    );
+    expect(added).toMatchObject({
       _tag: "Accepted",
-      configuration: { externalProviders: undefined },
       errors: [
         {
           path: "externalProviders",
@@ -137,17 +162,54 @@ describe("checkHostConfiguration", () => {
         },
       ],
     });
+    expect(added).not.toHaveProperty("configuration.externalProviders");
 
     const withProvider = accepted({
       apiKey: "key",
       externalProviders: provider as never,
     });
     expect(
-      checkHostConfiguration({ apiKey: "key" }, withProvider)
+      checkHostConfiguration({ apiKey: "key" }, withProvider, connect)
     ).toMatchObject({
       _tag: "Accepted",
       configuration: { externalProviders: { currentAddress: "0xabc" } },
       errors: [{ path: "externalProviders" }],
     });
+  });
+
+  it("decodes the init params and Ledger Live mode once, at connect", () => {
+    const mounted = accepted(
+      { apiKey: "key" },
+      {
+        href: "https://host.test/?embed=true&tab=positions",
+        isLedgerLive: true,
+      }
+    );
+    expect(mounted.configuration.isLedgerLive).toBe(true);
+    expect(mounted.initParams.tab).toBe("positions");
+
+    // A later check keeps the mount's, whatever the document says now.
+    expect(
+      checkHostConfiguration(
+        { apiKey: "key", hideGasFee: true },
+        mounted,
+        connect
+      )
+    ).toMatchObject({
+      _tag: "Accepted",
+      configuration: { isLedgerLive: true, hideGasFee: true },
+      initParams: { tab: "positions" },
+    });
+  });
+
+  it("reads the init token of an external provider when the URL has none", () => {
+    const mounted = accepted({
+      apiKey: "key",
+      externalProviders: {
+        ...provider,
+        initToken: "ethereum-0x0000000000000000000000000000000000000001",
+      } as never,
+    });
+    expect(mounted.initParams.network).toBe("ethereum");
   });
 });

@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { Story } from "effect/ui/testing";
+import { HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
 
 import {
   Root,
@@ -8,15 +9,19 @@ import {
   RootMessage,
   type RootState,
 } from "../../src/app/root.ts";
-import { checkHostConfiguration } from "../../src/services/config/host-configuration.ts";
+import {
+  InstanceEvents,
+  WidgetInstance,
+} from "../../src/app/widget-instance.ts";
+import type { HostInput } from "../../src/services/config/host-configuration.ts";
+import { instanceSeed } from "../support/instance-seed.ts";
 
-const ready = (
-  host: Parameters<typeof checkHostConfiguration>[0]
-): RootState => {
-  const check = checkHostConfiguration(host, undefined);
-  if (check._tag !== "Accepted") throw new Error("expected Accepted");
-  return { _tag: "Ready", configuration: check.configuration };
-};
+const ready = (host: HostInput) =>
+  Effect.map(instanceSeed(host), (seed): RootState => ({
+    _tag: "Ready",
+    seed,
+    configuration: seed.configuration,
+  }));
 
 const externalProviders = {
   type: "generic",
@@ -26,11 +31,13 @@ const externalProviders = {
   provider: {},
 };
 
+const notice = (testId: string) => Locator.testId(testId);
+
 describe("Root", () => {
   it.effect("switches to a chain the wallet can switch to and reports it", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(Root, {
-        state: ready({ apiKey: "key", externalProviders }),
+        state: yield* ready({ apiKey: "key", externalProviders }),
       });
 
       s.send(RootMessage.SwitchedChain({ chainId: 10 }));
@@ -45,7 +52,7 @@ describe("Root", () => {
   it.effect("ignores a chain the wallet cannot switch to", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(Root, {
-        state: ready({ apiKey: "key", externalProviders }),
+        state: yield* ready({ apiKey: "key", externalProviders }),
       });
 
       s.send(RootMessage.SwitchedChain({ chainId: 42161 }));
@@ -56,11 +63,65 @@ describe("Root", () => {
 
   it.effect("keeps the help topic the host asked for", () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(Root, { state: ready({ apiKey: "key" }) });
+      const s = yield* Story.make(Root, {
+        state: yield* ready({ apiKey: "key" }),
+      });
 
       s.send(RootMessage.RequestedHelp({ type: "whatIsStakeKit" }));
 
       assert.strictEqual(s.model.help, "whatIsStakeKit");
+    })
+  );
+
+  it.effect("reports a failed Widget Instance to the host", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(Root, {
+        state: yield* ready({ apiKey: "key" }),
+      });
+
+      s.send(
+        RootMessage.FailedInstance({ message: "The wallets could not start" })
+      );
+
+      s.emitted(RootEvents.Failed({ message: "The wallets could not start" }));
+    })
+  );
+});
+
+describe("Root view", () => {
+  it.effect("shows the Widget Instance and relays its failure", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Root, {
+        state: yield* ready({ apiKey: "key" }),
+      });
+
+      s.expect(notice("widget-unavailable"))
+        .toBeAbsent()
+        .childEmit(
+          WidgetInstance,
+          "instance",
+          InstanceEvents.Failed({ message: "The wallets could not start" })
+        );
+
+      s.emitted(RootEvents.Failed({ message: "The wallets could not start" }));
+    })
+  );
+
+  it.effect("shows the widget-unavailable notice without a configuration", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Root, {
+        state: { _tag: "Unavailable", language: undefined },
+      });
+
+      s.expect(notice("widget-unavailable")).toExist();
+    })
+  );
+
+  it.effect("refuses a second widget with its own notice", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Root, { state: { _tag: "Refused" } });
+
+      s.expect(notice("widget-refused")).toExist();
     })
   );
 });

@@ -1,3 +1,5 @@
+import type { WalletListFactory } from "#legacy/services/wallet/wallet-connector-source.ts";
+
 /**
  * The `journeys-next` adapter of `mountWidget` (spec §9): creates
  * `<yield-widget>`, writes the Host Configuration as properties in one task,
@@ -6,7 +8,10 @@
  * tests use it directly.
  */
 import { defineYieldWidget } from "../../src/app/element/define.ts";
-import type { YieldWidgetElement } from "../../src/app/element/yield-widget-element.ts";
+import {
+  walletsTestSeam,
+  type YieldWidgetElement,
+} from "../../src/app/element/yield-widget-element.ts";
 import type { HostInput } from "../../src/services/config/host-configuration.ts";
 import type {
   HostEventDetails,
@@ -46,10 +51,9 @@ export type MountYieldWidgetOptions = {
   };
   /**
    * Harness only: the wallets the widget lists in place of its own (02's
-   * `WalletListFactory`). Unused until the root provides the wallet Layer
-   * (05, 14).
+   * `WalletListFactory`), set through the element's test seam.
    */
-  readonly wallets?: unknown;
+  readonly wallets?: WalletListFactory;
   /** Where the host places the widget; `document.body` by default. */
   readonly container?: HTMLElement;
   /** Runs before the element connects: attributes, early method calls. */
@@ -101,6 +105,7 @@ export const mountYieldWidget = async (
       listener?.(event);
     });
   }
+  if (options.wallets) Reflect.set(element, walletsTestSeam, options.wallets);
   Object.assign(element, config);
   for (const [name, content] of Object.entries(options.slots ?? {})) {
     const slotted =
