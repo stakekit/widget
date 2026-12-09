@@ -72,7 +72,10 @@ import {
   workflowInputOf,
 } from "../model/workflow-input.ts";
 import { CompletePage, OpenLedgerLiveEarn } from "./complete-page.ts";
-import { PlanConfidentialHandoff } from "./confidential-handoff.ts";
+import {
+  PlanConfidentialHandoff,
+  PlanReviewConversion,
+} from "./confidential-handoff.ts";
 import {
   ExecutionSourceSchema,
   ExecutionSubjectSchema,
@@ -237,7 +240,7 @@ const ConfidentialPreparationSchema = Schema.declare(
 export const YieldFlowMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: YieldFlowRoute },
   ConfirmedReview: {
-    action: Schema.toType(YieldAction),
+    action: Schema.NullOr(Schema.toType(YieldAction)),
     preparation: Schema.NullOr(ConfidentialPreparationSchema),
     subject: ExecutionSubjectSchema,
   },
@@ -449,6 +452,8 @@ export const YieldFlowNoDeps = Html.component({
             )
           );
         }
+        // Only a confidential vault's Steps prepare an action Review had not.
+        if (action === null) return $.model;
         const handed = handOff(
           { model: confirmed },
           { _tag: "Action", action }
@@ -658,7 +663,11 @@ export const YieldFlowNoDeps = Html.component({
           ? PageContainer(h)
           : ReviewPage(h, {
               key: YieldFlowRoute.print(model.route),
-              props: { flow: model.intake, owner: h.props.owner },
+              props: {
+                flow: model.intake,
+                owner: h.props.owner,
+                ledger: model.ledger,
+              },
               onEmit: {
                 Confirmed: ({ action, preparation, subject }) =>
                   YieldFlowMessage.ConfirmedReview({
@@ -768,6 +777,7 @@ export const YieldFlowNoDeps = Html.component({
 export const YieldFlow = Component.provide(YieldFlowNoDeps, [
   PreviewYieldAction.layer,
   ...reviewPageLayers,
+  PlanReviewConversion.layer,
   PlanConfidentialHandoff.layer,
   RetryExecution.layer,
   FinishFlow.layer,

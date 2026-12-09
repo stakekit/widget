@@ -1,0 +1,331 @@
+/**
+ * The Steps page as a Yield flow draws it (ported from the old package's
+ * `yield-steps-page.dom.test.tsx`): step labels, progress, explorer links,
+ * the failure on its step, Retry above Cancel, and the wallet prompt.
+ */
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+import { Html } from "effect/ui/html";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
+
+import {
+  TransactionHash,
+  TransactionWorkflowId,
+  YieldId,
+} from "#legacy/domain/identity/identifiers.ts";
+import {
+  makeTransactionSignError,
+  type TransactionWorkflowError,
+} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
+import { ExternalProviderError } from "#legacy/services/wallet/external-provider.ts";
+import { WalletSigningError } from "#legacy/services/wallet/wallet-errors.ts";
+
+import { TransactionFlowStepsPage } from "../../../src/features/transaction-flow/views.ts";
+import { stepsRows } from "../../../src/features/yield-transaction-flow/model/execution-view.ts";
+import type { YieldStepRow } from "../../../src/features/yield-transaction-flow/model/execution.ts";
+import { standaloneTranslator } from "../../../src/services/translation/widget-translation.ts";
+
+const translator = standaloneTranslator();
+
+type StepsMock = Readonly<{
+  txStates: ReadonlyArray<YieldStepRow>;
+  numbered: boolean;
+  error?: TransactionWorkflowError;
+  retryable?: boolean;
+  summary?: Readonly<{
+    title: string;
+    detail?: string;
+    token: { name: string };
+  }>;
+  details?: ReadonlyArray<{ label: string; value: string; caption?: string }>;
+  wallet?: Readonly<{ name: string }> | null;
+}>;
+
+/** A Yield flow's Steps page of `mock`, counting what the user pressed. */
+const stepsScene = (mock: StepsMock) =>
+  HtmlScene.make(
+    Html.component({
+      name: "YieldSteps",
+      model: Schema.Struct({ retried: Schema.Number, exited: Schema.Number }),
+      message: Schema.Literals(["Retry", "Exit", "Leave", "Stay"]),
+    }).make({
+      init: () => ({ retried: 0, exited: 0 }),
+      update: ($, message) => {
+        switch (message) {
+          case "Retry":
+            return { ...$.model, retried: $.model.retried + 1 };
+          case "Exit":
+            return { ...$.model, exited: $.model.exited + 1 };
+          default:
+            return $.model;
+        }
+      },
+      view: (h, { retried, exited }) =>
+        h.div.children(
+          h.p.children(`Pressed Retry ${retried}, Exit ${exited}`),
+          TransactionFlowStepsPage(h, {
+            translator,
+            title: "Confirm in wallet",
+            rows: stepsRows(translator.t, {
+              txStates: mock.txStates,
+              yieldId: YieldId.make("zama-vault"),
+            }),
+            numbered: mock.numbered,
+            error: mock.error ?? null,
+            slowStepId: null,
+            onRetry: mock.retryable === true ? "Retry" : null,
+            sent: false,
+            onExit: "Exit",
+            ...(mock.summary ? { summary: mock.summary } : {}),
+            details: mock.details ?? [],
+            wallet: mock.wallet ?? null,
+            leave: {
+              open: false,
+              resumable: false,
+              onLeave: "Leave",
+              onStay: "Stay",
+            },
+          })
+        ),
+    }),
+    {}
+  );
+
+const idle = { broadcast: "idle", confirm: "idle", sign: "idle" } as const;
+
+const row = (type: YieldStepRow["type"]): YieldStepRow => ({
+  done: false,
+  explorerUrl: null,
+  hash: null,
+  id: type,
+  phases: idle,
+  rejected: false,
+  type,
+});
+
+const hash = TransactionHash.make(
+  "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+);
+
+/** The step whose text holds `text`. */
+const step = (text: string) =>
+  Locator.make(`step with ${JSON.stringify(text)}`, (root) =>
+    Locator.all(root, Locator.tag("li")).filter((node) =>
+      Locator.textOf(node).includes(text)
+    )
+  );
+
+describe("Yield Steps page headers", () => {
+  it.effect("counts the steps when numbered", () =>
+    Effect.gen(function* () {
+      const s = yield* stepsScene({
+        numbered: true,
+        txStates: [row("ENCRYPT"), row("DEPOSIT")],
+      });
+
+      const labels = s.all(Locator.tag("li")).map(Locator.textOf);
+      assert.include(labels[0], "Step 1 of 2 · ");
+      assert.include(labels[1], "Step 2 of 2 · Deposit");
+    })
+  );
+
+  it.effect("omits the count when unnumbered", () =>
+    Effect.gen(function* () {
+      const s = yield* stepsScene({
+        numbered: false,
+        txStates: [row("ENCRYPT"), row("DEPOSIT")],
+      });
+
+      const labels = s.all(Locator.tag("li")).map(Locator.textOf);
+      assert.match(labels[0] ?? "", /^Encrypt amount/);
+      assert.match(labels[1] ?? "", /^Deposit/);
+      assert.notInclude(labels.join(" "), "Step ");
+    })
+  );
+});
+
+describe("Yield Steps page progress", () => {
+  it.effect(
+    "heads the steps with the action and counts the confirmed ones",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* stepsScene({
+          numbered: true,
+          summary: {
+            detail: "via Lido",
+            title: "Stake 0.01 ETH",
+            token: { name: "ETH" },
+          },
+          txStates: [
+            {
+              ...row("APPROVAL"),
+              done: true,
+              explorerUrl: "https://etherscan.io/tx/0x1",
+              hash,
+            },
+            { ...row("STAKE"), phases: { ...idle, sign: "active" } },
+          ],
+        });
+
+        const text = Locator.textOf(s.root);
+        assert.include(text, "Stake 0.01 ETH");
+        assert.include(text, "via Lido");
+        assert.include(text, "1 of 2 confirmed");
+        s.expect(step("Approval")).toHaveText(/Confirmed/);
+        s.expect(step("Approval")).toHaveText(/0x1234\u2026cdef/);
+        s.expect(step("Stake")).toHaveText(/Waiting for signature/);
+        s.expect(
+          Locator.inside(step("Approval"), Locator.tag("a"))
+        ).toHaveAttribute("href", "https://etherscan.io/tx/0x1");
+      })
+  );
+
+  it.effect("links a transaction as soon as it is broadcast", () =>
+    Effect.gen(function* () {
+      const s = yield* stepsScene({
+        numbered: true,
+        txStates: [
+          {
+            ...row("STAKE"),
+            explorerUrl: "https://etherscan.io/tx/0x1",
+            hash,
+            phases: { broadcast: "done", confirm: "active", sign: "done" },
+          },
+        ],
+      });
+
+      s.expect(step("Stake")).toHaveText(/In progress/);
+      s.expect(step("Stake")).toHaveText(/0x1234\u2026cdef/);
+      s.expect(Locator.inside(step("Stake"), Locator.tag("a"))).toHaveAttribute(
+        "href",
+        "https://etherscan.io/tx/0x1"
+      );
+    })
+  );
+
+  it.effect(
+    "retries from the footer, above Cancel, keeping the failure on its step",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* stepsScene({
+          error: makeTransactionSignError({
+            batchId: "batch",
+            network: "ethereum",
+            reason: {
+              _tag: "WalletRequestCancelled",
+              operation: "transaction",
+            },
+            transactionId: null,
+            workflowId: TransactionWorkflowId.make("w"),
+          }),
+          numbered: true,
+          retryable: true,
+          txStates: [{ ...row("STAKE"), phases: { ...idle, sign: "failed" } }],
+        });
+
+        s.expect(step("Stake")).toHaveText(
+          /^(?![\s\S]*Failed)[\s\S]*Cancelled in wallet[\s\S]*Nothing was sent\. Try again when you're ready\./
+        );
+        s.expect(
+          Locator.inside(step("Stake"), Locator.tag("button"))
+        ).toBeAbsent();
+
+        // In document order: the steps, then Try again, then Cancel.
+        const buttons = s.all(Locator.tag("button")).map(Locator.textOf);
+        assert.deepStrictEqual(buttons.slice(-2), ["Try again", "Cancel"]);
+        s.click(HtmlLocator.role("button", { name: "Try again" }))
+          .click(HtmlLocator.role("button", { name: "Cancel" }))
+          .expect(Locator.text("Pressed Retry 1, Exit 1"))
+          .toHaveCount(1);
+      })
+  );
+
+  it.effect(
+    "says a wallet failure plainly, keeping the wallet's words as a detail",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* stepsScene({
+          error: makeTransactionSignError({
+            batchId: "batch",
+            network: "ethereum",
+            reason: {
+              _tag: "WalletOperationFailed",
+              cause: new WalletSigningError({
+                cause: new ExternalProviderError({
+                  customMessage: "Playground: scripted wallet failure",
+                  message: "Playground: scripted wallet failure",
+                }),
+                operation: "transaction",
+              }),
+              operation: "transaction",
+            },
+            transactionId: null,
+            workflowId: TransactionWorkflowId.make("w"),
+          }),
+          numbered: true,
+          txStates: [{ ...row("STAKE"), phases: { ...idle, sign: "failed" } }],
+        });
+
+        s.expect(step("Stake")).toHaveText(
+          /Your wallet couldn't complete the request\. Try again\. Details: Playground: scripted wallet failure/
+        );
+        s.expect(HtmlLocator.role("alert")).toBeAbsent();
+      })
+  );
+
+  it.effect(
+    "asks to approve the signing transaction in the wallet, then lists the details",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* stepsScene({
+          details: [
+            { caption: "$24.20", label: "Amount", value: "0.01 ETH" },
+            { label: "Estimated gas", value: "0.0002 ETH" },
+          ],
+          numbered: true,
+          txStates: [
+            { ...row("APPROVAL"), done: true },
+            { ...row("STAKE"), phases: { ...idle, sign: "active" } },
+          ],
+          wallet: { name: "MetaMask" },
+        });
+
+        s.expect(Locator.testId("flow-steps-signature-prompt")).toHaveText(
+          /Check your wallet[\s\S]*Approve the Stake transaction in MetaMask/
+        );
+        s.expect(Locator.testId("flow-steps-details")).toHaveText(
+          /Amount0\.01 ETH\$24\.20[\s\S]*Estimated gas0\.0002 ETH/
+        );
+      })
+  );
+
+  it.effect(
+    "names no wallet it does not know, and asks nothing once no step signs",
+    () =>
+      Effect.gen(function* () {
+        const signing = yield* stepsScene({
+          numbered: true,
+          txStates: [{ ...row("STAKE"), phases: { ...idle, sign: "active" } }],
+        });
+        signing
+          .expect(Locator.testId("flow-steps-signature-prompt"))
+          .toHaveText(/Approve the Stake transaction in your wallet/);
+
+        const sending = yield* stepsScene({
+          numbered: true,
+          txStates: [
+            {
+              ...row("STAKE"),
+              phases: { broadcast: "active", confirm: "idle", sign: "done" },
+            },
+          ],
+          wallet: { name: "MetaMask" },
+        });
+        sending
+          .expect(Locator.testId("flow-steps-signature-prompt"))
+          .toBeAbsent();
+        sending.expect(Locator.testId("flow-steps-details")).toBeAbsent();
+      })
+  );
+});

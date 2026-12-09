@@ -12,7 +12,15 @@ import {
   reviewView,
 } from "../../../../src/features/yield-transaction-flow/model/review.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
-import { enterFlow, exitFlow, previewedAction, stake } from "../fixtures.ts";
+import {
+  enterFlow,
+  exitFlow,
+  previewedAction,
+  stake,
+  vault,
+  vaultAction,
+  vaultEnterFlow,
+} from "../fixtures.ts";
 
 const { t } = standaloneTranslator();
 
@@ -34,6 +42,7 @@ const input = (overrides: Partial<ReviewInput> = {}): ReviewInput => ({
   validators: [],
   provider: null,
   preview: { _tag: "Loaded", action: previewedAction() },
+  conversion: null,
   kyc: passed,
   gasBalances: balance("10"),
   prices: new Prices(new Map()),
@@ -230,18 +239,27 @@ describe("Confirm", () => {
 
   it("hands off the previewed action", () => {
     expect(
-      decideConfirm({ kyc: passed, preview: { _tag: "Loaded", action } })
+      decideConfirm({
+        kyc: passed,
+        preview: { _tag: "Loaded", action },
+        confidential: false,
+      })
     ).toEqual({ _tag: "HandOff", action });
   });
 
   it("does nothing while the preview loads or KYC blocks", () => {
     expect(
-      decideConfirm({ kyc: passed, preview: { _tag: "Loading" } })
+      decideConfirm({
+        kyc: passed,
+        preview: { _tag: "Loading" },
+        confidential: false,
+      })
     ).toEqual({ _tag: "Rejected" });
     expect(
       decideConfirm({
         kyc: { ...passed, blocking: true },
         preview: { _tag: "Loaded", action },
+        confidential: false,
       })
     ).toEqual({ _tag: "Rejected" });
   });
@@ -251,12 +269,14 @@ describe("Confirm", () => {
       decideConfirm({
         kyc: passed,
         preview: { _tag: "Failed", failure: "Request" },
+        confidential: false,
       })
     ).toEqual({ _tag: "RetryPreview" });
     expect(
       decideConfirm({
         kyc: passed,
         preview: { _tag: "Failed", failure: "InvalidAction" },
+        confidential: false,
       })
     ).toEqual({ _tag: "Rejected" });
     expect(
@@ -264,5 +284,63 @@ describe("Confirm", () => {
         input({ preview: { _tag: "Failed", failure: "InvalidRequest" } })
       ).cta.disabled
     ).toBe(true);
+  });
+});
+
+describe("Confidential vault Review", () => {
+  /** A deposit of USDC into the vault, which wraps it first. */
+  const deposit = (overrides: Partial<ReviewInput> = {}) =>
+    input({
+      flow: vaultEnterFlow("underlying"),
+      yieldDto: vault,
+      preview: { _tag: "Loaded", action: vaultAction },
+      conversion: {
+        _tag: "Planned",
+        pending: ["APPROVAL", "WRAP"],
+        gas: exactDecimal("0.002"),
+      },
+      ...overrides,
+    });
+  const signatures = (view: ReviewView) =>
+    view.facts.find(({ testId }) => testId === "review-signatures");
+
+  it("adds the approve and wrap to the gas and the signatures", () => {
+    const view = reviewView(deposit());
+
+    expect(view.fees?.rows[0]).toMatchObject({ value: "0.012 ETH" });
+    expect(signatures(view)).toMatchObject({ value: "3" });
+  });
+
+  it("keeps the gas and signatures busy while the conversion is planned", () => {
+    const view = reviewView(deposit({ conversion: { _tag: "Loading" } }));
+
+    expect(view.fees?.rows[0]).toMatchObject({ loading: true });
+    expect(signatures(view)).toMatchObject({ loading: true });
+  });
+
+  it("shows no gas when the conversion could not be priced", () => {
+    const view = reviewView(
+      deposit({
+        conversion: { _tag: "Planned", pending: ["WRAP"], gas: null },
+      })
+    );
+
+    expect(view.fees?.rows[0]).toMatchObject({ value: "Unavailable" });
+    expect(signatures(view)).toMatchObject({ value: "2" });
+  });
+
+  it("lets Confirm hand Steps an action Review could not prepare", () => {
+    const failed = deposit({
+      preview: { _tag: "Failed", failure: "Request" },
+    });
+
+    expect(reviewView(failed).cta.disabled).toBe(false);
+    expect(
+      decideConfirm({
+        kyc: passed,
+        preview: failed.preview,
+        confidential: true,
+      })
+    ).toEqual({ _tag: "HandOff", action: null });
   });
 });

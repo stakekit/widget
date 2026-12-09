@@ -20,6 +20,7 @@ import type { EarnProvider } from "#legacy/domain/earn/provider.ts";
 import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import { getTokensPricesRequest } from "#legacy/domain/earn/yield.ts";
+import { exactDecimal } from "#legacy/domain/finance/exact.ts";
 import type { Prices } from "#legacy/domain/finance/prices.ts";
 import { YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
@@ -83,6 +84,7 @@ import {
 import type { ExecutionSubject } from "../model/execution-view.ts";
 import {
   confidentialPreparationOf,
+  conversionGasOf,
   decideConfirm,
   executablePreview,
   intakeValidatorAddresses,
@@ -90,12 +92,17 @@ import {
   optionProvider,
   type PreviewFailure,
   previewRequestOf,
+  type ReviewConversion,
   reviewGasAmount,
   reviewTokenOf,
   reviewView,
   YieldFlowIntake,
 } from "../model/review.ts";
-import { ExecutionSubjectSchema } from "./execution-schemas.ts";
+import {
+  PlanReviewConversion,
+  ReviewConversionPlan,
+} from "./confidential-handoff.ts";
+import { ExecutionSubjectSchema, LedgerSchema } from "./execution-schemas.ts";
 
 const WalletScopeSchema = Schema.declare(
   (value: unknown): value is WalletScopeKey => value instanceof WalletScopeKey
@@ -113,6 +120,29 @@ const PreviewFailureSchema = Schema.Literals([
   "InvalidRequest",
   "InvalidAction",
 ]);
+
+const ReviewConversionSchema = Schema.Union([
+  Schema.TaggedStruct("Idle", {}),
+  Schema.TaggedStruct("Loading", {}),
+  Schema.TaggedStruct("Planned", ReviewConversionPlan.fields),
+]);
+
+/**
+ * A confidential deposit's conversion as Review shows it; null when the
+ * intake converts nothing, as outside a confidential vault.
+ */
+const reviewConversion = (
+  preparation: ConfidentialPreparation | null,
+  conversion: typeof ReviewConversionSchema.Type
+): ReviewConversion | null => {
+  if (preparation === null) return null;
+  return conversion._tag === "Planned"
+    ? {
+        ...conversion,
+        gas: conversion.gas === null ? null : exactDecimal(conversion.gas),
+      }
+    : conversion;
+};
 
 const ReviewPreviewSchema = Schema.Union([
   Schema.TaggedStruct("Idle", {}),
@@ -211,6 +241,7 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
   AllowedPreview: {},
   Previewed: { outcome: PreviewOutcome },
+  PlannedConversion: { plan: ReviewConversionPlan },
   PressedConfirm: {},
   PressedTerms: {},
   PressedKycVerify: {},
@@ -226,9 +257,10 @@ export const ReviewEvents = UiSchema.TaggedEnum({
   /**
    * The user confirmed the previewed action: with a confidential vault's
    * preparation, and what Review read, which Steps and Complete show again.
+   * A confidential vault's action Review could not prepare is null.
    */
   Confirmed: {
-    action: Action,
+    action: Schema.NullOr(Action),
     preparation: Schema.NullOr(ConfidentialPreparationSchema),
     subject: ExecutionSubjectSchema,
   },
@@ -236,6 +268,8 @@ export const ReviewEvents = UiSchema.TaggedEnum({
 
 const ReviewModel = Schema.Struct({
   preview: ReviewPreviewSchema,
+  /** A confidential deposit's approve and wrap, planned beside the preview. */
+  conversion: ReviewConversionSchema,
   /** The presentation clock, for an entry's campaign; null until it ticked. */
   now: Schema.NullOr(Schema.DateTimeUtc),
   /** The KYC provider's verification shows in a dialog. */
@@ -294,6 +328,8 @@ export const ReviewPage = Html.component({
     flow: YieldFlowIntake,
     /** The Wallet Scope the intake was made for. */
     owner: WalletScopeSchema,
+    /** The Session's sent Direct transactions: a conversion leaves them out. */
+    ledger: LedgerSchema,
   }),
   model: ReviewModel,
   message: ReviewMessage,
@@ -347,7 +383,14 @@ export const ReviewPage = Html.component({
         );
         const action =
           model.preview._tag === "Loaded" ? model.preview.action : null;
-        return yieldDto && reviewGasAmount(action) !== null
+        const conversion =
+          yieldDto &&
+          reviewConversion(
+            confidentialPreparationOf(props.flow, yieldDto),
+            model.conversion
+          );
+        return yieldDto &&
+          reviewGasAmount(action, conversionGasOf(conversion)) !== null
           ? walletScopeGasTokenBalancesArgs(
               props.owner,
               yieldDto.mechanics.gasFeeToken
@@ -371,6 +414,7 @@ export const ReviewPage = Html.component({
 }).make({
   init: () => ({
     preview: { _tag: "Idle" },
+    conversion: { _tag: "Idle" },
     now: null,
     kycVerificationOpen: false,
     feeTip: null,
@@ -400,8 +444,28 @@ export const ReviewPage = Html.component({
     switch (message._tag) {
       case "Ticked":
         return $.evolve({ now: message.now });
-      case "AllowedPreview":
-        return $.model.preview._tag === "Idle" ? preview() : $.model;
+      case "AllowedPreview": {
+        if ($.model.preview._tag !== "Idle") return $.model;
+        const preparation =
+          yieldDto === null
+            ? null
+            : confidentialPreparationOf($.props.flow, yieldDto);
+        return preparation === null || yieldDto === null
+          ? preview()
+          : preview()
+              .evolve({ conversion: { _tag: "Loading" } })
+              .run(
+                PlanReviewConversion.make({
+                  preparation,
+                  ledger: $.props.ledger,
+                  gasFeeToken: yieldDto.mechanics.gasFeeToken,
+                }).pipe(
+                  Command.map((plan) =>
+                    ReviewMessage.PlannedConversion({ plan })
+                  )
+                )
+              );
+      }
       case "Previewed":
         return $.evolve({
           preview:
@@ -409,10 +473,20 @@ export const ReviewPage = Html.component({
               ? { _tag: "Loaded", action: message.outcome.action }
               : { _tag: "Failed", failure: message.outcome.failure },
         });
+      case "PlannedConversion":
+        return $.evolve({
+          conversion: { _tag: "Planned", ...message.plan },
+        });
       case "PressedConfirm": {
         const gate = kyc();
         if (gate === null) return $.model;
-        const decision = decideConfirm({ kyc: gate, preview: $.model.preview });
+        const decision = decideConfirm({
+          kyc: gate,
+          preview: $.model.preview,
+          confidential:
+            yieldDto !== null &&
+            confidentialPreparationOf($.props.flow, yieldDto) !== null,
+        });
         switch (decision._tag) {
           case "HandOff": {
             const { flow } = $.props;
@@ -592,6 +666,10 @@ export const ReviewPage = Html.component({
         providers
       ),
       preview: model.preview,
+      conversion: reviewConversion(
+        confidentialPreparationOf(flow, yieldDto),
+        model.conversion
+      ),
       kyc,
       gasBalances:
         gasBalances === undefined

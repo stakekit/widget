@@ -8,6 +8,7 @@ import { Result, Schema } from "effect";
 import { toLowerCase } from "effect/String";
 import type { TFunction } from "i18next";
 
+import type { DirectTransaction } from "#legacy/domain/action/direct-transaction.ts";
 import { getPendingActionLabelContext } from "#legacy/domain/action/pending-action.ts";
 import {
   findYieldToken,
@@ -197,27 +198,33 @@ export const kycApplies = (
 
 /** What pressing Confirm does with what Review shows. */
 export type ConfirmDecision =
-  | Readonly<{ _tag: "HandOff"; action: YieldAction }>
+  /** Hands off the previewed action; a confidential vault's may be null. */
+  | Readonly<{ _tag: "HandOff"; action: YieldAction | null }>
   | Readonly<{ _tag: "RetryPreview" }>
   | Readonly<{ _tag: "Rejected" }>;
 
 /**
  * Confirm hands off the previewed action; a failed request previews again;
  * anything else (KYC blocking, a preview still loading or not executable)
- * does nothing.
+ * does nothing. A confidential vault's action Review could not prepare is
+ * prepared on Steps instead.
  */
 export const decideConfirm = ({
   kyc,
   preview,
+  confidential,
 }: {
   readonly kyc: ReviewKyc;
   readonly preview: ReviewPreview;
+  /** The intake is a confidential vault's. */
+  readonly confidential: boolean;
 }): ConfirmDecision => {
   if (kyc.blocking) return { _tag: "Rejected" };
   switch (preview._tag) {
     case "Loaded":
       return { _tag: "HandOff", action: preview.action };
     case "Failed":
+      if (confidential) return { _tag: "HandOff", action: null };
       return preview.failure === "Request"
         ? { _tag: "RetryPreview" }
         : { _tag: "Rejected" };
@@ -244,18 +251,45 @@ export const transactionsToSign = (
     .map(({ type }) => type);
 
 /**
- * What the action's transactions are estimated to cost in the gas token;
- * null when any is unknown, so no partial total shows, or when it is zero.
+ * The approve and wrap a confidential deposit of the underlying token still
+ * signs before its action, and what they cost in the gas token (null when
+ * that cannot be told), once planned.
  */
-export const reviewGasAmount = (action: YieldAction | null) => {
-  if (!action) return null;
+export type ReviewConversion =
+  | Readonly<{ _tag: "Idle" }>
+  | Readonly<{ _tag: "Loading" }>
+  | Readonly<{
+      _tag: "Planned";
+      pending: ReadonlyArray<DirectTransaction["type"]>;
+      gas: BigNumber | null;
+    }>;
+
+/**
+ * What the flow's transactions are estimated to cost in the gas token: the
+ * action's, plus the conversion before it (`conversionGas`). Null when any
+ * part is unknown, so no partial total shows, or when it is zero.
+ */
+export const reviewGasAmount = (
+  action: YieldAction | null,
+  conversionGas: BigNumber | null
+) => {
+  if (!action || conversionGas === null) return null;
   const estimates = action.transactions.map(getTransactionGasEstimate);
   if (estimates.some((estimate) => !estimate)) return null;
   const total = estimates.reduce<BigNumber>(
     (sum, estimate) => sum.plus(estimate?.amount ?? 0),
-    exactDecimal(0)
+    conversionGas
   );
   return total.isZero() ? null : total;
+};
+
+/**
+ * The conversion's gas: none without a conversion (`null`), unknown until
+ * it is planned.
+ */
+export const conversionGasOf = (conversion: ReviewConversion | null) => {
+  if (conversion === null) return exactDecimal(0);
+  return conversion._tag === "Planned" ? conversion.gas : null;
 };
 
 /** The token the reviewed amount is in. */
@@ -423,6 +457,8 @@ export type ReviewInput = Readonly<{
   /** The provider of an entry's provider option; null without one. */
   provider: EarnProvider | null;
   preview: ReviewPreview;
+  /** A confidential deposit's conversion; null when nothing converts. */
+  conversion: ReviewConversion | null;
   kyc: ReviewKyc;
   /** The gas token balances; null while they load. */
   gasBalances: ReadonlyArray<TokenBalance> | null;
@@ -696,13 +732,17 @@ export const reviewView = (input: ReviewInput): ReviewView => {
   const action = preview._tag === "Loaded" ? preview.action : null;
   const previewLoading =
     !kyc.blocking && (preview._tag === "Idle" || preview._tag === "Loading");
-  const gasAmount = reviewGasAmount(action);
+  const conversion = input.conversion;
+  const conversionLoading =
+    !kyc.blocking && conversion !== null && conversion._tag !== "Planned";
+  const gasAmount = reviewGasAmount(action, conversionGasOf(conversion));
   const shortfall = gasShortfall({
     balances: input.gasBalances,
     flow,
     gasAmount,
   });
-  const gasCheckLoading = previewLoading || shortfall === null;
+  const gasCheckLoading =
+    previewLoading || conversionLoading || shortfall === null;
   const gasWarning = shortfall === true;
 
   const details = (() => {
@@ -718,9 +758,15 @@ export const reviewView = (input: ReviewInput): ReviewView => {
   const facts = [
     ...details.facts,
     getSignaturesFact({
-      loading: previewLoading,
+      loading: previewLoading || conversionLoading,
       t,
-      transactions: action ? transactionsToSign(action) : null,
+      transactions:
+        action && !conversionLoading
+          ? [
+              ...(conversion?._tag === "Planned" ? conversion.pending : []),
+              ...transactionsToSign(action),
+            ]
+          : null,
     }),
   ].filter((fact): fact is ReviewFact => fact !== null);
 
@@ -789,9 +835,12 @@ export const reviewView = (input: ReviewInput): ReviewView => {
 
   const attribution = attributionOf(input);
 
+  // A confidential vault's action Review could not prepare goes to Steps.
   const disabled =
     kyc.blocking ||
-    (preview._tag === "Failed" && preview.failure !== "Request");
+    (preview._tag === "Failed" &&
+      preview.failure !== "Request" &&
+      confidentialPreparationOf(flow, yieldDto) === null);
   // The gas check expects the action to fail: the user may still go ahead,
   // but only on purpose, with the warning beside the button.
   return {

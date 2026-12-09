@@ -7,6 +7,7 @@ import type BigNumber from "bignumber.js";
 import { Duration } from "effect";
 import type { TFunction } from "i18next";
 
+import type { DirectTransaction } from "#legacy/domain/action/direct-transaction.ts";
 import type { TransactionType } from "#legacy/domain/action/rules.ts";
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import {
@@ -180,7 +181,9 @@ export const getSignaturesFact = ({
 }: {
   readonly loading: boolean;
   readonly t: TFunction;
-  readonly transactions: ReadonlyArray<TransactionType> | null;
+  readonly transactions: ReadonlyArray<
+    TransactionType | DirectTransaction["type"]
+  > | null;
 }): ReviewFact | null => {
   const label = t("review.signatures");
   if (loading) return { label, loading: true, testId: "review-signatures" };

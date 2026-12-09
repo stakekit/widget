@@ -199,7 +199,10 @@ export const stepsDetails = ({
       : formatTokenAmountInUSD({ amount: shown, locale, prices, token }));
   // The conversion a confidential deposit runs first has no estimate.
   const gas = formatFeeWithUsd({
-    amount: source._tag === "Action" ? reviewGasAmount(source.action) : null,
+    amount:
+      source._tag === "Action"
+        ? reviewGasAmount(source.action, exactDecimal(0))
+        : null,
     locale,
     prices,
     token: yieldDto.mechanics.gasFeeToken,

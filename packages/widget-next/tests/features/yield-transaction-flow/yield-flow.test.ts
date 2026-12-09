@@ -4,33 +4,21 @@
  * the flow under a memory Router with fake queries and a fake preview.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Ref, Schema, Stream } from "effect";
+import { DateTime, Effect, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { Locator, Story, TestHost } from "effect/ui/testing";
+import { Component, Router } from "effect/ui";
+import { HtmlPlay } from "effect/ui/html/testing";
+import { Story, TestHost } from "effect/ui/testing";
 
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
+import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
 import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
+import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
 import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { GeoBlockService } from "#legacy/services/geoblocking.ts";
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
+import { initializeTransactionWorkflow } from "#legacy/services/transaction-workflow/internal/model.ts";
+import { makeDirectTransactionLedger } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
 
-import {
-  type InstanceSeed,
-  WidgetInstanceState,
-} from "../../../src/app/widget-instance.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
-import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
-import { WalletKey } from "../../../src/features/wallet/views.ts";
-import { OpenLedgerLiveEarn } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
-import { PlanConfidentialHandoff } from "../../../src/features/yield-transaction-flow/components/confidential-handoff.ts";
-import {
-  PreviewYieldAction,
-  reviewPageLayers,
-} from "../../../src/features/yield-transaction-flow/components/review-page.ts";
+import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import {
   FinishFlow,
   RetryExecution,
@@ -38,38 +26,26 @@ import {
   YieldFlowNoDeps,
   YieldFlowRoute,
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
-import { GasTokenBalances } from "../../../src/queries/gas-token-balances/gas-token-balances.ts";
-import { ProjectCampaigns } from "../../../src/queries/project-campaigns/project-campaigns.ts";
-import { TokenPrices } from "../../../src/queries/token-prices/token-prices.ts";
-import { ValidatorsAtAddresses } from "../../../src/queries/validator-directory/validator-directory.ts";
-import { YieldKycStatus } from "../../../src/queries/yield-insights/yield-insights.ts";
-import { YieldOpportunity } from "../../../src/queries/yield-opportunity/yield-opportunity.ts";
-import { YieldPositions } from "../../../src/queries/yield-positions/yield-positions.ts";
-import { YieldProviders } from "../../../src/queries/yield-provider/yield-provider.ts";
-import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
-import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
-import { ExternalNavigation } from "../../../src/services/navigation/external-navigation.ts";
-import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
-import {
-  standaloneTranslator,
-  WidgetTranslation,
-} from "../../../src/services/translation/widget-translation.ts";
+import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
-import { queryTestLayer } from "../../support/queries.ts";
-import { connectedWallet, walletShare } from "../../support/wallet.ts";
 import {
   enterFlow,
   enterIntake,
   owner,
   previewedAction,
-  stake,
   subject,
 } from "./fixtures.ts";
+import {
+  app,
+  confirm,
+  review,
+  scenario,
+  stakeButton,
+  steps,
+  type TestHistory,
+} from "./flow-harness.ts";
 
 const intake = enterFlow();
-const review = YieldFlowRoute.EarnReview({
-  search: { intake: enterIntake() },
-});
 const action = previewedAction();
 
 describe("Flow Session", () => {
@@ -193,6 +169,237 @@ describe("Flow Session", () => {
   );
 });
 
+/** The Flow Session handed off and arrived on Steps, its Execution running. */
+const onSteps = Effect.gen(function* () {
+  const s = yield* Story.make(YieldFlowNoDeps, { route: review, owner });
+  s.send(
+    YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+  ).resolve(Router.Push, "navigated");
+  s.send(YieldFlowMessage.ChangedRoute({ route: YieldFlowRoute.EarnSteps() }));
+  return s;
+});
+
+/** The running Execution's state: `action`'s workflow, as `tag`. */
+const workflowState = (
+  tag: "Signing" | "Completed",
+  executed: YieldAction = action
+) => ({
+  _tag: tag,
+  context: initializeTransactionWorkflow(
+    workflowInputOf({
+      flow: intake,
+      source: { _tag: "Action", action: executed },
+      validators: [],
+      ledger: makeDirectTransactionLedger(),
+      owner,
+    })
+  ).context,
+});
+
+const at = DateTime.makeUnsafe("2026-12-10T00:00:00.000Z");
+const leaving: Router.Attempt = { _tag: "Go", index: 0 };
+
+describe("Steps", () => {
+  it.effect("replaces Steps with Complete once the workflow completes", () =>
+    Effect.gen(function* () {
+      const s = yield* onSteps;
+
+      s.send(
+        YieldFlowMessage.ChangedWorkflow({
+          state: workflowState("Signing"),
+          at,
+        })
+      ).expectNone();
+      s.send(
+        YieldFlowMessage.ChangedWorkflow({
+          state: workflowState("Completed"),
+          at,
+        })
+      ).expectExact(Router.Replace);
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        route: YieldFlowRoute.EarnComplete(),
+      });
+      s.resolve(Router.Replace, "navigated");
+      assert.deepStrictEqual(s.model.completedAt, at);
+    })
+  );
+
+  it.effect("retries the running Execution by its Handoff", () =>
+    Effect.gen(function* () {
+      const s = yield* onSteps;
+
+      s.send(YieldFlowMessage.PressedRetry()).expectExact(RetryExecution);
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        id: "yield-flow:0",
+      });
+      s.resolve(RetryExecution, Component.noop);
+    })
+  );
+
+  it.effect("cancels back to Review, reporting it once it left", () =>
+    Effect.gen(function* () {
+      const s = yield* onSteps;
+      s.send(
+        YieldFlowMessage.ChangedWorkflow({
+          state: workflowState("Signing"),
+          at,
+        })
+      );
+
+      s.send(YieldFlowMessage.PressedExit()).expectExact(Router.Back);
+      s.resolve(Router.Back, "navigated");
+      s.expectExact(TrackEvent).resolve(TrackEvent, Component.noop);
+    })
+  );
+
+  it.effect(
+    "asks before Cancel leaves a guarded Execution, and reports leaving",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* onSteps;
+        s.send(
+          YieldFlowMessage.ChangedWorkflow({
+            state: workflowState("Signing"),
+            at,
+          })
+        );
+        s.send(YieldFlowMessage.PressedExit());
+        s.resolve(Router.Back, "blocked");
+        s.send(YieldFlowMessage.RequestedLeave({ attempt: leaving }));
+        assert.deepStrictEqual(s.model.leaving, leaving);
+
+        s.send(YieldFlowMessage.ConfirmedLeave()).expectExact(
+          Router.Retry,
+          TrackEvent
+        );
+        assert.isNull(s.model.handoff);
+        assert.isNull(s.model.leaving);
+        s.resolve(Router.Retry, "navigated").resolve(
+          TrackEvent,
+          Component.noop
+        );
+      })
+  );
+
+  it.effect("stays on Steps when the user chooses to", () =>
+    Effect.gen(function* () {
+      const s = yield* onSteps;
+      s.send(YieldFlowMessage.RequestedLeave({ attempt: leaving }));
+
+      s.send(YieldFlowMessage.CancelledLeave()).expectNone();
+      assert.isNull(s.model.leaving);
+      assert.strictEqual(s.model.handoff?._tag, "Running");
+    })
+  );
+
+  it.effect("leaves a sent Execution running, out of the flow", () =>
+    Effect.gen(function* () {
+      const s = yield* onSteps;
+      const [first, second] = action.transactions;
+      s.send(
+        YieldFlowMessage.ChangedWorkflow({
+          state: workflowState("Signing", {
+            ...action,
+            transactions: [{ ...first!, status: "CONFIRMED" }, second!],
+          }),
+          at,
+        })
+      );
+
+      s.send(YieldFlowMessage.PressedExit()).expectExact(FinishFlow);
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        finish: YieldFlowRoute.Earn(),
+        depth: 2,
+      });
+      s.resolve(FinishFlow, "navigated");
+    })
+  );
+
+  it.effect("leaves for Earn when the Execution could not start", () =>
+    Effect.gen(function* () {
+      const s = yield* onSteps;
+      s.send(YieldFlowMessage.FailedExecution());
+      assert.isTrue(s.model.failed);
+
+      s.send(YieldFlowMessage.PressedLeaveUnavailable()).expectExact(
+        Router.Replace
+      );
+      s.resolve(Router.Replace, "navigated");
+    })
+  );
+
+  it.effect("marks the step sent for longer than usual as slow", () =>
+    Effect.gen(function* () {
+      const s = yield* onSteps;
+      s.send(YieldFlowMessage.WentSlow({ stepId: "transaction-0" }));
+      assert.strictEqual(s.model.slowStep, "transaction-0");
+    })
+  );
+});
+
+describe("Complete", () => {
+  /** On Complete of a finished Execution. */
+  const onComplete = Effect.gen(function* () {
+    const s = yield* onSteps;
+    s.send(
+      YieldFlowMessage.ChangedWorkflow({
+        state: workflowState("Completed"),
+        at,
+      })
+    ).resolve(Router.Replace, "navigated");
+    s.send(
+      YieldFlowMessage.ChangedRoute({ route: YieldFlowRoute.EarnComplete() })
+    );
+    return s;
+  });
+
+  it.effect("finishes on the page the flow started from", () =>
+    Effect.gen(function* () {
+      const s = yield* onComplete;
+
+      s.send(YieldFlowMessage.FinishedFlow()).expectExact(FinishFlow);
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        finish: YieldFlowRoute.Earn(),
+        depth: 2,
+      });
+      s.resolve(FinishFlow, "navigated");
+    })
+  );
+
+  it.effect("opens the position the flow left", () =>
+    Effect.gen(function* () {
+      const s = yield* onComplete;
+      const balanceId = BalanceDataKey.make("default");
+
+      s.send(YieldFlowMessage.ViewedPosition({ balanceId })).expectExact(
+        Router.Push
+      );
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        route: YieldFlowRoute.PositionDetails({
+          params: { integrationId: subject.yieldDto.id, balanceId },
+        }),
+      });
+      s.resolve(Router.Push, "navigated");
+    })
+  );
+
+  it.effect("goes on past Review on Back, never sending again", () =>
+    Effect.gen(function* () {
+      const s = yield* onComplete;
+
+      s.send(YieldFlowMessage.ChangedRoute({ route: review })).expectExact(
+        FinishFlow
+      );
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        finish: YieldFlowRoute.Earn(),
+        depth: 1,
+      });
+      assert.isTrue(s.model.finishing);
+      s.resolve(FinishFlow, "navigated");
+    })
+  );
+});
+
 type PreviewCounts = Readonly<{ started: number; interrupted: number }>;
 
 /** A preview that takes a second, counting starts and interruptions. */
@@ -209,159 +416,26 @@ const previewFake = (counts: Ref.Ref<PreviewCounts>) =>
     )
   );
 
-const AppMessage = UiSchema.TaggedEnum({
-  ChangedRoute: { route: YieldFlowRoute },
-  PressedStake: {},
-});
-
-/** Earn's Stake button, and the flow under one key on its routes. */
-const app = (counts: Ref.Ref<PreviewCounts>, seed: InstanceSeed) => {
-  const Flow = Component.provide(YieldFlowNoDeps, [
-    previewFake(counts),
-    ...reviewPageLayers,
-    RetryExecution.layer,
-    FinishFlow.layer,
-    OpenLedgerLiveEarn.layer,
-    PlanConfidentialHandoff.toLayer(
-      Effect.succeed(() => Effect.die("no confidential handoff"))
-    ),
-  ]);
-  const App = Html.component({
-    name: "App",
-    props: Schema.Struct({ route: YieldFlowRoute }),
-    model: Schema.Struct({ route: YieldFlowRoute }),
-    message: AppMessage,
-  }).make({
-    init: ($) => ({ route: $.props.route }),
-    update: {
-      ChangedRoute: (_, { route }) => ({ route }),
-      PressedStake: ($) =>
-        $.run(Router.push(YieldFlowRoute, review).pipe(Command.asNoop)),
-    },
-    subscriptions: ({ model }) => [
-      Router.subscription(YieldFlowRoute, model.route, (route) =>
-        AppMessage.ChangedRoute({ route })
-      ),
-    ],
-    view: (h, { route }) =>
-      route._tag === "Earn"
-        ? h.button.on("click", AppMessage.PressedStake()).children("Stake")
-        : Flow(h, { key: "flow", props: { route, owner } }),
-  });
-  const translator = standaloneTranslator();
-  return Component.provide(
-    Component.provide(App, [
-      { provider: WidgetInstanceState, props: () => ({ seed, translator }) },
-      TestWallet,
-    ]),
-    Layer.mergeAll(
-      Layer.succeed(WidgetConfigService, seed.service),
-      Layer.succeed(
-        WidgetTranslation,
-        WidgetTranslation.of({ translators: Stream.make(translator) })
-      ),
-      GeoBlockService.layer
-    )
-  );
-};
-
-/** Shares a connected wallet with the flow. */
-const TestWallet = Component.define({
-  name: "Wallet",
-  model: WalletShareSchema,
-  message: UiSchema.TaggedEnum({ Never: {} }),
-  shares: {
-    key: WalletKey,
-    value: ({ model }) => model,
-    schema: WalletShareSchema,
-  },
-}).make({
-  init: () => walletShare(connectedWallet()),
-  update: ($) => $.model,
-});
-
-/** Executions that never report: Steps stays on its first page. */
-const pendingExecutions = Layer.succeed(
-  TransactionExecutions,
-  TransactionExecutions.of({
-    run: () => Stream.never,
-    retry: () => Effect.void,
-  })
-);
-
-const answering = <A>(value: A) => Effect.succeed(() => Effect.succeed(value));
-
-/** The reads a Review makes, answered at once. */
-const queries = queryTestLayer(
-  Layer.mergeAll(
-    YieldOpportunity.toLayer(answering(stake)),
-    YieldProviders.toLayer(answering(new Map())),
-    ProjectCampaigns.toLayer(answering([])),
-    ValidatorsAtAddresses.toLayer(answering([])),
-    YieldKycStatus.toLayer(Effect.succeed(() => Effect.die("no KYC read"))),
-    GasTokenBalances.toLayer(
-      answering([
-        { token: stake.token, amount: exactDecimal("10"), availableYields: [] },
-      ])
-    ),
-    TokenPrices.toLayer(answering(new Prices(new Map()))),
-    YieldPositions.toLayer(answering({ items: [] }))
-  )
-);
-
-/** A Widget-like world per scenario: memory history, services, host. */
-const scenario = <A, E, R>(
+/** A scenario whose previews are counted. */
+const previewScenario = <A, E, R>(
   body: (
-    history: ReturnType<typeof Router.memoryHistory>,
+    history: TestHistory,
     counts: Ref.Ref<PreviewCounts>
   ) => Effect.Effect<A, E, R>
-) => {
-  const history = Router.memoryHistory("/");
-  return Effect.gen(function* () {
-    const counts = yield* Ref.make<PreviewCounts>({
-      started: 0,
-      interrupted: 0,
-    });
-    return yield* body(history, counts);
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Router.memory({ routes: YieldFlowRoute, history, restore: false }),
-        queries,
-        pendingExecutions,
-        RichErrorService.layer,
-        Layer.succeed(
-          ExternalNavigation,
-          ExternalNavigation.of({
-            assign: () => Effect.void,
-            openTab: () => Effect.void,
-          })
-        ),
-        Layer.succeed(
-          TrackingService,
-          TrackingService.of({
-            trackEvent: () => Effect.void,
-            trackPageView: () => Effect.void,
-          })
-        ),
-        TrackEvent.toLayer(Effect.succeed(() => Effect.void))
-      ).pipe(Layer.provideMerge(TestHost.layer()))
-    ),
-    Effect.scoped
+) =>
+  scenario((history) =>
+    Ref.make<PreviewCounts>({ started: 0, interrupted: 0 }).pipe(
+      Effect.flatMap((counts) => body(history, counts))
+    )
   );
-};
-
-const confirm = HtmlLocator.role("button", { name: "Confirm" });
-const stakeButton = HtmlLocator.role("button", { name: "Stake" });
-const steps = Locator.testId("yield-steps");
 
 describe("Yield flow", () => {
   it.effect("leaving Review interrupts its preview", () =>
-    scenario((history, counts) =>
+    previewScenario((history, counts) =>
       Effect.gen(function* () {
         const seed = yield* instanceSeed({ apiKey: "key" });
         const play = yield* HtmlPlay.make(
-          app(counts, seed),
+          app(previewFake(counts), seed),
           Router.props(YieldFlowRoute)
         );
         yield* play.click(stakeButton);
@@ -382,11 +456,11 @@ describe("Yield flow", () => {
   );
 
   it.effect("confirming hands off once and opens Steps", () =>
-    scenario((history, counts) =>
+    previewScenario((history, counts) =>
       Effect.gen(function* () {
         const seed = yield* instanceSeed({ apiKey: "key" });
         const play = yield* HtmlPlay.make(
-          app(counts, seed),
+          app(previewFake(counts), seed),
           Router.props(YieldFlowRoute)
         );
         yield* play.click(stakeButton);
@@ -408,11 +482,11 @@ describe("Yield flow", () => {
   it.effect(
     "Back from Steps starts Review clean, and Forward into Steps leaves for Earn",
     () =>
-      scenario((history, counts) =>
+      previewScenario((history, counts) =>
         Effect.gen(function* () {
           const seed = yield* instanceSeed({ apiKey: "key" });
           const play = yield* HtmlPlay.make(
-            app(counts, seed),
+            app(previewFake(counts), seed),
             Router.props(YieldFlowRoute)
           );
           yield* play.click(stakeButton);

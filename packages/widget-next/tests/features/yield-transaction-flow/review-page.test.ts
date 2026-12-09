@@ -4,14 +4,17 @@ import { Story } from "effect/ui/testing";
 
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import { Prices } from "#legacy/domain/finance/prices.ts";
+import { makeDirectTransactionLedger } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
 
 import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
+import { PlanReviewConversion } from "../../../src/features/yield-transaction-flow/components/confidential-handoff.ts";
 import {
   PreviewYieldAction,
   ReviewEvents,
   ReviewMessage,
   ReviewPage,
 } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
+import { confidentialPreparationOf } from "../../../src/features/yield-transaction-flow/model/review.ts";
 import { instanceShare } from "../../support/instance-share.ts";
 import {
   enterFlow,
@@ -19,10 +22,14 @@ import {
   previewedAction,
   stake,
   subject,
+  vault,
+  vaultAction,
+  vaultEnterFlow,
 } from "./fixtures.ts";
 
 const previewSubscription = 'preview:"allowed"';
 const action = previewedAction();
+const ledger = makeDirectTransactionLedger();
 const prices = new Prices(new Map());
 
 const kycYield: EarnYieldWithProvider = {
@@ -36,7 +43,11 @@ const kycYield: EarnYieldWithProvider = {
 /** An entry's Review with its yield and the reads beside it loaded. */
 const reviewOf = (yieldDto: EarnYieldWithProvider) =>
   Effect.gen(function* () {
-    const s = yield* Story.make(ReviewPage, { flow: enterFlow(), owner });
+    const s = yield* Story.make(ReviewPage, {
+      flow: enterFlow(),
+      owner,
+      ledger,
+    });
     s.shared(WidgetInstanceKey, yield* instanceShare())
       .loaded("opportunity", yieldDto)
       .loaded("providers", new Map())
@@ -96,6 +107,68 @@ describe("Yield Review", () => {
       assert.strictEqual(s.model.preview._tag, "Loading");
       s.resolve(PreviewYieldAction, { _tag: "Previewed", action });
       s.loaded("gasBalances", []);
+    })
+  );
+});
+
+describe("confidential vault Review", () => {
+  /** A deposit of USDC into the vault, with its yield and reads loaded. */
+  const depositReview = Effect.gen(function* () {
+    const s = yield* Story.make(ReviewPage, {
+      flow: vaultEnterFlow("underlying"),
+      owner,
+      ledger,
+    });
+    s.shared(WidgetInstanceKey, yield* instanceShare())
+      .loaded("opportunity", vault)
+      .loaded("providers", new Map())
+      .loaded("campaigns", [])
+      .loaded("prices", prices);
+    return s;
+  });
+
+  it.effect("prepares the action and prices its approve and wrap at once", () =>
+    Effect.gen(function* () {
+      const s = yield* depositReview;
+
+      s.send(ReviewMessage.AllowedPreview()).expectExact(
+        PreviewYieldAction,
+        PlanReviewConversion
+      );
+      assert.deepStrictEqual(s.model.conversion, { _tag: "Loading" });
+      s.resolve(PlanReviewConversion, {
+        pending: ["APPROVAL", "WRAP"],
+        gas: "0.002",
+      });
+      s.resolve(PreviewYieldAction, { _tag: "Previewed", action: vaultAction });
+      assert.deepStrictEqual(s.model.conversion, {
+        _tag: "Planned",
+        pending: ["APPROVAL", "WRAP"],
+        gas: "0.002",
+      });
+      s.loaded("gasBalances", []);
+    })
+  );
+
+  it.effect("hands Steps an action it could not prepare", () =>
+    Effect.gen(function* () {
+      const s = yield* depositReview;
+
+      s.send(ReviewMessage.AllowedPreview());
+      s.resolve(PlanReviewConversion, { pending: [], gas: null });
+      s.resolve(PreviewYieldAction, { _tag: "Failed", failure: "Request" });
+      s.send(ReviewMessage.PressedConfirm());
+
+      s.emitted(
+        ReviewEvents.Confirmed({
+          action: null,
+          preparation: confidentialPreparationOf(
+            vaultEnterFlow("underlying"),
+            vault
+          ),
+          subject: { ...subject, yieldDto: vault, prices },
+        })
+      );
     })
   );
 });
