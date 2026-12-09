@@ -10,12 +10,6 @@ import {
 } from "#legacy/domain/earn/campaign-rewards.ts";
 import type { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
 import type { RevealedBalances } from "#legacy/domain/earn/confidential-balance.ts";
-import {
-  isKycGateBlocking,
-  type KycGate,
-  type KycStatus,
-  mapKycStatusToGate,
-} from "#legacy/domain/earn/kyc.ts";
 import type { EarnPositionsResponse } from "#legacy/domain/earn/responses.ts";
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import { exactZero } from "#legacy/domain/finance/exact.ts";
@@ -27,55 +21,12 @@ import type {
   ApiReadError,
 } from "../../../queries/conventions.ts";
 import { yieldCampaignView } from "../../campaigns/index.ts";
+import type { YieldKycGate } from "../../yield-summary/index.ts";
 import type { EarnEntryGates } from "../model/earn-page.ts";
 
 type Read<A> =
   | AsyncResult.AsyncResult<A, ApiReadError | ApiInputReadError>
   | undefined;
-
-/** The KYC gate of the selected yield, as the Earn form shows it. */
-export type EarnKycGate = Readonly<{
-  gate: KycGate;
-  /** The entry waits for the wallet's status, or the status blocks it. */
-  blocking: boolean;
-  /** The status is loading or refreshing. */
-  checking: boolean;
-  /** No status read yet. */
-  loading: boolean;
-}>;
-
-/**
- * Whether the connected wallet may enter a yield that requires KYC: the
- * status is read only for such a yield with a wallet; a failed refresh keeps
- * the last status, and only a failure with none read leaves it unknown.
- */
-export const earnKycGate = ({
-  enabled,
-  result,
-  yieldDto,
-}: {
-  readonly enabled: boolean;
-  readonly result: Read<KycStatus>;
-  readonly yieldDto: EarnYieldWithProvider | null;
-}): EarnKycGate => {
-  if (!enabled || result === undefined) {
-    return {
-      gate: { state: "pass" },
-      blocking: enabled,
-      checking: enabled,
-      loading: enabled,
-    };
-  }
-  const status = AsyncResult.value(result).pipe(Option.getOrNull);
-  const gate = mapKycStatusToGate({ status, yieldDto });
-  const loading = AsyncResult.isInitial(result);
-  return {
-    gate,
-    blocking: loading || isKycGateBlocking(gate),
-    checking: loading || result.waiting,
-    loading,
-  };
-};
 
 /** Whether the KYC status of `yieldDto` is read for a connected wallet. */
 export const kycRequired = (
@@ -134,7 +85,7 @@ export const earnEntryGates = ({
 }: {
   readonly campaignsByYield: ReadonlyMap<YieldId, ReadonlyArray<YieldCampaign>>;
   readonly connected: boolean;
-  readonly kyc: EarnKycGate;
+  readonly kyc: YieldKycGate;
   readonly now: DateTime.Utc | null;
   readonly positions: Read<typeof EarnPositionsResponse.Type>;
   readonly revealed: RevealedBalances | null;

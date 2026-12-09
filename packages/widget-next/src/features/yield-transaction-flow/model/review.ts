@@ -1,0 +1,816 @@
+/**
+ * The Yield Review (spec §5): what it previews from its intake, when Confirm
+ * hands off, and what it shows of the action, its facts, fees, gas warning
+ * and KYC. Pure: the Review component feeds it its queries and Model.
+ */
+import type BigNumber from "bignumber.js";
+import { Result, Schema } from "effect";
+import { toLowerCase } from "effect/String";
+import type { TFunction } from "i18next";
+
+import { getPendingActionLabelContext } from "#legacy/domain/action/pending-action.ts";
+import {
+  findYieldToken,
+  getTransactionGasEstimate,
+  getValidStakeSessionTx,
+  type TransactionType,
+} from "#legacy/domain/action/rules.ts";
+import type {
+  ActionCommand,
+  ManageActionCommand,
+  YieldAction,
+} from "#legacy/domain/earn/action-models.ts";
+import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
+import {
+  type ConfidentialPreparation,
+  getConfidentialPreparation,
+} from "#legacy/domain/earn/confidential-vault.ts";
+import { isConfidentialYield } from "#legacy/domain/earn/confidential.ts";
+import { getKycProviderName } from "#legacy/domain/earn/kyc.ts";
+import type { EarnProvider } from "#legacy/domain/earn/provider.ts";
+import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import {
+  getExtendedYieldType,
+  getYieldOutputAmount,
+  isBittensorStaking,
+  isUnstakeYieldType,
+} from "#legacy/domain/earn/yield.ts";
+import { exactDecimal } from "#legacy/domain/finance/exact.ts";
+import { checkGasAmount } from "#legacy/domain/finance/gas.ts";
+import type { TokenBalance } from "#legacy/domain/finance/models.ts";
+import type { Prices } from "#legacy/domain/finance/prices.ts";
+import type { ProviderOption } from "#legacy/domain/identity/identifiers.ts";
+import type { Token } from "#legacy/domain/token/token.ts";
+import type { WalletScopeOwner } from "#legacy/domain/wallet/wallet-scope.ts";
+import { formatTokenAmountInUSD } from "#legacy/shared/lib/formatters.ts";
+import {
+  formatRewardRatePercent,
+  formatTokenAmount,
+  formatUsd,
+  withFigureUnit,
+} from "#legacy/shared/lib/number-format.ts";
+
+import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
+import { ExitReviewIntake } from "../../../domain/yield-flow/exit-review-intake.ts";
+import { ManageReviewIntake } from "../../../domain/yield-flow/manage-review-intake.ts";
+import type { YieldCampaignView } from "../../campaigns/index.ts";
+import {
+  formatRewardRateLabel,
+  getYieldEstimatedRewards,
+  getYieldTypeLabels,
+} from "../../yield-presentation/index.ts";
+import {
+  resolveYieldSummaryView,
+  type YieldKycGate,
+} from "../../yield-summary/index.ts";
+import {
+  type FeeWarning,
+  formatFeeWithUsd,
+  formatReviewDestination,
+  getLockupPeriodFact,
+  getNetworkFeeWarning,
+  getRedelegationFacts,
+  getReviewUsdValue,
+  getSignaturesFact,
+  getUnlockPeriodFact,
+  localizeReviewFee,
+  type ReviewFact,
+  type ReviewFee,
+} from "./review-facts.ts";
+
+/**
+ * What a Yield flow's Review previews, by variant: an entry (Earn, or
+ * staking more into a position), an exit, or a pending action.
+ */
+export const YieldFlowIntake = Schema.Union([
+  Schema.TaggedStruct("Enter", { intake: EnterReviewIntake }),
+  Schema.TaggedStruct("Exit", { intake: ExitReviewIntake }),
+  Schema.TaggedStruct("Manage", { intake: ManageReviewIntake }),
+]);
+export type YieldFlowIntake = typeof YieldFlowIntake.Type;
+
+/** The Wallet Scope Owner the intake was made for. */
+export const intakeOwner = (flow: YieldFlowIntake): WalletScopeOwner => ({
+  address: flow.intake.request.address,
+  network: flow.intake.network,
+});
+
+/**
+ * The validators the action names: an entry's or exit's, from its command;
+ * a pending action's balance and the validators a Redelegation moves to.
+ */
+export const intakeValidatorAddresses = (flow: YieldFlowIntake) => {
+  if (flow._tag === "Manage") {
+    return [...flow.intake.validatorAddresses, ...flow.intake.redelegatesTo];
+  }
+  const args = flow.intake.request.arguments;
+  return [
+    ...(args?.validatorAddress ? [args.validatorAddress] : []),
+    ...(args?.validatorAddresses ?? []),
+  ];
+};
+
+/** What the API previews for an intake. */
+export type ActionPreviewRequest =
+  | Readonly<{ intent: "enter" | "exit"; command: ActionCommand }>
+  | Readonly<{ intent: "manage"; command: ManageActionCommand }>;
+
+export const previewRequestOf = (
+  flow: YieldFlowIntake
+): ActionPreviewRequest => {
+  switch (flow._tag) {
+    case "Enter":
+      return { intent: "enter", command: flow.intake.request };
+    case "Exit":
+      return { intent: "exit", command: flow.intake.request };
+    case "Manage":
+      return { intent: "manage", command: flow.intake.request };
+  }
+};
+
+/**
+ * How a confidential vault's action is created instead of previewed: its
+ * amount encrypted, or its withdrawal decrypted. Null for any other yield.
+ */
+export const confidentialPreparationOf = (
+  flow: YieldFlowIntake,
+  yieldDto: EarnYieldWithProvider
+): ConfidentialPreparation | null => {
+  switch (flow._tag) {
+    case "Enter":
+      return getConfidentialPreparation({
+        command: flow.intake.request,
+        intent: "enter",
+        token: flow.intake.selectedToken,
+        yieldDto,
+      });
+    case "Exit":
+      return getConfidentialPreparation({
+        command: flow.intake.request,
+        intent: "exit",
+        yieldDto,
+      });
+    case "Manage":
+      return getConfidentialPreparation({
+        command: flow.intake.request,
+        handle: flow.intake.confidentialHandle,
+        intent: "manage",
+        yieldDto,
+      });
+  }
+};
+
+/** Why a preview gave Review no executable action. */
+export type PreviewFailure =
+  /** The request failed; another may succeed. */
+  | "Request"
+  /** The API rejected the request's input. */
+  | "InvalidRequest"
+  /** The previewed action cannot be executed. */
+  | "InvalidAction";
+
+/** The previewed action, if the wallet can execute it. */
+export const executablePreview = (
+  action: YieldAction
+): Result.Result<YieldAction, PreviewFailure> =>
+  Result.mapError(getValidStakeSessionTx(action), () => "InvalidAction");
+
+/** Where Review's preview stands. */
+export type ReviewPreview =
+  /** Waiting for the KYC gate before previewing. */
+  | Readonly<{ _tag: "Idle" }>
+  | Readonly<{ _tag: "Loading" }>
+  | Readonly<{ _tag: "Loaded"; action: YieldAction }>
+  | Readonly<{ _tag: "Failed"; failure: PreviewFailure }>;
+
+/** A KYC gate as Review reads it. */
+export type ReviewKyc = YieldKycGate;
+
+/** KYC never gates a pending action, nor a yield that does not ask for it. */
+export const kycApplies = (
+  flow: YieldFlowIntake,
+  yieldDto: EarnYieldWithProvider
+) =>
+  flow._tag !== "Manage" &&
+  yieldDto.mechanics.requirements?.kycRequired === true;
+
+/** What pressing Confirm does with what Review shows. */
+export type ConfirmDecision =
+  | Readonly<{ _tag: "HandOff"; action: YieldAction }>
+  | Readonly<{ _tag: "RetryPreview" }>
+  | Readonly<{ _tag: "Rejected" }>;
+
+/**
+ * Confirm hands off the previewed action; a failed request previews again;
+ * anything else (KYC blocking, a preview still loading or not executable)
+ * does nothing.
+ */
+export const decideConfirm = ({
+  kyc,
+  preview,
+}: {
+  readonly kyc: ReviewKyc;
+  readonly preview: ReviewPreview;
+}): ConfirmDecision => {
+  if (kyc.blocking) return { _tag: "Rejected" };
+  switch (preview._tag) {
+    case "Loaded":
+      return { _tag: "HandOff", action: preview.action };
+    case "Failed":
+      return preview.failure === "Request"
+        ? { _tag: "RetryPreview" }
+        : { _tag: "Rejected" };
+    case "Idle":
+    case "Loading":
+      return { _tag: "Rejected" };
+  }
+};
+
+/** The transactions the wallet signs for an action, in order: those not yet signed. */
+const awaitsSignature: Readonly<Record<string, boolean>> = {
+  BLOCKED: true,
+  CREATED: true,
+  FAILED: true,
+  NOT_FOUND: true,
+  WAITING_FOR_SIGNATURE: true,
+};
+
+export const transactionsToSign = (
+  action: Pick<YieldAction, "transactions">
+): ReadonlyArray<TransactionType> =>
+  action.transactions
+    .filter(({ status }) => awaitsSignature[status] === true)
+    .map(({ type }) => type);
+
+/**
+ * What the action's transactions are estimated to cost in the gas token;
+ * null when any is unknown, so no partial total shows, or when it is zero.
+ */
+export const reviewGasAmount = (action: YieldAction | null) => {
+  if (!action) return null;
+  const estimates = action.transactions.map(getTransactionGasEstimate);
+  if (estimates.some((estimate) => !estimate)) return null;
+  const total = estimates.reduce<BigNumber>(
+    (sum, estimate) => sum.plus(estimate?.amount ?? 0),
+    exactDecimal(0)
+  );
+  return total.isZero() ? null : total;
+};
+
+/** The token the reviewed amount is in. */
+export const reviewTokenOf = (flow: YieldFlowIntake): Token => {
+  switch (flow._tag) {
+    case "Enter":
+      return flow.intake.selectedToken;
+    case "Exit":
+      return flow.intake.unstakeToken;
+    case "Manage":
+      return flow.intake.amount?.token ?? flow.intake.interactedToken;
+  }
+};
+
+/** The amount the reviewed command names; zero without one. */
+const requestAmount = (flow: YieldFlowIntake) =>
+  exactDecimal(flow.intake.request.arguments?.amount ?? 0);
+
+/**
+ * Whether the gas balance falls short of the estimate; an entry of the gas
+ * token itself leaves less of it for gas. Null while it cannot be told.
+ */
+export const gasShortfall = ({
+  balances,
+  flow,
+  gasAmount,
+}: {
+  readonly balances: ReadonlyArray<TokenBalance> | null;
+  readonly flow: YieldFlowIntake;
+  readonly gasAmount: BigNumber | null;
+}): boolean | null => {
+  if (gasAmount === null) return false;
+  if (balances === null) return null;
+  return checkGasAmount({
+    gasEstimate: gasAmount,
+    gasTokenBalance: balances[0],
+    ...(flow._tag === "Enter"
+      ? {
+          isStake: true as const,
+          stakeAmount: requestAmount(flow),
+          stakeToken: flow.intake.selectedToken,
+        }
+      : { isStake: false as const }),
+  });
+};
+
+/** The wallet's standing toward the yield's campaign, as Earn handed it. */
+const campaignStandingOf = (
+  intake: typeof EnterReviewIntake.Type
+): WalletCampaignStanding => {
+  const standing = intake.campaignStanding;
+  return standing._tag === "Counted"
+    ? { _tag: "Counted", held: exactDecimal(standing.held) }
+    : standing;
+};
+
+/** Who runs the action: its logo leads the destination. */
+type ReviewAttribution = Readonly<{
+  logo: string | undefined;
+  name: string;
+  shape: "round" | "square";
+}>;
+
+/**
+ * Who runs the action: the validators it names, else the provider the user
+ * chose, else the yield's. Null when none is named.
+ */
+const reviewAttribution = ({
+  provider,
+  validators,
+  yieldDto,
+}: {
+  readonly provider: EarnProvider | null;
+  readonly validators: ReadonlyArray<EarnValidator>;
+  readonly yieldDto: EarnYieldWithProvider;
+}): ReviewAttribution | null => {
+  const named = validators.filter(({ name }) => name);
+  if (named.length > 0) {
+    return {
+      logo: named.find(({ logoURI }) => logoURI)?.logoURI,
+      name: named.map(({ name }) => name).join(", "),
+      shape: "square",
+    };
+  }
+  const shown = provider ?? yieldDto.provider;
+  return shown?.name
+    ? { logo: shown.logoURI ?? undefined, name: shown.name, shape: "round" }
+    : null;
+};
+
+/** A row of Review's fees. */
+type ReviewFeeRow = Readonly<{
+  label: string;
+  testId: string;
+  /** The fee's explanation, behind an info button: its key and copy. */
+  info?: Readonly<{ id: string; label: string; text: string }> | undefined;
+}> &
+  (
+    | Readonly<{ value: string; loading?: never }>
+    | Readonly<{ loading: true; value?: never }>
+  );
+
+/** Review's call to action. */
+type ReviewCta = Readonly<{
+  label: string;
+  disabled: boolean;
+  loading: boolean;
+  variant: "primary" | "secondary";
+}>;
+
+/** Everything a Review shows. */
+export type ReviewView = Readonly<{
+  title: string;
+  /** The formatted amount with its symbol, such as "1.5 ETH". */
+  amount: string;
+  amountFiat: string | null;
+  destination: string;
+  attribution: ReviewAttribution | null;
+  token: Token;
+  facts: ReadonlyArray<ReviewFact>;
+  /** Null when hiding the gas estimate leaves no fee to show. */
+  fees: Readonly<{
+    loading: boolean;
+    rows: ReadonlyArray<ReviewFeeRow>;
+  }> | null;
+  /** Shown once fees settle, when the network fee eats much of the value. */
+  feeWarning: FeeWarning | null;
+  /**
+   * The gas check expects the action to fail for want of gas: the warning
+   * sits beside Confirm, which then reads "Confirm anyway".
+   */
+  gasWarning: boolean;
+  /** The KYC card, when KYC needs attention or is being checked. */
+  kyc: (ReviewKyc & Readonly<{ providerName: string | null }>) | null;
+  cta: ReviewCta;
+}>;
+
+/** What a Review reads to show itself. */
+export type ReviewInput = Readonly<{
+  flow: YieldFlowIntake;
+  yieldDto: EarnYieldWithProvider;
+  /** The validators the intake names that loaded. */
+  validators: ReadonlyArray<EarnValidator>;
+  /** The provider of an entry's provider option; null without one. */
+  provider: EarnProvider | null;
+  preview: ReviewPreview;
+  kyc: ReviewKyc;
+  /** The gas token balances; null while they load. */
+  gasBalances: ReadonlyArray<TokenBalance> | null;
+  prices: Prices | null;
+  /** The yield's campaign now, for an entry's estimated rewards. */
+  campaign: YieldCampaignView | null;
+  hideGasFee: boolean;
+  locale: string;
+  t: TFunction;
+  /** A token's logo, for the facts that name one. */
+  tokenLogo: (
+    token: Token
+  ) => Readonly<{ src?: string | undefined; name: string }>;
+}>;
+
+/** A fee charged as a percentage of an amount: its amount and ratio. */
+type PercentageFee = Readonly<{ amount: BigNumber; ratio: BigNumber }>;
+
+const percentageFee = (
+  amount: BigNumber,
+  percentage: BigNumber | null | undefined
+): PercentageFee | null =>
+  percentage == null || !percentage.isGreaterThan(0)
+    ? null
+    : {
+        amount: amount.multipliedBy(percentage).dividedBy(100),
+        ratio: percentage.dividedBy(100),
+      };
+
+/** The symbol an entry's rewards are paid in: a Bittensor subnet's token, else the entered one. */
+const rewardsTokenSymbol = (
+  flow: Extract<YieldFlowIntake, { _tag: "Enter" }>,
+  yieldDto: EarnYieldWithProvider,
+  validators: ReadonlyArray<EarnValidator>
+) =>
+  isBittensorStaking(yieldDto.id)
+    ? (validators[0]?.subnet?.tokenSymbol ?? flow.intake.selectedToken.symbol)
+    : flow.intake.selectedToken.symbol;
+
+/** What only an entry's Review shows: its rewards, output, lockup and fees. */
+const enterDetails = (
+  input: ReviewInput,
+  flow: Extract<YieldFlowIntake, { _tag: "Enter" }>
+) => {
+  const { yieldDto, validators, prices, locale, t } = input;
+  const token = flow.intake.selectedToken;
+  const amount = requestAmount(flow);
+  const estimated = getYieldEstimatedRewards({
+    amount,
+    campaign: input.campaign,
+    campaignStanding: campaignStandingOf(flow.intake),
+    providers: resolveYieldSummaryView({ validators, yield: yieldDto })
+      .providers,
+    validators: new Map(
+      validators.map((validator) => [validator.key, validator])
+    ),
+    yield: yieldDto,
+  });
+  const symbol = rewardsTokenSymbol(flow, yieldDto, validators);
+  const rewardFact = (
+    reward: BigNumber | null | undefined,
+    period: "yearly" | "monthly"
+  ): ReviewFact => {
+    // Rewards paid in the deposited token carry its fiat value.
+    const caption =
+      reward && symbol === token.symbol
+        ? formatTokenAmountInUSD({ amount: reward, locale, prices, token })
+        : null;
+    return {
+      label: t(`review.estimated_${period}_rewards`),
+      testId: `estimated-reward__${period}`,
+      value: withFigureUnit(
+        reward ? formatTokenAmount(reward, locale, "nearest") : null,
+        symbol
+      ),
+      ...(caption ? { caption } : {}),
+    };
+  };
+  const rate = estimated
+    ? formatRewardRatePercent(estimated.rewardRateAverage, locale)
+    : "";
+  const received = getYieldOutputAmount(yieldDto, amount);
+  const facts: ReadonlyArray<ReviewFact | null> = [
+    rate
+      ? {
+          label: formatRewardRateLabel(yieldDto, t),
+          testId: "review-reward-rate",
+          value: rate,
+        }
+      : null,
+    ...(estimated
+      ? [
+          rewardFact(estimated.yearly, "yearly"),
+          rewardFact(estimated.monthly, "monthly"),
+        ]
+      : []),
+    received
+      ? {
+          label: t("review.you_receive"),
+          testId: "review-receive",
+          value: `${formatTokenAmount(received.amount, locale, "nearest")} ${received.token.symbol}`,
+        }
+      : null,
+    getLockupPeriodFact(yieldDto, t),
+    getUnlockPeriodFact(yieldDto, t),
+  ];
+  const fees = yieldDto.mechanics.fee;
+  const localize = (
+    fee: PercentageFee | null,
+    type: "deposit" | "management" | "performance"
+  ) => localizeReviewFee({ fee, locale, prices, t, token, type });
+  return {
+    facts,
+    fees: [
+      localize(percentageFee(amount, fees?.deposit), "deposit"),
+      localize(percentageFee(amount, fees?.management), "management"),
+      localize(percentageFee(amount, fees?.performance), "performance"),
+    ],
+  };
+};
+
+/** What only an exit's Review shows: what it pays out in, its unlock and fee. */
+const exitDetails = (
+  input: ReviewInput,
+  flow: Extract<YieldFlowIntake, { _tag: "Exit" }>
+) => {
+  const { yieldDto, prices, locale, t } = input;
+  const { receiveToken } = flow.intake;
+  const received = receiveToken
+    ? findYieldToken(yieldDto, receiveToken.address)
+    : undefined;
+  const facts: ReadonlyArray<ReviewFact | null> = [
+    // The amount is in the Exit Unit (ADR 0014); the receive token only
+    // names what it is paid out in, so it shows without an amount.
+    receiveToken
+      ? {
+          label: t("position_details.receive_token.label"),
+          testId: "review-receive",
+          value: receiveToken.symbol,
+          ...(received ? { logo: input.tokenLogo(received) } : {}),
+        }
+      : null,
+    getUnlockPeriodFact(yieldDto, t),
+  ];
+  return {
+    facts,
+    fees: [
+      localizeReviewFee({
+        fee: percentageFee(
+          requestAmount(flow),
+          yieldDto.mechanics.fee?.withdrawal
+        ),
+        locale,
+        prices,
+        t,
+        token: flow.intake.unstakeToken,
+        type: "withdrawal",
+      }),
+    ],
+  };
+};
+
+/** What only a pending action's Review shows: a Redelegation's ends, a cancel's return. */
+const manageDetails = (
+  input: ReviewInput,
+  flow: Extract<YieldFlowIntake, { _tag: "Manage" }>
+) => {
+  const { t, validators } = input;
+  const byAddress = (addresses: ReadonlyArray<string>) =>
+    validators
+      .filter(({ address }) => addresses.includes(address))
+      .map(({ name, address, logoURI }) => ({
+        name: name ?? address,
+        logo: logoURI,
+      }));
+  const returned = flow.intake.cancelReturnToken;
+  const facts: ReadonlyArray<ReviewFact | null> = [
+    ...getRedelegationFacts({
+      from: byAddress(flow.intake.validatorAddresses),
+      t,
+      to: byAddress(flow.intake.redelegatesTo),
+    }),
+    returned
+      ? {
+          label: t("review.you_receive"),
+          testId: "review-receive",
+          // Its amount, when it has one, heads the review.
+          value: returned.symbol,
+          logo: input.tokenLogo(returned),
+        }
+      : null,
+  ];
+  return { facts, fees: [] };
+};
+
+/** The reviewed action's title. */
+const titleOf = ({ flow, t, yieldDto }: ReviewInput) => {
+  switch (flow._tag) {
+    case "Enter":
+      return getYieldTypeLabels(yieldDto, t).review;
+    case "Exit":
+      return isUnstakeYieldType(getExtendedYieldType(yieldDto))
+        ? t("position_details.unstake")
+        : t("position_details.withdraw");
+    case "Manage": {
+      const type = flow.intake.request.action;
+      const context = getPendingActionLabelContext(
+        type,
+        flow.intake.balanceType,
+        {
+          confidential: isConfidentialYield(yieldDto),
+        }
+      );
+      return t(
+        `position_details.pending_action_button.${toLowerCase(type)}` as const,
+        context === undefined ? {} : { context }
+      );
+    }
+  }
+};
+
+/**
+ * The amount Review heads with, and the value the network fee compares to:
+ * an entry's previewed USD value or its token's; a pending action's amount,
+ * unless its balance is encrypted or it names none.
+ */
+const amountOf = (input: ReviewInput, action: YieldAction | null) => {
+  const { flow, locale, prices, t } = input;
+  const token = reviewTokenOf(flow);
+  if (flow._tag === "Manage") {
+    const named = flow.intake.amount;
+    const shown =
+      flow.intake.balanceHidden || named === null
+        ? null
+        : exactDecimal(named.amount);
+    const text =
+      named === null
+        ? token.symbol
+        : `${flow.intake.balanceHidden ? t("shared.confidential.hidden") : formatTokenAmount(exactDecimal(named.amount), locale, "down")} ${token.symbol}`;
+    return {
+      text,
+      fiat: shown
+        ? formatTokenAmountInUSD({ amount: shown, locale, prices, token })
+        : null,
+      valueUsd: shown
+        ? getReviewUsdValue({ amount: shown, prices, token })
+        : null,
+    };
+  }
+  const amount = requestAmount(flow);
+  const previewedUsd = flow._tag === "Enter" ? action?.amountUsd : undefined;
+  const fiat = previewedUsd?.isGreaterThan(0)
+    ? formatUsd(previewedUsd, locale)
+    : formatTokenAmountInUSD({ amount, locale, prices, token });
+  return {
+    text: `${formatTokenAmount(amount, locale, "down")} ${token.symbol}`,
+    fiat: fiat || null,
+    valueUsd: previewedUsd?.isGreaterThan(0)
+      ? previewedUsd
+      : getReviewUsdValue({ amount, prices, token }),
+  };
+};
+
+/** Everything a Review shows, from what it read. */
+export const reviewView = (input: ReviewInput): ReviewView => {
+  const { flow, yieldDto, preview, kyc, prices, locale, t, hideGasFee } = input;
+  const action = preview._tag === "Loaded" ? preview.action : null;
+  const previewLoading =
+    !kyc.blocking && (preview._tag === "Idle" || preview._tag === "Loading");
+  const gasAmount = reviewGasAmount(action);
+  const shortfall = gasShortfall({
+    balances: input.gasBalances,
+    flow,
+    gasAmount,
+  });
+  const gasCheckLoading = previewLoading || shortfall === null;
+  const gasWarning = shortfall === true;
+
+  const details = (() => {
+    switch (flow._tag) {
+      case "Enter":
+        return enterDetails(input, flow);
+      case "Exit":
+        return exitDetails(input, flow);
+      case "Manage":
+        return manageDetails(input, flow);
+    }
+  })();
+  const facts = [
+    ...details.facts,
+    getSignaturesFact({
+      loading: previewLoading,
+      t,
+      transactions: action ? transactionsToSign(action) : null,
+    }),
+  ].filter((fact): fact is ReviewFact => fact !== null);
+
+  const gasToken = yieldDto.mechanics.gasFeeToken;
+  const fee = formatFeeWithUsd({
+    amount: gasAmount,
+    locale,
+    prices,
+    token: gasToken,
+  });
+  // An entry's protocol fees wait for its preview, as the old Review did.
+  const loading = gasCheckLoading || (flow._tag === "Enter" && previewLoading);
+  const configFees = loading
+    ? []
+    : details.fees.filter(
+        (configFee): configFee is ReviewFee => configFee !== null
+      );
+  const gasRow: ReviewFeeRow = loading
+    ? {
+        label: t("review.estimated_gas_fee"),
+        loading: true,
+        testId: "estimated_gas_fee",
+      }
+    : {
+        label: t("review.estimated_gas_fee"),
+        testId: "estimated_gas_fee",
+        value: fee ?? t("review.gas_fee_unavailable"),
+      };
+  const rows: ReadonlyArray<ReviewFeeRow> = [
+    ...(hideGasFee ? [] : [gasRow]),
+    ...configFees.map((configFee): ReviewFeeRow => ({
+      info: {
+        id: configFee.label,
+        label: t("review.fee_info", { fee: configFee.label }),
+        // The fee's token amount, once known, follows its explanation.
+        text: configFee.inUSD
+          ? `${configFee.explanation} (${configFee.inUSD.trim()})`
+          : configFee.explanation,
+      },
+      label: configFee.label,
+      testId: "protocol_fee",
+      value: configFee.inPercentage,
+    })),
+  ];
+  // Hiding the gas estimate can leave no fee to show once fees have loaded.
+  const showFees = !hideGasFee || loading || configFees.length > 0;
+
+  const amount = amountOf(input, action);
+  const feeWarning =
+    loading || hideGasFee
+      ? null
+      : getNetworkFeeWarning({
+          feeUsd: getReviewUsdValue({
+            amount: gasAmount,
+            prices,
+            token: gasToken,
+          }),
+          subject:
+            flow._tag === "Manage" &&
+            flow.intake.request.action === "CLAIM_REWARDS"
+              ? "rewards"
+              : "amount",
+          t,
+          valueUsd: amount.valueUsd,
+        });
+
+  const attribution = reviewAttribution({
+    provider: input.provider,
+    validators:
+      flow._tag === "Manage"
+        ? input.validators.filter(({ address }) =>
+            flow.intake.validatorAddresses.includes(address)
+          )
+        : input.validators,
+    yieldDto,
+  });
+
+  const disabled =
+    kyc.blocking ||
+    (preview._tag === "Failed" && preview.failure !== "Request");
+  // The gas check expects the action to fail: the user may still go ahead,
+  // but only on purpose, with the warning beside the button.
+  return {
+    title: titleOf(input),
+    amount: amount.text,
+    amountFiat: amount.fiat,
+    destination: formatReviewDestination({
+      providerName: attribution?.name,
+      t,
+      yieldName: yieldDto.metadata.name,
+    }),
+    attribution,
+    token: reviewTokenOf(flow),
+    facts,
+    fees: showFees ? { loading: hideGasFee && loading, rows } : null,
+    feeWarning,
+    gasWarning,
+    kyc:
+      kyc.gate.state !== "pass" || kyc.checking
+        ? { ...kyc, providerName: getKycProviderName(yieldDto) }
+        : null,
+    cta: {
+      label: gasWarning ? t("review.confirm_anyway") : t("shared.confirm"),
+      variant: gasWarning ? "secondary" : "primary",
+      disabled,
+      loading: previewLoading || kyc.loading,
+    },
+  };
+};
+
+/** The provider an entry's provider option names, once the providers loaded. */
+export const optionProvider = (
+  option: ProviderOption | null,
+  providers: ReadonlyMap<string, EarnProvider> | null
+): EarnProvider | null =>
+  option === null || providers === null
+    ? null
+    : (providers.get(option) ?? null);

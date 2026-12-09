@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 
 import { MarketId } from "#legacy/domain/borrow/ids.ts";
 import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
+import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
 
 import { BorrowPage, BorrowPositionPage } from "../features/borrow/pages.ts";
@@ -31,6 +32,10 @@ import {
 import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
 import { CompactHeader, CompactTabs } from "../features/widget-shell/pages.ts";
 import { MountAnimatedPage } from "../features/widget-shell/views.ts";
+import {
+  YieldFlow,
+  type YieldFlowRoute,
+} from "../features/yield-transaction-flow/pages.ts";
 import {
   HostWindow,
   widgetRouterLayer,
@@ -238,6 +243,51 @@ const positionOf = (route: CompactRoute | DashboardRoute) => {
   }
 };
 
+/** A Yield flow's route; null for any other route. */
+const yieldFlowRouteOf = (
+  route: CompactRoute | DashboardRoute
+): YieldFlowRoute | null => {
+  switch (route._tag) {
+    case "EarnReview":
+    case "EarnSteps":
+    case "EarnComplete":
+    case "PositionStakeReview":
+    case "PositionStakeSteps":
+    case "PositionStakeComplete":
+    case "PositionExitReview":
+    case "PositionExitSteps":
+    case "PositionExitComplete":
+    case "PositionManageReview":
+    case "PositionManageSteps":
+    case "PositionManageComplete":
+      return route;
+    default:
+      return null;
+  }
+};
+
+/**
+ * The Yield flow a route shows, under one key across its Review, Steps and
+ * Complete (spec §5); a position's flows are keyed by the position too.
+ */
+const yieldFlowPage = <M>(
+  h: Html.H<M>,
+  page: string,
+  route: CompactRoute | DashboardRoute,
+  owner: WalletScopeKey | null
+) => {
+  const flowRoute = yieldFlowRouteOf(route);
+  if (flowRoute === null) return null;
+  const position =
+    "integrationId" in flowRoute.params
+      ? `:${flowRoute.params.integrationId}/${flowRoute.params.balanceId}`
+      : "";
+  return YieldFlow(h, {
+    key: `${page}${position}`,
+    props: { route: flowRoute, owner },
+  });
+};
+
 /**
  * The Compact Layout's shell (spec §3): it holds the current route, follows
  * its own Router and shows the route's page in the frame, the tab pages
@@ -427,6 +477,12 @@ export const CompactLayoutNoDeps = Html.component({
         key: `position:${position.integrationId}/${position.balanceId}`,
         props: position,
       });
+    const flowPage = yieldFlowPage(
+      h,
+      compactPages[route._tag],
+      route,
+      h.props.walletScope
+    );
     return layoutFrame(h, h.props, {
       width: "narrow",
       layout: "Compact",
@@ -450,13 +506,20 @@ export const CompactLayoutNoDeps = Html.component({
         page
       ): View.Input<
         typeof CompactMessage.Type,
-        View.Requirements<readonly [typeof tabsPage, typeof positionPage]>
+        View.Requirements<
+          readonly [typeof tabsPage, typeof positionPage, typeof flowPage]
+        >
       > => {
         switch (page) {
           case "tabs":
             return tabsPage;
           case "position-details":
             return positionPage;
+          case "flow:Earn":
+          case "flow:PositionStake":
+          case "flow:PositionExit":
+          case "flow:PositionManage":
+            return flowPage;
           default:
             return null;
         }
@@ -489,6 +552,7 @@ type DashboardPage = View.Input<
   View.Requirements<
     | ReturnType<typeof BorrowPage<DashboardMessage>>
     | ReturnType<typeof BorrowPositionPage<DashboardMessage>>
+    | ReturnType<typeof yieldFlowPage<DashboardMessage>>
   >
 >;
 
@@ -646,6 +710,9 @@ export const DashboardLayoutNoDeps = Html.component({
       onExitComplete: DashboardMessage.ExitedPages(),
       drawPage: (page): DashboardPage => {
         if (page === "borrow") return BorrowPage(h);
+        if (page.startsWith("flow:")) {
+          return yieldFlowPage(h, page, route, h.props.walletScope);
+        }
         if (page === "borrow-position" && borrowPosition !== null) {
           return BorrowPositionPage(h, {
             key: `borrow-position:${borrowPosition.marketId}`,

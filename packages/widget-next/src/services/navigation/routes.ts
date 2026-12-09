@@ -11,6 +11,8 @@ import { ActionId, YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
 
 import { EnterReviewIntakeSearch } from "../../domain/yield-flow/enter-review-intake.ts";
+import { ExitReviewIntakeSearch } from "../../domain/yield-flow/exit-review-intake.ts";
+import { ManageReviewIntakeSearch } from "../../domain/yield-flow/manage-review-intake.ts";
 
 /**
  * The Widget's route registry (spec §3): every route as a `Route.make`; each
@@ -40,8 +42,10 @@ export const yieldRoutes = {
     `${positionPath}/select-validator/:pendingActionType`,
     { params: { ...position, pendingActionType: YieldPendingActionType } }
   ),
+  /** Staking more into a position: an Enter intake, as Earn's Review. */
   PositionStakeReview: Route.make(`${positionPath}/stake/review`, {
     params: position,
+    search: { intake: Schema.optional(EnterReviewIntakeSearch) },
   }),
   PositionStakeSteps: Route.make(`${positionPath}/stake/steps`, {
     params: position,
@@ -51,6 +55,7 @@ export const yieldRoutes = {
   }),
   PositionExitReview: Route.make(`${positionPath}/unstake/review`, {
     params: position,
+    search: { intake: Schema.optional(ExitReviewIntakeSearch) },
   }),
   PositionExitSteps: Route.make(`${positionPath}/unstake/steps`, {
     params: position,
@@ -60,6 +65,7 @@ export const yieldRoutes = {
   }),
   PositionManageReview: Route.make(`${positionPath}/pending-action/review`, {
     params: position,
+    search: { intake: Schema.optional(ManageReviewIntakeSearch) },
   }),
   PositionManageSteps: Route.make(`${positionPath}/pending-action/steps`, {
     params: position,

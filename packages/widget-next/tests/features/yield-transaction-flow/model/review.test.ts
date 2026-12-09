@@ -1,0 +1,268 @@
+import { describe, expect, it } from "@effect/vitest";
+
+import { exactDecimal } from "#legacy/domain/finance/exact.ts";
+import { Prices } from "#legacy/domain/finance/prices.ts";
+
+import {
+  decideConfirm,
+  gasShortfall,
+  type ReviewInput,
+  type ReviewKyc,
+  type ReviewView,
+  reviewView,
+} from "../../../../src/features/yield-transaction-flow/model/review.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
+import { enterFlow, exitFlow, previewedAction, stake } from "../fixtures.ts";
+
+const { t } = standaloneTranslator();
+
+const passed: ReviewKyc = {
+  gate: { state: "pass" },
+  blocking: false,
+  checking: false,
+  loading: false,
+};
+
+const balance = (amount: string) => [
+  { token: stake.token, amount: exactDecimal(amount), availableYields: [] },
+];
+
+/** An entry Review with its preview loaded and plenty of gas. */
+const input = (overrides: Partial<ReviewInput> = {}): ReviewInput => ({
+  flow: enterFlow(),
+  yieldDto: stake,
+  validators: [],
+  provider: null,
+  preview: { _tag: "Loaded", action: previewedAction() },
+  kyc: passed,
+  gasBalances: balance("10"),
+  prices: new Prices(new Map()),
+  campaign: null,
+  hideGasFee: false,
+  locale: "en",
+  t,
+  tokenLogo: (token) => ({ name: token.name }),
+  ...overrides,
+});
+
+const withFees = (
+  fee: Partial<NonNullable<(typeof stake.mechanics)["fee"]>>
+) => ({
+  ...stake,
+  mechanics: { ...stake.mechanics, fee: { ...stake.mechanics.fee, ...fee } },
+});
+
+const rowLabels = (view: ReviewView) =>
+  view.fees?.rows.map(({ label }) => label) ?? null;
+
+describe("Yield review fees", () => {
+  it("shows the estimated gas fee of every transaction", () => {
+    const view = reviewView(input());
+
+    expect(view.fees?.rows).toEqual([
+      {
+        label: "Estimated gas fee",
+        testId: "estimated_gas_fee",
+        value: "0.002 ETH",
+      },
+    ]);
+  });
+
+  it("shows the gas estimate as unavailable once none settled", () => {
+    const action = previewedAction();
+    const view = reviewView(
+      input({
+        preview: {
+          _tag: "Loaded",
+          action: {
+            ...action,
+            transactions: action.transactions.map((transaction) => {
+              const { gasEstimate, ...rest } = transaction;
+              return gasEstimate === undefined ? transaction : rest;
+            }),
+          },
+        },
+      })
+    );
+
+    expect(view.fees?.rows[0]).toMatchObject({ value: "Unavailable" });
+  });
+
+  it("keeps the gas row busy until the gas balance is known", () => {
+    const view = reviewView(input({ gasBalances: null }));
+
+    expect(view.fees?.rows[0]).toMatchObject({ loading: true });
+    expect(view.gasWarning).toBe(false);
+  });
+
+  it("hides the gas estimate but keeps protocol fees when the host hides it", () => {
+    const view = reviewView(
+      input({
+        hideGasFee: true,
+        yieldDto: withFees({ deposit: exactDecimal("0.5") }),
+      })
+    );
+
+    expect(rowLabels(view)).toEqual(["Deposit fee"]);
+    expect(view.fees?.rows[0]).toMatchObject({ value: "0.50%" });
+  });
+
+  it("drops the empty Fees section when the gas estimate was the only fee", () => {
+    expect(reviewView(input({ hideGasFee: true })).fees).toBeNull();
+  });
+
+  it("keeps the Fees section while protocol fees load", () => {
+    const view = reviewView(
+      input({ hideGasFee: true, preview: { _tag: "Loading" } })
+    );
+
+    expect(view.fees).toEqual({ loading: true, rows: [] });
+  });
+
+  it("still warns about insufficient gas when the estimate is hidden", () => {
+    const view = reviewView(
+      input({ hideGasFee: true, gasBalances: balance("0.001") })
+    );
+
+    expect(view.gasWarning).toBe(true);
+  });
+
+  it("lists an exit's withdrawal fee beside the gas fee, explained", () => {
+    const view = reviewView(
+      input({
+        flow: exitFlow(),
+        yieldDto: withFees({ withdrawal: exactDecimal("0.1") }),
+      })
+    );
+
+    expect(rowLabels(view)).toEqual(["Estimated gas fee", "Withdrawal fee"]);
+    expect(view.fees?.rows[1]?.info?.label).toBe("About Withdrawal fee");
+  });
+
+  it("lists no withdrawal fee when the yield charges none", () => {
+    expect(rowLabels(reviewView(input({ flow: exitFlow() })))).toEqual([
+      "Estimated gas fee",
+    ]);
+  });
+});
+
+describe("Yield review gas warning", () => {
+  it("warns when staking the gas token leaves too little of it for gas", () => {
+    // Enough for the 0.002 ETH of gas alone, not once 1 ETH is staked.
+    const view = reviewView(input({ gasBalances: balance("1.0015") }));
+
+    expect(view.gasWarning).toBe(true);
+    expect(view.cta).toMatchObject({
+      label: "Confirm anyway",
+      variant: "secondary",
+      disabled: false,
+    });
+  });
+
+  it("keeps a full-strength Confirm without a gas warning", () => {
+    expect(reviewView(input()).cta).toEqual({
+      label: "Confirm",
+      variant: "primary",
+      disabled: false,
+      loading: false,
+    });
+  });
+
+  it("checks an exit's gas against the whole balance", () => {
+    expect(
+      gasShortfall({
+        balances: balance("0.002"),
+        flow: exitFlow("1"),
+        gasAmount: exactDecimal("0.002"),
+      })
+    ).toBe(false);
+    expect(
+      gasShortfall({
+        balances: balance("0.002"),
+        flow: enterFlow("1"),
+        gasAmount: exactDecimal("0.002"),
+      })
+    ).toBe(true);
+  });
+});
+
+describe("Yield review header", () => {
+  it("heads the amount with the token being sent, not the yield's", () => {
+    const view = reviewView(input({ flow: enterFlow("1.5") }));
+
+    expect(view.amount).toBe(`1.5 ${stake.token.symbol}`);
+    expect(view.token).toEqual(stake.token);
+  });
+});
+
+describe("Yield review KYC", () => {
+  it("adds the card only when KYC needs attention", () => {
+    expect(reviewView(input()).kyc).toBeNull();
+    expect(
+      reviewView(
+        input({
+          kyc: { ...passed, gate: { state: "start_kyc" }, blocking: true },
+        })
+      ).kyc?.gate
+    ).toEqual({ state: "start_kyc" });
+  });
+
+  it("shows the card while a passed gate is being re-checked", () => {
+    expect(
+      reviewView(input({ kyc: { ...passed, checking: true } })).kyc
+    ).toMatchObject({ checking: true });
+  });
+
+  it("disables Confirm while KYC blocks, without a busy button", () => {
+    const view = reviewView(
+      input({
+        preview: { _tag: "Idle" },
+        kyc: { ...passed, gate: { state: "pending" }, blocking: true },
+      })
+    );
+
+    expect(view.cta).toMatchObject({ disabled: true, loading: false });
+  });
+});
+
+describe("Confirm", () => {
+  const action = previewedAction();
+
+  it("hands off the previewed action", () => {
+    expect(
+      decideConfirm({ kyc: passed, preview: { _tag: "Loaded", action } })
+    ).toEqual({ _tag: "HandOff", action });
+  });
+
+  it("does nothing while the preview loads or KYC blocks", () => {
+    expect(
+      decideConfirm({ kyc: passed, preview: { _tag: "Loading" } })
+    ).toEqual({ _tag: "Rejected" });
+    expect(
+      decideConfirm({
+        kyc: { ...passed, blocking: true },
+        preview: { _tag: "Loaded", action },
+      })
+    ).toEqual({ _tag: "Rejected" });
+  });
+
+  it("previews again after a failed request, never after an invalid one", () => {
+    expect(
+      decideConfirm({
+        kyc: passed,
+        preview: { _tag: "Failed", failure: "Request" },
+      })
+    ).toEqual({ _tag: "RetryPreview" });
+    expect(
+      decideConfirm({
+        kyc: passed,
+        preview: { _tag: "Failed", failure: "InvalidAction" },
+      })
+    ).toEqual({ _tag: "Rejected" });
+    expect(
+      reviewView(
+        input({ preview: { _tag: "Failed", failure: "InvalidRequest" } })
+      ).cta.disabled
+    ).toBe(true);
+  });
+});
