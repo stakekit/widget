@@ -95,7 +95,7 @@ describe("WidgetInstance", () => {
 
       s.shared(WidgetInstanceKey, share(seed)).loaded("health", healthy);
 
-      expect(s.root).toMatchObject({
+      expect(s.root.children?.[0]).toMatchObject({
         _tag: "Child",
         key: "wallets",
         props: { layout: "Dashboard", initialPath: "/borrow" },

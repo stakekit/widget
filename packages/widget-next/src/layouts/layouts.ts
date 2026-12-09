@@ -20,11 +20,7 @@ import {
   WalletKey,
 } from "../features/wallet/views.ts";
 import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
-import {
-  CompactHeader,
-  CompactTabs,
-  GlobalModals,
-} from "../features/widget-shell/pages.ts";
+import { CompactHeader, CompactTabs } from "../features/widget-shell/pages.ts";
 import { MountAnimatedPage } from "../features/widget-shell/views.ts";
 import {
   HostWindow,
@@ -102,8 +98,8 @@ const changedRoute = <R extends { readonly _tag: string }>(
 };
 
 /**
- * A Layout's frame around its page: the header (the Compact header row, the
- * `chain-picker` slot and the global modals) above the page, eased in with a
+ * A Layout's frame around its page: the header (the Layout's header row and
+ * the `chain-picker` slot) above the page, eased in with a
  * transition when the page key changes. The frame grows open once the
  * mount animation's reveal gate lets it, and names the page only once the
  * mount animation is done, so the first page's settling does not ease the
@@ -136,11 +132,7 @@ const layoutFrame = <M, R = never, RH = never>(
     onRevealed: options.onRevealed,
     poweredByLabel: props.poweredByLabel,
     brandName: props.brandName,
-    header: [
-      options.header,
-      HostSlot(h, { name: "chain-picker" }),
-      GlobalModals(h, { key: "global-modals" }),
-    ],
+    header: [options.header, HostSlot(h, { name: "chain-picker" })],
     // The shell's owners sit above the routes, so their state outlives a page.
     page: shellOwners(h, () =>
       PageTransition(h, {

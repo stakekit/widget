@@ -16,6 +16,7 @@ import {
   type WidgetInstanceShare,
   WidgetInstanceShareSchema,
 } from "../features/widget-instance/index.ts";
+import { GlobalModals } from "../features/widget-shell/pages.ts";
 import { CompactLayout, DashboardLayout } from "../layouts/layouts.ts";
 import { initialRoutePath } from "../layouts/routes.ts";
 import {
@@ -429,28 +430,34 @@ export const WidgetInstanceNoDeps = Html.component({
             onPress: WidgetInstanceMessage.PressedCheckHealth(),
           },
         })
-      : WalletScope(h, {
-          key: "wallets",
-          props: {
-            layout: configuration.layout,
-            initialPath: initialRoutePath({
-              borrowEnabled: configuration.borrowEnabled,
+      : Box(h).children(
+          WalletScope(h, {
+            key: "wallets",
+            props: {
               layout: configuration.layout,
-              tab: initParams.tab,
-            }),
-            switchRequest: h.props.switchRequest,
-          },
-          onEmit: {
-            Failed: ({ message }) =>
-              WidgetInstanceMessage.FailedWallets({ message }),
-            ChangedChainState: ({ chainState }) =>
-              WidgetInstanceMessage.ChangedChainState({ chainState }),
-          },
-          // A wallet failure after the wallets started, such as a broken
-          // Wallet Runtime invariant, is a widget failure, as today.
-          onFailure: () =>
-            WidgetInstanceMessage.FailedWallets({ message: walletFailure }),
-        });
+              initialPath: initialRoutePath({
+                borrowEnabled: configuration.borrowEnabled,
+                layout: configuration.layout,
+                tab: initParams.tab,
+              }),
+              switchRequest: h.props.switchRequest,
+            },
+            onEmit: {
+              Failed: ({ message }) =>
+                WidgetInstanceMessage.FailedWallets({ message }),
+              ChangedChainState: ({ chainState }) =>
+                WidgetInstanceMessage.ChangedChainState({ chainState }),
+            },
+            // A wallet failure after the wallets started, such as a broken
+            // Wallet Runtime invariant, is a widget failure, as today.
+            onFailure: () =>
+              WidgetInstanceMessage.FailedWallets({ message: walletFailure }),
+          }),
+          // Above the wallet scope, whose services build in the background
+          // and may fail, as when the API refuses the user's region: the
+          // geo-block notice, help and rich errors work meanwhile.
+          GlobalModals(h, { key: "global-modals" })
+        );
   },
 });
 
