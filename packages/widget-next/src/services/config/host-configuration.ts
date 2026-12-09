@@ -162,6 +162,21 @@ const walletTopologyFields = [
   "walletPolicy",
 ] as const satisfies ReadonlyArray<HostConfigurationField>;
 
+/**
+ * Host Profile fields of the Wallet Topology: a `variant` change that changes
+ * one keeps the wallets the Widget started with.
+ */
+const walletProfileFields = [
+  "forcesInstitutionalWallets",
+  "walletCatalogue",
+] as const satisfies ReadonlyArray<keyof WidgetConfig["hostProfile"]>;
+
+const variantWalletsWarning: ConfigurationIssue = {
+  path: "variant",
+  message:
+    "changes the wallets, which are read when the wallets start; replace the element to change them",
+};
+
 const mountFixedMessage = "is read at mount; replace the element to change it";
 const walletTopologyMessage =
   "is read when the wallets start; replace the element to change it";
@@ -289,6 +304,13 @@ export const checkHostConfiguration = (
     decoded.success.configuration,
     mounted?.configuration.isLedgerLive ?? connect.isLedgerLive
   );
+  const changesWallets =
+    mounted !== undefined &&
+    walletProfileFields.some(
+      (field) =>
+        configuration.hostProfile[field] !==
+        mounted.configuration.hostProfile[field]
+    );
   return {
     _tag: "Accepted",
     configuration,
@@ -299,7 +321,11 @@ export const checkHostConfiguration = (
         href: connect.href,
       }),
     host,
-    warnings: [...warnings, ...decoded.success.warnings.map(warningOf)],
+    warnings: [
+      ...warnings,
+      ...(changesWallets ? [variantWalletsWarning] : []),
+      ...decoded.success.warnings.map(warningOf),
+    ],
     errors,
   };
 };
