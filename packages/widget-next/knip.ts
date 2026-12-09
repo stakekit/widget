@@ -37,12 +37,10 @@ export default {
     "src/features/yield-summary/{index,views,model/*}.ts!",
     "src/features/yield-summary/components/yield-risk.ts!",
     "src/features/widget-instance/{index,model/token-logo}.ts!",
-    // The Borrow models Borrow II (26) and the Borrow Transaction Flow (27)
-    // read; drop these entries then.
+    // The Borrow models the Borrow Transaction Flow (27) reads; drop these
+    // entries then.
     "src/features/borrow-transaction-flow/index.ts!",
     "src/features/borrow-transaction-flow/model/review.ts!",
-    "src/features/borrow/action-preparation/index.ts!",
-    "src/features/borrow/action-preparation/model/action-context.ts!",
     // Portfolio's views (21) until Position Details (22) places the position
     // page header, and its pages until the Dashboard Layout (28) mounts the
     // Manage page; drop these entries then.

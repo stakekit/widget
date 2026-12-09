@@ -1,0 +1,420 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+import { Component, Router } from "effect/ui";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
+
+import { TokenAddress } from "#legacy/domain/borrow/ids.ts";
+import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
+import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
+import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
+import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
+
+import { ChangedBorrowPositionIntent } from "../../../../../src/features/borrow/market-position/components/position-entry-key.ts";
+import { BorrowPositionEntryKey } from "../../../../../src/features/borrow/market-position/components/position-entry-key.ts";
+import {
+  BorrowPositionPageMessage,
+  BorrowPositionPageNoDeps,
+  RetryBorrowPosition,
+} from "../../../../../src/features/borrow/market-position/components/position-page.ts";
+import type { BorrowPositionIntent } from "../../../../../src/features/borrow/market-position/model/position-intent.ts";
+import { WalletKey } from "../../../../../src/features/wallet/views.ts";
+import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
+import {
+  makeBorrowAccountSnapshot,
+  makeBorrowDebtBalanceDto,
+  makeBorrowIntegration,
+  makeBorrowMarket,
+  makeBorrowSupplyBalanceDto,
+  usdcTokenAddress,
+  wethTokenAddress,
+} from "../../../../fixtures/borrow.ts";
+import { instanceShare } from "../../../../support/instance-share.ts";
+import { connectedWallet, walletShare } from "../../../../support/wallet.ts";
+
+const owner = {
+  address: Schema.decodeSync(WalletAddress)(
+    "0x1111111111111111111111111111111111111111"
+  ),
+  network: "ethereum" as const,
+};
+const integration = makeBorrowIntegration();
+const market = makeBorrowMarket();
+const actionKey = Schema.decodeSync(BorrowPositionActionKey);
+const repayId = actionKey(`repay-${usdcTokenAddress.toLowerCase()}`);
+const withdrawId = actionKey("withdraw");
+const disableId = actionKey(
+  `disableCollateral-${wethTokenAddress.toLowerCase()}`
+);
+
+// 0.123456789012345678 WETH ($1000) behind 400 USDC of debt.
+const supplied = "0.123456789012345678";
+const account = makeBorrowAccountSnapshot({
+  debtBalances: [
+    makeBorrowDebtBalanceDto({
+      pendingActions: [
+        {
+          args: { marketId: market.id, tokenAddress: usdcTokenAddress },
+          label: "Repay",
+          type: "repay",
+        },
+      ],
+    }),
+  ],
+  supplyBalances: [
+    makeBorrowSupplyBalanceDto({
+      balance: supplied,
+      balanceRaw: "123456789012345678",
+      pendingActions: [
+        {
+          args: {
+            amountRaw: "123456789012345678",
+            marketId: market.id,
+            tokenAddress: wethTokenAddress,
+          },
+          label: "Withdraw",
+          type: "withdraw",
+        },
+        {
+          args: { marketId: market.id, tokenAddress: wethTokenAddress },
+          label: "Disable collateral",
+          type: "disableCollateral",
+        },
+      ],
+    }),
+  ],
+  totalCollateralUsd: "1000",
+  totalSuppliedUsd: "1000",
+});
+const balances = Schema.decodeSync(TokenBalancesResponse)([]);
+
+const borrowHost = {
+  apiKey: "key",
+  borrowEnabled: true,
+  layout: "dashboard",
+} as const;
+
+const intentOf = (
+  actionId: typeof repayId,
+  attempt: BorrowPositionIntent["attempt"]
+): BorrowPositionIntent => ({
+  key: { owner, marketId: market.id, actionId },
+  attempt,
+});
+
+/** The position's page for a wallet on Ethereum, its position loaded. */
+const page = (
+  intent: BorrowPositionIntent | null = null,
+  actionId: typeof repayId | null = null
+) =>
+  Effect.gen(function* () {
+    const s = yield* Story.make(BorrowPositionPageNoDeps, {
+      marketId: market.id,
+      actionId,
+    });
+    return s
+      .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+      .shared(WalletKey, walletShare(connectedWallet()))
+      .shared(BorrowPositionEntryKey, { intent })
+      .loaded("positionData", [{ integration, position: account }])
+      .loaded("positionMarkets", [market])
+      .loaded("tokenBalances", balances);
+  });
+
+describe("BorrowPositionPage", () => {
+  it.effect("sends each repay change to the entry's owner", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      s.send(
+        BorrowPositionPageMessage.ChangedRepayAmount({ amount: "25.0" })
+      ).sent(
+        BorrowPositionEntryKey,
+        ChangedBorrowPositionIntent.make({
+          intent: intentOf(repayId, {
+            _tag: "Repay",
+            amount: "25",
+            repayAll: false,
+          }),
+        })
+      );
+    })
+  );
+
+  it.effect("keeps the typed amount when repaying all", () =>
+    Effect.gen(function* () {
+      const s = yield* page(
+        intentOf(repayId, { _tag: "Repay", amount: "25", repayAll: false })
+      );
+      s.send(
+        BorrowPositionPageMessage.ToggledRepayAll({ repayAll: true })
+      ).sent(
+        BorrowPositionEntryKey,
+        ChangedBorrowPositionIntent.make({
+          intent: intentOf(repayId, {
+            _tag: "Repay",
+            amount: "25",
+            repayAll: true,
+          }),
+        })
+      );
+    })
+  );
+
+  it.effect("sets Withdraw Max from the exact supplied balance", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      s.send(BorrowPositionPageMessage.SelectedAction({ actionId: withdrawId }))
+        .send(BorrowPositionPageMessage.PressedWithdrawMax())
+        .sent(
+          BorrowPositionEntryKey,
+          ChangedBorrowPositionIntent.make({
+            intent: intentOf(withdrawId, {
+              _tag: "Withdraw",
+              amount: supplied,
+              selectedTokenAddress: null,
+            }),
+          })
+        );
+    })
+  );
+
+  it.effect("chooses the withdrawal's token and closes its sheet", () =>
+    Effect.gen(function* () {
+      const s = yield* page(
+        intentOf(withdrawId, {
+          _tag: "Withdraw",
+          amount: "0.1",
+          selectedTokenAddress: null,
+        }),
+        withdrawId
+      );
+      const weth = Schema.decodeSync(TokenAddress)(wethTokenAddress);
+      s.send(BorrowPositionPageMessage.OpenedWithdrawTokens());
+      assert.isTrue(s.model.withdrawTokensOpen);
+
+      s.send(
+        BorrowPositionPageMessage.ChoseWithdrawToken({ tokenAddress: weth })
+      ).sent(
+        BorrowPositionEntryKey,
+        ChangedBorrowPositionIntent.make({
+          intent: intentOf(withdrawId, {
+            _tag: "Withdraw",
+            amount: "0",
+            selectedTokenAddress: weth,
+          }),
+        })
+      );
+      assert.isFalse(s.model.withdrawTokensOpen);
+
+      s.send(BorrowPositionPageMessage.OpenedWithdrawTokens()).send(
+        BorrowPositionPageMessage.ClosedWithdrawTokens()
+      );
+      assert.isFalse(s.model.withdrawTokensOpen);
+    })
+  );
+
+  it.effect(
+    "chooses Repay from the risk alert and asks to focus its amount each time",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(null, withdrawId);
+        assert.strictEqual(s.model.selection.actionId, withdrawId);
+
+        s.send(BorrowPositionPageMessage.PressedRiskRepay());
+        assert.deepStrictEqual(s.model.selection, {
+          actionId: repayId,
+          focusRequest: 1,
+        });
+        s.send(BorrowPositionPageMessage.PressedRiskRepay());
+        assert.strictEqual(s.model.selection.focusRequest, 2);
+
+        // A tab or a link chooses without focusing.
+        s.send(
+          BorrowPositionPageMessage.SelectedAction({ actionId: withdrawId })
+        );
+        assert.deepStrictEqual(s.model.selection, {
+          actionId: withdrawId,
+          focusRequest: 0,
+        });
+        s.send(BorrowPositionPageMessage.FollowedLink({ actionId: repayId }));
+        assert.deepStrictEqual(s.model.selection, {
+          actionId: repayId,
+          focusRequest: 0,
+        });
+      })
+  );
+
+  it.effect("opens and closes the details", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      assert.isTrue(s.model.detailsOpen);
+      s.send(BorrowPositionPageMessage.ToggledDetails({ open: false }));
+      assert.isFalse(s.model.detailsOpen);
+    })
+  );
+
+  it.effect("starts nothing on Review until the Borrow flow takes it", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      s.send(BorrowPositionPageMessage.PressedReview())
+        .send(
+          BorrowPositionPageMessage.PressedCollateralToggle({
+            actionId: disableId,
+          })
+        )
+        .expectNone();
+    })
+  );
+
+  it.effect("loads the position again", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      s.send(BorrowPositionPageMessage.PressedRetry())
+        .expectExact(
+          RetryBorrowPosition.make({
+            address: owner.address,
+            network: "ethereum",
+          })
+        )
+        .resolve(RetryBorrowPosition, Component.noop);
+    })
+  );
+
+  it.effect("leaves a closed position for the positions list", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      s.loaded("positionData", [])
+        .expectExact(Router.Replace)
+        .resolve(Router.Replace, "navigated");
+    })
+  );
+
+  it.effect("lands a collateral switch's link on its position", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(BorrowPositionPageNoDeps, {
+        marketId: market.id,
+        actionId: disableId,
+      });
+      s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+        .shared(WalletKey, walletShare(connectedWallet()))
+        .shared(BorrowPositionEntryKey, { intent: null })
+        .loaded("positionMarkets", [market])
+        .loaded("tokenBalances", balances)
+        .loaded("positionData", [{ integration, position: account }])
+        .expectExact(Router.Replace)
+        .resolve(Router.Replace, "navigated");
+    })
+  );
+
+  it.effect("leaves the position when another wallet takes over", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      assert.deepStrictEqual(s.model.owner, owner);
+      s.shared(
+        WalletKey,
+        walletShare(
+          connectedWallet({
+            address: "0x0000000000000000000000000000000000000002",
+          })
+        )
+      )
+        .expectExact(Router.Replace)
+        .resolve(Router.Replace, "navigated")
+        .keepPending("positionData")
+        .keepPending("tokenBalances");
+    })
+  );
+});
+
+const offline = new ApiRequestError({
+  cause: new Error("offline"),
+  failure: { _tag: "Unreachable" },
+  operation: "borrow-positions",
+});
+
+describe("BorrowPositionPage view", () => {
+  const scene = Effect.gen(function* () {
+    const s = yield* HtmlScene.make(BorrowPositionPageNoDeps, {
+      marketId: market.id,
+      actionId: null,
+    });
+    return s
+      .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+      .shared(WalletKey, walletShare(connectedWallet()))
+      .shared(BorrowPositionEntryKey, { intent: null })
+      .loaded("positionMarkets", [market])
+      .loaded("tokenBalances", balances);
+  });
+  // One amount action each, so no tabs.
+  const [debt] = account.debtBalances;
+  const [supply] = account.supplyBalances;
+  const repayOnly = {
+    ...account,
+    supplyBalances: [
+      { ...supply!, pendingActions: supply!.pendingActions.slice(1) },
+    ],
+  };
+  const withdrawOnly = {
+    ...account,
+    debtBalances: [{ ...debt!, pendingActions: [] }],
+  };
+
+  it.effect("shows Repay beside the position's summary and details", () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      s.loaded("positionData", [{ integration, position: repayOnly }])
+        .expect(Locator.testId("borrow-position-summary"))
+        .toExist()
+        .expect(HtmlLocator.role("button", { name: "Review repayment" }))
+        .toExist()
+        .expect(Locator.text("Repay full amount"))
+        .toExist()
+        .expect(Locator.testId("borrow-collateral-toggle__disableCollateral"))
+        .toExist()
+        .expect(
+          Locator.text(
+            "Disabling this collateral would drop the health factor below 1. Repay debt or add other collateral first."
+          )
+        )
+        .toExist()
+        .expect(Locator.testId("borrow-position-risk-alert"))
+        .toBeAbsent();
+    })
+  );
+
+  it.effect("shows the withdrawable balance and its Max", () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      s.loaded("positionData", [{ integration, position: withdrawOnly }])
+        .expect(HtmlLocator.role("button", { name: "Review withdrawal" }))
+        .toExist()
+        .expect(Locator.testId("stake-token-section-max-button"))
+        .toExist();
+    })
+  );
+
+  it.effect("offers Retry, once, over both columns when it fails", () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      s.loadFailed("positionData", offline)
+        .expect(Locator.testId("borrow-position-load-failed"))
+        .toExist()
+        .expect(Locator.testId("borrow-position-summary"))
+        .toBeAbsent()
+        .click(HtmlLocator.role("button", { name: "Try again" }))
+        .expectExact(RetryBorrowPosition)
+        .resolve(RetryBorrowPosition, Component.noop);
+    })
+  );
+
+  it.effect("stands in for the position while it loads", () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      s.keepPending("positionData")
+        .expect(Locator.testId("borrow-position-summary"))
+        .toBeAbsent()
+        .expect(HtmlLocator.role("button", { name: "Review repayment" }))
+        .toBeAbsent();
+    })
+  );
+});

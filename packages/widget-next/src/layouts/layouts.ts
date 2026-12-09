@@ -2,9 +2,11 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { Command, Component, Router, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { MarketId } from "#legacy/domain/borrow/ids.ts";
+import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
 import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 
-import { BorrowPage } from "../features/borrow/pages.ts";
+import { BorrowPage, BorrowPositionPage } from "../features/borrow/pages.ts";
 import { CompactEarnPage } from "../features/earn/pages.ts";
 import {
   completedMountAnimationStep,
@@ -402,6 +404,35 @@ const DashboardMessage = UiSchema.TaggedEnum({
   RevealedFrame: {},
   ExitedPages: {},
 });
+type DashboardMessage = typeof DashboardMessage.Type;
+
+/** A Dashboard page, with what each of its pages needs. */
+type DashboardPage = View.Input<
+  DashboardMessage,
+  View.Requirements<
+    | ReturnType<typeof BorrowPage<DashboardMessage>>
+    | ReturnType<typeof BorrowPositionPage<DashboardMessage>>
+  >
+>;
+
+const BorrowPositionParams = Schema.Struct({
+  marketId: MarketId,
+  actionId: Schema.NullOr(BorrowPositionActionKey),
+});
+
+/** A market position route's params; `null` for any other route. */
+const borrowPositionParamsOf = (
+  route: DashboardRoute
+): typeof BorrowPositionParams.Type | null => {
+  switch (route._tag) {
+    case "BorrowPosition":
+      return { marketId: route.params.marketId, actionId: null };
+    case "BorrowPositionAction":
+      return route.params;
+    default:
+      return null;
+  }
+};
 
 /**
  * The Dashboard Layout's shell; see `CompactLayout`. Its tabs, header and
@@ -410,7 +441,15 @@ const DashboardMessage = UiSchema.TaggedEnum({
 export const DashboardLayoutNoDeps = Html.component({
   name: "DashboardLayout",
   props: LayoutProps,
-  model: Schema.Struct({ route: DashboardRoute, scroll: ScrollReset }),
+  model: Schema.Struct({
+    route: DashboardRoute,
+    scroll: ScrollReset,
+    /**
+     * The last market position shown, which its page keeps drawing while it
+     * leaves for another route.
+     */
+    borrowPosition: Schema.NullOr(BorrowPositionParams),
+  }),
   message: DashboardMessage,
   reads: {
     mountAnimation: MountAnimationKey,
@@ -418,12 +457,17 @@ export const DashboardLayoutNoDeps = Html.component({
     wallet: WalletKey,
   },
 }).make({
-  init: ($) => ({
-    route: Option.getOrElse(DashboardRoute.parse($.props.initialPath), () =>
-      DashboardRoute.Earn()
-    ),
-    scroll: "idle" as const,
-  }),
+  init: ($) => {
+    const route = Option.getOrElse(
+      DashboardRoute.parse($.props.initialPath),
+      () => DashboardRoute.Earn()
+    );
+    return {
+      route,
+      scroll: "idle" as const,
+      borrowPosition: borrowPositionParamsOf(route),
+    };
+  },
   update: {
     ChangedRoute: ($, { route }) => {
       // Borrow off keeps no Borrow route (mount-fixed, so none is open).
@@ -444,6 +488,7 @@ export const DashboardLayoutNoDeps = Html.component({
       const next = $.evolve({
         route,
         scroll: change.scroll ? "pending" : $.model.scroll,
+        borrowPosition: borrowPositionParamsOf(route) ?? $.model.borrowPosition,
       });
       const scrolled = change.scrollNow
         ? next.run(ScrollToTop.make().pipe(Command.asNoop))
@@ -467,7 +512,7 @@ export const DashboardLayoutNoDeps = Html.component({
       DashboardMessage.ChangedRoute({ route })
     ),
   ],
-  view: (h, { route }) =>
+  view: (h, { route, borrowPosition }) =>
     layoutFrame(h, h.props, {
       width: "wide",
       layout: "Dashboard",
@@ -484,7 +529,16 @@ export const DashboardLayoutNoDeps = Html.component({
       ),
       onRevealed: DashboardMessage.RevealedFrame(),
       onExitComplete: DashboardMessage.ExitedPages(),
-      drawPage: (page) => (page === "borrow" ? BorrowPage(h) : null),
+      drawPage: (page): DashboardPage => {
+        if (page === "borrow") return BorrowPage(h);
+        if (page === "borrow-position" && borrowPosition !== null) {
+          return BorrowPositionPage(h, {
+            key: `borrow-position:${borrowPosition.marketId}`,
+            props: borrowPosition,
+          });
+        }
+        return null;
+      },
     }),
 });
 

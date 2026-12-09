@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { BorrowEntry } from "../features/borrow/pages.ts";
+import { BorrowEntry, BorrowPositionEntry } from "../features/borrow/pages.ts";
 import { reconcileEarnEntry, withEarnIntent } from "../features/earn/index.ts";
 import {
   ChangedEarnIntent,
@@ -84,8 +84,8 @@ const CampaignDetailsRequest = Html.component({
 
 /**
  * The shell's owners of state that outlives a page (spec §4), above the
- * Layout's routes: Earn's and Borrow's entry, the Activity filter and the
- * campaign-details request.
+ * Layout's routes: Earn's and Borrow's entry, a market position's action
+ * forms, the Activity filter and the campaign-details request.
  */
 export const shellOwners = <M, R>(
   h: Html.H<M>,
@@ -97,12 +97,16 @@ export const shellOwners = <M, R>(
       BorrowEntry(h, {
         key: "borrow-entry",
         view: () =>
-          ActivityFilter(h, {
-            key: "activity-filter",
+          BorrowPositionEntry(h, {
+            key: "borrow-position-entry",
             view: () =>
-              CampaignDetailsRequest(h, {
-                key: "campaign-details-request",
-                view: content,
+              ActivityFilter(h, {
+                key: "activity-filter",
+                view: () =>
+                  CampaignDetailsRequest(h, {
+                    key: "campaign-details-request",
+                    view: content,
+                  }),
               }),
           }),
       }),

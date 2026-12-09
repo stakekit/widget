@@ -1,0 +1,768 @@
+import { Effect, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Route, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { MarketId, TokenAddress } from "#legacy/domain/borrow/ids.ts";
+import type { MarketPosition } from "#legacy/domain/borrow/market-position.ts";
+import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
+import {
+  sameWalletScopeOwner,
+  type WalletScopeKey,
+} from "#legacy/domain/wallet/wallet-scope.ts";
+import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
+import { toPresentable } from "#legacy/shared/effect/async-result.ts";
+
+import { BorrowIntegrations } from "../../../../queries/borrow-integrations/borrow-integrations.ts";
+import { BorrowMarkets } from "../../../../queries/borrow-markets/borrow-markets.ts";
+import {
+  BorrowPositionData,
+  borrowPositionsOf,
+  positionMarketsArgs,
+} from "../../../../queries/borrow-positions/borrow-positions.ts";
+import { WalletScopeOwnerArgs } from "../../../../queries/conventions.ts";
+import { TokenBalances } from "../../../../queries/token-balances/token-balances.ts";
+import type { WidgetConfig } from "../../../../services/config/widget-config.ts";
+import {
+  borrowRoutes,
+  yieldRoutes,
+} from "../../../../services/navigation/routes.ts";
+import type { Translator } from "../../../../services/translation/widget-translation.ts";
+import {
+  EmptyState,
+  ErrorState,
+  SplitView,
+  Stack,
+  Tabs,
+  Text,
+} from "../../../../ui/index.ts";
+import { PositionPageHeader } from "../../../portfolio/views.ts";
+import { trackPage } from "../../../tracking/views.ts";
+import type { WalletShare } from "../../../wallet/index.ts";
+import { WalletKey } from "../../../wallet/views.ts";
+import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
+import {
+  type BorrowOwner,
+  borrowOwnerOf,
+  borrowPositionOf,
+  currentBorrowPositions,
+} from "../../positions/index.ts";
+import { projectBorrowWalletView } from "../../wallet/index.ts";
+import {
+  type BorrowCollateralToggleFormView,
+  type BorrowRepayFormView,
+  type BorrowWithdrawFormView,
+  resolveBorrowCollateralToggleFormView,
+  resolveBorrowRepayFormView,
+  resolveBorrowWithdrawFormView,
+} from "../model/action-form.ts";
+import {
+  type BorrowPositionAction,
+  type BorrowPositionDetailsModel,
+  getBorrowPositionActionDescriptors,
+  getBorrowPositionActions,
+  getBorrowPositionDetailsModel,
+} from "../model/details.ts";
+import {
+  type BorrowPositionFormKey,
+  type BorrowPositionIntent,
+  changedRepayIntent,
+  changedWithdrawIntent,
+  repayIntentOf,
+  withdrawIntentOf,
+} from "../model/position-intent.ts";
+import { repayActionForm, withdrawActionForm } from "./action-forms.ts";
+import {
+  BorrowPositionEntryKey,
+  ChangedBorrowPositionIntent,
+} from "./position-entry-key.ts";
+import {
+  borrowPositionActionsSkeleton,
+  borrowPositionDetails,
+  borrowPositionHeader,
+  borrowPositionInfoSkeleton,
+  borrowPositionRiskAlert,
+  borrowPositionSummary,
+} from "./position-info.ts";
+
+/** Where the page sends the user: off a position it cannot show. */
+const PositionPageRoute = Route.union({
+  Positions: yieldRoutes.Positions,
+  Borrow: borrowRoutes.Borrow,
+  BorrowPosition: borrowRoutes.BorrowPosition,
+});
+
+export const BorrowPositionPageMessage = UiSchema.TaggedEnum({
+  SelectedAction: { actionId: BorrowPositionActionKey },
+  FollowedLink: { actionId: BorrowPositionActionKey },
+  PressedRiskRepay: {},
+  ChangedRepayAmount: { amount: Schema.String },
+  ToggledRepayAll: { repayAll: Schema.Boolean },
+  ChangedWithdrawAmount: { amount: Schema.String },
+  PressedWithdrawMax: {},
+  OpenedWithdrawTokens: {},
+  ClosedWithdrawTokens: {},
+  ChoseWithdrawToken: { tokenAddress: TokenAddress },
+  PressedReview: {},
+  PressedCollateralToggle: { actionId: BorrowPositionActionKey },
+  ToggledDetails: { open: Schema.Boolean },
+  PressedRetry: {},
+  ChangedPosition: {},
+  ChangedWallet: {},
+});
+type BorrowPositionPageMessage = typeof BorrowPositionPageMessage.Type;
+
+/** Loads the position again after it failed: its integrations and account. */
+export class RetryBorrowPosition extends Command.Service<RetryBorrowPosition>()(
+  "@stakekit/widget-next/features/borrow/RetryBorrowPosition",
+  {
+    args: WalletScopeOwnerArgs,
+    invalidates: (owner) => [
+      BorrowIntegrations,
+      BorrowPositionData.entry(owner),
+    ],
+  }
+) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
+}
+
+type Reads = Readonly<{
+  instance: Readonly<{ configuration: WidgetConfig }>;
+  wallet: WalletShare;
+  entry: Readonly<{ intent: BorrowPositionIntent | null }>;
+}>;
+
+type Results = Readonly<{
+  positionData: AsyncResult.AsyncResult<
+    typeof BorrowPositionData.success.Type,
+    typeof BorrowPositionData.error.Type
+  >;
+  positionMarkets: AsyncResult.AsyncResult<
+    typeof BorrowMarkets.success.Type,
+    typeof BorrowMarkets.error.Type
+  >;
+  tokenBalances: AsyncResult.AsyncResult<
+    typeof TokenBalances.success.Type,
+    typeof TokenBalances.error.Type
+  >;
+}>;
+
+const ownerOf = (reads: Reads) =>
+  borrowOwnerOf({
+    borrowEnabled: reads.instance.configuration.borrowEnabled,
+    scope: walletScopeFromState(reads.wallet.connection),
+  });
+
+/** The market's position as the page shows it, keeping the last one shown. */
+const positionOf = (reads: Reads, queries: Results, marketId: MarketId) =>
+  toPresentable(
+    borrowPositionOf(
+      currentBorrowPositions(
+        ownerOf(reads),
+        borrowPositionsOf(queries.positionData, queries.positionMarkets)
+      ),
+      marketId
+    )
+  );
+
+/** An open position, the wallet's scope and owner it belongs to. */
+type Held = Readonly<{
+  scope: WalletScopeKey;
+  owner: BorrowOwner;
+  position: MarketPosition;
+}>;
+
+const heldOf = (
+  reads: Reads,
+  queries: Results,
+  marketId: MarketId
+): Held | null => {
+  const scope = walletScopeFromState(reads.wallet.connection);
+  const owner = ownerOf(reads);
+  const shown = positionOf(reads, queries, marketId);
+  return scope === null ||
+    owner === undefined ||
+    shown._tag !== "Ready" ||
+    shown.value === null
+    ? null
+    : { scope, owner, position: shown.value };
+};
+
+const formKeyOf = (
+  { owner }: Held,
+  marketId: MarketId,
+  action: Pick<BorrowPositionAction, "id">
+): BorrowPositionFormKey => ({ owner, marketId, actionId: action.id });
+
+/** The amount actions the page offers as tabs: no collateral switch. */
+const amountActions = <A extends Omit<BorrowPositionAction, "label">>(
+  actions: ReadonlyArray<A>
+) =>
+  actions.filter(
+    (action) =>
+      action.type !== "enableCollateral" && action.type !== "disableCollateral"
+  );
+
+/**
+ * The action the page shows: the chosen one, else Repay, the way out,
+ * else the first.
+ */
+const selectedActionOf = <A extends Omit<BorrowPositionAction, "label">>(
+  actions: ReadonlyArray<A>,
+  actionId: string | null
+) =>
+  actions.find((candidate) => candidate.id === actionId) ??
+  actions.find((candidate) => candidate.type === "repay") ??
+  actions[0];
+
+const tokenBalancesOf = (queries: Results) =>
+  AsyncResult.isSuccess(queries.tokenBalances)
+    ? queries.tokenBalances.value
+    : null;
+
+const repayFormOf = (
+  held: Held,
+  action: Omit<BorrowPositionAction, "label">,
+  reads: Reads,
+  queries: Results,
+  marketId: MarketId
+): BorrowRepayFormView | null =>
+  action.pendingContext.type === "repay"
+    ? resolveBorrowRepayFormView({
+        address: held.scope.address,
+        context: action.pendingContext,
+        intent: repayIntentOf(
+          reads.entry.intent,
+          formKeyOf(held, marketId, action)
+        ),
+        tokenBalances: tokenBalancesOf(queries),
+      })
+    : null;
+
+const withdrawFormOf = (
+  held: Held,
+  action: Omit<BorrowPositionAction, "label">,
+  reads: Reads,
+  marketId: MarketId
+): BorrowWithdrawFormView | null =>
+  action.pendingContext.type === "withdraw"
+    ? resolveBorrowWithdrawFormView({
+        address: held.scope.address,
+        context: action.pendingContext,
+        intent: withdrawIntentOf(
+          reads.entry.intent,
+          formKeyOf(held, marketId, action)
+        ),
+      })
+    : null;
+
+const toggleFormOf = (
+  held: Held,
+  action: Omit<BorrowPositionAction, "label">
+): BorrowCollateralToggleFormView | null =>
+  action.pendingContext.type === "disableCollateral" ||
+  action.pendingContext.type === "enableCollateral"
+    ? resolveBorrowCollateralToggleFormView({
+        address: held.scope.address,
+        context: action.pendingContext,
+      })
+    : null;
+
+const Selection = Schema.Struct({
+  /** The chosen action; null, the page shows Repay or the first. */
+  actionId: Schema.NullOr(BorrowPositionActionKey),
+  /**
+   * A request to focus the chosen action's amount: each new value above
+   * zero asks for it, as the risk alert's Repay does. Choosing an action's
+   * tab leaves it at zero.
+   */
+  focusRequest: Schema.Number,
+});
+
+const BorrowPositionPageModel = Schema.Struct({
+  selection: Selection,
+  /** The wallet owner the page opened for; another one leaves it. */
+  owner: Schema.NullOr(WalletScopeOwnerArgs),
+  withdrawTokensOpen: Schema.Boolean,
+  detailsOpen: Schema.Boolean,
+});
+
+/**
+ * A market position's own page (spec §4), laid out as the Earn tab is: on
+ * the left the trail back to the positions list, the header and the
+ * position's actions with the chosen one's form; on the right the position,
+ * its summary, a risk alert and the details with the collateral. The forms'
+ * intent belongs to the market position entry's owner, which the page sends
+ * each change; the chosen action is the page's. A link to an action chooses
+ * it whenever the link changes.
+ */
+export const BorrowPositionPageNoDeps = Html.component({
+  name: "BorrowPositionPage",
+  props: Schema.Struct({
+    marketId: MarketId,
+    /** The action a link chose, from the route. */
+    actionId: Schema.NullOr(BorrowPositionActionKey),
+  }),
+  model: BorrowPositionPageModel,
+  message: BorrowPositionPageMessage,
+  reads: {
+    instance: WidgetInstanceKey,
+    wallet: {
+      provider: WalletKey,
+      onChange: () => BorrowPositionPageMessage.ChangedWallet(),
+    },
+    entry: BorrowPositionEntryKey,
+  },
+  queries: {
+    positionData: {
+      query: BorrowPositionData,
+      args: ({ reads }) => ownerOf(reads),
+      onChange: () => BorrowPositionPageMessage.ChangedPosition(),
+    },
+    positionMarkets: {
+      query: BorrowMarkets,
+      args: ({ reads }) => {
+        const owner = ownerOf(reads);
+        return owner === undefined
+          ? undefined
+          : positionMarketsArgs(owner.network);
+      },
+      onChange: () => BorrowPositionPageMessage.ChangedPosition(),
+    },
+    tokenBalances: {
+      query: TokenBalances,
+      args: ({ reads }) => ownerOf(reads),
+    },
+  },
+}).make({
+  init: ($) => ({
+    selection: { actionId: $.props.actionId, focusRequest: 0 },
+    owner: null,
+    withdrawTokensOpen: false,
+    detailsOpen: true,
+  }),
+  onPropsChange: (props, previous) =>
+    props.actionId !== null && props.actionId !== previous.actionId
+      ? BorrowPositionPageMessage.FollowedLink({ actionId: props.actionId })
+      : undefined,
+  update: ($, message: BorrowPositionPageMessage) => {
+    const { marketId } = $.props;
+    const held = () => heldOf($.reads, $.queries, marketId);
+    const leave = (route: typeof PositionPageRoute.Type) =>
+      $.run(Router.replace(PositionPageRoute, route).pipe(Command.asNoop));
+    /** The selected amount action's form, for the change it takes. */
+    const selected = () => {
+      const current = held();
+      if (current === null) return null;
+      const action = selectedActionOf(
+        amountActions(getBorrowPositionActionDescriptors(current.position)),
+        $.model.selection.actionId
+      );
+      return action === undefined ? null : { current, action };
+    };
+    const sendIntent = (intent: BorrowPositionIntent) =>
+      $.send(
+        BorrowPositionEntryKey,
+        ChangedBorrowPositionIntent.make({ intent })
+      );
+    const changeRepay = (action: Parameters<typeof changedRepayIntent>[2]) => {
+      const form = selected();
+      return form === null || form.action.type !== "repay"
+        ? $.model
+        : sendIntent(
+            changedRepayIntent(
+              $.reads.entry.intent,
+              formKeyOf(form.current, marketId, form.action),
+              action
+            )
+          );
+    };
+    const changeWithdraw = (
+      action: Parameters<typeof changedWithdrawIntent>[2]
+    ) => {
+      const form = selected();
+      return form === null || form.action.type !== "withdraw"
+        ? $.model
+        : sendIntent(
+            changedWithdrawIntent(
+              $.reads.entry.intent,
+              formKeyOf(form.current, marketId, form.action),
+              action
+            )
+          );
+    };
+
+    switch (message._tag) {
+      case "SelectedAction":
+        return $.evolve({
+          selection: { actionId: message.actionId, focusRequest: 0 },
+        });
+      case "FollowedLink":
+        return $.evolve({
+          selection: { actionId: message.actionId, focusRequest: 0 },
+        });
+      case "PressedRiskRepay": {
+        const current = held();
+        const repay = current
+          ? getBorrowPositionActionDescriptors(current.position).find(
+              (action) => action.type === "repay"
+            )
+          : undefined;
+        return repay === undefined
+          ? $.model
+          : $.evolve({
+              selection: {
+                actionId: repay.id,
+                focusRequest: $.model.selection.focusRequest + 1,
+              },
+            });
+      }
+      case "ChangedRepayAmount":
+        return changeRepay({ type: "amount/set", amount: message.amount });
+      case "ToggledRepayAll":
+        return changeRepay({
+          type: "repayAll/set",
+          repayAll: message.repayAll,
+        });
+      case "ChangedWithdrawAmount":
+        return changeWithdraw({ type: "amount/set", amount: message.amount });
+      case "PressedWithdrawMax": {
+        const form = selected();
+        const view =
+          form && withdrawFormOf(form.current, form.action, $.reads, marketId);
+        return view
+          ? changeWithdraw({
+              type: "amount/set",
+              amount: view.selectedToken.availableAmount,
+            })
+          : $.model;
+      }
+      case "OpenedWithdrawTokens":
+        return $.evolve({ withdrawTokensOpen: true });
+      case "ClosedWithdrawTokens":
+        return $.evolve({ withdrawTokensOpen: false });
+      case "ChoseWithdrawToken": {
+        const closed = $.evolve({ withdrawTokensOpen: false });
+        const form = selected();
+        return form === null || form.action.type !== "withdraw"
+          ? closed
+          : closed.send(
+              BorrowPositionEntryKey,
+              ChangedBorrowPositionIntent.make({
+                intent: changedWithdrawIntent(
+                  $.reads.entry.intent,
+                  formKeyOf(form.current, marketId, form.action),
+                  { type: "token/select", tokenAddress: message.tokenAddress }
+                ),
+              })
+            );
+      }
+      case "PressedReview":
+      case "PressedCollateralToggle":
+        // The Borrow Transaction Flow (27) takes the action's Review from here.
+        return $.model;
+      case "ToggledDetails":
+        return $.evolve({ detailsOpen: message.open });
+      case "PressedRetry": {
+        const owner = ownerOf($.reads);
+        return owner === undefined
+          ? $.model
+          : $.run(RetryBorrowPosition.make(owner));
+      }
+      case "ChangedPosition": {
+        const shown = positionOf($.reads, $.queries, marketId);
+        if (shown._tag !== "Ready" || shown.refreshing) {
+          return $.model;
+        }
+        // A closed position (e.g. after a full repay) has nothing to manage.
+        if (shown.value === null) {
+          return leave(PositionPageRoute.Positions());
+        }
+        // A collateral switch has no form, so its link lands on the position.
+        const linked = getBorrowPositionActionDescriptors(shown.value).find(
+          (action) => action.id === $.props.actionId
+        );
+        if (
+          linked?.type === "enableCollateral" ||
+          linked?.type === "disableCollateral"
+        ) {
+          return leave(
+            PositionPageRoute.BorrowPosition({ params: { marketId } })
+          );
+        }
+        const owner = ownerOf($.reads);
+        return $.model.owner === null && owner !== undefined
+          ? $.evolve({ owner })
+          : $.model;
+      }
+      case "ChangedWallet": {
+        const { configuration } = $.reads.instance;
+        const scope = walletScopeFromState($.reads.wallet.connection);
+        const { owner } = $.model;
+        // Without the wallet, or for another owner, the position is gone.
+        if (scope === null || (owner && !sameWalletScopeOwner(owner, scope))) {
+          return leave(PositionPageRoute.Positions());
+        }
+        // A chain switch passes through connecting; keep the page until then.
+        const { status } = projectBorrowWalletView(
+          $.reads.wallet.connection,
+          configuration.initialChain
+        );
+        if (status === "ready" || status === "connecting") return $.model;
+        return leave(PositionPageRoute.Borrow());
+      }
+    }
+  },
+  subscriptions: () => [trackPage("positionDetails")],
+  view: (h, model) => {
+    const { configuration, translator } = h.reads.instance;
+    const { t } = translator;
+    const { marketId } = h.props;
+    const walletView = projectBorrowWalletView(
+      h.reads.wallet.connection,
+      configuration.initialChain
+    );
+    const shown =
+      walletView.status === "connecting"
+        ? ({ _tag: "Loading" } as const)
+        : positionOf(h.reads, h.queries, marketId);
+    const held = heldOf(h.reads, h.queries, marketId);
+    const header = PositionPageHeader(h, {
+      key: "position-page-header",
+      props: { back: "PositionsList", title: null },
+    });
+    const loadFailed = ErrorState(h, {
+      fill: true,
+      testId: "borrow-position-load-failed",
+      title: t("position_details.load_failed_title"),
+      body: t("shared.load_failed_description"),
+      action: {
+        label: t("shared.retry"),
+        onPress: BorrowPositionPageMessage.PressedRetry(),
+      },
+    });
+
+    // A position that failed to load has no actions to offer: one error,
+    // with its retry, takes the whole page under the trail.
+    if (shown._tag === "Failed") {
+      return SplitView(h, {
+        secondaryLabel: t("split_view.details"),
+        secondary: Stack(h, { grow: true, gap: 16 }).children(
+          header,
+          loadFailed
+        ),
+      });
+    }
+
+    const content = () => {
+      if (shown._tag === "Loading") {
+        return {
+          actions: borrowPositionActionsSkeleton(h),
+          info: borrowPositionInfoSkeleton(h, translator),
+        };
+      }
+      if (held === null) {
+        return {
+          actions: null,
+          info: EmptyState(h, { title: t("borrow.position_details.empty") }),
+        };
+      }
+      const { position } = held;
+      const detailsModel = getBorrowPositionDetailsModel({
+        locale: translator.language,
+        position,
+        t,
+      });
+      const actions = getBorrowPositionActions({ position, t });
+      return {
+        actions: [
+          borrowPositionHeader(h, {
+            configuration,
+            translator,
+            model: detailsModel,
+            position,
+          }),
+          actionsPane(h, {
+            configuration,
+            translator,
+            held,
+            actions,
+            model,
+            reads: h.reads,
+            queries: h.queries,
+            marketId,
+          }),
+        ],
+        info: positionInfo(h, {
+          translator,
+          held,
+          actions,
+          detailsModel,
+          detailsOpen: model.detailsOpen,
+        }),
+      };
+    };
+    const { actions, info } = content();
+
+    return SplitView(h, {
+      secondaryLabel: t("split_view.details"),
+      primary: Stack(h, { gap: 16 }).children(header, actions),
+      secondary: Stack(h, { gap: 24 }).children(info),
+    });
+  },
+});
+
+/** The position's summary, its risk alert and its details. */
+const positionInfo = (
+  h: Html.H<BorrowPositionPageMessage>,
+  {
+    translator,
+    held,
+    actions,
+    detailsModel,
+    detailsOpen,
+  }: Readonly<{
+    translator: Translator;
+    held: Held;
+    actions: ReadonlyArray<BorrowPositionAction>;
+    detailsModel: BorrowPositionDetailsModel;
+    detailsOpen: boolean;
+  }>
+) => [
+  borrowPositionSummary(h, translator, detailsModel),
+  borrowPositionRiskAlert(h, {
+    translator,
+    model: detailsModel,
+    canRepay: actions.some((action) => action.type === "repay"),
+    onRepay: BorrowPositionPageMessage.PressedRiskRepay(),
+  }),
+  borrowPositionDetails(h, {
+    translator,
+    model: detailsModel,
+    position: held.position,
+    actions,
+    toggleOf: (action) => {
+      const form = toggleFormOf(held, action);
+      return {
+        action,
+        // Until its form resolves, a switch stays usable, as today.
+        canSubmit: form === null || form.canSubmit,
+        riskBlock: form?.riskBlock ?? null,
+      };
+    },
+    open: detailsOpen,
+    onOpenChange: (open) => BorrowPositionPageMessage.ToggledDetails({ open }),
+    onToggle: (action) =>
+      BorrowPositionPageMessage.PressedCollateralToggle({
+        actionId: action.id,
+      }),
+  }),
+];
+
+/**
+ * A market position's amount actions as tabs, Repay and Withdraw as the
+ * position offers them, the selected one's form in their panel; with one
+ * action, its form alone. The collateral switches stay with the collateral
+ * in the details. The API offers no borrow or supply action on an open
+ * position, so there is no Borrow more or Add collateral.
+ */
+const actionsPane = (
+  h: Html.H<BorrowPositionPageMessage>,
+  {
+    configuration,
+    translator,
+    held,
+    actions: positionActions,
+    model,
+    reads,
+    queries,
+    marketId,
+  }: Readonly<{
+    configuration: WidgetConfig;
+    translator: Translator;
+    held: Held;
+    actions: ReadonlyArray<BorrowPositionAction>;
+    model: typeof BorrowPositionPageModel.Type;
+    reads: Reads;
+    queries: Results;
+    marketId: MarketId;
+  }>
+) => {
+  const { t } = translator;
+  const actions = amountActions(positionActions);
+  const action = selectedActionOf(actions, model.selection.actionId);
+  if (action === undefined) {
+    return Text(h, { as: "p", tone: "muted" }).children(
+      t("borrow.position_details.no_actions")
+    );
+  }
+  const form = () => {
+    const { pendingContext } = action;
+    if (pendingContext.type === "repay") {
+      const view = repayFormOf(held, action, reads, queries, marketId);
+      return (
+        view &&
+        repayActionForm(h, {
+          configuration,
+          translator,
+          context: pendingContext,
+          view,
+          focusRequest: model.selection.focusRequest,
+          onAmountChange: (amount) =>
+            BorrowPositionPageMessage.ChangedRepayAmount({
+              amount: amount.toString(10),
+            }),
+          onRepayAllChange: (repayAll) =>
+            BorrowPositionPageMessage.ToggledRepayAll({ repayAll }),
+          onReview: BorrowPositionPageMessage.PressedReview(),
+        })
+      );
+    }
+    if (pendingContext.type === "withdraw") {
+      const view = withdrawFormOf(held, action, reads, marketId);
+      return (
+        view &&
+        withdrawActionForm(h, {
+          configuration,
+          translator,
+          context: pendingContext,
+          view,
+          sheet: {
+            open: model.withdrawTokensOpen,
+            onOpen: BorrowPositionPageMessage.OpenedWithdrawTokens(),
+            onClose: BorrowPositionPageMessage.ClosedWithdrawTokens(),
+            onSelect: (tokenAddress) =>
+              BorrowPositionPageMessage.ChoseWithdrawToken({ tokenAddress }),
+          },
+          onAmountChange: (amount) =>
+            BorrowPositionPageMessage.ChangedWithdrawAmount({
+              amount: amount.toString(10),
+            }),
+          onMax: BorrowPositionPageMessage.PressedWithdrawMax(),
+          onReview: BorrowPositionPageMessage.PressedReview(),
+        })
+      );
+    }
+    return null;
+  };
+  const panel = Stack(h, {}).key(action.id).children(form());
+
+  if (actions.length === 1) return panel;
+  return Tabs(h, {
+    key: "borrow-position-actions",
+    tabs: actions.map((candidate) => ({
+      value: candidate.id,
+      label: candidate.label,
+    })),
+    value: action.id,
+    onChange: (actionId) =>
+      BorrowPositionPageMessage.SelectedAction({ actionId }),
+    label: t("position_details.actions_label"),
+    content: panel,
+  });
+};
+
+export const BorrowPositionPage = Component.provide(
+  BorrowPositionPageNoDeps,
+  RetryBorrowPosition.layer
+);
