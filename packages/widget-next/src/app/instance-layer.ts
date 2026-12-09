@@ -1,6 +1,5 @@
 import { Layer } from "effect";
 import { Reactivity } from "effect/reactivity";
-import { Query } from "effect/ui";
 
 import { apiLayer } from "#legacy/services/api/runtime.ts";
 import { WidgetDomainEvents } from "#legacy/services/events/widget-domain-events.ts";
@@ -16,7 +15,28 @@ import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
 import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
 import { ZamaService } from "#legacy/services/zama/zama-service.ts";
 
+import { ActionSimulation } from "../queries/action-simulation/action-simulation.ts";
+import { queryCacheLayer } from "../queries/conventions.ts";
+import { EarnTokenCatalog } from "../queries/earn-token-catalog/earn-token-catalog.ts";
+import { GasTokenBalances } from "../queries/gas-token-balances/gas-token-balances.ts";
+import { SingleYieldBalances } from "../queries/single-yield-balances/single-yield-balances.ts";
+import { TokenBalances } from "../queries/token-balances/token-balances.ts";
+import { TokenPrices } from "../queries/token-prices/token-prices.ts";
+import {
+  PreferredValidators,
+  Validators,
+  ValidatorsAtAddress,
+  ValidatorsAtAddresses,
+} from "../queries/validator-directory/validator-directory.ts";
 import { WidgetHealth } from "../queries/widget-health/widget-health.ts";
+import { YieldDirectory } from "../queries/yield-directory/yield-directory.ts";
+import {
+  YieldKycStatus,
+  YieldRewardRateHistory,
+  YieldTvlHistory,
+} from "../queries/yield-insights/yield-insights.ts";
+import { YieldOpportunity } from "../queries/yield-opportunity/yield-opportunity.ts";
+import { YieldProviders } from "../queries/yield-provider/yield-provider.ts";
 import { WidgetConfigService } from "../services/config/widget-config.ts";
 import { RichErrorService } from "../services/errors/rich-error-service.ts";
 import { ExternalNavigation } from "../services/navigation/external-navigation.ts";
@@ -24,11 +44,11 @@ import { WidgetTranslation } from "../services/translation/widget-translation.ts
 
 /**
  * The services of one Widget Instance (spec §4), built once when it mounts:
- * configuration, query cache, Reactivity, persistence, tracking (its host
- * sink is `HostEvents`), translation, rich error, geo-blocking, the API,
- * `ExternalNavigation` and the widget-health query. The old package's
- * services come through `#legacy/services`, over the configuration and rich
- * error this package reshaped.
+ * configuration, query cache over the instance's Reactivity, persistence,
+ * tracking (its host sink is `HostEvents`), translation, rich error,
+ * geo-blocking, the API, `ExternalNavigation` and the queries' fetchers.
+ * The old package's services come through `#legacy/services`, over the
+ * configuration and rich error this package reshaped.
  */
 export const instanceLayer = (() => {
   const legacyConfig = WidgetConfigService.legacyLayer;
@@ -43,11 +63,30 @@ export const instanceLayer = (() => {
       RevealedBalances.layer,
     ])
   );
+  const queries = Layer.mergeAll(
+    ActionSimulation.layer,
+    EarnTokenCatalog.layer,
+    GasTokenBalances.layer,
+    PreferredValidators.layer,
+    SingleYieldBalances.layer,
+    TokenBalances.layer,
+    TokenPrices.layer,
+    Validators.layer,
+    ValidatorsAtAddress.layer,
+    ValidatorsAtAddresses.layer,
+    WidgetHealth.layer,
+    YieldDirectory.layer,
+    YieldKycStatus.layer,
+    YieldOpportunity.layer,
+    YieldProviders.layer,
+    YieldRewardRateHistory.layer,
+    YieldTvlHistory.layer
+  ).pipe(Layer.provide(api));
   return Layer.mergeAll(
     legacyConfig,
     richErrors,
     api,
-    WidgetHealth.layer.pipe(Layer.provide(api)),
+    queries,
     GeoBlockService.layer,
     RevealedBalances.layer,
     WidgetPersistence.layer,
@@ -57,8 +96,9 @@ export const instanceLayer = (() => {
     WalletClipboard.layer,
     WalletModal.layer,
     ExternalNavigation.layer,
-    Query.layer(),
-    Reactivity.layer
+    // The cache reads the Reactivity its queries' `reactivityKeys` listen on
+    // where it is built; the service writers publish to the same one.
+    queryCacheLayer.pipe(Layer.provideMerge(Reactivity.layer))
   );
 })();
 

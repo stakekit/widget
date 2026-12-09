@@ -11,6 +11,9 @@ export default {
     "tests/mocks/*.ts",
     // `#journey-adapter` resolves to it in the journeys-legacy project only.
     "tests/journeys/support/legacy/adapter.tsx",
+    // The rich-error opt-in (12) until the first Feature component opts in
+    // (15, 17); drop this entry then.
+    "src/queries/rich-error.ts!",
   ],
   project: [
     "src/**/*.ts!",
