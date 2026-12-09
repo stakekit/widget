@@ -15,6 +15,7 @@ import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
 import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
 import { ZamaService } from "#legacy/services/zama/zama-service.ts";
 
+import { TrackEvent } from "../features/tracking/views.ts";
 import { ActionSimulation } from "../queries/action-simulation/action-simulation.ts";
 import {
   ActivityAction,
@@ -81,6 +82,7 @@ export const instanceLayer = (() => {
       RevealedBalances.layer,
     ])
   );
+  const tracking = TrackingService.layer.pipe(Layer.provide(legacyConfig));
   const queries = Layer.mergeAll(
     ActionSimulation.layer,
     ActivityAction.layer,
@@ -123,7 +125,7 @@ export const instanceLayer = (() => {
     GeoBlockService.layer,
     RevealedBalances.layer,
     WidgetPersistence.layer,
-    TrackingService.layer.pipe(Layer.provide(legacyConfig)),
+    TrackEvent.layer.pipe(Layer.provideMerge(tracking)),
     WidgetTranslation.layer,
     WidgetDomainEvents.layer,
     WalletClipboard.layer,

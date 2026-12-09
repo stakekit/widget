@@ -27,7 +27,11 @@ import { entryLoadFiles, readManifest } from "./entry-load.ts";
 // every Widget Instance renders. Raised on 2026-12-09 from 0.505 MB,
 // measured at 0.511 MB: the Layouts now draw the real `WidgetFrame` around a
 // `PageTransition` (issue 10), and the notices `EmptyState`/`ErrorState`.
-const budget = { entry: "src/define.ts", maxGzipBytes: 525_000 } as const;
+// Raised on 2026-12-09 from 0.525 MB, measured at 0.547 MB: the widget shell
+// (issue 15) renders the global modals (help dialog, geo-block notice, rich
+// error dialog: kit Dialog and Drawer), the Compact tabs (kit Tabs), the
+// header and the mount animation's reveal gate in every Widget Instance.
+const budget = { entry: "src/define.ts", maxGzipBytes: 560_000 } as const;
 
 const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(3)} MB`;
 const read = (file: string) => readFile(join(packageRoot, "dist", file));

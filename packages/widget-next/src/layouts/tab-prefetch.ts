@@ -4,8 +4,8 @@
  * the Layout shell prefetches the Manage positions and the Activity "All"
  * feed, so switching to either tab paints from the cache.
  */
-import { Effect } from "effect";
-import type { Query } from "effect/ui";
+import { Effect, Stream } from "effect";
+import { type Query, Subscription } from "effect/ui";
 
 import { ActionStatus } from "#legacy/domain/action/rules.ts";
 import { getActivityActionCapabilities } from "#legacy/domain/activity/action-capabilities.ts";
@@ -104,3 +104,32 @@ export const warmTabs = ({
     ],
     { discard: true }
   );
+
+/**
+ * The Layout shell's tab warming: runs `warmTabs` once per Wallet Scope while
+ * `shouldWarmTabs` holds. The wallet Feature (14) supplies the scope; Earn
+ * (17) and Borrow (25) say when their first data is ready.
+ */
+export const tabWarming = ({
+  borrowEnabled,
+  scope,
+  ...gate
+}: Readonly<{
+  borrowEnabled: boolean;
+  scope: WalletScopeKey | undefined;
+  borrowMarketsReady: boolean;
+  earnTokensReady: boolean;
+  landing: TabPrefetchLanding;
+}>) =>
+  scope !== undefined && shouldWarmTabs({ ...gate, hasScope: true })
+    ? [
+        Subscription.make(
+          "warm-tabs",
+          [scope.network, scope.address, borrowEnabled],
+          () =>
+            Stream.fromEffect(warmTabs({ borrowEnabled, scope })).pipe(
+              Stream.drain
+            )
+        ),
+      ]
+    : [];

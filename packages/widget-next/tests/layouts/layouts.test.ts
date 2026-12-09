@@ -1,0 +1,204 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Component, Router } from "effect/ui";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Story } from "effect/ui/testing";
+
+import {
+  completedMountAnimationStep,
+  MountAnimationKey,
+} from "../../src/features/mount-animation/index.ts";
+import { TrackEvent } from "../../src/features/tracking/views.ts";
+import {
+  WidgetInstanceKey,
+  type WidgetInstanceShare,
+} from "../../src/features/widget-instance/index.ts";
+import {
+  CompactLayoutNoDeps,
+  DashboardLayoutNoDeps,
+  ScrollToTop,
+} from "../../src/layouts/layouts.ts";
+import { compactPages } from "../../src/layouts/route-tables.ts";
+import { CompactRoute, DashboardRoute } from "../../src/layouts/routes.ts";
+import type { HostInput } from "../../src/services/config/host-configuration.ts";
+import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
+import { instanceSeed } from "../support/instance-seed.ts";
+
+const frame = {
+  revealOnMount: true,
+  poweredByLabel: "Powered by",
+  brandName: "StakeKit",
+};
+
+const share = (host: HostInput = { apiKey: "key" }) =>
+  Effect.map(instanceSeed(host), (seed): WidgetInstanceShare => ({
+    configuration: seed.configuration,
+    initParams: seed.initParams,
+    translator: standaloneTranslator(),
+    geoBlock: false,
+  }));
+
+const mounting = { finished: false, revealReady: false };
+const mounted = { finished: true, revealReady: true };
+
+const compact = (initialPath: string, mountAnimation = mounting) =>
+  Effect.gen(function* () {
+    const s = yield* Story.make(CompactLayoutNoDeps, {
+      initialPath,
+      ...frame,
+    });
+    return s
+      .shared(WidgetInstanceKey, yield* share())
+      .shared(MountAnimationKey, mountAnimation);
+  });
+
+describe("CompactLayout", () => {
+  it.effect("starts at its initial route and follows the Router", () =>
+    Effect.gen(function* () {
+      const s = yield* compact("/activity/action-1");
+      assert.strictEqual(s.model.route._tag, "ActivityAction");
+      assert.strictEqual(
+        compactPages[s.model.route._tag],
+        "flow:YieldActionContinuation"
+      );
+
+      s.send({ _tag: "ChangedRoute", route: CompactRoute.Positions() });
+      assert.strictEqual(s.model.route._tag, "Positions");
+      // Not Earn: the mount animation has no Earn page step to wait for.
+      s.sent(MountAnimationKey, completedMountAnimationStep("all"));
+    })
+  );
+
+  it.effect("sends the Compact Layout from Borrow to Earn", () =>
+    Effect.gen(function* () {
+      const s = yield* compact("/borrow");
+      assert.strictEqual(s.model.route._tag, "Earn");
+    })
+  );
+
+  it.effect("finishes the layout step when the frame opens on Earn", () =>
+    Effect.gen(function* () {
+      const s = yield* compact("/");
+
+      s.send({ _tag: "RevealedFrame" });
+      s.sent(MountAnimationKey, completedMountAnimationStep("layout"));
+
+      s.send({ _tag: "EnteredEarnPage" });
+      s.sent(MountAnimationKey, completedMountAnimationStep("earnPage"));
+    })
+  );
+
+  it.effect("finishes every step when the frame opens on another tab", () =>
+    Effect.gen(function* () {
+      const s = yield* compact("/positions");
+
+      s.send({ _tag: "RevealedFrame" });
+      s.sent(MountAnimationKey, completedMountAnimationStep("all"));
+    })
+  );
+
+  it.effect("tracks a tab press and goes to the tab", () =>
+    Effect.gen(function* () {
+      const s = yield* compact("/");
+
+      s.send({ _tag: "SelectedTab", tab: "activity" })
+        .expectExact(TrackEvent, Router.Push)
+        .resolve(TrackEvent, Component.noop)
+        .resolve(Router.Push, "navigated");
+    })
+  );
+
+  it.effect("tracks Back and goes back", () =>
+    Effect.gen(function* () {
+      const s = yield* compact("/review");
+
+      s.send({ _tag: "PressedBack" })
+        .expectExact(TrackEvent, Router.Back)
+        .resolve(TrackEvent, Component.noop)
+        .resolve(Router.Back, "navigated");
+    })
+  );
+
+  it.effect("resets the scroll once the next page is in place", () =>
+    Effect.gen(function* () {
+      const s = yield* compact("/", mounted);
+
+      s.send({ _tag: "ChangedRoute", route: CompactRoute.EarnReview() });
+      assert.strictEqual(s.model.scroll, "pending");
+      s.expectNone();
+
+      s.send({ _tag: "ExitedPages" })
+        .expectExact(ScrollToTop)
+        .resolve(ScrollToTop, Component.noop);
+      assert.strictEqual(s.model.scroll, "idle");
+    })
+  );
+
+  it.effect(
+    "resets the scroll at once when the page stays, such as a tab",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* compact("/");
+
+        s.send({ _tag: "ChangedRoute", route: CompactRoute.Activity() })
+          .sent(MountAnimationKey, completedMountAnimationStep("all"))
+          .expectExact(ScrollToTop)
+          .resolve(ScrollToTop, Component.noop);
+      })
+  );
+
+  it.effect("keeps the scroll when the host turns the reset off", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(CompactLayoutNoDeps, {
+        initialPath: "/",
+        ...frame,
+      });
+      s.shared(
+        WidgetInstanceKey,
+        yield* share({ apiKey: "key", disableAutoScrollToTop: true })
+      ).shared(MountAnimationKey, mounted);
+
+      s.send({ _tag: "ChangedRoute", route: CompactRoute.EarnReview() });
+      assert.strictEqual(s.model.scroll, "idle");
+      s.send({ _tag: "ExitedPages" }).expectNone();
+    })
+  );
+});
+
+describe("CompactLayout view", () => {
+  it.effect("offers Back off the tab pages", () =>
+    Effect.gen(function* () {
+      const back = HtmlLocator.role("button", { name: "Back" });
+      const review = yield* HtmlScene.make(CompactLayoutNoDeps, {
+        initialPath: "/review",
+        ...frame,
+      });
+      review
+        .shared(WidgetInstanceKey, yield* share())
+        .shared(MountAnimationKey, mounted)
+        .expect(back)
+        .toExist();
+    })
+  );
+});
+
+describe("DashboardLayout", () => {
+  it.effect(
+    "mounts Borrow and ends the mount animation as the frame opens",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(DashboardLayoutNoDeps, {
+          initialPath: "/borrow",
+          ...frame,
+        });
+        s.shared(WidgetInstanceKey, yield* share()).shared(
+          MountAnimationKey,
+          mounting
+        );
+        assert.deepStrictEqual(s.model.route, DashboardRoute.Borrow());
+
+        s.send({ _tag: "RevealedFrame" });
+        s.sent(MountAnimationKey, completedMountAnimationStep("all"));
+      })
+  );
+});

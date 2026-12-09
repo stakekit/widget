@@ -48,13 +48,10 @@ export const InstanceSeedSchema = Schema.declare(
 /** Something the widget cannot recover from: the root shows the notice. */
 export const InstanceEvents = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
-  /** The Layout's frame is open: the mount animation is done. */
-  MountAnimationComplete: {},
 });
 
 export const WalletScopeMessage = UiSchema.TaggedEnum({
   FailedWallets: {},
-  RevealedLayout: {},
 });
 
 const walletFailure = "The wallets could not start";
@@ -81,7 +78,6 @@ export const WalletScopeNoDeps = Html.component({
       $.set({ failed: true }).emit(
         InstanceEvents.Failed({ message: walletFailure })
       ),
-    RevealedLayout: ($) => $.emit(InstanceEvents.MountAnimationComplete()),
   },
   view: (h, { failed }) => {
     const { configuration, translator } = h.reads.instance;
@@ -100,17 +96,13 @@ export const WalletScopeNoDeps = Html.component({
     const layout = {
       props: {
         initialPath: h.props.initialPath,
-        // The frame's opening is the mount animation; the Earn page's own
-        // step joins it with the shell (15).
+        // The frame's opening is the mount animation's layout step.
         revealOnMount: !(
           configuration.mountAnimationStartsFinished ||
           configuration.disableInitLayoutAnimation
         ),
         poweredByLabel: t("shared.powered_by_label"),
         brandName: t("shared.stake_kit"),
-      },
-      onEmit: {
-        MountAnimationComplete: () => WalletScopeMessage.RevealedLayout(),
       },
     };
     return h.props.layout === "Dashboard"
@@ -214,7 +206,6 @@ export const WidgetInstanceState = Component.define({
 export const WidgetInstanceMessage = UiSchema.TaggedEnum({
   PressedCheckHealth: {},
   FailedWallets: { message: Schema.String },
-  RevealedLayout: {},
 });
 
 /** Checks the API's health again now, from the maintenance notice. */
@@ -244,7 +235,6 @@ export const WidgetInstanceNoDeps = Html.component({
     PressedCheckHealth: ($) => $.run(CheckHealth.make().pipe(Command.asNoop)),
     FailedWallets: ($, { message }) =>
       $.emit(InstanceEvents.Failed({ message })),
-    RevealedLayout: ($) => $.emit(InstanceEvents.MountAnimationComplete()),
   },
   view: (h) => {
     const { configuration, initParams, translator } = h.reads.instance;
@@ -275,8 +265,6 @@ export const WidgetInstanceNoDeps = Html.component({
           onEmit: {
             Failed: ({ message }) =>
               WidgetInstanceMessage.FailedWallets({ message }),
-            MountAnimationComplete: () =>
-              WidgetInstanceMessage.RevealedLayout(),
           },
         });
   },

@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import type { HostProfile } from "#legacy/services/config/host-profile.ts";
 import type { WidgetLayout } from "#legacy/services/config/widget-config-model.ts";
 
+import { HelpRequest, HelpRequestKey } from "../features/preferences/index.ts";
 import type { WidgetConfig } from "../services/config/widget-config.ts";
 import type { ChainState } from "../services/host-events/host-events.ts";
 import {
@@ -18,6 +19,7 @@ import {
   type ThemeSettings,
 } from "../ui/composition.ts";
 import { HostSlot } from "../ui/index.ts";
+import { MountAnimation } from "./mount-animation.ts";
 import { ShellNotice } from "./shell-notice.ts";
 import {
   type InstanceSeed,
@@ -65,11 +67,11 @@ export type HelpType = (typeof helpTypes)[number];
 export const RootMessage = UiSchema.TaggedEnum({
   /** The host's `switchChain`, checked against the chain state first. */
   SwitchedChain: { chainId: Schema.Number },
-  /** The host's `openHelp`; the help dialog arrives with the shell (15). */
+  /** The host's `openHelp`: the shell's global modals open the help dialog. */
   RequestedHelp: { type: Schema.Literals(helpTypes) },
   /** The Widget Instance failed; it shows the widget-unavailable notice. */
   FailedInstance: { message: Schema.String },
-  /** The Layout's frame is open (spec §7): the mount animation is done. */
+  /** The mount animation is done (spec §7): its owner tells it once. */
   MountAnimationComplete: {},
 });
 
@@ -91,9 +93,8 @@ const TranslatorSchema = Schema.declare(
 
 const RootModel = Schema.Struct({
   selectedChainId: Schema.NullOr(Schema.Number),
-  help: Schema.NullOr(Schema.Literals(helpTypes)),
-  /** Whether the mount animation is done; reported to the host once. */
-  mountAnimationComplete: Schema.Boolean,
+  /** The host's latest `openHelp`, shared with the shell's global modals. */
+  help: HelpRequest,
   /** The copy of the notices shown without a Widget Instance. */
   translator: TranslatorSchema,
 });
@@ -208,6 +209,22 @@ const themeSettingsOf = (
 };
 
 /**
+ * Shares the host's latest `openHelp` with the shell's global modals, which
+ * open the help dialog (spec §2).
+ */
+const HelpRequestProvider = Html.component({
+  name: "HelpRequest",
+  props: Schema.Struct({ help: HelpRequest }),
+  model: Schema.Null,
+  message: Schema.Never,
+  shares: {
+    key: HelpRequestKey,
+    schema: HelpRequest,
+    value: ({ props }) => props.help,
+  },
+}).make({ init: () => null, update: ($) => $.model });
+
+/**
  * The root the element mounts (spec §4): the theme root with the Widget
  * Instance, whose Layout draws the frame, or a notice in its own frame when
  * there is none, and the `footer` slot below. It owns the state the host's
@@ -227,7 +244,6 @@ const RootNoDeps = Html.component({
   init: () => ({
     selectedChainId: null,
     help: null,
-    mountAnimationComplete: false,
     translator: standaloneTranslator(),
   }),
   update: {
@@ -241,35 +257,54 @@ const RootNoDeps = Html.component({
           )
         : $.model;
     },
-    RequestedHelp: ($, { type }) => $.evolve({ help: type }),
+    RequestedHelp: ($, { type }) =>
+      $.evolve({
+        help: { topic: type, request: ($.model.help?.request ?? 0) + 1 },
+      }),
     FailedInstance: ($, { message }) => $.emit(RootEvents.Failed({ message })),
-    MountAnimationComplete: ($) =>
-      $.model.mountAnimationComplete
-        ? $.model
-        : $.evolve({ mountAnimationComplete: true }).emit(
-            RootEvents.CompletedMountAnimation()
-          ),
+    MountAnimationComplete: ($) => $.emit(RootEvents.CompletedMountAnimation()),
   },
-  view: (h, { translator }) => {
+  view: (h, { translator, help }) => {
     const { state } = h.props;
     const content = () => {
       switch (state._tag) {
-        case "Ready":
-          return WidgetInstance(h, {
-            key: "instance",
-            props: { seed: state.seed, translator },
-            onEmit: {
-              Failed: ({ message }) => RootMessage.FailedInstance({ message }),
-              MountAnimationComplete: () =>
-                RootMessage.MountAnimationComplete(),
+        case "Ready": {
+          const mounted = state.seed.configuration;
+          // The mount animation's owner, above the Layout (spec §4).
+          return MountAnimation(h, {
+            key: "mount-animation",
+            props: {
+              disableInitLayoutAnimation: mounted.disableInitLayoutAnimation,
+              mountAnimationStartsFinished:
+                mounted.mountAnimationStartsFinished,
             },
-            onFailure: () =>
-              RootMessage.FailedInstance({
-                message: "The widget failed unexpectedly",
+            onEmit: { Completed: () => RootMessage.MountAnimationComplete() },
+            view: () =>
+              HelpRequestProvider(h, {
+                key: "help-request",
+                props: { help },
+                view: () =>
+                  WidgetInstance(h, {
+                    key: "instance",
+                    props: { seed: state.seed, translator },
+                    onEmit: {
+                      Failed: ({ message }) =>
+                        RootMessage.FailedInstance({ message }),
+                    },
+                    onFailure: () =>
+                      RootMessage.FailedInstance({
+                        message: "The widget failed unexpectedly",
+                      }),
+                    fallback: () =>
+                      unavailableNotice(
+                        h,
+                        translator,
+                        state.configuration.layout
+                      ),
+                  }),
               }),
-            fallback: () =>
-              unavailableNotice(h, translator, state.configuration.layout),
           });
+        }
         case "Unavailable":
           return unavailableNotice(h, translator);
         case "Refused":

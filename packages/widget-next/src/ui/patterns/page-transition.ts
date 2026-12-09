@@ -119,7 +119,7 @@ type Variant = keyof typeof enterStyles;
  * next page appears at once. A component: it owns the leaving pages, and
  * sends `onExitComplete` once every leaving page has left.
  */
-export const PageTransition = <M>(
+export const PageTransition = <M, R = never>(
   h: Html.H<M>,
   {
     key = "pages",
@@ -141,7 +141,7 @@ export const PageTransition = <M>(
     /** Sent once the leaving pages have left, also under reduced motion. */
     onExitComplete?: NoInfer<M> | undefined;
     /** Draws the page with this key. */
-    page: (pageKey: string) => View.Input<M>;
+    page: (pageKey: string) => View.Input<M, R>;
   }>
 ) =>
   PagePresence(h, {

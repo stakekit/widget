@@ -143,3 +143,12 @@ export const mountYieldWidget = async (
     },
   };
 };
+
+/**
+ * The events but `yield-mount-animation-complete`, which a Widget whose mount
+ * animation starts finished (test mode) sends as it mounts.
+ */
+export const withoutMountAnimation = (
+  events: ReadonlyArray<RecordedEvent>
+): ReadonlyArray<RecordedEvent> =>
+  events.filter((event) => event.type !== "yield-mount-animation-complete");

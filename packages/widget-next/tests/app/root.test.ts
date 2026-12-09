@@ -61,15 +61,35 @@ describe("Root", () => {
     })
   );
 
-  it.effect("keeps the help topic the host asked for", () =>
+  it.effect("keeps each help request the host makes, the same topic too", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(Root, {
         state: yield* ready({ apiKey: "key" }),
       });
 
       s.send(RootMessage.RequestedHelp({ type: "whatIsStakeKit" }));
+      assert.deepStrictEqual(s.model.help, {
+        topic: "whatIsStakeKit",
+        request: 1,
+      });
 
-      assert.strictEqual(s.model.help, "whatIsStakeKit");
+      s.send(RootMessage.RequestedHelp({ type: "whatIsStakeKit" }));
+      assert.deepStrictEqual(s.model.help, {
+        topic: "whatIsStakeKit",
+        request: 2,
+      });
+    })
+  );
+
+  it.effect("reports the mount animation its owner finished", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(Root, {
+        state: yield* ready({ apiKey: "key" }),
+      });
+
+      s.send(RootMessage.MountAnimationComplete());
+
+      s.emitted(RootEvents.CompletedMountAnimation());
     })
   );
 

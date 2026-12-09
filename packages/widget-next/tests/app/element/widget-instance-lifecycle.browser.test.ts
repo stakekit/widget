@@ -6,7 +6,11 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 
-import { mountYieldWidget, settle } from "../../support/mount-yield-widget.ts";
+import {
+  mountYieldWidget,
+  settle,
+  withoutMountAnimation,
+} from "../../support/mount-yield-widget.ts";
 
 const widgetRootOf = (element: Element) =>
   element.shadowRoot?.querySelector("[data-sk-root]") ?? null;
@@ -39,7 +43,7 @@ describe("Widget Instance lifecycle", () => {
 
     const second = await mountYieldWidget({ apiKey: "second-api-key" });
 
-    expect(second.events).toEqual([]);
+    expect(withoutMountAnimation(second.events)).toEqual([]);
     expect(widgetRootOf(second.element)).not.toBeNull();
     expect(widgetRootOf(second.element)).not.toBe(firstRoot);
   });
@@ -55,7 +59,7 @@ describe("Widget Instance lifecycle", () => {
     await settle();
 
     expect(widgetRootOf(widget.element)).toBe(root);
-    expect(widget.events).toEqual([]);
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
   });
 
   it("mounts one Widget Instance per document", async () => {
@@ -70,7 +74,7 @@ describe("Widget Instance lifecycle", () => {
     );
 
     expect(secondary.element.ownerDocument).toBe(other);
-    expect(secondary.events).toEqual([]);
+    expect(withoutMountAnimation(secondary.events)).toEqual([]);
     expect(secondary.frame()).not.toBeNull();
     expect(main.frame()).not.toBeNull();
   });
@@ -101,7 +105,7 @@ describe("Widget Instance lifecycle", () => {
     await widget.update({ apiKey: "late-api-key", layout: "dashboard" });
 
     expect(widgetRootOf(widget.element)).toBeNull();
-    expect(widget.events).toEqual([]);
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
   });
 
   it("mounts an element connected in the task that removes the first", async () => {
@@ -112,7 +116,7 @@ describe("Widget Instance lifecycle", () => {
       { setup: () => first.element.remove() }
     );
 
-    expect(replacement.events).toEqual([]);
+    expect(withoutMountAnimation(replacement.events)).toEqual([]);
     expect(replacement.frame()).not.toBeNull();
     expect(widgetRootOf(first.element)).toBeNull();
   });

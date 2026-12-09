@@ -5,6 +5,7 @@ import {
   mountYieldWidget,
   type RecordedEvent,
   settle,
+  withoutMountAnimation,
 } from "../../support/mount-yield-widget.ts";
 
 const base = { apiKey: "key" };
@@ -54,7 +55,7 @@ describe("Host Configuration properties and attributes", () => {
     expect(widget.frame()?.dataset.layout).toBe("Dashboard");
     expect(widget.element.hideGasFee).toBe(true);
     expect(widget.element.language).toBe("fr");
-    expect(widget.events).toEqual([]);
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
 
     widget.element.removeAttribute("layout");
     widget.element.setAttribute("hide-gas-fee", "false");
@@ -86,7 +87,7 @@ describe("Host Configuration properties and attributes", () => {
     widget.element.language = "fr";
     await settle();
 
-    expect(widget.events).toEqual([]);
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
     expect(widget.frame()?.dataset.layout).toBe("Dashboard");
     expect(
       widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
@@ -122,7 +123,7 @@ describe("Host Configuration properties and attributes", () => {
     widget.element.yieldGrouping = "nested" as "flat";
     await settle();
 
-    expect(widget.events).toEqual([
+    expect(withoutMountAnimation(widget.events)).toEqual([
       {
         type: "yield-config-error",
         detail: {
@@ -142,7 +143,7 @@ describe("Host Configuration properties and attributes", () => {
     await widget.update({ apiKey: "other", isSafe: true });
     await widget.update({ apiKey: "another", hideGasFee: true });
 
-    expect(widget.events).toEqual([
+    expect(withoutMountAnimation(widget.events)).toEqual([
       {
         type: "yield-config-warning",
         detail: {
@@ -168,7 +169,7 @@ describe("Host Configuration properties and attributes", () => {
 
     await widget.update({ externalProviders });
 
-    expect(widget.events).toEqual([
+    expect(withoutMountAnimation(widget.events)).toEqual([
       {
         type: "yield-config-error",
         detail: {
@@ -191,7 +192,7 @@ describe("Host Configuration properties and attributes", () => {
     });
     await widget.update({ layout: "dashboard" });
 
-    expect(widget.events).toEqual([
+    expect(withoutMountAnimation(widget.events)).toEqual([
       {
         type: "yield-config-warning",
         detail: {
@@ -224,7 +225,7 @@ describe("Invalid initial Host Configuration", () => {
         ?.assignedElements()
     ).toEqual([footer]);
     expect(footer.checkVisibility()).toBe(true);
-    expect(widget.events).toEqual([
+    expect(withoutMountAnimation(widget.events)).toEqual([
       {
         type: "yield-config-error",
         detail: {
@@ -280,7 +281,7 @@ describe("chain state and methods", () => {
 
     await widget.switchChain(137);
 
-    expect(widget.events.at(-1)).toEqual({
+    expect(withoutMountAnimation(widget.events).at(-1)).toEqual({
       type: "yield-config-warning",
       detail: {
         path: "switchChain",
@@ -294,7 +295,7 @@ describe("chain state and methods", () => {
 
     await widget.switchChain(1);
 
-    expect(widget.events).toEqual([
+    expect(withoutMountAnimation(widget.events)).toEqual([
       {
         type: "yield-config-warning",
         detail: {
@@ -312,7 +313,7 @@ describe("chain state and methods", () => {
     await widget.openHelp("whatIsStakeKit");
     await widget.openHelp("faq" as "getInTouch");
 
-    expect(widget.events).toEqual([
+    expect(withoutMountAnimation(widget.events)).toEqual([
       {
         type: "yield-config-warning",
         detail: {
@@ -391,7 +392,7 @@ describe("Widget Instance lifecycle", () => {
     expect(
       second.root.querySelector('[data-testid="widget-refused"]')?.textContent
     ).toContain("Only one widget per page");
-    expect(second.events).toEqual([
+    expect(withoutMountAnimation(second.events)).toEqual([
       {
         type: "yield-error",
         detail: {
@@ -402,7 +403,7 @@ describe("Widget Instance lifecycle", () => {
     ]);
     // A refused element applies no configuration.
     await second.update({ language: "de" as "en" });
-    expect(second.events).toHaveLength(1);
+    expect(withoutMountAnimation(second.events)).toHaveLength(1);
 
     await first.switchChain(10);
     expect(
@@ -416,7 +417,7 @@ describe("Widget Instance lifecycle", () => {
 
     const next = await mountYieldWidget(base);
 
-    expect(next.events).toEqual([]);
+    expect(withoutMountAnimation(next.events)).toEqual([]);
     expect(next.frame()?.dataset.layout).toBe("Compact");
   });
 });

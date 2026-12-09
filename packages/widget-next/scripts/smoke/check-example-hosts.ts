@@ -10,7 +10,8 @@
  * `yield-chain-state` from its `externalProviders` wallet and filled its
  * network picker; picking a network called `switchChain`, which answered with
  * `yield-chain-state`; the footer button is slotted, shows and calls
- * `openHelp`; and no page error, console error, `yield-config-error`,
+ * `openHelp`, which opens the help dialog and reports "Help modal opened" as
+ * `yield-track`; and no page error, console error, `yield-config-error`,
  * `yield-error` or unmocked request happened. API calls are answered from the
  * widget's MSW fixtures (`tests/mocks`); the CDN host's unpkg URL is answered
  * from the packed `dist`.
@@ -440,6 +441,22 @@ const checkHost = async (
       ["Contact support"]
     );
     await page.getByRole("button", { name: "Contact support" }).click();
+
+    // `openHelp("getInTouch")` opens the help dialog inside the shadow root
+    // and reports it as `yield-track`.
+    await page
+      .getByRole("dialog", { name: "Need help?" })
+      .waitFor({ state: "visible", timeout: 10_000 });
+    await eventually(
+      "yield-track after openHelp",
+      () =>
+        events.findLast(
+          (event) =>
+            event.type === "yield-track" &&
+            JSON.stringify(event.detail).includes("Help modal opened")
+        )?.detail,
+      { event: "Help modal opened", properties: { modal: "Need help?" } }
+    );
 
     // Late errors surface before the page closes.
     await delay(500);

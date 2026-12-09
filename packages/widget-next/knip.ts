@@ -14,9 +14,12 @@ export default {
     // The rich-error opt-in (12) until the first Feature component opts in
     // (15, 17); drop this entry then.
     "src/queries/rich-error.ts!",
-    // Tab warming (13) until the Layout shells run it (15, 28); drop this
+    // `trackPage` (15) until the first page reports its view (17); drop this
     // entry then.
-    "src/layouts/tab-prefetch.ts!",
+    "src/features/tracking/views.ts!",
+    // The Leave Confirmation dialog (15) until the wallet header (14) or
+    // Steps (20) asks with it; drop this entry then.
+    "src/features/leave-confirmation/views.ts!",
   ],
   project: [
     "src/**/*.ts!",

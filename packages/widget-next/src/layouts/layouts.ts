@@ -1,11 +1,29 @@
-import { Option, Schema } from "effect";
-import { Component, Router, UiSchema } from "effect/ui";
+import { Effect, Layer, Option, Schema } from "effect";
+import { Command, Component, Router, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { widgetRouterLayer } from "../services/navigation/router.ts";
+import {
+  completedMountAnimationStep,
+  MountAnimationKey,
+} from "../features/mount-animation/index.ts";
+import { type DetailsTab, detailsTabOf } from "../features/navigation/index.ts";
+import { trackEvent } from "../features/tracking/views.ts";
+import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
+import {
+  CompactHeader,
+  CompactTabs,
+  GlobalModals,
+} from "../features/widget-shell/pages.ts";
+import { MountAnimatedPage } from "../features/widget-shell/views.ts";
+import {
+  HostWindow,
+  widgetRouterLayer,
+} from "../services/navigation/router.ts";
 import { HostSlot, PageTransition, WidgetFrame } from "../ui/index.ts";
 import { compactPages, dashboardPages } from "./route-tables.ts";
 import { CompactRoute, DashboardRoute } from "./routes.ts";
+import { shellOwners } from "./shell-owners.ts";
+import { tabPrefetchLanding, tabWarming } from "./tab-prefetch.ts";
 
 const LayoutProps = Schema.Struct({
   /** The first route of the Widget Instance (the `tab` init param). */
@@ -17,110 +35,312 @@ const LayoutProps = Schema.Struct({
   brandName: Schema.String,
 });
 
-/** The frame is open: the mount animation's layout step is done. */
-const LayoutEvents = UiSchema.TaggedEnum({
-  MountAnimationComplete: {},
-});
+/**
+ * Resets the window's scroll after a navigation, as today, once the next
+ * page is in place: a page that has not left yet never moves.
+ */
+export class ScrollToTop extends Command.Service<ScrollToTop>()(
+  "@stakekit/widget-next/layouts/ScrollToTop"
+) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      HostWindow,
+      (window) => () => Effect.sync(() => window.scrollTo(0, 0))
+    )
+  );
+}
 
-const CompactMessage = UiSchema.TaggedEnum({
-  ChangedRoute: { route: CompactRoute },
-  RevealedFrame: {},
-});
+const ScrollReset = Schema.Literals(["idle", "pending"]);
 
 /**
- * A Layout's frame around its page: the `chain-picker` slot above the page,
- * the page eased in with a transition when the page key changes.
- * Placeholder pages stay empty until the Features fill the route tables.
+ * What a Layout does on a route change, shared by both Layouts: it resets
+ * the scroll once the next page is in place, unless the host turned it off,
+ * and a first page other than Earn has no Earn step in the mount animation.
  */
-const layoutFrame = <M>(
+const changedRoute = <R extends { readonly _tag: string }>(
+  $: Readonly<{
+    model: Readonly<{ route: R; scroll: typeof ScrollReset.Type }>;
+    reads: Readonly<{
+      mountAnimation: Readonly<{ finished: boolean }>;
+      instance: Readonly<{
+        configuration: Readonly<{ disableAutoScrollToTop: boolean }>;
+      }>;
+    }>;
+  }>,
+  route: R,
+  pageOf: (route: R) => string,
+  printPath: (route: R) => string
+) => {
+  const moved = printPath(route) !== printPath($.model.route);
+  const resets =
+    moved && !$.reads.instance.configuration.disableAutoScrollToTop;
+  return {
+    // The same page re-renders in place; another page enters once the
+    // leaving one has left.
+    scrollNow: resets && pageOf(route) === pageOf($.model.route),
+    scroll: resets && pageOf(route) !== pageOf($.model.route),
+    leftEarn: !$.reads.mountAnimation.finished && route._tag !== "Earn",
+  };
+};
+
+/**
+ * A Layout's frame around its page: the header (the Compact header row, the
+ * `chain-picker` slot and the global modals) above the page, eased in with a
+ * transition when the page key changes. The frame grows open once the
+ * mount animation's reveal gate lets it, and names the page only once the
+ * mount animation is done, so the first page's settling does not ease the
+ * frame meanwhile.
+ */
+const layoutFrame = <M, R>(
   h: Html.H<M>,
   props: typeof LayoutProps.Type,
   options: Readonly<{
     width: "narrow" | "wide";
     layout: "Compact" | "Dashboard";
+    path: string;
     page: string;
+    mountAnimation: Readonly<{ finished: boolean; revealReady: boolean }>;
+    header?: View.Content<M> | undefined;
     onRevealed: M;
+    onExitComplete: M;
+    drawPage: (page: string) => View.Input<M, R>;
   }>
-) =>
-  WidgetFrame(h, {
+) => {
+  const reveal = () => {
+    if (!props.revealOnMount) return "none";
+    return options.mountAnimation.revealReady ? "ready" : "waiting";
+  };
+  return WidgetFrame(h, {
     width: options.width,
     layout: options.layout,
-    pageKey: options.page,
-    reveal: props.revealOnMount ? "ready" : "none",
+    pageKey: options.mountAnimation.finished ? options.path : "mounting",
+    reveal: reveal(),
     onRevealed: options.onRevealed,
     poweredByLabel: props.poweredByLabel,
     brandName: props.brandName,
-    header: HostSlot(h, { name: "chain-picker" }),
-    page: PageTransition(h, {
-      pageKey: options.page,
-      variant: "rise",
-      page: () => [],
-    }),
+    header: [
+      options.header,
+      HostSlot(h, { name: "chain-picker" }),
+      GlobalModals(h, { key: "global-modals" }),
+    ],
+    // The shell's owners sit above the routes, so their state outlives a page.
+    page: shellOwners(h, () =>
+      PageTransition(h, {
+        pageKey: options.page,
+        variant: "rise",
+        mode: "wait",
+        fill: true,
+        onExitComplete: options.onExitComplete,
+        page: options.drawPage,
+      })
+    ),
   });
+};
+
+const CompactMessage = UiSchema.TaggedEnum({
+  ChangedRoute: { route: CompactRoute },
+  RevealedFrame: {},
+  EnteredEarnPage: {},
+  SelectedTab: { tab: Schema.Literals(["earn", "positions", "activity"]) },
+  PressedBack: {},
+  ExitedPages: {},
+});
+
+const tabRoutes: Readonly<Record<DetailsTab, CompactRoute>> = {
+  earn: CompactRoute.Earn(),
+  positions: CompactRoute.Positions(),
+  activity: CompactRoute.Activity(),
+};
 
 /**
  * The Compact Layout's shell (spec §3): it holds the current route, follows
- * its own Router and shows the route's page. Empty until the Features fill
- * its route table.
+ * its own Router and shows the route's page in the frame, the tab pages
+ * under the tabs. Off the tab pages the header offers Back. It sends the
+ * mount animation its steps, resets the scroll after a navigation and warms
+ * the Manage and Activity tabs. Empty pages until the Features fill its
+ * route table.
  */
 export const CompactLayoutNoDeps = Html.component({
   name: "CompactLayout",
   props: LayoutProps,
-  model: Schema.Struct({ route: CompactRoute }),
-  message: CompactMessage,
-  events: LayoutEvents,
-}).make({
-  init: ($) => ({
-    route: Option.getOrElse(CompactRoute.parse($.props.initialPath), () =>
-      CompactRoute.Earn()
-    ),
+  model: Schema.Struct({
+    route: CompactRoute,
+    scroll: ScrollReset,
+    /** The tab page that mounted with the Widget and drops in slowly. */
+    firstTab: Schema.NullOr(Schema.String),
   }),
+  message: CompactMessage,
+  reads: { mountAnimation: MountAnimationKey, instance: WidgetInstanceKey },
+}).make({
+  init: ($) => {
+    const route = Option.getOrElse(
+      CompactRoute.parse($.props.initialPath),
+      () => CompactRoute.Earn()
+    );
+    return { route, scroll: "idle", firstTab: route._tag };
+  },
   update: {
-    ChangedRoute: ($, { route }) => $.evolve({ route }),
-    RevealedFrame: ($) => $.emit(LayoutEvents.MountAnimationComplete()),
+    ChangedRoute: ($, { route }) => {
+      const change = changedRoute(
+        $,
+        route,
+        (next) => compactPages[next._tag],
+        CompactRoute.printPath
+      );
+      const next = $.evolve({
+        route,
+        firstTab: null,
+        scroll: change.scroll ? "pending" : $.model.scroll,
+      });
+      const scrolled = change.scrollNow
+        ? next.run(ScrollToTop.make().pipe(Command.asNoop))
+        : next;
+      return change.leftEarn
+        ? scrolled.send(MountAnimationKey, completedMountAnimationStep("all"))
+        : scrolled;
+    },
+    RevealedFrame: ($) =>
+      $.send(
+        MountAnimationKey,
+        completedMountAnimationStep(
+          $.model.route._tag === "Earn" ? "layout" : "all"
+        )
+      ),
+    EnteredEarnPage: ($) =>
+      $.send(MountAnimationKey, completedMountAnimationStep("earnPage")),
+    SelectedTab: ($, { tab }) =>
+      $.run(trackEvent("tabClicked", { selected: tab })).run(
+        Router.push(CompactRoute, tabRoutes[tab]).pipe(Command.asNoop)
+      ),
+    PressedBack: ($) =>
+      $.run(trackEvent("backClicked")).run(
+        Router.Back.make().pipe(Command.asNoop)
+      ),
+    ExitedPages: ($) =>
+      $.model.scroll === "pending"
+        ? $.evolve({ scroll: "idle" }).run(
+            ScrollToTop.make().pipe(Command.asNoop)
+          )
+        : $.model,
   },
   subscriptions: ({ model }) => [
     Router.subscription(CompactRoute, model.route, (route) =>
       CompactMessage.ChangedRoute({ route })
     ),
+    ...tabWarming({
+      borrowEnabled: false,
+      // The wallet Feature (14) supplies the connected Wallet Scope, and
+      // Earn (17) when its token catalog is ready.
+      scope: undefined,
+      earnTokensReady: false,
+      borrowMarketsReady: false,
+      landing: tabPrefetchLanding(CompactRoute.printPath(model.route)),
+    }),
   ],
-  view: (h, { route }) =>
-    layoutFrame(h, h.props, {
+  view: (h, { route, firstTab }) => {
+    const { mountAnimation, instance } = h.reads;
+    const { configuration, translator } = instance;
+    const tab = detailsTabOf(route._tag);
+    const tabPage = (selected: DetailsTab) => {
+      const first =
+        firstTab === route._tag && !configuration.mountAnimationStartsFinished;
+      return MountAnimatedPage(h, {
+        mountAnimationFinished: !first,
+        still: configuration.disableInitLayoutAnimation,
+        onEntered:
+          selected === "earn" ? CompactMessage.EnteredEarnPage() : undefined,
+      }).key(selected);
+    };
+    return layoutFrame(h, h.props, {
       width: "narrow",
       layout: "Compact",
+      path: CompactRoute.printPath(route),
       page: compactPages[route._tag],
+      mountAnimation,
+      header: CompactHeader(h, {
+        translator,
+        onBack: tab === null ? CompactMessage.PressedBack() : undefined,
+        // The wallet Feature (14) fills `wallet` and `disconnect`.
+      }),
       onRevealed: CompactMessage.RevealedFrame(),
-    }),
+      onExitComplete: CompactMessage.ExitedPages(),
+      drawPage: (page) =>
+        page === "tabs" && tab !== null
+          ? CompactTabs(h, {
+              translator,
+              selected: tab,
+              // The positions' pending actions arrive with Portfolio (21).
+              pendingActionsCount: 0,
+              onSelect: (selected) =>
+                CompactMessage.SelectedTab({ tab: selected }),
+              page: tabPage(tab),
+            })
+          : null,
+    });
+  },
 });
 
 /** The Compact Layout with its own in-memory Router. */
 export const CompactLayout = Component.provide(
   CompactLayoutNoDeps,
   ({ initialPath }) =>
-    widgetRouterLayer({ routes: CompactRoute, url: initialPath })
+    Layer.mergeAll(
+      widgetRouterLayer({ routes: CompactRoute, url: initialPath }),
+      ScrollToTop.layer
+    )
 );
 
 const DashboardMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: DashboardRoute },
   RevealedFrame: {},
+  ExitedPages: {},
 });
 
-/** The Dashboard Layout's shell; see `CompactLayout`. */
-const DashboardLayoutNoDeps = Html.component({
+/**
+ * The Dashboard Layout's shell; see `CompactLayout`. Its tabs, header and
+ * pages arrive with the Dashboard Layout (28).
+ */
+export const DashboardLayoutNoDeps = Html.component({
   name: "DashboardLayout",
   props: LayoutProps,
-  model: Schema.Struct({ route: DashboardRoute }),
+  model: Schema.Struct({ route: DashboardRoute, scroll: ScrollReset }),
   message: DashboardMessage,
-  events: LayoutEvents,
+  reads: { mountAnimation: MountAnimationKey, instance: WidgetInstanceKey },
 }).make({
   init: ($) => ({
     route: Option.getOrElse(DashboardRoute.parse($.props.initialPath), () =>
       DashboardRoute.Earn()
     ),
+    scroll: "idle" as const,
   }),
   update: {
-    ChangedRoute: ($, { route }) => $.evolve({ route }),
-    RevealedFrame: ($) => $.emit(LayoutEvents.MountAnimationComplete()),
+    ChangedRoute: ($, { route }) => {
+      const change = changedRoute(
+        $,
+        route,
+        (next) => dashboardPages[next._tag],
+        DashboardRoute.printPath
+      );
+      const next = $.evolve({
+        route,
+        scroll: change.scroll ? "pending" : $.model.scroll,
+      });
+      const scrolled = change.scrollNow
+        ? next.run(ScrollToTop.make().pipe(Command.asNoop))
+        : next;
+      return change.leftEarn
+        ? scrolled.send(MountAnimationKey, completedMountAnimationStep("all"))
+        : scrolled;
+    },
+    // Dashboard Earn has no Earn page step: the frame's opening ends it.
+    RevealedFrame: ($) =>
+      $.send(MountAnimationKey, completedMountAnimationStep("all")),
+    ExitedPages: ($) =>
+      $.model.scroll === "pending"
+        ? $.evolve({ scroll: "idle" }).run(
+            ScrollToTop.make().pipe(Command.asNoop)
+          )
+        : $.model,
   },
   subscriptions: ({ model }) => [
     Router.subscription(DashboardRoute, model.route, (route) =>
@@ -128,11 +348,15 @@ const DashboardLayoutNoDeps = Html.component({
     ),
   ],
   view: (h, { route }) =>
-    layoutFrame(h, h.props, {
+    layoutFrame<typeof DashboardMessage.Type, never>(h, h.props, {
       width: "wide",
       layout: "Dashboard",
+      path: DashboardRoute.printPath(route),
       page: dashboardPages[route._tag],
+      mountAnimation: h.reads.mountAnimation,
       onRevealed: DashboardMessage.RevealedFrame(),
+      onExitComplete: DashboardMessage.ExitedPages(),
+      drawPage: () => null,
     }),
 });
 
@@ -140,5 +364,8 @@ const DashboardLayoutNoDeps = Html.component({
 export const DashboardLayout = Component.provide(
   DashboardLayoutNoDeps,
   ({ initialPath }) =>
-    widgetRouterLayer({ routes: DashboardRoute, url: initialPath })
+    Layer.mergeAll(
+      widgetRouterLayer({ routes: DashboardRoute, url: initialPath }),
+      ScrollToTop.layer
+    )
 );
