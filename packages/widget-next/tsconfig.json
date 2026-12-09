@@ -107,6 +107,7 @@
   // globals its `#legacy` modules and the legacy journey adapter read.
   "include": [
     "src",
+    "playground",
     "scripts",
     "tests",
     "vite/**/*.ts",

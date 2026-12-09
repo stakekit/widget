@@ -54,6 +54,9 @@ catalogs:
     '@effect/tsgo':
       specifier: 0.76.0
       version: 0.76.0
+    '@effect/ui-devtools':
+      specifier: 4.2.1
+      version: 4.2.1
     '@effect/vitest':
       specifier: 4.2.1
       version: 4.2.1
@@ -590,13 +593,13 @@ importers:
         version: 4.2.1(effect@4.2.1)(react@19.3.1)(scheduler@0.28.0)
       '@effect/openapi-generator':
         specifier: 'catalog:'
-        version: 4.2.1(@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1))(effect@4.2.1)
+        version: 4.2.1(@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)(utf-8-validate@6.0.6))(effect@4.2.1)
       '@effect/platform-browser':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)
+        version: 4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)(utf-8-validate@6.0.6)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(bufferutil@4.1.0)(effect@4.2.1)(msw@3.0.9(@types/node@24.19.4)(supports-color@7.2.0)(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)
@@ -837,6 +840,9 @@ importers:
       '@effect/atom-react':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(react@19.3.1)(scheduler@0.28.0)
+      '@effect/ui-devtools':
+        specifier: 'catalog:'
+        version: 4.2.1(@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)(utf-8-validate@6.0.6))(effect@4.2.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(bufferutil@4.1.0)(effect@4.2.1)(msw@3.0.9(@types/node@24.19.4)(supports-color@8.1.1)(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.15)(yaml@2.9.1)))(utf-8-validate@6.0.6)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)
@@ -1452,6 +1458,16 @@ packages:
   '@effect/tsgo@0.76.0':
     resolution: {integrity: sha512-dzW2mlKg5vFAzOCrR4nFraBbXuzkz8Nhxj8PJsEcBcVNFdZKbUTILUNK6vl9XH7HnNxEDCJdrkw74ps1GoSuvQ==}
     hasBin: true
+
+  '@effect/ui-devtools@4.2.1':
+    resolution: {integrity: sha512-xiVobha7xTKz8WDRn3BK6tNOBsJynsbGFlo1VCbhpxxQ1vLa6ToBoWELySnMHvlNji1k6KRfg0BZkCJ/v0WuYA==}
+    hasBin: true
+    peerDependencies:
+      '@effect/platform-node': ^4.2.1
+      effect: ^4.2.1
+    peerDependenciesMeta:
+      '@effect/platform-node':
+        optional: true
 
   '@effect/vitest@4.2.1':
     resolution: {integrity: sha512-7F/u/v1xbegPssiyTjGUzpFe2U0V/+jJ4I0KgPPjdc4HNHb35fDPJBWd57Ok8GdT2EDF9n8DIa6EHMcFCCFQfg==}
@@ -10205,9 +10221,9 @@ snapshots:
       react: 19.3.1
       scheduler: 0.28.0
 
-  '@effect/openapi-generator@4.2.1(@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1))(effect@4.2.1)':
+  '@effect/openapi-generator@4.2.1(@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)(utf-8-validate@6.0.6))(effect@4.2.1)':
     dependencies:
-      '@effect/platform-node': 4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)
+      '@effect/platform-node': 4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)(utf-8-validate@6.0.6)
       effect: 4.2.1
       swagger2openapi: 7.0.8
     transitivePeerDependencies:
@@ -10217,7 +10233,7 @@ snapshots:
     dependencies:
       effect: 4.2.1
 
-  '@effect/platform-node-shared@4.2.1(bufferutil@4.1.0)(effect@4.2.1)':
+  '@effect/platform-node-shared@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(utf-8-validate@6.0.6)':
     dependencies:
       '@types/ws': 8.18.2
       effect: 4.2.1
@@ -10226,9 +10242,9 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)':
+  '@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)(utf-8-validate@6.0.6)':
     dependencies:
-      '@effect/platform-node-shared': 4.2.1(bufferutil@4.1.0)(effect@4.2.1)
+      '@effect/platform-node-shared': 4.2.1(bufferutil@4.1.0)(effect@4.2.1)(utf-8-validate@6.0.6)
       effect: 4.2.1
       redis: 6.3.1
       undici: 8.14.1
@@ -10266,6 +10282,12 @@ snapshots:
       '@effect/tsgo-linux-x64': 0.76.0
       '@effect/tsgo-win32-arm64': 0.76.0
       '@effect/tsgo-win32-x64': 0.76.0
+
+  '@effect/ui-devtools@4.2.1(@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)(utf-8-validate@6.0.6))(effect@4.2.1)':
+    dependencies:
+      effect: 4.2.1
+    optionalDependencies:
+      '@effect/platform-node': 4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)(utf-8-validate@6.0.6)
 
   '@effect/vitest@4.2.1(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(bufferutil@4.1.0)(effect@4.2.1)(msw@3.0.9(@types/node@24.19.4)(supports-color@7.2.0)(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.15)(yaml@2.9.1)))(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)':
     dependencies:

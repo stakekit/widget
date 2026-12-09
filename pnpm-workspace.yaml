@@ -51,6 +51,7 @@ catalog:
   # Bundles the Effect-patched tsrs that runs type-aware lint and type checking
   # in one pass (tsrs 0.22, the first with whole-program --type-check).
   "@effect/tsgo": 0.76.0
+  "@effect/ui-devtools": 4.2.1
   "@effect/vitest": 4.2.1
   "@ledgerhq/wallet-api-client": ^1.19.0
   "@ledgerhq/wallet-api-core": ^2.5.0

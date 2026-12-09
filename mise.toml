@@ -66,10 +66,12 @@ widget-stories = [
 # What the `*:widget-next` tasks read: the new package, and the old package's
 # source (`#legacy/*` imports it) and test files (TEST-LEDGER.md lists them).
 widget-next = [
-  "packages/widget-next/{src,tests,scripts,vite}/**",
-  "packages/widget-next/*.{json,ts}",
+  "packages/widget-next/{src,tests,scripts,vite,playground}/**",
+  "packages/widget-next/*.{json,ts,html}",
   "packages/widget-next/.{oxlintrc,jscpd,jscpd-tests}.json",
   "packages/widget-next/TEST-LEDGER.md",
+  # The playground's API settings (`build:website`, `dev`).
+  "packages/widget/.env*",
   "packages/widget/src/**",
   "packages/widget/tests/**/*.test.{ts,tsx}",
   "!packages/widget-next/**/.DS_Store",
@@ -121,6 +123,11 @@ command_inputs = ["echo \"api-key:${VITE_API_KEY:-}\""]
 [tasks.dev]
 raw = true
 run = "pnpm --filter @stakekit/widget dev"
+
+# The widget-next playground (`packages/widget-next/playground`).
+[tasks."dev:widget-next"]
+raw = true
+run = "pnpm --filter @stakekit/widget-next dev"
 
 # One oxfmt pass formats the whole repository; oxlint runs per package.
 [tasks."lint:format"]

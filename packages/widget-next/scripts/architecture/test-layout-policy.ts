@@ -11,6 +11,8 @@ const supportDirectories = [
   "fixtures",
   "journeys",
   "mocks",
+  // The playground (`playground/`), outside `src`.
+  "playground",
   "scripts",
   "support",
 ] as const;

@@ -29,6 +29,16 @@ Run pnpm through the version pinned by mise: `mise exec -- pnpm ...`. Root
   mounted as a host against the real API, configured from its panel and the
   page link, with a scripted host wallet on `window.skDev`. See the README's
   Development section. API mocking belongs to tests only.
+- `mise run dev:widget-next` — the `widget-next` playground
+  (`packages/widget-next/playground`, port 5174): `<yield-widget>` configured
+  live from its panel and the page link, with the scripted host wallet on
+  `window.skDev`, the `footer` and `chain-picker` slot samples, the host
+  methods and a log of every `yield-*` event. Effect UI's DevTools attach on
+  the dev server; `?devtools` mounts the root with `BrowserHost.mount` in a
+  shadow root instead of the element, and `?gallery` lists the Design System
+  Cases. `pnpm --filter @stakekit/widget-next build:website` builds it into
+  `dist/website` against the package build (part of `build`), with the Ledger
+  Live manifests under `ledger-manifest/`.
 - `pnpm --filter @stakekit/widget lint` — one pass of oxlint and type checking
   on the Effect-patched tsrs (`effect-tsgo --tsrs-lint oxlint --type-check`):
   the type-aware rules, StyleX's rules on `src/ui`, the widget's rule plugins in

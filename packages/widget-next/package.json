@@ -7,9 +7,12 @@
   "scripts": {
     "lint": "TSRS_FAST=1 effect-tsgo --tsrs-lint oxlint --type-check .",
     "lint:fix": "effect-tsgo --tsrs-lint oxlint --fix .",
-    "build": "rm -rf dist && pnpm build:package && pnpm build:types && pnpm check:stylex-css && pnpm check:bundle-size && pnpm check:package-types && pnpm check:host-bundlers",
+    "dev": "vite -c vite/vite.config.playground.ts",
+    "preview": "vite preview -c vite/vite.config.playground.ts",
+    "build": "rm -rf dist && pnpm build:package && pnpm build:types && pnpm check:stylex-css && pnpm check:bundle-size && pnpm check:package-types && pnpm check:host-bundlers && pnpm build:website",
     "build:package": "vite build -c vite/vite.config.package.ts",
     "build:types": "tsx scripts/declarations/emit-declarations.ts",
+    "build:website": "vite build -c vite/vite.config.playground.ts",
     "check:stylex-css": "tsx scripts/styles/check-stylex-css.ts",
     "check:bundle-size": "tsx scripts/bundle-size/check-entry-size.ts",
     "check:package-types": "tsx scripts/declarations/check-package-types.ts",
@@ -33,6 +36,7 @@
   "devDependencies": {
     "@base-ui/react": "catalog:",
     "@effect/atom-react": "catalog:",
+    "@effect/ui-devtools": "catalog:",
     "@effect/vitest": "catalog:",
     "@mswjs/interceptors": "catalog:",
     "@radix-ui/react-dialog": "catalog:",
@@ -81,6 +85,7 @@
   "files": [
     "dist",
     "!dist/.vite",
+    "!dist/website",
     "!**/.*"
   ]
 }

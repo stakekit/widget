@@ -14,6 +14,7 @@ export default {
   ],
   project: [
     "src/**/*.ts!",
+    "playground/**/*.ts",
     "scripts/**/*.{ts,mts}",
     "tests/**/*.{ts,tsx}",
     "vite/**/*.ts!",
