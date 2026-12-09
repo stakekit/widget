@@ -80,6 +80,100 @@ Moved by 5% or more: Old widget 500-token picker: open; Old widget 20 mount/remo
 | widget-next | 20 mount/remove cycles: heap after the last mount ÷ after the first | × 2.307 | × 2.307 | 0.0%       |
 | widget-next | 20 mount/remove cycles: detached widget roots (worst run)           | 20      | 20      | 0.0%       |
 
+## Run: after the removal leak fix
+
+2026-12-09, commit `7e38bf9d88` on `yw/34-removal-leak`; Chromium 159.0.8154.6, 4× CPU throttling; median of 5 runs per pass, 2 passes on the same builds; load average 9.6 → 4.0.
+
+### Gates
+
+| Gate                             | Measure                                                             | Old widget (pass 1) | widget-next (pass 1) | ratio (pass 1) | Old widget (pass 2) | widget-next (pass 2) | ratio (pass 2) | Limit                                        | Status             |
+| -------------------------------- | ------------------------------------------------------------------- | ------------------- | -------------------- | -------------- | ------------------- | -------------------- | -------------- | -------------------------------------------- | ------------------ |
+| Earn ready                       | Earn ready                                                          | 1187 ms             | 1262 ms              | 1.06           | 1199 ms             | 1251 ms              | 1.04           | ≤ old × 1.10                                 | pass               |
+| Amount typing                    | Amount typing, worst of 10 keystrokes                               | 19 ms               | 177 ms               | 9.43           | 18 ms               | 179 ms               | 9.99           | ≤ old × 1.10 and < 100 ms                    | fail               |
+| 500-token picker open and filter | 500-token picker: open                                              | 79 ms               | 226 ms               | 2.87           | 81 ms               | 227 ms               | 2.82           | each ≤ old × 1.10                            | fail               |
+|                                  | 500-token picker: filter                                            | 35 ms               | 170 ms               | 4.83           | 34 ms               | 170 ms               | 4.97           |                                              |                    |
+| 20 mount/remove cycles           | 20 mount/remove cycles: heap after the last mount ÷ after the first | × 1.794             | × 1.281              | 0.71           | × 1.794             | × 1.281              | 0.71           | heap ≤ first mount × 1.10, no detached roots | fail               |
+|                                  | 20 mount/remove cycles: detached widget roots (worst run)           | 0                   | 0                    | —              | 0                   | 0                    | —              |                                              |                    |
+| 5 stake flows' heap growth       | 5 stake flows: heap growth                                          | 7.86 MB             | not yet measurable   | —              | 7.96 MB             | not yet measurable   | —              | ≤ old × 1.10                                 | not yet measurable |
+
+Not yet measurable, with what the warm-up run hit:
+
+- widget-next: Button never held within 30 s (5 stake flows: heap growth; Page transition: Earn → Review).
+
+### Recorded only
+
+| Measure                           | Old widget (pass 1) | widget-next (pass 1) | Old widget (pass 2) | widget-next (pass 2) |
+| --------------------------------- | ------------------- | -------------------- | ------------------- | -------------------- |
+| Page transition: Earn → Review    | 353 ms              | not yet measurable   | 355 ms              | not yet measurable   |
+| Frame height: mount until settled | 2075 ms             | 2150 ms              | 2076 ms             | 2145 ms              |
+
+### Pass to pass
+
+Every median measured in both passes moved by under 5%.
+
+| Widget      | Measure                                                             | Pass 1  | Pass 2  | Difference |
+| ----------- | ------------------------------------------------------------------- | ------- | ------- | ---------- |
+| Old widget  | Earn ready                                                          | 1187 ms | 1199 ms | 1.0%       |
+| Old widget  | Amount typing, worst of 10 keystrokes                               | 19 ms   | 18 ms   | 4.8%       |
+| Old widget  | 500-token picker: open                                              | 79 ms   | 81 ms   | 1.9%       |
+| Old widget  | 500-token picker: filter                                            | 35 ms   | 34 ms   | 2.8%       |
+| Old widget  | 20 mount/remove cycles: heap after the last mount ÷ after the first | × 1.794 | × 1.794 | 0.0%       |
+| Old widget  | 20 mount/remove cycles: detached widget roots (worst run)           | 0       | 0       | 0.0%       |
+| Old widget  | 5 stake flows: heap growth                                          | 7.86 MB | 7.96 MB | 1.3%       |
+| Old widget  | Page transition: Earn → Review                                      | 353 ms  | 355 ms  | 0.5%       |
+| Old widget  | Frame height: mount until settled                                   | 2075 ms | 2076 ms | 0.1%       |
+| widget-next | Earn ready                                                          | 1262 ms | 1251 ms | 0.8%       |
+| widget-next | Amount typing, worst of 10 keystrokes                               | 177 ms  | 179 ms  | 0.8%       |
+| widget-next | 500-token picker: open                                              | 226 ms  | 227 ms  | 0.2%       |
+| widget-next | 500-token picker: filter                                            | 170 ms  | 170 ms  | 0.0%       |
+| widget-next | 20 mount/remove cycles: heap after the last mount ÷ after the first | × 1.281 | × 1.281 | 0.0%       |
+| widget-next | 20 mount/remove cycles: detached widget roots (worst run)           | 0       | 0       | 0.0%       |
+| widget-next | Frame height: mount until settled                                   | 2150 ms | 2145 ms | 0.2%       |
+
+### Mount/remove: what the remaining growth is (issue 34)
+
+Written by hand for the developer's gate decision; a rerun with this label
+replaces it. Evidence from heap snapshots of the same bare host page
+(unthrottled, an unminified build of the fix, `453354c4f9`) after each remove and two
+forced collections, with retainer paths followed from the GC roots:
+
+- Nothing of a removed widget stays reachable: no element, shadow root,
+  widget root or Effect UI root (0 detached roots above;
+  `tests/app/widget-removal.browser.test.ts`). Before the fix every removed
+  instance was kept through its wallet connectors: WalletConnect's page-wide
+  core (`window._walletConnectCore_clientTwo`) kept each instance's EVM
+  provider, whose listeners were wagmi's, bound to the connector, whose
+  `connect` held the instance's runtime (Effect UI's root, then the shadow
+  root's container); wagmi's `getConnectors` kept the last instance's
+  connectors in module state. `src/app/wallet-sdk-release.ts` releases both
+  when the wallet scope closes.
+- The heap after a remove grows fast for the first cycles, then slowly:
+  17.96 MB after cycle 1, 21.39 MB after 10, 22.01 MB after 20, 22.53 MB
+  after 30 (about 0.05 MB per cycle from cycle 10 on).
+- Of the 4.1 MB allocated between cycles 1 and 10 and still alive, 3.2 MB
+  is V8 compiled code and feedback (`InstructionStream` 2.1 MB,
+  `TrustedByteArray` 0.5 MB, `FeedbackVector` 0.2 MB, `Code` 0.16 MB), held by
+  the widget's module functions: the JIT optimizing code as repeated mounts
+  make it hot. Shared one-time page state; it levels off.
+- About 0.3 MB is the last instance's translation (i18next's resource store),
+  held through an Effect UI `WeakMap` entry keyed by an object of
+  `CompactEarnPage`'s query definition, whose value is the component's last
+  `reads`. Bounded: the next mount replaces it.
+- The steady 0.05 MB per cycle is WalletConnect's own objects: each instance's
+  EVM connector (`createEvmWallets` in the old package's wallet services)
+  starts its own EthereumProvider, UniversalProvider and SignClient on the
+  page-wide core, whose relayer and expirer keep the SignClient's engine
+  listeners for the page's life. Since the fix they no longer reach the
+  instance. Ending it needs the wallet services to share one EVM WalletConnect
+  provider per page, as `wallet-connect-protocol.ts` shares its SignClient
+  (`sharedSignClients`): a change to `packages/widget`'s wallet services,
+  outside issue 34. The old widget builds its wallets with the same code
+  (its own × 1.79 is not broken down here).
+
+So at 20 cycles about 3 MB of the growth is JIT warm-up and about 1 MB is
+WalletConnect's per-mount objects, over a first mount of about 20 MB: the
+× 1.28 above fails the × 1.10 limit on page state the widget does not own.
+
 ## Sign-offs
 
 A gate is loosened only with the developer's sign-off, recorded here (spec §8).
