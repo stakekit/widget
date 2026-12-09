@@ -76,6 +76,7 @@ import { WidgetConfigService } from "../services/config/widget-config.ts";
 import { RichErrorService } from "../services/errors/rich-error-service.ts";
 import { ExternalNavigation } from "../services/navigation/external-navigation.ts";
 import { WidgetTranslation } from "../services/translation/widget-translation.ts";
+import { walletSdkReleaseLayer } from "./wallet-sdk-release.ts";
 
 /**
  * The services of one Widget Instance (spec §4), built once when it mounts:
@@ -240,6 +241,9 @@ export const walletLayer = (() => {
     evmRpc,
     zama,
     WalletChainSelection.layer.pipe(Layer.provide(wallet)),
-    TransactionWorkflowService.layer.pipe(Layer.provide([wallet, evmRpc, zama]))
+    TransactionWorkflowService.layer.pipe(
+      Layer.provide([wallet, evmRpc, zama])
+    ),
+    walletSdkReleaseLayer.pipe(Layer.provide(wallet))
   );
 })();
