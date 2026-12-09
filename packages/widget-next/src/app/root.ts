@@ -64,9 +64,16 @@ export const helpTypes = ["getInTouch", "whatIsStakeKit"] as const;
 
 export type HelpType = (typeof helpTypes)[number];
 
+const ChainStateSchema = Schema.Struct({
+  selectedChainId: Schema.Number,
+  chainIds: Schema.Array(Schema.Number),
+});
+
 export const RootMessage = UiSchema.TaggedEnum({
   /** The host's `switchChain`, checked against the chain state first. */
   SwitchedChain: { chainId: Schema.Number },
+  /** The wallet's chain state changed; null without a wallet to switch. */
+  ChangedChainState: { chainState: Schema.NullOr(ChainStateSchema) },
   /** The host's `openHelp`: the shell's global modals open the help dialog. */
   RequestedHelp: { type: Schema.Literals(helpTypes) },
   /** The Widget Instance failed; it shows the widget-unavailable notice. */
@@ -92,7 +99,12 @@ const TranslatorSchema = Schema.declare(
 );
 
 const RootModel = Schema.Struct({
-  selectedChainId: Schema.NullOr(Schema.Number),
+  /** The wallet's chain state, which the host's `chain-picker` reads. */
+  chainState: Schema.NullOr(ChainStateSchema),
+  /** The host's latest `switchChain`, numbered so a repeat runs again. */
+  switchRequest: Schema.NullOr(
+    Schema.Struct({ id: Schema.Number, chainId: Schema.Number })
+  ),
   /** The host's latest `openHelp`, shared with the shell's global modals. */
   help: HelpRequest,
   /** The copy of the notices shown without a Widget Instance. */
@@ -102,28 +114,16 @@ const RootModel = Schema.Struct({
 export type RootModel = typeof RootModel.Type;
 
 /**
- * The chain state the host's `chain-picker` reads (`yield-chain-state`).
- *
- * Placeholder until the wallet Feature (14) reports the connected wallet's
- * chain: an `externalProviders` wallet is on its `currentChain` and can switch
- * to its `supportedChainIds`; `switchChain` selects one of those.
+ * The chain state the host's `chain-picker` reads (`yield-chain-state`,
+ * spec §2): the connected wallet's chain and the chains its connector can
+ * switch to, as the wallet reports them; none without a Widget Instance or
+ * a wallet that can switch.
  */
 export const chainStateOf = (
   state: RootState,
-  model: Pick<RootModel, "selectedChainId">
-): ChainState | undefined => {
-  if (state._tag !== "Ready") return undefined;
-  const wallet = state.configuration.externalProviders;
-  if (wallet?.currentChain === undefined) return undefined;
-  const chainIds: ReadonlyArray<number> = wallet.supportedChainIds ?? [
-    wallet.currentChain,
-  ];
-  const selectedChainId =
-    model.selectedChainId !== null && chainIds.includes(model.selectedChainId)
-      ? model.selectedChainId
-      : wallet.currentChain;
-  return { selectedChainId, chainIds };
-};
+  model: Pick<RootModel, "chainState">
+): ChainState | undefined =>
+  state._tag === "Ready" ? (model.chainState ?? undefined) : undefined;
 
 /**
  * The widget-unavailable notice: the initial Host Configuration was
@@ -242,21 +242,28 @@ const RootNoDeps = Html.component({
   reads: { display: DisplayPreferences },
 }).make({
   init: () => ({
-    selectedChainId: null,
+    chainState: null,
+    switchRequest: null,
     help: null,
     translator: standaloneTranslator(),
   }),
   update: {
-    SwitchedChain: ($, { chainId }) => {
-      const chainState = chainStateOf($.props.state, {
-        selectedChainId: chainId,
-      });
-      return chainState?.selectedChainId === chainId
-        ? $.evolve({ selectedChainId: chainId }).emit(
+    // The wallet reports the switch through its chain state.
+    SwitchedChain: ($, { chainId }) =>
+      chainStateOf($.props.state, $.model)?.chainIds.includes(chainId) === true
+        ? $.evolve({
+            switchRequest: {
+              id: ($.model.switchRequest?.id ?? 0) + 1,
+              chainId,
+            },
+          })
+        : $.model,
+    ChangedChainState: ($, { chainState }) =>
+      chainState === null
+        ? $.evolve({ chainState })
+        : $.evolve({ chainState }).emit(
             RootEvents.ChangedChainState(chainState)
-          )
-        : $.model;
-    },
+          ),
     RequestedHelp: ($, { type }) =>
       $.evolve({
         help: { topic: type, request: ($.model.help?.request ?? 0) + 1 },
@@ -264,7 +271,7 @@ const RootNoDeps = Html.component({
     FailedInstance: ($, { message }) => $.emit(RootEvents.Failed({ message })),
     MountAnimationComplete: ($) => $.emit(RootEvents.CompletedMountAnimation()),
   },
-  view: (h, { translator, help }) => {
+  view: (h, { translator, help, switchRequest }) => {
     const { state } = h.props;
     const content = () => {
       switch (state._tag) {
@@ -286,10 +293,12 @@ const RootNoDeps = Html.component({
                 view: () =>
                   WidgetInstance(h, {
                     key: "instance",
-                    props: { seed: state.seed, translator },
+                    props: { seed: state.seed, translator, switchRequest },
                     onEmit: {
                       Failed: ({ message }) =>
                         RootMessage.FailedInstance({ message }),
+                      ChangedChainState: ({ chainState }) =>
+                        RootMessage.ChangedChainState({ chainState }),
                     },
                     onFailure: () =>
                       RootMessage.FailedInstance({

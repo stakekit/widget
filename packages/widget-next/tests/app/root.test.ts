@@ -23,41 +23,65 @@ const ready = (host: HostInput) =>
     configuration: seed.configuration,
   }));
 
-const externalProviders = {
-  type: "generic",
-  currentAddress: "0x0000000000000000000000000000000000000001",
-  currentChain: 1,
-  supportedChainIds: [1, 10],
-  provider: {},
-};
+const chainState = { selectedChainId: 1, chainIds: [1, 10] };
 
 const notice = (testId: string) => Locator.testId(testId);
 
 describe("Root", () => {
-  it.effect("switches to a chain the wallet can switch to and reports it", () =>
+  it.effect("reports the wallet's chain state to the host", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(Root, {
-        state: yield* ready({ apiKey: "key", externalProviders }),
+        state: yield* ready({ apiKey: "key" }),
       });
 
-      s.send(RootMessage.SwitchedChain({ chainId: 10 }));
+      s.send(RootMessage.ChangedChainState({ chainState }));
 
-      assert.strictEqual(s.model.selectedChainId, 10);
-      s.emitted(
-        RootEvents.ChangedChainState({ selectedChainId: 10, chainIds: [1, 10] })
-      );
+      s.emitted(RootEvents.ChangedChainState(chainState));
+    })
+  );
+
+  it.effect("keeps the last chain state when the wallet leaves", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(Root, {
+        state: yield* ready({ apiKey: "key" }),
+      });
+
+      s.send(RootMessage.ChangedChainState({ chainState }))
+        .emitted(RootEvents.ChangedChainState(chainState))
+        .send(RootMessage.ChangedChainState({ chainState: null }));
+
+      assert.isNull(s.model.chainState);
+    })
+  );
+
+  it.effect("asks the wallet to switch to a chain it can switch to", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(Root, {
+        state: yield* ready({ apiKey: "key" }),
+      });
+
+      s.send(RootMessage.ChangedChainState({ chainState }))
+        .emitted(RootEvents.ChangedChainState(chainState))
+        .send(RootMessage.SwitchedChain({ chainId: 10 }))
+        .send(RootMessage.SwitchedChain({ chainId: 10 }));
+
+      // Numbered: the wallet scope runs a repeated request again.
+      assert.deepStrictEqual(s.model.switchRequest, { id: 2, chainId: 10 });
     })
   );
 
   it.effect("ignores a chain the wallet cannot switch to", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(Root, {
-        state: yield* ready({ apiKey: "key", externalProviders }),
+        state: yield* ready({ apiKey: "key" }),
       });
 
-      s.send(RootMessage.SwitchedChain({ chainId: 42161 }));
+      s.send(RootMessage.SwitchedChain({ chainId: 10 }))
+        .send(RootMessage.ChangedChainState({ chainState }))
+        .emitted(RootEvents.ChangedChainState(chainState))
+        .send(RootMessage.SwitchedChain({ chainId: 42161 }));
 
-      assert.isNull(s.model.selectedChainId);
+      assert.isNull(s.model.switchRequest);
     })
   );
 

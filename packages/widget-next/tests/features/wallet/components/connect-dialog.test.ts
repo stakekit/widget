@@ -1,0 +1,160 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Component } from "effect/ui";
+import { HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
+
+import { evmChainGroup } from "#legacy/services/wallet/evm-chain-group.ts";
+
+import {
+  CloseConnectDialog,
+  ConnectDialog,
+  ConnectDialogMessage,
+  ConnectWallet,
+} from "../../../../src/features/wallet/components/connect-dialog.ts";
+import type {
+  ConnectPickerEcosystem,
+  ConnectPickerState,
+} from "../../../../src/features/wallet/model/connect-picker.ts";
+import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { instanceShare } from "../../../support/instance-share.ts";
+import { mockConnector } from "../../../support/wallet.ts";
+
+const solana = { id: "solana", title: "Solana", iconUrl: "solana.svg" };
+
+const ecosystem = (
+  chainGroup: ConnectPickerEcosystem["chainGroup"],
+  action: ConnectPickerEcosystem["groups"][number]["wallets"][number]["action"]
+): ConnectPickerEcosystem => ({
+  chainGroup,
+  groups: [
+    {
+      id: "catalogue:Wallets",
+      label: { _tag: "Catalogue", name: "Wallets" },
+      wallets: [
+        {
+          action,
+          connector: mockConnector,
+          iconUrl: undefined,
+          id: `${chainGroup.id}-wallet`,
+          title: `${chainGroup.title} Wallet`,
+        },
+      ],
+    },
+  ],
+});
+
+/** An open picker with an EVM wallet to connect and a Solana one to install. */
+const picker: ConnectPickerState<ConnectPickerEcosystem> = {
+  open: true,
+  rows: [
+    ecosystem(evmChainGroup, { _tag: "Connect" }),
+    ecosystem(solana, { _tag: "Install", url: "https://example.test" }),
+  ],
+};
+
+const opened = (s: { send: (message: ConnectDialogMessage) => unknown }) => {
+  s.send(ConnectDialogMessage.ChangedOpen({ open: true }));
+  s.send(ConnectDialogMessage.ChangedPicker({ picker }));
+};
+
+type ConnectDialogMessage = typeof ConnectDialogMessage.Type;
+
+describe("ConnectDialog", () => {
+  it.effect(
+    "starts each open on every ecosystem, keeping the filter as it closes",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(ConnectDialog, {});
+        s.shared(WidgetInstanceKey, yield* instanceShare());
+        opened(s);
+
+        s.send(
+          ConnectDialogMessage.ChangedEcosystems({ ids: ["all", "solana"] })
+        );
+        assert.strictEqual(s.model.ecosystemId, "solana");
+
+        s.send(ConnectDialogMessage.ChangedOpen({ open: false }));
+        assert.strictEqual(s.model.ecosystemId, "solana");
+
+        s.send(ConnectDialogMessage.ChangedOpen({ open: true }));
+        assert.isNull(s.model.ecosystemId);
+      })
+  );
+
+  it.effect("goes back to every ecosystem from its chip", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ConnectDialog, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare());
+      opened(s);
+
+      s.send(
+        ConnectDialogMessage.ChangedEcosystems({ ids: ["all", "solana"] })
+      ).send(
+        ConnectDialogMessage.ChangedEcosystems({ ids: ["solana", "all"] })
+      );
+
+      assert.isNull(s.model.ecosystemId);
+    })
+  );
+
+  it.effect("connects a wallet on the host's initial chain", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ConnectDialog, {});
+      s.shared(
+        WidgetInstanceKey,
+        yield* instanceShare({ apiKey: "key", initialChain: 10 })
+      );
+      opened(s);
+
+      s.send(ConnectDialogMessage.PressedWallet({ id: "evm-wallet" }))
+        .expectExact(
+          ConnectWallet.make({ connector: mockConnector, initialChain: 10 })
+        )
+        .resolve(ConnectWallet, Component.noop);
+    })
+  );
+
+  it.effect("connects nothing from a wallet to install", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ConnectDialog, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare());
+      opened(s);
+
+      s.send(
+        ConnectDialogMessage.PressedWallet({ id: "solana-wallet" })
+      ).expectNone();
+    })
+  );
+
+  it.effect("asks the wallet modal service to close", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ConnectDialog, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare());
+
+      s.send(ConnectDialogMessage.RequestedClose())
+        .expectExact(CloseConnectDialog)
+        .resolve(CloseConnectDialog, Component.noop);
+    })
+  );
+});
+
+describe("ConnectDialog view", () => {
+  it.effect(
+    "offers ecosystem chips, each wallet's action and a failed attempt",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConnectDialog, {});
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .given({ open: true, ecosystemId: null, picker, attempt: "Failed" })
+          .expect(Locator.text("All", { exact: true }))
+          .toExist()
+          .expect(Locator.testId("connect-wallet-evm-wallet"))
+          .toExist()
+          .expect(Locator.text("Install", { exact: true }))
+          .toExist()
+          .expect(Locator.attr("role", "alert"))
+          .toHaveText(/connect/i);
+      })
+  );
+});

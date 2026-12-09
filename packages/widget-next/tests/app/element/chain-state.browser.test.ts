@@ -1,0 +1,248 @@
+import { HttpResponse, http } from "msw";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
+
+import { mockWalletListFactory } from "../../journeys/support/mock-connector.ts";
+import { yieldApiRoute } from "../../mocks/api-routes.ts";
+import { network } from "../../mocks/network.ts";
+import {
+  mountYieldWidget,
+  type RecordedEvent,
+  settle,
+} from "../../support/mount-yield-widget.ts";
+
+// The wallet reports the chain state, so the API answers: the wallets start
+// over the networks it enables.
+beforeAll(() => {
+  network.enable();
+});
+
+afterAll(() => {
+  network.disable();
+});
+
+beforeEach(() => {
+  network.use(
+    http.get(yieldApiRoute("/v1/networks"), () =>
+      HttpResponse.json([
+        { id: "ethereum" },
+        { id: "optimism" },
+        { id: "arbitrum" },
+      ])
+    )
+  );
+});
+
+afterEach(() => {
+  network.resetHandlers();
+  document.body.replaceChildren();
+});
+
+const base = { apiKey: "key" };
+
+/**
+ * A host wallet on Ethereum that can switch to Optimism and Arbitrum. As a
+ * host does, it reports the chain it switched to as `currentChain`.
+ */
+const hostWallet = () => {
+  const host: { element?: HTMLElement } = {};
+  const externalProviders = {
+    type: "generic",
+    currentAddress: "0x0000000000000000000000000000000000000001",
+    currentChain: 1,
+    supportedChainIds: [1, 10, 42161],
+    provider: {
+      signMessage: async () => ({ type: "cancelled" as const }),
+      switchChain: async (chainId: number) => {
+        Object.assign(host.element ?? {}, {
+          externalProviders: { ...externalProviders, currentChain: chainId },
+        });
+      },
+      sendTransaction: async () => ({ type: "cancelled" as const }),
+    },
+  };
+  return {
+    externalProviders,
+    setup: (element: HTMLElement) => {
+      host.element = element;
+    },
+  };
+};
+
+const mountWithHostWallet = () => {
+  const { externalProviders, setup } = hostWallet();
+  return mountYieldWidget({ ...base, externalProviders }, { setup });
+};
+
+const chainStates = (events: ReadonlyArray<RecordedEvent>) =>
+  events.flatMap((event) =>
+    event.type === "yield-chain-state" ? [event.detail] : []
+  );
+
+/** Waits for the wallet to report `selectedChainId`. */
+const onChain = (
+  widget: Readonly<{ events: ReadonlyArray<RecordedEvent> }>,
+  selectedChainId: number
+) =>
+  expect
+    .poll(() => chainStates(widget.events).at(-1)?.selectedChainId)
+    .toBe(selectedChainId);
+
+describe("yield-chain-state and switchChain", () => {
+  it("reports the wallet's chain, switches it and follows the host wallet", async () => {
+    const { externalProviders, setup } = hostWallet();
+    const widget = await mountYieldWidget(
+      { ...base, externalProviders },
+      { setup }
+    );
+    await onChain(widget, 1);
+
+    await widget.switchChain(10);
+    await onChain(widget, 10);
+    // The host wallet reports the chains it can switch to now.
+    await widget.update({
+      externalProviders: {
+        ...externalProviders,
+        currentChain: 10,
+        supportedChainIds: [1, 10],
+      },
+    });
+
+    await expect
+      .poll(() => chainStates(widget.events))
+      .toEqual([
+        { selectedChainId: 1, chainIds: [1, 10, 42161] },
+        { selectedChainId: 10, chainIds: [1, 10, 42161] },
+        { selectedChainId: 10, chainIds: [1, 10] },
+      ]);
+  });
+
+  it("warns on switchChain to a chain the wallet cannot switch to", async () => {
+    const widget = await mountWithHostWallet();
+    await onChain(widget, 1);
+
+    await widget.switchChain(137);
+
+    expect(widget.events.at(-1)).toEqual({
+      type: "yield-config-warning",
+      detail: {
+        path: "switchChain",
+        message: "137 is not a chain the widget can switch to",
+      },
+    });
+  });
+
+  it("keeps the root across a synchronous move", async () => {
+    const widget = await mountWithHostWallet();
+    await onChain(widget, 1);
+    const content = widget.root.firstElementChild;
+
+    document.body
+      .appendChild(document.createElement("section"))
+      .append(widget.element);
+    await settle();
+    await widget.switchChain(42161);
+
+    expect(widget.root.firstElementChild).toBe(content);
+    await onChain(widget, 42161);
+  });
+
+  it("starts a fresh Widget Instance, with its own wallet, when inserted again", async () => {
+    const widget = await mountWithHostWallet();
+    await onChain(widget, 1);
+    await widget.switchChain(10);
+    await onChain(widget, 10);
+
+    await widget.unmount();
+    document.body.append(widget.element);
+    await settle();
+
+    // The new instance's wallet reports again where the host wallet is.
+    await expect
+      .poll(() => chainStates(widget.events))
+      .toEqual([
+        { selectedChainId: 1, chainIds: [1, 10, 42161] },
+        { selectedChainId: 10, chainIds: [1, 10, 42161] },
+        { selectedChainId: 10, chainIds: [1, 10, 42161] },
+      ]);
+  });
+
+  it("keeps the first widget working after refusing a second", async () => {
+    const first = await mountWithHostWallet();
+    await onChain(first, 1);
+    await mountYieldWidget(base);
+
+    await first.switchChain(10);
+
+    await onChain(first, 10);
+  });
+});
+
+const account = "0xB6c5273e79E2aDD234EBC07d87F3824e0f94B2F7";
+
+/** The widget's own wallet: a mock wagmi wallet on Ethereum. */
+const ownWallet = ({
+  canSwitchChain,
+}: {
+  readonly canSwitchChain: boolean;
+}) => {
+  let chainId = 1;
+  return mockWalletListFactory({
+    accounts: [account],
+    canSwitchChain,
+    requestFn: async ({ method, params }) => {
+      switch (method) {
+        case "eth_chainId":
+          return chainId;
+        case "eth_requestAccounts":
+        case "eth_accounts":
+          return [account];
+        case "wallet_switchEthereumChain": {
+          const [{ chainId: hex }] = params as [{ chainId: string }];
+          chainId = Number.parseInt(hex, 16);
+          return null;
+        }
+        default:
+          throw new Error(`unhandled method ${method}`);
+      }
+    },
+  });
+};
+
+describe("the widget's own wallet", () => {
+  it("reports and switches the chain of a wallet that can switch", async () => {
+    const widget = await mountYieldWidget(base, {
+      wallets: ownWallet({ canSwitchChain: true }),
+    });
+    await onChain(widget, 1);
+
+    await widget.switchChain(10);
+
+    await onChain(widget, 10);
+  });
+
+  it("reports no chain state for a wallet that cannot switch", async () => {
+    const widget = await mountYieldWidget(base, {
+      wallets: ownWallet({ canSwitchChain: false }),
+    });
+    // Connected: the wallet runs the instance's account reads.
+    await expect
+      .poll(() => widget.root.querySelector("[data-sk-root]"))
+      .not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    expect(chainStates(widget.events)).toEqual([]);
+    await widget.switchChain(1);
+    expect(widget.events.at(-1)).toMatchObject({
+      type: "yield-config-warning",
+      detail: { path: "switchChain" },
+    });
+  });
+});

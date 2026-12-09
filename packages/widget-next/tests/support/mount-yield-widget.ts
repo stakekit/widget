@@ -75,6 +75,15 @@ export type MountedYieldWidget = {
   readonly unmount: () => Promise<void>;
 };
 
+/**
+ * The Layout elements the journeys measure by today's `data-rk` hooks, by
+ * the `data-testid` the widget gives them; each area's issue adds its own.
+ */
+const hookTestIds: Readonly<Record<string, string>> = {
+  "chain-modal-container": "wallet-chain-trigger",
+  "account-modal-container": "wallet-account-trigger",
+};
+
 const nextFrame = () => {
   const { promise, resolve } = Promise.withResolvers<void>();
   requestAnimationFrame(() => resolve());
@@ -123,7 +132,12 @@ export const mountYieldWidget = async (
     element: element as YieldWidgetElement,
     root,
     frame: () => root.querySelector<HTMLElement>('[part~="frame"]'),
-    hook: () => null,
+    hook: (name) => {
+      const testId = hookTestIds[name];
+      return testId === undefined
+        ? null
+        : root.querySelector(`[data-testid="${testId}"]`);
+    },
     events,
     update: async (update) => {
       Object.assign(element, update);

@@ -31,7 +31,7 @@ import { IconButton } from "./icon-button.ts";
  * and Stellar pickers), which the wallet services report (spec §6). Every
  * open `Modal` steps aside while it is: it hides, and shows again after.
  */
-const WalletModalKey = Component.sharedKey({
+export const WalletModalKey = Component.sharedKey({
   name: "WalletModal",
   schema: Schema.Boolean,
 });

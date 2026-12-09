@@ -1,6 +1,7 @@
 /** Setup for both journey projects (the old `tests/utils/setup.browser.ts`). */
-import { beforeEach, vi } from "vitest";
+import { beforeEach, expect, vi } from "vitest";
 
+import { focusedElement } from "./focus.ts";
 import { movePointerOffPage } from "./pointer.ts";
 
 const ignoredConsoleMessages = [
@@ -43,3 +44,21 @@ silenceConsoleNoise("warn");
 // a Widget mounted under it renders hovered and then changes as hover is
 // re-evaluated. Each test starts with the pointer off the page.
 beforeEach(movePointerOffPage);
+
+// `toHaveFocus` compares with `document.activeElement`, which stops at the
+// shadow host of `<yield-widget>`: the journeys ask whether the element has
+// focus wherever it is, which is the same question for the legacy root.
+expect.extend({
+  toHaveFocus(received: Element) {
+    const pass = focusedElement() === received;
+    return {
+      pass,
+      message: () =>
+        pass
+          ? "expected element not to have focus"
+          : `expected element to have focus; focus is on ${String(
+              focusedElement()?.outerHTML.slice(0, 120)
+            )}`,
+    };
+  },
+});

@@ -256,40 +256,6 @@ describe("Invalid initial Host Configuration", () => {
 });
 
 describe("chain state and methods", () => {
-  it("dispatches yield-chain-state after the flush that sets it and after switchChain", async () => {
-    const widget = await mountYieldWidget({ ...base, externalProviders });
-
-    await widget.switchChain(10);
-    // The host wallet reports the chain it switched to.
-    await widget.update({
-      externalProviders: {
-        ...externalProviders,
-        currentChain: 10,
-        supportedChainIds: [1, 10],
-      },
-    });
-
-    expect(ofType(widget.events, "yield-chain-state")).toEqual([
-      { selectedChainId: 1, chainIds: [1, 10, 42161] },
-      { selectedChainId: 10, chainIds: [1, 10, 42161] },
-      { selectedChainId: 10, chainIds: [1, 10] },
-    ]);
-  });
-
-  it("warns on switchChain to a chain the wallet cannot switch to", async () => {
-    const widget = await mountYieldWidget({ ...base, externalProviders });
-
-    await widget.switchChain(137);
-
-    expect(withoutMountAnimation(widget.events).at(-1)).toEqual({
-      type: "yield-config-warning",
-      detail: {
-        path: "switchChain",
-        message: "137 is not a chain the widget can switch to",
-      },
-    });
-  });
-
   it("warns on switchChain without a connected wallet", async () => {
     const widget = await mountYieldWidget(base);
 
@@ -343,27 +309,8 @@ describe("part", () => {
 });
 
 describe("Widget Instance lifecycle", () => {
-  it("keeps the root across a synchronous move", async () => {
-    const widget = await mountYieldWidget({ ...base, externalProviders });
-    await widget.switchChain(10);
-    const content = widget.root.firstElementChild;
-
-    document.body
-      .appendChild(document.createElement("section"))
-      .append(widget.element);
-    await settle();
-    await widget.switchChain(42161);
-
-    expect(widget.root.firstElementChild).toBe(content);
-    expect(ofType(widget.events, "yield-chain-state").at(-1)).toEqual({
-      selectedChainId: 42161,
-      chainIds: [1, 10, 42161],
-    });
-  });
-
   it("closes the Widget Instance on removal and starts a fresh one when inserted again", async () => {
-    const widget = await mountYieldWidget({ ...base, externalProviders });
-    await widget.switchChain(10);
+    const widget = await mountYieldWidget(base);
     await widget.update({ apiKey: "other" });
 
     await widget.unmount();
@@ -374,19 +321,14 @@ describe("Widget Instance lifecycle", () => {
     await widget.update({ apiKey: "another" });
 
     expect(widget.root.querySelector("[data-sk-root]")).not.toBeNull();
-    // A fresh Widget Instance: the chain selection and the mount values reset.
-    expect(ofType(widget.events, "yield-chain-state")).toEqual([
-      { selectedChainId: 1, chainIds: [1, 10, 42161] },
-      { selectedChainId: 10, chainIds: [1, 10, 42161] },
-      { selectedChainId: 1, chainIds: [1, 10, 42161] },
-    ]);
+    // A fresh Widget Instance: the mount values reset.
     expect(
       ofType(widget.events, "yield-config-warning").map(({ path }) => path)
     ).toEqual(["apiKey", "apiKey"]);
   });
 
-  it("refuses a second widget in the document and keeps the first working", async () => {
-    const first = await mountYieldWidget({ ...base, externalProviders });
+  it("refuses a second widget in the document", async () => {
+    await mountYieldWidget(base);
     const second = await mountYieldWidget(base);
 
     expect(
@@ -404,11 +346,6 @@ describe("Widget Instance lifecycle", () => {
     // A refused element applies no configuration.
     await second.update({ language: "de" as "en" });
     expect(withoutMountAnimation(second.events)).toHaveLength(1);
-
-    await first.switchChain(10);
-    expect(
-      ofType(first.events, "yield-chain-state").at(-1)?.selectedChainId
-    ).toBe(10);
   });
 
   it("lets the next element connected after the first is removed mount", async () => {

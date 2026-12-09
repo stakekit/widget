@@ -1,0 +1,60 @@
+import { Schema } from "effect";
+import { mainnet } from "viem/chains";
+import { createConfig, http } from "wagmi";
+import { mock } from "wagmi/connectors";
+
+import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
+import type { Chain } from "#legacy/services/wallet/wallet-descriptors.ts";
+import {
+  disconnectedLedgerConnectorState,
+  disconnectedNormalizedWalletState,
+  type NormalizedWalletState,
+} from "#legacy/services/wallet/wallet-state.ts";
+
+import type { WalletShare } from "../../src/features/wallet/index.ts";
+
+const walletAddress = "0x1111111111111111111111111111111111111111";
+
+const config = createConfig({
+  chains: [mainnet],
+  connectors: [mock({ accounts: [walletAddress] })],
+  transports: { [mainnet.id]: http() },
+  storage: null,
+  multiInjectedProviderDiscovery: false,
+});
+
+/** A wagmi mock connector, as the Widget's own wallets are. */
+export const mockConnector = config.connectors[0]!;
+
+/** A wallet connected to `chain` through the mock connector. */
+export const connectedWallet = ({
+  address = walletAddress,
+  chain = mainnet,
+  connectorChains = [mainnet],
+}: Readonly<{
+  address?: string;
+  chain?: Chain;
+  connectorChains?: Array<Chain>;
+}> = {}): Extract<NormalizedWalletState, { status: "connected" }> => ({
+  status: "connected",
+  address: Schema.decodeSync(WalletAddress)(address),
+  additionalAddresses: null,
+  chain,
+  connector: mockConnector,
+  connectorChains,
+  network: "ethereum",
+  isLedgerLive: false,
+  isLedgerLiveAccountPlaceholder: false,
+  ledgerAccounts: [],
+});
+
+/** What the wallet scope's owner shares for `connection`. */
+export const walletShare = (
+  connection: NormalizedWalletState = disconnectedNormalizedWalletState
+): WalletShare => ({
+  ready: true,
+  connection,
+  ledger: disconnectedLedgerConnectorState,
+  noEnabledNetworks: false,
+  externalProviderChainsEnabled: true,
+});

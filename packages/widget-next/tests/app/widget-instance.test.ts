@@ -6,10 +6,16 @@ import { HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 
 import { GeoBlockService } from "#legacy/services/geoblocking.ts";
+import {
+  disconnectedLedgerConnectorState,
+  disconnectedNormalizedWalletState,
+} from "#legacy/services/wallet/wallet-state.ts";
 
 import {
   CheckHealth,
   InstanceEvents,
+  SwitchChainForHost,
+  WalletModalState,
   WalletScope,
   WalletScopeMessage,
   WalletScopeNoDeps,
@@ -17,6 +23,8 @@ import {
   WidgetInstanceNoDeps,
   WidgetInstanceState,
 } from "../../src/app/widget-instance.ts";
+import type { WalletShare } from "../../src/features/wallet/index.ts";
+import { WalletKey } from "../../src/features/wallet/views.ts";
 import {
   WidgetInstanceKey,
   type WidgetInstanceShare,
@@ -40,6 +48,15 @@ const share = (
   geoBlock: false,
 });
 
+/** No wallet connected yet, as the wallet scope's owner first shares it. */
+const wallet: WalletShare = {
+  ready: true,
+  connection: disconnectedNormalizedWalletState,
+  ledger: disconnectedLedgerConnectorState,
+  noEnabledNetworks: false,
+  externalProviderChainsEnabled: true,
+};
+
 const timestamp = DateTime.makeUnsafe("2026-12-09T00:00:00.000Z");
 const healthy = { status: "OK", timestamp } as const;
 const down = { status: "FAIL", timestamp } as const;
@@ -51,6 +68,7 @@ describe("WidgetInstance", () => {
       const s = yield* HtmlScene.make(WidgetInstanceNoDeps, {
         seed,
         translator,
+        switchRequest: null,
       });
 
       s.shared(WidgetInstanceKey, share(seed))
@@ -72,6 +90,7 @@ describe("WidgetInstance", () => {
       const s = yield* HtmlScene.make(WidgetInstanceNoDeps, {
         seed,
         translator,
+        switchRequest: null,
       });
 
       s.shared(WidgetInstanceKey, share(seed)).loaded("health", healthy);
@@ -87,7 +106,11 @@ describe("WidgetInstance", () => {
   it.effect("checks the API's health again on Try again", () =>
     Effect.gen(function* () {
       const seed = yield* instanceSeed({ apiKey: "key" });
-      const s = yield* Story.make(WidgetInstanceNoDeps, { seed, translator });
+      const s = yield* Story.make(WidgetInstanceNoDeps, {
+        seed,
+        translator,
+        switchRequest: null,
+      });
 
       s.shared(WidgetInstanceKey, share(seed))
         .loaded("health", down)
@@ -103,6 +126,7 @@ describe("WidgetInstance", () => {
       const s = yield* HtmlScene.make(WidgetInstanceNoDeps, {
         seed,
         translator,
+        switchRequest: null,
       });
 
       s.shared(WidgetInstanceKey, share(seed))
@@ -127,15 +151,18 @@ describe("WalletScope", () => {
       const s = yield* HtmlScene.make(WalletScopeNoDeps, {
         layout: "Dashboard",
         initialPath: "/positions",
+        switchRequest: null,
       });
 
-      s.shared(WidgetInstanceKey, share(seed));
+      s.shared(WidgetInstanceKey, share(seed)).shared(WalletKey, wallet);
       // A child is a leaf in a Scene: its key names the Layout.
-      expect(s.root).toMatchObject({
-        _tag: "Child",
-        key: "Dashboard",
-        props: { initialPath: "/positions" },
-      });
+      expect(s.root.children).toContainEqual(
+        expect.objectContaining({
+          _tag: "Child",
+          key: "Dashboard",
+          props: expect.objectContaining({ initialPath: "/positions" }),
+        })
+      );
     })
   );
 
@@ -145,11 +172,12 @@ describe("WalletScope", () => {
       const s = yield* Story.make(WalletScopeNoDeps, {
         layout: "Compact",
         initialPath: "/",
+        switchRequest: null,
       });
 
-      s.shared(WidgetInstanceKey, share(seed)).send(
-        WalletScopeMessage.FailedWallets()
-      );
+      s.shared(WidgetInstanceKey, share(seed))
+        .shared(WalletKey, wallet)
+        .send(WalletScopeMessage.FailedWallets());
 
       assert.isTrue(s.model.failed);
       s.emitted(
@@ -164,12 +192,105 @@ describe("WalletScope", () => {
       const s = yield* HtmlScene.make(WalletScopeNoDeps, {
         layout: "Compact",
         initialPath: "/",
+        switchRequest: null,
       });
 
       s.shared(WidgetInstanceKey, share(seed))
-        .given({ failed: true })
+        .shared(WalletKey, wallet)
+        .given({ failed: true, chainState: null, networkPickerOpen: false })
         .expect(Locator.testId("widget-unavailable"))
         .toHaveText(/Something went wrong/);
+    })
+  );
+});
+
+describe("WalletScope and the wallet", () => {
+  const props = {
+    layout: "Compact" as const,
+    initialPath: "/",
+    switchRequest: null,
+  };
+
+  it.effect("keeps the Layout when the wallets fail in a blocked region", () =>
+    Effect.gen(function* () {
+      const seed = yield* instanceSeed({ apiKey: "key" });
+      const s = yield* Story.make(WalletScopeNoDeps, props);
+
+      s.shared(WidgetInstanceKey, {
+        ...share(seed),
+        geoBlock: {
+          countryCode: "US",
+          regionCode: "US-CA",
+          tags: new Set<string>(),
+        },
+      })
+        .shared(WalletKey, wallet)
+        .send(WalletScopeMessage.FailedWallets());
+
+      assert.isFalse(s.model.failed);
+    })
+  );
+
+  it.effect("reports the wallet's chain state when it changes", () =>
+    Effect.gen(function* () {
+      const seed = yield* instanceSeed({ apiKey: "key" });
+      const s = yield* Story.make(WalletScopeNoDeps, props);
+      const chainState = { selectedChainId: 1, chainIds: [1] };
+
+      s.shared(WidgetInstanceKey, share(seed))
+        .shared(WalletKey, wallet)
+        .send(WalletScopeMessage.ChangedWallet({ chainState }))
+        .emitted(InstanceEvents.ChangedChainState({ chainState }))
+        .send(WalletScopeMessage.ChangedWallet({ chainState }))
+        .expectNone();
+    })
+  );
+
+  it.effect("switches the wallet for each switchChain the host makes", () =>
+    Effect.gen(function* () {
+      const seed = yield* instanceSeed({ apiKey: "key" });
+      const s = yield* Story.make(WalletScopeNoDeps, props);
+
+      s.shared(WidgetInstanceKey, share(seed))
+        .shared(WalletKey, wallet)
+        .props({ ...props, switchRequest: { id: 1, chainId: 10 } })
+        .expectExact(SwitchChainForHost.make({ chainId: 10 }))
+        .resolve(SwitchChainForHost, Component.noop)
+        .props({ ...props, switchRequest: { id: 2, chainId: 10 } })
+        .expectExact(SwitchChainForHost.make({ chainId: 10 }))
+        .resolve(SwitchChainForHost, Component.noop);
+    })
+  );
+
+  it.effect(
+    "shows a notice in place of the Layout without a usable network",
+    () =>
+      Effect.gen(function* () {
+        const seed = yield* instanceSeed({ apiKey: "key" });
+        const s = yield* HtmlScene.make(WalletScopeNoDeps, props);
+
+        s.shared(WidgetInstanceKey, share(seed))
+          .shared(WalletKey, { ...wallet, noEnabledNetworks: true })
+          .expect(Locator.testId("no-enabled-yields"))
+          .toExist()
+          .shared(WalletKey, {
+            ...wallet,
+            externalProviderChainsEnabled: false,
+          })
+          .expect(Locator.testId("network-not-supported"))
+          .toExist();
+      })
+  );
+});
+
+describe("WalletModalState", () => {
+  it.effect("shares whether a wallet SDK's modal is open", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(WalletModalState, {});
+
+      s.subscription("presentation", { _tag: "ChangedOpen", open: true });
+
+      assert.isTrue(s.model);
     })
   );
 });

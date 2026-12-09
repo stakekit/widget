@@ -23,6 +23,11 @@ export default {
     // The pending-approvals notice (16) until Steps (19, 20) shows it; drop
     // this entry then.
     "src/features/preferences/views.ts!",
+    // The wallet's header controls, connect actions and chain picker slot
+    // (14) until the Layout headers (15, 28) and the pages (17, 21, 28)
+    // place them; drop these entries then.
+    "src/features/wallet/views.ts!",
+    "src/features/wallet/index.ts!",
   ],
   project: [
     "src/**/*.ts!",

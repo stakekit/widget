@@ -3,7 +3,12 @@ import type { Html } from "effect/ui/html";
 import type { WidgetLayout } from "#legacy/services/config/widget-config-model.ts";
 
 import type { Translator } from "../services/translation/widget-translation.ts";
-import { EmptyState, ErrorState, WidgetFrame } from "../ui/index.ts";
+import {
+  EmptyState,
+  ErrorState,
+  type FixedIconName,
+  WidgetFrame,
+} from "../ui/index.ts";
 
 /**
  * A full-widget notice in the Widget's frame, in place of the Layout: a
@@ -27,7 +32,7 @@ export const ShellNotice = <M>(
     translator: Translator;
     layout?: WidgetLayout | undefined;
     testId: string;
-    icon: "WarningIcon" | "WrenchIcon";
+    icon: FixedIconName;
     title: string;
     description: string;
     action?: Readonly<{ label: string; onPress: NoInfer<M> }> | undefined;
