@@ -1,0 +1,173 @@
+/**
+ * Effect UI rules added for `widget-next` (spec §3, §6): no React or Atoms,
+ * `effect/ui` only where components live (and Route and Router in
+ * services/navigation), Commands beside their components, and none of the
+ * kit parts that fail inside the widget's shadow root.
+ */
+import {
+  excluding,
+  inScope,
+  memberPath,
+  type Node,
+  type Rule,
+  scopedRule,
+  sourceFiles,
+} from "./rule.ts";
+
+type NodeOf<Type extends Node["type"]> = Extract<Node, { type: Type }>;
+type ModuleNode =
+  | NodeOf<"ImportDeclaration">
+  | NodeOf<"ExportNamedDeclaration">
+  | NodeOf<"ExportAllDeclaration">
+  | NodeOf<"ImportExpression">;
+
+/** Where components live: their files may run Commands and import effect/ui. */
+const componentFiles = [
+  "src/ui/**",
+  "src/features/**/components/**",
+  "src/layouts/**",
+  "src/app/**",
+];
+
+/** `import … from`, `export … from` and `import(…)` with a static specifier. */
+const moduleSpecifierVisitor = (
+  visit: (specifier: string, node: ModuleNode) => void
+) => ({
+  ImportDeclaration(node: NodeOf<"ImportDeclaration">) {
+    visit(node.source.value, node);
+  },
+  ExportNamedDeclaration(node: NodeOf<"ExportNamedDeclaration">) {
+    if (node.source !== null) visit(node.source.value, node);
+  },
+  ExportAllDeclaration(node: NodeOf<"ExportAllDeclaration">) {
+    visit(node.source.value, node);
+  },
+  ImportExpression(node: NodeOf<"ImportExpression">) {
+    if (
+      node.source.type === "Literal" &&
+      typeof node.source.value === "string"
+    ) {
+      visit(node.source.value, node);
+    }
+  },
+});
+
+const reactOrAtomModule =
+  /^(?:react|react-dom|@effect\/atom-react)(?:\/|$)|^effect\/reactivity\/Atom/u;
+
+/** No React, React DOM or Atom module anywhere in the package. */
+const noReactOrAtomImport: Rule = scopedRule(
+  { files: ["**/*.ts"] },
+  (context) =>
+    moduleSpecifierVisitor((specifier, node) => {
+      if (reactOrAtomModule.test(specifier)) {
+        context.report({
+          node,
+          message:
+            "widget-next renders with Effect UI and keeps state in component Models and services: no React, React DOM or Atom imports.",
+        });
+      }
+    })
+);
+
+/** `Command.Service` only in component files. */
+const commandServiceInComponentFiles: Rule = scopedRule(
+  excluding(sourceFiles, componentFiles),
+  (context) => ({
+    MemberExpression(node) {
+      if (memberPath(node) === "Command.Service") {
+        context.report({
+          node,
+          message:
+            "A Command.Service lives in the file of the component that runs it (`ui/`, a Feature's `components/`, `layouts/`, `app/`). Services expose operations; a model stays plain TypeScript.",
+        });
+      }
+    },
+  })
+);
+
+const effectUiModule = /^effect\/ui(?:\/|$)/u;
+const navigationImports: Record<string, true> = { Route: true, Router: true };
+
+/** Only `import { Route, Router } from "effect/ui"`, type-only or not. */
+const importsOnlyRouting = (specifier: string, node: ModuleNode) =>
+  specifier === "effect/ui" &&
+  node.type === "ImportDeclaration" &&
+  node.specifiers.length > 0 &&
+  node.specifiers.every(
+    (entry) =>
+      entry.type === "ImportSpecifier" &&
+      entry.imported.type === "Identifier" &&
+      navigationImports[entry.imported.name] === true
+  );
+
+/** `effect/ui` only where components live, and routing in services/navigation. */
+const effectUiImportScope: Rule = scopedRule(
+  excluding(sourceFiles, componentFiles),
+  (context) => {
+    const inNavigation = inScope(context.filename, {
+      files: ["src/services/navigation/**"],
+    });
+    return moduleSpecifierVisitor((specifier, node) => {
+      if (
+        effectUiModule.test(specifier) &&
+        !(inNavigation && importsOnlyRouting(specifier, node))
+      ) {
+        context.report({
+          node,
+          message:
+            "Only the Design System, Feature components, Layouts, the root and services/navigation (Route and Router only) import effect/ui.",
+        });
+      }
+    });
+  }
+);
+
+const unsupportedKitOptions: Record<string, true> = {
+  inputInPopup: true,
+  allowWheelScrub: true,
+};
+
+const isFalse = (node: Node) => node.type === "Literal" && node.value === false;
+
+/** No kit Menu, Combobox with its input in the popup, or NumberField wheel. */
+const noUnsupportedKitPart: Rule = scopedRule(sourceFiles, (context) => {
+  const message =
+    "Menu, a Combobox with its input in the popup, and NumberField wheel scrubbing do not work inside the widget's shadow root (spec §6). Use Select, Popover or a Combobox with its input in the trigger.";
+  return {
+    ImportDeclaration(node) {
+      if (
+        node.source.value === "effect/ui/kit" &&
+        node.specifiers.some(
+          (entry) =>
+            entry.type === "ImportSpecifier" &&
+            entry.imported.type === "Identifier" &&
+            entry.imported.name.startsWith("Menu")
+        )
+      ) {
+        context.report({ node, message });
+      }
+    },
+    Property(node) {
+      if (
+        !node.computed &&
+        !node.shorthand &&
+        node.key.type === "Identifier" &&
+        unsupportedKitOptions[node.key.name] === true &&
+        !isFalse(node.value)
+      ) {
+        context.report({ node, message });
+      }
+    },
+  };
+});
+
+export default {
+  meta: { name: "effect-ui" },
+  rules: {
+    "command-service-in-component-files": commandServiceInComponentFiles,
+    "effect-ui-import-scope": effectUiImportScope,
+    "no-react-or-atom-import": noReactOrAtomImport,
+    "no-unsupported-kit-part": noUnsupportedKitPart,
+  },
+};

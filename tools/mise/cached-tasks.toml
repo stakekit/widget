@@ -66,3 +66,26 @@ wait_for = ["test:browser"]
 run = "pnpm --filter @stakekit/widget test:storybook"
 sources = ["@group:widget-stories"]
 outputs = []
+
+# The new package (`packages/widget-next`) while the old one ships.
+["lint:widget-next"]
+run = "pnpm --filter @stakekit/widget-next lint"
+sources = ["@group:widget-next"]
+outputs = []
+
+["check-hygiene:widget-next"]
+run = "pnpm --filter @stakekit/widget-next check-hygiene"
+sources = ["@group:widget-next"]
+outputs = []
+
+["test:unit:widget-next"]
+run = "pnpm --filter @stakekit/widget-next test:unit"
+sources = ["@group:widget-next"]
+outputs = []
+
+# One Chromium suite at a time, after the old package's.
+["test:browser:widget-next"]
+wait_for = ["test:browser", "test:storybook"]
+run = "pnpm --filter @stakekit/widget-next test:browser"
+sources = ["@group:widget-next"]
+outputs = []

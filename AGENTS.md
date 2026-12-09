@@ -86,8 +86,10 @@ Run pnpm through the version pinned by mise: `mise exec -- pnpm ...`. Root
   widget's MSW fixtures. CI runs it instead of the examples `build`.
 
 mise caches `lint:widget`, `lint:examples`, `lint:workflows`, `check-hygiene`,
-`test:unit`, `test:dom`, `test:browser`, `test:storybook`, `build:widget`, and
-`build` (`tools/mise/cached-tasks.toml`), so `pnpm lint`, `pnpm test`, and
+`test:unit`, `test:dom`, `test:browser`, `test:storybook`, `build:widget`,
+`build`, and the `packages/widget-next` tasks `lint:widget-next`,
+`check-hygiene:widget-next`, `test:unit:widget-next` and
+`test:browser:widget-next` (`tools/mise/cached-tasks.toml`), so `pnpm lint`, `pnpm test`, and
 `pnpm check` skip work whose inputs (the widget or example files, env files,
 lockfile, and root configs) are unchanged, and restore results stored on any
 branch or worktree. `build:widget` reads no tests but the packed-types

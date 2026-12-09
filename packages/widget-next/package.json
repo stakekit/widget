@@ -1,0 +1,35 @@
+{
+  "name": "@stakekit/widget-next",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "lint": "TSRS_FAST=1 effect-tsgo --tsrs-lint oxlint --type-check .",
+    "lint:fix": "effect-tsgo --tsrs-lint oxlint --fix .",
+    "test:unit": "vitest -c vite/vitest.config.ts --project unit run",
+    "test:unit:watch": "vitest -c vite/vitest.config.ts --project unit",
+    "test:browser": "vitest -c vite/vitest.config.ts --project browser run --passWithNoTests",
+    "check-hygiene": "pnpm check-hygiene:architecture && pnpm check-hygiene:test-ledger && pnpm check-hygiene:unused && pnpm check-hygiene:production && pnpm check-hygiene:duplication && pnpm check-hygiene:test-duplication",
+    "check-hygiene:architecture": "tsx scripts/architecture/check-architecture.ts",
+    "check-hygiene:test-ledger": "tsx scripts/ledgers/check-test-ledger.ts",
+    "check-hygiene:unused": "knip --include files,dependencies,unlisted,exports,nsExports,types,nsTypes --no-progress --treat-config-hints-as-errors",
+    "check-hygiene:production": "knip --production --include files,dependencies,unlisted --no-progress --treat-config-hints-as-errors",
+    "check-hygiene:duplication": "jscpd",
+    "check-hygiene:test-duplication": "jscpd --config .jscpd-tests.json"
+  },
+  "devDependencies": {
+    "@stylexjs/eslint-plugin": "catalog:",
+    "@types/node": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "dependency-cruiser": "catalog:",
+    "effect": "catalog:",
+    "jscpd": "catalog:",
+    "knip": "catalog:",
+    "oxlint": "catalog:",
+    "playwright": "catalog:",
+    "tsx": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

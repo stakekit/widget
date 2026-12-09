@@ -1,0 +1,179 @@
+import plugin from "../../../scripts/oxlint/effect-ui-plugin.ts";
+import { root, ruleRunner, tester } from "./rule-tester.ts";
+
+const run = ruleRunner(plugin.rules);
+
+const component = `${root}src/features/earn/components/page.ts`;
+const model = `${root}src/features/earn/model/page.ts`;
+const service = `${root}src/services/wallet/wallet-service.ts`;
+const testFile = `${root}tests/features/earn/page.test.ts`;
+
+run("no-react-or-atom-import", {
+  filename: component,
+  message:
+    "widget-next renders with Effect UI and keeps state in component Models and services: no React, React DOM or Atom imports.",
+  valid: [
+    'import { Component } from "effect/ui"',
+    'import * as AsyncResult from "effect/reactivity/AsyncResult"',
+    'import { Reactivity } from "effect/reactivity/Reactivity"',
+    'import { reactive } from "./react-to-wallet"',
+    'const name = "react"',
+  ],
+  invalid: [
+    'import { useState } from "react"',
+    'import type { ReactNode } from "react"',
+    'import { jsx } from "react/jsx-runtime"',
+    'import { createRoot } from "react-dom/client"',
+    'import { useAtomValue } from "@effect/atom-react"',
+    'import * as Atom from "effect/reactivity/Atom"',
+    'import * as AtomRegistry from "effect/reactivity/AtomRegistry"',
+    'export { Atom } from "effect/reactivity/Atom"',
+    'export * from "react"',
+    'const React = await import("react")',
+  ],
+  outOfScope: [],
+});
+
+tester.run(
+  "no-react-or-atom-import in tests and scripts",
+  plugin.rules["no-react-or-atom-import"],
+  {
+    valid: [],
+    invalid: [testFile, `${root}scripts/architecture/check.ts`].map(
+      (filename) => ({
+        code: 'import { render } from "react-dom"',
+        filename,
+        errors: 1,
+      })
+    ),
+  }
+);
+
+run("command-service-in-component-files", {
+  filename: model,
+  message:
+    "A Command.Service lives in the file of the component that runs it (`ui/`, a Feature's `components/`, `layouts/`, `app/`). Services expose operations; a model stays plain TypeScript.",
+  valid: [
+    "const update = (model, message) => model",
+    "const command = Command.make(effect)",
+    "const service = Service.of({ run })",
+  ],
+  invalid: [
+    'class Submit extends Command.Service<Submit>()("Submit", { run }) {}',
+    "const Submit = Command.Service",
+  ],
+  outOfScope: [
+    component,
+    `${root}src/features/borrow/supply/components/form.ts`,
+    `${root}src/layouts/compact/shell.ts`,
+    `${root}src/app/root.ts`,
+    `${root}src/ui/parts/amount-input.ts`,
+    testFile,
+  ],
+});
+
+tester.run(
+  "command-service-in-component-files outside components",
+  plugin.rules["command-service-in-component-files"],
+  {
+    valid: [],
+    invalid: [
+      service,
+      `${root}src/queries/yields/yields.ts`,
+      `${root}src/domain/earn/yield.ts`,
+      `${root}src/shared/lib/format.ts`,
+    ].map((filename) => ({
+      code: "const Submit = Command.Service",
+      filename,
+      errors: 1,
+    })),
+  }
+);
+
+run("effect-ui-import-scope", {
+  filename: service,
+  message:
+    "Only the Design System, Feature components, Layouts, the root and services/navigation (Route and Router only) import effect/ui.",
+  valid: [
+    'import { Effect } from "effect"',
+    'import * as AsyncResult from "effect/reactivity/AsyncResult"',
+    'import { HttpClient } from "effect/unstable/http"',
+    'const specifier = "effect/ui"',
+  ],
+  invalid: [
+    'import { Component } from "effect/ui"',
+    'import type { View } from "effect/ui"',
+    'import { Html } from "effect/ui/html"',
+    'import { Dialog } from "effect/ui/kit"',
+    'export { Route } from "effect/ui"',
+  ],
+  outOfScope: [
+    component,
+    `${root}src/ui/parts/button.ts`,
+    `${root}src/layouts/compact/shell.ts`,
+    `${root}src/app/element/yield-widget-element.ts`,
+    testFile,
+  ],
+});
+
+tester.run(
+  "effect-ui-import-scope in services/navigation",
+  plugin.rules["effect-ui-import-scope"],
+  {
+    valid: [
+      'import { Route, Router } from "effect/ui"',
+      'import type { Route } from "effect/ui"',
+      'import { Route as WidgetRoute } from "effect/ui"',
+    ].map((code) => ({
+      code,
+      filename: `${root}src/services/navigation/routes.ts`,
+    })),
+    invalid: [
+      'import { Component } from "effect/ui"',
+      'import { Route, Command } from "effect/ui"',
+      'import * as Ui from "effect/ui"',
+      'import { Html } from "effect/ui/html"',
+    ].map((code) => ({
+      code,
+      filename: `${root}src/services/navigation/routes.ts`,
+      errors: 1,
+    })),
+  }
+);
+
+tester.run(
+  "effect-ui-import-scope in Feature models",
+  plugin.rules["effect-ui-import-scope"],
+  {
+    valid: [],
+    invalid: [
+      {
+        code: 'import { Component } from "effect/ui"',
+        filename: model,
+        errors: 1,
+      },
+    ],
+  }
+);
+
+run("no-unsupported-kit-part", {
+  filename: `${root}src/ui/parts/select.ts`,
+  message:
+    "Menu, a Combobox with its input in the popup, and NumberField wheel scrubbing do not work inside the widget's shadow root (spec §6). Use Select, Popover or a Combobox with its input in the trigger.",
+  valid: [
+    'import { Select, Popover, Combobox, NumberField } from "effect/ui/kit"',
+    "Combobox(h, { items, inputInPopup: false })",
+    "NumberField(h, { value, allowWheelScrub: false })",
+    'import { Menu } from "./menu"',
+    "const options = { inputInPopup }",
+  ],
+  invalid: [
+    'import { Menu } from "effect/ui/kit"',
+    'import { MenuTrigger } from "effect/ui/kit"',
+    'import { Menu as KitMenu } from "effect/ui/kit"',
+    "Combobox(h, { items, inputInPopup: true })",
+    "Combobox(h, { items, inputInPopup: open })",
+    "NumberField(h, { value, allowWheelScrub: true })",
+  ],
+  outOfScope: [testFile],
+});

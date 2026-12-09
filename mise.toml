@@ -63,6 +63,19 @@ widget-stories = [
   "!packages/widget/**/.DS_Store",
   "@group:workspace",
 ]
+# What the `*:widget-next` tasks read: the new package, and the old package's
+# source (`#legacy/*` imports it) and test files (TEST-LEDGER.md lists them).
+widget-next = [
+  "packages/widget-next/{src,tests,scripts,vite}/**",
+  "packages/widget-next/*.{json,ts}",
+  "packages/widget-next/.{oxlintrc,jscpd,jscpd-tests}.json",
+  "packages/widget-next/TEST-LEDGER.md",
+  "packages/widget/src/**",
+  "packages/widget/tests/**/*.test.{ts,tsx}",
+  "!packages/widget-next/**/.DS_Store",
+  "!packages/widget-next/**/.vitest/**",
+  "@group:workspace",
+]
 examples = [
   "packages/examples/*/{src,public,app,pages}/**",
   "packages/examples/*/*.{json,ts,mts,mjs,js,html,css}",
@@ -112,8 +125,14 @@ description = "Known advisories in the locked dependencies"
 run = "pnpm audit"
 
 [tasks.lint]
-description = "Formatting, widget, example and workflow lint"
-depends = ["lint:format", "lint:widget", "lint:examples", "lint:workflows"]
+description = "Formatting, widget, widget-next, example and workflow lint"
+depends = [
+  "lint:format",
+  "lint:widget",
+  "lint:widget-next",
+  "lint:examples",
+  "lint:workflows",
+]
 
 [tasks.format]
 run = "pnpm exec oxfmt ."
@@ -122,8 +141,15 @@ run = "pnpm exec oxfmt ."
 run = "pnpm --recursive run clean"
 
 [tasks.test]
-description = "Widget unit, jsdom, Chromium and Storybook tests"
-depends = ["test:unit", "test:dom", "test:browser", "test:storybook"]
+description = "Widget unit, jsdom, Chromium and Storybook tests; widget-next unit and Chromium tests"
+depends = [
+  "test:unit",
+  "test:dom",
+  "test:browser",
+  "test:storybook",
+  "test:unit:widget-next",
+  "test:browser:widget-next",
+]
 
 # Builds the example hosts against the built `dist` and loads them in Chromium.
 [tasks."test:smoke"]
@@ -134,5 +160,5 @@ run = "pnpm --filter @stakekit/widget test:smoke"
 # Mise suppresses nested timings by default; keep individual gate durations visible.
 [tasks.check]
 description = "Lint, hygiene, tests and builds"
-run = "MISE_TASK_TIMINGS=1 mise run --jobs 4 --continue-on-error --output prefix lint ::: check-hygiene ::: test ::: build"
+run = "MISE_TASK_TIMINGS=1 mise run --jobs 4 --continue-on-error --output prefix lint ::: check-hygiene ::: check-hygiene:widget-next ::: test ::: build"
 output = "interleave"
