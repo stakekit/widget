@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  // The hand-written host declarations and the old package's Domain contracts
+  // they read through `#legacy/*`; `scripts/declarations/emit-declarations.ts`
+  // moves both under `dist/types`.
+  "include": ["src/public-api"],
+  "compilerOptions": {
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "rootDir": "..",
+    "outDir": "dist/types-build",
+    "tsBuildInfoFile": "dist/.tsbuildinfo/tsconfig.build.tsbuildinfo"
+  }
+}

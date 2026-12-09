@@ -1,5 +1,5 @@
-name: Playwright Chromium
-description: Installs Playwright's Chromium, from cache while the Playwright version is unchanged. Run after the setup action.
+name: Playwright Chromium and WebKit
+description: Installs Playwright's Chromium and WebKit (widget-next's element tests), from cache while the Playwright version is unchanged. Run after the setup action.
 
 runs:
   using: composite
@@ -13,9 +13,13 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: ~/.cache/ms-playwright
-        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}-chromium-webkit
 
     # The ubuntu-24.04 image already ships Chromium's system libraries; add --with-deps if that changes.
     - if: steps.browsers.outputs.cache-hit != 'true'
       shell: bash
-      run: pnpm -F @stakekit/widget exec playwright install chromium
+      run: pnpm -F @stakekit/widget exec playwright install chromium webkit
+
+    # WebKit's system libraries are not on the image, nor in the cache.
+    - shell: bash
+      run: pnpm -F @stakekit/widget exec playwright install-deps webkit

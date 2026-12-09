@@ -11,7 +11,7 @@ Whoever merges `main` adds a `pending` row for every new old test file and updat
 
 | Old test file                                                                               | Status                                                                         |
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `tests/app/composition/widget-instance-lifecycle.dom.test.tsx`                              | pending                                                                        |
+| `tests/app/composition/widget-instance-lifecycle.dom.test.tsx`                              | ported → `tests/app/element/widget-instance-lifecycle.browser.test.ts`         |
 | `tests/app/journeys/amount-font-size.browser.test.tsx`                                      | pending                                                                        |
 | `tests/app/journeys/appearance.browser.test.tsx`                                            | pending                                                                        |
 | `tests/app/journeys/campaign-rewards.browser.test.tsx`                                      | pending                                                                        |

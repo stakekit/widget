@@ -1,0 +1,327 @@
+import { Effect, Exit, Scope } from "effect";
+import type { Renderer } from "effect/ui";
+import { BrowserHost } from "effect/ui/html";
+
+import {
+  checkHostConfiguration,
+  type HostConfiguration,
+  type HostConfigurationField,
+  hostConfigurationFields,
+  type HostInput,
+  type MountedConfiguration,
+} from "../../services/config/host-configuration.ts";
+import {
+  type ChainState,
+  type ConfigurationIssue,
+  dispatchHostEvent,
+  type HostEventDetails,
+  HostEvents,
+  type HostEventType,
+} from "../../services/host-events/host-events.ts";
+import {
+  chainStateOf,
+  type HelpType,
+  helpTypes,
+  Root,
+  RootMessage,
+  type RootModel,
+  type RootState,
+} from "../root.ts";
+import { attributes } from "./attributes.ts";
+import { installPageCss, shadowSheet } from "./stylesheets.ts";
+import { version } from "./version.ts";
+
+type MountedRoot = Readonly<{
+  scope: Scope.Closeable;
+  root: Renderer.Root<
+    RootModel,
+    typeof RootMessage.Type,
+    { readonly state: RootState }
+  >;
+}>;
+
+/** Each document's one Widget Instance (ADR draft 0001). */
+const instances = new WeakMap<Document, YieldWidgetElement>();
+
+const isHelpType = (value: unknown): value is HelpType =>
+  helpTypes.some((type) => type === value);
+
+/** The configured language of a rejected Host Configuration, for its notice. */
+const languageOf = (host: HostInput) =>
+  typeof host.language === "string" ? host.language : undefined;
+
+/**
+ * `<yield-widget>` (spec §2, ADR draft 0016): the widget's own element over
+ * `BrowserHost.mountEffect`, rendering into an open shadow root without focus
+ * delegation.
+ *
+ * - One accessor per Host Configuration field and a kebab-case attribute per
+ *   top-level scalar. Writes within one task are flushed in one microtask and
+ *   checked as one Widget Configuration; the first mount waits for that
+ *   flush.
+ * - The root survives a synchronous move; removal closes its Scope, and
+ *   inserting the element again starts a fresh Widget Instance.
+ * - A second connected element in a document renders a notice and
+ *   dispatches `yield-error`.
+ */
+export class YieldWidgetElement extends HTMLElement {
+  static readonly version: string = version;
+  static readonly observedAttributes: ReadonlyArray<string> =
+    Object.keys(attributes);
+
+  static {
+    // Defined in the class body, so the accessors reach the private store.
+    for (const field of hostConfigurationFields) {
+      Object.defineProperty(this.prototype, field, {
+        configurable: true,
+        enumerable: true,
+        get(this: YieldWidgetElement) {
+          return this.#host[field];
+        },
+        set(this: YieldWidgetElement, value: unknown) {
+          this.#write(field, value);
+        },
+      });
+    }
+  }
+
+  // The Host Configuration accessors the static block defines on the
+  // prototype; `declare` types them without class fields that would shadow
+  // them.
+  declare apiKey: HostConfiguration["apiKey"];
+  declare appearance: HostConfiguration["appearance"];
+  declare baseUrl: HostConfiguration["baseUrl"];
+  declare borrowApiUrl: HostConfiguration["borrowApiUrl"];
+  declare borrowEnabled: HostConfiguration["borrowEnabled"];
+  declare borrowMarketsScope: HostConfiguration["borrowMarketsScope"];
+  declare chainIconMapping: HostConfiguration["chainIconMapping"];
+  declare customTranslations: HostConfiguration["customTranslations"];
+  declare disableAutoScrollToTop: HostConfiguration["disableAutoScrollToTop"];
+  declare disableInitLayoutAnimation: HostConfiguration["disableInitLayoutAnimation"];
+  declare disableInjectedProviderDiscovery: HostConfiguration["disableInjectedProviderDiscovery"];
+  declare disableResizingInputFontSize: HostConfiguration["disableResizingInputFontSize"];
+  declare externalProviders: HostConfiguration["externalProviders"];
+  declare hideAccountAndChainSelector: HostConfiguration["hideAccountAndChainSelector"];
+  declare hideChainSelector: HostConfiguration["hideChainSelector"];
+  declare hideGasFee: HostConfiguration["hideGasFee"];
+  declare hideNetworkLogo: HostConfiguration["hideNetworkLogo"];
+  declare initialChain: HostConfiguration["initialChain"];
+  declare institutionalWallets: HostConfiguration["institutionalWallets"];
+  declare isSafe: HostConfiguration["isSafe"];
+  declare language: HostConfiguration["language"];
+  declare layout: HostConfiguration["layout"];
+  declare mapWalletFn: HostConfiguration["mapWalletFn"];
+  declare preferredTokenYieldsPerNetwork: HostConfiguration["preferredTokenYieldsPerNetwork"];
+  declare tokenIconMapping: HostConfiguration["tokenIconMapping"];
+  declare tonConnectManifestUrl: HostConfiguration["tonConnectManifestUrl"];
+  declare validatorsConfig: HostConfiguration["validatorsConfig"];
+  declare variant: HostConfiguration["variant"];
+  declare walletPolicy: HostConfiguration["walletPolicy"];
+  declare yieldCategoryOrder: HostConfiguration["yieldCategoryOrder"];
+  declare yieldGrouping: HostConfiguration["yieldGrouping"];
+  declare yieldProviderOrder: HostConfiguration["yieldProviderOrder"];
+  declare yieldsApiUrl: HostConfiguration["yieldsApiUrl"];
+
+  readonly #host: Partial<Record<HostConfigurationField, unknown>> = {};
+  readonly #container: HTMLDivElement;
+  #queued = false;
+  #mounted: MountedRoot | undefined;
+  #state: RootState | undefined;
+  /** The configuration the Widget Instance mounted with, for the read tiers. */
+  #configuration: MountedConfiguration | undefined;
+  /** Warnings already dispatched by this Widget Instance, by path and message. */
+  #reported = new Set<string>();
+  /** The chain state last dispatched, to dispatch only changes. */
+  #chainState: string | undefined;
+
+  constructor() {
+    super();
+    const shadow = this.attachShadow({ mode: "open" });
+    shadow.adoptedStyleSheets = [shadowSheet(this.ownerDocument)];
+    this.#container = this.ownerDocument.createElement("div");
+    shadow.append(this.#container);
+  }
+
+  connectedCallback(): void {
+    installPageCss(this.ownerDocument);
+    // A property a host set before the element was defined is an own
+    // property shadowing its accessor: apply it through the accessor.
+    for (const field of hostConfigurationFields) {
+      if (Object.hasOwn(this, field)) {
+        const value: unknown = Reflect.get(this, field);
+        Reflect.deleteProperty(this, field);
+        Reflect.set(this, field, value);
+      }
+    }
+    // Back from a synchronous move: still the document's Widget Instance.
+    if (this.#state !== undefined && this.#state._tag !== "Refused") {
+      instances.set(this.ownerDocument, this);
+    }
+    // The first mount waits for the writes of this task.
+    this.#schedule();
+  }
+
+  disconnectedCallback(): void {
+    // Released at once, so an element connected in the same task can mount.
+    if (instances.get(this.ownerDocument) === this) {
+      instances.delete(this.ownerDocument);
+    }
+    // A synchronous move reconnects before this runs, keeping the root.
+    queueMicrotask(() => {
+      if (!this.isConnected) this.#unmount();
+    });
+  }
+
+  attributeChangedCallback(
+    name: string,
+    _previous: string | null,
+    value: string | null
+  ): void {
+    const attribute = attributes[name];
+    if (attribute) this.#write(attribute.field, attribute.decode(value));
+  }
+
+  /**
+   * Switches the wallet to `chainId`, as the host's own picker in the
+   * `chain-picker` slot asks; a chain the wallet cannot switch to is a
+   * `yield-config-warning`.
+   */
+  switchChain(chainId: number): void {
+    // After any flush this task queued, so it sees what the host just set.
+    queueMicrotask(() => {
+      const chainState = this.#currentChainState();
+      if (chainState?.chainIds.includes(chainId) !== true) {
+        this.#dispatch("yield-config-warning", {
+          path: "switchChain",
+          message: `${String(chainId)} is not a chain the widget can switch to`,
+        });
+        return;
+      }
+      this.#mounted?.root.send(RootMessage.SwitchedChain({ chainId }));
+    });
+  }
+
+  /** Opens the help dialog inside the widget. */
+  openHelp(type: HelpType): void {
+    queueMicrotask(() => {
+      if (!isHelpType(type)) {
+        this.#dispatch("yield-config-warning", {
+          path: "openHelp",
+          message: `${String(type)} is not a help topic: use ${helpTypes.join(" or ")}`,
+        });
+        return;
+      }
+      if (this.#state?._tag === "Ready") {
+        this.#mounted?.root.send(RootMessage.RequestedHelp({ type }));
+      }
+    });
+  }
+
+  #write(field: HostConfigurationField, value: unknown) {
+    this.#host[field] = value;
+    this.#schedule();
+  }
+
+  #schedule() {
+    if (this.#queued) return;
+    this.#queued = true;
+    queueMicrotask(() => {
+      this.#queued = false;
+      if (this.isConnected) this.#flush();
+    });
+  }
+
+  #dispatch<K extends HostEventType>(type: K, detail: HostEventDetails[K]) {
+    dispatchHostEvent(this, type, detail);
+  }
+
+  /** Dispatches a warning once per Widget Instance. */
+  #warn(warning: ConfigurationIssue) {
+    const key = `${warning.path}\n${warning.message}`;
+    if (this.#reported.has(key)) return;
+    this.#reported.add(key);
+    this.#dispatch("yield-config-warning", warning);
+  }
+
+  #flush() {
+    if (this.#state?._tag === "Refused") return;
+    if (this.#state === undefined && !this.#claim()) {
+      this.#dispatch("yield-error", {
+        message:
+          "Only one <yield-widget> per document is supported; this one does not render the widget.",
+      });
+      this.#render({ _tag: "Refused" });
+      return;
+    }
+    const check = checkHostConfiguration(this.#host, this.#configuration);
+    if (check._tag === "Rejected") {
+      this.#dispatch("yield-config-error", { issues: check.issues });
+      // An update is rejected whole; a Widget Instance keeps what it applied.
+      if (this.#configuration === undefined) {
+        this.#render({ _tag: "Unavailable", language: languageOf(this.#host) });
+      }
+      return;
+    }
+    for (const warning of check.warnings) this.#warn(warning);
+    if (check.errors.length > 0) {
+      this.#dispatch("yield-config-error", { issues: check.errors });
+    }
+    this.#configuration ??= {
+      host: check.host,
+      configuration: check.configuration,
+    };
+    this.#render({ _tag: "Ready", configuration: check.configuration });
+    // The root has no props-change hook, so the element reports the chain
+    // state a flush changed.
+    const chainState = this.#currentChainState();
+    if (chainState) this.#dispatchChainState(chainState);
+  }
+
+  /** Becomes the document's Widget Instance, unless another element is. */
+  #claim() {
+    const current = instances.get(this.ownerDocument);
+    if (current !== undefined && current !== this) return false;
+    instances.set(this.ownerDocument, this);
+    return true;
+  }
+
+  #render(state: RootState) {
+    this.#state = state;
+    if (this.#mounted) {
+      this.#mounted.root.setProps({ state });
+      return;
+    }
+    const scope = Effect.runSync(Scope.make());
+    const root = Effect.runSync(
+      BrowserHost.mountEffect(Root, { state }, this.#container, {
+        // The page owns the document head.
+        head: false,
+        key: "yield-widget",
+        onEmit: (event) => this.#dispatchChainState(event),
+      }).pipe(Effect.provide(HostEvents.layer(this)), Scope.provide(scope))
+    );
+    this.#mounted = { scope, root };
+  }
+
+  #currentChainState(): ChainState | undefined {
+    const model = this.#mounted?.root.model();
+    return this.#state && model && chainStateOf(this.#state, model);
+  }
+
+  #dispatchChainState({ selectedChainId, chainIds }: ChainState) {
+    const key = `${String(selectedChainId)}:${chainIds.join(",")}`;
+    if (key === this.#chainState) return;
+    this.#chainState = key;
+    this.#dispatch("yield-chain-state", { selectedChainId, chainIds });
+  }
+
+  #unmount() {
+    const mounted = this.#mounted;
+    this.#mounted = undefined;
+    this.#state = undefined;
+    this.#configuration = undefined;
+    this.#reported = new Set();
+    this.#chainState = undefined;
+    if (mounted) Effect.runFork(Scope.close(mounted.scope, Exit.void));
+  }
+}

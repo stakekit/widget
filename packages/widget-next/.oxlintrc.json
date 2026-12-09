@@ -77,5 +77,10 @@
       }
     }
   ],
-  "ignorePatterns": ["src/generated/api/**"]
+  "ignorePatterns": [
+    "src/generated/api/**",
+    // Compiled against the packed package by check:package-types; without
+    // `dist`, the type-aware rules see its imports as error types.
+    "tests/package-types/**"
+  ]
 }

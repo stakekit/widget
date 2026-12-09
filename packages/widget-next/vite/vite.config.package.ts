@@ -1,0 +1,41 @@
+import path from "node:path";
+
+import { defineConfig, mergeConfig } from "vite";
+
+import { splitStylexCssPlugin } from "./split-css.ts";
+import { stylexPlugin } from "./stylex.ts";
+import { baseConfig, packageRoot } from "./vite.config.base.ts";
+
+/**
+ * The package build (spec §8): one minified ESM build with every dependency
+ * bundled and two entries, the side-effect-free root (`dist/index.js`) and
+ * `/define` (`dist/yield-widget.js`, also the CDN file, with its chunks beside
+ * it). No stylesheet ships: the StyleX output is split into the element's
+ * shadow sheet and page part and inlined (`split-css.ts`).
+ */
+export default defineConfig(
+  mergeConfig(baseConfig, {
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [stylexPlugin("build"), splitStylexCssPlugin()],
+    build: {
+      outDir: "dist",
+      emptyOutDir: true,
+      copyPublicDir: false,
+      // `.vite/manifest.json` for check:bundle-size; `files` in package.json
+      // keeps it out of the published package.
+      manifest: true,
+      // Library builds keep whitespace unless the output minifies too.
+      minify: true,
+      rolldownOptions: { output: { minify: true } },
+      sourcemap: false,
+      reportCompressedSize: false,
+      lib: {
+        entry: {
+          index: path.join(packageRoot, "src/index.ts"),
+          "yield-widget": path.join(packageRoot, "src/define.ts"),
+        },
+        formats: ["es"],
+      },
+    },
+  })
+);

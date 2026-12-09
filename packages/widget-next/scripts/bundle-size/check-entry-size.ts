@@ -1,0 +1,49 @@
+/**
+ * Fails when the `/define` entry's initial JavaScript download outgrows its
+ * budget (spec §8): the gzip size of `dist/yield-widget.js` and every chunk it
+ * imports statically, which is also what a CDN host loads.
+ *
+ * The budget sits a few percent above the measured size, so it catches a new
+ * eager dependency rather than ordinary growth. When an increase is intended,
+ * raise it in the same change and say why. Cutover gate: 0.95 MB.
+ *
+ * Run via `pnpm check:bundle-size` after `build:package`; part of `build`.
+ */
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+
+import { packageRoot } from "../paths.ts";
+import { entryLoadFiles, readManifest } from "./entry-load.ts";
+
+// Measured on 2026-12-09 at 0.103 MB gzip: the element, its placeholder root
+// and Effect UI, with the legacy Host Configuration decode and its generated
+// API schemas (issue 04).
+const budget = { entry: "src/define.ts", maxGzipBytes: 108_000 } as const;
+
+const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(3)} MB`;
+const read = (file: string) => readFile(join(packageRoot, "dist", file));
+
+const manifest = await readManifest(async (file) =>
+  (await read(file)).toString("utf8")
+);
+const files = [...entryLoadFiles(manifest, budget.entry)];
+const sizes = await Promise.all(
+  files.map(async (file) => gzipSync(await read(file)).byteLength)
+);
+const total = sizes.reduce((sum, size) => sum + size, 0);
+const summary = `/define: ${String(files.length)} files, ${megabytes(total)} gzip (budget ${megabytes(budget.maxGzipBytes)})`;
+
+if (total > budget.maxGzipBytes) {
+  process.exitCode = 1;
+  const largest = files
+    .map((file, index) => ({ file, size: sizes[index] ?? 0 }))
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 5)
+    .map(({ file, size }) => `  ${megabytes(size)}  ${file}`);
+  console.error(
+    [`${summary} is over budget. Largest files:`, ...largest].join("\n")
+  );
+} else {
+  console.log(summary);
+}

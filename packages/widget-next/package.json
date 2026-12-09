@@ -7,9 +7,17 @@
   "scripts": {
     "lint": "TSRS_FAST=1 effect-tsgo --tsrs-lint oxlint --type-check .",
     "lint:fix": "effect-tsgo --tsrs-lint oxlint --fix .",
+    "build": "rm -rf dist && pnpm build:package && pnpm build:types && pnpm check:stylex-css && pnpm check:bundle-size && pnpm check:package-types && pnpm check:host-bundlers",
+    "build:package": "vite build -c vite/vite.config.package.ts",
+    "build:types": "tsx scripts/declarations/emit-declarations.ts",
+    "check:stylex-css": "tsx scripts/styles/check-stylex-css.ts",
+    "check:bundle-size": "tsx scripts/bundle-size/check-entry-size.ts",
+    "check:package-types": "tsx scripts/declarations/check-package-types.ts",
+    "check:host-bundlers": "tsx scripts/host-bundlers/check-esbuild-consumption.ts",
     "test:unit": "vitest -c vite/vitest.config.ts --project unit run",
     "test:unit:watch": "vitest -c vite/vitest.config.ts --project unit",
     "test:browser": "vitest -c vite/vitest.config.ts --project browser run --passWithNoTests",
+    "test:dist": "vitest -c vite/vitest.config.ts --project dist run",
     "check-hygiene": "pnpm check-hygiene:architecture && pnpm check-hygiene:test-ledger && pnpm check-hygiene:unused && pnpm check-hygiene:production && pnpm check-hygiene:duplication && pnpm check-hygiene:test-duplication",
     "check-hygiene:architecture": "tsx scripts/architecture/check-architecture.ts",
     "check-hygiene:test-ledger": "tsx scripts/ledgers/check-test-ledger.ts",
@@ -19,17 +27,41 @@
     "check-hygiene:test-duplication": "jscpd --config .jscpd-tests.json"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@stylexjs/eslint-plugin": "catalog:",
+    "@stylexjs/stylex": "catalog:",
+    "@stylexjs/unplugin": "catalog:",
     "@types/node": "catalog:",
     "@vitest/browser-playwright": "catalog:",
     "dependency-cruiser": "catalog:",
     "effect": "catalog:",
+    "esbuild": "catalog:",
     "jscpd": "catalog:",
     "knip": "catalog:",
     "oxlint": "catalog:",
     "playwright": "catalog:",
+    "postcss": "catalog:",
     "tsx": "catalog:",
+    "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
-  }
+  },
+  "sideEffects": [
+    "./dist/yield-widget.js"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./define": {
+      "types": "./dist/types/define.d.ts",
+      "default": "./dist/yield-widget.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/.vite",
+    "!**/.*"
+  ]
 }

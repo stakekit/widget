@@ -89,3 +89,18 @@ wait_for = ["test:browser", "test:storybook"]
 run = "pnpm --filter @stakekit/widget-next test:browser"
 sources = ["@group:widget-next"]
 outputs = []
+
+# The package build (`dist`) and its checks: StyleX CSS split, `/define`
+# bundle size, packed declarations and esbuild hosts.
+["build:widget-next"]
+run = "pnpm --filter @stakekit/widget-next build"
+sources = ["@group:widget-next"]
+outputs = ["packages/widget-next/dist"]
+
+# Chromium and WebKit against `dist`: the CDN file and the split StyleX CSS.
+["test:dist:widget-next"]
+depends = ["build:widget-next"]
+wait_for = ["test:browser:widget-next"]
+run = "pnpm --filter @stakekit/widget-next test:dist"
+sources = ["@group:widget-next"]
+outputs = []

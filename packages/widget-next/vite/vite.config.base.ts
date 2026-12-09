@@ -2,6 +2,8 @@ import path from "node:path";
 
 import type { UserConfig } from "vite";
 
+import packageManifest from "../package.json" with { type: "json" };
+
 export const packageRoot = path.resolve(import.meta.dirname, "..");
 
 /** The old package, read through `#legacy/*` until cutover. */
@@ -15,6 +17,8 @@ const legacyPackageRoot = path.resolve(packageRoot, "..", "widget");
  */
 export const baseConfig = {
   root: packageRoot,
+  // The version `defineYieldWidget()` compares with another definition's.
+  define: { __YIELD_WIDGET_VERSION__: JSON.stringify(packageManifest.version) },
   resolve: {
     alias: [
       {

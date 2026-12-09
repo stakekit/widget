@@ -117,3 +117,5 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/playwright
       - run: "mise run test:smoke ::: lint:examples"
+      - if: ${{ !cancelled() }}
+        run: mise run test:dist:widget-next

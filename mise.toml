@@ -141,7 +141,7 @@ run = "pnpm exec oxfmt ."
 run = "pnpm --recursive run clean"
 
 [tasks.test]
-description = "Widget unit, jsdom, Chromium and Storybook tests; widget-next unit and Chromium tests"
+description = "Widget unit, jsdom, Chromium and Storybook tests; widget-next unit, browser and dist tests"
 depends = [
   "test:unit",
   "test:dom",
@@ -149,6 +149,7 @@ depends = [
   "test:storybook",
   "test:unit:widget-next",
   "test:browser:widget-next",
+  "test:dist:widget-next",
 ]
 
 # Builds the example hosts against the built `dist` and loads them in Chromium.

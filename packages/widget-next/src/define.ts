@@ -1,5 +1,9 @@
 /**
- * The `/define` entry: defines `<yield-widget>` on import, and is the CDN file
- * `dist/yield-widget.js` (spec §2). Nothing under `src` imports an entry.
+ * `@stakekit/widget/define` and the CDN file (`dist/yield-widget.js`):
+ * defines `<yield-widget>` on import. Its declaration brings the
+ * `HTMLElementTagNameMap` entry.
  */
-export {};
+import "./public-api/element.js";
+import { defineYieldWidget } from "./app/element/define.ts";
+
+defineYieldWidget();
