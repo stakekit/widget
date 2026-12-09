@@ -1,0 +1,375 @@
+/**
+ * What a position's page reads, in both Layouts: its Yield with its provider
+ * and live campaign rate, the wallet's balances in it (revealed balances in
+ * place, through `withRevealedBalances`), their prices, the wallet's
+ * earnings in the Yield, the confidential balances being cancelled and,
+ * while the Yield shows a campaign, the wallet's standing in it. A page
+ * declares `positionDetailsQueries` and derives its view with
+ * `positionDetailsSources`.
+ */
+import type BigNumber from "bignumber.js";
+import { type DateTime, Option } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import type { Query } from "effect/ui";
+
+import {
+  type ConfidentialHandle,
+  getVisibleShares,
+} from "#legacy/domain/earn/balance.ts";
+import { getYieldCampaignRewards } from "#legacy/domain/earn/campaign-rewards.ts";
+import { getDisplayedCampaign } from "#legacy/domain/earn/campaign.ts";
+import { getConfidentialRevealState } from "#legacy/domain/earn/confidential-vault.ts";
+import { isConfidentialYield } from "#legacy/domain/earn/confidential.ts";
+import {
+  getPositionRate,
+  type PositionRate,
+} from "#legacy/domain/earn/position-rate.ts";
+import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
+import type { YieldRewardsSummary as Summary } from "#legacy/domain/portfolio/models.ts";
+import {
+  type BalanceDataKey,
+  getHeldValidators,
+  getPositionBalances,
+  getPositionData,
+  type PositionBalancesByType,
+  toPositionBalancesByType,
+  toPositionsData,
+} from "#legacy/domain/portfolio/positions.ts";
+import { type TokenString, tokenString } from "#legacy/domain/token/token.ts";
+import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
+import {
+  type Presentable,
+  presentedValue,
+  toPresentable,
+} from "#legacy/shared/effect/async-result.ts";
+
+import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
+import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
+import { InFlightCancels } from "../../../queries/in-flight-cancels/in-flight-cancels.ts";
+import {
+  earningCampaigns,
+  liveCampaignRate,
+  ProjectCampaigns,
+} from "../../../queries/project-campaigns/project-campaigns.ts";
+import {
+  RevealedHandles,
+  revealedValuations,
+  withRevealedBalances,
+} from "../../../queries/revealed-balances/revealed-balances.ts";
+import {
+  TokenPrices,
+  tokenPricesArgs,
+} from "../../../queries/token-prices/token-prices.ts";
+import {
+  enrichedYieldOpportunity,
+  YieldOpportunity,
+} from "../../../queries/yield-opportunity/yield-opportunity.ts";
+import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
+import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
+import { YieldRewardsSummary } from "../../../queries/yield-rewards-summary/yield-rewards-summary.ts";
+import type { WalletShare } from "../../wallet/index.ts";
+import {
+  type PositionDetailsPageState,
+  resolvePositionDetailsPageState,
+} from "../model/page-state.ts";
+
+/** A position: its Yield and which of its balances. */
+export type PositionParams = Readonly<{
+  integrationId: YieldId;
+  balanceId: BalanceDataKey;
+}>;
+
+/** The Wallet Scope whose position shows; none until the wallets started. */
+export const walletScope = (wallet: WalletShare): WalletScopeKey | null =>
+  wallet.ready ? walletScopeFromState(wallet.connection) : null;
+
+/** A query's result as a component reads it. */
+type ResultOf<Q> = AsyncResult.AsyncResult<Query.Success<Q>, Query.Error<Q>>;
+
+type Current = Readonly<{
+  props: PositionParams;
+  model: Readonly<{ now: DateTime.Utc | null }>;
+  reads: Readonly<{ wallet: WalletShare }>;
+}>;
+
+type QueryResults = Readonly<{
+  opportunity: ResultOf<typeof YieldOpportunity>;
+  providers: ResultOf<typeof YieldProviders>;
+  campaigns: ResultOf<typeof ProjectCampaigns>;
+  positions: ResultOf<typeof YieldPositions>;
+  handles: ResultOf<typeof RevealedHandles>;
+  prices: ResultOf<typeof TokenPrices>;
+  cancels: ResultOf<typeof InFlightCancels>;
+  rewardsSummary: ResultOf<typeof YieldRewardsSummary>;
+  campaignRewards: ResultOf<typeof WalletCampaignRewards>;
+}>;
+
+/** The Campaign the Yield shows now; none until the clock ticked. */
+const shownCampaign = (
+  campaigns: QueryResults["campaigns"],
+  yieldId: YieldId,
+  now: DateTime.Utc | null
+) =>
+  now === null
+    ? null
+    : (getDisplayedCampaign(
+        Option.getOrElse(AsyncResult.value(campaigns), () => []).filter(
+          (campaign) => campaign.yieldId === yieldId
+        ),
+        now
+      )?.campaign ?? null);
+
+/** The position's balances as loaded, before revealed balances fill in. */
+const loadedBalances = (
+  positions: QueryResults["positions"],
+  { integrationId, balanceId }: PositionParams
+) =>
+  Option.getOrNull(
+    Option.map(AsyncResult.value(positions), ({ items }) =>
+      getPositionBalances(
+        getPositionData(toPositionsData(items), integrationId),
+        balanceId
+      )
+    )
+  );
+
+/**
+ * The queries a position's page declares. Prices wait for the Yield and the
+ * position, cancels for a confidential Yield's pending balances, and the
+ * wallet's campaign rewards for a campaign the Yield shows.
+ */
+export const positionDetailsQueries = {
+  opportunity: {
+    query: YieldOpportunity,
+    args: ({ props }: Current) => ({ yieldId: props.integrationId }),
+  },
+  providers: { query: YieldProviders, args: () => ({}) },
+  campaigns: { query: ProjectCampaigns, args: () => ({}) },
+  positions: {
+    query: YieldPositions,
+    args: ({ reads }: Current) => {
+      const scope = walletScope(reads.wallet);
+      return scope === null ? undefined : walletScopeOwnerArgs(scope);
+    },
+  },
+  handles: { query: RevealedHandles, args: () => ({}) },
+  prices: {
+    query: TokenPrices,
+    args: ({
+      props,
+      queries,
+    }: Current & {
+      queries: Pick<QueryResults, "opportunity" | "positions">;
+    }) => {
+      const integration = Option.getOrNull(
+        AsyncResult.value(queries.opportunity)
+      );
+      const position = loadedBalances(queries.positions, props);
+      return integration === null || position === null
+        ? undefined
+        : tokenPricesArgs({
+            currency: "USD",
+            tokenList: [
+              integration.token,
+              // Values the exit's estimated network fee.
+              integration.mechanics.gasFeeToken,
+              ...position.balances.map((balance) => balance.token),
+            ],
+          });
+    },
+  },
+  cancels: {
+    query: InFlightCancels,
+    args: ({
+      props,
+      reads,
+      queries,
+    }: Current & {
+      queries: Pick<QueryResults, "opportunity" | "positions">;
+    }) => {
+      const scope = walletScope(reads.wallet);
+      const integration = Option.getOrNull(
+        AsyncResult.value(queries.opportunity)
+      );
+      // Only a confidential vault's pending balances can be mid-cancel.
+      return scope !== null &&
+        integration !== null &&
+        isConfidentialYield(integration) &&
+        (loadedBalances(queries.positions, props)?.balances ?? []).some(
+          (balance) => balance.type === "entering" || balance.type === "exiting"
+        )
+        ? { owner: walletScopeOwnerArgs(scope), yieldId: integration.id }
+        : undefined;
+    },
+  },
+  rewardsSummary: {
+    query: YieldRewardsSummary,
+    args: ({ props, reads }: Current) =>
+      reads.wallet.ready && reads.wallet.connection.status === "connected"
+        ? {
+            address: reads.wallet.connection.address,
+            yieldId: props.integrationId,
+          }
+        : undefined,
+  },
+  campaignRewards: {
+    query: WalletCampaignRewards,
+    args: ({
+      props,
+      model,
+      reads,
+      queries,
+    }: Current & { queries: Pick<QueryResults, "campaigns"> }) => {
+      const scope = walletScope(reads.wallet);
+      return scope !== null &&
+        shownCampaign(queries.campaigns, props.integrationId, model.now) !==
+          null
+        ? walletScopeOwnerArgs(scope)
+        : undefined;
+    },
+  },
+};
+
+/** One Value Token's worth of a Share, for the position's Details. */
+type ShareConversion = Readonly<{
+  rate: BigNumber;
+  shareSymbol: string | undefined;
+  symbol: string;
+}>;
+
+/** What a position's page shows, derived from its queries. */
+export type PositionDetailsSources = Readonly<{
+  page: PositionDetailsPageState;
+  integration: EarnYieldWithProvider | null;
+  balancesByType: PositionBalancesByType | null;
+  /** Whether the position's balances are held through validators. */
+  validatorSource: boolean;
+  rate: PositionRate | null;
+  cancellingHandles: ReadonlySet<ConfidentialHandle>;
+  rewardsSummary: Presentable<Option.Option<Summary>, unknown>;
+  pricesStatus: Presentable<unknown, unknown>["_tag"];
+  /** Whether the position has encrypted balances to reveal, or revealed ones. */
+  revealState: "hidden" | "revealed" | null;
+  shareConversions: ReadonlyMap<TokenString, ShareConversion>;
+}>;
+
+const shareConversionsOf = (balancesByType: PositionBalancesByType | null) => {
+  const conversions = new Map<TokenString, ShareConversion>();
+  for (const balances of balancesByType?.values() ?? []) {
+    for (const balance of balances) {
+      const shareAmount = getVisibleShares(balance)?.amount;
+      if (!shareAmount || balance.token.isPoints) continue;
+      conversions.set(tokenString(balance.token), {
+        rate: shareAmount.dividedBy(balance.amount),
+        shareSymbol: balance.shareToken?.symbol,
+        symbol: balance.token.symbol,
+      });
+    }
+  }
+  return conversions;
+};
+
+/**
+ * A position's page sources from its queries' results, `now` being its
+ * presentation clock (null until it first ticked). It reads no shared value,
+ * so the page's subscriptions derive it too.
+ */
+export const positionDetailsSources = ({
+  props,
+  queries,
+  now,
+}: Readonly<{
+  props: PositionParams;
+  queries: QueryResults;
+  now: DateTime.Utc | null;
+}>): PositionDetailsSources => {
+  // The Yield with its provider and, once the clock ticked, campaign rate.
+  const yieldResult = toPresentable(
+    enrichedYieldOpportunity(
+      queries.opportunity,
+      queries.providers,
+      now === null
+        ? undefined
+        : liveCampaignRate(earningCampaigns(queries.campaigns, now))
+    )
+  );
+  const integration = presentedValue(yieldResult);
+  const handles = Option.getOrElse(
+    AsyncResult.value(queries.handles),
+    (): Query.Success<typeof RevealedHandles> => new Map()
+  );
+  const prices = Option.getOrNull(AsyncResult.value(queries.prices));
+  const valuations = revealedValuations(
+    integration === null ? [] : [integration],
+    prices
+  );
+  const position = toPresentable(
+    AsyncResult.map(queries.positions, ({ items }) =>
+      getPositionBalances(
+        getPositionData(
+          toPositionsData(
+            withRevealedBalances(
+              items.filter((item) => item.yieldId === props.integrationId),
+              handles,
+              valuations
+            )
+          ),
+          props.integrationId
+        ),
+        props.balanceId
+      )
+    )
+  );
+  const balances = presentedValue(position);
+  const balancesByType = balances
+    ? toPositionBalancesByType(balances.balances)
+    : null;
+  const flatBalances = [...(balancesByType?.values() ?? [])].flat();
+  const rate =
+    integration === null
+      ? null
+      : getPositionRate({
+          balanceRewardRate: balances?.rewardRate ?? null,
+          getShownCampaign: () =>
+            shownCampaign(queries.campaigns, integration.id, now),
+          canEarnCampaign: () => {
+            const status = Option.getOrNull(
+              Option.map(AsyncResult.value(queries.campaignRewards), (page) =>
+                getYieldCampaignRewards(page.items ?? [], integration.id)
+              )
+            )?.qualification?.status;
+            return status !== "not_eligible" && status !== "below_threshold";
+          },
+          validators:
+            balances?.type === "validators"
+              ? getHeldValidators(balances.balances)
+              : null,
+          yieldRewardRate: integration.rewardRate,
+        });
+
+  return {
+    page: resolvePositionDetailsPageState({
+      position,
+      // The exit's validators (23) are not read by the overview.
+      validatorsLoading: false,
+      yieldOpportunity: yieldResult,
+    }),
+    integration,
+    balancesByType,
+    validatorSource: balances?.type === "validators",
+    rate,
+    // Read locally: a failed lookup, even after an earlier success, just
+    // leaves the balances looking pending.
+    cancellingHandles: AsyncResult.isSuccess(queries.cancels)
+      ? queries.cancels.value
+      : new Set(),
+    rewardsSummary: toPresentable(
+      AsyncResult.map(queries.rewardsSummary, Option.fromNullishOr)
+    ),
+    pricesStatus: toPresentable(queries.prices)._tag,
+    revealState: getConfidentialRevealState(integration, flatBalances),
+    shareConversions: shareConversionsOf(balancesByType),
+  };
+};

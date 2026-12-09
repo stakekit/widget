@@ -17,6 +17,7 @@ import {
   CompactPositionsPage,
   PendingActionsCount,
 } from "../features/portfolio/pages.ts";
+import { CompactPositionDetailsPage } from "../features/position-details/pages.ts";
 import { trackEvent } from "../features/tracking/views.ts";
 import {
   type HeaderWalletControls,
@@ -220,6 +221,20 @@ const tabRoutes: Readonly<Record<DetailsTab, CompactRoute>> = {
   activity: CompactRoute.Activity(),
 };
 
+/** The position a route shows the page of; null for any other route. */
+const positionOf = (route: CompactRoute | DashboardRoute) => {
+  switch (route._tag) {
+    case "PositionDetails":
+    case "PositionSelectValidator":
+      return {
+        integrationId: route.params.integrationId,
+        balanceId: route.params.balanceId,
+      };
+    default:
+      return null;
+  }
+};
+
 /**
  * The Compact Layout's shell (spec §3): it holds the current route, follows
  * its own Router and shows the route's page in the frame, the tab pages
@@ -348,6 +363,29 @@ export const CompactLayoutNoDeps = Html.component({
             : null
         );
     };
+    const tabsPage = tab !== null && [
+      PendingActionsCount(h, {
+        key: "pending-actions",
+        onEmit: {
+          Counted: ({ count }) =>
+            CompactMessage.CountedPendingActions({ count }),
+        },
+      }),
+      CompactTabs(h, {
+        translator,
+        selected: tab,
+        pendingActionsCount,
+        onSelect: (selected) => CompactMessage.SelectedTab({ tab: selected }),
+        page: tabPage(tab),
+      }),
+    ];
+    const position = positionOf(route);
+    const positionPage =
+      position !== null &&
+      CompactPositionDetailsPage(h, {
+        key: `position:${position.integrationId}/${position.balanceId}`,
+        props: position,
+      });
     return layoutFrame(h, h.props, {
       width: "narrow",
       layout: "Compact",
@@ -365,26 +403,23 @@ export const CompactLayoutNoDeps = Html.component({
       }),
       onRevealed: CompactMessage.RevealedFrame(),
       onExitComplete: CompactMessage.ExitedPages(),
-      drawPage: (page) =>
-        page === "tabs" && tab !== null
-          ? [
-              PendingActionsCount(h, {
-                key: "pending-actions",
-                onEmit: {
-                  Counted: ({ count }) =>
-                    CompactMessage.CountedPendingActions({ count }),
-                },
-              }),
-              CompactTabs(h, {
-                translator,
-                selected: tab,
-                pendingActionsCount,
-                onSelect: (selected) =>
-                  CompactMessage.SelectedTab({ tab: selected }),
-                page: tabPage(tab),
-              }),
-            ]
-          : null,
+      // A leaving page has left its route, so each page draws only while
+      // its route shows.
+      drawPage: (
+        page
+      ): View.Input<
+        typeof CompactMessage.Type,
+        View.Requirements<readonly [typeof tabsPage, typeof positionPage]>
+      > => {
+        switch (page) {
+          case "tabs":
+            return tabsPage;
+          case "position-details":
+            return positionPage;
+          default:
+            return null;
+        }
+      },
     });
   },
 });

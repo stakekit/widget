@@ -64,13 +64,22 @@ export const trackPage = <Page extends TrackPageKey>(
   page: Page,
   ...properties: TrackPageArgs<Page>
 ): Subscription.Subscription<never, TrackingService> =>
-  Subscription.make(
-    "track-page",
-    [page, JSON.stringify(properties[0] ?? null)],
-    () =>
-      Stream.fromEffect(
-        TrackingService.use((tracking) =>
-          tracking.trackPageView(page, ...properties)
-        )
-      ).pipe(Stream.drain)
+  trackPageOf(page, JSON.stringify(properties[0] ?? null), ...properties);
+
+/**
+ * A page view reported once per `subject`, such as the yield a position's
+ * page shows: properties that change for the same subject, such as its name
+ * refetched, report nothing again. Declare it once the properties are known.
+ */
+export const trackPageOf = <Page extends TrackPageKey>(
+  page: Page,
+  subject: string,
+  ...properties: TrackPageArgs<Page>
+): Subscription.Subscription<never, TrackingService> =>
+  Subscription.make("track-page", [page, subject], () =>
+    Stream.fromEffect(
+      TrackingService.use((tracking) =>
+        tracking.trackPageView(page, ...properties)
+      )
+    ).pipe(Stream.drain)
   );

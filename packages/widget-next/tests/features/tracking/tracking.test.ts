@@ -10,6 +10,7 @@ import {
   TrackEvent,
   trackEvent,
   trackPage,
+  trackPageOf,
 } from "../../../src/features/tracking/components/tracking.ts";
 
 type Sent = ReadonlyArray<readonly [string, unknown]>;
@@ -105,6 +106,53 @@ layer(events.layer.pipe(Layer.provideMerge(TestHost.layer())))(
 
         assert.deepStrictEqual(events.sent().slice(1), [
           ["tabClicked", { selected: "positions" }],
+        ]);
+      })
+    );
+  }
+);
+
+/** A page reporting its view once per yield id, with the yield's name. */
+const SubjectPage = Html.component({
+  name: "SubjectPage",
+  model: Schema.Struct({ yieldId: Schema.String, yieldName: Schema.String }),
+  message: UiSchema.TaggedEnum({
+    Renamed: { name: Schema.String },
+    Moved: { yieldId: Schema.String },
+  }),
+}).make({
+  init: () => ({ yieldId: "a", yieldName: "Ethereum" }),
+  update: {
+    Renamed: ($, { name }) => $.evolve({ yieldName: () => name }),
+    Moved: ($, { yieldId }) => $.evolve({ yieldId: () => yieldId }),
+  },
+  subscriptions: ({ model }) => [
+    trackPageOf("positionDetails", model.yieldId, { yield: model.yieldName }),
+  ],
+  view: (h) => h.p.children("page"),
+});
+
+const subjects = recordingTracking();
+
+layer(subjects.layer.pipe(Layer.provideMerge(TestHost.layer())))(
+  "trackPageOf",
+  (it) => {
+    it.effect("reports once per subject, whatever its properties become", () =>
+      Effect.gen(function* () {
+        const root = yield* TestHost.mount(SubjectPage, {});
+        yield* TestHost.settle;
+
+        root.send({ _tag: "Renamed", name: "Ether" });
+        yield* TestHost.settle;
+        assert.deepStrictEqual(subjects.sent(), [
+          ["positionDetails", { yield: "Ethereum" }],
+        ]);
+
+        root.send({ _tag: "Moved", yieldId: "b" });
+        yield* TestHost.settle;
+        assert.deepStrictEqual(subjects.sent(), [
+          ["positionDetails", { yield: "Ethereum" }],
+          ["positionDetails", { yield: "Ether" }],
         ]);
       })
     );

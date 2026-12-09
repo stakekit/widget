@@ -11,9 +11,6 @@ export default {
     "tests/mocks/*.ts",
     // `#journey-adapter` resolves to it in the journeys-legacy project only.
     "tests/journeys/support/legacy/adapter.tsx",
-    // The rich-error opt-in (12) until the first Feature component opts in
-    // (15, 17); drop this entry then.
-    "src/queries/rich-error.ts!",
     // The Leave Confirmation dialog (15) until the wallet header (14) or
     // Steps (20) asks with it; drop this entry then.
     "src/features/leave-confirmation/views.ts!",
@@ -41,11 +38,16 @@ export default {
     // entries then.
     "src/features/borrow-transaction-flow/index.ts!",
     "src/features/borrow-transaction-flow/model/review.ts!",
-    // Portfolio's views (21) until Position Details (22) places the position
-    // page header, and its pages until the Dashboard Layout (28) mounts the
-    // Manage page; drop these entries then.
-    "src/features/portfolio/views.ts!",
+    // Portfolio's pages until the Dashboard Layout (28) mounts the Manage
+    // page, and Position Details' pages until it mounts the dashboard
+    // position page; drop these entries then.
     "src/features/portfolio/pages.ts!",
+    "src/features/position-details/pages.ts!",
+    // The overview model's header helpers, which the position header (22)
+    // reads once it is placed; drop this entry then.
+    "src/features/position-details/model/position-overview.ts!",
+    // Prices an action's amount (Position Details II, 23); drop then.
+    "src/features/position-details/model/priced-fiat.ts!",
   ],
   project: [
     "src/**/*.ts!",

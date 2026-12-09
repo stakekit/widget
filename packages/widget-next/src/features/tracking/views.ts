@@ -1,1 +1,6 @@
-export { TrackEvent, trackEvent, trackPage } from "./components/tracking.ts";
+export {
+  TrackEvent,
+  trackEvent,
+  trackPage,
+  trackPageOf,
+} from "./components/tracking.ts";
