@@ -24,8 +24,8 @@ import {
   type Translator,
   WidgetTranslation,
 } from "../services/translation/widget-translation.ts";
-import { WidgetNotice } from "../ui/index.ts";
 import { instanceLayer, walletLayer } from "./instance-layer.ts";
+import { ShellNotice } from "./shell-notice.ts";
 
 /** What the element hands a new Widget Instance (spec §4, §7). */
 export type InstanceSeed = Readonly<{
@@ -48,9 +48,14 @@ export const InstanceSeedSchema = Schema.declare(
 /** Something the widget cannot recover from: the root shows the notice. */
 export const InstanceEvents = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
+  /** The Layout's frame is open: the mount animation is done. */
+  MountAnimationComplete: {},
 });
 
-export const WalletScopeMessage = UiSchema.TaggedEnum({ FailedWallets: {} });
+export const WalletScopeMessage = UiSchema.TaggedEnum({
+  FailedWallets: {},
+  RevealedLayout: {},
+});
 
 const walletFailure = "The wallets could not start";
 
@@ -76,20 +81,41 @@ export const WalletScopeNoDeps = Html.component({
       $.set({ failed: true }).emit(
         InstanceEvents.Failed({ message: walletFailure })
       ),
+    RevealedLayout: ($) => $.emit(InstanceEvents.MountAnimationComplete()),
   },
   view: (h, { failed }) => {
+    const { configuration, translator } = h.reads.instance;
+    const { t } = translator;
     if (failed) {
-      const { t } = h.reads.instance.translator;
-      return WidgetNotice(h, {
+      return ShellNotice(h, {
+        translator,
+        layout: h.props.layout,
         testId: "widget-unavailable",
+        failure: true,
+        icon: "WarningIcon",
         title: t("help_modals.widget_unavailable.title"),
         description: t("help_modals.widget_unavailable.description"),
       });
     }
-    const props = { initialPath: h.props.initialPath };
+    const layout = {
+      props: {
+        initialPath: h.props.initialPath,
+        // The frame's opening is the mount animation; the Earn page's own
+        // step joins it with the shell (15).
+        revealOnMount: !(
+          configuration.mountAnimationStartsFinished ||
+          configuration.disableInitLayoutAnimation
+        ),
+        poweredByLabel: t("shared.powered_by_label"),
+        brandName: t("shared.stake_kit"),
+      },
+      onEmit: {
+        MountAnimationComplete: () => WalletScopeMessage.RevealedLayout(),
+      },
+    };
     return h.props.layout === "Dashboard"
-      ? DashboardLayout(h, { key: "Dashboard", props })
-      : CompactLayout(h, { key: "Compact", props });
+      ? DashboardLayout(h, { key: "Dashboard", ...layout })
+      : CompactLayout(h, { key: "Compact", ...layout });
   },
 });
 
@@ -188,6 +214,7 @@ export const WidgetInstanceState = Component.define({
 export const WidgetInstanceMessage = UiSchema.TaggedEnum({
   PressedCheckHealth: {},
   FailedWallets: { message: Schema.String },
+  RevealedLayout: {},
 });
 
 /** Checks the API's health again now, from the maintenance notice. */
@@ -217,13 +244,17 @@ export const WidgetInstanceNoDeps = Html.component({
     PressedCheckHealth: ($) => $.run(CheckHealth.make().pipe(Command.asNoop)),
     FailedWallets: ($, { message }) =>
       $.emit(InstanceEvents.Failed({ message })),
+    RevealedLayout: ($) => $.emit(InstanceEvents.MountAnimationComplete()),
   },
   view: (h) => {
     const { configuration, initParams, translator } = h.reads.instance;
     const { t } = translator;
     return isUnderMaintenance(h.queries.health)
-      ? WidgetNotice(h, {
+      ? ShellNotice(h, {
+          translator,
+          layout: configuration.layout,
           testId: "under-maintenance",
+          icon: "WrenchIcon",
           title: t("help_modals.under_maintenance.title"),
           description: t("help_modals.under_maintenance.description"),
           action: {
@@ -244,6 +275,8 @@ export const WidgetInstanceNoDeps = Html.component({
           onEmit: {
             Failed: ({ message }) =>
               WidgetInstanceMessage.FailedWallets({ message }),
+            MountAnimationComplete: () =>
+              WidgetInstanceMessage.RevealedLayout(),
           },
         });
   },

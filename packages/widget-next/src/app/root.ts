@@ -17,7 +17,8 @@ import {
   ThemeRoot,
   type ThemeSettings,
 } from "../ui/composition.ts";
-import { HostSlot, WidgetFrame, WidgetNotice } from "../ui/index.ts";
+import { HostSlot } from "../ui/index.ts";
+import { ShellNotice } from "./shell-notice.ts";
 import {
   type InstanceSeed,
   InstanceSeedSchema,
@@ -68,6 +69,8 @@ export const RootMessage = UiSchema.TaggedEnum({
   RequestedHelp: { type: Schema.Literals(helpTypes) },
   /** The Widget Instance failed; it shows the widget-unavailable notice. */
   FailedInstance: { message: Schema.String },
+  /** The Layout's frame is open (spec §7): the mount animation is done. */
+  MountAnimationComplete: {},
 });
 
 export const RootEvents = UiSchema.TaggedEnum({
@@ -77,6 +80,8 @@ export const RootEvents = UiSchema.TaggedEnum({
   },
   /** The element dispatches it as `yield-error`. */
   Failed: { message: Schema.String },
+  /** The element dispatches it as `yield-mount-animation-complete`. */
+  CompletedMountAnimation: {},
 });
 
 const TranslatorSchema = Schema.declare(
@@ -87,6 +92,8 @@ const TranslatorSchema = Schema.declare(
 const RootModel = Schema.Struct({
   selectedChainId: Schema.NullOr(Schema.Number),
   help: Schema.NullOr(Schema.Literals(helpTypes)),
+  /** Whether the mount animation is done; reported to the host once. */
+  mountAnimationComplete: Schema.Boolean,
   /** The copy of the notices shown without a Widget Instance. */
   translator: TranslatorSchema,
 });
@@ -121,11 +128,19 @@ export const chainStateOf = (
  * The widget-unavailable notice: the initial Host Configuration was
  * rejected, or the Widget Instance failed.
  */
-export const unavailableNotice = <M>(h: Html.H<M>, { t }: Translator) =>
-  WidgetNotice(h, {
+export const unavailableNotice = <M>(
+  h: Html.H<M>,
+  translator: Translator,
+  layout?: WidgetLayout
+) =>
+  ShellNotice(h, {
+    translator,
+    layout,
     testId: "widget-unavailable",
-    title: t("help_modals.widget_unavailable.title"),
-    description: t("help_modals.widget_unavailable.description"),
+    failure: true,
+    icon: "WarningIcon",
+    title: translator.t("help_modals.widget_unavailable.title"),
+    description: translator.t("help_modals.widget_unavailable.description"),
   });
 
 /**
@@ -193,10 +208,12 @@ const themeSettingsOf = (
 };
 
 /**
- * The root the element mounts (spec §4): the theme root, the frame and the
- * `footer` slot, and inside the frame the Widget Instance, or a notice when
- * there is none. It owns the state the host's methods change; a failure of
- * the Widget Instance becomes the widget-unavailable notice and `yield-error`.
+ * The root the element mounts (spec §4): the theme root with the Widget
+ * Instance, whose Layout draws the frame, or a notice in its own frame when
+ * there is none, and the `footer` slot below. It owns the state the host's
+ * methods change and the mount animation's end, which it reports once; a
+ * failure of the Widget Instance becomes the widget-unavailable notice and
+ * `yield-error`.
  * It hosts the operating system's display preferences.
  */
 const RootNoDeps = Html.component({
@@ -210,6 +227,7 @@ const RootNoDeps = Html.component({
   init: () => ({
     selectedChainId: null,
     help: null,
+    mountAnimationComplete: false,
     translator: standaloneTranslator(),
   }),
   update: {
@@ -225,48 +243,51 @@ const RootNoDeps = Html.component({
     },
     RequestedHelp: ($, { type }) => $.evolve({ help: type }),
     FailedInstance: ($, { message }) => $.emit(RootEvents.Failed({ message })),
+    MountAnimationComplete: ($) =>
+      $.model.mountAnimationComplete
+        ? $.model
+        : $.evolve({ mountAnimationComplete: true }).emit(
+            RootEvents.CompletedMountAnimation()
+          ),
   },
   view: (h, { translator }) => {
     const { state } = h.props;
     const content = () => {
       switch (state._tag) {
         case "Ready":
-          return [
-            HostSlot(h, { name: "chain-picker" }),
-            WidgetInstance(h, {
-              key: "instance",
-              props: { seed: state.seed, translator },
-              onEmit: {
-                Failed: ({ message }) =>
-                  RootMessage.FailedInstance({ message }),
-              },
-              onFailure: () =>
-                RootMessage.FailedInstance({
-                  message: "The widget failed unexpectedly",
-                }),
-              fallback: () => unavailableNotice(h, translator),
-            }),
-          ];
+          return WidgetInstance(h, {
+            key: "instance",
+            props: { seed: state.seed, translator },
+            onEmit: {
+              Failed: ({ message }) => RootMessage.FailedInstance({ message }),
+              MountAnimationComplete: () =>
+                RootMessage.MountAnimationComplete(),
+            },
+            onFailure: () =>
+              RootMessage.FailedInstance({
+                message: "The widget failed unexpectedly",
+              }),
+            fallback: () =>
+              unavailableNotice(h, translator, state.configuration.layout),
+          });
         case "Unavailable":
-          return [unavailableNotice(h, translator)];
+          return unavailableNotice(h, translator);
         case "Refused":
-          return [
-            WidgetNotice(h, {
-              testId: "widget-refused",
-              title: translator.tNext("widget_refused.title"),
-              description: translator.tNext("widget_refused.description"),
-            }),
-          ];
+          return ShellNotice(h, {
+            translator,
+            testId: "widget-refused",
+            failure: true,
+            icon: "WarningIcon",
+            title: translator.tNext("widget_refused.title"),
+            description: translator.tNext("widget_refused.description"),
+          });
       }
     };
     const ready = state._tag === "Ready" ? state.configuration : undefined;
     return ThemeRoot(h, {
       ...themeSettingsOf(state, h.reads.display.colorScheme),
       language: state._tag === "Unavailable" ? state.language : ready?.language,
-    }).children(
-      WidgetFrame(h, { layout: ready?.layout }).children(...content()),
-      HostSlot(h, { name: "footer" })
-    );
+    }).children(content(), HostSlot(h, { name: "footer" }));
   },
 });
 

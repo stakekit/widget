@@ -57,6 +57,38 @@ import {
 } from "./components/toggles.cases.ts";
 import { TooltipCases } from "./components/tooltip.cases.ts";
 import { VirtualListCases } from "./components/virtual-list.cases.ts";
+import { ActionCardCases } from "./patterns/action-card.cases.ts";
+import { AmountPanelCases } from "./patterns/amount-panel.cases.ts";
+import { AssetHeaderCases } from "./patterns/asset-header.cases.ts";
+import { EntranceCases } from "./patterns/entrance.cases.ts";
+import { ListSkeletonCases } from "./patterns/list-skeleton.cases.ts";
+import {
+  PageHeaderBackCases,
+  PageHeaderCases,
+} from "./patterns/page-header.cases.ts";
+import { PageTransitionCases } from "./patterns/page-transition.cases.ts";
+import {
+  PickerTriggerCases,
+  PickerTriggerPressCases,
+} from "./patterns/picker-trigger.cases.ts";
+import { SplitViewCases } from "./patterns/split-view.cases.ts";
+import { StandInCases } from "./patterns/stand-in.cases.ts";
+import {
+  EmptyStateActionCases,
+  EmptyStateCases,
+  ErrorStateCases,
+} from "./patterns/state-message.cases.ts";
+import {
+  CompleteSummaryCases,
+  CompleteSummaryOpenCases,
+  FlowStepsCases,
+  PositionSummaryCases,
+  ReviewSummaryCases,
+} from "./patterns/summaries.cases.ts";
+import {
+  WidgetFrameCases,
+  WidgetFrameMotionCases,
+} from "./patterns/widget-frame.cases.ts";
 import { BoxCases } from "./primitives/box.cases.ts";
 import { GridCases } from "./primitives/grid.cases.ts";
 import { IconCases } from "./primitives/icon.cases.ts";
@@ -133,6 +165,28 @@ export const designSystemCases: ReadonlyArray<GalleryCase> = [
   ...partCases("AnimatedNumber", AnimatedNumberCases),
   ...partCases("RichText", RichTextCases),
   ...partCases("EmbeddedPage", EmbeddedPageCases),
+  ...partCases("WidgetFrame", WidgetFrameCases),
+  ...partCases("WidgetFrame", WidgetFrameMotionCases),
+  ...partCases("PageTransition", PageTransitionCases),
+  ...partCases("Entrance", EntranceCases),
+  ...partCases("PageHeader", PageHeaderCases),
+  ...partCases("PageHeader", PageHeaderBackCases),
+  ...partCases("EmptyState", EmptyStateCases),
+  ...partCases("EmptyState", EmptyStateActionCases),
+  ...partCases("ErrorState", ErrorStateCases),
+  ...partCases("ListSkeleton", ListSkeletonCases),
+  ...partCases("StandIn", StandInCases),
+  ...partCases("AmountPanel", AmountPanelCases),
+  ...partCases("PickerTrigger", PickerTriggerCases),
+  ...partCases("PickerTrigger", PickerTriggerPressCases),
+  ...partCases("AssetHeader", AssetHeaderCases),
+  ...partCases("ActionCard", ActionCardCases),
+  ...partCases("PositionSummary", PositionSummaryCases),
+  ...partCases("ReviewSummary", ReviewSummaryCases),
+  ...partCases("FlowSteps", FlowStepsCases),
+  ...partCases("CompleteSummary", CompleteSummaryCases),
+  ...partCases("CompleteSummary", CompleteSummaryOpenCases),
+  ...partCases("SplitView", SplitViewCases),
 ];
 
 /** A theme the Cases are checked in. */

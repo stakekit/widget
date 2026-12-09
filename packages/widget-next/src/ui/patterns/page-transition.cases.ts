@@ -1,0 +1,65 @@
+import { Schema } from "effect";
+import { Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Case } from "effect/ui/testing";
+
+import { Button, Card, PageTransition, Stack, Text } from "../index.ts";
+import { DisplayPreferences } from "../theme/display-preferences.ts";
+
+const pages = ["Earn", "Positions", "Activity"] as const;
+
+const PagesMessage = UiSchema.TaggedEnum({
+  ClickedNextPage: {},
+  ExitedPage: {},
+});
+
+/**
+ * Route content that changes page on a button press, counting the exits it
+ * is told of. It hosts the display preferences, as the root does.
+ */
+const Pages = Html.component({
+  name: "PageTransitionCase",
+  props: Schema.Struct({
+    variant: Schema.Literals(["rise", "fade"]),
+    mode: Schema.Literals(["wait", "sync"]),
+  }),
+  model: Schema.Struct({ index: Schema.Number, exits: Schema.Number }),
+  message: PagesMessage,
+}).make({
+  init: () => ({ index: 0, exits: 0 }),
+  update: {
+    ClickedNextPage: ($) => $.evolve({ index: (index) => index + 1 }),
+    ExitedPage: ($) => $.evolve({ exits: (exits) => exits + 1 }),
+  },
+  view: (h, { index, exits }) =>
+    Stack(h, { gap: 16, align: "start" }).children(
+      Button(h, {
+        label: "Next page",
+        onPress: PagesMessage.ClickedNextPage(),
+      }),
+      Text(h, { as: "p", tone: "muted" }).children(`Exits: ${exits}`),
+      PageTransition(h, {
+        pageKey: pages[index % pages.length] ?? "Earn",
+        variant: h.props.variant,
+        mode: h.props.mode,
+        onExitComplete: PagesMessage.ExitedPage(),
+        page: (key) =>
+          Card(h).children(
+            Text(h, { variant: "heading", as: "h2" }).children(key)
+          ),
+      })
+    ),
+});
+
+// The next page rises in while the last one leaves, blurred and shrinking.
+const rise: Component.Props<typeof Pages> = { variant: "rise", mode: "sync" };
+// The last page leaves, blurred, before the next one fades in.
+const fadeAfterExit: Component.Props<typeof Pages> = {
+  variant: "fade",
+  mode: "wait",
+};
+
+export const PageTransitionCases = Case.make(
+  Component.provide(Pages, [DisplayPreferences]),
+  { rise: { props: rise }, fadeAfterExit: { props: fadeAfterExit } }
+);

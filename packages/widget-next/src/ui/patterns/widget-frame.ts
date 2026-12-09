@@ -1,0 +1,489 @@
+import * as stylex from "@stylexjs/stylex";
+import { Effect, Queue, Schema, Stream } from "effect";
+import { Mount, UiSchema } from "effect/ui";
+import type { View } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { Logo } from "../artwork/logo.ts";
+import { Stack } from "../primitives/stack.ts";
+import { Text, TextStrong } from "../primitives/text.ts";
+import { sx } from "../sx.ts";
+import { color } from "../tokens/color.stylex.ts";
+import { splitMarker } from "../tokens/container.stylex.ts";
+import { elevation } from "../tokens/elevation.stylex.ts";
+import { frameMotion, motionEasingCss } from "../tokens/motion-timing.ts";
+import { gutter } from "../tokens/presentation.stylex.ts";
+import { radius } from "../tokens/radius.stylex.ts";
+import {
+  containerWidth,
+  frameMaxWidth,
+  frameMinHeight,
+} from "../tokens/size.stylex.ts";
+import { space } from "../tokens/space.stylex.ts";
+import { font } from "../tokens/typography.stylex.ts";
+
+/**
+ * Whether and when the frame grows open on mount: `none` shows it at its
+ * height at once; `waiting` holds it closed; `ready` grows it open.
+ */
+const Reveal = Schema.Literals(["none", "waiting", "ready"]);
+type Reveal = typeof Reveal.Type;
+
+const MotionArgs = {
+  pageKey: Schema.NullOr(Schema.String),
+  reveal: Reveal,
+  revealed: Schema.Boolean,
+};
+type MotionArgs = Schema.Struct<typeof MotionArgs>["Type"];
+
+/** The `split` container size in pixels. */
+const splitWidth = Number.parseFloat(containerWidth.split);
+
+/** Whether the frame can animate its height: it names pages or reveals. */
+const animates = (args: Pick<MotionArgs, "pageKey" | "reveal">) =>
+  args.pageKey !== null || args.reveal !== "none";
+
+/**
+ * The frame's height and marks, kept on the element: it grows open from no
+ * height once the reveal is ready, and reports `opened` once open (at once
+ * without a reveal or motion); on a page change it eases to the new page's
+ * height until the content holds still for the settle time, growing at once
+ * and shrinking only once a smaller height has held for the shrink delay, so
+ * the moment between pages never dips it. Otherwise the frame fits its
+ * content as laid out. It also keeps `data-sk-split` while the frame is at
+ * least the `split` container size wide, marked in the next animation frame
+ * after a resize (marking within the observation would resize the frame
+ * again in the same delivery, which ends the loop with an error on the
+ * host's window), and `data-fills-viewport` while it is as wide as the
+ * viewport. Under reduced motion (read from the media query, live) nothing
+ * moves: the frame opens at once and fits its content.
+ */
+const FrameHeight = Mount.makeStream(
+  "FrameHeight",
+  { args: MotionArgs },
+  (frame: HTMLElement, initial, changes) =>
+    Stream.callback<"opened">((queue) => {
+      const content = frame.firstElementChild;
+      const view = frame.ownerDocument.defaultView;
+      if (!(content instanceof HTMLElement) || view === null) {
+        return Effect.void;
+      }
+      const motionQuery = view.matchMedia("(prefers-reduced-motion: reduce)");
+      let current = initial;
+      let reported = false;
+      let contentHeight: number | undefined;
+      let animation: Animation | undefined;
+      let opening = false;
+      let change: { shown: number } | null = null;
+      let settleTimer = 0;
+      let shrinkTimer = 0;
+      let splitFrame = 0;
+
+      /** Open without growing: no reveal, or ready without motion. */
+      const opensAtOnce = (args: MotionArgs) =>
+        args.reveal === "none" ||
+        (args.reveal === "ready" && motionQuery.matches);
+      const report = () => {
+        if (reported || current.revealed) return;
+        reported = true;
+        Queue.offerUnsafe(queue, "opened");
+      };
+      /** Eases the frame from its drawn height to `to` px over `duration`. */
+      const ease = (to: number, duration: number) => {
+        const from = frame.getBoundingClientRect().height;
+        animation?.cancel();
+        frame.style.height = `${to}px`;
+        const next = frame.animate(
+          [{ height: `${from}px` }, { height: `${to}px` }],
+          { duration, easing: motionEasingCss }
+        );
+        animation = next;
+        return next;
+      };
+      const release = () => {
+        animation?.cancel();
+        animation = undefined;
+        frame.style.height = "";
+      };
+      const grow = () => {
+        const to = content.getBoundingClientRect().height;
+        opening = true;
+        ease(to, frameMotion.reveal).finished.then(
+          () => {
+            if (animation?.playState === "finished" && opening) report();
+          },
+          () => undefined
+        );
+      };
+      const endChange = () => {
+        window.clearTimeout(settleTimer);
+        window.clearTimeout(shrinkTimer);
+        change = null;
+        release();
+      };
+      const settle = () => {
+        window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(endChange, frameMotion.pageSettle);
+      };
+      const startChange = () => {
+        const from = change?.shown ?? contentHeight;
+        if (from === undefined) return;
+        change = { shown: from };
+        animation?.cancel();
+        frame.style.height = `${from}px`;
+        settle();
+      };
+      const show = (height: number) => {
+        if (change === null) return;
+        change.shown = height;
+        ease(height, frameMotion.page);
+      };
+      const onContentResize = (height: number) => {
+        contentHeight = height;
+        if (opening) {
+          grow();
+          return;
+        }
+        if (change === null) return;
+        settle();
+        window.clearTimeout(shrinkTimer);
+        if (height >= change.shown) show(height);
+        else {
+          shrinkTimer = window.setTimeout(
+            () => show(height),
+            frameMotion.pageShrinkDelay
+          );
+        }
+      };
+      const markSplit = (width: number) =>
+        frame.toggleAttribute("data-sk-split", width >= splitWidth);
+      const markFills = () =>
+        frame.toggleAttribute(
+          "data-fills-viewport",
+          frame.getBoundingClientRect().width >=
+            frame.ownerDocument.documentElement.clientWidth - 0.5
+        );
+      // Reduced motion turning on ends what moves and opens a frame that is
+      // ready.
+      const onMotionChange = () => {
+        if (!motionQuery.matches) return;
+        endChange();
+        opening = false;
+        if (opensAtOnce(current)) report();
+      };
+      const onChange = (next: MotionArgs) => {
+        const previous = current;
+        current = next;
+        if (next.revealed) {
+          if (opening) {
+            opening = false;
+            release();
+          }
+        } else if (opensAtOnce(next)) report();
+        else if (
+          next.reveal === "ready" &&
+          previous.reveal !== "ready" &&
+          !opening
+        ) {
+          grow();
+        }
+        if (!animates(next) || motionQuery.matches) endChange();
+        else if (next.pageKey !== previous.pageKey && next.revealed) {
+          startChange();
+        }
+      };
+
+      return Effect.acquireRelease(
+        Effect.sync(() => {
+          markSplit(Number.parseFloat(getComputedStyle(frame).width));
+          markFills();
+          const frameObserver = new ResizeObserver(([entry]) => {
+            const width = entry?.contentBoxSize[0]?.inlineSize;
+            markFills();
+            if (width === undefined) return;
+            view.cancelAnimationFrame(splitFrame);
+            splitFrame = view.requestAnimationFrame(() => markSplit(width));
+          });
+          frameObserver.observe(frame);
+          const contentObserver = new ResizeObserver(([entry]) => {
+            const height = entry?.borderBoxSize[0]?.blockSize;
+            if (height !== undefined) onContentResize(height);
+          });
+          contentObserver.observe(content);
+          view.addEventListener("resize", markFills);
+          motionQuery.addEventListener("change", onMotionChange);
+          if (opensAtOnce(current)) report();
+          else if (current.reveal === "ready" && !current.revealed) grow();
+          return { frameObserver, contentObserver };
+        }).pipe(
+          Effect.tap(() =>
+            Effect.forkScoped(
+              Stream.runForEach(changes, (next) =>
+                Effect.sync(() => onChange(next))
+              )
+            )
+          )
+        ),
+        ({ frameObserver, contentObserver }) =>
+          Effect.sync(() => {
+            frameObserver.disconnect();
+            contentObserver.disconnect();
+            view.removeEventListener("resize", markFills);
+            motionQuery.removeEventListener("change", onMotionChange);
+            view.cancelAnimationFrame(splitFrame);
+            window.clearTimeout(settleTimer);
+            window.clearTimeout(shrinkTimer);
+            animation?.cancel();
+          })
+      );
+    })
+);
+
+const FrameMessage = UiSchema.TaggedEnum({ Opened: {} });
+
+const FrameEvents = UiSchema.TaggedEnum({
+  /** The frame is open: its reveal ended, or it opened without one. */
+  Revealed: {},
+});
+
+/**
+ * The frame's height motion (see `FrameHeight`). Headless: `WidgetFrame`
+ * draws it. A component: it owns whether the frame has opened.
+ */
+const FrameMotion = Html.component({
+  name: "WidgetFrame",
+  props: Schema.Struct({
+    pageKey: Schema.NullOr(Schema.String),
+    reveal: Reveal,
+  }),
+  model: Schema.Struct({ revealed: Schema.Boolean }),
+  message: FrameMessage,
+  events: FrameEvents,
+}).make({
+  init: () => ({ revealed: false }),
+  update: {
+    Opened: ($) =>
+      $.model.revealed
+        ? $.model
+        : $.set({ revealed: true }).emit(FrameEvents.Revealed()),
+  },
+  parts: (p, model) => {
+    const { pageKey, reveal } = p.props;
+    const args: MotionArgs = {
+      pageKey,
+      reveal,
+      revealed: model.revealed,
+    };
+    return {
+      /** Held at no height until it has grown open (`FrameHeight`). */
+      closed: !model.revealed && reveal !== "none",
+      /** The content keeps its own height, which the frame eases to. */
+      measured: animates(args),
+      frame: p.part("div", (b) =>
+        b.onMount(
+          FrameHeight(args).pipe(Mount.map(() => FrameMessage.Opened()))
+        )
+      ),
+    };
+  },
+});
+
+type FrameWidth = keyof typeof widthStyles;
+
+/**
+ * The Widget's shell: a rounded canvas that holds the header and the page at
+ * the gutter inset, and the "Powered by" footer; the host's only styling hook
+ * (`::part(frame)`, spec §2). As wide as the viewport, such as on a phone, it
+ * drops its corners and edge and meets the screen's. It is a size container,
+ * so what it holds lays out by the frame's width, not the page's, and from
+ * the `split` container size up it carries `data-sk-split` (`splitMarker`).
+ * It can ease its height between pages and grow open on mount; neither moves
+ * under reduced motion. A component: it owns whether it has opened, and
+ * sends `onRevealed` once open.
+ */
+export const WidgetFrame = <M>(
+  h: Html.H<M>,
+  {
+    width = "narrow",
+    pageKey,
+    reveal = "none",
+    onRevealed,
+    layout,
+    header,
+    poweredByLabel,
+    brandName,
+    page,
+  }: Readonly<{
+    /**
+     * `narrow` caps the frame at the `sm` container size and centers it;
+     * `wide` fills the width it is given up to a split-view frame's width and
+     * centers it, and below the `split` container size holds its header and
+     * page in one centred column no wider than the `md` container size, the
+     * stacked split view's; `full` fills the width it is given. `narrow` and
+     * `wide` keep a least height, so short pages and states don't shrink the
+     * Widget.
+     */
+    width?: FrameWidth;
+    /**
+     * Names the page shown. When it changes, the frame's height eases to the
+     * new page's for as long as the page is settling in, rather than
+     * jumping. Unset, the frame never eases between pages.
+     */
+    pageKey?: string | undefined;
+    /**
+     * On mount the frame grows open from no height once `ready`, such as
+     * when the first page can show; `waiting` holds it closed. `none` (the
+     * default) shows the frame at its height at once.
+     */
+    reveal?: Reveal;
+    /**
+     * Sent once the frame is open: when the opening ends, once `ready`
+     * without motion, or on mount without a reveal.
+     */
+    onRevealed?: NoInfer<M> | undefined;
+    /** Rendered as `data-layout`. */
+    layout?: string | undefined;
+    /** Above the page, such as the wallet controls and tabs. */
+    header?: View.Input<M>;
+    /** The footer's text before the brand name, such as "Powered by". */
+    poweredByLabel: string;
+    /** The brand the footer names after the label, such as "StakeKit". */
+    brandName: string;
+    /** The page. */
+    page: View.Input<M>;
+  }>
+) =>
+  FrameMotion(h, {
+    props: { pageKey: pageKey ?? null, reveal },
+    onEmit: { Revealed: () => onRevealed },
+    view: (widgetFrame) =>
+      widgetFrame
+        .frame(h.div)
+        .attrs({ part: "frame", "data-sk-frame": "", "data-layout": layout })
+        .pipe(
+          sx([
+            styles.root,
+            widthStyles[width],
+            widgetFrame.closed && styles.closed,
+            splitMarker,
+          ])
+        )
+        .children(
+          h.div
+            .pipe(
+              sx([
+                styles.content,
+                minHeightStyles[width],
+                widgetFrame.measured && styles.measured,
+              ])
+            )
+            .children(
+              header !== undefined &&
+                h.div
+                  .pipe(sx([styles.header, columnStyles[width]]))
+                  .children(header),
+              h.div.pipe(sx([styles.page, columnStyles[width]])).children(page),
+              // Not a `footer`: the host page owns its contentinfo landmark.
+              h.div.pipe(sx(styles.footer)).children(
+                Stack(h, {
+                  direction: "row",
+                  align: "center",
+                  justify: "center",
+                  gap: 4,
+                }).children(
+                  Text(h, { variant: "caption", tone: "muted" }).children(
+                    `${poweredByLabel} `,
+                    TextStrong(h).children(brandName)
+                  ),
+                  Logo(h, { size: "sm" })
+                )
+              )
+            )
+        ),
+  });
+
+const styles = stylex.create({
+  root: {
+    borderRadius: {
+      default: radius.shell,
+      ":is([data-fills-viewport])": 0,
+    },
+    marginInline: "auto",
+    overflow: "hidden",
+    backgroundColor: color.background,
+    // As wide as the viewport, the frame meets the screen's edges: no
+    // corners, no shadow or edge around it.
+    boxShadow: {
+      default: elevation.shell,
+      ":is([data-fills-viewport])": "none",
+    },
+    boxSizing: "border-box",
+    color: color.text,
+    containerType: "inline-size",
+    display: "flex",
+    flexDirection: "column",
+    fontFamily: font.sans,
+    position: "relative",
+  },
+  // Closed until it has grown open; under reduced motion it never closes.
+  closed: {
+    height: { default: 0, "@media (prefers-reduced-motion: reduce)": "auto" },
+  },
+  content: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+  },
+  // Measured, the content keeps its own height, which the frame eases to.
+  measured: { flexGrow: 0, flexShrink: 0 },
+  header: {
+    paddingInline: gutter.size,
+    flexShrink: 0,
+    paddingTop: gutter.size,
+  },
+  page: {
+    gap: gutter.size,
+    paddingInline: gutter.size,
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+    paddingTop: gutter.size,
+  },
+  footer: {
+    paddingBlock: space[12],
+    flexShrink: 0,
+  },
+});
+
+const widthStyles = stylex.create({
+  narrow: { maxWidth: containerWidth.sm, width: "100%" },
+  wide: { maxWidth: frameMaxWidth.wide, width: "100%" },
+  full: { width: "100%" },
+});
+
+// The header and the page share one column: until the frame splits a `wide`
+// frame centres it at the stacked split view's width, so the tabs and wallet
+// controls line up with the page under them.
+const columnStyles = stylex.create({
+  narrow: {},
+  wide: {
+    marginInline: "auto",
+    boxSizing: "border-box",
+    maxWidth: {
+      default: `calc(${containerWidth.md} + 2 * ${gutter.size})`,
+      [stylex.when.ancestor("[data-sk-split]", splitMarker)]: "none",
+    },
+    width: "100%",
+  },
+  full: {},
+});
+
+// On the content, not the frame, so the frame can still grow open from no
+// height; the page grows into the space, and the footer stays at the foot.
+const minHeightStyles = stylex.create({
+  narrow: { minHeight: frameMinHeight.narrow },
+  wide: { minHeight: frameMinHeight.wide },
+  full: { minHeight: null },
+});

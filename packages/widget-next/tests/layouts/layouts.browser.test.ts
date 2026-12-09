@@ -14,11 +14,18 @@ import { HostWindow } from "../../src/services/navigation/router.ts";
 
 const page = Locator.attr("data-page");
 
+const frame = {
+  revealOnMount: false,
+  poweredByLabel: "Powered by",
+  brandName: "StakeKit",
+};
+
 describe("CompactLayout", () => {
   it.effect("starts at its initial route and follows the Router", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(CompactLayoutNoDeps, {
         initialPath: "/activity/action-1",
+        ...frame,
       });
       assert.strictEqual(s.model.route._tag, "ActivityAction");
 
@@ -37,6 +44,7 @@ layer(
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(CompactLayout, {
         initialPath: "/review",
+        ...frame,
       });
       yield* play.expect(page).toHaveAttribute("data-page", "flow:Earn");
     })
@@ -46,6 +54,7 @@ layer(
     Effect.gen(function* () {
       const dashboard = yield* HtmlPlay.make(DashboardLayout, {
         initialPath: "/borrow",
+        ...frame,
       });
       yield* dashboard.expect(page).toHaveAttribute("data-page", "borrow");
     })
@@ -55,6 +64,7 @@ layer(
     Effect.gen(function* () {
       const compact = yield* HtmlPlay.make(CompactLayout, {
         initialPath: "/borrow",
+        ...frame,
       });
       yield* compact.expect(page).toHaveAttribute("data-page", "tabs");
     })

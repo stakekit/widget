@@ -324,31 +324,7 @@ describe("chain state and methods", () => {
   });
 });
 
-describe("slots and part", () => {
-  it("projects the chain-picker slot inside the frame and the footer below it", async () => {
-    const picker = document.createElement("select");
-    const footer = document.createElement("button");
-    footer.textContent = "Get in touch";
-    const widget = await mountYieldWidget(base, {
-      slots: { "chain-picker": picker, footer },
-    });
-
-    const frame = widget.frame();
-    const chainSlot = widget.root.querySelector<HTMLSlotElement>(
-      'slot[name="chain-picker"]'
-    );
-    const footerSlot = widget.root.querySelector<HTMLSlotElement>(
-      'slot[name="footer"]'
-    );
-    expect(chainSlot?.assignedElements()).toEqual([picker]);
-    expect(frame?.contains(chainSlot ?? null)).toBe(true);
-    expect(footerSlot?.assignedElements()).toEqual([footer]);
-    expect(frame?.contains(footerSlot ?? null)).toBe(false);
-    expect(footer.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-      frame?.getBoundingClientRect().bottom ?? Infinity
-    );
-  });
-
+describe("part", () => {
   it("exposes the frame as the only part", async () => {
     const widget = await mountYieldWidget(base);
 

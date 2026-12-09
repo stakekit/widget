@@ -24,8 +24,10 @@ import { entryLoadFiles, readManifest } from "./entry-load.ts";
 // 0.489 MB: the Design System foundations (issue 07: color schemes,
 // Appearance Presets and their color derivation, the theme root, the
 // primitives and the icon set's path data) added 0.012 MB to the frame
-// every Widget Instance renders.
-const budget = { entry: "src/define.ts", maxGzipBytes: 505_000 } as const;
+// every Widget Instance renders. Raised on 2026-12-09 from 0.505 MB,
+// measured at 0.511 MB: the Layouts now draw the real `WidgetFrame` around a
+// `PageTransition` (issue 10), and the notices `EmptyState`/`ErrorState`.
+const budget = { entry: "src/define.ts", maxGzipBytes: 525_000 } as const;
 
 const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(3)} MB`;
 const read = (file: string) => readFile(join(packageRoot, "dist", file));

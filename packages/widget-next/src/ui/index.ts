@@ -47,12 +47,23 @@ export { Text, TextBreak, TextMark, TextStrong } from "./primitives/text.ts";
 export type { TypeRole } from "./primitives/type-role.ts";
 export type { Tone } from "./tone.ts";
 export { VisuallyHidden } from "./primitives/visually-hidden.ts";
-export {
-  HostSlot,
-  PageOutlet,
-  WidgetFrame,
-  WidgetNotice,
-} from "./widget-frame.ts";
+export { HostSlot } from "./primitives/host-slot.ts";
+export { ActionCard } from "./patterns/action-card.ts";
+export { AmountPanel } from "./patterns/amount-panel.ts";
+export { AssetHeader } from "./patterns/asset-header.ts";
+export { CompleteSummary } from "./patterns/complete-summary.ts";
+export { Entrance } from "./patterns/entrance.ts";
+export { FlowSteps } from "./patterns/flow-steps.ts";
+export { ListSkeleton } from "./patterns/list-skeleton.ts";
+export { PageHeader } from "./patterns/page-header.ts";
+export { PageTransition } from "./patterns/page-transition.ts";
+export { PickerTrigger } from "./patterns/picker-trigger.ts";
+export { PositionSummary } from "./patterns/position-summary.ts";
+export { ReviewSummary } from "./patterns/review-summary.ts";
+export { SplitView } from "./patterns/split-view.ts";
+export { StandIn } from "./patterns/stand-in.ts";
+export { EmptyState, ErrorState } from "./patterns/state-message.ts";
+export { WidgetFrame } from "./patterns/widget-frame.ts";
 export { AlertDialog } from "./components/alert-dialog.ts";
 export { InfoTip } from "./components/info-tip.ts";
 export { Modal } from "./components/modal.ts";

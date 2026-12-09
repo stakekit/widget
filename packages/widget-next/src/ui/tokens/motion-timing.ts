@@ -51,3 +51,22 @@ export const cubicBezier = (x1: number, y1: number, x2: number, y2: number) => {
 
 /** The `motion.easing` token's curve. */
 export const motionEasing = cubicBezier(...motionEasingPoints);
+
+/** The `motion.easing` token as a CSS timing function, for `element.animate`. */
+export const motionEasingCss = `cubic-bezier(${motionEasingPoints.join(", ")})`;
+
+/**
+ * The Widget frame's height motion, in ms: `reveal`, how long the frame takes
+ * to grow open on mount; `page`, how long it eases to a new page's height
+ * (the `motion.slow` token); `pageSettle`, how long the frame's content must
+ * hold its height after a page change before the frame stops easing to it,
+ * which covers the old page's exit and the new page's first layout;
+ * `pageShrinkDelay`, how long a smaller height must hold during a page change
+ * before the frame shrinks to it, so a moment between pages does not dip it.
+ */
+export const frameMotion = {
+  reveal: 600,
+  page: 320,
+  pageSettle: 600,
+  pageShrinkDelay: 200,
+} as const;

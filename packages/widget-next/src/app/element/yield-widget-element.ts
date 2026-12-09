@@ -414,6 +414,8 @@ export class YieldWidgetElement extends HTMLElement {
               return this.#dispatchChainState(event);
             case "Failed":
               return this.#dispatch("yield-error", { message: event.message });
+            case "CompletedMountAnimation":
+              return this.#dispatch("yield-mount-animation-complete", null);
           }
         },
         // The root itself failed: nothing of it can render the notice.

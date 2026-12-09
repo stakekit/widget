@@ -111,6 +111,12 @@ export const mountRoot = (
             return dispatchHostEvent(host, "yield-error", {
               message: event.message,
             });
+          case "CompletedMountAnimation":
+            return dispatchHostEvent(
+              host,
+              "yield-mount-animation-complete",
+              null
+            );
         }
       },
       fallback: (_failure, h) => {

@@ -15,8 +15,34 @@ export const motion = stylex.defineVars({
   halo: { default: "2400ms", [REDUCED_MOTION]: "0ms" },
   // Starts a second halo half a breath in, so the ripples alternate.
   haloEcho: { default: "-1200ms", [REDUCED_MOTION]: "0ms" },
+  // Content entering the Widget: on its first mount it waits for the frame
+  // to open and drops in slowly; later it drops in briefly.
+  entranceDelay: { default: "800ms", [REDUCED_MOTION]: "0ms" },
+  entranceFirst: { default: "1000ms", [REDUCED_MOTION]: "0ms" },
+  entranceLater: { default: "300ms", [REDUCED_MOTION]: "0ms" },
+  // A completed action's success ring starts once its check has drawn:
+  // `base` (the check's delay) plus `slow` (its draw).
+  beatDelay: { default: "520ms", [REDUCED_MOTION]: "0ms" },
   easing: "cubic-bezier(0.2, 0, 0, 1)",
   // Constant speed, for motion that loops, such as a spinner.
   linear: "linear",
   press: { default: "scale(0.98)", [REDUCED_MOTION]: "none" },
+});
+
+/**
+ * How far content moves as it enters and how a page changes as it leaves:
+ * a page rises into place and leaves blurred and shrinking; content that
+ * enters the Widget drops in from further up on the first mount; a
+ * completed action's mark grows in and its success ring beats out.
+ */
+export const motionTravel = stylex.defineConsts({
+  pageRise: "translateY(-12px)",
+  pageShrink: "scale(0.96)",
+  pageBlur: "blur(8px)",
+  entranceFirstRise: "translateY(-40px)",
+  entranceLaterRise: "translateY(-10px)",
+  // A completed action's mark grows in from here, and its success ring
+  // beats out to there.
+  markGrow: "scale(0.6)",
+  beatOut: "scale(1.45)",
 });
