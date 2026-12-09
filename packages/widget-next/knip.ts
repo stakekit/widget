@@ -1,11 +1,21 @@
 import type { KnipConfig } from "knip";
 
 export default {
-  entry: ["vite/*.ts!", "tests/**/*.test.ts", "tests/package-types/*.ts"],
+  entry: [
+    "vite/*.ts!",
+    "tests/**/*.test.ts",
+    "tests/package-types/*.ts",
+    // Copied with the journeys (02); the Query and Play tests of later issues
+    // read the rest of them.
+    "tests/fixtures/*.ts",
+    "tests/mocks/*.ts",
+    // `#journey-adapter` resolves to it in the journeys-legacy project only.
+    "tests/journeys/support/legacy/adapter.tsx",
+  ],
   project: [
     "src/**/*.ts!",
     "scripts/**/*.{ts,mts}",
-    "tests/**/*.ts",
+    "tests/**/*.{ts,tsx}",
     "vite/**/*.ts!",
   ],
   // The Effect language service runs inside effect-tsgo, configured in

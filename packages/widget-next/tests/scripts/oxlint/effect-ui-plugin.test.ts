@@ -39,13 +39,30 @@ tester.run(
   plugin.rules["no-react-or-atom-import"],
   {
     valid: [],
-    invalid: [testFile, `${root}scripts/architecture/check.ts`].map(
-      (filename) => ({
-        code: 'import { render } from "react-dom"',
-        filename,
-        errors: 1,
-      })
-    ),
+    invalid: [
+      testFile,
+      `${root}scripts/architecture/check.ts`,
+      `${root}tests/journeys/support/host.tsx`,
+    ].map((filename) => ({
+      code: 'import { render } from "react-dom"',
+      filename,
+      errors: 1,
+    })),
+  }
+);
+
+tester.run(
+  "no-react-or-atom-import outside the journey harness's React parts",
+  plugin.rules["no-react-or-atom-import"],
+  {
+    valid: [
+      `${root}tests/journeys/support/legacy/adapter.tsx`,
+      `${root}tests/journeys/support/react-hosts/host-dialogs.tsx`,
+    ].map((filename) => ({
+      code: 'import { createRoot } from "react-dom/client"',
+      filename,
+    })),
+    invalid: [],
   }
 );
 

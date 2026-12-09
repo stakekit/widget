@@ -3,16 +3,24 @@ import path from "node:path";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig, mergeConfig } from "vitest/config";
 
+import { getConfig as getLegacyViteConfig } from "../../widget/vite/vite.config.base.ts";
 import { stylexPlugin } from "./stylex.ts";
-import { baseConfig, packageRoot } from "./vite.config.base.ts";
+import {
+  baseConfig,
+  legacyPackageRoot,
+  packageRoot,
+} from "./vite.config.base.ts";
 
 const browserTestPattern = "tests/**/*.browser.test.ts";
 const distTestPattern = "tests/**/*.dist.browser.test.ts";
 /** The element's tests also run in WebKit (Safari is in the browser floor). */
 const elementTestPattern = "tests/app/element/**/*.browser.test.ts";
+const journeysDir = path.join(packageRoot, "tests/journeys");
+const journeySupport = path.join(journeysDir, "support");
 
-const testCacheDir = (project: "browser" | "dist" | "unit") =>
-  path.resolve(packageRoot, "node_modules", ".vite", project);
+const testCacheDir = (
+  project: "browser" | "dist" | "journeys-legacy" | "journeys-next" | "unit"
+) => path.resolve(packageRoot, "node_modules", ".vite", project);
 
 // Every host but the Vitest server resolves to nothing, so images, fonts and
 // scripts never reach the real network.
@@ -31,6 +39,68 @@ const browser = {
   viewport: { width: 800, height: 900 },
   provider: chromium,
 } as const;
+
+/**
+ * What both journey projects share: the copied journeys (`tests/journeys`),
+ * run two files at a time as the old browser project runs them. More than
+ * two at once starves Playwright's user events on a 10-core machine, and CI
+ * runners have four cores.
+ */
+const journeyTest = (adapter: "legacy" | "next") => ({
+  name: `journeys-${adapter}`,
+  dir: journeysDir,
+  include: ["**/*.browser.test.ts"],
+  maxWorkers: 2,
+  testTimeout: 20_000,
+  browser: { ...browser, instances: [{ browser: "chromium" as const }] },
+});
+
+/** `mountWidget`'s adapter for a journey project (`tests/journeys/support`). */
+const journeyAdapter = (file: string) => ({
+  find: /^#journey-adapter$/,
+  replacement: path.join(journeySupport, file),
+});
+
+/**
+ * `journeys-legacy` compiles the old package's source with its own Vite
+ * config (React, React Compiler, StyleX with runtime injection, Node
+ * polyfills, its dependency pre-bundling), rooted at the old package as its
+ * browser project is. The legacy adapter renders `SKApp` from it.
+ */
+const legacyJourneysProject = mergeConfig(
+  getLegacyViteConfig(undefined, { stylexInjection: "runtime" })({
+    command: "serve",
+    mode: "test",
+  }),
+  {
+    cacheDir: testCacheDir("journeys-legacy"),
+    resolve: {
+      alias: [
+        ...baseConfig.resolve.alias,
+        journeyAdapter("legacy/adapter.tsx"),
+      ],
+      // The mock wallets are built from the same wagmi and viem as the old
+      // Widget that connects them.
+      dedupe: ["@wagmi/connectors", "@wagmi/core", "viem", "wagmi"],
+    },
+    server: {
+      fs: {
+        allow: [
+          packageRoot,
+          legacyPackageRoot,
+          path.resolve(packageRoot, "..", "..", "node_modules"),
+        ],
+      },
+    },
+    test: {
+      ...journeyTest("legacy"),
+      setupFiles: [
+        path.join(journeySupport, "legacy/setup.ts"),
+        path.join(journeySupport, "setup.ts"),
+      ],
+    },
+  }
+);
 
 export default mergeConfig(
   baseConfig,
@@ -67,7 +137,7 @@ export default mergeConfig(
             // a 10-core machine, and CI runners have four cores.
             maxWorkers: 2,
             include: [browserTestPattern],
-            exclude: [distTestPattern],
+            exclude: [distTestPattern, "tests/journeys/**"],
             testTimeout: 20_000,
             browser: {
               ...browser,
@@ -99,6 +169,23 @@ export default mergeConfig(
                 { browser: "webkit", provider: playwright() },
               ],
             },
+          },
+        },
+        legacyJourneysProject,
+        {
+          extends: true,
+          cacheDir: testCacheDir("journeys-next"),
+          plugins: [stylexPlugin("runtime")],
+          optimizeDeps: {
+            include: ["@effect/vitest", "@stylexjs/stylex/lib/stylex-inject"],
+          },
+          // The old package's `.env.test` holds the API settings the
+          // journeys and the `#legacy` config read.
+          envDir: legacyPackageRoot,
+          resolve: { alias: [journeyAdapter("next/adapter.ts")] },
+          test: {
+            ...journeyTest("next"),
+            setupFiles: [path.join(journeySupport, "setup.ts")],
           },
         },
       ],

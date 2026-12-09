@@ -55,9 +55,20 @@ const moduleSpecifierVisitor = (
 const reactOrAtomModule =
   /^(?:react|react-dom|@effect\/atom-react)(?:\/|$)|^effect\/reactivity\/Atom/u;
 
-/** No React, React DOM or Atom module anywhere in the package. */
+/**
+ * No React, React DOM or Atom module anywhere in the package, except the
+ * journey harness's React parts until cutover deletes them: the legacy
+ * adapter, which renders the old `SKApp`, and the host pages built with
+ * React dialog libraries.
+ */
 const noReactOrAtomImport: Rule = scopedRule(
-  { files: ["**/*.ts"] },
+  {
+    files: ["**/*.ts", "**/*.tsx"],
+    ignores: [
+      "tests/journeys/support/legacy/**",
+      "tests/journeys/support/react-hosts/**",
+    ],
+  },
   (context) =>
     moduleSpecifierVisitor((specifier, node) => {
       if (reactOrAtomModule.test(specifier)) {

@@ -7,7 +7,7 @@ import packageManifest from "../package.json" with { type: "json" };
 export const packageRoot = path.resolve(import.meta.dirname, "..");
 
 /** The old package, read through `#legacy/*` until cutover. */
-const legacyPackageRoot = path.resolve(packageRoot, "..", "widget");
+export const legacyPackageRoot = path.resolve(packageRoot, "..", "widget");
 
 /**
  * What every Vite and Vitest config of the package shares. `#legacy/<path>`

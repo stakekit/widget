@@ -10,7 +10,10 @@
     // with `legacyAlias` in vite/vite.config.base.ts; dependency-cruiser
     // allows only those four layers.
     "paths": {
-      "#legacy/*": ["../widget/src/*"]
+      "#legacy/*": ["../widget/src/*"],
+      // Each journey project resolves it to its own `mountWidget` adapter
+      // (vite/vitest.config.ts); both export the same `WidgetAdapter`.
+      "#journey-adapter": ["./tests/journeys/support/next/adapter.ts"]
     },
     "plugins": [
       {
@@ -100,7 +103,16 @@
     ],
     "tsBuildInfoFile": "dist/.tsbuildinfo/tsconfig.tsbuildinfo"
   },
-  "include": ["src", "scripts", "tests", "vite/**/*.ts", "knip.ts"],
+  // The old package's ambient types: `import.meta.env` and the wallet
+  // globals its `#legacy` modules and the legacy journey adapter read.
+  "include": [
+    "src",
+    "scripts",
+    "tests",
+    "vite/**/*.ts",
+    "knip.ts",
+    "../widget/src/types/globals.d.ts"
+  ],
   // tests/package-types import the packed package; check:package-types
   // compiles them in an isolated consumer project.
   "exclude": ["dist", "tests/package-types"]

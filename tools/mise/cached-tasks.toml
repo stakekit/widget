@@ -104,3 +104,17 @@ wait_for = ["test:browser:widget-next"]
 run = "pnpm --filter @stakekit/widget-next test:dist"
 sources = ["@group:widget-next"]
 outputs = []
+
+# The copied journeys against the old Widget (spec §9). The legacy adapter
+# compiles the old package's source with its Vite config, so they read those
+# too. One Chromium suite at a time, after the others.
+["test:journeys:legacy"]
+wait_for = ["test:browser", "test:storybook", "test:browser:widget-next"]
+run = "pnpm --filter @stakekit/widget-next test:journeys:legacy"
+sources = [
+  "@group:widget-next",
+  "packages/widget/vite/**",
+  "packages/widget/.env*",
+  "packages/widget/package.json",
+]
+outputs = []

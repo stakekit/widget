@@ -89,8 +89,9 @@ mise caches `lint:widget`, `lint:examples`, `lint:workflows`, `check-hygiene`,
 `test:unit`, `test:dom`, `test:browser`, `test:storybook`, `build:widget`,
 `build`, and the `packages/widget-next` tasks `lint:widget-next`,
 `check-hygiene:widget-next`, `test:unit:widget-next`,
-`test:browser:widget-next`, `build:widget-next` (the package build and its
-checks) and `test:dist:widget-next` (Chromium and WebKit against that build)
+`test:browser:widget-next`, `test:journeys:legacy`, `build:widget-next` (the
+package build and its checks) and `test:dist:widget-next` (Chromium and WebKit
+against that build)
 (`tools/mise/cached-tasks.toml`), so `pnpm lint`, `pnpm test`, and
 `pnpm check` skip work whose inputs (the widget or example files, env files,
 lockfile, and root configs) are unchanged, and restore results stored on any

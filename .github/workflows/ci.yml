@@ -89,6 +89,8 @@ jobs:
       - run: mise run test:browser -- --shard=${{ matrix.shard }}/2
       - if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
         run: mise run test:browser:widget-next -- --shard=${{ matrix.shard }}/2
+      - if: ${{ !cancelled() && steps.playwright.outcome == 'success' }}
+        run: mise run test:journeys:legacy -- --shard=${{ matrix.shard }}/2
 
   # Story tests: accessibility, play functions and console errors.
   storybook:
