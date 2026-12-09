@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { BorrowEntry } from "../features/borrow/pages.ts";
 import {
   ActivityFilterKey,
   CampaignDetailsRequestKey,
@@ -43,7 +44,7 @@ const CampaignDetailsRequest = Html.component({
 
 /**
  * The shell's owners of state that outlives a page (spec §4), above the
- * Layout's routes: Earn's entry, the Activity filter and the
+ * Layout's routes: Earn's and Borrow's entry, the Activity filter and the
  * campaign-details request.
  */
 export const shellOwners = <M, R>(
@@ -53,12 +54,16 @@ export const shellOwners = <M, R>(
   EarnEntry(h, {
     key: "earn-entry",
     view: () =>
-      ActivityFilter(h, {
-        key: "activity-filter",
+      BorrowEntry(h, {
+        key: "borrow-entry",
         view: () =>
-          CampaignDetailsRequest(h, {
-            key: "campaign-details-request",
-            view: content,
+          ActivityFilter(h, {
+            key: "activity-filter",
+            view: () =>
+              CampaignDetailsRequest(h, {
+                key: "campaign-details-request",
+                view: content,
+              }),
           }),
       }),
   });

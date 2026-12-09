@@ -97,3 +97,17 @@ describe("BorrowEntry", () => {
       })
   );
 });
+
+describe("BorrowEntry in the shell", () => {
+  it.effect(
+    "keeps the form while no Borrow page shows, as Earn's entry does",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* entry;
+        // The shell owns it above the routes: leaving Borrow sends it nothing
+        // and the same wallet's form is there on the way back.
+        s.send(BorrowEntryMessage.ChangedWalletOwner({ owner }));
+        assert.deepStrictEqual(s.model.form, form);
+      })
+  );
+});

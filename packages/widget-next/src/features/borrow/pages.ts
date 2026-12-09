@@ -1,1 +1,1 @@
-export { BorrowPage } from "./borrow-entry/pages.ts";
+export { BorrowEntry, BorrowPage } from "./borrow-entry/pages.ts";
