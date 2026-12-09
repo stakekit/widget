@@ -60,6 +60,7 @@ export { PageTransition } from "./patterns/page-transition.ts";
 export { PickerTrigger } from "./patterns/picker-trigger.ts";
 export { PositionSummary } from "./patterns/position-summary.ts";
 export { ReviewSummary } from "./patterns/review-summary.ts";
+export { SelectSheet } from "./patterns/select-sheet.ts";
 export { SplitView } from "./patterns/split-view.ts";
 export { StandIn } from "./patterns/stand-in.ts";
 export { EmptyState, ErrorState } from "./patterns/state-message.ts";

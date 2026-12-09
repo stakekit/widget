@@ -159,7 +159,11 @@ export default mergeConfig(
                 {
                   browser: "webkit",
                   provider: playwright(),
-                  include: [elementTestPattern, overlayTestPattern],
+                  include: [
+                    elementTestPattern,
+                    overlayTestPattern,
+                    "tests/ui/patterns/select-sheet.browser.test.ts",
+                  ],
                 },
               ],
             },

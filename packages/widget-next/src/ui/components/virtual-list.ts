@@ -232,6 +232,8 @@ export const VirtualList = <M, T>(
       itemSize: estimateSize,
       overscan: 8,
       ...(sticky ? { sticky: headers } : {}),
+      // While more may load, the set's size is unknown.
+      ...(hasMore ? { setSize: -1 } : {}),
       ...(activeRow < 0
         ? {}
         : {

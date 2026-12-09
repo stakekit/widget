@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import type { Renderer } from "effect/ui";
+import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Input } from "effect/ui/kit";
 
@@ -42,6 +42,7 @@ export const SearchInput = <M>(
     clearLabel,
     disabled: disabledOption = false,
     inputRef,
+    autofocus = false,
     listbox,
     field,
     testId,
@@ -63,20 +64,39 @@ export const SearchInput = <M>(
     /** The input, such as for a dialog to focus when it opens. */
     inputRef?: Renderer.Ref<HTMLInputElement> | undefined;
     /**
+     * Takes focus as the dialog it is in opens, ahead of the dialog's first
+     * control.
+     */
+    autofocus?: boolean;
+    /**
      * Makes the field a combobox over a listbox of results: focus stays in
      * the field while the arrow keys move through the options and Enter picks
      * one.
      */
     listbox?:
-      | Readonly<{
+      | (Readonly<{
           /** The listbox's id. */
           id: string;
           /** Whether the listbox shows, such as not while there are no results. */
           expanded: boolean;
           /** The id of the option the keys have reached. */
           activeOptionId?: string | undefined;
-          onKey: (key: ListboxKey) => M;
-        }>
+        }> &
+          (
+            | Readonly<{
+                /** What the arrow keys and Enter send. */
+                onKey: (key: ListboxKey) => M;
+                keys?: never;
+              }>
+            | Readonly<{
+                /**
+                 * The listbox owner's part that takes the field's keys, such
+                 * as a `SelectSheet`'s: the arrow keys, Enter and Escape.
+                 */
+                keys: View.Part<"input", []>;
+                onKey?: never;
+              }>
+          ))
       | undefined;
     /** The enclosing `Field`'s slot. */
     field?: FieldSlot | undefined;
@@ -90,6 +110,7 @@ export const SearchInput = <M>(
       type: "search",
       "aria-label": label,
       "data-testid": testId,
+      autofocus: autofocus ? "" : undefined,
       placeholder,
       autocomplete: "off",
       spellcheck: "false",
@@ -105,21 +126,24 @@ export const SearchInput = <M>(
               : undefined,
           }),
     })
-    .on(
-      "keydown",
-      ({ key, composing }) => {
-        // While an IME composes, its keys pick and commit characters.
-        if (composing) return undefined;
-        const listboxKey = listboxKeys[key];
-        if (listbox !== undefined && listboxKey !== undefined) {
-          return listbox.onKey(listboxKey);
-        }
-        return key === "Escape" && value !== "" ? onChange("") : undefined;
-      },
-      { preventDefault: true }
-    )
     .pipe(sx(styles.input));
-  const referenced = inputRef === undefined ? own : own.ref(inputRef);
+  const keyed =
+    listbox?.keys === undefined
+      ? own.on(
+          "keydown",
+          ({ key, composing }) => {
+            // While an IME composes, its keys pick and commit characters.
+            if (composing) return undefined;
+            const listboxKey = listboxKeys[key];
+            if (listbox !== undefined && listboxKey !== undefined) {
+              return listbox.onKey(listboxKey);
+            }
+            return key === "Escape" && value !== "" ? onChange("") : undefined;
+          },
+          { preventDefault: true }
+        )
+      : listbox.keys(own);
+  const referenced = inputRef === undefined ? keyed : keyed.ref(inputRef);
   return h.div.pipe(sx([styles.box, disabled && styles.disabled])).children(
     Icon(h, { name: "SearchIcon", size: "sm", tone: "muted" }),
     Input(h, {

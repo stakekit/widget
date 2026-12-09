@@ -452,7 +452,7 @@ Storybook is removed (spec §6): each old story file (`packages/widget/src/ui`) 
 | `src/ui/patterns/picker-trigger.stories.tsx`      | replaced by → `src/ui/patterns/picker-trigger.cases.ts`, `tests/ui/patterns/inputs.test.ts`                                                     |
 | `src/ui/patterns/position-summary.stories.tsx`    | replaced by → `src/ui/patterns/summaries.cases.ts`, `tests/ui/patterns/summaries.test.ts`                                                       |
 | `src/ui/patterns/review-summary.stories.tsx`      | replaced by → `src/ui/patterns/summaries.cases.ts`, `tests/ui/patterns/summaries.test.ts`                                                       |
-| `src/ui/patterns/select-sheet.stories.tsx`        | pending                                                                                                                                         |
+| `src/ui/patterns/select-sheet.stories.tsx`        | replaced by → `src/ui/patterns/select-sheet.cases.ts`, `tests/ui/patterns/select-sheet.browser.test.ts`                                         |
 | `src/ui/patterns/split-view.stories.tsx`          | replaced by → `src/ui/patterns/split-view.cases.ts`, `tests/ui/patterns/split-view.browser.test.ts`                                             |
 | `src/ui/patterns/stand-in.stories.tsx`            | replaced by → `src/ui/patterns/stand-in.cases.ts`, `tests/ui/patterns/patterns.test.ts`                                                         |
 | `src/ui/patterns/widget-frame.stories.tsx`        | replaced by → `src/ui/patterns/widget-frame.cases.ts`, `tests/ui/patterns/widget-frame.browser.test.ts`                                         |

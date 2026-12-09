@@ -71,6 +71,7 @@ import {
   PickerTriggerCases,
   PickerTriggerPressCases,
 } from "./patterns/picker-trigger.cases.ts";
+import { SelectSheetCases } from "./patterns/select-sheet.cases.ts";
 import { SplitViewCases } from "./patterns/split-view.cases.ts";
 import { StandInCases } from "./patterns/stand-in.cases.ts";
 import {
@@ -187,6 +188,7 @@ export const designSystemCases: ReadonlyArray<GalleryCase> = [
   ...partCases("CompleteSummary", CompleteSummaryCases),
   ...partCases("CompleteSummary", CompleteSummaryOpenCases),
   ...partCases("SplitView", SplitViewCases),
+  ...partCases("SelectSheet", SelectSheetCases),
 ];
 
 /** A theme the Cases are checked in. */
