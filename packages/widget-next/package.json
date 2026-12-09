@@ -31,7 +31,8 @@
     "check-hygiene:unused": "knip --include files,dependencies,unlisted,exports,nsExports,types,nsTypes --no-progress --treat-config-hints-as-errors",
     "check-hygiene:production": "knip --production --include files,dependencies,unlisted --no-progress --treat-config-hints-as-errors",
     "check-hygiene:duplication": "jscpd",
-    "check-hygiene:test-duplication": "jscpd --config .jscpd-tests.json"
+    "check-hygiene:test-duplication": "jscpd --config .jscpd-tests.json",
+    "perf:compare": "tsx scripts/perf/compare.ts"
   },
   "devDependencies": {
     "@base-ui/react": "catalog:",

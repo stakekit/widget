@@ -169,6 +169,14 @@ depends = [
   "test:smoke:widget-next",
 ]
 
+# The old widget against widget-next in Chromium (spec §8): builds both packages,
+# writes `packages/widget-next/PERF.md`. Uncached and outside `check`: it reads the
+# clock. Pass a checkpoint as `mise run perf:compare -- --label "after Earn"`.
+[tasks."perf:compare"]
+description = "Compare the old widget's and widget-next's performance into PERF.md"
+depends = ["build:widget", "build:widget-next"]
+run = "pnpm --filter @stakekit/widget-next perf:compare"
+
 # Builds the example hosts against the built `dist` and loads them in Chromium.
 [tasks."test:smoke"]
 depends = ["build:widget"]
