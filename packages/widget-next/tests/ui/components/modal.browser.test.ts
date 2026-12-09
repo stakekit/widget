@@ -123,6 +123,8 @@ describe("Modal", () => {
         if (wallet === undefined) throw new Error("No wallet button");
         yield* step(() => userEvent.click(wallet));
         yield* step(() => expect.poll(() => shows(shadow)).toBe(false));
+        // As the old Modal's `suspended`: out of the document, its opener kept.
+        expect(dialog(shadow)).toBeNull();
         expect(stack.isOpen()).toBe(false);
 
         const close = byTestId(shadow, "wallet-modal-close");
