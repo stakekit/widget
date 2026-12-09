@@ -4,7 +4,6 @@ import { AsyncResult, Reactivity } from "effect/reactivity";
 import {
   Command,
   Component,
-  Query,
   Route,
   Router,
   Subscription,
@@ -99,7 +98,6 @@ import {
 } from "../../../../queries/yield-opportunity/yield-opportunity.ts";
 import { YieldPositions } from "../../../../queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../../../../queries/yield-provider/yield-provider.ts";
-import { ExternalNavigation } from "../../../../services/navigation/external-navigation.ts";
 import { yieldRoutes } from "../../../../services/navigation/routes.ts";
 import {
   AmountPanel,
@@ -176,13 +174,16 @@ import {
   formatProviderWebsiteHref,
   getYieldTypeLabels,
 } from "../../../yield-presentation/index.ts";
+import { yieldKycGate } from "../../../yield-summary/index.ts";
 import {
+  CheckKycStatus,
   EstimatedRewardAmounts,
   isMorphoProvider,
   KycGateCard,
   kycVerification,
   KycVerificationModal,
   MetaInfo,
+  OpenKycVerification,
   RewardTokenSymbols,
   YieldRiskRatingSummary,
 } from "../../../yield-summary/views.ts";
@@ -216,7 +217,7 @@ import {
 } from "../../model/entry-figure.ts";
 import { getYieldPercent } from "../../model/yield-percent.ts";
 import { changedEarnIntent, EarnEntryKey } from "../earn-entry-key.ts";
-import { earnEntryGates, earnKycGate, kycRequired } from "../earn-gates.ts";
+import { earnEntryGates, kycRequired } from "../earn-gates.ts";
 import {
   earnEntryStateOf,
   earnEntryWalletOf,
@@ -320,34 +321,6 @@ class RetryEarn extends Command.Service<RetryEarn>()(
       const reactivity = yield* Reactivity.Reactivity;
       return () =>
         reactivity.invalidate(resourceInvalidationKeys.yieldCatalog());
-    })
-  );
-}
-
-/** Reads the wallet's KYC status for the yield again. */
-class CheckKycStatus extends Command.Service<CheckKycStatus>()(
-  "@stakekit/widget-next/features/earn/CheckKycStatus",
-  { args: { address: WalletAddress, yieldId: YieldId } }
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      // The Widget Instance's query cache, where the entry refreshes.
-      const cache = yield* Effect.context<Query.Cache>();
-      return (args) =>
-        YieldKycStatus.invalidate(args).pipe(Effect.provide(cache));
-    })
-  );
-}
-
-/** Opens a KYC provider's verification in a new tab. */
-class OpenKycVerification extends Command.Service<OpenKycVerification>()(
-  "@stakekit/widget-next/features/earn/OpenKycVerification",
-  { args: { url: Schema.String } }
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const navigation = yield* ExternalNavigation;
-      return ({ url }) => navigation.openTab(url);
     })
   );
 }
@@ -465,7 +438,7 @@ const campaignsByYieldOf = ({ queries }: Current) =>
 /** The KYC gate of the selected yield. */
 const kycOf = (current: Current) => {
   const yieldDto = resolved(current).view.selection.yield;
-  return earnKycGate({
+  return yieldKycGate({
     enabled: kycRequired(
       yieldDto,
       current.reads.wallet.connection.status === "connected"

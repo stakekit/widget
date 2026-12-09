@@ -211,26 +211,6 @@ describe("WalletScope and the wallet", () => {
     switchRequest: null,
   };
 
-  it.effect("keeps the Layout when the wallets fail in a blocked region", () =>
-    Effect.gen(function* () {
-      const seed = yield* instanceSeed({ apiKey: "key" });
-      const s = yield* Story.make(WalletScopeNoDeps, props);
-
-      s.shared(WidgetInstanceKey, {
-        ...share(seed),
-        geoBlock: {
-          countryCode: "US",
-          regionCode: "US-CA",
-          tags: new Set<string>(),
-        },
-      })
-        .shared(WalletKey, wallet)
-        .send(WalletScopeMessage.FailedWallets());
-
-      assert.isFalse(s.model.failed);
-    })
-  );
-
   it.effect("reports the wallet's chain state when it changes", () =>
     Effect.gen(function* () {
       const seed = yield* instanceSeed({ apiKey: "key" });

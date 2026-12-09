@@ -4,7 +4,8 @@ import { Html } from "effect/ui/html";
 
 import { MarketId } from "#legacy/domain/borrow/ids.ts";
 import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
 
 import { BorrowPage, BorrowPositionPage } from "../features/borrow/pages.ts";
 import { CompactEarnPage } from "../features/earn/pages.ts";
@@ -32,11 +33,15 @@ import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
 import { CompactHeader, CompactTabs } from "../features/widget-shell/pages.ts";
 import { MountAnimatedPage } from "../features/widget-shell/views.ts";
 import {
+  YieldFlow,
+  type YieldFlowRoute,
+} from "../features/yield-transaction-flow/pages.ts";
+import {
   HostWindow,
   widgetRouterLayer,
 } from "../services/navigation/router.ts";
 import type { Translator } from "../services/translation/widget-translation.ts";
-import { HostSlot, PageTransition, Stack, WidgetFrame } from "../ui/index.ts";
+import { PageTransition, Stack, WidgetFrame } from "../ui/index.ts";
 import { compactPages, dashboardPages } from "./route-tables.ts";
 import {
   CompactRoute,
@@ -45,10 +50,13 @@ import {
 } from "./routes.ts";
 import { shellOwners } from "./shell-owners.ts";
 import { tabPrefetchLanding, tabWarming } from "./tab-prefetch.ts";
-
-const WalletScopeSchema = Schema.declare(
-  (value: unknown): value is WalletScopeKey => value instanceof WalletScopeKey
-);
+import {
+  compactWalletGuards,
+  dashboardWalletGuards,
+  guardWalletScope,
+  sameWalletGuard,
+  WalletScopeSchema,
+} from "./wallet-scope-guard.ts";
 
 const LayoutProps = Schema.Struct({
   /** The first route of the Widget Instance (the `tab` init param). */
@@ -111,12 +119,11 @@ const changedRoute = <R extends { readonly _tag: string }>(
 };
 
 /**
- * A Layout's frame around its page: the header (the Layout's header row and
- * the `chain-picker` slot) above the page, eased in with a
- * transition when the page key changes. The frame grows open once the
- * mount animation's reveal gate lets it, and names the page only once the
- * mount animation is done, so the first page's settling does not ease the
- * frame meanwhile.
+ * A Layout's frame around its page: the Layout's header row above the
+ * page, eased in with a transition when the page key changes. The frame
+ * grows open once the mount animation's reveal gate lets it, and names the
+ * page only once the mount animation is done, so the first page's settling
+ * does not ease the frame meanwhile.
  */
 const layoutFrame = <M, R = never, RH = never>(
   h: Html.H<M>,
@@ -145,7 +152,7 @@ const layoutFrame = <M, R = never, RH = never>(
     onRevealed: options.onRevealed,
     poweredByLabel: props.poweredByLabel,
     brandName: props.brandName,
-    header: [options.header, HostSlot(h, { name: "chain-picker" })],
+    header: options.header,
     // The shell's owners sit above the routes, so their state outlives a page.
     page: shellOwners(h, () =>
       PageTransition(h, {
@@ -206,6 +213,7 @@ const dashboardHeader = <M>(h: Html.H<M>, controls: HeaderWalletControls) =>
 
 const CompactMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: CompactRoute },
+  ChangedWallet: { scope: Schema.NullOr(WalletScopeSchema) },
   RevealedFrame: {},
   EnteredEarnPage: {},
   EarnTokensReady: {},
@@ -235,6 +243,51 @@ const positionOf = (route: CompactRoute | DashboardRoute) => {
   }
 };
 
+/** A Yield flow's route; null for any other route. */
+const yieldFlowRouteOf = (
+  route: CompactRoute | DashboardRoute
+): YieldFlowRoute | null => {
+  switch (route._tag) {
+    case "EarnReview":
+    case "EarnSteps":
+    case "EarnComplete":
+    case "PositionStakeReview":
+    case "PositionStakeSteps":
+    case "PositionStakeComplete":
+    case "PositionExitReview":
+    case "PositionExitSteps":
+    case "PositionExitComplete":
+    case "PositionManageReview":
+    case "PositionManageSteps":
+    case "PositionManageComplete":
+      return route;
+    default:
+      return null;
+  }
+};
+
+/**
+ * The Yield flow a route shows, under one key across its Review, Steps and
+ * Complete (spec §5); a position's flows are keyed by the position too.
+ */
+const yieldFlowPage = <M>(
+  h: Html.H<M>,
+  page: string,
+  route: CompactRoute | DashboardRoute,
+  owner: WalletScopeKey | null
+) => {
+  const flowRoute = yieldFlowRouteOf(route);
+  if (flowRoute === null) return null;
+  const position =
+    "integrationId" in flowRoute.params
+      ? `:${flowRoute.params.integrationId}/${flowRoute.params.balanceId}`
+      : "";
+  return YieldFlow(h, {
+    key: `${page}${position}`,
+    props: { route: flowRoute, owner },
+  });
+};
+
 /**
  * The Compact Layout's shell (spec §3): it holds the current route, follows
  * its own Router and shows the route's page in the frame, the tab pages
@@ -255,12 +308,20 @@ export const CompactLayoutNoDeps = Html.component({
     earnTokensReady: Schema.Boolean,
     /** Manage's positions with an action to take, for its tab. */
     pendingActionsCount: Schema.Number,
+    /** The wallet the current wallet-scope routes started with. */
+    walletOwner: Schema.NullOr(WalletScopeSchema),
   }),
   message: CompactMessage,
   reads: {
     mountAnimation: MountAnimationKey,
     instance: WidgetInstanceKey,
-    wallet: WalletKey,
+    wallet: {
+      provider: WalletKey,
+      onChange: ({ connection }) =>
+        CompactMessage.ChangedWallet({
+          scope: walletScopeFromState(connection),
+        }),
+    },
   },
 }).make({
   init: ($) => {
@@ -274,10 +335,24 @@ export const CompactLayoutNoDeps = Html.component({
       firstTab: route._tag,
       earnTokensReady: false,
       pendingActionsCount: 0,
+      walletOwner: null,
     };
   },
   update: {
     ChangedRoute: ($, { route }) => {
+      const guarded = compactWalletGuards[route._tag];
+      const guard = guardWalletScope(
+        guarded,
+        sameWalletGuard(compactWalletGuards[$.model.route._tag], guarded)
+          ? $.model.walletOwner
+          : null,
+        walletScopeFromState($.reads.wallet.connection)
+      );
+      if (guard.leaveFor !== null) {
+        return $.run(
+          Router.replace(CompactRoute, guard.leaveFor).pipe(Command.asNoop)
+        );
+      }
       const change = changedRoute(
         $,
         route,
@@ -288,6 +363,7 @@ export const CompactLayoutNoDeps = Html.component({
         route,
         firstTab: null,
         scroll: change.scroll ? "pending" : $.model.scroll,
+        walletOwner: guard.owner,
       });
       const scrolled = change.scrollNow
         ? next.run(ScrollToTop.make().pipe(Command.asNoop))
@@ -295,6 +371,21 @@ export const CompactLayoutNoDeps = Html.component({
       return change.leftEarn
         ? scrolled.send(MountAnimationKey, completedMountAnimationStep("all"))
         : scrolled;
+    },
+    ChangedWallet: ($, { scope }) => {
+      const guard = guardWalletScope(
+        compactWalletGuards[$.model.route._tag],
+        $.model.walletOwner,
+        scope
+      );
+      if (guard.leaveFor !== null) {
+        return $.run(
+          Router.replace(CompactRoute, guard.leaveFor).pipe(Command.asNoop)
+        );
+      }
+      return guard.owner === $.model.walletOwner
+        ? $.model
+        : $.evolve({ walletOwner: guard.owner });
     },
     RevealedFrame: ($) =>
       $.send(
@@ -386,6 +477,12 @@ export const CompactLayoutNoDeps = Html.component({
         key: `position:${position.integrationId}/${position.balanceId}`,
         props: position,
       });
+    const flowPage = yieldFlowPage(
+      h,
+      compactPages[route._tag],
+      route,
+      h.props.walletScope
+    );
     return layoutFrame(h, h.props, {
       width: "narrow",
       layout: "Compact",
@@ -409,13 +506,20 @@ export const CompactLayoutNoDeps = Html.component({
         page
       ): View.Input<
         typeof CompactMessage.Type,
-        View.Requirements<readonly [typeof tabsPage, typeof positionPage]>
+        View.Requirements<
+          readonly [typeof tabsPage, typeof positionPage, typeof flowPage]
+        >
       > => {
         switch (page) {
           case "tabs":
             return tabsPage;
           case "position-details":
             return positionPage;
+          case "flow:Earn":
+          case "flow:PositionStake":
+          case "flow:PositionExit":
+          case "flow:PositionManage":
+            return flowPage;
           default:
             return null;
         }
@@ -436,6 +540,7 @@ export const CompactLayout = Component.provide(
 
 const DashboardMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: DashboardRoute },
+  ChangedWallet: { scope: Schema.NullOr(WalletScopeSchema) },
   RevealedFrame: {},
   ExitedPages: {},
 });
@@ -447,6 +552,7 @@ type DashboardPage = View.Input<
   View.Requirements<
     | ReturnType<typeof BorrowPage<DashboardMessage>>
     | ReturnType<typeof BorrowPositionPage<DashboardMessage>>
+    | ReturnType<typeof yieldFlowPage<DashboardMessage>>
   >
 >;
 
@@ -484,12 +590,20 @@ export const DashboardLayoutNoDeps = Html.component({
      * leaves for another route.
      */
     borrowPosition: Schema.NullOr(BorrowPositionParams),
+    /** The wallet the current wallet-scope routes started with. */
+    walletOwner: Schema.NullOr(WalletScopeSchema),
   }),
   message: DashboardMessage,
   reads: {
     mountAnimation: MountAnimationKey,
     instance: WidgetInstanceKey,
-    wallet: WalletKey,
+    wallet: {
+      provider: WalletKey,
+      onChange: ({ connection }) =>
+        DashboardMessage.ChangedWallet({
+          scope: walletScopeFromState(connection),
+        }),
+    },
   },
 }).make({
   init: ($) => {
@@ -501,6 +615,7 @@ export const DashboardLayoutNoDeps = Html.component({
       route,
       scroll: "idle" as const,
       borrowPosition: borrowPositionParamsOf(route),
+      walletOwner: null,
     };
   },
   update: {
@@ -514,6 +629,19 @@ export const DashboardLayoutNoDeps = Html.component({
           Router.replace(DashboardRoute, fallback).pipe(Command.asNoop)
         );
       }
+      const guarded = dashboardWalletGuards[route._tag];
+      const guard = guardWalletScope(
+        guarded,
+        sameWalletGuard(dashboardWalletGuards[$.model.route._tag], guarded)
+          ? $.model.walletOwner
+          : null,
+        walletScopeFromState($.reads.wallet.connection)
+      );
+      if (guard.leaveFor !== null) {
+        return $.run(
+          Router.replace(DashboardRoute, guard.leaveFor).pipe(Command.asNoop)
+        );
+      }
       const change = changedRoute(
         $,
         route,
@@ -524,6 +652,7 @@ export const DashboardLayoutNoDeps = Html.component({
         route,
         scroll: change.scroll ? "pending" : $.model.scroll,
         borrowPosition: borrowPositionParamsOf(route) ?? $.model.borrowPosition,
+        walletOwner: guard.owner,
       });
       const scrolled = change.scrollNow
         ? next.run(ScrollToTop.make().pipe(Command.asNoop))
@@ -531,6 +660,21 @@ export const DashboardLayoutNoDeps = Html.component({
       return change.leftEarn
         ? scrolled.send(MountAnimationKey, completedMountAnimationStep("all"))
         : scrolled;
+    },
+    ChangedWallet: ($, { scope }) => {
+      const guard = guardWalletScope(
+        dashboardWalletGuards[$.model.route._tag],
+        $.model.walletOwner,
+        scope
+      );
+      if (guard.leaveFor !== null) {
+        return $.run(
+          Router.replace(DashboardRoute, guard.leaveFor).pipe(Command.asNoop)
+        );
+      }
+      return guard.owner === $.model.walletOwner
+        ? $.model
+        : $.evolve({ walletOwner: guard.owner });
     },
     // Dashboard Earn has no Earn page step: the frame's opening ends it.
     RevealedFrame: ($) =>
@@ -566,6 +710,9 @@ export const DashboardLayoutNoDeps = Html.component({
       onExitComplete: DashboardMessage.ExitedPages(),
       drawPage: (page): DashboardPage => {
         if (page === "borrow") return BorrowPage(h);
+        if (page.startsWith("flow:")) {
+          return yieldFlowPage(h, page, route, h.props.walletScope);
+        }
         if (page === "borrow-position" && borrowPosition !== null) {
           return BorrowPositionPage(h, {
             key: `borrow-position:${borrowPosition.marketId}`,

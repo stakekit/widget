@@ -1,7 +1,12 @@
+import { Effect, Schema } from "effect";
+import { Command, type Query } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { KycGate } from "#legacy/domain/earn/kyc.ts";
+import { WalletAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
 
+import { YieldKycStatus } from "../../../queries/yield-insights/yield-insights.ts";
+import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import {
   Button,
@@ -10,6 +15,36 @@ import {
   Notice,
   type Tone,
 } from "../../../ui/index.ts";
+
+/** Reads the wallet's KYC status for a yield again. */
+export class CheckKycStatus extends Command.Service<CheckKycStatus>()(
+  "@stakekit/widget-next/features/yield-summary/CheckKycStatus",
+  { args: { address: WalletAddress, yieldId: YieldId } }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      // The Widget Instance's query cache, where the entry refreshes.
+      const cache = yield* Effect.context<Query.Cache>();
+      return (args) =>
+        YieldKycStatus.invalidate(args).pipe(Effect.provide(cache));
+    })
+  );
+}
+
+/** Opens a KYC provider's verification in a new tab. */
+export class OpenKycVerification extends Command.Service<OpenKycVerification>()(
+  "@stakekit/widget-next/features/yield-summary/OpenKycVerification",
+  { args: { url: Schema.String } }
+) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      ExternalNavigation,
+      (navigation) =>
+        ({ url }: { readonly url: string }) =>
+          navigation.openTab(url)
+    )
+  );
+}
 
 type CardState = Exclude<KycGate["state"], "pass"> | "checking";
 

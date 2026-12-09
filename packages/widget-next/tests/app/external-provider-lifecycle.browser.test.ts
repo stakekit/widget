@@ -1,0 +1,654 @@
+import { describe, expect, it } from "@effect/vitest";
+/**
+ * The host's External Provider through the Widget Instance's wallet services
+ * (`walletLayer` over `instanceLayer`), built as the Widget Instance builds
+ * them: each build is one wallet runtime generation. A Host Configuration
+ * update reaches them as the element applies it. Only the API is mocked.
+ */
+import { Context, Effect, Exit, Layer, Scope, Stream, Struct } from "effect";
+import { HttpResponse, http } from "msw";
+import { avalanche, base, mainnet, optimism } from "viem/chains";
+import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import type { Connector } from "wagmi";
+import { getConnection } from "wagmi/actions";
+
+import { WalletConnectorSource } from "#legacy/services/wallet/wallet-connector-source.ts";
+import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
+import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
+
+import { instanceLayer, walletLayer } from "../../src/app/instance-layer.ts";
+import type { SKExternalProviders } from "../../src/public-api/types.ts";
+import {
+  checkHostConfiguration,
+  type HostInput,
+} from "../../src/services/config/host-configuration.ts";
+import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
+import { HostEvents } from "../../src/services/host-events/host-events.ts";
+import { HostWindow } from "../../src/services/navigation/router.ts";
+import { yieldApiRoute } from "../mocks/api-routes.ts";
+import { network } from "../mocks/network.ts";
+import { instanceSeed, plainConnect } from "../support/instance-seed.ts";
+
+const firstAddress = "0x0000000000000000000000000000000000000001";
+const secondAddress = "0x0000000000000000000000000000000000000002";
+const thirdAddress = "0x0000000000000000000000000000000000000003";
+const plasmaChainId = 9745;
+const ignoredChainsWarning =
+  "External provider chains are not enabled for this widget and were ignored";
+
+const externalProvider = (
+  currentAddress: string,
+  currentChain: NonNullable<SKExternalProviders["currentChain"]>,
+  supportedChainIds: SKExternalProviders["supportedChainIds"] = [currentChain]
+): SKExternalProviders => ({
+  currentAddress,
+  currentChain,
+  supportedChainIds,
+  type: "generic",
+  provider: {
+    sendTransaction: async () => ({
+      type: "success",
+      txHash: "transaction-hash",
+    }),
+    signMessage: async () => ({ type: "success", signature: "signature" }),
+    switchChain: async () => {},
+  },
+});
+
+const host = (externalProviders: SKExternalProviders): HostInput => ({
+  apiKey: "key",
+  borrowEnabled: false,
+  externalProviders,
+  variant: "default",
+});
+
+beforeAll(() => {
+  network.enable();
+});
+
+afterAll(() => {
+  network.disable();
+});
+
+afterEach(() => {
+  network.resetHandlers();
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+type ConnectedIdentity = {
+  readonly address: string | undefined;
+  readonly chainId: number | undefined;
+};
+
+type MountedWallet = Readonly<{
+  wallet: () => NormalizedWalletState | undefined;
+  chainsEnabled: () => boolean | undefined;
+  /** Every connected identity the wallet reported, in order. */
+  connectedIdentities: Array<ConnectedIdentity>;
+  /** The real External Provider connector of this generation. */
+  connector: () => Connector;
+  account: () => Readonly<{
+    address: string | undefined;
+    chainId: number | undefined;
+    status: string;
+  }>;
+  /** Applies the host's new External Provider, as the element does. */
+  updateProvider: (next: SKExternalProviders) => Effect.Effect<void>;
+  /** Ends this generation, as removing the Widget Instance does. */
+  unmount: Effect.Effect<void>;
+}>;
+
+/**
+ * Builds one wallet runtime generation for the host's External Provider; it
+ * ends with `unmount` or with the test.
+ */
+const mountWallet = Effect.fn("mountWallet")(function* (
+  initialProvider: SKExternalProviders
+) {
+  network.use(
+    http.get(yieldApiRoute("/v1/networks"), () =>
+      HttpResponse.json([
+        { id: "ethereum" },
+        { id: "optimism" },
+        { id: "avalanche-c" },
+      ])
+    )
+  );
+  const seed = yield* instanceSeed(host(initialProvider));
+  const scope = yield* Scope.make();
+  yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
+  const context = yield* Layer.buildWithScope(
+    walletLayer.pipe(
+      Layer.provideMerge(instanceLayer),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.succeed(WidgetConfigService, seed.service),
+          HostEvents.layer(document.createElement("div")),
+          WalletConnectorSource.defaultLayer,
+          Layer.succeed(HostWindow, window)
+        )
+      )
+    ),
+    scope
+  );
+  const service = Context.get(context, WalletService);
+  const latest: {
+    wallet?: NormalizedWalletState;
+    chainsEnabled?: boolean;
+  } = {};
+  const connectedIdentities: Array<ConnectedIdentity> = [];
+  yield* Stream.runForEach(service.states, ({ connection }) =>
+    Effect.sync(() => {
+      latest.wallet = connection;
+      if (connection.status === "connected") {
+        connectedIdentities.push({
+          address: connection.address,
+          chainId: connection.chain?.id,
+        });
+      }
+    })
+  ).pipe(Effect.forkIn(scope));
+  yield* Stream.runForEach(service.externalProviderChainsEnabled, (enabled) =>
+    Effect.sync(() => {
+      latest.chainsEnabled = enabled;
+    })
+  ).pipe(Effect.forkIn(scope));
+  let mounted = {
+    host: host(initialProvider),
+    configuration: seed.configuration,
+    initParams: seed.initParams,
+  };
+  return {
+    wallet: () => latest.wallet,
+    chainsEnabled: () => latest.chainsEnabled,
+    connectedIdentities,
+    connector: () => {
+      const connector = service.wagmiConfig.connectors.find(
+        (candidate) => candidate.id === "externalProviderConnector"
+      );
+      if (!connector)
+        throw new Error("Expected the real external provider connector");
+      return connector;
+    },
+    account: () => {
+      const { address, chainId, status } = getConnection(service.wagmiConfig);
+      return { address, chainId, status };
+    },
+    updateProvider: (next) =>
+      Effect.suspend(() => {
+        const check = checkHostConfiguration(host(next), mounted, plainConnect);
+        if (check._tag !== "Accepted") {
+          return Effect.die(new Error("rejected configuration"));
+        }
+        mounted = {
+          host: host(next),
+          configuration: check.configuration,
+          initParams: mounted.initParams,
+        };
+        return seed.service.apply(check.configuration);
+      }),
+    unmount: Scope.close(scope, Exit.void),
+  } satisfies MountedWallet;
+});
+
+/** Waits until `assertion` passes, as the wallet settles in the background. */
+const poll = (assertion: () => Promise<unknown>) => Effect.promise(assertion);
+
+const waitForIdentity = (
+  mounted: MountedWallet,
+  address: string,
+  chainId: number
+) =>
+  poll(() =>
+    expect
+      .poll(() => ({
+        account: mounted.account(),
+        wallet: {
+          address: mounted.wallet()?.address,
+          chainId: mounted.wallet()?.chain?.id,
+          status: mounted.wallet()?.status,
+        },
+      }))
+      .toEqual({
+        account: { address, chainId, status: "connected" },
+        wallet: { address, chainId, status: "connected" },
+      })
+  );
+
+const waitForDisconnected = (mounted: MountedWallet) =>
+  poll(() =>
+    expect
+      .poll(() => ({
+        accountAddress: mounted.account().address,
+        accountStatus: mounted.account().status,
+        walletAddress: mounted.wallet()?.address,
+        walletStatus: mounted.wallet()?.status,
+      }))
+      .toEqual({
+        accountAddress: undefined,
+        accountStatus: "disconnected",
+        walletAddress: null,
+        walletStatus: "disconnected",
+      })
+  );
+
+const waitForChainsEnabled = (mounted: MountedWallet, enabled: boolean) =>
+  poll(() => expect.poll(() => mounted.chainsEnabled()).toBe(enabled));
+
+const waitForUnsupported = (mounted: MountedWallet) =>
+  poll(() =>
+    expect
+      .poll(() => ({
+        network: mounted.wallet()?.network,
+        status: mounted.wallet()?.status,
+      }))
+      .toEqual({ network: null, status: "unsupported" })
+  );
+
+const waitForStatus = (mounted: MountedWallet, status: string) =>
+  poll(() => expect.poll(() => mounted.wallet()?.status).toBe(status));
+
+const emitObsoleteIdentity = (connector: Connector) => {
+  connector.onAccountsChanged([thirdAddress]);
+  connector.onChainChanged(avalanche.id.toString());
+};
+
+describe("external provider runtime generations", () => {
+  it.live("settles an initially empty host address as disconnected", () =>
+    Effect.gen(function* () {
+      const mounted = yield* mountWallet(externalProvider("", mainnet.id));
+
+      yield* waitForDisconnected(mounted);
+      expect(mounted.connectedIdentities).toEqual([]);
+    })
+  );
+
+  it.live(
+    "ignores an old connection that completes after a new generation starts",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* mountWallet(
+          externalProvider(firstAddress, mainnet.id)
+        );
+        yield* waitForIdentity(first, firstAddress, mainnet.id);
+        yield* first.updateProvider(externalProvider("", mainnet.id));
+        yield* waitForDisconnected(first);
+        const oldConnector = first.connector();
+        const connect = oldConnector.connect.bind(oldConnector);
+        const release = Promise.withResolvers<void>();
+        const completed = Promise.withResolvers<void>();
+        yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve()));
+        // Keep the real connector result and delay only its delivery to Wagmi.
+        vi.spyOn(oldConnector, "connect").mockImplementation(
+          async (parameters) => {
+            const result = await connect(parameters);
+            await release.promise;
+            completed.resolve();
+            return result;
+          }
+        );
+
+        yield* first.updateProvider(externalProvider(firstAddress, mainnet.id));
+        yield* waitForStatus(first, "connecting");
+        yield* first.unmount;
+
+        const second = yield* mountWallet(
+          externalProvider(secondAddress, optimism.id)
+        );
+        yield* waitForIdentity(second, secondAddress, optimism.id);
+        release.resolve();
+        yield* Effect.promise(() => completed.promise);
+        emitObsoleteIdentity(oldConnector);
+        yield* waitForIdentity(second, secondAddress, optimism.id);
+        expect(
+          second.connectedIdentities.every(
+            (identity) =>
+              identity.address === secondAddress &&
+              identity.chainId === optimism.id
+          )
+        ).toBe(true);
+      })
+  );
+
+  it.live(
+    "keeps an excluded host chain unsupported without reconnecting and restores it when allowed",
+    () =>
+      Effect.gen(function* () {
+        const mounted = yield* mountWallet(
+          externalProvider(firstAddress, mainnet.id, [mainnet.id, optimism.id])
+        );
+        yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+        const connect = vi.spyOn(mounted.connector(), "connect");
+
+        yield* mounted.updateProvider(
+          externalProvider(firstAddress, mainnet.id, [optimism.id])
+        );
+        yield* poll(() =>
+          expect
+            .poll(() => ({
+              account: mounted.account(),
+              wallet: {
+                address: mounted.wallet()?.address,
+                chainId: mounted.wallet()?.chain?.id,
+                network: mounted.wallet()?.network,
+                status: mounted.wallet()?.status,
+              },
+            }))
+            .toEqual({
+              account: {
+                address: firstAddress,
+                chainId: mainnet.id,
+                status: "connected",
+              },
+              wallet: {
+                address: firstAddress,
+                chainId: mainnet.id,
+                network: null,
+                status: "unsupported",
+              },
+            })
+        );
+        mounted.connectedIdentities.length = 0;
+
+        // Gives a reconnection the time to start, if it would.
+        yield* Effect.sleep("100 millis");
+        expect(mounted.wallet()?.status).toBe("unsupported");
+        expect(mounted.connectedIdentities).toEqual([]);
+        expect(connect).not.toHaveBeenCalled();
+        // The chain is enabled for the key; only the host's own list excludes
+        // it, so the in-widget unsupported state handles it, not the notice.
+        yield* waitForChainsEnabled(mounted, true);
+
+        yield* mounted.updateProvider(
+          externalProvider(firstAddress, mainnet.id, [mainnet.id, optimism.id])
+        );
+        yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+      })
+  );
+
+  for (const { name, supportedChainIds } of [
+    { name: "an empty supported chain list", supportedChainIds: [] },
+    {
+      name: "a supported chain list outside the configured topology",
+      supportedChainIds: [base.id],
+    },
+  ] satisfies Array<{
+    name: string;
+    supportedChainIds: SKExternalProviders["supportedChainIds"];
+  }>) {
+    it.live(
+      `starts with the host chain unsupported for ${name} and recovers when the host sends an enabled chain`,
+      () =>
+        Effect.gen(function* () {
+          const mounted = yield* mountWallet(
+            externalProvider(firstAddress, mainnet.id, supportedChainIds)
+          );
+
+          yield* waitForChainsEnabled(mounted, false);
+          yield* waitForUnsupported(mounted);
+
+          yield* mounted.updateProvider(
+            externalProvider(firstAddress, mainnet.id, [mainnet.id])
+          );
+          yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+          yield* waitForChainsEnabled(mounted, true);
+        })
+    );
+
+    it.live(
+      `keeps the live wallet and reports the host chain unsupported for ${name} until the host sends an enabled chain`,
+      () =>
+        Effect.gen(function* () {
+          const mounted = yield* mountWallet(
+            externalProvider(firstAddress, mainnet.id, [
+              mainnet.id,
+              optimism.id,
+            ])
+          );
+          yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+          yield* waitForChainsEnabled(mounted, true);
+
+          yield* mounted.updateProvider(
+            externalProvider(firstAddress, mainnet.id, supportedChainIds)
+          );
+          yield* waitForChainsEnabled(mounted, false);
+          yield* waitForUnsupported(mounted);
+
+          yield* mounted.updateProvider(
+            externalProvider(firstAddress, optimism.id, [
+              mainnet.id,
+              optimism.id,
+            ])
+          );
+          yield* waitForIdentity(mounted, firstAddress, optimism.id);
+          yield* waitForChainsEnabled(mounted, true);
+        })
+    );
+  }
+
+  it.live(
+    "drops host chains that are not enabled, uses the remaining ones, and warns once per dropped chain",
+    () =>
+      Effect.gen(function* () {
+        const consoleLog = vi.spyOn(console, "log");
+        const ignoredChainWarnings = () =>
+          consoleLog.mock.calls.flatMap((args) =>
+            args.includes(ignoredChainsWarning) ? [args.at(-1)] : []
+          );
+        const withoutCurrentChain = (
+          supportedChainIds: SKExternalProviders["supportedChainIds"]
+        ): SKExternalProviders =>
+          Struct.omit(
+            externalProvider(firstAddress, mainnet.id, supportedChainIds),
+            ["currentChain"]
+          );
+
+        const mounted = yield* mountWallet(
+          withoutCurrentChain([base.id, optimism.id])
+        );
+        yield* waitForIdentity(mounted, firstAddress, optimism.id);
+        yield* waitForChainsEnabled(mounted, true);
+
+        yield* mounted.updateProvider(
+          withoutCurrentChain([optimism.id, base.id])
+        );
+        yield* mounted.updateProvider(
+          withoutCurrentChain([base.id, plasmaChainId, optimism.id])
+        );
+        yield* waitForIdentity(mounted, firstAddress, optimism.id);
+        yield* poll(() =>
+          expect
+            .poll(ignoredChainWarnings)
+            .toEqual([
+              expect.objectContaining({ keys: [String(base.id)] }),
+              expect.objectContaining({ keys: [String(plasmaChainId)] }),
+            ])
+        );
+      })
+  );
+
+  it.live(
+    "recovers onto the first enabled chain when a host without a current chain adds one",
+    () =>
+      Effect.gen(function* () {
+        const mounted = yield* mountWallet(
+          Struct.omit(
+            externalProvider(firstAddress, mainnet.id, [plasmaChainId]),
+            ["currentChain"]
+          )
+        );
+
+        yield* waitForChainsEnabled(mounted, false);
+        yield* waitForUnsupported(mounted);
+
+        yield* mounted.updateProvider(
+          Struct.omit(
+            externalProvider(firstAddress, mainnet.id, [
+              plasmaChainId,
+              optimism.id,
+            ]),
+            ["currentChain"]
+          )
+        );
+        yield* waitForIdentity(mounted, firstAddress, optimism.id);
+        yield* waitForChainsEnabled(mounted, true);
+      })
+  );
+
+  it.live(
+    "reports a host current chain that is not enabled as unsupported while other chains remain, and recovers when the host switches",
+    () =>
+      Effect.gen(function* () {
+        const mounted = yield* mountWallet(
+          externalProvider(firstAddress, plasmaChainId, [
+            plasmaChainId,
+            mainnet.id,
+          ])
+        );
+
+        yield* waitForChainsEnabled(mounted, false);
+        yield* waitForUnsupported(mounted);
+
+        yield* mounted.updateProvider(
+          externalProvider(firstAddress, mainnet.id, [
+            plasmaChainId,
+            mainnet.id,
+          ])
+        );
+        yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+        yield* waitForChainsEnabled(mounted, true);
+      })
+  );
+
+  it.live("uses every configured chain when supportedChainIds is omitted", () =>
+    Effect.gen(function* () {
+      const mounted = yield* mountWallet(
+        Struct.omit(externalProvider(firstAddress, mainnet.id), [
+          "supportedChainIds",
+        ])
+      );
+      yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+
+      yield* mounted.updateProvider(
+        Struct.omit(externalProvider(secondAddress, optimism.id), [
+          "supportedChainIds",
+        ])
+      );
+      yield* waitForIdentity(mounted, secondAddress, optimism.id);
+    })
+  );
+
+  it.live(
+    "connects the restored identity after an earlier pending connection fails",
+    () =>
+      Effect.gen(function* () {
+        const chains = [mainnet.id, optimism.id];
+        const mounted = yield* mountWallet(
+          externalProvider(firstAddress, mainnet.id, chains)
+        );
+        yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+        yield* mounted.updateProvider(externalProvider("", mainnet.id, chains));
+        yield* waitForDisconnected(mounted);
+        mounted.connectedIdentities.length = 0;
+        const connector = mounted.connector();
+        const connect = connector.connect.bind(connector);
+        const release = Promise.withResolvers<void>();
+        const failed = Promise.withResolvers<void>();
+        yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve()));
+        vi.spyOn(connector, "connect").mockImplementationOnce(
+          async (parameters) => {
+            await connect(parameters);
+            await release.promise;
+            failed.resolve();
+            throw new Error("The earlier external-provider connection failed");
+          }
+        );
+
+        yield* mounted.updateProvider(
+          externalProvider(firstAddress, mainnet.id, chains)
+        );
+        yield* waitForStatus(mounted, "connecting");
+        yield* mounted.updateProvider(externalProvider("", mainnet.id, chains));
+        yield* mounted.updateProvider(
+          externalProvider(secondAddress, optimism.id, chains)
+        );
+        release.resolve();
+        yield* Effect.promise(() => failed.promise);
+
+        yield* waitForIdentity(mounted, secondAddress, optimism.id);
+        expect(
+          mounted.connectedIdentities.every(
+            (identity) => identity.address === secondAddress
+          )
+        ).toBe(true);
+      })
+  );
+
+  it.live(
+    "keeps repeated generations isolated from every retired connector",
+    () =>
+      Effect.gen(function* () {
+        const retiredConnectors: Array<Connector> = [];
+        for (const provider of [
+          externalProvider(firstAddress, mainnet.id),
+          externalProvider(secondAddress, optimism.id),
+          externalProvider(thirdAddress, avalanche.id),
+          externalProvider(firstAddress, mainnet.id),
+        ]) {
+          const mounted = yield* mountWallet(provider);
+          const chainId = provider.currentChain!;
+          yield* waitForIdentity(mounted, provider.currentAddress, chainId);
+          for (const connector of retiredConnectors) {
+            connector.onAccountsChanged([secondAddress]);
+            connector.onChainChanged(optimism.id.toString());
+            connector.onDisconnect();
+          }
+          yield* waitForIdentity(mounted, provider.currentAddress, chainId);
+          expect(
+            mounted.connectedIdentities.every(
+              (identity) =>
+                identity.address === provider.currentAddress &&
+                identity.chainId === chainId
+            )
+          ).toBe(true);
+          retiredConnectors.push(mounted.connector());
+          yield* mounted.unmount;
+        }
+      })
+  );
+
+  it.live(
+    "follows live identity changes and ignores them from a retired generation",
+    () =>
+      Effect.gen(function* () {
+        const chains = [mainnet.id, optimism.id];
+        const first = yield* mountWallet(
+          externalProvider(firstAddress, mainnet.id, chains)
+        );
+        yield* waitForIdentity(first, firstAddress, mainnet.id);
+        const oldConnector = first.connector();
+        yield* first.updateProvider(
+          externalProvider(secondAddress, optimism.id, chains)
+        );
+        yield* waitForIdentity(first, secondAddress, optimism.id);
+        yield* first.unmount;
+
+        const second = yield* mountWallet(
+          externalProvider(thirdAddress, avalanche.id)
+        );
+        yield* waitForIdentity(second, thirdAddress, avalanche.id);
+        oldConnector.onAccountsChanged([firstAddress]);
+        oldConnector.onChainChanged(mainnet.id.toString());
+        oldConnector.onDisconnect();
+        yield* waitForIdentity(second, thirdAddress, avalanche.id);
+        expect(
+          second.connectedIdentities.every(
+            (identity) =>
+              identity.address === thirdAddress &&
+              identity.chainId === avalanche.id
+          )
+        ).toBe(true);
+      })
+  );
+});
