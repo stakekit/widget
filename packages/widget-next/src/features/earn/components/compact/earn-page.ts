@@ -264,7 +264,7 @@ const EarnPageModel = Schema.Struct({
 });
 type EarnPageModel = typeof EarnPageModel.Type;
 
-const EarnPageMessage = UiSchema.TaggedEnum({
+export const EarnPageMessage = UiSchema.TaggedEnum({
   Settled: {},
   Ticked: { now: Schema.DateTimeUtc },
   ChangedAmount: { value: Schema.String },
@@ -302,7 +302,7 @@ const EarnPageMessage = UiSchema.TaggedEnum({
 const Msg = EarnPageMessage;
 
 /** What the page tells its Layout. */
-const EarnPageEvents = UiSchema.TaggedEnum({
+export const EarnPageEvents = UiSchema.TaggedEnum({
   /** The Earn token catalog settled: the other tabs may warm. */
   TokensReady: {},
 });
@@ -313,7 +313,7 @@ const EarnPageEvents = UiSchema.TaggedEnum({
  * the wallet's balances and positions. What still shows keeps its value
  * while it reloads.
  */
-class RetryEarn extends Command.Service<RetryEarn>()(
+export class RetryEarn extends Command.Service<RetryEarn>()(
   "@stakekit/widget-next/features/earn/RetryEarn"
 ) {
   static readonly layer = this.toLayer(
@@ -568,7 +568,7 @@ const blockerLabel = (
  * modal. Stands in a skeleton while the mount animation runs, and reports
  * its page view.
  */
-const CompactEarnPageNoDeps = Html.component({
+export const CompactEarnPageNoDeps = Html.component({
   name: "CompactEarnPage",
   model: EarnPageModel,
   message: EarnPageMessage,

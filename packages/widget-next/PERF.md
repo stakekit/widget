@@ -80,6 +80,56 @@ Moved by 5% or more: Old widget 500-token picker: open; Old widget 20 mount/remo
 | widget-next | 20 mount/remove cycles: heap after the last mount ÷ after the first | × 2.307 | × 2.307 | 0.0%       |
 | widget-next | 20 mount/remove cycles: detached widget roots (worst run)           | 20      | 20      | 0.0%       |
 
+## Run: after Earn
+
+2026-12-09, commit `e3195e91c6` on `yw/17b-earn`; Chromium 159.0.8154.6, 4× CPU throttling; median of 10 runs per pass, 2 passes on the same builds; load average 6.3 → 3.6.
+
+### Gates
+
+| Gate                             | Measure                                                             | Old widget (pass 1) | widget-next (pass 1) | ratio (pass 1) | Old widget (pass 2) | widget-next (pass 2) | ratio (pass 2) | Limit                                        | Status             |
+| -------------------------------- | ------------------------------------------------------------------- | ------------------- | -------------------- | -------------- | ------------------- | -------------------- | -------------- | -------------------------------------------- | ------------------ |
+| Earn ready                       | Earn ready                                                          | 1207 ms             | 1182 ms              | 0.98           | 1160 ms             | 1188 ms              | 1.02           | ≤ old × 1.10                                 | pass               |
+| Amount typing                    | Amount typing, worst of 10 keystrokes                               | 20 ms               | 107 ms               | 5.51           | 19 ms               | 112 ms               | 5.85           | ≤ old × 1.10 and < 100 ms                    | fail               |
+| 500-token picker open and filter | 500-token picker: open                                              | 73 ms               | 146 ms               | 2.00           | 74 ms               | 149 ms               | 2.01           | each ≤ old × 1.10                            | fail               |
+|                                  | 500-token picker: filter                                            | 32 ms               | 89 ms                | 2.79           | 32 ms               | 93 ms                | 2.91           |                                              |                    |
+| 20 mount/remove cycles           | 20 mount/remove cycles: heap after the last mount ÷ after the first | × 1.794             | × 2.695              | 1.50           | × 1.794             | × 2.686              | 1.50           | heap ≤ first mount × 1.10, no detached roots | fail               |
+|                                  | 20 mount/remove cycles: detached widget roots (worst run)           | 0                   | 20                   | —              | 0                   | 20                   | —              |                                              |                    |
+| 5 stake flows' heap growth       | 5 stake flows: heap growth                                          | 7.74 MB             | not yet measurable   | —              | 7.70 MB             | not yet measurable   | —              | ≤ old × 1.10                                 | not yet measurable |
+
+Not yet measurable, with what the warm-up run hit:
+
+- widget-next: Button never held within 30 s (5 stake flows: heap growth; Page transition: Earn → Review).
+
+### Recorded only
+
+| Measure                           | Old widget (pass 1) | widget-next (pass 1) | Old widget (pass 2) | widget-next (pass 2) |
+| --------------------------------- | ------------------- | -------------------- | ------------------- | -------------------- |
+| Page transition: Earn → Review    | 359 ms              | not yet measurable   | 360 ms              | not yet measurable   |
+| Frame height: mount until settled | 2066 ms             | 2152 ms              | 2069 ms             | 2147 ms              |
+
+### Pass to pass
+
+Every median measured in both passes moved by under 5%.
+
+| Widget      | Measure                                                             | Pass 1  | Pass 2  | Difference |
+| ----------- | ------------------------------------------------------------------- | ------- | ------- | ---------- |
+| Old widget  | Earn ready                                                          | 1207 ms | 1160 ms | 3.9%       |
+| Old widget  | Amount typing, worst of 10 keystrokes                               | 20 ms   | 19 ms   | 1.5%       |
+| Old widget  | 500-token picker: open                                              | 73 ms   | 74 ms   | 1.0%       |
+| Old widget  | 500-token picker: filter                                            | 32 ms   | 32 ms   | 0.3%       |
+| Old widget  | 20 mount/remove cycles: heap after the last mount ÷ after the first | × 1.794 | × 1.794 | 0.0%       |
+| Old widget  | 20 mount/remove cycles: detached widget roots (worst run)           | 0       | 0       | 0.0%       |
+| Old widget  | 5 stake flows: heap growth                                          | 7.74 MB | 7.70 MB | 0.6%       |
+| Old widget  | Page transition: Earn → Review                                      | 359 ms  | 360 ms  | 0.3%       |
+| Old widget  | Frame height: mount until settled                                   | 2066 ms | 2069 ms | 0.2%       |
+| widget-next | Earn ready                                                          | 1182 ms | 1188 ms | 0.5%       |
+| widget-next | Amount typing, worst of 10 keystrokes                               | 107 ms  | 112 ms  | 4.6%       |
+| widget-next | 500-token picker: open                                              | 146 ms  | 149 ms  | 1.5%       |
+| widget-next | 500-token picker: filter                                            | 89 ms   | 93 ms   | 4.6%       |
+| widget-next | 20 mount/remove cycles: heap after the last mount ÷ after the first | × 2.695 | × 2.686 | 0.3%       |
+| widget-next | 20 mount/remove cycles: detached widget roots (worst run)           | 20      | 20      | 0.0%       |
+| widget-next | Frame height: mount until settled                                   | 2152 ms | 2147 ms | 0.2%       |
+
 ## Sign-offs
 
 A gate is loosened only with the developer's sign-off, recorded here (spec §8).
