@@ -401,6 +401,8 @@ Storybook is removed (spec §6): each old story file (`packages/widget/src/ui`) 
 | `src/ui/primitives/stack.stories.tsx`             | replaced by → `src/ui/primitives/stack.cases.ts`                                                            |
 | `src/ui/primitives/text.stories.tsx`              | replaced by → `src/ui/primitives/text.cases.ts`                                                             |
 | `src/ui/primitives/visually-hidden.stories.tsx`   | replaced by → `src/ui/primitives/visually-hidden.cases.ts`                                                  |
+| `src/ui/components/amount-input.stories.tsx`      | replaced by → `src/ui/components/amount-input.cases.ts`                                                     |
+| `src/ui/components/animated-number.stories.tsx`   | replaced by → `src/ui/components/animated-number.cases.ts`                                                  |
 | `src/ui/components/avatar.stories.tsx`            | replaced by → `src/ui/components/avatar.cases.ts`                                                           |
 | `src/ui/components/badge.stories.tsx`             | replaced by → `src/ui/components/badge.cases.ts`                                                            |
 | `src/ui/components/button.stories.tsx`            | replaced by → `src/ui/components/button.cases.ts`                                                           |
@@ -413,6 +415,7 @@ Storybook is removed (spec §6): each old story file (`packages/widget/src/ui`) 
 | `src/ui/components/disclosure.stories.tsx`        | replaced by → `src/ui/components/disclosure.cases.ts`                                                       |
 | `src/ui/components/divider.stories.tsx`           | replaced by → `src/ui/components/divider.cases.ts`                                                          |
 | `src/ui/components/expandable-amount.stories.tsx` | replaced by → `src/ui/components/metric.cases.ts`                                                           |
+| `src/ui/components/embedded-page.stories.tsx`     | replaced by → `src/ui/components/embedded-page.cases.ts`                                                    |
 | `src/ui/components/external-link.stories.tsx`     | replaced by → `src/ui/components/external-link.cases.ts`                                                    |
 | `src/ui/components/field.stories.tsx`             | replaced by → `src/ui/components/field.cases.ts`                                                            |
 | `src/ui/components/icon-button.stories.tsx`       | replaced by → `src/ui/components/button.cases.ts`                                                           |

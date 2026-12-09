@@ -15,6 +15,8 @@ import {
  * Test and gallery only: no entry imports it.
  */
 import { AlertDialogCases } from "./components/alert-dialog.cases.ts";
+import { AmountInputCases } from "./components/amount-input.cases.ts";
+import { AnimatedNumberCases } from "./components/animated-number.cases.ts";
 import {
   AvatarCases,
   IconAvatarCases,
@@ -34,6 +36,7 @@ import { CopyButtonCases } from "./components/copy-button.cases.ts";
 import { DetailListCases } from "./components/detail-list.cases.ts";
 import { DisclosureCases } from "./components/disclosure.cases.ts";
 import { DividerCases } from "./components/divider.cases.ts";
+import { EmbeddedPageCases } from "./components/embedded-page.cases.ts";
 import { ExternalLinkCases } from "./components/external-link.cases.ts";
 import { FieldCases, SearchInputCases } from "./components/field.cases.ts";
 import { InfoTipCases } from "./components/info-tip.cases.ts";
@@ -57,6 +60,7 @@ import { BoxCases } from "./primitives/box.cases.ts";
 import { GridCases } from "./primitives/grid.cases.ts";
 import { IconCases } from "./primitives/icon.cases.ts";
 import { InlineIconCases } from "./primitives/inline-icon.cases.ts";
+import { RichTextCases } from "./primitives/rich-text.cases.ts";
 import { StackCases } from "./primitives/stack.cases.ts";
 import { TextCases } from "./primitives/text.cases.ts";
 import { VisuallyHiddenCases } from "./primitives/visually-hidden.cases.ts";
@@ -123,6 +127,10 @@ export const designSystemCases: ReadonlyArray<GalleryCase> = [
   ...partCases("InfoTip", InfoTipCases),
   ...partCases("ScrollArea", ScrollAreaCases),
   ...partCases("VirtualList", VirtualListCases),
+  ...partCases("AmountInput", AmountInputCases),
+  ...partCases("AnimatedNumber", AnimatedNumberCases),
+  ...partCases("RichText", RichTextCases),
+  ...partCases("EmbeddedPage", EmbeddedPageCases),
 ];
 
 /** A theme the Cases are checked in. */

@@ -108,6 +108,12 @@ export const TextStrong = <M>(h: Html.H<M>) =>
 export const TextMark = <M>(h: Html.H<M>) =>
   h.mark.pipe(sx(emphasisStyles.mark));
 
+/**
+ * A line break inside translated copy, where the translation separates
+ * lines with `<br0/>`: the `br0` part of a `RichText`.
+ */
+export const TextBreak = <M>(h: Html.H<M>) => h.br;
+
 const styles = stylex.create({
   root: {
     margin: 0,
