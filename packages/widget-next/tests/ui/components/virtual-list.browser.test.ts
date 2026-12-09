@@ -111,4 +111,34 @@ describe("VirtualList", () => {
       expect(listbox?.contains(focusedElement())).toBe(false);
     })
   );
+
+  it.live(
+    "as a listbox keeps its group titles out of the options, which name their group",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(VirtualListCases.listbox);
+        const options = () => [...root.querySelectorAll('[role="option"]')];
+        yield* step(() =>
+          expect.poll(() => options().length).toBeGreaterThan(5)
+        );
+
+        // Only the items are options; the titles are shown, not announced
+        // as a row of the list, and each option names its group instead.
+        for (const option of options()) {
+          const [, group] =
+            option.textContent?.match(/^(Ethereum|Solana) \d+/u) ?? [];
+          const description = option.getAttribute("aria-describedby");
+          expect(
+            description === null
+              ? null
+              : (option.getRootNode() as ShadowRoot).getElementById(description)
+                  ?.textContent
+          ).toBe(group);
+        }
+        const title = [...root.querySelectorAll("[data-index]")].find(
+          (row) => row.textContent === "Ethereum"
+        );
+        expect(title?.getAttribute("aria-hidden")).toBe("true");
+      })
+  );
 });

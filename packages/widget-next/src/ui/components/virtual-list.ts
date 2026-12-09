@@ -300,14 +300,16 @@ export const VirtualList = <M, T>(
               });
             }
             // The kit says where each row is in the set, so a title is a
-            // row of it too: a list's item, or a listbox's disabled option.
+            // row of it too: a list's item. A listbox holds only options,
+            // which name their group themselves (`ListRow`'s `groupLabel`),
+            // so there the title is shown but not announced.
             return list
               .item({
                 element: h.div
                   .key(row.key)
                   .attrs(
                     row.kind === "header" && listbox
-                      ? { role: "option", "aria-disabled": "true" }
+                      ? { role: "presentation", "aria-hidden": "true" }
                       : { role: "listitem" }
                   )
                   .pipe(
