@@ -105,6 +105,12 @@ run = "pnpm --filter @stakekit/widget dev"
 [tasks."lint:format"]
 run = "pnpm exec oxfmt --check ."
 
+# Uncached: the advisories change without the lockfile changing. Accepted ones are
+# listed in `auditConfig` in pnpm-workspace.yaml.
+[tasks.audit]
+description = "Known advisories in the locked dependencies"
+run = "pnpm audit"
+
 [tasks.lint]
 description = "Formatting, widget, example and workflow lint"
 depends = ["lint:format", "lint:widget", "lint:examples", "lint:workflows"]

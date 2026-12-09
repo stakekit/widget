@@ -20,6 +20,17 @@ allowBuilds:
   usb: false
   utf-8-validate: false
 
+# Advisories `mise run audit` accepts, each with no fix the widget can take yet. Drop one
+# once its dependents move past it; Dependabot's alert stays open until then.
+auditConfig:
+  ignoreGhsas:
+    # zod < 4.6.6 (high): @reown/appkit-wallet pins zod 3.22.4, still in its 2.0.0, and
+    # zod has no patched 3.x. Reown AppKit runs only the WalletConnect modal.
+    - GHSA-mrhx-c7xc-m3w5
+    # elliptic <= 6.6.1 (low): no patched release. It comes in through the crypto polyfill
+    # and NEAR's secp256k1 in Stellar Wallets Kit.
+    - GHSA-848j-6mx2-7j84
+
 catalog:
   "@angular/build": 22.3.0
   "@angular/cli": 22.3.0
@@ -155,6 +166,9 @@ overrides:
   # resolve to the patched 7.5.14 and 8.23.1. A `ws@<range>` selector would also rewrite the
   # `ws: *` peer of isows and isomorphic-ws, so this selects the parent.
   "ethers>ws": ^8.23.0
+  # @solana/web3.js 1.x takes jayson ^4, which pins uuid 8 and stream-json 1. jayson 5 drops
+  # both and keeps the browser client web3.js imports; it makes request IDs with Web Crypto.
+  "@solana/web3.js>jayson": ^5.1.0
   # oxlint's optional peer; pnpm would install it. The type-aware rules run on
   # the tsrs that @effect/tsgo bundles (`effect-tsgo --tsrs-lint`).
   oxlint-tsgolint: "-"
