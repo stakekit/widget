@@ -13,7 +13,7 @@ export const legacyPackageRoot = path.resolve(packageRoot, "..", "widget");
 /**
  * Wallet code reads Node's `Buffer` as a global (Solana, Ledger Live), and
  * TON's cell codec reaches `crypto` and `stream`, as in the old package
- * (`tests/services/wallet/wallet-families.browser.test.ts`). Every config
+ * (`tests/app/wallet-families.browser.test.ts`). Every config
  * that compiles the package lists it; `journeys-legacy` has the old package's.
  */
 export const nodePolyfillsPlugin = () =>
