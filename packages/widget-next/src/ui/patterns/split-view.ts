@@ -26,7 +26,7 @@ import { space } from "../tokens/space.stylex.ts";
  * when that is taller. Each pane is a size container, so what it holds lays
  * out by the pane's width.
  */
-export const SplitView = <M>(
+export const SplitView = <M, RP = never, RS = never>(
   h: Html.H<M>,
   {
     primary,
@@ -34,13 +34,13 @@ export const SplitView = <M>(
     secondaryLabel,
   }: Readonly<{
     /** The main pane, such as a form; capped at the aside width when split. */
-    primary?: View.Input<M>;
+    primary?: View.Input<M, RP>;
     /**
      * The pane beside it, such as the details of the form's selection.
      * Split, it takes the primary pane's height, at least a set minimum, and
      * scrolls what overflows it.
      */
-    secondary?: View.Input<M>;
+    secondary?: View.Input<M, RS>;
     /** Names the secondary pane's scrolling region. */
     secondaryLabel: string;
   }>

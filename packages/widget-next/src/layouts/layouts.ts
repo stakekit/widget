@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 
 import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 
+import { BorrowPage } from "../features/borrow/pages.ts";
 import {
   completedMountAnimationStep,
   MountAnimationKey,
@@ -33,7 +34,11 @@ import {
 import type { Translator } from "../services/translation/widget-translation.ts";
 import { HostSlot, PageTransition, Stack, WidgetFrame } from "../ui/index.ts";
 import { compactPages, dashboardPages } from "./route-tables.ts";
-import { CompactRoute, DashboardRoute } from "./routes.ts";
+import {
+  CompactRoute,
+  DashboardRoute,
+  disabledBorrowFallback,
+} from "./routes.ts";
 import { shellOwners } from "./shell-owners.ts";
 import { tabPrefetchLanding, tabWarming } from "./tab-prefetch.ts";
 
@@ -410,6 +415,15 @@ export const DashboardLayoutNoDeps = Html.component({
   }),
   update: {
     ChangedRoute: ($, { route }) => {
+      // Borrow off keeps no Borrow route (mount-fixed, so none is open).
+      const fallback = $.reads.instance.configuration.borrowEnabled
+        ? null
+        : disabledBorrowFallback(route);
+      if (fallback !== null) {
+        return $.run(
+          Router.replace(DashboardRoute, fallback).pipe(Command.asNoop)
+        );
+      }
       const change = changedRoute(
         $,
         route,
@@ -459,7 +473,7 @@ export const DashboardLayoutNoDeps = Html.component({
       ),
       onRevealed: DashboardMessage.RevealedFrame(),
       onExitComplete: DashboardMessage.ExitedPages(),
-      drawPage: () => null,
+      drawPage: (page) => (page === "borrow" ? BorrowPage(h) : null),
     }),
 });
 

@@ -4,7 +4,6 @@ import { Html } from "effect/ui/html";
 
 import {
   ActivityFilterKey,
-  BorrowEntryKey,
   CampaignDetailsRequestKey,
   EarnEntryKey,
   ShellOwnerShare,
@@ -16,14 +15,6 @@ const EarnEntry = Html.component({
   model: Schema.Null,
   message: Schema.Never,
   shares: { key: EarnEntryKey, schema: ShellOwnerShare, value: () => null },
-}).make({ init: () => null, update: ($) => $.model });
-
-/** Borrow's entry state (25), which survives navigation like Earn's. */
-const BorrowEntry = Html.component({
-  name: "BorrowEntry",
-  model: Schema.Null,
-  message: Schema.Never,
-  shares: { key: BorrowEntryKey, schema: ShellOwnerShare, value: () => null },
 }).make({ init: () => null, update: ($) => $.model });
 
 /** The Activity filter (24), kept across Activity's pages. */
@@ -52,7 +43,7 @@ const CampaignDetailsRequest = Html.component({
 
 /**
  * The shell's owners of state that outlives a page (spec §4), above the
- * Layout's routes: Earn's and Borrow's entry, the Activity filter and the
+ * Layout's routes: Earn's entry, the Activity filter and the
  * campaign-details request.
  */
 export const shellOwners = <M, R>(
@@ -62,16 +53,12 @@ export const shellOwners = <M, R>(
   EarnEntry(h, {
     key: "earn-entry",
     view: () =>
-      BorrowEntry(h, {
-        key: "borrow-entry",
+      ActivityFilter(h, {
+        key: "activity-filter",
         view: () =>
-          ActivityFilter(h, {
-            key: "activity-filter",
-            view: () =>
-              CampaignDetailsRequest(h, {
-                key: "campaign-details-request",
-                view: content,
-              }),
+          CampaignDetailsRequest(h, {
+            key: "campaign-details-request",
+            view: content,
           }),
       }),
   });

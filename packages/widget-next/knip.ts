@@ -23,6 +23,14 @@ export default {
     // The wallet's connect actions and chain picker slot (14) until the
     // pages (17, 21, 28) place them; drop this entry then.
     "src/features/wallet/views.ts!",
+    // The Borrow models Borrow II (26) and the Borrow Transaction Flow (27)
+    // read; drop these entries then.
+    "src/features/borrow-transaction-flow/index.ts!",
+    "src/features/borrow-transaction-flow/model/review.ts!",
+    "src/features/borrow/action-preparation/index.ts!",
+    "src/features/borrow/action-preparation/model/action-context.ts!",
+    // Copied from Earn I (17), which uses them; drop with 17's merge.
+    "src/features/widget-shell/views.ts!",
     // Portfolio's views (21) until Position Details (22) places the position
     // page header, and its pages until the Dashboard Layout (28) mounts the
     // Manage page; drop these entries then.

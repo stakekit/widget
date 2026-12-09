@@ -15,14 +15,14 @@ import {
   scrollPaneStyles,
 } from "./scroll-pane-styles.ts";
 
-export type ScrollAreaOptions<M> = Readonly<{
+export type ScrollAreaOptions<M, R = never> = Readonly<{
   /** Tells two scroll areas under one parent apart. */
   key?: string;
   /** Names the scrolling region, which keyboard users focus to scroll. */
   label: string;
   /** Caps the height; unset, the area fills its parent's height. */
   maxHeight?: keyof typeof scrollPaneMaxHeightStyles;
-  content: View.Input<M>;
+  content: View.Input<M, R>;
 }>;
 
 /**
@@ -34,9 +34,9 @@ export type ScrollAreaOptions<M> = Readonly<{
  * lies past it, so a pane reads as scrolling. Once it overflows, Tab reaches
  * it and arrow keys scroll it.
  */
-export const ScrollArea = <M>(
+export const ScrollArea = <M, R = never>(
   h: Html.H<M>,
-  { key, label, maxHeight, content }: ScrollAreaOptions<M>
+  { key, label, maxHeight, content }: ScrollAreaOptions<M, R>
 ) =>
   KitScrollArea(h, {
     ...(key === undefined ? {} : { key }),

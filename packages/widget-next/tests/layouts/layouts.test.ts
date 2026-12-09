@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
@@ -237,5 +237,46 @@ describe("DashboardLayout", () => {
         s.send({ _tag: "RevealedFrame" });
         s.sent(MountAnimationKey, completedMountAnimationStep("all"));
       })
+  );
+});
+
+describe("DashboardLayout while Borrow is off", () => {
+  it.effect.each([
+    ["/borrow/review", DashboardRoute.Earn()],
+    ["/positions/borrow/market-1", DashboardRoute.Positions()],
+  ] as const)("sends %s away from Borrow", ([path, fallback]) =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(DashboardLayoutNoDeps, {
+        initialPath: "/",
+        ...frame,
+      });
+      const route = Option.getOrThrow(DashboardRoute.parse(path));
+      s.shared(WidgetInstanceKey, yield* share({ apiKey: "key" }))
+        .shared(MountAnimationKey, mounted)
+        .send({ _tag: "ChangedRoute", route })
+        .expectExact(Router.replace(DashboardRoute, fallback))
+        .resolve(Router.Replace, "navigated");
+      assert.strictEqual(s.model.route._tag, "Earn");
+    })
+  );
+
+  it.effect("follows Borrow routes while Borrow is on", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(DashboardLayoutNoDeps, {
+        initialPath: "/",
+        ...frame,
+      });
+      s.shared(
+        WidgetInstanceKey,
+        yield* share({
+          apiKey: "key",
+          borrowEnabled: true,
+          layout: "dashboard",
+        })
+      )
+        .shared(MountAnimationKey, mounted)
+        .send({ _tag: "ChangedRoute", route: DashboardRoute.BorrowReview() });
+      assert.strictEqual(s.model.route._tag, "BorrowReview");
+    })
   );
 });
