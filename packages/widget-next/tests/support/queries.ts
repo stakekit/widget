@@ -6,6 +6,7 @@ import { TestQuery } from "effect/ui/testing";
 
 import {
   ApiRequestError,
+  BorrowResourceSource,
   LegacyResourceSource,
   YieldResourceSource,
 } from "#legacy/services/api/resource-sources.ts";
@@ -124,6 +125,23 @@ export const yieldResourceSourceLayer = (
       listYields: () => unexpectedCall("YieldResourceSource.listYields"),
       simulateAction: () =>
         unexpectedCall("YieldResourceSource.simulateAction"),
+      ...overrides,
+    })
+  );
+
+/** Borrow API reads the test configures; any other read dies naming it. */
+export const borrowResourceSourceLayer = (
+  overrides: Partial<BorrowResourceSource["Service"]>
+) =>
+  Layer.succeed(
+    BorrowResourceSource,
+    BorrowResourceSource.of({
+      getAction: () => unexpectedCall("BorrowResourceSource.getAction"),
+      getIntegrations: unexpectedCall("BorrowResourceSource.getIntegrations"),
+      getMarkets: () => unexpectedCall("BorrowResourceSource.getMarkets"),
+      getPositionData: () =>
+        unexpectedCall("BorrowResourceSource.getPositionData"),
+      listActions: () => unexpectedCall("BorrowResourceSource.listActions"),
       ...overrides,
     })
   );

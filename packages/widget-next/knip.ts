@@ -14,6 +14,9 @@ export default {
     // The rich-error opt-in (12) until the first Feature component opts in
     // (15, 17); drop this entry then.
     "src/queries/rich-error.ts!",
+    // Tab warming (13) until the Layout shells run it (15, 28); drop this
+    // entry then.
+    "src/layouts/tab-prefetch.ts!",
   ],
   project: [
     "src/**/*.ts!",

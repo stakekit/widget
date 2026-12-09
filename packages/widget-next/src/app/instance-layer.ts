@@ -16,9 +16,25 @@ import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
 import { ZamaService } from "#legacy/services/zama/zama-service.ts";
 
 import { ActionSimulation } from "../queries/action-simulation/action-simulation.ts";
+import {
+  ActivityAction,
+  ActivityCount,
+  ActivityHistory,
+  BorrowActivityAction,
+} from "../queries/activity-history/activity-history.ts";
+import { BorrowIntegrations } from "../queries/borrow-integrations/borrow-integrations.ts";
+import { BorrowMarkets } from "../queries/borrow-markets/borrow-markets.ts";
+import { BorrowPositionData } from "../queries/borrow-positions/borrow-positions.ts";
+import {
+  CampaignPayouts,
+  WalletCampaignRewards,
+} from "../queries/campaign-rewards/campaign-rewards.ts";
 import { queryCacheLayer } from "../queries/conventions.ts";
 import { EarnTokenCatalog } from "../queries/earn-token-catalog/earn-token-catalog.ts";
 import { GasTokenBalances } from "../queries/gas-token-balances/gas-token-balances.ts";
+import { InFlightCancels } from "../queries/in-flight-cancels/in-flight-cancels.ts";
+import { ProjectCampaigns } from "../queries/project-campaigns/project-campaigns.ts";
+import { RevealedHandles } from "../queries/revealed-balances/revealed-balances.ts";
 import { SingleYieldBalances } from "../queries/single-yield-balances/single-yield-balances.ts";
 import { TokenBalances } from "../queries/token-balances/token-balances.ts";
 import { TokenPrices } from "../queries/token-prices/token-prices.ts";
@@ -36,7 +52,9 @@ import {
   YieldTvlHistory,
 } from "../queries/yield-insights/yield-insights.ts";
 import { YieldOpportunity } from "../queries/yield-opportunity/yield-opportunity.ts";
+import { YieldPositions } from "../queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../queries/yield-provider/yield-provider.ts";
+import { YieldRewardsSummary } from "../queries/yield-rewards-summary/yield-rewards-summary.ts";
 import { WidgetConfigService } from "../services/config/widget-config.ts";
 import { RichErrorService } from "../services/errors/rich-error-service.ts";
 import { ExternalNavigation } from "../services/navigation/external-navigation.ts";
@@ -65,9 +83,21 @@ export const instanceLayer = (() => {
   );
   const queries = Layer.mergeAll(
     ActionSimulation.layer,
+    ActivityAction.layer,
+    ActivityCount.layer,
+    ActivityHistory.layer,
+    BorrowActivityAction.layer,
+    BorrowIntegrations.layer,
+    BorrowMarkets.layer,
+    // Reads the integrations through the cache.
+    BorrowPositionData.layer.pipe(Layer.provide(BorrowIntegrations.layer)),
+    CampaignPayouts.layer,
     EarnTokenCatalog.layer,
     GasTokenBalances.layer,
+    InFlightCancels.layer,
     PreferredValidators.layer,
+    ProjectCampaigns.layer,
+    RevealedHandles.layer,
     SingleYieldBalances.layer,
     TokenBalances.layer,
     TokenPrices.layer,
@@ -77,11 +107,14 @@ export const instanceLayer = (() => {
     WidgetHealth.layer,
     YieldDirectory.layer,
     YieldKycStatus.layer,
+    WalletCampaignRewards.layer,
     YieldOpportunity.layer,
+    YieldPositions.layer,
     YieldProviders.layer,
     YieldRewardRateHistory.layer,
+    YieldRewardsSummary.layer,
     YieldTvlHistory.layer
-  ).pipe(Layer.provide(api));
+  ).pipe(Layer.provide([api, RevealedBalances.layer]));
   return Layer.mergeAll(
     legacyConfig,
     richErrors,

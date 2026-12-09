@@ -1,0 +1,94 @@
+/**
+ * Balances the user revealed this session, shown in place of their
+ * encrypted ones. Revealing reads no positions again: a component watches
+ * `RevealedHandles` beside its positions and overlays them with
+ * `withRevealedBalances`, valuing only the Yields `revealedYieldIds` names
+ * (their `YieldOpportunity` and one `TokenPrices` read).
+ */
+import { Effect, Schema, Stream } from "effect";
+import { Query } from "effect/ui";
+
+import {
+  ConfidentialHandle,
+  type EarnBalance,
+} from "#legacy/domain/earn/balance.ts";
+import {
+  type ConfidentialValuation,
+  fillConfidentialPosition,
+  hasRevealedBalance,
+} from "#legacy/domain/earn/confidential-balance.ts";
+import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { Prices } from "#legacy/domain/finance/prices.ts";
+import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
+import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
+
+const Handles = Schema.ReadonlyMap(
+  Schema.toType(ConfidentialHandle),
+  Schema.BigInt
+);
+type Handles = typeof Handles.Type;
+
+/**
+ * The cleartext of each encrypted balance the user revealed, now and after
+ * each reveal or forget. Device state, so never server-rendered.
+ */
+export class RevealedHandles extends Query.StreamService<RevealedHandles>()(
+  "@stakekit/widget-next/queries/RevealedHandles",
+  { success: Handles, server: false }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const revealed = yield* RevealedBalances;
+      return () => revealed.changes.pipe(Stream.map(({ handles }) => handles));
+    })
+  );
+}
+
+type Position = Readonly<{
+  readonly balances: ReadonlyArray<EarnBalance>;
+  readonly yieldId: YieldId;
+}>;
+
+/** The Yields whose revealed balances need valuing, each once. */
+export const revealedYieldIds = (
+  positions: ReadonlyArray<Position>,
+  handles: Handles
+): ReadonlyArray<YieldId> => [
+  ...new Set(
+    positions
+      .filter((position) => hasRevealedBalance(position, handles))
+      .map((position) => position.yieldId)
+  ),
+];
+
+/** How each revealed Yield is valued: its token's USD price, when known. */
+export const revealedValuations = (
+  yields: ReadonlyArray<EarnYieldWithProvider>,
+  prices: Prices | null
+): ReadonlyMap<YieldId, ConfidentialValuation> =>
+  new Map(
+    yields.map((yieldDto) => [
+      yieldDto.id,
+      { yieldDto, usdPrice: prices?.getByToken(yieldDto.token)?.price ?? null },
+    ])
+  );
+
+/**
+ * Positions with each revealed balance in place of its encrypted one,
+ * valued where `valuations` holds its Yield; the positions as they are when
+ * nothing is revealed.
+ */
+export const withRevealedBalances = <P extends Position>(
+  positions: ReadonlyArray<P>,
+  handles: Handles,
+  valuations: ReadonlyMap<YieldId, ConfidentialValuation>
+): ReadonlyArray<P> =>
+  positions.some((position) => hasRevealedBalance(position, handles))
+    ? positions.map((position) =>
+        fillConfidentialPosition(
+          position,
+          handles,
+          valuations.get(position.yieldId) ?? null
+        )
+      )
+    : positions;
