@@ -1,0 +1,59 @@
+import type { Html } from "effect/ui/html";
+import type { TFunction } from "i18next";
+
+import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
+import { getRewardTypeFormatted } from "#legacy/shared/lib/formatters.ts";
+
+import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import {
+  earnPositionRow,
+  type PositionRowPresentation,
+} from "../model/position-row.ts";
+import type { PositionItem } from "../model/positions.ts";
+import { EarnPositionListItem } from "./position-rows.ts";
+import { PositionsPageMessage } from "./positions-page.ts";
+import type { PositionsSources } from "./positions-source.ts";
+
+/** An Earn position's row on the Manage page, as its Layout presents it. */
+export const positionRowView = (
+  h: Html.H<typeof PositionsPageMessage.Type>,
+  {
+    item,
+    yields,
+    sources,
+    configuration,
+    t,
+    locale,
+    presentation,
+  }: Readonly<{
+    item: PositionItem;
+    yields: ReadonlyMap<YieldId, EarnYieldWithProvider>;
+    sources: PositionsSources;
+    configuration: WidgetConfig;
+    t: TFunction;
+    locale: string;
+    presentation: PositionRowPresentation;
+  }>
+) => {
+  const integrationData = yields.get(item.integrationId) ?? null;
+  return EarnPositionListItem(h, {
+    item,
+    integrationData,
+    configuration,
+    row: earnPositionRow({
+      item,
+      integrationData,
+      shownCampaign: sources.shownCampaignOf(item.integrationId),
+      presentation,
+      rateTypeLabel: (rateType) =>
+        getRewardTypeFormatted(rateType.toLowerCase()) || t("earn_details.apy"),
+      t,
+      locale,
+    }),
+    onOpen: PositionsPageMessage.PressedPosition({
+      integrationId: item.integrationId,
+      balanceId: item.balanceId,
+    }),
+  });
+};

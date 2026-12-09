@@ -1,0 +1,310 @@
+import type { TFunction } from "i18next";
+
+import {
+  deriveMarketPositionOverview,
+  type MarketPosition,
+} from "#legacy/domain/borrow/market-position.ts";
+import {
+  type BorrowNetworkToken,
+  toBorrowNetworkToken,
+} from "#legacy/domain/borrow/token.ts";
+import type { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
+import { hasEncryptedBalance } from "#legacy/domain/earn/confidential-vault.ts";
+import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import {
+  getPositionCallout,
+  type InactiveValidatorStatus,
+  type PositionCallout,
+  toInactiveValidatorStatus,
+} from "#legacy/domain/portfolio/position-callout.ts";
+import {
+  formatPercent,
+  formatRewardRatePercent,
+  formatTokenAmount,
+  formatTokenAmountWithSymbol,
+  formatUsd,
+  unavailableFigure,
+  withFigureUnit,
+} from "#legacy/shared/lib/number-format.ts";
+
+import { formatPositionCallout } from "./position-callout.ts";
+import {
+  getBorrowPositionRiskBand,
+  getPositionItemRate,
+  type PositionItem,
+  toPositionTotalDisplay,
+} from "./positions.ts";
+
+/** A provider a position's row names: a validator, or the Yield's provider. */
+type PositionRowProvider = Readonly<{
+  name: string;
+  status?: EarnValidator["status"];
+}>;
+
+/**
+ * Who a position earns through: its validators, else the Yield's provider;
+ * none until its Yield loads.
+ */
+const positionRowProviders = (
+  item: PositionItem,
+  integrationData: EarnYieldWithProvider | null
+): ReadonlyArray<PositionRowProvider> | null => {
+  if (integrationData === null) return null;
+  const validators = item.type === "validators" ? item.validators : [];
+  const values = [...validators.values()];
+  if (values.length === 0) {
+    return [
+      {
+        name: integrationData.provider?.name ?? integrationData.metadata.name,
+      },
+    ];
+  }
+  return values.map((validator) => ({
+    name: validator.name ?? validator.address,
+    status: validator.status,
+  }));
+};
+
+/** The row's one status, the most pressing first. */
+type PositionRowStatus = Readonly<{
+  text: string;
+  tone: "warning" | "info";
+  icon:
+    | "ArrowDownIcon"
+    | "LockIcon"
+    | "WarningIcon"
+    | "GiftIcon"
+    | "HistoryIcon";
+}>;
+
+/**
+ * How each status a row calls out reads. Every status that asks something of
+ * the user, rewards to claim among them, shares the warning tone the Manage
+ * tab's count wears; work already under way is info.
+ */
+const calloutLook = {
+  readyToWithdraw: { tone: "warning", icon: "ArrowDownIcon" },
+  readyToUnlock: { tone: "warning", icon: "LockIcon" },
+  lockedBalance: { tone: "warning", icon: "LockIcon" },
+  actionRequired: { tone: "warning", icon: "WarningIcon" },
+  validatorsJailed: { tone: "warning", icon: "WarningIcon" },
+  validatorsInactive: { tone: "warning", icon: "WarningIcon" },
+  rewardsToClaim: { tone: "warning", icon: "GiftIcon" },
+  inProgress: { tone: "info", icon: "HistoryIcon" },
+} as const satisfies Record<PositionCallout, Omit<PositionRowStatus, "text">>;
+
+/** How a row presents in its Layout. */
+export type PositionRowPresentation = Readonly<{
+  /** Whether an unpriced or unloaded amount renders a "—" placeholder. */
+  showsMissingAmountPlaceholder: boolean;
+  /** Whether the row shows the Position Reward Rate next to the amount. */
+  showsRewardRate: boolean;
+}>;
+
+/** An Earn position's row as it shows, once its Yield loaded. */
+export type EarnPositionRow = Readonly<{
+  title: string;
+  subtitle: string | undefined;
+  status: PositionRowStatus | undefined;
+  /** The rate as shown with its type, and whether it is a gain. */
+  rewardRate: Readonly<{ text: string; isPositive: boolean }> | undefined;
+  value: string | undefined;
+  subvalue: string | undefined;
+  details: ReadonlyArray<Readonly<{ label: string; value: string }>>;
+}>;
+
+/**
+ * An Earn position's row from its Yield: null until the Yield loads.
+ * `rateTypeLabel` names a rate type ("APY"); `shownCampaign` is the
+ * Campaign the Yield shows, asked only of a balance rate with a campaign
+ * part.
+ */
+export const earnPositionRow = ({
+  item,
+  integrationData,
+  shownCampaign,
+  presentation,
+  rateTypeLabel,
+  t,
+  locale,
+}: Readonly<{
+  item: PositionItem;
+  integrationData: EarnYieldWithProvider | null;
+  shownCampaign: YieldCampaign | null;
+  presentation: PositionRowPresentation;
+  rateTypeLabel: (rateType: string) => string;
+  t: TFunction;
+  locale: string;
+}>): EarnPositionRow | null => {
+  if (integrationData === null) return null;
+  const providers = positionRowProviders(item, integrationData);
+  const inactiveValidator: InactiveValidatorStatus | null =
+    toInactiveValidatorStatus(providers);
+  const callout = getPositionCallout({ attention: item, inactiveValidator });
+  const provider = providers?.[0];
+
+  // Only a positive rate reads in the success tone, not zero or an unknown
+  // rate; a row with nothing earning shows no rate. It is the rate the
+  // position's page leads with.
+  const rewardRate = (() => {
+    if (!presentation.showsRewardRate || !item.hasEarningBalances) {
+      return undefined;
+    }
+    const { rate, rateType } = getPositionItemRate(
+      item,
+      integrationData.rewardRate,
+      () => shownCampaign
+    );
+    return {
+      text: withFigureUnit(
+        formatRewardRatePercent(rate, locale),
+        rateTypeLabel(rateType ?? "")
+      ),
+      isPositive: rate.isGreaterThan(0),
+    };
+  })();
+
+  const values = earnPositionValues({
+    item,
+    showsMissingAmountPlaceholder: presentation.showsMissingAmountPlaceholder,
+    t,
+    locale,
+  });
+
+  return {
+    title: integrationData.metadata.name,
+    subtitle: provider
+      ? t("positions.via", {
+          providerName: provider.name,
+          count: Math.max((providers?.length ?? 1) - 1, 1),
+        })
+      : undefined,
+    status:
+      callout === null
+        ? undefined
+        : { text: formatPositionCallout(callout, t), ...calloutLook[callout] },
+    rewardRate,
+    ...values,
+    details: item.pointsRewardTokenBalances.map((balance) => ({
+      label: balance.token.symbol,
+      value: formatTokenAmount(balance.amount, locale, "down"),
+    })),
+  };
+};
+
+/**
+ * The row's figures: the total and its USD estimate, or a placeholder. A
+ * row is narrow: from 1,000,000 the amount shows compactly, as its USD value
+ * does; Position Details shows it in full. Several tokens show their USD
+ * total as the amount itself.
+ */
+const earnPositionValues = ({
+  item,
+  showsMissingAmountPlaceholder,
+  t,
+  locale,
+}: Readonly<{
+  item: PositionItem;
+  showsMissingAmountPlaceholder: boolean;
+  t: TFunction;
+  locale: string;
+}>): Readonly<{ value: string | undefined; subvalue: string | undefined }> => {
+  if (hasEncryptedBalance(item.balancesWithAmount)) {
+    return { value: t("shared.confidential.hidden"), subvalue: undefined };
+  }
+  const total = toPositionTotalDisplay(item.total);
+  if (total.amount) {
+    return {
+      value: formatTokenAmountWithSymbol(total.amount, locale),
+      subvalue: total.amountUsd
+        ? `≈ ${formatUsd(total.amountUsd, locale)}`
+        : undefined,
+    };
+  }
+  if (total.amountUsd) {
+    return { value: formatUsd(total.amountUsd, locale), subvalue: undefined };
+  }
+  return {
+    value: showsMissingAmountPlaceholder ? unavailableFigure : undefined,
+    subvalue: undefined,
+  };
+};
+
+/** A borrow integration's name without its trailing "Borrow". */
+const borrowProviderName = (providerName: string) =>
+  providerName.replace(/\s+borrow$/iu, "");
+
+/** A borrow position's row. */
+export type BorrowPositionRow = Readonly<{
+  title: string;
+  subtitle: string;
+  headerToken: BorrowNetworkToken;
+  /** Its risk: shown in the caution and danger bands only. */
+  status:
+    | Readonly<{
+        text: string;
+        tone: "warning" | "danger";
+        icon: "WarningIcon";
+      }>
+    | undefined;
+  borrowApy: string;
+  value: string;
+  subvalue: string;
+}>;
+
+export const borrowPositionRow = ({
+  position,
+  t,
+  locale,
+}: Readonly<{
+  position: MarketPosition;
+  t: TFunction;
+  locale: string;
+}>): BorrowPositionRow => {
+  const debtBalance = position.balances.debt;
+  const overview = deriveMarketPositionOverview(position);
+  const band = getBorrowPositionRiskBand(position);
+  const status = (() => {
+    if (band === "danger") {
+      return {
+        text: t("borrow.risk.alert.danger_title"),
+        tone: "danger" as const,
+        icon: "WarningIcon" as const,
+      };
+    }
+    if (band === "caution") {
+      return {
+        text: t("borrow.risk.alert.caution_title"),
+        tone: "warning" as const,
+        icon: "WarningIcon" as const,
+      };
+    }
+    return undefined;
+  })();
+
+  return {
+    title: overview.title,
+    subtitle: t("positions.via", {
+      providerName: borrowProviderName(position.integration.name),
+      count: 1,
+    }),
+    headerToken: toBorrowNetworkToken({
+      network: position.market.network,
+      token: overview.headerToken,
+    }),
+    status,
+    borrowApy: formatPercent(position.metrics.borrowApy, locale),
+    value: debtBalance
+      ? `${formatTokenAmount(debtBalance.balance, locale, "up")} ${debtBalance.tokenSymbol}`
+      : formatUsd(position.metrics.totalSuppliedUsd.toString(), locale),
+    subvalue: debtBalance
+      ? `${formatPercent(overview.currentLtv, locale)} ${t(
+          "borrow.position_details.ltv"
+        )} · ${formatUsd(
+          debtBalance.balanceUsd.toString(),
+          locale
+        )} ${t("borrow.position_details.debt").toLowerCase()}`
+      : t("borrow.position_details.supplied"),
+  };
+};

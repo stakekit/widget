@@ -9,7 +9,7 @@ import type { DetailsTab } from "../../../navigation/index.ts";
  * The Compact Layout's tabs, Earn, Manage and Activity, over the selected
  * tab's page. Manage counts the positions with an action to take.
  */
-export const CompactTabs = <M>(
+export const CompactTabs = <M, R = never>(
   h: Html.H<M>,
   {
     translator: { t },
@@ -22,7 +22,7 @@ export const CompactTabs = <M>(
     selected: DetailsTab;
     pendingActionsCount: number;
     onSelect: (tab: DetailsTab) => M;
-    page: View.Input<M>;
+    page: View.Input<M, R>;
   }>
 ) =>
   Tabs(h, {

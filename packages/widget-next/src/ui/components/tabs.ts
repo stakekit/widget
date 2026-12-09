@@ -143,7 +143,7 @@ const tabCount = <M>(
  * into view. The row is as tall as a pill `Tabs` list, and taller under a
  * coarse pointer, so each tab is an easy target.
  */
-export const Tabs = <M, const T extends string>(
+export const Tabs = <M, const T extends string, R = never>(
   h: Html.H<M>,
   {
     key = "tabs",
@@ -162,7 +162,7 @@ export const Tabs = <M, const T extends string>(
     /** Names the tab list. */
     label: string;
     /** The selected tab's content, in a panel the selected tab controls. */
-    content?: View.Input<M>;
+    content?: View.Input<M, R>;
     /**
      * Controls at the end of the tabs' row, such as a wallet's network and
      * account. From the `md` container size they keep the row and the tabs

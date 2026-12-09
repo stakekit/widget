@@ -1,0 +1,38 @@
+import { describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Story } from "effect/ui/testing";
+
+import { disconnectedNormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
+
+import {
+  PendingActionsCount,
+  PendingActionsCountEvents,
+} from "../../../../src/features/portfolio/components/pending-actions-count.ts";
+import { WalletKey } from "../../../../src/features/wallet/views.ts";
+import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { instanceShare } from "../../../support/instance-share.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+import { earnPosition } from "./positions-fixtures.ts";
+
+describe("PendingActionsCount", () => {
+  it.effect("counts the positions asking for action as they load", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(PendingActionsCount, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(connectedWallet()))
+        .loaded("positions", { items: [earnPosition({ type: "locked" })] })
+        .emitted(PendingActionsCountEvents.Counted({ count: 1 }))
+        .loaded("positions", { items: [earnPosition()] })
+        .emitted(PendingActionsCountEvents.Counted({ count: 0 }));
+    })
+  );
+
+  it.effect("reads nothing without a wallet", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(PendingActionsCount, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(disconnectedNormalizedWalletState))
+        .expectNone();
+    })
+  );
+});

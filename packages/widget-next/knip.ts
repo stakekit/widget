@@ -14,9 +14,6 @@ export default {
     // The rich-error opt-in (12) until the first Feature component opts in
     // (15, 17); drop this entry then.
     "src/queries/rich-error.ts!",
-    // `trackPage` (15) until the first page reports its view (17); drop this
-    // entry then.
-    "src/features/tracking/views.ts!",
     // The Leave Confirmation dialog (15) until the wallet header (14) or
     // Steps (20) asks with it; drop this entry then.
     "src/features/leave-confirmation/views.ts!",
@@ -26,6 +23,14 @@ export default {
     // The wallet's connect actions and chain picker slot (14) until the
     // pages (17, 21, 28) place them; drop this entry then.
     "src/features/wallet/views.ts!",
+    // Portfolio's views (21) until Position Details (22) places the position
+    // page header, and its pages until the Dashboard Layout (28) mounts the
+    // Manage page; drop these entries then.
+    "src/features/portfolio/views.ts!",
+    "src/features/portfolio/pages.ts!",
+    // Token logos (17, 21) until Earn (17) reads a network logo; drop this
+    // entry then.
+    "src/features/widget-instance/index.ts!",
   ],
   project: [
     "src/**/*.ts!",

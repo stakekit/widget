@@ -1,0 +1,136 @@
+import { Layer } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Component } from "effect/ui";
+
+import { toPresentable } from "#legacy/shared/effect/async-result.ts";
+
+import { Box, Stack, VirtualList } from "../../../../ui/index.ts";
+import { ChainPickerSlot } from "../../../wallet/views.ts";
+import { derivePositionsPageState } from "../../model/positions-page.ts";
+import { manageSummary } from "../../model/summary.ts";
+import { ManageSummary } from "../manage-summary.ts";
+import { positionRowView } from "../position-row-view.ts";
+import {
+  positionsPage,
+  positionsPageInit,
+  PositionsPageMessage,
+  positionsPageLayer,
+  positionsPageSubscriptions,
+  positionsPageUpdate,
+} from "../positions-page.ts";
+import { positionsSources } from "../positions-source.ts";
+import {
+  PositionsConnectWallet,
+  PositionsEmpty,
+  PositionsLoadFailed,
+  PositionsSkeleton,
+} from "../positions-states.ts";
+import { RevealBalancesHeader } from "../reveal-balances.ts";
+
+/**
+ * Compact's Manage tab: the summary over the Earn positions, the
+ * `chain-picker` slot and the list. It keeps the last loaded positions over a
+ * failed refetch without reporting it.
+ */
+export const PositionsPageNoDeps = positionsPage.make({
+  init: positionsPageInit,
+  update: positionsPageUpdate,
+  subscriptions: positionsPageSubscriptions,
+  view: (h, model) => {
+    const { configuration, translator } = h.reads.instance;
+    const { t, language: locale } = translator;
+    const sources = positionsSources({
+      queries: h.queries,
+      reads: h.reads,
+      now: model.now,
+    });
+    const earn = toPresentable(sources.earn);
+    const page = derivePositionsPageState({
+      connection: sources.connection,
+      reportsPartialFailure: false,
+      rows: earn._tag === "Ready" ? earn.value : [],
+      sources: { borrow: null, earn },
+    });
+    const yields = AsyncResult.getOrElse(sources.yields, () => new Map());
+
+    const content = () => {
+      switch (page._tag) {
+        case "Disconnected":
+          return PositionsConnectWallet(
+            h,
+            t("positions.connect_wallet_manage")
+          );
+        case "Connecting":
+          return null;
+        case "Loading":
+          return PositionsSkeleton(h, t);
+        case "Failed":
+          return PositionsLoadFailed(h, {
+            t,
+            onRetry: PositionsPageMessage.PressedRetry(),
+          });
+        case "Empty":
+        case "Ready":
+          return Stack(h, { grow: true }).children(
+            ChainPickerSlot(h, { key: "chain-picker" }),
+            RevealBalancesHeader(h, {
+              t,
+              sources,
+              reveal: model.reveal,
+              onReveal: PositionsPageMessage.PressedReveal(),
+              onHide: PositionsPageMessage.PressedHide(),
+            }),
+            page._tag === "Empty" &&
+              PositionsEmpty(h, {
+                t,
+                onStartEarning: PositionsPageMessage.PressedStartEarning(),
+              }),
+            VirtualList(h, {
+              label: t("positions.title"),
+              items: page.rows,
+              getKey: (item) => `${item.integrationId}:${item.balanceId}`,
+              estimateSize: 68,
+              maxHeight: "lg",
+              renderItem: (item) =>
+                positionRowView(h, {
+                  item,
+                  yields,
+                  sources,
+                  configuration,
+                  t,
+                  locale,
+                  presentation: {
+                    showsMissingAmountPlaceholder: false,
+                    showsRewardRate: false,
+                  },
+                }),
+            })
+          );
+      }
+    };
+
+    return Stack(h, { grow: true }).children(
+      // Every state with a wallet sums up its positions, as Dashboard does.
+      page._tag !== "Disconnected" &&
+        page._tag !== "Connecting" &&
+        Box(h, { paddingBlock: 8 }).children(
+          ManageSummary(
+            h,
+            { t, locale },
+            manageSummary({
+              borrow: sources.borrow,
+              positions: sources.earn,
+              shownCampaignOf: sources.shownCampaignOf,
+              yields: sources.yields,
+            })
+          )
+        ),
+      content()
+    );
+  },
+});
+
+export const CompactPositionsPage = Component.provide(
+  PositionsPageNoDeps,
+  Layer.mergeAll(...positionsPageLayer)
+);

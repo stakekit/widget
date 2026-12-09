@@ -1,0 +1,204 @@
+import { describe, expect, it } from "vitest";
+
+import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
+import { exactDecimal } from "#legacy/domain/finance/exact.ts";
+import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
+
+import {
+  earnPositionRow,
+  type PositionRowPresentation,
+} from "../../../../src/features/portfolio/model/position-row.ts";
+import type { PositionItem } from "../../../../src/features/portfolio/model/positions.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
+import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
+
+const { t } = standaloneTranslator();
+const integrationData = yieldApiYieldFixture({
+  rewardRate: { components: [], rateType: "APY", total: 0.042 },
+});
+const { token } = integrationData;
+
+const validator = (name: string, status: EarnValidator["status"]) =>
+  ({ address: `0x${name}`, name, status }) as EarnValidator;
+
+const createItem = (overrides: Partial<PositionItem> = {}): PositionItem =>
+  ({
+    integrationId: integrationData.id as YieldId,
+    balancesWithAmount: [],
+    allBalances: [],
+    balanceId: "default",
+    requiredAction: null,
+    hasPendingRequest: false,
+    pointsRewardTokenBalances: [],
+    rewardRate: null,
+    hasEarningBalances: true,
+    hasPendingClaimRewards: false,
+    total: [
+      { amount: exactDecimal("12.5"), amountUsd: exactDecimal("25"), token },
+    ],
+    type: "validators",
+    validators: [
+      validator("Validator A", "active"),
+      validator("Validator B", "active"),
+    ],
+    ...overrides,
+  }) as PositionItem;
+
+const compact: PositionRowPresentation = {
+  showsMissingAmountPlaceholder: false,
+  showsRewardRate: false,
+};
+const dashboard: PositionRowPresentation = {
+  showsMissingAmountPlaceholder: true,
+  showsRewardRate: true,
+};
+
+const rowOf = (
+  item: PositionItem,
+  presentation: PositionRowPresentation,
+  locale = "en"
+) =>
+  earnPositionRow({
+    item,
+    integrationData,
+    shownCampaign: null,
+    presentation,
+    rateTypeLabel: (rateType) => rateType.toUpperCase() || "APY",
+    t,
+    locale,
+  });
+
+describe("Earn position row", () => {
+  it("waits for its Yield", () => {
+    expect(
+      earnPositionRow({
+        item: createItem(),
+        integrationData: null,
+        shownCampaign: null,
+        presentation: compact,
+        rateTypeLabel: () => "APY",
+        t,
+        locale: "en",
+      })
+    ).toBeNull();
+  });
+
+  it.each([compact, dashboard])(
+    "shows the position name, provider line, and amounts",
+    (presentation) => {
+      expect(rowOf(createItem(), presentation)).toMatchObject({
+        title: integrationData.metadata.name,
+        subtitle: "via Validator A",
+        value: `12.5 ${token.symbol}`,
+        subvalue: "≈ $25.00",
+      });
+    }
+  );
+
+  it("names the Yield's provider without validators", () => {
+    expect(
+      rowOf(createItem({ type: "default" } as Partial<PositionItem>), compact)
+        ?.subtitle
+    ).toBe(`via ${integrationData.metadata.name}`);
+  });
+
+  it("shows a total across tokens as its USD value alone", () => {
+    const row = rowOf(
+      createItem({
+        total: [
+          { amount: exactDecimal("5"), amountUsd: exactDecimal("5"), token },
+          {
+            amount: exactDecimal("1000"),
+            amountUsd: exactDecimal("1000"),
+            token: { ...token, symbol: "FOO" },
+          },
+        ],
+      }),
+      compact
+    );
+
+    expect(row).toMatchObject({ value: "$1,005.00", subvalue: undefined });
+  });
+
+  it("shows the USD estimate in the Widget language", () => {
+    const row = rowOf(
+      createItem({
+        total: [
+          {
+            amount: exactDecimal("12.5"),
+            amountUsd: exactDecimal("1234.5"),
+            token,
+          },
+        ],
+      }),
+      compact,
+      "fr"
+    );
+
+    // French groups thousands with U+202F and puts U+00A0 before `$`.
+    expect(row?.subvalue).toBe("≈ 1\u202f234,50\u00a0$");
+  });
+
+  it("shows the reward rate only in the dashboard, and none without earning funds", () => {
+    expect(rowOf(createItem(), compact)?.rewardRate).toBeUndefined();
+    expect(rowOf(createItem(), dashboard)?.rewardRate).toEqual({
+      text: "4.20% APY",
+      isPositive: true,
+    });
+    expect(
+      rowOf(createItem({ hasEarningBalances: false }), dashboard)?.rewardRate
+    ).toBeUndefined();
+  });
+
+  it("shows a dash for a missing amount only in the dashboard", () => {
+    const unpriced = createItem({ total: [] });
+
+    expect(rowOf(unpriced, dashboard)?.value).toBe("—");
+    expect(rowOf(unpriced, compact)?.value).toBeUndefined();
+  });
+
+  it.each([compact, dashboard])(
+    "shows Hidden for a hidden position",
+    (presentation) => {
+      const hidden = createItem({
+        total: [],
+        balancesWithAmount: [
+          { isEncrypted: true } as PositionItem["balancesWithAmount"][number],
+        ],
+      });
+
+      expect(rowOf(hidden, presentation)?.value).toBe("Hidden");
+    }
+  );
+
+  it("draws every status the Manage tab counts in one tone, apart from In progress", () => {
+    const statusOf = (item: PositionItem) => rowOf(item, compact)?.status;
+
+    expect(statusOf(createItem({ requiredAction: "other" }))).toMatchObject({
+      text: "Action required",
+      tone: "warning",
+    });
+    expect(
+      statusOf(createItem({ hasPendingClaimRewards: true }))
+    ).toMatchObject({ text: "Rewards to claim", tone: "warning" });
+    expect(
+      statusOf(
+        createItem({
+          validators: [validator("Validator A", "jailed")],
+        } as Partial<PositionItem>)
+      )
+    ).toMatchObject({ text: "Jailed", tone: "warning" });
+    expect(
+      statusOf(
+        createItem({
+          validators: [validator("Validator A", "inactive")],
+        } as Partial<PositionItem>)
+      )
+    ).toMatchObject({ text: "Inactive", tone: "warning" });
+    expect(statusOf(createItem({ hasPendingRequest: true }))).toMatchObject({
+      text: "In progress",
+      tone: "info",
+    });
+    expect(statusOf(createItem())).toBeUndefined();
+  });
+});

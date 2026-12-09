@@ -1,0 +1,182 @@
+import { Layer } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Component } from "effect/ui";
+
+import { toPresentable } from "#legacy/shared/effect/async-result.ts";
+
+import { Stack, Text, VirtualList } from "../../../../ui/index.ts";
+import { ChainPickerSlot } from "../../../wallet/views.ts";
+import {
+  positionsListRowKey,
+  positionsListRows,
+} from "../../model/positions-list.ts";
+import { derivePositionsPageState } from "../../model/positions-page.ts";
+import { manageSummary } from "../../model/summary.ts";
+import { ManageSummary } from "../manage-summary.ts";
+import { positionRowView } from "../position-row-view.ts";
+import {
+  BorrowPositionListItem,
+  PositionsSectionHeader,
+} from "../position-rows.ts";
+import {
+  positionsPage,
+  positionsPageInit,
+  PositionsPageMessage,
+  positionsPageLayer,
+  positionsPageSubscriptions,
+  positionsPageUpdate,
+} from "../positions-page.ts";
+import { positionsSources } from "../positions-source.ts";
+import {
+  PositionsConnectWallet,
+  PositionsEmpty,
+  PositionsLoadFailed,
+  PositionsPartiallyLoaded,
+  PositionsSkeleton,
+} from "../positions-states.ts";
+import { RevealBalancesHeader } from "../reveal-balances.ts";
+
+/**
+ * Dashboard's Manage tab: the summary over the positions, the full width of
+ * the page, then the list of Earn positions, grouped by Yield category when
+ * configured, and, where Borrow is on for the wallet, its borrow positions.
+ * It reports a source that failed. A position opens its own page.
+ */
+export const ManagePageNoDeps = positionsPage.make({
+  init: positionsPageInit,
+  update: positionsPageUpdate,
+  subscriptions: positionsPageSubscriptions,
+  view: (h, model) => {
+    const { configuration, translator } = h.reads.instance;
+    const { t, language: locale } = translator;
+    const sources = positionsSources({
+      queries: h.queries,
+      reads: h.reads,
+      now: model.now,
+    });
+    const yields = AsyncResult.getOrElse(sources.yields, () => new Map());
+    const borrowPositions = sources.borrow?.positions;
+    const page = derivePositionsPageState({
+      connection: sources.connection,
+      reportsPartialFailure: true,
+      rows: positionsListRows({
+        earn: AsyncResult.getOrElse(sources.earn, () => []),
+        borrow: borrowPositions?._tag === "Ready" ? borrowPositions.value : [],
+        grouping: configuration,
+        yields,
+      }),
+      sources: {
+        borrow: borrowPositions ?? null,
+        earn: toPresentable(sources.earn),
+      },
+    });
+    const copy = { t, locale, configuration };
+
+    const content = () => {
+      switch (page._tag) {
+        case "Disconnected":
+          return PositionsConnectWallet(
+            h,
+            t("positions.connect_wallet_prompt")
+          );
+        case "Connecting":
+          return null;
+        case "Loading":
+          return PositionsSkeleton(h, t);
+        case "Failed":
+          return PositionsLoadFailed(h, {
+            t,
+            onRetry: PositionsPageMessage.PressedRetry(),
+          });
+        case "Empty":
+        case "Ready":
+          return [
+            RevealBalancesHeader(h, {
+              t,
+              sources,
+              reveal: model.reveal,
+              leading: Text(h, { variant: "heading", as: "h2" }).children(
+                t("positions.my_positions")
+              ),
+              trailing:
+                page._tag === "Ready" && page.total > 0
+                  ? Text(h, { tone: "muted" }).children(
+                      t("positions.active", { count: page.total })
+                    )
+                  : undefined,
+              onReveal: PositionsPageMessage.PressedReveal(),
+              onHide: PositionsPageMessage.PressedHide(),
+            }),
+            Stack(h, { grow: true, gap: 8 }).children(
+              ChainPickerSlot(h, { key: "chain-picker" }),
+              page._tag === "Ready" &&
+                page.partialFailure &&
+                PositionsPartiallyLoaded(h, {
+                  t,
+                  onRetry: PositionsPageMessage.PressedRetry(),
+                }),
+              VirtualList(h, {
+                label: t("positions.my_positions"),
+                items: page.rows,
+                getKey: positionsListRowKey,
+                estimateSize: 68,
+                maxHeight: "lg",
+                grow: page._tag === "Ready",
+                renderItem: (row) => {
+                  if (row.kind === "section") {
+                    return PositionsSectionHeader(h, t, row);
+                  }
+                  return row.item.kind === "borrow"
+                    ? BorrowPositionListItem(h, copy, {
+                        position: row.item.position,
+                        onOpen: PositionsPageMessage.PressedBorrowPosition({
+                          marketId: row.item.position.id,
+                        }),
+                      })
+                    : positionRowView(h, {
+                        item: row.item.position,
+                        yields,
+                        sources,
+                        configuration,
+                        t,
+                        locale,
+                        presentation: {
+                          showsMissingAmountPlaceholder: true,
+                          showsRewardRate: true,
+                        },
+                      });
+                },
+              }),
+              page._tag === "Empty" &&
+                PositionsEmpty(h, {
+                  t,
+                  onStartEarning: PositionsPageMessage.PressedStartEarning(),
+                })
+            ),
+          ];
+      }
+    };
+
+    return Stack(h, { gap: 16, grow: true }).children(
+      // Without a wallet there is nothing to sum up; the list asks to connect.
+      sources.connection === "connected" &&
+        ManageSummary(
+          h,
+          { t, locale },
+          manageSummary({
+            borrow: sources.borrow,
+            positions: sources.earn,
+            shownCampaignOf: sources.shownCampaignOf,
+            yields: sources.yields,
+          })
+        ),
+      Stack(h, { grow: true }).children(content())
+    );
+  },
+});
+
+/** Dashboard's Manage page; the Dashboard Layout (28) mounts it. */
+export const DashboardManagePage = Component.provide(
+  ManagePageNoDeps,
+  Layer.mergeAll(...positionsPageLayer)
+);

@@ -9,6 +9,10 @@ import {
   MountAnimationKey,
 } from "../features/mount-animation/index.ts";
 import { type DetailsTab, detailsTabOf } from "../features/navigation/index.ts";
+import {
+  CompactPositionsPage,
+  PendingActionsCount,
+} from "../features/portfolio/pages.ts";
 import { trackEvent } from "../features/tracking/views.ts";
 import {
   type HeaderWalletControls,
@@ -198,6 +202,7 @@ const CompactMessage = UiSchema.TaggedEnum({
   SelectedTab: { tab: Schema.Literals(["earn", "positions", "activity"]) },
   PressedBack: {},
   ExitedPages: {},
+  CountedPendingActions: { count: Schema.Number },
 });
 
 const tabRoutes: Readonly<Record<DetailsTab, CompactRoute>> = {
@@ -222,6 +227,8 @@ export const CompactLayoutNoDeps = Html.component({
     scroll: ScrollReset,
     /** The tab page that mounted with the Widget and drops in slowly. */
     firstTab: Schema.NullOr(Schema.String),
+    /** Manage's positions with an action to take, for its tab. */
+    pendingActionsCount: Schema.Number,
   }),
   message: CompactMessage,
   reads: {
@@ -235,7 +242,12 @@ export const CompactLayoutNoDeps = Html.component({
       CompactRoute.parse($.props.initialPath),
       () => CompactRoute.Earn()
     );
-    return { route, scroll: "idle", firstTab: route._tag };
+    return {
+      route,
+      scroll: "idle",
+      firstTab: route._tag,
+      pendingActionsCount: 0,
+    };
   },
   update: {
     ChangedRoute: ($, { route }) => {
@@ -280,6 +292,10 @@ export const CompactLayoutNoDeps = Html.component({
             ScrollToTop.make().pipe(Command.asNoop)
           )
         : $.model,
+    CountedPendingActions: ($, { count }) =>
+      count === $.model.pendingActionsCount
+        ? $.model
+        : $.evolve({ pendingActionsCount: count }),
   },
   subscriptions: ({ model, props }) => [
     Router.subscription(CompactRoute, model.route, (route) =>
@@ -294,7 +310,7 @@ export const CompactLayoutNoDeps = Html.component({
       landing: tabPrefetchLanding(CompactRoute.printPath(model.route)),
     }),
   ],
-  view: (h, { route, firstTab }) => {
+  view: (h, { route, firstTab, pendingActionsCount }) => {
     const { mountAnimation, instance, wallet } = h.reads;
     const { configuration, translator } = instance;
     const tab = detailsTabOf(route._tag);
@@ -306,7 +322,13 @@ export const CompactLayoutNoDeps = Html.component({
         still: configuration.disableInitLayoutAnimation,
         onEntered:
           selected === "earn" ? CompactMessage.EnteredEarnPage() : undefined,
-      }).key(selected);
+      })
+        .key(selected)
+        .children(
+          selected === "positions"
+            ? CompactPositionsPage(h, { key: "positions" })
+            : null
+        );
     };
     return layoutFrame(h, h.props, {
       width: "narrow",
@@ -327,15 +349,23 @@ export const CompactLayoutNoDeps = Html.component({
       onExitComplete: CompactMessage.ExitedPages(),
       drawPage: (page) =>
         page === "tabs" && tab !== null
-          ? CompactTabs(h, {
-              translator,
-              selected: tab,
-              // The positions' pending actions arrive with Portfolio (21).
-              pendingActionsCount: 0,
-              onSelect: (selected) =>
-                CompactMessage.SelectedTab({ tab: selected }),
-              page: tabPage(tab),
-            })
+          ? [
+              PendingActionsCount(h, {
+                key: "pending-actions",
+                onEmit: {
+                  Counted: ({ count }) =>
+                    CompactMessage.CountedPendingActions({ count }),
+                },
+              }),
+              CompactTabs(h, {
+                translator,
+                selected: tab,
+                pendingActionsCount,
+                onSelect: (selected) =>
+                  CompactMessage.SelectedTab({ tab: selected }),
+                page: tabPage(tab),
+              }),
+            ]
           : null,
     });
   },

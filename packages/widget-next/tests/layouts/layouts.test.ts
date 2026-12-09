@@ -114,6 +114,16 @@ describe("CompactLayout", () => {
     })
   );
 
+  it.effect("counts Manage's positions with an action to take", () =>
+    Effect.gen(function* () {
+      const s = yield* compact("/positions");
+      assert.strictEqual(s.model.pendingActionsCount, 0);
+
+      s.send({ _tag: "CountedPendingActions", count: 2 });
+      assert.strictEqual(s.model.pendingActionsCount, 2);
+    })
+  );
+
   it.effect("tracks Back and goes back", () =>
     Effect.gen(function* () {
       const s = yield* compact("/review");
