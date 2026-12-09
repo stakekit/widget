@@ -1,16 +1,22 @@
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { WalletCampaignRewards } from "#legacy/domain/earn/campaign-rewards.ts";
 import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import { exactDecimal } from "#legacy/domain/finance/exact.ts";
 import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
 
+import type { PositionCampaignRow } from "../../../../src/features/campaigns/index.ts";
 import {
   earnPositionRow,
   type PositionRowPresentation,
 } from "../../../../src/features/portfolio/model/position-row.ts";
 import type { PositionItem } from "../../../../src/features/portfolio/model/positions.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
-import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
+import {
+  yieldApiCampaignRewardsDtoFixture,
+  yieldApiYieldFixture,
+} from "../../../fixtures/index.ts";
 
 const { t } = standaloneTranslator();
 const integrationData = yieldApiYieldFixture({
@@ -56,25 +62,55 @@ const dashboard: PositionRowPresentation = {
 const rowOf = (
   item: PositionItem,
   presentation: PositionRowPresentation,
-  locale = "en"
+  locale = "en",
+  campaignRow: PositionCampaignRow | null = null
 ) =>
   earnPositionRow({
     item,
     integrationData,
     shownCampaign: null,
+    campaignRow,
     presentation,
     rateTypeLabel: (rateType) => rateType.toUpperCase() || "APY",
     t,
     locale,
   });
 
+const earningCampaignRow: PositionCampaignRow = {
+  lifecycle: "active",
+  rewards: {
+    rewards: Schema.decodeUnknownSync(WalletCampaignRewards)(
+      yieldApiCampaignRewardsDtoFixture({ yieldId: integrationData.id })
+    ),
+    stage: "earning",
+  },
+};
+
 describe("Earn position row", () => {
+  it("badges a campaign position and leads its details with what it earned", () => {
+    const row = rowOf(
+      createItem({ type: "default" } as Partial<PositionItem>),
+      compact,
+      "en",
+      earningCampaignRow
+    );
+    expect(row?.campaignBadge).toEqual({ label: "Campaign", tone: "accent" });
+    expect(row?.details[0]?.label).toBe("Campaign rewards earned");
+  });
+
+  it("badges a position split by validator without its earned line", () => {
+    const row = rowOf(createItem(), compact, "en", earningCampaignRow);
+    expect(row?.campaignBadge?.label).toBe("Campaign");
+    expect(row?.details).toEqual([]);
+  });
+
   it("waits for its Yield", () => {
     expect(
       earnPositionRow({
         item: createItem(),
         integrationData: null,
         shownCampaign: null,
+        campaignRow: null,
         presentation: compact,
         rateTypeLabel: () => "APY",
         t,

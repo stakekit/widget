@@ -33,6 +33,7 @@ import {
   borrowPositionsOf,
   positionMarketsArgs,
 } from "../../../queries/borrow-positions/borrow-positions.ts";
+import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
 import {
   type ApiReadError,
   walletScopeOwnerArgs,
@@ -60,6 +61,12 @@ import {
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import {
+  type PositionCampaignRow,
+  positionCampaignRow,
+  yieldCampaignRewards,
+  yieldCampaignView,
+} from "../../campaigns/index.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import {
   toWalletConnection,
@@ -143,6 +150,14 @@ export const positionsQueries = {
   handles: { query: RevealedHandles, args: () => ({}) },
   providers: { query: YieldProviders, args: () => ({}) },
   campaigns: { query: ProjectCampaigns, args: () => ({}) },
+  // One read of the wallet's campaign rewards serves every row.
+  campaignRewards: {
+    query: WalletCampaignRewards,
+    args: ({ reads }: Reads) => {
+      const scope = walletScope(reads.wallet);
+      return scope === null ? undefined : walletScopeOwnerArgs(scope);
+    },
+  },
   yields: {
     query: YieldDirectory,
     args: ({
@@ -199,6 +214,7 @@ type QueryResults = Readonly<{
   handles: HandlesResult;
   providers: ResultOf<typeof YieldProviders>;
   campaigns: ResultOf<typeof ProjectCampaigns>;
+  campaignRewards: ResultOf<typeof WalletCampaignRewards>;
   yields: DirectoryResult;
   prices: ResultOf<typeof TokenPrices>;
   borrowData: ResultOf<typeof BorrowPositionData>;
@@ -225,6 +241,8 @@ export type PositionsSources = Readonly<{
   >;
   /** The Campaign a Yield shows now; none until the clock ticked. */
   shownCampaignOf: (yieldId: YieldId) => YieldCampaign | null;
+  /** A Yield's Campaign on its row: the badge and the wallet's rewards. */
+  campaignRowOf: (yieldId: YieldId) => PositionCampaignRow | null;
   borrow: BorrowSource | null;
 }>;
 
@@ -286,6 +304,18 @@ export const positionsSources = ({
         ? null
         : (getDisplayedCampaign(campaignsByYield.get(yieldId) ?? [], now)
             ?.campaign ?? null),
+    campaignRowOf: (yieldId) =>
+      positionCampaignRow(
+        yieldCampaignRewards({
+          campaignsByYield,
+          items:
+            Option.getOrNull(AsyncResult.value(queries.campaignRewards))
+              ?.items ?? null,
+          now,
+          yieldId,
+        }),
+        yieldCampaignView(campaignsByYield, yieldId, now)
+      ),
     borrow:
       borrowPositions === null
         ? null

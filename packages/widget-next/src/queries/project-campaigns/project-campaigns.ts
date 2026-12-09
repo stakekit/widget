@@ -67,7 +67,7 @@ export class ProjectCampaigns extends Query.Service<ProjectCampaigns>()(
  * Each Yield's campaigns as far as they have loaded: none while they load or
  * after they failed, so nothing that reads them waits on them.
  */
-const loadedCampaignsByYield = (
+export const loadedCampaignsByYield = (
   campaigns: AsyncResult.AsyncResult<ReadonlyArray<YieldCampaign>, ApiReadError>
 ): ReadonlyMap<YieldId, ReadonlyArray<YieldCampaign>> =>
   Map.groupBy(

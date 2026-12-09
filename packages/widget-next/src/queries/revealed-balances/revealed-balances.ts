@@ -14,6 +14,7 @@ import {
 } from "#legacy/domain/earn/balance.ts";
 import {
   type ConfidentialValuation,
+  type RevealedBalances as RevealedBalancesValues,
   fillConfidentialPosition,
   hasRevealedBalance,
 } from "#legacy/domain/earn/confidential-balance.ts";
@@ -40,6 +41,29 @@ export class RevealedHandles extends Query.StreamService<RevealedHandles>()(
     Effect.gen(function* () {
       const revealed = yield* RevealedBalances;
       return () => revealed.changes.pipe(Stream.map(({ handles }) => handles));
+    })
+  );
+}
+
+/**
+ * The balances the user revealed this session, token balances included, now
+ * and after each reveal or forget: what a confidential entry token's
+ * balance reads from. Device state, so never server-rendered.
+ */
+export class RevealedValues extends Query.StreamService<RevealedValues>()(
+  "@stakekit/widget-next/queries/RevealedValues",
+  {
+    success: Schema.declare(
+      (value: unknown): value is RevealedBalancesValues =>
+        typeof value === "object" && value !== null && "tokenBalances" in value
+    ),
+    server: false,
+  }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const revealed = yield* RevealedBalances;
+      return () => revealed.changes;
     })
   );
 }

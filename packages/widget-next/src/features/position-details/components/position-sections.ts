@@ -23,6 +23,7 @@ import {
   Stack,
   Text,
 } from "../../../ui/index.ts";
+import type { WalletShare } from "../../wallet/index.ts";
 import type { WidgetInstanceShare } from "../../widget-instance/index.ts";
 import { getValidatorMetaInfo } from "../../yield-entry/index.ts";
 import type { YieldSummaryProvider } from "../../yield-summary/index.ts";
@@ -36,6 +37,7 @@ import {
   getPositionProviderName,
   type PositionOverviewModel,
 } from "../model/position-overview.ts";
+import { PositionCampaignRewards } from "./campaign-rewards-card.ts";
 import { PositionDetailsDisclosure } from "./overview.ts";
 import {
   PositionDetailsMessage,
@@ -348,12 +350,15 @@ export const PositionCards = (
     overview,
     configuration,
     translator,
+    wallet,
   }: Readonly<{
     model: PositionDetailsModel;
     sources: PositionDetailsSources;
     overview: PositionOverviewModel | null;
     configuration: Configuration;
     translator: Translator;
+    /** The wallet, whose rewards the Campaign rewards section reads. */
+    wallet: WalletShare;
   }>
 ) => [
   PositionValidators(h, {
@@ -364,6 +369,7 @@ export const PositionCards = (
       PositionDetailsMessage.ToggledValidator({ key, open }),
     translator,
   }),
+  PositionCampaignRewards(h, { sources, wallet }),
   PositionDetailsDisclosure(h, {
     translator,
     sources,

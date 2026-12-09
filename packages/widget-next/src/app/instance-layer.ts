@@ -35,7 +35,10 @@ import { EarnTokenCatalog } from "../queries/earn-token-catalog/earn-token-catal
 import { GasTokenBalances } from "../queries/gas-token-balances/gas-token-balances.ts";
 import { InFlightCancels } from "../queries/in-flight-cancels/in-flight-cancels.ts";
 import { ProjectCampaigns } from "../queries/project-campaigns/project-campaigns.ts";
-import { RevealedHandles } from "../queries/revealed-balances/revealed-balances.ts";
+import {
+  RevealedHandles,
+  RevealedValues,
+} from "../queries/revealed-balances/revealed-balances.ts";
 import { SingleYieldBalances } from "../queries/single-yield-balances/single-yield-balances.ts";
 import { TokenBalances } from "../queries/token-balances/token-balances.ts";
 import { TokenPrices } from "../queries/token-prices/token-prices.ts";
@@ -100,6 +103,7 @@ export const instanceLayer = (() => {
     PreferredValidators.layer,
     ProjectCampaigns.layer,
     RevealedHandles.layer,
+    RevealedValues.layer,
     SingleYieldBalances.layer,
     TokenBalances.layer,
     TokenPrices.layer,

@@ -1,5 +1,6 @@
 export {
   getYieldEntryPriceToken,
+  isHiddenTokenBalance,
   resolveYieldEntryTokenBalance,
 } from "./model/confidential-token-balance.ts";
 export {

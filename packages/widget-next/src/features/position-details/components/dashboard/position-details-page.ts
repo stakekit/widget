@@ -87,6 +87,7 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
                 overview,
                 configuration,
                 translator,
+                wallet: h.reads.wallet,
               }),
             ]
       ),

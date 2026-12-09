@@ -34,6 +34,9 @@ export default {
     "src/features/yield-summary/{index,views,model/*}.ts!",
     "src/features/yield-summary/components/yield-risk.ts!",
     "src/features/widget-instance/{index,model/token-logo}.ts!",
+    // The campaign copy models copied unchanged (18) hold the Dashboard
+    // Earn's metric caption and status badge (28); drop this entry then.
+    "src/features/campaigns/model/*.ts!",
     // The Borrow models the Borrow Transaction Flow (27) reads; drop these
     // entries then.
     "src/features/borrow-transaction-flow/index.ts!",

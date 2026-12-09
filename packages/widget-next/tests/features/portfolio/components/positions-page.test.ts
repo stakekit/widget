@@ -41,7 +41,8 @@ const page = (
       .shared(WalletKey, walletShare(connectedWallet()))
       .loaded("handles", new Map())
       .loaded("providers", new Map())
-      .loaded("campaigns", []);
+      .loaded("campaigns", [])
+      .loaded("campaignRewards", { items: [] });
   });
 
 const summary = Locator.testId("positions__summary");
@@ -163,6 +164,7 @@ describe("Positions page logic", () => {
             handles: new Map(),
             providers: new Map(),
             campaigns: [],
+            campaignRewards: { items: [] },
             yields,
           }
         )
@@ -191,6 +193,7 @@ describe("Positions page logic", () => {
             handles: new Map(),
             providers: new Map(),
             campaigns: [],
+            campaignRewards: { items: [] },
             yields,
           }
         )
@@ -215,6 +218,7 @@ describe("Positions page logic", () => {
             handles: new Map(),
             providers: new Map(),
             campaigns: [],
+            campaignRewards: { items: [] },
             yields,
           }
         )

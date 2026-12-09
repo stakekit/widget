@@ -104,17 +104,17 @@ const catalogHandlers = ({
 
 const listedYieldIds = async (app: MountedWidget, count: number) => {
   await app.getByTestId("select-opportunity").click();
+  // Through the adapter's locator, which reaches a shadow root's sheet too.
   const ids = () =>
-    [
-      ...app.root.ownerDocument.querySelectorAll(
-        "[data-testid^='select-opportunity__item_']"
-      ),
-    ].map((element) =>
-      element
-        .getAttribute("data-testid")
-        ?.replace(/^select-opportunity__item_/, "")
-        .replace(/-\d+$/, "")
-    );
+    app
+      .getByTestId(/^select-opportunity__item_/)
+      .elements()
+      .map((element) =>
+        element
+          .getAttribute("data-testid")
+          ?.replace(/^select-opportunity__item_/, "")
+          .replace(/-\d+$/, "")
+      );
   await expect.poll(() => ids().length).toBe(count);
   return ids();
 };
