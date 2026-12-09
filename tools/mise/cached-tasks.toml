@@ -123,7 +123,11 @@ outputs = []
 # `dist` and loads them in Chromium.
 ["test:smoke:widget-next"]
 depends = ["build:widget-next"]
-wait_for = ["test:browser:widget-next", "test:dist:widget-next", "test:journeys:legacy"]
+wait_for = [
+  "test:browser:widget-next",
+  "test:dist:widget-next",
+  "test:journeys:legacy",
+]
 run = "pnpm --filter @stakekit/widget-next test:smoke"
 sources = ["@group:widget-next", "@group:examples-next"]
 outputs = []
