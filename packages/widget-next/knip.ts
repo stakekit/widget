@@ -11,12 +11,6 @@ export default {
     "tests/mocks/*.ts",
     // `#journey-adapter` resolves to it in the journeys-legacy project only.
     "tests/journeys/support/legacy/adapter.tsx",
-    // The Leave Confirmation dialog (15) until the wallet header (14) or
-    // Steps (20) asks with it; drop this entry then.
-    "src/features/leave-confirmation/views.ts!",
-    // The pending-approvals notice (16) until Steps (19, 20) shows it; drop
-    // this entry then.
-    "src/features/preferences/views.ts!",
     // The wallet's connect actions and chain picker slot (14) until the
     // pages (17, 21, 28) place them; drop this entry then.
     "src/features/wallet/views.ts!",

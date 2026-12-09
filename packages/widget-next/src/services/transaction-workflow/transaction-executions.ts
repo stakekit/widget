@@ -1,0 +1,65 @@
+import { Context, Effect, Layer, Stream } from "effect";
+
+import type {
+  TransactionWorkflowInput,
+  TransactionWorkflowInputError,
+  TransactionWorkflowState,
+} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
+import {
+  type TransactionWorkflowHandle,
+  TransactionWorkflowService,
+} from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
+
+/**
+ * The Transaction Workflow seam a Transaction Flow runs its Execution
+ * through (spec §5): an Execution is a Stream of workflow states whose
+ * consumption is the workflow's lifetime, and commands reach it by its
+ * Execution id, since a handle cannot live in a Model. Wallet requests and
+ * Held Hash registration stay in the Transaction Workflow service's own
+ * lifetime, so a wallet answering after the Execution ended is still
+ * registered.
+ */
+export class TransactionExecutions extends Context.Service<
+  TransactionExecutions,
+  {
+    /**
+     * Runs the workflow of `input` as Execution `id` while the Stream is
+     * consumed: its states, starting with the current one.
+     */
+    readonly run: (
+      id: string,
+      input: TransactionWorkflowInput
+    ) => Stream.Stream<TransactionWorkflowState, TransactionWorkflowInputError>;
+    /** Retries the failed step of running Execution `id`; nothing otherwise. */
+    readonly retry: (id: string) => Effect.Effect<void>;
+  }
+>()(
+  "@stakekit/widget-next/services/transaction-workflow/TransactionExecutions"
+) {
+  static readonly layer = Layer.effect(
+    TransactionExecutions,
+    Effect.gen(function* () {
+      const workflows = yield* TransactionWorkflowService;
+      const running = new Map<string, TransactionWorkflowHandle>();
+      return TransactionExecutions.of({
+        run: (id, input) =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              const handle = yield* workflows.make(input);
+              running.set(id, handle);
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => {
+                  if (running.get(id) === handle) running.delete(id);
+                })
+              );
+              return handle.states;
+            })
+          ),
+        retry: (id) =>
+          Effect.suspend(
+            () => running.get(id)?.dispatch({ _tag: "Retry" }) ?? Effect.void
+          ),
+      });
+    })
+  );
+}

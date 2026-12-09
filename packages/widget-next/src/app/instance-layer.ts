@@ -74,7 +74,7 @@ import { YieldProviders } from "../queries/yield-provider/yield-provider.ts";
 import { YieldRewardsSummary } from "../queries/yield-rewards-summary/yield-rewards-summary.ts";
 import { WidgetConfigService } from "../services/config/widget-config.ts";
 import { RichErrorService } from "../services/errors/rich-error-service.ts";
-import { ExternalNavigation } from "../services/navigation/external-navigation.ts";
+import { TransactionExecutions } from "../services/transaction-workflow/transaction-executions.ts";
 import { WidgetTranslation } from "../services/translation/widget-translation.ts";
 import { walletSdkReleaseLayer } from "./wallet-sdk-release.ts";
 
@@ -82,8 +82,9 @@ import { walletSdkReleaseLayer } from "./wallet-sdk-release.ts";
  * The services of one Widget Instance (spec §4), built once when it mounts:
  * configuration, query cache over the instance's Reactivity, persistence,
  * tracking (its host sink is `HostEvents`), translation, rich error,
- * geo-blocking, the API, `ExternalNavigation` and the queries' fetchers.
- * The old package's services come through `#legacy/services`, over the
+ * geo-blocking, the API and the queries' fetchers. The element provides
+ * the host-facing ones (`HostEvents`, `ExternalNavigation`). The old
+ * package's services come through `#legacy/services`, over the
  * configuration and rich error this package reshaped.
  */
 export const instanceLayer = (() => {
@@ -148,7 +149,6 @@ export const instanceLayer = (() => {
     WidgetDomainEvents.layer,
     WalletClipboard.layer,
     WalletModal.layer,
-    ExternalNavigation.layer,
     // The cache reads the Reactivity its queries' `reactivityKeys` listen on
     // where it is built; the service writers publish to the same one.
     queryCacheLayer.pipe(Layer.provideMerge(Reactivity.layer))
@@ -236,14 +236,16 @@ export const walletLayer = (() => {
   );
   const evmRpc = EvmRpc.layer.pipe(Layer.provide(wallet));
   const zama = ZamaService.layer.pipe(Layer.provide(wallet));
+  const workflows = TransactionWorkflowService.layer.pipe(
+    Layer.provide([wallet, evmRpc, zama])
+  );
   return Layer.mergeAll(
     wallet,
     evmRpc,
     zama,
     WalletChainSelection.layer.pipe(Layer.provide(wallet)),
-    TransactionWorkflowService.layer.pipe(
-      Layer.provide([wallet, evmRpc, zama])
-    ),
+    workflows,
+    TransactionExecutions.layer.pipe(Layer.provide(workflows)),
     walletSdkReleaseLayer.pipe(Layer.provide(wallet))
   );
 })();

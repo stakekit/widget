@@ -1,7 +1,8 @@
 /**
  * The Flow Session of a Transaction Flow (spec §5, GLOSSARY): what the flow
  * component's Model holds from Review to Complete. Pure rules, shared by the
- * Yield and Borrow flows, each with its own intake and Handoff source.
+ * Yield and Borrow flows, each with its own intake, Handoff source and
+ * workflow state.
  */
 import { Schema } from "effect";
 
@@ -26,22 +27,32 @@ export type Handoff<Source> = Readonly<{
   source: Source;
 }>;
 
-/** A Flow Session: the intake, the Handoff, and the next Handoff's id. */
-export type FlowSession<Intake, Source> = Readonly<{
+/**
+ * A Flow Session: the intake, the Handoff, the next Handoff's id, and the
+ * latest state of the Execution the Handoff runs.
+ */
+export type FlowSession<Intake, Source, State> = Readonly<{
   /** What Review previews; null when the flow was not given one. */
   intake: Intake | null;
   handoff: Handoff<Source> | null;
   nextHandoff: number;
+  /** The running Execution's latest workflow state; null until it reports one. */
+  state: State | null;
 }>;
 
 /** A Session that starts at `intake`, with no Handoff. */
-export const startFlowSession = <Intake, Source = never>(
+export const startFlowSession = <Intake, Source = never, State = never>(
   intake: Intake | null
-): FlowSession<Intake, Source> => ({ intake, handoff: null, nextHandoff: 0 });
+): FlowSession<Intake, Source, State> => ({
+  intake,
+  handoff: null,
+  nextHandoff: 0,
+  state: null,
+});
 
 /** What arriving at a page does: the Session after it, and whether to leave the flow. */
-export type Arrival<Intake, Source> = Readonly<{
-  session: FlowSession<Intake, Source>;
+export type Arrival<Intake, Source, State> = Readonly<{
+  session: FlowSession<Intake, Source, State>;
   leave: boolean;
 }>;
 
@@ -49,18 +60,24 @@ export type Arrival<Intake, Source> = Readonly<{
  * Arriving at `page`. Review starts clean from the intake its route carries
  * (a Handoff still waiting, or an Execution left by going back, is gone);
  * Steps turns a Waiting Handoff Running, which starts the Execution; Steps
- * or Complete without a Handoff, or Review without an intake, has nothing
- * to show, so the flow leaves.
+ * without a Handoff, Complete without an Execution that `finished`, or
+ * Review without an intake has nothing to show, so the flow leaves.
  */
-export const arriveAt = <Intake, Source>(
-  session: FlowSession<Intake, Source>,
+export const arriveAt = <Intake, Source, State>(
+  session: FlowSession<Intake, Source, State>,
   page: FlowPage,
-  reviewIntake: Intake | null
-): Arrival<Intake, Source> => {
+  reviewIntake: Intake | null,
+  finished: (state: State) => boolean
+): Arrival<Intake, Source, State> => {
   switch (page) {
     case "Review":
       return {
-        session: { ...session, intake: reviewIntake, handoff: null },
+        session: {
+          ...session,
+          intake: reviewIntake,
+          handoff: null,
+          state: null,
+        },
         leave: reviewIntake === null,
       };
     case "Steps":
@@ -74,7 +91,13 @@ export const arriveAt = <Intake, Source>(
             leave: false,
           };
     case "Complete":
-      return { session, leave: session.handoff?._tag !== "Running" };
+      return {
+        session,
+        leave:
+          session.handoff?._tag !== "Running" ||
+          session.state === null ||
+          !finished(session.state),
+      };
     case "Outside":
       return { session, leave: false };
   }
@@ -84,10 +107,10 @@ export const arriveAt = <Intake, Source>(
  * Confirming Review: a `Waiting` Handoff of `source`, unless the Session
  * holds one already, which refuses the second confirmation (null).
  */
-export const confirmHandoff = <Intake, Source>(
-  session: FlowSession<Intake, Source>,
+export const confirmHandoff = <Intake, Source, State>(
+  session: FlowSession<Intake, Source, State>,
   source: Source
-): FlowSession<Intake, Source> | null =>
+): FlowSession<Intake, Source, State> | null =>
   session.handoff !== null
     ? null
     : {
@@ -100,10 +123,50 @@ export const confirmHandoff = <Intake, Source>(
  * Steps never opened (its navigation was blocked): the Waiting Handoff is
  * released, so confirming again hands off anew.
  */
-export const releaseBlockedHandoff = <Intake, Source>(
-  session: FlowSession<Intake, Source>,
+export const releaseBlockedHandoff = <Intake, Source, State>(
+  session: FlowSession<Intake, Source, State>,
   outcome: "navigated" | "blocked"
-): FlowSession<Intake, Source> =>
+): FlowSession<Intake, Source, State> =>
   outcome === "blocked" && session.handoff?._tag === "Waiting"
     ? { ...session, handoff: null }
     : session;
+
+/**
+ * The running Execution reported `state`: the Session holds it, and Steps
+ * moves on to Complete once it `finished` (`complete`).
+ */
+export const reportWorkflow = <Intake, Source, State>(
+  session: FlowSession<Intake, Source, State>,
+  state: State,
+  finished: (state: State) => boolean
+): Readonly<{
+  session: FlowSession<Intake, Source, State>;
+  complete: boolean;
+}> =>
+  session.handoff?._tag === "Running"
+    ? { session: { ...session, state }, complete: finished(state) }
+    : { session, complete: false };
+
+/**
+ * Leaving would abandon work under way: an Execution runs and its state is
+ * leave-guarded. Navigations away ask first (Leave Confirmation).
+ */
+export const isLeaveGuarded = <Intake, Source, State>(
+  session: FlowSession<Intake, Source, State>,
+  guarded: (state: State) => boolean
+): boolean =>
+  session.handoff?._tag === "Running" &&
+  session.state !== null &&
+  guarded(session.state);
+
+/**
+ * The user chose to leave: the Execution ends (its Subscription goes with
+ * the Handoff) and the block with it, before the navigation runs again.
+ */
+export const endExecution = <Intake, Source, State>(
+  session: FlowSession<Intake, Source, State>
+): FlowSession<Intake, Source, State> => ({
+  ...session,
+  handoff: null,
+  state: null,
+});

@@ -35,6 +35,7 @@ import { WalletModalKey } from "../ui/composition.ts";
 import { Box } from "../ui/index.ts";
 import { instanceLayer, walletLayer } from "./instance-layer.ts";
 import { ShellNotice } from "./shell-notice.ts";
+import { transactionWorkflowResourceEventProjection } from "./transaction-workflow-event-projection.ts";
 
 /** What the element hands a new Widget Instance (spec §4, §7). */
 export type InstanceSeed = Readonly<{
@@ -152,6 +153,16 @@ export const WalletScopeNoDeps = Html.component({
           chainId: props.switchRequest.chainId,
         })
       : undefined,
+  // What a Transaction Workflow changed on-chain is read again.
+  subscriptions: () => [
+    Subscription.make(
+      "transaction-workflow-resources",
+      transactionWorkflowResourceEventProjection.pipe(
+        Stream.orDie,
+        Stream.drain
+      )
+    ),
+  ],
   update: {
     FailedWallets: ($) =>
       $.evolve({ failed: true }).emit(

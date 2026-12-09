@@ -13,10 +13,17 @@ import {
   ReviewPage,
 } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import { instanceShare } from "../../support/instance-share.ts";
-import { enterFlow, owner, previewedAction, stake } from "./fixtures.ts";
+import {
+  enterFlow,
+  owner,
+  previewedAction,
+  stake,
+  subject,
+} from "./fixtures.ts";
 
 const previewSubscription = 'preview:"allowed"';
 const action = previewedAction();
+const prices = new Prices(new Map());
 
 const kycYield: EarnYieldWithProvider = {
   ...stake,
@@ -34,7 +41,7 @@ const reviewOf = (yieldDto: EarnYieldWithProvider) =>
       .loaded("opportunity", yieldDto)
       .loaded("providers", new Map())
       .loaded("campaigns", [])
-      .loaded("prices", new Prices(new Map()));
+      .loaded("prices", prices);
     return s;
   });
 
@@ -50,7 +57,13 @@ describe("Yield Review", () => {
       s.loaded("gasBalances", []);
 
       s.send(ReviewMessage.PressedConfirm());
-      s.emitted(ReviewEvents.Confirmed({ action }));
+      s.emitted(
+        ReviewEvents.Confirmed({
+          action,
+          preparation: null,
+          subject: { ...subject, prices },
+        })
+      );
     })
   );
 

@@ -16,7 +16,11 @@ import {
   YieldAction,
 } from "#legacy/domain/earn/action-models.ts";
 import type { ConfidentialPreparation } from "#legacy/domain/earn/confidential-vault.ts";
+import type { EarnProvider } from "#legacy/domain/earn/provider.ts";
+import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import { getTokensPricesRequest } from "#legacy/domain/earn/yield.ts";
+import type { Prices } from "#legacy/domain/finance/prices.ts";
 import { YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 import { YieldOperations } from "#legacy/services/api/operations.ts";
@@ -76,6 +80,7 @@ import {
   MetaInfo,
   OpenKycVerification,
 } from "../../yield-summary/views.ts";
+import type { ExecutionSubject } from "../model/execution-view.ts";
 import {
   confidentialPreparationOf,
   decideConfirm,
@@ -90,6 +95,7 @@ import {
   reviewView,
   YieldFlowIntake,
 } from "../model/review.ts";
+import { ExecutionSubjectSchema } from "./execution-schemas.ts";
 
 const WalletScopeSchema = Schema.declare(
   (value: unknown): value is WalletScopeKey => value instanceof WalletScopeKey
@@ -217,8 +223,15 @@ export const ReviewMessage = UiSchema.TaggedEnum({
 
 /** What Review tells its flow. */
 export const ReviewEvents = UiSchema.TaggedEnum({
-  /** The user confirmed the previewed action. */
-  Confirmed: { action: Action },
+  /**
+   * The user confirmed the previewed action: with a confidential vault's
+   * preparation, and what Review read, which Steps and Complete show again.
+   */
+  Confirmed: {
+    action: Action,
+    preparation: Schema.NullOr(ConfidentialPreparationSchema),
+    subject: ExecutionSubjectSchema,
+  },
 });
 
 const ReviewModel = Schema.Struct({
@@ -239,6 +252,41 @@ const trackedPages = {
   Exit: "unstakeReview",
   Manage: "pendingActionReview",
 } as const;
+
+/**
+ * What Review read about the action it hands off, which Steps and Complete
+ * show again: the loaded validators, the entry's provider option, the
+ * prices and the yield's campaign now.
+ */
+const executionSubjectOf = ({
+  flow,
+  yieldDto,
+  providers,
+  validators,
+  prices,
+  campaigns,
+  now,
+}: Readonly<{
+  flow: YieldFlowIntake;
+  yieldDto: EarnYieldWithProvider;
+  providers: ReadonlyMap<string, EarnProvider> | null;
+  validators: ReadonlyArray<EarnValidator>;
+  prices: Prices | null;
+  campaigns: Parameters<typeof loadedCampaignsByYield>[0];
+  now: DateTime.Utc | null;
+}>): ExecutionSubject => ({
+  yieldDto,
+  validators,
+  provider: optionProvider(
+    flow._tag === "Enter" ? flow.intake.selectedProviderOption : null,
+    providers
+  ),
+  prices,
+  campaign:
+    flow._tag === "Enter"
+      ? yieldCampaignView(loadedCampaignsByYield(campaigns), yieldDto.id, now)
+      : null,
+});
 
 export const ReviewPage = Html.component({
   name: "YieldReviewPage",
@@ -368,8 +416,30 @@ export const ReviewPage = Html.component({
         switch (decision._tag) {
           case "HandOff": {
             const { flow } = $.props;
+            if (yieldDto === null) return $.model;
             const confirmed = $.emit(
-              ReviewEvents.Confirmed({ action: decision.action })
+              ReviewEvents.Confirmed({
+                action: decision.action,
+                preparation: confidentialPreparationOf(flow, yieldDto),
+                subject: executionSubjectOf({
+                  flow,
+                  yieldDto,
+                  providers: Option.getOrNull(
+                    AsyncResult.value(
+                      $.queries.providers ?? AsyncResult.initial()
+                    )
+                  ),
+                  validators: ($.queries.validators ?? []).flatMap(
+                    ({ result }) =>
+                      Option.getOrElse(AsyncResult.value(result), () => [])
+                  ),
+                  prices: Option.getOrNull(
+                    AsyncResult.value($.queries.prices ?? AsyncResult.initial())
+                  ),
+                  campaigns: $.queries.campaigns ?? AsyncResult.initial(true),
+                  now: $.model.now,
+                }),
+              })
             );
             const amount = flow.intake.request.arguments?.amount;
             return flow._tag === "Exit"

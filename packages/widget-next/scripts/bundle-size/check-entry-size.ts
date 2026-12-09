@@ -36,7 +36,7 @@ import { entryLoadFiles, readManifest } from "./entry-load.ts";
 // details 22, Borrow entry and market position 25–26, with their copied
 // models) and the buffer/crypto/stream polyfills Solana, Ledger Live and TON
 // need (0.008 MB). Still under the 0.95 MB cutover gate (spec §8).
-const budget = { entry: "src/define.ts", maxGzipBytes: 720_000 } as const;
+const budget = { entry: "src/define.ts", maxGzipBytes: 750_000 } as const;
 
 const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(3)} MB`;
 const read = (file: string) => readFile(join(packageRoot, "dist", file));

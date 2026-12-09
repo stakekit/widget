@@ -62,3 +62,12 @@ export const previewedAction = (gas = "0.001") =>
       })
     ),
   });
+
+/** What Review read about `stake`, as it hands it to Steps and Complete. */
+export const subject = {
+  yieldDto: stake,
+  validators: [],
+  provider: null,
+  prices: null,
+  campaign: null,
+} as const;

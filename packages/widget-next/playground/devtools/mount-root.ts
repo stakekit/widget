@@ -30,6 +30,7 @@ import {
   dispatchHostEvent,
   HostEvents,
 } from "../../src/services/host-events/host-events.ts";
+import { ExternalNavigation } from "../../src/services/navigation/external-navigation.ts";
 import { HostWindow } from "../../src/services/navigation/router.ts";
 import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
 import { makeOverlayStack, OverlayStack } from "../../src/ui/composition.ts";
@@ -131,8 +132,8 @@ export const mountRoot = (
           HostEvents.layer(host),
           Layer.succeed(OverlayStack, overlays),
           WalletConnectorSource.defaultLayer,
-          Layer.succeed(HostWindow, window)
-        )
+          ExternalNavigation.layer
+        ).pipe(Layer.provideMerge(Layer.succeed(HostWindow, window)))
       )
     );
     yield* Layer.build(root);

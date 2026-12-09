@@ -1,11 +1,13 @@
-import { Effect, Schema } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Effect, Schema, Stream } from "effect";
+import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
+import { TransactionWorkflowService } from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
 import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
 
 import { IconButton, Stack } from "../../../ui/index.ts";
+import { LeaveConfirmationDialog } from "../../leave-confirmation/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import type { HeaderWalletControls } from "../model/header.ts";
 import { AccountModal } from "./account-dialog.ts";
@@ -44,23 +46,73 @@ export class DisconnectFromHeader extends Command.Service<DisconnectFromHeader>(
   );
 }
 
-const DisconnectButtonMessage = UiSchema.TaggedEnum({ Pressed: {} });
+const DisconnectButtonMessage = UiSchema.TaggedEnum({
+  Pressed: {},
+  ChangedLeaveGuarded: { guarded: Schema.Boolean },
+  ConfirmedLeave: {},
+  CancelledLeave: {},
+});
 
-/** The header's button that disconnects the wallet. */
+/**
+ * The header's button that disconnects the wallet. While a Transaction
+ * Flow's Execution is leave-guarded, disconnecting would abandon it, so it
+ * asks first (Leave Confirmation).
+ */
 const DisconnectButtonNoDeps = Html.component({
   name: "DisconnectButton",
-  model: Schema.Null,
+  model: Schema.Struct({
+    /** A live Execution would be abandoned by disconnecting. */
+    guarded: Schema.Boolean,
+    asking: Schema.Boolean,
+  }),
   message: DisconnectButtonMessage,
   reads: { instance: WidgetInstanceKey },
 }).make({
-  init: () => null,
-  update: ($) => $.run(DisconnectFromHeader.make()),
-  view: (h) =>
-    IconButton(h, {
-      icon: "XIcon",
-      label: h.reads.instance.translator.t("wallet_modal.disconnect"),
-      onPress: DisconnectButtonMessage.Pressed(),
-    }),
+  init: () => ({ guarded: false, asking: false }),
+  update: {
+    Pressed: ($) =>
+      $.model.guarded
+        ? $.evolve({ asking: true })
+        : $.run(DisconnectFromHeader.make()),
+    // Once nothing is guarded the question no longer applies.
+    ChangedLeaveGuarded: ($, { guarded }) =>
+      $.evolve({ guarded, asking: guarded && $.model.asking }),
+    ConfirmedLeave: ($) =>
+      $.evolve({ asking: false }).run(DisconnectFromHeader.make()),
+    CancelledLeave: ($) => $.evolve({ asking: false }),
+  },
+  subscriptions: () => [
+    Subscription.make(
+      "leave-guarded",
+      Stream.unwrap(
+        TransactionWorkflowService.useSync(
+          (workflows) => workflows.leaveGuarded
+        )
+      ).pipe(
+        Stream.map((guarded) =>
+          DisconnectButtonMessage.ChangedLeaveGuarded({ guarded })
+        )
+      )
+    ),
+  ],
+  view: (h, { asking }) => {
+    const { translator } = h.reads.instance;
+    return Stack(h, { direction: "row" }).children(
+      IconButton(h, {
+        icon: "XIcon",
+        label: translator.t("wallet_modal.disconnect"),
+        onPress: DisconnectButtonMessage.Pressed(),
+      }),
+      // A header control cannot tell which Execution it would end.
+      LeaveConfirmationDialog(h, {
+        translator,
+        open: asking,
+        resumable: false,
+        onLeave: DisconnectButtonMessage.ConfirmedLeave(),
+        onStay: DisconnectButtonMessage.CancelledLeave(),
+      })
+    );
+  },
 });
 
 export const DisconnectButton = Component.provide(

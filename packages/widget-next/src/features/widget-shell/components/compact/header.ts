@@ -13,7 +13,7 @@ import { Box, Grid, IconButton, Stack } from "../../../../ui/index.ts";
  * pills, unless the Host Profile `hidesHeaderWalletControl`) and
  * `disconnect`. Marked `data-testid="header"`.
  */
-export const CompactHeader = <M, R = never>(
+export const CompactHeader = <M, RW = never, RD = never>(
   h: Html.H<M>,
   {
     translator: { t },
@@ -24,8 +24,8 @@ export const CompactHeader = <M, R = never>(
     translator: Translator;
     /** Shown off the tab pages; sent by the back button. */
     onBack: NoInfer<M> | undefined;
-    wallet?: View.Input<M, R>;
-    disconnect?: View.Input<M, R>;
+    wallet?: View.Input<M, RW>;
+    disconnect?: View.Input<M, RD>;
   }>
 ) => {
   const hasWallet = wallet !== undefined && wallet !== null && wallet !== false;

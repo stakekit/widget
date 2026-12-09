@@ -27,6 +27,7 @@ import {
   HostEvents,
   type HostEventType,
 } from "../../services/host-events/host-events.ts";
+import { ExternalNavigation } from "../../services/navigation/external-navigation.ts";
 import { HostWindow } from "../../services/navigation/router.ts";
 import { standaloneTranslator } from "../../services/translation/widget-translation.ts";
 import { makeOverlayStack, OverlayStack } from "../../ui/composition.ts";
@@ -71,6 +72,43 @@ export const walletsTestSeam: unique symbol = Symbol.for(
 
 const isWalletListFactory = (value: unknown): value is WalletListFactory =>
   typeof value === "function";
+
+/**
+ * Harness only, not part of the contract: navigations set under this key
+ * before the element connects replace the widget's `ExternalNavigation`, so
+ * a test records where the widget sends the page (`externalNavigations()`)
+ * instead of following it.
+ */
+export const externalNavigationTestSeam: unique symbol = Symbol.for(
+  "@stakekit/widget-next/external-navigation"
+);
+
+const isExternalNavigation = (
+  value: unknown
+): value is ExternalNavigation["Service"] =>
+  typeof value === "object" &&
+  value !== null &&
+  "assign" in value &&
+  "openTab" in value;
+
+/**
+ * The element's `ExternalNavigation`: the harness's, when one was set under
+ * `externalNavigationTestSeam`, else the element's window's.
+ */
+const externalNavigationLayers = (
+  window: Window | null,
+  seam: unknown
+): ReadonlyArray<Layer.Layer<ExternalNavigation>> => {
+  if (isExternalNavigation(seam)) {
+    return [Layer.succeed(ExternalNavigation, seam)];
+  }
+  if (window === null) return [];
+  return [
+    ExternalNavigation.layer.pipe(
+      Layer.provide(Layer.succeed(HostWindow, window))
+    ),
+  ];
+};
 
 /**
  * Whether Escape lands on a search field with a query, which clears it
@@ -401,7 +439,11 @@ export class YieldWidgetElement extends HTMLElement {
       isWalletListFactory(wallets)
         ? WalletConnectorSource.layer(wallets)
         : WalletConnectorSource.defaultLayer,
-      ...(window ? [Layer.succeed(HostWindow, window)] : [])
+      ...(window ? [Layer.succeed(HostWindow, window)] : []),
+      ...externalNavigationLayers(
+        window,
+        Reflect.get(this, externalNavigationTestSeam)
+      )
     );
     const root = Effect.runSync(
       BrowserHost.mountEffect(Root, { state }, this.#container, {

@@ -271,7 +271,7 @@ export const reviewTokenOf = (flow: YieldFlowIntake): Token => {
 };
 
 /** The amount the reviewed command names; zero without one. */
-const requestAmount = (flow: YieldFlowIntake) =>
+export const requestAmount = (flow: YieldFlowIntake) =>
   exactDecimal(flow.intake.request.arguments?.amount ?? 0);
 
 /**
@@ -303,7 +303,7 @@ export const gasShortfall = ({
 };
 
 /** The wallet's standing toward the yield's campaign, as Earn handed it. */
-const campaignStandingOf = (
+export const campaignStandingOf = (
   intake: typeof EnterReviewIntake.Type
 ): WalletCampaignStanding => {
   const standing = intake.campaignStanding;
@@ -313,7 +313,7 @@ const campaignStandingOf = (
 };
 
 /** Who runs the action: its logo leads the destination. */
-type ReviewAttribution = Readonly<{
+export type ReviewAttribution = Readonly<{
   logo: string | undefined;
   name: string;
   shape: "round" | "square";
@@ -345,6 +345,27 @@ const reviewAttribution = ({
     ? { logo: shown.logoURI ?? undefined, name: shown.name, shape: "round" }
     : null;
 };
+
+/**
+ * Who runs the reviewed action, as Review, Steps and Complete all name it:
+ * a pending action's own validators (not those it redelegates to).
+ */
+export const attributionOf = ({
+  flow,
+  provider,
+  validators,
+  yieldDto,
+}: Pick<ReviewInput, "flow" | "provider" | "validators" | "yieldDto">) =>
+  reviewAttribution({
+    provider,
+    validators:
+      flow._tag === "Manage"
+        ? validators.filter(({ address }) =>
+            flow.intake.validatorAddresses.includes(address)
+          )
+        : validators,
+    yieldDto,
+  });
 
 /** A row of Review's fees. */
 type ReviewFeeRow = Readonly<{
@@ -432,7 +453,7 @@ const percentageFee = (
       };
 
 /** The symbol an entry's rewards are paid in: a Bittensor subnet's token, else the entered one. */
-const rewardsTokenSymbol = (
+export const rewardsTokenSymbol = (
   flow: Extract<YieldFlowIntake, { _tag: "Enter" }>,
   yieldDto: EarnYieldWithProvider,
   validators: ReadonlyArray<EarnValidator>
@@ -597,8 +618,12 @@ const manageDetails = (
   return { facts, fees: [] };
 };
 
-/** The reviewed action's title. */
-const titleOf = ({ flow, t, yieldDto }: ReviewInput) => {
+/** The reviewed action's title, as Steps and Complete name it too. */
+export const actionTitle = ({
+  flow,
+  t,
+  yieldDto,
+}: Pick<ReviewInput, "flow" | "t" | "yieldDto">) => {
   switch (flow._tag) {
     case "Enter":
       return getYieldTypeLabels(yieldDto, t).review;
@@ -762,16 +787,7 @@ export const reviewView = (input: ReviewInput): ReviewView => {
           valueUsd: amount.valueUsd,
         });
 
-  const attribution = reviewAttribution({
-    provider: input.provider,
-    validators:
-      flow._tag === "Manage"
-        ? input.validators.filter(({ address }) =>
-            flow.intake.validatorAddresses.includes(address)
-          )
-        : input.validators,
-    yieldDto,
-  });
+  const attribution = attributionOf(input);
 
   const disabled =
     kyc.blocking ||
@@ -779,7 +795,7 @@ export const reviewView = (input: ReviewInput): ReviewView => {
   // The gas check expects the action to fail: the user may still go ahead,
   // but only on purpose, with the warning beside the button.
   return {
-    title: titleOf(input),
+    title: actionTitle(input),
     amount: amount.text,
     amountFiat: amount.fiat,
     destination: formatReviewDestination({

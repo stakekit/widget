@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+
 import type { WalletListFactory } from "#legacy/services/wallet/wallet-connector-source.ts";
 
 /**
@@ -9,6 +11,7 @@ import type { WalletListFactory } from "#legacy/services/wallet/wallet-connector
  */
 import { defineYieldWidget } from "../../src/app/element/define.ts";
 import {
+  externalNavigationTestSeam,
   walletsTestSeam,
   type YieldWidgetElement,
 } from "../../src/app/element/yield-widget-element.ts";
@@ -72,6 +75,12 @@ export type MountedYieldWidget = {
   readonly update: (config: HostInput) => Promise<void>;
   readonly openHelp: (topic: "getInTouch" | "whatIsStakeKit") => Promise<void>;
   readonly switchChain: (chainId: number) => Promise<void>;
+  /**
+   * The URLs the widget sent the page to, in order (`ExternalNavigation`'s
+   * `assign`), recorded through the element's test seam instead of followed.
+   * New tabs still open.
+   */
+  readonly externalNavigations: () => ReadonlyArray<string>;
   readonly unmount: () => Promise<void>;
 };
 
@@ -116,6 +125,17 @@ export const mountYieldWidget = async (
     });
   }
   if (options.wallets) Reflect.set(element, walletsTestSeam, options.wallets);
+  const externalNavigations: Array<string> = [];
+  Reflect.set(element, externalNavigationTestSeam, {
+    assign: (url: string) =>
+      Effect.sync(() => {
+        externalNavigations.push(url);
+      }),
+    openTab: (url: string) =>
+      Effect.sync(() => {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }),
+  });
   Object.assign(element, config);
   for (const [name, content] of Object.entries(options.slots ?? {})) {
     const slotted =
@@ -152,6 +172,7 @@ export const mountYieldWidget = async (
       (element as YieldWidgetElement).switchChain(chainId);
       await settle();
     },
+    externalNavigations: () => [...externalNavigations],
     unmount: async () => {
       element.remove();
       await settle();

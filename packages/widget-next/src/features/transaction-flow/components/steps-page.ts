@@ -1,0 +1,176 @@
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+import type { TransactionHash } from "#legacy/domain/identity/identifiers.ts";
+import type {
+  TransactionPhaseProgress,
+  TransactionWorkflowError,
+} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
+
+import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { Button, Stack, Text } from "../../../ui/index.ts";
+import { LeaveConfirmationDialog } from "../../leave-confirmation/views.ts";
+import {
+  describeTransactionFailure,
+  getTransactionStepState,
+} from "../../transaction-steps/index.ts";
+import {
+  type TransactionStep,
+  TransactionSteps,
+  type TransactionStepsDetail,
+  type TransactionStepsWallet,
+} from "../../transaction-steps/views.ts";
+import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
+
+/** One transaction of the Execution, as the flow's workflow reports it. */
+export type TransactionFlowStepsRow = Readonly<{
+  done: boolean;
+  explorerUrl: string | null;
+  hash: TransactionHash | null;
+  id: string;
+  phases: TransactionPhaseProgress;
+  /** What the transaction does, such as "Approval", already translated. */
+  type: string;
+  /**
+   * Where a step the flow runs itself stands, such as a preparation in the
+   * browser; unset, its phases place it.
+   */
+  placed?: Pick<TransactionStep, "message" | "state"> | undefined;
+}>;
+
+/** The Leave Confirmation a Steps page asks with. */
+type LeaveQuestion<M> = Readonly<{
+  open: boolean;
+  /** Leaving lets the Execution be continued from Activity. */
+  resumable: boolean;
+  onLeave: M;
+  onStay: M;
+}>;
+
+/**
+ * A flow's Steps page, worded the same in every flow: the transactions with
+ * what failed on its step only, a retry, and Cancel, or Leave once anything
+ * was sent. Leaving while the Execution is leave-guarded asks first: the
+ * flow blocks the navigation and opens `leave`.
+ */
+export const TransactionFlowStepsPage = <M, R = never>(
+  h: Html.H<M>,
+  {
+    translator,
+    title,
+    notice,
+    rows,
+    numbered,
+    error,
+    slowStepId,
+    onRetry,
+    sent,
+    onExit,
+    summary,
+    details,
+    wallet,
+    leave,
+  }: Readonly<{
+    translator: Translator;
+    /** The flow's heading. */
+    title: string;
+    /** What the flow adds over the steps, such as a notice its host asks for. */
+    notice?: View.Input<M, R>;
+    rows: ReadonlyArray<TransactionFlowStepsRow>;
+    /** Unnumbered steps show no index. */
+    numbered: boolean;
+    error: TransactionWorkflowError | null;
+    /** The step sent to the network for longer than usual; null for none. */
+    slowStepId: string | null;
+    /** Retries the failed step; null when it cannot be retried. */
+    onRetry: M | null;
+    /** A transaction went out: the footer offers Leave, not Cancel. */
+    sent: boolean;
+    /** Cancel, or Leave once anything was sent. */
+    onExit: M;
+    summary?: Parameters<typeof TransactionSteps<M>>[1]["summary"];
+    details: ReadonlyArray<TransactionStepsDetail<M>>;
+    wallet: TransactionStepsWallet | null;
+    leave: LeaveQuestion<M>;
+  }>
+) => {
+  const { t } = translator;
+  // One surface for what failed: its step, with the wallet's or API's own
+  // words after the plain message.
+  const failure = describeTransactionFailure(t, error);
+  const failureDetail =
+    failure?.detail === null || failure === null
+      ? ""
+      : ` ${t("steps.failure.detail", { detail: failure.detail })}`;
+  const stepFailure =
+    failure === null
+      ? null
+      : {
+          cancelled: failure.cancelled,
+          message: `${failure.message}${failureDetail}`,
+        };
+  const steps = rows.map((row, index): TransactionStep => ({
+    explorerUrl: row.explorerUrl,
+    hash: row.hash,
+    id: row.id,
+    label: t("steps.tx_of", {
+      count: numbered ? rows.length : 1,
+      current: numbered ? index + 1 : undefined,
+      type: row.type,
+    }),
+    type: row.type,
+    ...(row.placed ??
+      getTransactionStepState(t, {
+        done: row.done,
+        failure: stepFailure,
+        phases: row.phases,
+        slow: row.id === slowStepId,
+      })),
+  }));
+
+  return PageContainer(h, { testId: "yield-steps" }).children(
+    Stack(h, { gap: 16 }).children(
+      Text(h, { variant: "title", as: "h1" }).children(title),
+      notice,
+      steps.length > 0 &&
+        TransactionSteps(h, {
+          translator,
+          steps,
+          wallet,
+          summary,
+          details,
+        })
+    ),
+    Stack(h, { gap: 12 }).children(
+      onRetry !== null &&
+        Button(h, {
+          label: t("shared.retry"),
+          variant: "primary",
+          size: "cta",
+          onPress: onRetry,
+        }),
+      PageCtaButton(h, {
+        cta:
+          steps.length > 0
+            ? {
+                disabled: false,
+                loading: false,
+                label: sent ? t("steps.leave") : t("shared.cancel"),
+                onPress: onExit,
+                variant: "secondary",
+              }
+            : null,
+        // Why there is no Cancel once a transaction is sent.
+        notice: sent
+          ? Text(h, {
+              as: "p",
+              variant: "caption",
+              tone: "muted",
+              align: "center",
+            }).children(t("steps.sent_note"))
+          : undefined,
+      })
+    ),
+    LeaveConfirmationDialog(h, { translator, ...leave })
+  );
+};

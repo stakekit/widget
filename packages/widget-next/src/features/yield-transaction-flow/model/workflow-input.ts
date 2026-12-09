@@ -1,0 +1,121 @@
+/**
+ * What a Yield flow's Execution runs (spec §5): the Handoff's source, the
+ * action Review previewed or a confidential vault's preparation, as the
+ * Transaction Workflow's input. Rewritten from the old package's
+ * `workflow-input.ts` over the Review intakes.
+ */
+import type { DirectTransaction } from "#legacy/domain/action/direct-transaction.ts";
+import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
+import type { ConfidentialPreparation } from "#legacy/domain/earn/confidential-vault.ts";
+import { getConfidentialChainId } from "#legacy/domain/earn/confidential.ts";
+import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
+import type { Token } from "#legacy/domain/token/token.ts";
+import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import {
+  ConfidentialTransactionWorkflowInput,
+  type DirectTransactionLedger,
+  makeYieldTransactionWorkflowInput,
+  type TransactionWorkflowInput,
+  type YieldTransactionWorkflowProviderDetail,
+} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
+
+import type { PlannedStepType } from "./execution.ts";
+import type { YieldFlowIntake } from "./review.ts";
+
+/**
+ * What an Execution runs: Review's previewed action, or, for a confidential
+ * vault, the preparation its workflow creates the action from once the
+ * amount is encrypted or decrypted, with the action Review prepared.
+ */
+export type ExecutionSource =
+  | Readonly<{ _tag: "Action"; action: YieldAction }>
+  | Readonly<{
+      _tag: "Prepare";
+      /**
+       * The approve and wrap before it, planned when the user confirmed so
+       * Steps lists them at once.
+       */
+      conversion: ReadonlyArray<DirectTransaction>;
+      preparation: ConfidentialPreparation;
+      /** The action Review created from `preparation`. */
+      prepared: YieldAction | null;
+      /** Presentation only: the Planned Steps Steps lists until it prepares them. */
+      plannedStepTypes: ReadonlyArray<PlannedStepType>;
+    }>;
+
+/** The Planned Steps Steps lists until a confidential action is prepared. */
+export const plannedStepsOf = (
+  source: ExecutionSource
+): ReadonlyArray<PlannedStepType> =>
+  source._tag === "Prepare" ? source.plannedStepTypes : [];
+
+/** The token the action spends or moves. */
+const inputTokenOf = (flow: YieldFlowIntake): Token => {
+  switch (flow._tag) {
+    case "Enter":
+      return flow.intake.selectedToken;
+    case "Exit":
+      return flow.intake.unstakeToken;
+    case "Manage":
+      return flow.intake.interactedToken;
+  }
+};
+
+/** Who runs the action, as the workflow passes them on to the wallet. */
+const providersDetailsOf = (
+  validators: ReadonlyArray<EarnValidator>
+): ReadonlyArray<YieldTransactionWorkflowProviderDetail> =>
+  validators
+    .filter(({ name }) => name)
+    .map((validator) => ({
+      address: validator.address,
+      logo: validator.logoURI,
+      name: validator.name ?? validator.address,
+      rewardRate: validator.rewardRate?.total,
+      website: validator.website,
+    }));
+
+/**
+ * The workflow an Execution of `source` runs. A confidential one converts
+ * the deposit's token first and resumes what the Session's Ledger recorded.
+ */
+export const workflowInputOf = ({
+  flow,
+  source,
+  validators,
+  ledger,
+  owner,
+}: Readonly<{
+  flow: YieldFlowIntake;
+  source: ExecutionSource;
+  /** The validators the action names that Review loaded. */
+  validators: ReadonlyArray<EarnValidator>;
+  ledger: DirectTransactionLedger;
+  owner: WalletScopeKey;
+}>): TransactionWorkflowInput => {
+  const facts = {
+    inputToken: inputTokenOf(flow),
+    providersDetails: providersDetailsOf(validators),
+    walletScope: owner,
+  };
+  if (source._tag === "Action") {
+    return makeYieldTransactionWorkflowInput({
+      ...facts,
+      action: source.action,
+    });
+  }
+  const { preparation, prepared } = source;
+  const chainId =
+    preparation._tag === "Encrypt" && preparation.instant
+      ? getConfidentialChainId(preparation.yieldDto)
+      : null;
+  return new ConfidentialTransactionWorkflowInput({
+    ...facts,
+    conversion: source.conversion,
+    finalizeUnwrap: chainId === null ? null : { chainId },
+    ledger,
+    preparation,
+    prepared,
+    yieldId: preparation.command.yieldId,
+  });
+};

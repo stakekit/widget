@@ -23,11 +23,17 @@ import {
   WidgetInstanceState,
 } from "../../../src/app/widget-instance.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
+import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
+import { WalletKey } from "../../../src/features/wallet/views.ts";
+import { OpenLedgerLiveEarn } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
+import { PlanConfidentialHandoff } from "../../../src/features/yield-transaction-flow/components/confidential-handoff.ts";
 import {
   PreviewYieldAction,
   reviewPageLayers,
 } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import {
+  FinishFlow,
+  RetryExecution,
   YieldFlowMessage,
   YieldFlowNoDeps,
   YieldFlowRoute,
@@ -38,22 +44,26 @@ import { TokenPrices } from "../../../src/queries/token-prices/token-prices.ts";
 import { ValidatorsAtAddresses } from "../../../src/queries/validator-directory/validator-directory.ts";
 import { YieldKycStatus } from "../../../src/queries/yield-insights/yield-insights.ts";
 import { YieldOpportunity } from "../../../src/queries/yield-opportunity/yield-opportunity.ts";
+import { YieldPositions } from "../../../src/queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../../../src/queries/yield-provider/yield-provider.ts";
 import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
 import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
 import { ExternalNavigation } from "../../../src/services/navigation/external-navigation.ts";
+import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
 import {
   standaloneTranslator,
   WidgetTranslation,
 } from "../../../src/services/translation/widget-translation.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import { queryTestLayer } from "../../support/queries.ts";
+import { connectedWallet, walletShare } from "../../support/wallet.ts";
 import {
   enterFlow,
   enterIntake,
   owner,
   previewedAction,
   stake,
+  subject,
 } from "./fixtures.ts";
 
 const intake = enterFlow();
@@ -67,9 +77,9 @@ describe("Flow Session", () => {
     Effect.gen(function* () {
       const s = yield* Story.make(YieldFlowNoDeps, { route: review, owner });
 
-      s.send(YieldFlowMessage.ConfirmedReview({ action })).expectExact(
-        Router.Push
-      );
+      s.send(
+        YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+      ).expectExact(Router.Push);
       assert.deepStrictEqual(s.model.handoff, {
         _tag: "Waiting",
         id: 0,
@@ -77,7 +87,9 @@ describe("Flow Session", () => {
       });
       s.resolve(Router.Push, "navigated");
 
-      s.send(YieldFlowMessage.ConfirmedReview({ action })).expectNone();
+      s.send(
+        YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+      ).expectNone();
       assert.strictEqual(s.model.handoff?.id, 0);
       assert.strictEqual(s.model.nextHandoff, 1);
     })
@@ -87,13 +99,15 @@ describe("Flow Session", () => {
     Effect.gen(function* () {
       const s = yield* Story.make(YieldFlowNoDeps, { route: review, owner });
 
-      s.send(YieldFlowMessage.ConfirmedReview({ action }));
+      s.send(
+        YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+      );
       s.resolve(Router.Push, "blocked");
 
       assert.deepStrictEqual(s.model.handoff, null);
-      s.send(YieldFlowMessage.ConfirmedReview({ action })).expectExact(
-        Router.Push
-      );
+      s.send(
+        YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+      ).expectExact(Router.Push);
       assert.deepStrictEqual(s.model.handoff, {
         _tag: "Waiting",
         id: 1,
@@ -107,7 +121,9 @@ describe("Flow Session", () => {
     Effect.gen(function* () {
       const s = yield* Story.make(YieldFlowNoDeps, { route: review, owner });
 
-      s.send(YieldFlowMessage.ConfirmedReview({ action }));
+      s.send(
+        YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+      );
       s.resolve(Router.Push, "navigated");
       s.send(
         YieldFlowMessage.ChangedRoute({ route: YieldFlowRoute.EarnSteps() })
@@ -203,6 +219,12 @@ const app = (counts: Ref.Ref<PreviewCounts>, seed: InstanceSeed) => {
   const Flow = Component.provide(YieldFlowNoDeps, [
     previewFake(counts),
     ...reviewPageLayers,
+    RetryExecution.layer,
+    FinishFlow.layer,
+    OpenLedgerLiveEarn.layer,
+    PlanConfidentialHandoff.toLayer(
+      Effect.succeed(() => Effect.die("no confidential handoff"))
+    ),
   ]);
   const App = Html.component({
     name: "App",
@@ -230,6 +252,7 @@ const app = (counts: Ref.Ref<PreviewCounts>, seed: InstanceSeed) => {
   return Component.provide(
     Component.provide(App, [
       { provider: WidgetInstanceState, props: () => ({ seed, translator }) },
+      TestWallet,
     ]),
     Layer.mergeAll(
       Layer.succeed(WidgetConfigService, seed.service),
@@ -241,6 +264,30 @@ const app = (counts: Ref.Ref<PreviewCounts>, seed: InstanceSeed) => {
     )
   );
 };
+
+/** Shares a connected wallet with the flow. */
+const TestWallet = Component.define({
+  name: "Wallet",
+  model: WalletShareSchema,
+  message: UiSchema.TaggedEnum({ Never: {} }),
+  shares: {
+    key: WalletKey,
+    value: ({ model }) => model,
+    schema: WalletShareSchema,
+  },
+}).make({
+  init: () => walletShare(connectedWallet()),
+  update: ($) => $.model,
+});
+
+/** Executions that never report: Steps stays on its first page. */
+const pendingExecutions = Layer.succeed(
+  TransactionExecutions,
+  TransactionExecutions.of({
+    run: () => Stream.never,
+    retry: () => Effect.void,
+  })
+);
 
 const answering = <A>(value: A) => Effect.succeed(() => Effect.succeed(value));
 
@@ -257,7 +304,8 @@ const queries = queryTestLayer(
         { token: stake.token, amount: exactDecimal("10"), availableYields: [] },
       ])
     ),
-    TokenPrices.toLayer(answering(new Prices(new Map())))
+    TokenPrices.toLayer(answering(new Prices(new Map()))),
+    YieldPositions.toLayer(answering({ items: [] }))
   )
 );
 
@@ -280,6 +328,7 @@ const scenario = <A, E, R>(
       Layer.mergeAll(
         Router.memory({ routes: YieldFlowRoute, history, restore: false }),
         queries,
+        pendingExecutions,
         RichErrorService.layer,
         Layer.succeed(
           ExternalNavigation,

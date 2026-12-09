@@ -27,16 +27,8 @@ export const adapter: WidgetAdapter = {
   // element's `public-api` types replace them; the element decodes its input.
   mount: async (config, options) => {
     await applyMotion();
-    return {
-      ...(await mountYieldWidget(config as HostInput, options)),
-    // The root provides `ExternalNavigation` per Widget Instance (spec §4);
-    // the issue adding the Ledger Live redirect (20) backs this with its fake.
-      externalNavigations: () => {
-        throw new Error(
-          "externalNavigations needs the ExternalNavigation fake (issue 20)."
-        );
-      },
-    };
+    // `externalNavigations` reads the element's `ExternalNavigation` fake.
+    return mountYieldWidget(config as HostInput, options);
   },
   // `mount` applies the switch before it renders; a switch while mounted
   // applies at the page's next CDP round trip.
