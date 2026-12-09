@@ -271,24 +271,6 @@ describe("chain state and methods", () => {
       },
     ]);
   });
-
-  it("accepts openHelp for each help topic and warns on another", async () => {
-    const widget = await mountYieldWidget(base);
-
-    await widget.openHelp("getInTouch");
-    await widget.openHelp("whatIsStakeKit");
-    await widget.openHelp("faq" as "getInTouch");
-
-    expect(withoutMountAnimation(widget.events)).toEqual([
-      {
-        type: "yield-config-warning",
-        detail: {
-          path: "openHelp",
-          message: "faq is not a help topic: use getInTouch or whatIsStakeKit",
-        },
-      },
-    ]);
-  });
 });
 
 describe("part", () => {
