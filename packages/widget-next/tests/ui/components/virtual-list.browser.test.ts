@@ -88,4 +88,27 @@ describe("VirtualList", () => {
       );
     })
   );
+
+  it.live("as a listbox leaves the keyboard to its owner", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(VirtualListCases.listbox);
+      const listbox = root.querySelector<HTMLElement>('[role="listbox"]');
+
+      expect(listbox?.getAttribute("aria-label")).toBe("Tokens");
+      expect(listbox?.id).toBe("tokens");
+      expect(listbox?.parentElement?.getAttribute("tabindex")).toBe("-1");
+      expect(root.querySelector('[role="region"]')).toBeNull();
+      yield* step(() =>
+        expect
+          .poll(() =>
+            root
+              .querySelector('[aria-selected="true"]')
+              ?.textContent?.startsWith("Ethereum 2")
+          )
+          .toBe(true)
+      );
+      yield* step(() => userEvent.tab());
+      expect(listbox?.contains(focusedElement())).toBe(false);
+    })
+  );
 });

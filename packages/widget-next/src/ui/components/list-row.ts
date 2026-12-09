@@ -537,8 +537,29 @@ const drawRow = <M>(
  * several. Rings draw inside the row's edge, so a scrolling list never
  * clips them.
  */
-export const ListRow = <M>(h: Html.H<M>, options: ListRowOptions<M>) =>
-  drawRow(h, options, undefined);
+export function ListRow<M>(
+  h: Html.H<M>,
+  options: ListRowOptions<M> & Readonly<{ option: ListRowOption<M> }>
+): ListRowOptionElement<M>;
+export function ListRow<M>(
+  h: Html.H<M>,
+  options: ListRowOptions<M>
+): ReturnType<typeof drawRow<M>>;
+export function ListRow<M>(h: Html.H<M>, options: ListRowOptions<M>) {
+  return drawRow(h, options, undefined);
+}
+
+/**
+ * An option row's element: the `div` with the `option` role, which a
+ * virtualized listbox takes as its row.
+ */
+export type ListRowOptionElement<M> = Html.Element<
+  M,
+  never,
+  Html.EventsOf<"div">,
+  HTMLDivElement,
+  "div"
+>;
 
 /**
  * Rows read as one list, under an optional overline heading. `density` is

@@ -1,4 +1,4 @@
-import { Box, Text, VirtualList } from "../index.ts";
+import { Box, ListRow, Text, VirtualList } from "../index.ts";
 import { PopupCaseMessage, popupCases } from "../overlays/popup-cases.ts";
 
 type Validator = Readonly<{ id: string; name: string }>;
@@ -50,6 +50,35 @@ export const VirtualListCases = popupCases("VirtualList", {
           Box(h, { paddingBlock: 12, paddingInline: 12 }).children(
             Text(h).children(name)
           ),
+        estimateSize: 44,
+        maxHeight: "md",
+      }),
+  },
+  listbox: {
+    value: "Ethereum-1",
+    view: (h, { value }) =>
+      VirtualList(h, {
+        label: "Tokens",
+        listRole: "listbox",
+        listId: "tokens",
+        groups: ["Ethereum", "Solana"].map((network) => ({
+          key: network,
+          label: network,
+          items: validators(20, network),
+        })),
+        stickyHeaders: true,
+        getKey: ({ id }) => id,
+        renderOption: ({ id, name }, index) =>
+          ListRow(h, {
+            title: name,
+            option: {
+              id: `token-${id}`,
+              selected: id === value,
+              active: index === 0,
+              onSelect: PopupCaseMessage.Picked({ value: id }),
+              groupLabel: id.split("-")[0],
+            },
+          }),
         estimateSize: 44,
         maxHeight: "md",
       }),

@@ -50,6 +50,7 @@ import { SearchHighlightCases } from "./components/search-highlight.cases.ts";
 import { SelectCases } from "./components/select.cases.ts";
 import { StepsCases } from "./components/steps.cases.ts";
 import { TabsCases } from "./components/tabs.cases.ts";
+import { TimeSeriesChartCases } from "./components/time-series-chart.cases.ts";
 import {
   ChipGroupCases,
   SegmentedControlCases,
@@ -127,6 +128,7 @@ export const designSystemCases: ReadonlyArray<GalleryCase> = [
   ...partCases("InfoTip", InfoTipCases),
   ...partCases("ScrollArea", ScrollAreaCases),
   ...partCases("VirtualList", VirtualListCases),
+  ...partCases("TimeSeriesChart", TimeSeriesChartCases),
   ...partCases("AmountInput", AmountInputCases),
   ...partCases("AnimatedNumber", AnimatedNumberCases),
   ...partCases("RichText", RichTextCases),

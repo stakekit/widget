@@ -42,6 +42,11 @@ export const scrollAreaMaxHeight = stylex.defineConsts({
   lg: "480px",
 });
 
+/** A time-series chart's height, axes included. */
+export const chartHeight = stylex.defineConsts({
+  md: "160px",
+});
+
 /** Named widths, one per container size. */
 export const containerWidth = stylex.defineConsts({
   sm: "400px",

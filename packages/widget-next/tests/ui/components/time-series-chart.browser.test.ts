@@ -1,0 +1,68 @@
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { userEvent } from "vitest/browser";
+
+import { TimeSeriesChartCases } from "../../../src/ui/components/time-series-chart.cases.ts";
+import { mountCase } from "../../support/mount-view.ts";
+import { step } from "../../support/overlay-stage.ts";
+
+const plot = (root: Element) =>
+  root.querySelector<SVGSVGElement>("[data-testid=time-series-plot]");
+
+describe("TimeSeriesChart", () => {
+  it.live("draws the line across its width, inside its fixed height", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(TimeSeriesChartCases.history);
+      const chart = root.querySelector<HTMLElement>('[role="img"]');
+      expect(chart?.getAttribute("aria-label")).toBe("Reward rate history");
+      yield* step(() => expect.poll(() => plot(root)).not.toBeNull());
+
+      expect(chart?.getBoundingClientRect().height).toBe(160);
+      const line = root.querySelector("[data-testid=time-series-line]");
+      const box = line?.getBoundingClientRect();
+      const frame = plot(root)?.getBoundingClientRect();
+      expect(box?.width).toBeGreaterThan((frame?.width ?? 0) * 0.7);
+      expect(plot(root)?.textContent).toContain("Aug 8");
+      expect(plot(root)?.textContent).toContain("1.72%");
+      // Every label stays inside the drawing.
+      for (const text of plot(root)?.querySelectorAll("text") ?? []) {
+        const label = text.getBoundingClientRect();
+        expect(label.left).toBeGreaterThanOrEqual((frame?.left ?? 0) - 1);
+        expect(label.right).toBeLessThanOrEqual((frame?.right ?? 0) + 1);
+      }
+    })
+  );
+
+  it.live("shows the hovered point's value and time", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(TimeSeriesChartCases.history);
+      yield* step(() => expect.poll(() => plot(root)).not.toBeNull());
+      const frame = plot(root)?.parentElement;
+      if (!(frame instanceof HTMLElement)) throw new Error("No plot frame");
+
+      yield* step(() => userEvent.hover(frame, { position: { x: 4, y: 40 } }));
+      yield* step(() =>
+        expect
+          .poll(
+            () =>
+              root.querySelector("[data-testid=time-series-hint]")?.textContent
+          )
+          .toMatch(/^1\.60%Day 1 of 90$/u)
+      );
+    })
+  );
+
+  it.live("keeps its height while loading, empty or captioned", () =>
+    Effect.gen(function* () {
+      for (const c of [
+        TimeSeriesChartCases.loading,
+        TimeSeriesChartCases.empty,
+        TimeSeriesChartCases.captioned,
+      ]) {
+        const root = yield* mountCase(c);
+        const chart = root.querySelector('[aria-label="Reward rate history"]');
+        expect(chart?.getBoundingClientRect().height).toBe(160);
+      }
+    })
+  );
+});

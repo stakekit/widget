@@ -60,3 +60,4 @@ export { ScrollArea } from "./components/scroll-area.ts";
 export { Select, type SelectOption } from "./components/select.ts";
 export { Tooltip, TooltipGroup } from "./components/tooltip.ts";
 export { VirtualList } from "./components/virtual-list.ts";
+export { TimeSeriesChart } from "./components/time-series-chart.ts";

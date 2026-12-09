@@ -136,6 +136,12 @@ export default mergeConfig(
               "@effect/vitest",
               "@stylexjs/stylex/lib/stylex-inject",
               "axe-core",
+              // The React host dialogs the popups' tests mount them in.
+              "@base-ui/react/dialog",
+              "@radix-ui/react-dialog",
+              "react",
+              "react/jsx-dev-runtime",
+              "vitest-browser-react",
             ],
           },
           test: {
