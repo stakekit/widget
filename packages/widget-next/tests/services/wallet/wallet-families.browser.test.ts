@@ -7,8 +7,8 @@
  * The imports are dynamic on purpose: the wallet services load these modules
  * lazily, and loading them is what the cases check.
  */
+import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
 
 import type { WalletConnectProtocol } from "#legacy/services/wallet/internal/platform/wallet-connect-protocol.ts";
 import type { RunWalletEffect } from "#legacy/services/wallet/internal/runtime/effect-runner.ts";
@@ -18,6 +18,10 @@ const runWalletEffect = (() => {
   throw new Error("not connecting");
 }) as unknown as RunWalletEffect;
 const walletConnectProtocol = {} as WalletConnectProtocol;
+const walletOptions = { appName: "Yield", projectId: "test" };
+
+/** Loads `module` as the wallet services do: lazily. */
+const load = <A>(module: () => Promise<A>) => Effect.promise(module);
 
 const evmTransaction = JSON.stringify({
   data: "0xa9059cbb",
@@ -37,92 +41,137 @@ const emptyCellHash =
   "96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7";
 
 describe("wallet families without Node polyfills", () => {
-  it("decodes a Solana transaction from hex and base64", async () => {
-    await import("#legacy/services/wallet/internal/adapters/solana/solana-connector.ts");
-    const { normalizeSolanaTransactionToHex } =
-      await import("#legacy/services/wallet/internal/adapters/solana/transaction.ts");
+  it.effect("decodes a Solana transaction from hex and base64", () =>
+    Effect.gen(function* () {
+      yield* load(
+        () =>
+          import("#legacy/services/wallet/internal/adapters/solana/solana-connector.ts")
+      );
+      const { normalizeSolanaTransactionToHex } = yield* load(
+        () =>
+          import("#legacy/services/wallet/internal/adapters/solana/transaction.ts")
+      );
 
-    expect(normalizeSolanaTransactionToHex("0x0aff")).toBe("0aff");
-    expect(normalizeSolanaTransactionToHex("AQI=")).toBe("0102");
-  });
+      expect(normalizeSolanaTransactionToHex("0x0aff")).toBe("0aff");
+      expect(normalizeSolanaTransactionToHex("AQI=")).toBe("0102");
+    })
+  );
 
-  it("hashes a TON bag of cells", async () => {
-    await import("#legacy/services/wallet/internal/adapters/ton/ton-connector.ts");
-    const { tonCellHash } =
-      await import("#legacy/services/wallet/internal/adapters/ton/transaction.ts");
+  it.effect("hashes a TON bag of cells", () =>
+    Effect.gen(function* () {
+      yield* load(
+        () =>
+          import("#legacy/services/wallet/internal/adapters/ton/ton-connector.ts")
+      );
+      const { tonCellHash } = yield* load(
+        () =>
+          import("#legacy/services/wallet/internal/adapters/ton/transaction.ts")
+      );
 
-    expect(await Effect.runPromise(tonCellHash(emptyCellBoc))).toBe(
-      emptyCellHash
-    );
-  });
+      expect(yield* tonCellHash(emptyCellBoc)).toBe(emptyCellHash);
+    })
+  );
 
-  it("prepares an EVM transaction for Ledger Live", async () => {
-    await import("#legacy/services/wallet/internal/adapters/ledger/ledger-connector.ts");
-    const { makePrepareLedgerLiveTransaction } =
-      await import("#legacy/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction.ts");
+  it.effect("prepares an EVM transaction for Ledger Live", () =>
+    Effect.gen(function* () {
+      yield* load(
+        () =>
+          import("#legacy/services/wallet/internal/adapters/ledger/ledger-connector.ts")
+      );
+      const { makePrepareLedgerLiveTransaction } = yield* load(
+        () =>
+          import("#legacy/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction.ts")
+      );
 
-    const prepare = await Effect.runPromise(makePrepareLedgerLiveTransaction);
-    const prepared = await Effect.runPromise(
-      prepare({
+      const prepare = yield* makePrepareLedgerLiveTransaction;
+      const prepared = yield* prepare({
         family: "yield",
         network: "ethereum",
         tx: evmTransaction,
-        txMeta: undefined,
-      } as Parameters<typeof prepare>[0])
-    );
+      });
 
-    expect(prepared).toMatchObject({
-      family: "ethereum",
-      data: "a9059cbb",
-      recipient: "0x0000000000000000000000000000000000000001",
-    });
-  });
+      expect(prepared).toMatchObject({
+        family: "ethereum",
+        data: "a9059cbb",
+        recipient: "0x0000000000000000000000000000000000000001",
+      });
+    })
+  );
 
-  it("lists the Tron extension wallets", async () => {
-    const { getTronConnectors } =
-      await import("#legacy/services/wallet/internal/adapters/tron/tron-connector.ts");
-    const group = getTronConnectors({ walletConnectProtocol, runWalletEffect });
+  it.effect("lists the Tron extension wallets", () =>
+    Effect.gen(function* () {
+      const { getTronConnectors } = yield* load(
+        () =>
+          import("#legacy/services/wallet/internal/adapters/tron/tron-connector.ts")
+      );
+      const group = getTronConnectors({
+        walletConnectProtocol,
+        runWalletEffect,
+      });
 
-    // Listing a wallet creates its adapter.
-    expect(group.wallets.map((wallet) => wallet().id)).not.toHaveLength(0);
-  });
+      // Listing a wallet creates its adapter.
+      expect(
+        group.wallets.map((wallet) => wallet(walletOptions).id)
+      ).not.toHaveLength(0);
+    })
+  );
 
-  it("lists the Cardano wallets", async () => {
-    const { getCardanoConnectors } =
-      await import("#legacy/services/wallet/internal/adapters/cardano/cardano-connector.ts");
+  it.effect("lists the Cardano wallets", () =>
+    Effect.gen(function* () {
+      const { getCardanoConnectors } = yield* load(
+        () =>
+          import("#legacy/services/wallet/internal/adapters/cardano/cardano-connector.ts")
+      );
 
-    expect(
-      getCardanoConnectors({ runWalletEffect }).wallets.map(
-        (wallet) => wallet().id
-      )
-    ).not.toHaveLength(0);
-  });
+      expect(
+        getCardanoConnectors({ runWalletEffect }).wallets.map(
+          (wallet) => wallet(walletOptions).id
+        )
+      ).not.toHaveLength(0);
+    })
+  );
 
-  it("loads the Stellar wallet modules", async () => {
-    await import("#legacy/services/wallet/internal/adapters/stellar/stellar-connector.ts");
-    const { StellarWalletsKitPlatform } =
-      await import("#legacy/services/wallet/internal/platform/stellar-wallets-kit-platform.ts");
+  it.effect("loads the Stellar wallet modules", () =>
+    Effect.gen(function* () {
+      yield* load(
+        () =>
+          import("#legacy/services/wallet/internal/adapters/stellar/stellar-connector.ts")
+      );
+      const { StellarWalletsKitPlatform } = yield* load(
+        () =>
+          import("#legacy/services/wallet/internal/platform/stellar-wallets-kit-platform.ts")
+      );
 
-    const clients = await Effect.runPromise(
-      StellarWalletsKitPlatform.use((platform) =>
+      const clients = yield* StellarWalletsKitPlatform.use((platform) =>
         platform.load(walletConnectProtocol)
-      ).pipe(Effect.scoped, Effect.provide(StellarWalletsKitPlatform.layer))
-    );
+      ).pipe(Effect.scoped, Effect.provide(StellarWalletsKitPlatform.layer));
 
-    expect(clients.map(({ id }) => id)).toEqual(
-      expect.arrayContaining(["freighter", "albedo", "xbull", "lobstr"])
-    );
-  });
+      expect(clients.map(({ id }) => id)).toEqual(
+        expect.arrayContaining(["freighter", "albedo", "xbull", "lobstr"])
+      );
+    })
+  );
 
-  it("loads the Cosmos, Substrate and Safe connectors", async () => {
-    const [cosmos, substrate, safe] = await Promise.all([
-      import("#legacy/services/wallet/internal/adapters/cosmos/cosmos-wallets.ts"),
-      import("#legacy/services/wallet/internal/adapters/substrate/substrate-connector.ts"),
-      import("#legacy/services/wallet/internal/adapters/safe/safe-connector.ts"),
-    ]);
+  it.effect("loads the Cosmos, Substrate and Safe connectors", () =>
+    Effect.gen(function* () {
+      const [cosmos, substrate, safe] = yield* Effect.all([
+        load(
+          () =>
+            import("#legacy/services/wallet/internal/adapters/cosmos/cosmos-wallets.ts")
+        ),
+        load(
+          () =>
+            import("#legacy/services/wallet/internal/adapters/substrate/substrate-connector.ts")
+        ),
+        load(
+          () =>
+            import("#legacy/services/wallet/internal/adapters/safe/safe-connector.ts")
+        ),
+      ]);
 
-    expect(cosmos.getCosmosConnectors).toEqual(expect.any(Function));
-    expect(substrate).toBeDefined();
-    expect(safe.safeConnector().wallets).not.toHaveLength(0);
-  });
+      expect(cosmos.getCosmosConnectors).toEqual(expect.any(Function));
+      expect(substrate).toBeDefined();
+      expect(safe.safeConnector().wallets).not.toHaveLength(0);
+    })
+  );
 });
