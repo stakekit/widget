@@ -30,7 +30,13 @@ const mount = async (setup: (element: HTMLElement) => void = () => {}) => {
   const shadow = element.shadowRoot;
   const frame = shadow?.querySelector<HTMLElement>("[part~=frame]");
   if (!shadow || !frame) throw new Error("<yield-widget> rendered no frame");
-  return { element, shadow, frame };
+  // The frame holds its header and page at the gutter inset (the Layout's
+  // frame since 10): the first of them carries the inset, not the frame.
+  const inset = frame.firstElementChild?.firstElementChild;
+  if (!(inset instanceof HTMLElement)) {
+    throw new Error("<yield-widget> rendered an empty frame");
+  }
+  return { element, shadow, frame, inset };
 };
 
 const pageStyle = (css: string) => {
@@ -95,17 +101,17 @@ describe("the CDN file", () => {
   });
 
   it("styles the frame from the shadow sheet, with token defaults on :host", async () => {
-    const { frame } = await mount();
+    const { frame, inset } = await mount();
 
     const style = getComputedStyle(frame);
     expect(style.backgroundColor).toBe("rgb(255, 255, 255)");
     expect(style.borderTopLeftRadius).toBe("20px");
-    expect(style.paddingTop).toBe("16px");
     expect(style.display).toBe("flex");
+    expect(getComputedStyle(inset).paddingTop).toBe("16px");
   });
 
   it("keeps aggressive page CSS out and its own CSS in", async () => {
-    const { element, shadow, frame } = await mount((host) => {
+    const { element, shadow, frame, inset } = await mount((host) => {
       const footer = document.createElement("span");
       footer.slot = "footer";
       host.append(footer);
@@ -121,8 +127,8 @@ describe("the CDN file", () => {
 
     const frameStyle = getComputedStyle(frame);
     expect(frameStyle.backgroundColor).toBe("rgb(255, 255, 255)");
-    expect(frameStyle.paddingTop).toBe("16px");
     expect(frameStyle.marginTop).toBe("0px");
+    expect(getComputedStyle(inset).paddingTop).toBe("16px");
     expect(frameStyle.outlineStyle).toBe("none");
     const rootStyle = getComputedStyle(
       shadow.querySelector("[data-sk-root]") ?? frame
