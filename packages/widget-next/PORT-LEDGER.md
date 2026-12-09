@@ -8,5 +8,6 @@ Status is one of:
 - `ported in <sha>`: the `feat/yield-widget` commit that ported it
 - `n/a: <reason>`: nothing in `widget-next` needs it, and why
 
-| Commit | Subject | Date | Status |
-| ------ | ------- | ---- | ------ |
+| Commit       | Subject                                              | Date       | Status                                                                     |
+| ------------ | ---------------------------------------------------- | ---------- | -------------------------------------------------------------------------- |
+| `ed5dbbebc5` | ci(release): release @stakekit/widget 0.0.302 (#648) | 2026-12-09 | n/a: release bump of the old package (version, changelog); nothing to port |
