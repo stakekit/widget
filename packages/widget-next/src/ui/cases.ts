@@ -14,6 +14,38 @@ import {
   MorphoMarkCases,
   SpotCases,
 } from "./artwork/artwork.cases.ts";
+import {
+  AvatarCases,
+  IconAvatarCases,
+  TokenAvatarCases,
+} from "./components/avatar.cases.ts";
+import { BadgeCases } from "./components/badge.cases.ts";
+import {
+  ButtonCases,
+  IconButtonCases,
+  SkeletonCases,
+  SpinnerCases,
+} from "./components/button.cases.ts";
+import { CardCases } from "./components/card.cases.ts";
+import { ChipCases } from "./components/chip.cases.ts";
+import { CheckboxCases, SwitchCases } from "./components/choices.cases.ts";
+import { CopyButtonCases } from "./components/copy-button.cases.ts";
+import { DetailListCases } from "./components/detail-list.cases.ts";
+import { DisclosureCases } from "./components/disclosure.cases.ts";
+import { DividerCases } from "./components/divider.cases.ts";
+import { ExternalLinkCases } from "./components/external-link.cases.ts";
+import { FieldCases, SearchInputCases } from "./components/field.cases.ts";
+import { ListRowCases } from "./components/list-row.cases.ts";
+import { MeterCases } from "./components/meter.cases.ts";
+import { MetricCases } from "./components/metric.cases.ts";
+import { NoticeCases } from "./components/notice.cases.ts";
+import { SearchHighlightCases } from "./components/search-highlight.cases.ts";
+import { StepsCases } from "./components/steps.cases.ts";
+import { TabsCases } from "./components/tabs.cases.ts";
+import {
+  ChipGroupCases,
+  SegmentedControlCases,
+} from "./components/toggles.cases.ts";
 import { BoxCases } from "./primitives/box.cases.ts";
 import { GridCases } from "./primitives/grid.cases.ts";
 import { IconCases } from "./primitives/icon.cases.ts";
@@ -49,6 +81,34 @@ export const designSystemCases: ReadonlyArray<GalleryCase> = [
   ...partCases("Logo", LogoCases),
   ...partCases("MorphoMark", MorphoMarkCases),
   ...partCases("Spot", SpotCases),
+  ...partCases("Button", ButtonCases),
+  ...partCases("IconButton", IconButtonCases),
+  ...partCases("Spinner", SpinnerCases),
+  ...partCases("Skeleton", SkeletonCases),
+  ...partCases("Avatar", AvatarCases),
+  ...partCases("TokenAvatar", TokenAvatarCases),
+  ...partCases("IconAvatar", IconAvatarCases),
+  ...partCases("Badge", BadgeCases),
+  ...partCases("Card", CardCases),
+  ...partCases("Chip", ChipCases),
+  ...partCases("CopyButton", CopyButtonCases),
+  ...partCases("Divider", DividerCases),
+  ...partCases("ExternalLink", ExternalLinkCases),
+  ...partCases("Notice", NoticeCases),
+  ...partCases("ListRow", ListRowCases),
+  ...partCases("Meter", MeterCases),
+  ...partCases("Metric", MetricCases),
+  ...partCases("DetailList", DetailListCases),
+  ...partCases("SearchHighlight", SearchHighlightCases),
+  ...partCases("Checkbox", CheckboxCases),
+  ...partCases("Switch", SwitchCases),
+  ...partCases("Field", FieldCases),
+  ...partCases("SearchInput", SearchInputCases),
+  ...partCases("SegmentedControl", SegmentedControlCases),
+  ...partCases("ChipGroup", ChipGroupCases),
+  ...partCases("Disclosure", DisclosureCases),
+  ...partCases("Steps", StepsCases),
+  ...partCases("Tabs", TabsCases),
 ];
 
 /** A theme the Cases are checked in. */

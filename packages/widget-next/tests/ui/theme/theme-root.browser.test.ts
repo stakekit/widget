@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
 import { resolveColorRoles } from "../../../src/ui/composition.ts";
-import { Box, Text } from "../../../src/ui/index.ts";
+import { Box, Button, Card, ListRow, Text } from "../../../src/ui/index.ts";
 import { skSelector } from "../../../src/ui/sk-attributes.ts";
 import { color } from "../../../src/ui/tokens/color.stylex.ts";
 import { callToAction } from "../../../src/ui/tokens/presentation.stylex.ts";
@@ -140,6 +140,95 @@ describe("ThemeRoot", () => {
         expect(variable(root, color.accentSoft)).toBe(roles.accentSoft);
         expect(getComputedStyle(root).colorScheme).toBe("dark");
       })
+  );
+});
+
+describe("ThemeRoot's parts", () => {
+  const presentation = {
+    callToActionSize: "lg",
+    gutter: "md",
+    tabsIndicator: "underline",
+  } as const;
+  const surfaces = (h: Parameters<Parameters<typeof mountView>[0]>[0]) =>
+    Box(h).children(
+      Card(h, { testId: "card" }).children(Text(h).children("Card")),
+      ListRow(h, { title: "Row", testId: "row" })
+    );
+
+  it.effect("sizes the call-to-action button for the presentation", () =>
+    Effect.gen(function* () {
+      const cta = (h: Parameters<Parameters<typeof mountView>[0]>[0]) =>
+        Button(h, { size: "cta", label: "Stake", testId: "cta" });
+      const large = yield* mountView(cta, {
+        presentation: { ...presentation, surfaceStyle: "filled" },
+      });
+      const medium = yield* mountView(cta, {
+        presentation: {
+          ...presentation,
+          surfaceStyle: "filled",
+          callToActionSize: "md",
+        },
+      });
+
+      expect(getComputedStyle(byTestId(large, "cta")).height).toBe("48px");
+      expect(getComputedStyle(byTestId(medium, "cta")).height).toBe("40px");
+    })
+  );
+
+  it.effect("keeps filled cards flat under the filled surface style", () =>
+    Effect.gen(function* () {
+      const root = yield* mountView(surfaces, {
+        presentation: { ...presentation, surfaceStyle: "filled" },
+      });
+
+      expect(getComputedStyle(byTestId(root, "card")).boxShadow).toBe("none");
+    })
+  );
+
+  it.effect("lifts filled cards under the elevated surface style", () =>
+    Effect.gen(function* () {
+      const root = yield* mountView(surfaces, {
+        presentation: { ...presentation, surfaceStyle: "elevated" },
+      });
+      const roles = resolveColorRoles("light", "default");
+      const card = getComputedStyle(byTestId(root, "card"));
+
+      expect(card.boxShadow).not.toBe("none");
+      expect(card.backgroundColor).toBe(hexToRgb(roles.surfaceRaised));
+    })
+  );
+
+  it.effect(
+    "edges filled cards and rows in the border role under the outlined surface style",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountView(surfaces, {
+          presentation: { ...presentation, surfaceStyle: "outlined" },
+        });
+        const border = hexToRgb(resolveColorRoles("light", "default").border);
+        const card = getComputedStyle(byTestId(root, "card"));
+        const row = getComputedStyle(byTestId(root, "row"));
+
+        expect(card.borderTopColor).toBe(border);
+        expect(card.boxShadow).toBe("none");
+        expect(row.outlineStyle).toBe("solid");
+        expect(row.outlineColor).toBe(border);
+      })
+  );
+
+  it.effect("draws a card in a preset's fixed color scheme", () =>
+    Effect.gen(function* () {
+      const porto = yield* mountView(surfaces, {
+        appearancePreset: "porto",
+        colorScheme: "light",
+      });
+      const roles = resolveColorRoles("light", "porto");
+      const card = getComputedStyle(byTestId(porto, "card"));
+
+      expect(card.colorScheme).toBe("dark");
+      expect(card.backgroundColor).toBe(hexToRgb(roles.surface));
+      expect(card.color).toBe(hexToRgb(roles.text));
+    })
   );
 });
 

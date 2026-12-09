@@ -8,6 +8,10 @@ import {
   resolveColorRoles,
 } from "../../../src/ui/composition.ts";
 import {
+  focusRing,
+  selectionRing,
+} from "../../../src/ui/tokens/border.stylex.ts";
+import {
   badgeTint,
   pressTint,
   softControlTint,
@@ -595,3 +599,35 @@ describe("hover surface", () => {
 // gap between, where selection is one. A focused selected surface draws the
 // same two lines from the selection ring outward, so it keeps its selection
 // ring beside the focus ring.
+
+describe("focus ring apart from the selection ring", () => {
+  it("draws focus outside the edge past a gap, and selection inside it", () => {
+    const gap = Number.parseFloat(focusRing.offset);
+    const ring = Number.parseFloat(focusRing.width);
+
+    expect(gap).toBeGreaterThanOrEqual(ring);
+    expect(Number.parseFloat(focusRing.extent)).toBe(gap + ring);
+    expect(
+      Number.parseFloat(selectionRing.offset) +
+        Number.parseFloat(selectionRing.width)
+    ).toBeLessThanOrEqual(0);
+  });
+
+  it("draws focus inside the edge as two lines and a gap", () => {
+    const inset = Number.parseFloat(focusRing.insetWidth);
+
+    expect(focusRing.insetStyle).toBe("double");
+    expect(inset).toBe(3 * Number.parseFloat(focusRing.width));
+    expect(Number.parseFloat(focusRing.insetOffset)).toBe(-inset);
+  });
+
+  it("keeps a focused selection's ring inside the edge, with the focus ring outside it", () => {
+    expect(
+      Number.parseFloat(selectionRing.offset) +
+        Number.parseFloat(focusRing.insetWidth)
+    ).toBe(Number.parseFloat(focusRing.extent));
+    expect(Number.parseFloat(selectionRing.width)).toBe(
+      Number.parseFloat(focusRing.width)
+    );
+  });
+});

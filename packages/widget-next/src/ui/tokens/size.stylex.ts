@@ -7,6 +7,14 @@ export const controlHeight = stylex.defineVars({
   lg: "48px",
 });
 
+/**
+ * The least hit area of a control under a coarse pointer (`pointer.coarse`),
+ * whatever its drawn size: a touch target's 44px.
+ */
+export const hitArea = stylex.defineConsts({
+  coarse: "44px",
+});
+
 /** Icon sizes; `xl` is for an icon that illustrates, as in a `Spot`. */
 export const iconSize = stylex.defineConsts({
   sm: "16px",
@@ -57,4 +65,69 @@ export const spotSize = stylex.defineConsts({
   md: "48px",
   lg: "64px",
   halo: "96px",
+});
+
+/**
+ * Avatar sizes: `sm` sits in a row of text, `lg` heads an asset's or an
+ * action's details, `hero` a completed action's summary and `xl` a
+ * position's or a finished transaction's page.
+ * `control` and `card` are not steps of the scale but roles: the avatar that
+ * leads a control, a picker trigger or a condensed picker row, sized to that
+ * control's height, and the avatar that leads a card's heading, such as an
+ * account's, as tall as a heading over a caption.
+ */
+export const avatarSize = stylex.defineConsts({
+  xs: "16px",
+  sm: "24px",
+  control: "28px",
+  md: "32px",
+  card: "40px",
+  lg: "48px",
+  hero: "56px",
+  xl: "80px",
+});
+
+/**
+ * The network badge on a token avatar, per avatar size: about two fifths of
+ * the avatar, its ring included, so it stays inside the avatar's footprint.
+ */
+export const avatarBadgeSize = stylex.defineConsts({
+  xs: "7px",
+  sm: "10px",
+  control: "12px",
+  md: "14px",
+  card: "16px",
+  lg: "20px",
+  hero: "22px",
+  xl: "32px",
+});
+
+/** Stand-in heights for blocks taller than a control, such as an amount panel. */
+export const skeletonHeight = stylex.defineConsts({
+  panel: "112px",
+  section: "160px",
+});
+
+/**
+ * Checkbox and switch boxes. The switch thumb travels the track's width less
+ * its height.
+ */
+export const selectionControlSize = stylex.defineConsts({
+  checkbox: "20px",
+  switchWidth: "36px",
+  switchHeight: "20px",
+  switchThumb: "16px",
+});
+
+/**
+ * A list row's least height: `condensed`, a condensed row with a `sm` avatar,
+ * which a virtualized list of them also takes as a row's expected height.
+ */
+export const listRowHeight = stylex.defineConsts({
+  condensed: "40px",
+});
+
+/** A `Steps` marker: the circle that shows a step's status. */
+export const stepMarkerSize = stylex.defineConsts({
+  md: "24px",
 });

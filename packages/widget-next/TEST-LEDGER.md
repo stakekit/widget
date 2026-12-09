@@ -358,7 +358,7 @@ Whoever merges `main` adds a `pending` row for every new old test file and updat
 | `tests/shared/lib/formatters.test.ts`                                                       | pending                                                                                                                                                       |               |
 | `tests/shared/lib/number-format.test.ts`                                                    | pending                                                                                                                                                       |               |
 | `tests/shared/react/use-delayed-busy.dom.test.tsx`                                          | pending                                                                                                                                                       |               |
-| `tests/ui/components/button.browser.test.tsx`                                               | pending                                                                                                                                                       |               |
+| `tests/ui/components/button.browser.test.tsx`                                               | ported → `tests/ui/components/button.browser.test.ts`                                                                                                         |               |
 | `tests/ui/components/info-tip.browser.test.tsx`                                             | pending                                                                                                                                                       |               |
 | `tests/ui/components/modal.browser.test.tsx`                                                | pending                                                                                                                                                       |               |
 | `tests/ui/components/scroll-area.browser.test.tsx`                                          | pending                                                                                                                                                       |               |
@@ -367,7 +367,7 @@ Whoever merges `main` adds a `pending` row for every new old test file and updat
 | `tests/ui/primitives/text.browser.test.tsx`                                                 | ported → `tests/ui/primitives.browser.test.ts`                                                                                                                |               |
 | `tests/ui/reduced-motion.browser.test.tsx`                                                  | pending                                                                                                                                                       |               |
 | `tests/ui/theme/reset.test.ts`                                                              | ported → `tests/ui/theme/reset.test.ts`                                                                                                                       |               |
-| `tests/ui/theme/theme-root.browser.test.tsx`                                                | pending                                                                                                                                                       |               |
+| `tests/ui/theme/theme-root.browser.test.tsx`                                                | ported → `tests/ui/theme/theme-root.browser.test.ts` (portal-container case dropped: no portal container, spec §6)                                            |               |
 | `tests/ui/tokens/color-contrast.test.ts`                                                    | ported → `tests/ui/tokens/color-contrast.test.ts`                                                                                                             |               |
 | `tests/utils/pointer-isolation.browser.test.ts`                                             | pending                                                                                                                                                       |               |
 | `tests/utils/test-extend.dom.test.ts`                                                       | pending                                                                                                                                                       |               |
@@ -389,15 +389,41 @@ Added before porting (issue 03); the issue that ports each area makes it pass on
 
 Storybook is removed (spec §6): each old story file (`packages/widget/src/ui`) is replaced by the Cases of its part, which `tests/ui/cases.browser.test.ts` mounts in every color scheme and Appearance Preset and the playground's `?gallery` page shows. `check-hygiene:test-ledger` does not read this table.
 
-| Old story file                                  | Status                                                     |
-| ----------------------------------------------- | ---------------------------------------------------------- |
-| `src/ui/artwork/logo.stories.tsx`               | replaced by → `src/ui/artwork/artwork.cases.ts`            |
-| `src/ui/artwork/morpho-mark.stories.tsx`        | replaced by → `src/ui/artwork/artwork.cases.ts`            |
-| `src/ui/artwork/spot.stories.tsx`               | replaced by → `src/ui/artwork/artwork.cases.ts`            |
-| `src/ui/primitives/box.stories.tsx`             | replaced by → `src/ui/primitives/box.cases.ts`             |
-| `src/ui/primitives/grid.stories.tsx`            | replaced by → `src/ui/primitives/grid.cases.ts`            |
-| `src/ui/primitives/icon.stories.tsx`            | replaced by → `src/ui/primitives/icon.cases.ts`            |
-| `src/ui/primitives/inline-icon.stories.tsx`     | replaced by → `src/ui/primitives/inline-icon.cases.ts`     |
-| `src/ui/primitives/stack.stories.tsx`           | replaced by → `src/ui/primitives/stack.cases.ts`           |
-| `src/ui/primitives/text.stories.tsx`            | replaced by → `src/ui/primitives/text.cases.ts`            |
-| `src/ui/primitives/visually-hidden.stories.tsx` | replaced by → `src/ui/primitives/visually-hidden.cases.ts` |
+| Old story file                                    | Status                                                     |
+| ------------------------------------------------- | ---------------------------------------------------------- |
+| `src/ui/artwork/logo.stories.tsx`                 | replaced by → `src/ui/artwork/artwork.cases.ts`            |
+| `src/ui/artwork/morpho-mark.stories.tsx`          | replaced by → `src/ui/artwork/artwork.cases.ts`            |
+| `src/ui/artwork/spot.stories.tsx`                 | replaced by → `src/ui/artwork/artwork.cases.ts`            |
+| `src/ui/primitives/box.stories.tsx`               | replaced by → `src/ui/primitives/box.cases.ts`             |
+| `src/ui/primitives/grid.stories.tsx`              | replaced by → `src/ui/primitives/grid.cases.ts`            |
+| `src/ui/primitives/icon.stories.tsx`              | replaced by → `src/ui/primitives/icon.cases.ts`            |
+| `src/ui/primitives/inline-icon.stories.tsx`       | replaced by → `src/ui/primitives/inline-icon.cases.ts`     |
+| `src/ui/primitives/stack.stories.tsx`             | replaced by → `src/ui/primitives/stack.cases.ts`           |
+| `src/ui/primitives/text.stories.tsx`              | replaced by → `src/ui/primitives/text.cases.ts`            |
+| `src/ui/primitives/visually-hidden.stories.tsx`   | replaced by → `src/ui/primitives/visually-hidden.cases.ts` |
+| `src/ui/components/avatar.stories.tsx`            | replaced by → `src/ui/components/avatar.cases.ts`          |
+| `src/ui/components/badge.stories.tsx`             | replaced by → `src/ui/components/badge.cases.ts`           |
+| `src/ui/components/button.stories.tsx`            | replaced by → `src/ui/components/button.cases.ts`          |
+| `src/ui/components/card.stories.tsx`              | replaced by → `src/ui/components/card.cases.ts`            |
+| `src/ui/components/checkbox.stories.tsx`          | replaced by → `src/ui/components/choices.cases.ts`         |
+| `src/ui/components/chip.stories.tsx`              | replaced by → `src/ui/components/chip.cases.ts`            |
+| `src/ui/components/chip-group.stories.tsx`        | replaced by → `src/ui/components/toggles.cases.ts`         |
+| `src/ui/components/copy-button.stories.tsx`       | replaced by → `src/ui/components/copy-button.cases.ts`     |
+| `src/ui/components/detail-list.stories.tsx`       | replaced by → `src/ui/components/detail-list.cases.ts`     |
+| `src/ui/components/disclosure.stories.tsx`        | replaced by → `src/ui/components/disclosure.cases.ts`      |
+| `src/ui/components/divider.stories.tsx`           | replaced by → `src/ui/components/divider.cases.ts`         |
+| `src/ui/components/expandable-amount.stories.tsx` | replaced by → `src/ui/components/metric.cases.ts`          |
+| `src/ui/components/external-link.stories.tsx`     | replaced by → `src/ui/components/external-link.cases.ts`   |
+| `src/ui/components/field.stories.tsx`             | replaced by → `src/ui/components/field.cases.ts`           |
+| `src/ui/components/icon-button.stories.tsx`       | replaced by → `src/ui/components/button.cases.ts`          |
+| `src/ui/components/list-row.stories.tsx`          | replaced by → `src/ui/components/list-row.cases.ts`        |
+| `src/ui/components/meter.stories.tsx`             | replaced by → `src/ui/components/meter.cases.ts`           |
+| `src/ui/components/metric.stories.tsx`            | replaced by → `src/ui/components/metric.cases.ts`          |
+| `src/ui/components/notice.stories.tsx`            | replaced by → `src/ui/components/notice.cases.ts`          |
+| `src/ui/components/search-input.stories.tsx`      | replaced by → `src/ui/components/field.cases.ts`           |
+| `src/ui/components/segmented-control.stories.tsx` | replaced by → `src/ui/components/toggles.cases.ts`         |
+| `src/ui/components/skeleton.stories.tsx`          | replaced by → `src/ui/components/button.cases.ts`          |
+| `src/ui/components/spinner.stories.tsx`           | replaced by → `src/ui/components/button.cases.ts`          |
+| `src/ui/components/steps.stories.tsx`             | replaced by → `src/ui/components/steps.cases.ts`           |
+| `src/ui/components/switch.stories.tsx`            | replaced by → `src/ui/components/choices.cases.ts`         |
+| `src/ui/components/tabs.stories.tsx`              | replaced by → `src/ui/components/tabs.cases.ts`            |

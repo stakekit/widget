@@ -1,7 +1,16 @@
 import * as stylex from "@stylexjs/stylex";
 
-/** What `sx` takes: styles from `stylex.create`, nested, or falsy to skip. */
-type Sx = stylex.StyleXStyles;
+/**
+ * What `sx` takes: styles from `stylex.create`, pseudo-elements included,
+ * nested, or falsy to skip; what `stylex.props` takes.
+ */
+type Sx = stylex.StyleXArray<
+  | stylex.CompiledStyles
+  | Readonly<[stylex.CompiledStyles, stylex.InlineStyles]>
+  | boolean
+  | null
+  | undefined
+>;
 
 /**
  * The part of an element builder `sx` writes: its `class` and `style`
