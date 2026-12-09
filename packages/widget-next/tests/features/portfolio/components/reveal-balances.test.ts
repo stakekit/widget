@@ -37,6 +37,7 @@ const page = (
       .loaded("handles", handles)
       .loaded("providers", new Map())
       .loaded("campaigns", [])
+      .loaded("campaignRewards", { items: [] })
       .loaded("positions", { items: positions })
       .loaded("yields", yields);
   });

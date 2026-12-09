@@ -12,6 +12,7 @@ import {
   yieldRoutes,
 } from "../../../services/navigation/routes.ts";
 import {
+  Badge,
   Box,
   ListRow,
   Skeleton,
@@ -106,6 +107,14 @@ export const EarnPositionListItem = <M>(
       value: row.value,
       subvalue: row.subvalue,
       details: row.details.length > 0 ? row.details : undefined,
+      badges: row.campaignBadge
+        ? [
+            Badge(h, {
+              label: row.campaignBadge.label,
+              tone: row.campaignBadge.tone,
+            }),
+          ]
+        : undefined,
     })
   );
 };

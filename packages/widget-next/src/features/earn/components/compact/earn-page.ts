@@ -1,10 +1,24 @@
 import type BigNumber from "bignumber.js";
 import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
-import { Command, Component, Subscription, UiSchema } from "effect/ui";
+import {
+  Command,
+  Component,
+  Query,
+  Route,
+  Router,
+  Subscription,
+  UiSchema,
+} from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { getRateComposition } from "#legacy/domain/earn/reward-rate.ts";
+import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
+import { ConfidentialTokenBalanceKey } from "#legacy/domain/earn/confidential-balance.ts";
+import {
+  getConfidentialAssetToken,
+  getConfidentialChainId,
+} from "#legacy/domain/earn/confidential.ts";
+import { getKycProviderName } from "#legacy/domain/earn/kyc.ts";
 import { getEffectiveYieldRewardRateDetails } from "#legacy/domain/earn/reward-rate.ts";
 import { TronResource } from "#legacy/domain/earn/tron-resource.ts";
 import {
@@ -25,16 +39,21 @@ import {
 } from "#legacy/domain/earn/yield.ts";
 import {
   ProviderId,
-  type YieldId,
+  WalletAddress,
+  YieldId,
 } from "#legacy/domain/identity/identifiers.ts";
-import { tokenString } from "#legacy/domain/token/token.ts";
+import { Token, tokenString } from "#legacy/domain/token/token.ts";
+import { EvmChainIds } from "#legacy/domain/wallet/chain-ids.ts";
 import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
+import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
+import { ZamaService } from "#legacy/services/zama/zama-service.ts";
 import { config } from "#legacy/shared/config/widget-defaults.ts";
 import { amountSeparators } from "#legacy/shared/lib/amount-value.ts";
 import { capitalizeFirstLetters } from "#legacy/shared/lib/formatters.ts";
 import {
   formatCompactNumber,
   formatNumber,
+  formatRequiredTokenAmount,
   formatRoundedPercent,
   formatTokenAmount,
   formatUsd,
@@ -42,10 +61,21 @@ import {
   unavailableFigure,
 } from "#legacy/shared/lib/number-format.ts";
 
+import type { EnterReviewIntake } from "../../../../domain/yield-flow/enter-review-intake.ts";
 import { ActionSimulation } from "../../../../queries/action-simulation/action-simulation.ts";
-import { walletScopeOwnerArgs } from "../../../../queries/conventions.ts";
+import { WalletCampaignRewards } from "../../../../queries/campaign-rewards/campaign-rewards.ts";
+import {
+  type ApiReadError,
+  walletScopeOwnerArgs,
+} from "../../../../queries/conventions.ts";
 import { EarnTokenCatalog } from "../../../../queries/earn-token-catalog/earn-token-catalog.ts";
-import { ProjectCampaigns } from "../../../../queries/project-campaigns/project-campaigns.ts";
+import {
+  earningCampaigns,
+  liveCampaignRate,
+  loadedCampaignsByYield,
+  ProjectCampaigns,
+} from "../../../../queries/project-campaigns/project-campaigns.ts";
+import { RevealedValues } from "../../../../queries/revealed-balances/revealed-balances.ts";
 import { TokenBalances } from "../../../../queries/token-balances/token-balances.ts";
 import {
   TokenPrices,
@@ -62,8 +92,15 @@ import {
   YieldDirectory,
   yieldDirectoryArgs,
 } from "../../../../queries/yield-directory/yield-directory.ts";
+import { YieldKycStatus } from "../../../../queries/yield-insights/yield-insights.ts";
+import {
+  enrichedYieldOpportunity,
+  YieldOpportunity,
+} from "../../../../queries/yield-opportunity/yield-opportunity.ts";
 import { YieldPositions } from "../../../../queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../../../../queries/yield-provider/yield-provider.ts";
+import { ExternalNavigation } from "../../../../services/navigation/external-navigation.ts";
+import { yieldRoutes } from "../../../../services/navigation/routes.ts";
 import {
   AmountPanel,
   AnimatedNumber,
@@ -76,6 +113,7 @@ import {
   ExternalLink,
   IconButton,
   MorphoMark,
+  Notice,
   PickerTrigger,
   RichText,
   Select,
@@ -87,6 +125,20 @@ import {
   TextStrong,
   TokenAvatar,
 } from "../../../../ui/index.ts";
+import {
+  getCampaignBadge,
+  getCampaignSelectorNote,
+  yieldCampaignView,
+} from "../../../campaigns/index.ts";
+import {
+  CampaignDetailsRequestKey,
+  CampaignOfferBanner,
+  CampaignRateBreakdown,
+  CampaignSection,
+  CampaignStrip,
+  campaignFooterNote,
+  RequestedCampaignDetails,
+} from "../../../campaigns/views.ts";
 import { MountAnimationKey } from "../../../mount-animation/index.ts";
 import { trackEvent, trackPage } from "../../../tracking/views.ts";
 import type { WalletShare } from "../../../wallet/index.ts";
@@ -107,6 +159,7 @@ import {
 } from "../../../widget-shell/views.ts";
 import {
   getNetworkFeeNotes,
+  isHiddenTokenBalance,
   resolveYieldEntrySubmission,
   type YieldEntryCtaBlocker,
 } from "../../../yield-entry/index.ts";
@@ -126,11 +179,14 @@ import {
 import {
   EstimatedRewardAmounts,
   isMorphoProvider,
+  KycGateCard,
+  kycVerification,
+  KycVerificationModal,
   MetaInfo,
-  RewardRateBreakdown,
   RewardTokenSymbols,
   YieldRiskRatingSummary,
 } from "../../../yield-summary/views.ts";
+import { firstCampaignOffer } from "../../model/campaign-offer.ts";
 import {
   earnEntry,
   earnEntryPricesRequest,
@@ -138,11 +194,13 @@ import {
   earnTokenSelection,
   earnValidationKey,
   earnYieldSelection,
+  type EarnEntryGates,
 } from "../../model/earn-page.ts";
 import type { EarnEntryState } from "../../model/earn-selection/entry-state.ts";
 import type { EarnStage } from "../../model/earn-selection/resolution.ts";
 import {
   removeValidator,
+  selectCatalogYield,
   selectProviderOption,
   selectToken,
   selectTronResource,
@@ -158,6 +216,7 @@ import {
 } from "../../model/entry-figure.ts";
 import { getYieldPercent } from "../../model/yield-percent.ts";
 import { changedEarnIntent, EarnEntryKey } from "../earn-entry-key.ts";
+import { earnEntryGates, earnKycGate, kycRequired } from "../earn-gates.ts";
 import {
   earnEntryStateOf,
   earnEntryWalletOf,
@@ -197,6 +256,10 @@ const EarnPageModel = Schema.Struct({
   /** The user asked to see every validator, past the preferred ones. */
   validatorsViewMore: Schema.Boolean,
   tronOpen: Schema.Boolean,
+  /** The KYC provider's verification shows in a dialog. */
+  kycVerificationOpen: Schema.Boolean,
+  /** Where revealing a confidential entry token's balance stands. */
+  reveal: Schema.Literals(["idle", "revealing", "failed"]),
 });
 type EarnPageModel = typeof EarnPageModel.Type;
 
@@ -226,6 +289,14 @@ const EarnPageMessage = UiSchema.TaggedEnum({
   SelectedProvider: { id: Schema.String },
   ChangedTronOpen: { open: Schema.Boolean },
   SelectedTron: { value: TronResource },
+  PressedCampaignDetails: {},
+  PressedCampaignOffer: {},
+  PressedKycVerify: {},
+  PressedKycCheckStatus: {},
+  ClosedKycVerification: {},
+  PressedRevealBalance: {},
+  PressedHideBalance: {},
+  EndedReveal: { revealed: Schema.Boolean },
 });
 const Msg = EarnPageMessage;
 
@@ -253,9 +324,99 @@ class RetryEarn extends Command.Service<RetryEarn>()(
   );
 }
 
+/** Reads the wallet's KYC status for the yield again. */
+class CheckKycStatus extends Command.Service<CheckKycStatus>()(
+  "@stakekit/widget-next/features/earn/CheckKycStatus",
+  { args: { address: WalletAddress, yieldId: YieldId } }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      // The Widget Instance's query cache, where the entry refreshes.
+      const cache = yield* Effect.context<Query.Cache>();
+      return (args) =>
+        YieldKycStatus.invalidate(args).pipe(Effect.provide(cache));
+    })
+  );
+}
+
+/** Opens a KYC provider's verification in a new tab. */
+class OpenKycVerification extends Command.Service<OpenKycVerification>()(
+  "@stakekit/widget-next/features/earn/OpenKycVerification",
+  { args: { url: Schema.String } }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const navigation = yield* ExternalNavigation;
+      return ({ url }) => navigation.openTab(url);
+    })
+  );
+}
+
+/**
+ * Reveals the owner's balance of a confidential entry token, which only the
+ * owner can decrypt, or forgets it again (`chainId: null`). Hiding
+ * interrupts a reveal still running. Succeeds with whether it revealed.
+ */
+class ConfidentialEntryBalance extends Command.Service<ConfidentialEntryBalance>()(
+  "@stakekit/widget-next/features/earn/ConfidentialEntryBalance",
+  {
+    args: {
+      owner: WalletAddress,
+      token: Token,
+      /** The chain to decrypt on; null hides the balance again. */
+      chainId: Schema.NullOr(
+        Schema.Literals([EvmChainIds.Ethereum, EvmChainIds.EthereumSepolia])
+      ),
+    },
+    success: Schema.Boolean,
+    mode: "switch",
+  }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const zama = yield* ZamaService;
+      const values = yield* RevealedBalances;
+      return ({ owner, token, chainId }) =>
+        chainId === null
+          ? values
+              .forgetTokenBalance(
+                new ConfidentialTokenBalanceKey({ owner, token })
+              )
+              .pipe(Effect.as(false))
+          : zama.revealTokenBalance({ chainId, owner, token }).pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false)
+            );
+    })
+  );
+}
+
+/** Where submitting the entry goes: its Review, with the intake. */
+const EarnFlowRoute = Route.union({ EarnReview: yieldRoutes.EarnReview });
+
+type GateQueries = Readonly<{
+  campaignRewards: AsyncResult.AsyncResult<
+    typeof WalletCampaignRewards.success.Type,
+    ApiReadError
+  >;
+  kycStatus: AsyncResult.AsyncResult<
+    typeof YieldKycStatus.success.Type,
+    ApiReadError
+  >;
+  revealed: AsyncResult.AsyncResult<typeof RevealedValues.success.Type, never>;
+  offerYields: ReadonlyArray<
+    Readonly<{
+      result: AsyncResult.AsyncResult<
+        typeof YieldOpportunity.success.Type,
+        ApiReadError
+      >;
+    }>
+  >;
+}>;
+
 type Current = Readonly<{
   model: EarnPageModel;
-  queries: Partial<EarnQueryResults>;
+  queries: Partial<EarnQueryResults & GateQueries>;
   reads: Readonly<{
     instance: WidgetInstanceShare;
     wallet: WalletShare;
@@ -297,6 +458,90 @@ const ownerArgs = ({ reads }: Current) => {
     : undefined;
 };
 
+/** The project's campaigns by yield, as far as they have loaded. */
+const campaignsByYieldOf = ({ queries }: Current) =>
+  loadedCampaignsByYield(queries.campaigns ?? AsyncResult.initial(true));
+
+/** The KYC gate of the selected yield. */
+const kycOf = (current: Current) => {
+  const yieldDto = resolved(current).view.selection.yield;
+  return earnKycGate({
+    enabled: kycRequired(
+      yieldDto,
+      current.reads.wallet.connection.status === "connected"
+    ),
+    result: current.queries.kycStatus,
+    yieldDto,
+  });
+};
+
+/** What gates and enriches the entry: campaign, standing, KYC. */
+const gatesOf = (current: Current): EarnEntryGates =>
+  earnEntryGates({
+    campaignsByYield: campaignsByYieldOf(current),
+    connected: current.reads.wallet.connection.status === "connected",
+    kyc: kycOf(current),
+    now: current.model.now,
+    positions: current.queries.positions,
+    revealed: current.queries.revealed
+      ? AsyncResult.value(current.queries.revealed).pipe(Option.getOrNull)
+      : null,
+    rewards: current.queries.campaignRewards,
+    yieldDto: resolved(current).view.selection.yield,
+  });
+
+/** The earning campaigns at the presentation clock's time. */
+const earningOf = (current: Current) =>
+  current.model.now === null
+    ? new Map()
+    : earningCampaigns(
+        current.queries.campaigns ?? AsyncResult.initial(true),
+        current.model.now
+      );
+
+/**
+ * The yields whose earning campaigns Earn may offer: none while the selected
+ * yield earns a campaign itself.
+ */
+const offerCandidatesOf = (current: Current) => {
+  const selectedYield = resolved(current).view.selection.yield;
+  const earning = earningOf(current);
+  return selectedYield && !earning.has(selectedYield.id)
+    ? [...earning.keys()]
+    : [];
+};
+
+/** The Campaign Offer beside a selected yield without an earning one. */
+const campaignOfferOf = (current: Current) => {
+  const selectedYield = resolved(current).view.selection.yield;
+  if (!selectedYield || offerCandidatesOf(current).length === 0) return null;
+  const { queries } = current;
+  const grouping = current.reads.instance.configuration.earnCategoryGrouping;
+  const providers = queries.providers ?? AsyncResult.initial(true);
+  const rate = liveCampaignRate(earningOf(current));
+  return firstCampaignOffer({
+    candidates: (queries.offerYields ?? []).map(({ result }) =>
+      enrichedYieldOpportunity(result, providers, rate)
+    ),
+    categoryGrouping: grouping,
+    catalogOf: (category) =>
+      (grouping
+        ? queries.categoryCatalogs?.find(
+            (entry) => entry.args.category === category
+          )?.result
+        : queries.tokenCatalog) ?? AsyncResult.initial(true),
+    selectedYield,
+  });
+};
+
+/** What the wallet held toward the campaign, as Review's intake carries it. */
+const intakeStanding = (
+  standing: WalletCampaignStanding
+): EnterReviewIntake["campaignStanding"] =>
+  standing._tag === "Counted"
+    ? { _tag: "Counted", held: standing.held.toString(10) }
+    : standing;
+
 /** The Earn token catalog has settled: tokens to list or none to list. */
 const tokensReadyOf = (view: EarnSelectionView) =>
   !view.loading.wallet &&
@@ -308,6 +553,7 @@ const entrySimulations = (current: Current) =>
   earnEntrySimulations({
     externalProviders:
       current.reads.instance.configuration.externalProviders !== undefined,
+    gates: gatesOf(current),
     view: resolved(current).view,
     wallet: earnEntryWalletOf(current.reads.wallet),
   });
@@ -405,6 +651,53 @@ const CompactEarnPageNoDeps = Html.component({
       query: ProjectCampaigns,
       args: () => ({}),
       onChange: settled,
+    },
+    // The wallet's rewards, for its standing in the selected yield's
+    // campaign.
+    campaignRewards: {
+      query: WalletCampaignRewards,
+      args: (current) => {
+        const selectedYield = resolved(current).view.selection.yield;
+        return selectedYield &&
+          yieldCampaignView(
+            campaignsByYieldOf(current),
+            selectedYield.id,
+            current.model.now
+          )
+          ? ownerArgs(current)
+          : undefined;
+      },
+    },
+    kycStatus: {
+      query: YieldKycStatus,
+      args: (current) => {
+        const { connection } = current.reads.wallet;
+        const yieldDto = resolved(current).view.selection.yield;
+        return yieldDto &&
+          connection.address &&
+          kycRequired(yieldDto, connection.status === "connected")
+          ? { address: connection.address, yieldId: yieldDto.id }
+          : undefined;
+      },
+    },
+    // What the owner revealed of a confidential entry token's balance.
+    revealed: {
+      query: RevealedValues,
+      args: (current) => {
+        const { view } = resolved(current);
+        return isHiddenTokenBalance(
+          view.selection.yield,
+          view.selection.token?.token ?? null
+        )
+          ? {}
+          : undefined;
+      },
+    },
+    // The yields of the campaigns Earn may offer, in the API's order.
+    offerYields: {
+      queryMany: YieldOpportunity,
+      args: (current) =>
+        offerCandidatesOf(current).map((yieldId) => ({ yieldId })),
     },
     tokenYields: {
       query: YieldDirectory,
@@ -534,6 +827,8 @@ const CompactEarnPageNoDeps = Html.component({
     validatorSearch: "",
     validatorsViewMore: false,
     tronOpen: false,
+    kycVerificationOpen: false,
+    reveal: "idle",
   }),
   update: ($, message) => {
     const current = $ as Current;
@@ -729,19 +1024,114 @@ const CompactEarnPageNoDeps = Html.component({
           isLedgerAccountPlaceholder:
             wallet.connected && wallet.isLedgerLiveAccountPlaceholder,
           isWalletConnecting: wallet.connecting,
-          kycBlocked: false,
+          kycBlocked: kycOf(current).blocking,
           preparationAvailable:
             entry.cta._tag === "Submit" && !entry.cta.disabled,
           validationHasErrors: entry.validation.hasErrors,
           walletScopeAvailable: wallet.connected && wallet.address !== null,
         });
-        // Starting the Yield Transaction Flow from a valid entry arrives
-        // with the yield entry's intake (18) and Review (19).
-        return decision._tag === "Invalid"
-          ? $.evolve({
+        switch (decision._tag) {
+          case "Invalid":
+            return $.evolve({
               submittedValidationKey: earnValidationKey(view.selection),
-            })
+            });
+          case "StartYieldFlow": {
+            const { preparation } = entry;
+            const { network } = current.reads.wallet.connection;
+            if (!preparation || !network) return $.model;
+            const intake: EnterReviewIntake = {
+              request: preparation.command,
+              selectedToken: preparation.selectedToken,
+              network,
+              selectedProviderOption: preparation.selectedProviderOption,
+              campaignStanding: intakeStanding(
+                gatesOf(current).campaignStanding
+              ),
+            };
+            return $.run(
+              Router.push(
+                EarnFlowRoute,
+                EarnFlowRoute.EarnReview({ search: { intake } })
+              ).pipe(Command.asNoop)
+            );
+          }
+          // The CTA connects a wallet through `ConnectButton` meanwhile.
+          case "AddLedgerAccount":
+          case "ConnectWallet":
+          case "KycBlocked":
+          case "Unavailable":
+            return $.model;
+        }
+      }
+      case "PressedCampaignDetails": {
+        const selectedYield = resolved(current).view.selection.yield;
+        return selectedYield
+          ? $.send(
+              CampaignDetailsRequestKey,
+              RequestedCampaignDetails.make({ yieldId: selectedYield.id })
+            )
           : $.model;
+      }
+      case "PressedCampaignOffer": {
+        const offer = campaignOfferOf(current);
+        return offer
+          ? changeIntent((intent) => selectCatalogYield(intent, offer.target))
+          : $.model;
+      }
+      case "PressedKycVerify": {
+        const verification = kycVerification(kycOf(current).gate);
+        if (!verification) return $.model;
+        return verification.embedded
+          ? $.evolve({ kycVerificationOpen: true })
+          : $.run(
+              OpenKycVerification.make({ url: verification.url }).pipe(
+                Command.asNoop
+              )
+            );
+      }
+      case "PressedRevealBalance":
+      case "PressedHideBalance": {
+        const { view } = resolved(current);
+        const { address } = current.reads.wallet.connection;
+        const selectedYield = view.selection.yield;
+        const token = selectedYield
+          ? getConfidentialAssetToken(selectedYield)
+          : null;
+        const chainId =
+          message._tag === "PressedRevealBalance" && selectedYield
+            ? getConfidentialChainId(selectedYield)
+            : null;
+        if (!address || !token) return $.model;
+        if (message._tag === "PressedRevealBalance" && chainId === null) {
+          return $.model;
+        }
+        return $.evolve({
+          reveal: chainId === null ? "idle" : "revealing",
+        }).run(
+          ConfidentialEntryBalance.make({
+            owner: address,
+            token,
+            chainId,
+          }).pipe(Command.map((revealed) => Msg.EndedReveal({ revealed })))
+        );
+      }
+      case "EndedReveal":
+        // A hide that interrupted it ends the reveal too.
+        return $.model.reveal === "revealing"
+          ? $.evolve({ reveal: message.revealed ? "idle" : "failed" })
+          : $.model;
+      case "PressedKycCheckStatus":
+      case "ClosedKycVerification": {
+        const closed = $.evolve({ kycVerificationOpen: false });
+        const { address } = current.reads.wallet.connection;
+        const yieldDto = resolved(current).view.selection.yield;
+        return address && yieldDto
+          ? closed.run(
+              CheckKycStatus.make({ address, yieldId: yieldDto.id }).pipe(
+                Command.asNoop
+              )
+            )
+          : closed;
       }
       case "PressedRetry":
         return $.run(RetryEarn.make().pipe(Command.asNoop));
@@ -775,7 +1165,14 @@ const CompactEarnPageNoDeps = Html.component({
       search: model.tokenSearch,
       view,
     });
+    const campaignsByYield = campaignsByYieldOf(current);
+    const campaignOf = (yieldId: YieldId) =>
+      yieldCampaignView(campaignsByYield, yieldId, model.now);
+    const campaignYieldIds = new Set(
+      [...campaignsByYield.keys()].filter((id) => campaignOf(id) !== null)
+    );
     const yieldSelection = earnYieldSelection({
+      campaignYieldIds,
       categoryGrouping: configuration.earnCategoryGrouping,
       search: model.yieldSearch,
       sort: model.sort,
@@ -988,7 +1385,23 @@ const CompactEarnPageNoDeps = Html.component({
       if (entry.appLoading || tokenSelection.isLoading) return amountSkeleton();
       const { symbol } = entry;
       const available = entry.selectedTokenAvailableAmount;
-      const balance = available && {
+      const revealLabel = () => {
+        if (model.reveal === "revealing") {
+          return t("shared.confidential.revealing");
+        }
+        if (model.reveal === "failed") return t("shared.confidential.retry");
+        return t("shared.confidential.reveal_short");
+      };
+      // A confidential balance shows masked until its owner reveals it.
+      const hiddenBalance = entry.hiddenTokenBalance && {
+        short: t("shared.confidential.masked_amount", { symbol }),
+        action: {
+          label: revealLabel(),
+          onPress: Msg.PressedRevealBalance(),
+          disabled: model.reveal === "revealing",
+        },
+      };
+      const shownBalance = available && {
         short: `${formatTokenAmount(available.amount, locale, "down")} ${available.symbol} ${t("shared.available")}`,
         // Zerion fills in the maximum from a tap on the balance.
         ...(earnPresentation.zerion &&
@@ -1002,7 +1415,16 @@ const CompactEarnPageNoDeps = Html.component({
                 onToggle: Msg.ToggledBalancePrecision(),
               },
             }),
+        ...(entry.revealedTokenBalance
+          ? {
+              action: {
+                label: t("shared.confidential.hide_short"),
+                onPress: Msg.PressedHideBalance(),
+              },
+            }
+          : {}),
       };
+      const balance = hiddenBalance || shownBalance;
       return AmountPanel(h, {
         key: "amount",
         shrink: !configuration.disableResizingInputFontSize,
@@ -1064,6 +1486,37 @@ const CompactEarnPageNoDeps = Html.component({
       });
     };
 
+    /**
+     * Under the amount, what it means for the selected yield's earning
+     * Campaign: how much more reaches its Campaign Minimum, worded as the
+     * yield enters, or that the campaign excludes the wallet. Either way the
+     * entry goes ahead at the yield's own rate.
+     */
+    const campaignNotice = () => {
+      const notice = entry.campaignNotice;
+      if (!notice) return null;
+      if (notice._tag === "NotEligible") {
+        return Notice(h, {
+          tone: "neutral",
+          title: t("campaign.rewards.notice.not_eligible_title"),
+          body: t("campaign.rewards.notice.not_eligible_earn"),
+          testId: "earn-campaign-notice",
+        });
+      }
+      const { symbol } = notice.token;
+      return Notice(h, {
+        tone: "info",
+        testId: "earn-campaign-notice",
+        body: t("campaign.entry.below_minimum", {
+          ...(entry.yieldType && isDepositYieldType(entry.yieldType)
+            ? { context: "deposit" }
+            : {}),
+          shortfall: `${formatRequiredTokenAmount(notice.shortfall, locale)} ${symbol}`,
+          minimum: `${formatRequiredTokenAmount(notice.minimum, locale)} ${symbol}`,
+        }),
+      });
+    };
+
     /** The chosen yield's pill: it opens the yield sheet. */
     const yieldTrigger = (selected: EarnYieldWithProvider) => {
       const displayToken = getYieldOutputToken(selected) ?? selected.token;
@@ -1103,6 +1556,17 @@ const CompactEarnPageNoDeps = Html.component({
       ) => {
         const { rate, tvl } = figures;
         const risk = getYieldRiskDisplay(item);
+        const campaign = campaignOf(item.id);
+        const campaignBadge = campaign
+          ? getCampaignBadge(campaign.lifecycle, t)
+          : null;
+        const campaignNote = campaign
+          ? getCampaignSelectorNote(campaign, item, t, locale)
+          : null;
+        // A campaign yield's note stands under its rate, as the campaign is
+        // why it leads its group; other rows keep their rate type, and a
+        // campaign row without a group's shared type puts its own first.
+        const rateLabel = sharedRateLabel ? undefined : rate?.label;
         const via = item.provider?.name
           ? t("details.opportunity_item_subtitle_no_network", {
               provider: item.provider.name,
@@ -1116,21 +1580,35 @@ const CompactEarnPageNoDeps = Html.component({
             ? `${via} · ${t("details.opportunity_item_tvl", { amount: tvl.usd })}`
             : via,
           value: rate?.value ?? unavailableFigure,
-          // Under a group that heads its rows with their shared rate label,
-          // the row leaves its own out.
-          subvalue: sharedRateLabel ? undefined : rate?.label,
-          badges: risk
-            ? [
-                {
-                  label: t("details.risk.badge", { rating: risk.rating }),
-                  tone: getRiskRatingTone(risk),
-                  // Read with the row: an option holds no tooltip trigger.
-                  hint: t("details.risk.rated_by", {
-                    source: getYieldRiskSourceLabel(risk.source, t),
-                  }),
-                },
-              ]
-            : undefined,
+          ...(campaignNote
+            ? {
+                subvalue: rateLabel
+                  ? `${rateLabel} · ${campaignNote}`
+                  : campaignNote,
+                subvalueTone: "accent" as const,
+              }
+            : { subvalue: rateLabel }),
+          badges:
+            campaignBadge || risk
+              ? [
+                  ...(campaignBadge ? [campaignBadge] : []),
+                  ...(risk
+                    ? [
+                        {
+                          label: t("details.risk.badge", {
+                            rating: risk.rating,
+                          }),
+                          tone: getRiskRatingTone(risk),
+                          // Read with the row: an option holds no tooltip
+                          // trigger.
+                          hint: t("details.risk.rated_by", {
+                            source: getYieldRiskSourceLabel(risk.source, t),
+                          }),
+                        },
+                      ]
+                    : []),
+                ]
+              : undefined,
           logo: tokenLogo(configuration, item.token, {
             badge: "provider",
             metadata: {
@@ -1283,6 +1761,7 @@ const CompactEarnPageNoDeps = Html.component({
         yieldDto: selected,
       });
       const { rewardToken } = entry;
+      const campaign = campaignOf(selected.id);
       return Stack(h, { gap: 16 }).children(
         showStrategy &&
           outputToken &&
@@ -1310,6 +1789,12 @@ const CompactEarnPageNoDeps = Html.component({
               )
             )
           ),
+        campaign &&
+          CampaignStrip(h, {
+            view: campaign,
+            onDetails: Msg.PressedCampaignDetails(),
+            translator,
+          }),
         earnPresentation.zerion &&
           rewardToken &&
           Stack(h, {
@@ -1353,9 +1838,10 @@ const CompactEarnPageNoDeps = Html.component({
           translator,
         }),
         rewardRate &&
-          RewardRateBreakdown(h, {
-            // The yield's campaign row arrives with the campaigns (18).
-            composition: getRateComposition(rewardRate, null),
+          CampaignRateBreakdown(h, {
+            rewardRate,
+            yieldDto: selected,
+            view: campaign,
             title: t("details.apy_composition.title"),
             testId: "reward-rate-breakdown",
             translator,
@@ -1817,11 +2303,42 @@ const CompactEarnPageNoDeps = Html.component({
         );
       }
       const action = cta();
+      const offer = campaignOfferOf(current);
+      const offerView = offer && campaignOf(offer.yieldDto.id);
+      const selectedCampaign = entry.selectedStake
+        ? campaignOf(entry.selectedStake.id)
+        : null;
+      const kyc = kycOf(current);
+      const verification = kycVerification(kyc.gate);
       return PageContainer(h).children(
         Stack(h, { gap: 12 }).children(
           ChainPickerSlot(h, { key: "chain-picker" }),
+          offer &&
+            offerView &&
+            CampaignOfferBanner(h, {
+              view: offerView,
+              yieldDto: offer.yieldDto,
+              onSwitch: Msg.PressedCampaignOffer(),
+              translator,
+            }),
           amountSection(),
+          campaignNotice(),
           yieldSection(),
+          KycGateCard(h, {
+            gate: kyc.gate,
+            checking: kyc.checking,
+            providerName: getKycProviderName(entry.selectedStake),
+            onVerify: Msg.PressedKycVerify(),
+            onCheckStatus: Msg.PressedKycCheckStatus(),
+            translator,
+          }),
+          verification?.embedded &&
+            KycVerificationModal(h, {
+              open: model.kycVerificationOpen,
+              url: verification.url,
+              onClose: Msg.ClosedKycVerification(),
+              translator,
+            }),
           providerSection(),
           validatorSection(),
           TronResourceSelection(h, {
@@ -1834,9 +2351,22 @@ const CompactEarnPageNoDeps = Html.component({
             onOpenChange: (open) => Msg.ChangedTronOpen({ open }),
             onSelect: (value) => Msg.SelectedTron({ value }),
             translator,
-          })
+          }),
+          entry.selectedStake &&
+            selectedCampaign &&
+            CampaignSection(h, {
+              key: `campaign-section:${entry.selectedStake.id}`,
+              props: {
+                yieldDto: entry.selectedStake,
+                view: selectedCampaign,
+                defaultOpen: false,
+              },
+            })
         ),
         MetaInfo(h, {
+          notes: selectedCampaign
+            ? [campaignFooterNote(selectedCampaign, translator)]
+            : [],
           loading:
             entry.appLoading ||
             (view.resources.tokenOptions.waiting &&
@@ -1989,6 +2519,7 @@ const entryOf = (current: Current) => {
   return earnEntry({
     externalProviders: configuration.externalProviders !== undefined,
     fee: simulation(targets.fee, queries.feeSimulation),
+    gates: gatesOf(current),
     hideGasFee: configuration.hideGasFee,
     prices: queries.entryPrices
       ? AsyncResult.value(queries.entryPrices).pipe(Option.getOrNull)
@@ -2001,7 +2532,9 @@ const entryOf = (current: Current) => {
 };
 
 /** The Compact Earn page with its retry. */
-export const CompactEarnPage = Component.provide(
-  CompactEarnPageNoDeps,
-  RetryEarn.layer
-);
+export const CompactEarnPage = Component.provide(CompactEarnPageNoDeps, [
+  RetryEarn.layer,
+  CheckKycStatus.layer,
+  OpenKycVerification.layer,
+  ConfidentialEntryBalance.layer,
+] as const);

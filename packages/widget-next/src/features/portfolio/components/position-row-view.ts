@@ -45,6 +45,7 @@ export const positionRowView = (
       item,
       integrationData,
       shownCampaign: sources.shownCampaignOf(item.integrationId),
+      campaignRow: sources.campaignRowOf(item.integrationId),
       presentation,
       rateTypeLabel: (rateType) =>
         getRewardTypeFormatted(rateType.toLowerCase()) || t("earn_details.apy"),

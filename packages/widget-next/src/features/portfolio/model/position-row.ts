@@ -28,6 +28,11 @@ import {
   withFigureUnit,
 } from "#legacy/shared/lib/number-format.ts";
 
+import {
+  type CampaignRowBadgeTone,
+  getCampaignRowModel,
+  type PositionCampaignRow,
+} from "../../campaigns/index.ts";
 import { formatPositionCallout } from "./position-callout.ts";
 import {
   getBorrowPositionRiskBand,
@@ -112,18 +117,21 @@ export type EarnPositionRow = Readonly<{
   value: string | undefined;
   subvalue: string | undefined;
   details: ReadonlyArray<Readonly<{ label: string; value: string }>>;
+  /** The yield runs a Campaign, or the wallet earned in one: its badge. */
+  campaignBadge: Readonly<{ label: string; tone: CampaignRowBadgeTone }> | null;
 }>;
 
 /**
  * An Earn position's row from its Yield: null until the Yield loads.
  * `rateTypeLabel` names a rate type ("APY"); `shownCampaign` is the
  * Campaign the Yield shows, asked only of a balance rate with a campaign
- * part.
+ * part; `campaignRow` the Yield's Campaign as its row shows it.
  */
 export const earnPositionRow = ({
   item,
   integrationData,
   shownCampaign,
+  campaignRow,
   presentation,
   rateTypeLabel,
   t,
@@ -132,6 +140,7 @@ export const earnPositionRow = ({
   item: PositionItem;
   integrationData: EarnYieldWithProvider | null;
   shownCampaign: YieldCampaign | null;
+  campaignRow: PositionCampaignRow | null;
   presentation: PositionRowPresentation;
   rateTypeLabel: (rateType: string) => string;
   t: TFunction;
@@ -143,6 +152,9 @@ export const earnPositionRow = ({
     toInactiveValidatorStatus(providers);
   const callout = getPositionCallout({ attention: item, inactiveValidator });
   const provider = providers?.[0];
+  const campaign = campaignRow
+    ? getCampaignRowModel(campaignRow, integrationData.token, t, locale)
+    : null;
 
   // Only a positive rate reads in the success tone, not zero or an unknown
   // rate; a row with nothing earning shows no rate. It is the rate the
@@ -186,10 +198,18 @@ export const earnPositionRow = ({
         : { text: formatPositionCallout(callout, t), ...calloutLook[callout] },
     rewardRate,
     ...values,
-    details: item.pointsRewardTokenBalances.map((balance) => ({
-      label: balance.token.symbol,
-      value: formatTokenAmount(balance.amount, locale, "down"),
-    })),
+    details: [
+      // A yield's rewards belong to the whole position, so a position split
+      // by validator badges every row but shows the earned line on none.
+      ...(campaign?.line && item.type !== "validators" ? [campaign.line] : []),
+      ...item.pointsRewardTokenBalances.map((balance) => ({
+        label: balance.token.symbol,
+        value: formatTokenAmount(balance.amount, locale, "down"),
+      })),
+    ],
+    campaignBadge: campaign
+      ? { label: t("campaign.label"), tone: campaign.badgeTone }
+      : null,
   };
 };
 

@@ -34,6 +34,9 @@ export default {
     "src/features/yield-summary/{index,views,model/*}.ts!",
     "src/features/yield-summary/components/yield-risk.ts!",
     "src/features/widget-instance/{index,model/token-logo}.ts!",
+    // The campaign copy models copied unchanged (18) hold the Dashboard
+    // Earn's metric caption and status badge (28); drop this entry then.
+    "src/features/campaigns/model/*.ts!",
     // The Borrow models the Borrow Transaction Flow (27) reads; drop these
     // entries then.
     "src/features/borrow-transaction-flow/index.ts!",
@@ -43,9 +46,6 @@ export default {
     // position page; drop these entries then.
     "src/features/portfolio/pages.ts!",
     "src/features/position-details/pages.ts!",
-    // The overview model's header helpers, which the position header (22)
-    // reads once it is placed; drop this entry then.
-    "src/features/position-details/model/position-overview.ts!",
     // Prices an action's amount (Position Details II, 23); drop then.
     "src/features/position-details/model/priced-fiat.ts!",
   ],

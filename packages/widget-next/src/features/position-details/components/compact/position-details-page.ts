@@ -4,7 +4,6 @@ import { Component } from "effect/ui";
 import { Stack } from "../../../../ui/index.ts";
 import { PageContainer } from "../../../widget-shell/views.ts";
 import {
-  PositionDetailsDisclosure,
   PositionDetailsLoadFailed,
   PositionDetailsSkeleton,
   PositionSummaryCard,
@@ -19,18 +18,20 @@ import {
   positionDetailsPageUpdate,
 } from "../position-details-page.ts";
 import { positionDetailsSources } from "../position-details-source.ts";
+import { PositionCards, PositionHeader } from "../position-sections.ts";
 
 /**
  * A position's page in the Compact Layout, in the Dashboard's order: the
- * summary card, then the position's other cards, 16px apart as in the
- * Dashboard's details pane.
+ * header, the summary card, then the position's other cards, 16px apart as
+ * in the Dashboard's details pane.
  */
 export const PositionDetailsPageNoDeps = positionDetailsPage.make({
   init: positionDetailsPageInit,
   update: positionDetailsPageUpdate,
   subscriptions: positionDetailsPageSubscriptions,
   view: (h, model) => {
-    const { t, language: locale } = h.reads.instance.translator;
+    const { translator, configuration } = h.reads.instance;
+    const { t, language: locale } = translator;
     const sources = positionDetailsSources({
       props: h.props,
       queries: h.queries,
@@ -52,6 +53,7 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
           return null;
         case "Ready":
           return Stack(h, { grow: true, gap: 24 }).children(
+            PositionHeader(h, { sources, configuration, translator }),
             PositionSummaryCard(h, {
               t,
               loading: false,
@@ -61,17 +63,13 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
                 PositionDetailsMessage.ToggledEarnedInfo({ open }),
             }),
             Stack(h, { gap: 16 }).children(
-              PositionDetailsDisclosure(h, {
-                t,
-                locale,
+              ...PositionCards(h, {
+                model,
                 sources,
                 overview,
-                open: model.detailsOpen,
-                reveal: model.reveal,
-                onOpenChange: (open) =>
-                  PositionDetailsMessage.ToggledDetails({ open }),
-                onReveal: PositionDetailsMessage.PressedReveal(),
-                onHide: PositionDetailsMessage.PressedHide(),
+                configuration,
+                translator,
+                wallet: h.reads.wallet,
               })
             )
           );

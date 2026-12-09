@@ -3,31 +3,46 @@ import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { BorrowEntry, BorrowPositionEntry } from "../features/borrow/pages.ts";
-import { reconcileEarnEntry, withEarnIntent } from "../features/earn/index.ts";
+import {
+  CampaignDetailsRequestKey,
+  CampaignDetailsRequestShare,
+  nextCampaignDetailsRequest,
+  RequestedCampaignDetails,
+} from "../features/campaigns/views.ts";
+import {
+  clearEarnAmountsOnWorkflowStart,
+  reconcileEarnEntry,
+  withEarnIntent,
+} from "../features/earn/index.ts";
 import {
   ChangedEarnIntent,
   EarnEntryKey,
   EarnEntryShare,
+  EarnWorkflowStarted,
+  earnWorkflowStarts,
 } from "../features/earn/views.ts";
 import { WalletKey } from "../features/wallet/views.ts";
 import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
 import {
   ActivityFilterKey,
-  CampaignDetailsRequestKey,
   ShellOwnerShare,
 } from "../features/widget-shell/index.ts";
 
 const ChangedWallet = Schema.TaggedStruct("ChangedWallet", {});
 
-const EarnEntryMessage = Schema.Union([ChangedEarnIntent, ChangedWallet]);
+const EarnEntryMessage = Schema.Union([
+  ChangedEarnIntent,
+  ChangedWallet,
+  EarnWorkflowStarted,
+]);
 
 /**
  * Earn's entry state (spec §4): the selection and amount survive
  * navigation. It follows the wallet: a new Wallet Scope Owner starts the
  * entry over, and the init params seed the first selection once the wallet
- * is resolved.
+ * is resolved. A Transaction Workflow its owner starts spends the amount.
  */
-const EarnEntry = Html.component({
+export const EarnEntry = Html.component({
   name: "EarnEntry",
   model: EarnEntryShare,
   message: EarnEntryMessage,
@@ -54,8 +69,11 @@ const EarnEntry = Html.component({
         return current;
       case "ChangedEarnIntent":
         return withEarnIntent(current, message.intent);
+      case "EarnWorkflowStarted":
+        return clearEarnAmountsOnWorkflowStart(current, message.owner);
     }
   },
+  subscriptions: () => [earnWorkflowStarts],
 });
 
 /** The Activity filter (24), kept across Activity's pages. */
@@ -70,17 +88,25 @@ const ActivityFilter = Html.component({
   },
 }).make({ init: () => null, update: ($) => $.model });
 
-/** The campaign details a page asked to show (22). */
-const CampaignDetailsRequest = Html.component({
+/**
+ * The campaign details a strip last asked to show, numbered so asking again
+ * shows them again.
+ */
+export const CampaignDetailsRequest = Html.component({
   name: "CampaignDetailsRequest",
-  model: Schema.Null,
-  message: Schema.Never,
+  model: CampaignDetailsRequestShare,
+  message: RequestedCampaignDetails,
   shares: {
     key: CampaignDetailsRequestKey,
-    schema: ShellOwnerShare,
-    value: () => null,
+    schema: CampaignDetailsRequestShare,
+    value: ({ model }) => model,
+    receives: ["RequestedCampaignDetails"],
   },
-}).make({ init: () => null, update: ($) => $.model });
+}).make({
+  init: () => null,
+  update: ($, { yieldId }) =>
+    $.set(nextCampaignDetailsRequest($.model, yieldId)),
+});
 
 /**
  * The shell's owners of state that outlives a page (spec §4), above the

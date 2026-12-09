@@ -1,9 +1,15 @@
-import { walletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import type { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
+import type { WalletNetwork } from "#legacy/domain/wallet/network.ts";
+import {
+  sameWalletScopeOwner,
+  walletScopeOwnerKey,
+} from "#legacy/domain/wallet/wallet-scope.ts";
 import type { InitParams } from "#legacy/services/wallet/init-params.ts";
 import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
 import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
 
 import {
+  clearEarnEntryAmounts,
   type EarnEntryState,
   reconcileEarnEntryOwner,
 } from "./earn-selection/entry-state.ts";
@@ -63,3 +69,16 @@ export const withEarnIntent = (
   initParams: null,
   intent,
 });
+
+/**
+ * The entry once a Transaction Workflow started for `owner`: the workflow
+ * spends the entered amount of that owner's entry, and leaves another
+ * owner's alone.
+ */
+export const clearEarnAmountsOnWorkflowStart = (
+  state: EarnEntryState,
+  owner: Readonly<{ address: WalletAddress; network: WalletNetwork }>
+): EarnEntryState =>
+  state.owner !== null && sameWalletScopeOwner(state.owner, owner)
+    ? clearEarnEntryAmounts(state)
+    : state;

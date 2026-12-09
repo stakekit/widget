@@ -5,7 +5,6 @@ import { SplitView, Stack } from "../../../../ui/index.ts";
 import { PositionPageHeader } from "../../../portfolio/views.ts";
 import { resolvePositionDetailsPageLayout } from "../../model/hub.ts";
 import {
-  PositionDetailsDisclosure,
   PositionDetailsLoadFailed,
   PositionSummaryCard,
   positionOverview,
@@ -19,6 +18,7 @@ import {
   positionDetailsPageUpdate,
 } from "../position-details-page.ts";
 import { positionDetailsSources } from "../position-details-source.ts";
+import { PositionCards, PositionHeader } from "../position-sections.ts";
 
 /**
  * A position's own page in the Dashboard Layout, laid out as the Earn tab
@@ -33,7 +33,8 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
   update: positionDetailsPageUpdate,
   subscriptions: positionDetailsPageSubscriptions,
   view: (h, model) => {
-    const { t, language: locale } = h.reads.instance.translator;
+    const { translator, configuration } = h.reads.instance;
+    const { t, language: locale } = translator;
     const sources = positionDetailsSources({
       props: h.props,
       queries: h.queries,
@@ -50,19 +51,22 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
     const showsActions = layout === "Actions";
     // Off a flow the header names the position, so the trail stops at its
     // root, and back returns to the positions list.
-    const head = PositionPageHeader(h, {
-      key: "position-page-header",
-      props: { back: "PositionsList", title: null },
-    });
+    const head = [
+      PositionPageHeader(h, {
+        key: "position-page-header",
+        props: { back: "PositionsList", title: null },
+      }),
+      PositionHeader(h, { sources, configuration, translator }),
+    ];
     // One side of the split view: its actions or its facts, 16px apart, the
     // gap between the right side's cards.
     const pane = () => Stack(h, { grow: true, gap: 16 });
 
     return SplitView(h, {
       secondaryLabel: t("split_view.details"),
-      primary: showsActions ? pane().children(head) : undefined,
+      primary: showsActions ? pane().children(...head) : undefined,
       secondary: pane().children(
-        showsActions ? null : head,
+        ...(showsActions ? [] : head),
         sources.page._tag === "Failed"
           ? PositionDetailsLoadFailed(h, {
               t,
@@ -77,17 +81,13 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
                 onEarnedInfo: (open) =>
                   PositionDetailsMessage.ToggledEarnedInfo({ open }),
               }),
-              PositionDetailsDisclosure(h, {
-                t,
-                locale,
+              ...PositionCards(h, {
+                model,
                 sources,
                 overview,
-                open: model.detailsOpen,
-                reveal: model.reveal,
-                onOpenChange: (open) =>
-                  PositionDetailsMessage.ToggledDetails({ open }),
-                onReveal: PositionDetailsMessage.PressedReveal(),
-                onHide: PositionDetailsMessage.PressedHide(),
+                configuration,
+                translator,
+                wallet: h.reads.wallet,
               }),
             ]
       ),

@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { Route } from "effect/ui";
 
 import {
@@ -8,6 +9,8 @@ import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-k
 import { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
 import { ActionId, YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
+
+import { EnterReviewIntakeSearch } from "../../domain/yield-flow/enter-review-intake.ts";
 
 /**
  * The Widget's route registry (spec §3): every route as a `Route.make`; each
@@ -25,7 +28,10 @@ const borrowPosition = { marketId: MarketId };
 /** The Yield routes: Earn, positions and activity. */
 export const yieldRoutes = {
   Earn: Route.make("/"),
-  EarnReview: Route.make("/review"),
+  /** Earn's Review; `intake` is what Earn submitted (absent after a reload). */
+  EarnReview: Route.make("/review", {
+    search: { intake: Schema.optional(EnterReviewIntakeSearch) },
+  }),
   EarnSteps: Route.make("/steps"),
   EarnComplete: Route.make("/complete"),
   Positions: Route.make("/positions"),

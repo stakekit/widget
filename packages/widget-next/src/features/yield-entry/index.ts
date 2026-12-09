@@ -1,5 +1,6 @@
 export {
   getYieldEntryPriceToken,
+  isHiddenTokenBalance,
   resolveYieldEntryTokenBalance,
 } from "./model/confidential-token-balance.ts";
 export {
@@ -16,3 +17,4 @@ export {
   type YieldEntryReadiness,
 } from "./model/yield-entry.ts";
 export { resolveYieldEntrySubmission } from "./model/yield-entry-submission.ts";
+export { getValidatorMetaInfo } from "./model/validator-meta.ts";

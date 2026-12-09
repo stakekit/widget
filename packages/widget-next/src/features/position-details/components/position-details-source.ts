@@ -71,6 +71,10 @@ import { YieldProviders } from "../../../queries/yield-provider/yield-provider.t
 import { YieldRewardsSummary } from "../../../queries/yield-rewards-summary/yield-rewards-summary.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import {
+  resolveYieldSummaryView,
+  type YieldSummaryProvider,
+} from "../../yield-summary/index.ts";
+import {
   type PositionDetailsPageState,
   resolvePositionDetailsPageState,
 } from "../model/page-state.ts";
@@ -246,6 +250,8 @@ export type PositionDetailsSources = Readonly<{
   balancesByType: PositionBalancesByType | null;
   /** Whether the position's balances are held through validators. */
   validatorSource: boolean;
+  /** The validators the position is held through; null for a yield's. */
+  providers: ReadonlyArray<YieldSummaryProvider> | null;
   rate: PositionRate | null;
   cancellingHandles: ReadonlySet<ConfidentialHandle>;
   rewardsSummary: Presentable<Option.Option<Summary>, unknown>;
@@ -359,6 +365,10 @@ export const positionDetailsSources = ({
     integration,
     balancesByType,
     validatorSource: balances?.type === "validators",
+    providers: resolveYieldSummaryView({
+      validators: balances?.type === "validators" ? balances.validators : null,
+      yield: integration,
+    }).providers,
     rate,
     // Read locally: a failed lookup, even after an earlier success, just
     // leaves the balances looking pending.

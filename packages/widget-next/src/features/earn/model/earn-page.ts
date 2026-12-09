@@ -1,6 +1,9 @@
 import type BigNumber from "bignumber.js";
 
 import type { ActionSimulation } from "#legacy/domain/earn/action-models.ts";
+import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
+import { pinCampaignYields } from "#legacy/domain/earn/campaign.ts";
+import type { RevealedBalances } from "#legacy/domain/earn/confidential-balance.ts";
 import { sortYields, type YieldSort } from "#legacy/domain/earn/yield-sort.ts";
 import {
   getExtendedYieldType,
@@ -13,13 +16,17 @@ import { exactDecimal } from "#legacy/domain/finance/exact.ts";
 import { isFundedBalance } from "#legacy/domain/finance/funded-balance.ts";
 import { getTokenPriceInUSD } from "#legacy/domain/finance/price.ts";
 import type { Prices } from "#legacy/domain/finance/prices.ts";
-import type { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
+import type {
+  WalletAddress,
+  YieldId,
+} from "#legacy/domain/identity/identifiers.ts";
 import { hasActivePositionForYield } from "#legacy/domain/portfolio/positions.ts";
 import { tokenString } from "#legacy/domain/token/token.ts";
 import type { AdditionalAddresses } from "#legacy/domain/wallet/address.ts";
 import { fromAmountValue } from "#legacy/shared/lib/amount-value.ts";
 import { compositeKey } from "#legacy/shared/lib/composite-key.ts";
 
+import type { YieldCampaignView } from "../../campaigns/index.ts";
 import {
   getMaxGasReserve,
   getMaxGasReserveNote,
@@ -112,15 +119,19 @@ export const positiveBalanceTokens = (view: EarnSelectionView) =>
 
 /**
  * The yields the yield sheet lists: filtered by its search and, while Earn
- * groups yields by category, by the selected one; in the chosen order.
- * Campaign yields lead the recommended order once campaigns join (18).
+ * groups yields by category, by the selected one; in the chosen order. The
+ * recommended order pins campaign yields first in their run; a chosen sort
+ * orders every yield, campaign yields included.
  */
 export const earnYieldSelection = ({
+  campaignYieldIds,
   categoryGrouping,
   search,
   sort,
   view,
 }: {
+  /** The yields that show a campaign, upcoming and paused ones included. */
+  readonly campaignYieldIds: ReadonlySet<YieldId>;
   readonly categoryGrouping: boolean;
   readonly search: string;
   readonly sort: YieldSort;
@@ -151,7 +162,10 @@ export const earnYieldSelection = ({
   const tokenOptions = view.resources.tokenOptions;
   return {
     all,
-    filtered: sort === "recommended" ? inView : sortYields(inView, sort),
+    filtered:
+      sort === "recommended"
+        ? pinCampaignYields(inView, campaignYieldIds)
+        : sortYields(inView, sort),
     isLoading:
       view.loading.wallet ||
       view.loading.initialSelection ||
@@ -196,13 +210,35 @@ type SimulationRead = Readonly<{
 const earnAppLoading = (view: EarnSelectionView, wallet: EarnEntryWallet) =>
   !view.selection.token || !wallet.ready || wallet.connecting;
 
+/**
+ * What gates and enriches the entry beyond its selection: the selected
+ * yield's campaign and the wallet's standing in it, the KYC gate, and the
+ * confidential balances the owner revealed.
+ */
+export type EarnEntryGates = Readonly<{
+  campaign: YieldCampaignView | null;
+  campaignStanding: WalletCampaignStanding;
+  kyc: Readonly<{ blocking: boolean; loading: boolean }>;
+  revealed: RevealedBalances | null;
+}>;
+
+/** No campaign, no KYC, nothing revealed. */
+export const noEarnEntryGates: EarnEntryGates = {
+  campaign: null,
+  campaignStanding: { _tag: "Unknown" },
+  kyc: { blocking: false, loading: false },
+  revealed: null,
+};
+
 /** What the entry needs besides the selection, before its estimates. */
 const entryProjectionInput = ({
   externalProviders,
+  gates,
   view,
   wallet,
 }: {
   readonly externalProviders: boolean;
+  readonly gates: EarnEntryGates;
   readonly view: EarnSelectionView;
   readonly wallet: EarnEntryWallet;
 }): YieldEntryProjectionInput => {
@@ -216,9 +252,7 @@ const entryProjectionInput = ({
         ? exactDecimal(tokenOption.amount)
         : null,
     token: selectedToken,
-    // Revealing a confidential balance arrives with the Confidential Vault
-    // entry (18): until then it stays hidden.
-    values: null,
+    values: gates.revealed,
     yield: selectedYield,
   });
   const appLoading = earnAppLoading(view, wallet);
@@ -237,10 +271,8 @@ const entryProjectionInput = ({
   return {
     amountInitialization: "PreserveIntent",
     availableAmount: balance.availableAmount,
-    // The yield's campaign and the wallet's standing in it arrive with the
-    // campaigns (18).
-    campaign: null,
-    campaignStanding: { _tag: "Unknown" },
+    campaign: gates.campaign,
+    campaignStanding: gates.campaignStanding,
     connected,
     entry: {
       amount: fromAmountValue(view.form.stakeAmount),
@@ -255,9 +287,8 @@ const entryProjectionInput = ({
     },
     externalProviders,
     hasNoYields: view.empty.yields,
-    // The KYC gate arrives with the yield entry's gates (18).
-    isKycBlocking: false,
-    isKycLoading: false,
+    isKycBlocking: gates.kyc.blocking,
+    isKycLoading: gates.kyc.loading,
     isLedgerAccountPlaceholder:
       connected && wallet.isLedgerLiveAccountPlaceholder,
     providers: resolveYieldSummaryView({
@@ -286,6 +317,7 @@ const entryProjectionInput = ({
  */
 export const earnEntrySimulations = (input: {
   readonly externalProviders: boolean;
+  readonly gates: EarnEntryGates;
   readonly view: EarnSelectionView;
   readonly wallet: EarnEntryWallet;
 }) => getYieldEntrySimulations(entryProjectionInput(input));
@@ -309,6 +341,7 @@ export const earnEntryPricesRequest = (view: EarnSelectionView) => {
 export const earnEntry = ({
   externalProviders,
   fee,
+  gates,
   hideGasFee,
   prices,
   reserve,
@@ -318,6 +351,7 @@ export const earnEntry = ({
 }: {
   readonly externalProviders: boolean;
   readonly fee: SimulationRead;
+  readonly gates: EarnEntryGates;
   readonly hideGasFee: boolean;
   /** The prices of the selected yield's tokens. */
   readonly prices: Prices | null;
@@ -327,7 +361,12 @@ export const earnEntry = ({
   readonly view: EarnSelectionView;
   readonly wallet: EarnEntryWallet;
 }) => {
-  const input = entryProjectionInput({ externalProviders, view, wallet });
+  const input = entryProjectionInput({
+    externalProviders,
+    gates,
+    view,
+    wallet,
+  });
   const selectedYield = input.entry.yield;
   const selectedToken = input.entry.token;
   const gasReserve = getMaxGasReserve({
@@ -353,7 +392,7 @@ export const earnEntry = ({
         ? exactDecimal(view.selection.token.amount)
         : null,
     token: selectedToken,
-    values: null,
+    values: gates.revealed,
     yield: selectedYield,
   });
   const priceToken = getYieldEntryPriceToken(selectedYield, selectedToken);
@@ -379,11 +418,17 @@ export const earnEntry = ({
     maxAmount: projection.maxAmount,
     /** Min fills in a minimum the balance can fund. */
     canFillMin: projection.canFillMin,
+    /** What the amount means for the yield's earning Campaign. */
+    campaignNotice: projection.campaignNotice,
     minAmount: projection.minAmount,
     connected: input.connected,
     cta: projection.cta,
     estimatedRewards: projection.estimatedRewards,
     hiddenTokenBalance: balance.hiddenTokenBalance,
+    /** A confidential balance the owner revealed and may hide again. */
+    revealedTokenBalance: balance.revealedTokenBalance,
+    /** The action the entry submits, once it can be prepared. */
+    preparation: projection.preparation,
     maxGasReserveNote: projection.constraints.forceMax
       ? null
       : getMaxGasReserveNote({

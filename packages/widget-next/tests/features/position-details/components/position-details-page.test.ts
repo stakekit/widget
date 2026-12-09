@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Collapsible } from "effect/ui/kit";
 import { Locator, Story } from "effect/ui/testing";
 
+import { EarnBalance, EarnPosition } from "#legacy/domain/earn/balance.ts";
 import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
 
 import { ConfidentialBalances } from "../../../../src/features/portfolio/views.ts";
@@ -11,11 +13,17 @@ import { PositionDetailsPageNoDeps as CompactPage } from "../../../../src/featur
 import { PositionDetailsPageNoDeps as DashboardPage } from "../../../../src/features/position-details/components/dashboard/position-details-page.ts";
 import {
   PositionDetailsMessage,
+  positionDetailsPageInit,
   PresentYieldError,
   RetryPositionDetails,
 } from "../../../../src/features/position-details/components/position-details-page.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import {
+  yieldApiValidatorFixture,
+  yieldApiYieldFixture,
+  yieldBalanceFixture,
+} from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import {
@@ -146,15 +154,7 @@ describe("Position details page logic", () => {
       const s = yield* Story.make(CompactPage, props);
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(connectedWallet()))
-        .given(
-          {
-            now: null,
-            reveal: "idle",
-            detailsOpen: true,
-            earnedInfoOpen: false,
-          },
-          given
-        )
+        .given({ ...positionDetailsPageInit(), reveal: "idle" }, given)
         .keepPending("prices")
         .keepPending("rewardsSummary")
         .send(PositionDetailsMessage.PressedReveal())
@@ -175,15 +175,7 @@ describe("Position details page logic", () => {
       const s = yield* Story.make(CompactPage, props);
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(connectedWallet()))
-        .given(
-          {
-            now: null,
-            reveal: "revealing",
-            detailsOpen: true,
-            earnedInfoOpen: false,
-          },
-          given
-        )
+        .given({ ...positionDetailsPageInit(), reveal: "revealing" }, given)
         .keepPending("prices")
         .keepPending("rewardsSummary")
         .send(PositionDetailsMessage.PressedHide())
@@ -196,26 +188,159 @@ describe("Position details page logic", () => {
     })
   );
 
-  it.effect("closes and opens the Details card and the earned tip", () =>
+  it.effect("opens and closes the page's cards and tips", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(CompactPage, props);
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(connectedWallet()))
-        .given(
-          {
-            now: null,
-            reveal: "idle",
-            detailsOpen: true,
-            earnedInfoOpen: false,
-          },
-          given
-        )
+        .given({ ...positionDetailsPageInit(), reveal: "idle" }, given)
         .keepPending("prices")
         .keepPending("rewardsSummary")
         .send(PositionDetailsMessage.ToggledDetails({ open: false }))
         .send(PositionDetailsMessage.ToggledEarnedInfo({ open: true }));
       assert.strictEqual(s.model.detailsOpen, false);
       assert.strictEqual(s.model.earnedInfoOpen, true);
+
+      // One facts tip at a time: closing one that is no longer open leaves
+      // the open one.
+      s.send(PositionDetailsMessage.ToggledFactTip({ id: "risk", open: true }))
+        .send(PositionDetailsMessage.ToggledFactTip({ id: "tvl", open: true }))
+        .send(
+          PositionDetailsMessage.ToggledFactTip({ id: "risk", open: false })
+        );
+      assert.strictEqual(s.model.factTip, "tvl");
+
+      s.send(
+        PositionDetailsMessage.ToggledValidator({ key: "0xa", open: true })
+      )
+        .send(
+          PositionDetailsMessage.ToggledValidator({ key: "0xb", open: true })
+        )
+        .send(
+          PositionDetailsMessage.ToggledValidator({ key: "0xa", open: false })
+        );
+      assert.deepStrictEqual(s.model.openValidators, ["0xb"]);
+    })
+  );
+});
+
+describe("Position details sections", () => {
+  /** A position staked with two validators, the first its header names. */
+  const validatorPosition = Schema.decodeSync(EarnPosition)({
+    balances: [
+      yieldBalanceFixture({
+        amount: "2",
+        amountUsd: "5",
+        token: positionYield.token,
+        validators: [
+          yieldApiValidatorFixture({ address: "0xa", name: "Validator A" }),
+          yieldApiValidatorFixture({ address: "0xb", name: "Validator B" }),
+        ],
+      } as Partial<typeof EarnBalance.Encoded>),
+    ],
+    outputTokenBalance: null,
+    yieldId: positionYield.id,
+  });
+  const validators = Locator.testId("position-validators");
+
+  it.effect("heads the page with the Yield and its provider", () =>
+    Effect.gen(function* () {
+      const s = yield* page(CompactPage);
+      s.loaded("opportunity", positionYield)
+        .loaded("positions", { items: [earnPosition()] })
+        .keepPending("prices")
+        .expect(
+          HtmlLocator.role("heading", { name: positionYield.metadata.name })
+        )
+        .toExist()
+        .expect(Locator.text(`via ${positionYield.providerId}`))
+        .toExist();
+    })
+  );
+
+  it.effect("lists the Yield's facts after the Details, open at first", () =>
+    Effect.gen(function* () {
+      const s = yield* page(CompactPage);
+      s.loaded("opportunity", positionYield)
+        .loaded("positions", { items: [earnPosition()] })
+        .keepPending("prices")
+        .expect(Locator.testId("yield-facts"))
+        .toExist()
+        .expect(Locator.text(positionYield.metadata.description ?? ""))
+        .toExist()
+        .childEmit(Collapsible, "yield-facts", {
+          _tag: "Toggled",
+          open: false,
+          reason: "trigger-press",
+        })
+        .expect(Locator.text(positionYield.metadata.description ?? ""))
+        .toBeAbsent();
+    })
+  );
+
+  it.effect(
+    "shows each validator on its own card, its facts behind its header",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(CompactPage, {
+          ...props,
+          balanceId: "validators",
+        });
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .shared(WalletKey, walletShare(connectedWallet()))
+          .loaded("handles", new Map())
+          .loaded("providers", new Map())
+          .loaded("campaigns", [])
+          .keepPending("rewardsSummary")
+          .loaded("opportunity", positionYield)
+          .loaded("positions", { items: [validatorPosition] })
+          .keepPending("prices")
+          .expect(validators)
+          .toHaveText(/Staked via Validator A.*Staked via Validator B/)
+          // The header names the first validator.
+          .expect(Locator.text("via Validator A"))
+          .toExist()
+          .expect(Locator.text("Address"))
+          .toBeAbsent()
+          .childEmit(Collapsible, "0xb", {
+            _tag: "Toggled",
+            open: true,
+            reason: "trigger-press",
+          })
+          .expect(Locator.text("Address"))
+          .toExist();
+      })
+  );
+
+  it.effect("splits a rate with a campaign part in the Details", () =>
+    Effect.gen(function* () {
+      const campaignYield = yieldApiYieldFixture({
+        id: positionYield.id,
+        rewardRate: {
+          rateType: "APY",
+          total: 0.08,
+          components: [
+            {
+              rate: 0.05,
+              rateType: "APY",
+              token: positionYield.token,
+              yieldSource: "staking",
+            },
+            {
+              rate: 0.03,
+              rateType: "APY",
+              token: positionYield.token,
+              yieldSource: "campaign_incentive",
+            },
+          ],
+        },
+      });
+      const s = yield* page(CompactPage);
+      s.loaded("opportunity", campaignYield)
+        .loaded("positions", { items: [earnPosition()] })
+        .keepPending("prices")
+        .expect(Locator.testId("reward-rate-breakdown__total"))
+        .toHaveText(/Up to 8\.00%/);
     })
   );
 });
