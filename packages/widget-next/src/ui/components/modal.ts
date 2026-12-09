@@ -284,8 +284,9 @@ const ModalComponent = Html.component({
       return h.span.pipe(sx(styles.contents)).children(watch);
     const aside = steppedAside(h.props, model);
     // Stepped aside, the dialog stays open, so it keeps its opener, but
-    // hidden and not modal, so the surface over it takes focus and presses.
-    // Clearing `initialFocus` as it shows again moves focus back in.
+    // draws nothing and is not modal, so the surface over it takes focus and
+    // presses, as the old Modal's `suspended` did. Clearing `initialFocus`
+    // as it shows again moves focus back in.
     const props = {
       open: h.props.open,
       modal: !aside,
@@ -309,33 +310,37 @@ const ModalComponent = Html.component({
               .children(
                 watch,
                 dialog
-                  .portal(h.div.pipe(sx(aside && styles.aside)))
+                  .portal(h.div)
                   ?.children(
-                    dialog.backdrop(h.div.pipe(sx(dialogStyles.backdrop))),
-                    focusOf(
-                      h.props,
-                      dialog.initialFocus,
-                      dialog.popup(popupOf(h, h.props, false))
-                    ).children(
-                      headerOf(
-                        h,
-                        h.props,
-                        h.slots.titleStatus,
-                        dialog.title(h.h2.pipe(sx(styles.heading))),
-                        dialog.close(h.button)
-                      ),
-                      bodyOf(h, h.props, model.body, size).children(
-                        h.props.description === undefined
-                          ? null
-                          : dialog
-                              .description(h.p.pipe(sx(styles.description)))
-                              .children(
-                                descriptionText(h, h.props.description)
-                              ),
-                        h.slots.body
-                      ),
-                      footerOf(h, model.body, h.slots.footer)
-                    )
+                    aside
+                      ? null
+                      : dialog.backdrop(h.div.pipe(sx(dialogStyles.backdrop))),
+                    aside
+                      ? null
+                      : focusOf(
+                          h.props,
+                          dialog.initialFocus,
+                          dialog.popup(popupOf(h, h.props, false))
+                        ).children(
+                          headerOf(
+                            h,
+                            h.props,
+                            h.slots.titleStatus,
+                            dialog.title(h.h2.pipe(sx(styles.heading))),
+                            dialog.close(h.button)
+                          ),
+                          bodyOf(h, h.props, model.body, size).children(
+                            h.props.description === undefined
+                              ? null
+                              : dialog
+                                  .description(h.p.pipe(sx(styles.description)))
+                                  .children(
+                                    descriptionText(h, h.props.description)
+                                  ),
+                            h.slots.body
+                          ),
+                          footerOf(h, model.body, h.slots.footer)
+                        )
                   )
               ),
         })
@@ -345,40 +350,48 @@ const ModalComponent = Html.component({
           view: (drawer) =>
             h.span.pipe(sx(styles.contents)).children(
               watch,
-              drawer.portal(h.div.pipe(sx(aside && styles.aside)))?.children(
-                drawer.backdrop(
-                  h.div.pipe(sx([dialogStyles.backdrop, styles.sheetBackdrop]))
-                ),
-                focusOf(
-                  h.props,
-                  drawer.initialFocus,
-                  drawer.popup(popupOf(h, h.props, true))
-                ).children(
-                  // The handle is a pointer's affordance; the close button
-                  // is the keyboard's and a screen reader's way to close.
-                  h.div
-                    .attr("aria-hidden", "true")
-                    .pipe(sx(styles.handleArea))
-                    .children(h.span.pipe(sx(styles.handle))),
-                  headerOf(
-                    h,
-                    h.props,
-                    h.slots.titleStatus,
-                    drawer.title(h.h2.pipe(sx(styles.heading))),
-                    drawer.close(h.button)
-                  ),
-                  drawer
-                    .content(bodyOf(h, h.props, model.body, size))
-                    .children(
-                      h.props.description === undefined
-                        ? null
-                        : drawer
-                            .description(h.p.pipe(sx(styles.description)))
-                            .children(descriptionText(h, h.props.description)),
-                      h.slots.body
+              drawer.portal(h.div)?.children(
+                aside
+                  ? null
+                  : drawer.backdrop(
+                      h.div.pipe(
+                        sx([dialogStyles.backdrop, styles.sheetBackdrop])
+                      )
                     ),
-                  footerOf(h, model.body, h.slots.footer)
-                )
+                aside
+                  ? null
+                  : focusOf(
+                      h.props,
+                      drawer.initialFocus,
+                      drawer.popup(popupOf(h, h.props, true))
+                    ).children(
+                      // The handle is a pointer's affordance; the close button
+                      // is the keyboard's and a screen reader's way to close.
+                      h.div
+                        .attr("aria-hidden", "true")
+                        .pipe(sx(styles.handleArea))
+                        .children(h.span.pipe(sx(styles.handle))),
+                      headerOf(
+                        h,
+                        h.props,
+                        h.slots.titleStatus,
+                        drawer.title(h.h2.pipe(sx(styles.heading))),
+                        drawer.close(h.button)
+                      ),
+                      drawer
+                        .content(bodyOf(h, h.props, model.body, size))
+                        .children(
+                          h.props.description === undefined
+                            ? null
+                            : drawer
+                                .description(h.p.pipe(sx(styles.description)))
+                                .children(
+                                  descriptionText(h, h.props.description)
+                                ),
+                          h.slots.body
+                        ),
+                      footerOf(h, model.body, h.slots.footer)
+                    )
               )
             ),
         });
@@ -541,8 +554,6 @@ const viewportFit = `calc(100vw - 2 * ${overlaySize.dialogInset})`;
 
 const styles = stylex.create({
   contents: { display: "contents" },
-  // Stepped aside: hidden, and passing presses through to what is over it.
-  aside: { pointerEvents: "none", visibility: "hidden" },
   popup: {
     backgroundColor: color.background,
     boxShadow: elevation.overlay,

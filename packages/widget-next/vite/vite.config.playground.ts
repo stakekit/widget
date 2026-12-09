@@ -7,6 +7,7 @@ import { stylexPlugin } from "./stylex.ts";
 import {
   baseConfig,
   legacyPackageRoot,
+  nodePolyfillsPlugin,
   packageRoot,
 } from "./vite.config.base.ts";
 
@@ -29,7 +30,11 @@ export default defineConfig(({ command }) =>
   mergeConfig(baseConfig, {
     envDir: legacyPackageRoot,
     publicDir: path.join(packageRoot, "playground/public"),
-    plugins: [...stylexPlugin("runtime"), DevToolsVite.plugin()],
+    plugins: [
+      nodePolyfillsPlugin(),
+      ...stylexPlugin("runtime"),
+      DevToolsVite.plugin(),
+    ],
     resolve: {
       alias:
         command === "build"

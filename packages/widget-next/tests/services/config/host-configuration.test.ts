@@ -130,6 +130,35 @@ describe("checkHostConfiguration", () => {
     });
   });
 
+  it("warns when a variant change would change the wallets", () => {
+    const mounted = accepted({ apiKey: "key", variant: "default" });
+    const walletsWarning = {
+      path: "variant",
+      message:
+        "changes the wallets, which are read when the wallets start; replace the element to change them",
+    };
+
+    // Porto lists its own wallet catalogue; Finery forces institutional wallets.
+    for (const variant of ["porto", "finery"] as const) {
+      expect(
+        checkHostConfiguration({ apiKey: "key", variant }, mounted, connect)
+      ).toMatchObject({
+        _tag: "Accepted",
+        // The rest of the Host Profile follows the new variant.
+        configuration: { variant },
+        warnings: [walletsWarning],
+      });
+    }
+    // Zerion keeps the default wallets.
+    expect(
+      checkHostConfiguration(
+        { apiKey: "key", variant: "zerion" },
+        mounted,
+        connect
+      )
+    ).toMatchObject({ _tag: "Accepted", warnings: [] });
+  });
+
   it("holds cross-field rules against the mount values", () => {
     // Borrow stays off at mount, so the compact layout remains valid.
     const mounted = accepted({ apiKey: "key" });

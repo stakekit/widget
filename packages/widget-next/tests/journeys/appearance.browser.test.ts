@@ -1,6 +1,6 @@
 import { afterEach } from "vitest";
-import { cdp } from "vitest/browser";
 
+import { emulateMediaFeature } from "./support/emulated-media.ts";
 import { type MountedWidget, mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
 
@@ -12,9 +12,7 @@ const lightAccent = "rgb(74, 96, 255)";
 const darkAccent = "rgb(76, 98, 255)";
 
 const emulateColorScheme = (value: "light" | "dark" | "") =>
-  cdp().send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-color-scheme", value }],
-  });
+  emulateMediaFeature("prefers-color-scheme", value);
 
 const earnCallToAction = async (app: MountedWidget) => {
   const cta = app.getByRole("button", { name: "Connect wallet" });
