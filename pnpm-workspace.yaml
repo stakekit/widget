@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - packages/examples/*
+  - packages/examples-next/*
 
 allowBuilds:
   "@parcel/watcher": false

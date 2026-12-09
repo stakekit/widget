@@ -6,28 +6,15 @@
  * manifest and packed contents. Run after `build:types`.
  */
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { installPackedPackage } from "../pack.ts";
 import { packageRoot } from "../paths.ts";
 
 const tsc = createRequire(import.meta.url).resolve("typescript/lib/tsc.js");
-
-const run = (
-  label: string,
-  command: string,
-  args: ReadonlyArray<string>,
-  cwd: string
-) => {
-  console.log(`[package-types] ${label}`);
-  const result = spawnSync(command, args, {
-    cwd,
-    stdio: ["ignore", "ignore", "inherit"],
-  });
-  if (result.status !== 0) throw new Error(`${label} failed`);
-};
 
 const typeCheck = (label: string, cwd: string, project: string) => {
   console.log(`[package-types] ${label}`);
@@ -44,17 +31,11 @@ const typeCheck = (label: string, cwd: string, project: string) => {
 
 const root = await mkdtemp(join(tmpdir(), "yield-widget-package-types-"));
 try {
-  const tarball = join(root, "package.tgz");
-  run("pack", "pnpm", ["pack", "--out", tarball], packageRoot);
-  const installed = join(root, "consumer/node_modules/@stakekit/widget-next");
-  await mkdir(installed, { recursive: true });
-  run(
-    "extract",
-    "tar",
-    ["-xzf", tarball, "-C", installed, "--strip-components", "1"],
-    root
-  );
   const consumer = join(root, "consumer");
+  console.log("[package-types] pack and install");
+  await installPackedPackage(
+    join(consumer, "node_modules/@stakekit/widget-next")
+  );
   await copyFile(
     join(packageRoot, "tests/package-types/root-consumer.ts"),
     join(consumer, "consumer.ts")

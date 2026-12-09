@@ -84,14 +84,21 @@ Run pnpm through the version pinned by mise: `mise exec -- pnpm ...`. Root
 - `pnpm test:smoke` — builds `dist` (`build:widget`), then builds the example
   hosts against it and loads them in Chromium with the API mocked by the
   widget's MSW fixtures. CI runs it instead of the examples `build`.
+- `mise run test:smoke:widget-next` — packs `widget-next`'s `dist`, builds the
+  example hosts in `packages/examples-next` against the tarball (they link it
+  from `packages/examples-next/.packed/widget` as `@stakekit/widget`; run
+  `pnpm --filter @stakekit/widget-next pack:examples` after a build to run one
+  by hand) and loads them in Chromium, failing on console errors, a missing
+  frame, or a broken property, event, slot or method binding. Part of `test`.
 
 mise caches `lint:widget`, `lint:examples`, `lint:workflows`, `check-hygiene`,
 `test:unit`, `test:dom`, `test:browser`, `test:storybook`, `build:widget`,
 `build`, and the `packages/widget-next` tasks `lint:widget-next`,
 `check-hygiene:widget-next`, `test:unit:widget-next`,
 `test:browser:widget-next`, `test:journeys:legacy`, `build:widget-next` (the
-package build and its checks) and `test:dist:widget-next` (Chromium and WebKit
-against that build)
+package build and its checks), `test:dist:widget-next` (Chromium and WebKit
+against that build) and `test:smoke:widget-next` (the example hosts against
+the packed build)
 (`tools/mise/cached-tasks.toml`), so `pnpm lint`, `pnpm test`, and
 `pnpm check` skip work whose inputs (the widget or example files, env files,
 lockfile, and root configs) are unchanged, and restore results stored on any

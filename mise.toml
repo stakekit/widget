@@ -85,6 +85,14 @@ examples = [
   "!packages/examples/*/next-env.d.ts",
   "@group:workspace",
 ]
+# The example hosts of the new package; they read the packed widget.
+examples-next = [
+  "packages/examples-next/*/{src,public}/**",
+  "packages/examples-next/*/*.{json,ts,mjs,html}",
+  "!packages/examples-next/**/.DS_Store",
+  "!packages/examples-next/*/next-env.d.ts",
+  "@group:workspace",
+]
 workspace = [
   "package.json",
   "pnpm-lock.yaml",
@@ -141,7 +149,7 @@ run = "pnpm exec oxfmt ."
 run = "pnpm --recursive run clean"
 
 [tasks.test]
-description = "Widget unit, jsdom, Chromium and Storybook tests; widget-next unit, browser, dist and legacy journey tests"
+description = "Widget unit, jsdom, Chromium and Storybook tests; widget-next unit, browser, dist, legacy journey and smoke tests"
 depends = [
   "test:unit",
   "test:dom",
@@ -151,6 +159,7 @@ depends = [
   "test:browser:widget-next",
   "test:dist:widget-next",
   "test:journeys:legacy",
+  "test:smoke:widget-next",
 ]
 
 # Builds the example hosts against the built `dist` and loads them in Chromium.

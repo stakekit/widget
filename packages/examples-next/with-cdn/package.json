@@ -1,0 +1,10 @@
+{
+  "name": "@stakekit/next-with-cdn",
+  "private": true,
+  "scripts": {
+    "start": "serve --no-clipboard ."
+  },
+  "devDependencies": {
+    "serve": "catalog:"
+  }
+}
