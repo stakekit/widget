@@ -9,7 +9,7 @@ import { sx } from "../sx.ts";
  * settling. The content keeps rendering under it, hidden and inert, so it is
  * laid out and ready the moment the stand-in goes.
  */
-export const StandIn = <M>(
+export const StandIn = <M, R = never>(
   h: Html.H<M>,
   {
     show,
@@ -19,8 +19,8 @@ export const StandIn = <M>(
   }: Readonly<{
     /** Whether the stand-in shows in place of the content. */
     show: boolean;
-    standIn: View.Input<M>;
-    content: View.Input<M>;
+    standIn: View.Input<M, R>;
+    content: View.Input<M, R>;
     /** Render as the `data-testid` of the stand-in and of the content. */
     testIds?: Readonly<{ standIn?: string; content?: string }> | undefined;
   }>

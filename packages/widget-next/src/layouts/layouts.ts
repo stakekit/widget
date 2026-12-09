@@ -4,6 +4,8 @@ import { Html } from "effect/ui/html";
 
 import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 
+import { BorrowPage } from "../features/borrow/pages.ts";
+import { CompactEarnPage } from "../features/earn/pages.ts";
 import {
   completedMountAnimationStep,
   MountAnimationKey,
@@ -33,7 +35,11 @@ import {
 import type { Translator } from "../services/translation/widget-translation.ts";
 import { HostSlot, PageTransition, Stack, WidgetFrame } from "../ui/index.ts";
 import { compactPages, dashboardPages } from "./route-tables.ts";
-import { CompactRoute, DashboardRoute } from "./routes.ts";
+import {
+  CompactRoute,
+  DashboardRoute,
+  disabledBorrowFallback,
+} from "./routes.ts";
 import { shellOwners } from "./shell-owners.ts";
 import { tabPrefetchLanding, tabWarming } from "./tab-prefetch.ts";
 
@@ -199,6 +205,7 @@ const CompactMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: CompactRoute },
   RevealedFrame: {},
   EnteredEarnPage: {},
+  EarnTokensReady: {},
   SelectedTab: { tab: Schema.Literals(["earn", "positions", "activity"]) },
   PressedBack: {},
   ExitedPages: {},
@@ -227,6 +234,8 @@ export const CompactLayoutNoDeps = Html.component({
     scroll: ScrollReset,
     /** The tab page that mounted with the Widget and drops in slowly. */
     firstTab: Schema.NullOr(Schema.String),
+    /** The Earn token catalog settled, so the other tabs may warm. */
+    earnTokensReady: Schema.Boolean,
     /** Manage's positions with an action to take, for its tab. */
     pendingActionsCount: Schema.Number,
   }),
@@ -246,6 +255,7 @@ export const CompactLayoutNoDeps = Html.component({
       route,
       scroll: "idle",
       firstTab: route._tag,
+      earnTokensReady: false,
       pendingActionsCount: 0,
     };
   },
@@ -278,6 +288,7 @@ export const CompactLayoutNoDeps = Html.component({
       ),
     EnteredEarnPage: ($) =>
       $.send(MountAnimationKey, completedMountAnimationStep("earnPage")),
+    EarnTokensReady: ($) => $.evolve({ earnTokensReady: true }),
     SelectedTab: ($, { tab }) =>
       $.run(trackEvent("tabClicked", { selected: tab })).run(
         Router.push(CompactRoute, tabRoutes[tab]).pipe(Command.asNoop)
@@ -304,8 +315,7 @@ export const CompactLayoutNoDeps = Html.component({
     ...tabWarming({
       borrowEnabled: false,
       scope: props.walletScope ?? undefined,
-      // Earn (17) says when its token catalog is ready.
-      earnTokensReady: false,
+      earnTokensReady: model.earnTokensReady,
       borrowMarketsReady: false,
       landing: tabPrefetchLanding(CompactRoute.printPath(model.route)),
     }),
@@ -325,6 +335,12 @@ export const CompactLayoutNoDeps = Html.component({
       })
         .key(selected)
         .children(
+          selected === "earn"
+            ? CompactEarnPage(h, {
+                key: "earn",
+                onEmit: { TokensReady: () => CompactMessage.EarnTokensReady() },
+              })
+            : null,
           selected === "positions"
             ? CompactPositionsPage(h, { key: "positions" })
             : null
@@ -410,6 +426,15 @@ export const DashboardLayoutNoDeps = Html.component({
   }),
   update: {
     ChangedRoute: ($, { route }) => {
+      // Borrow off keeps no Borrow route (mount-fixed, so none is open).
+      const fallback = $.reads.instance.configuration.borrowEnabled
+        ? null
+        : disabledBorrowFallback(route);
+      if (fallback !== null) {
+        return $.run(
+          Router.replace(DashboardRoute, fallback).pipe(Command.asNoop)
+        );
+      }
       const change = changedRoute(
         $,
         route,
@@ -459,7 +484,7 @@ export const DashboardLayoutNoDeps = Html.component({
       ),
       onRevealed: DashboardMessage.RevealedFrame(),
       onExitComplete: DashboardMessage.ExitedPages(),
-      drawPage: () => null,
+      drawPage: (page) => (page === "borrow" ? BorrowPage(h) : null),
     }),
 });
 

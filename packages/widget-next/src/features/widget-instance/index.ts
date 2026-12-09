@@ -40,6 +40,7 @@ export const WidgetInstanceKey = Component.sharedKey({
   name: "WidgetInstance",
   schema: WidgetInstanceShareSchema,
 });
+
 export {
   networkLogo,
   type ResolvedTokenLogo,

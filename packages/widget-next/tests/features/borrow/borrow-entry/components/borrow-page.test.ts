@@ -1,0 +1,258 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+import { Component } from "effect/ui";
+import { HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
+import { base, mainnet } from "viem/chains";
+
+import { decodeTokenId, MarketId } from "#legacy/domain/borrow/ids.ts";
+import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
+import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
+import { disconnectedNormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
+
+import { ChangedBorrowForm } from "../../../../../src/features/borrow/borrow-entry/components/borrow-entry-key.ts";
+import { BorrowEntryKey } from "../../../../../src/features/borrow/borrow-entry/components/borrow-entry-key.ts";
+import {
+  BorrowEntryPageNoDeps,
+  BorrowPageMessage,
+  RetryBorrowCatalog,
+} from "../../../../../src/features/borrow/borrow-entry/components/borrow-page.ts";
+import type { BorrowFormState } from "../../../../../src/features/borrow/borrow-entry/model/borrow-form.ts";
+import { TrackEvent } from "../../../../../src/features/tracking/views.ts";
+import { WalletKey } from "../../../../../src/features/wallet/views.ts";
+import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
+import {
+  makeBorrowIntegration,
+  makeBorrowMarket,
+  wethTokenAddress,
+} from "../../../../fixtures/borrow.ts";
+import { instanceShare } from "../../../../support/instance-share.ts";
+import { connectedWallet, walletShare } from "../../../../support/wallet.ts";
+
+const owner = {
+  address: Schema.decodeSync(WalletAddress)(
+    "0x1111111111111111111111111111111111111111"
+  ),
+  network: "ethereum" as const,
+};
+
+const market = makeBorrowMarket();
+const otherMarket = makeBorrowMarket({ id: "aave-v3-ethereum-dai" });
+const integration = makeBorrowIntegration();
+const weth = decodeTokenId(market.collateralTokens[0]!.token);
+const balances = Schema.decodeSync(TokenBalancesResponse)([
+  {
+    amount: "2",
+    availableYields: [],
+    token: {
+      address: wethTokenAddress,
+      decimals: 18,
+      name: "Wrapped Ether",
+      network: "ethereum",
+      symbol: "WETH",
+    },
+  },
+]);
+
+const formWith = (
+  intent: Partial<BorrowFormState["intent"]>,
+  catalogResetNotice = false
+): BorrowFormState => ({
+  owner,
+  intent: {
+    borrowAmount: "0",
+    collateralAmount: "0",
+    selectedCollateralTokenId: null,
+    selectedMarketId: null,
+    ...intent,
+  },
+  catalogResetNotice,
+});
+
+const borrowHost = {
+  apiKey: "key",
+  borrowEnabled: true,
+  layout: "dashboard",
+} as const;
+
+const connected = walletShare(connectedWallet());
+
+/** The page for a wallet on Ethereum with Borrow on, its reads loaded. */
+const page = (form: BorrowFormState | null = null) =>
+  Effect.gen(function* () {
+    const s = yield* Story.make(BorrowEntryPageNoDeps, {});
+    return s
+      .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+      .shared(WalletKey, connected)
+      .shared(BorrowEntryKey, { form })
+      .loaded("integrations", [integration])
+      .loaded("positionData", [])
+      .loaded("positionMarkets", [market, otherMarket])
+      .loaded("tokenBalances", balances)
+      .loaded("markets", [market, otherMarket]);
+  });
+
+describe("BorrowEntryPage", () => {
+  it.effect(
+    "pins the market and collateral it shows once an amount is typed",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page();
+        s.send(BorrowPageMessage.ChangedBorrowAmount({ amount: "25" })).sent(
+          BorrowEntryKey,
+          ChangedBorrowForm.make({
+            form: formWith({
+              borrowAmount: "25",
+              selectedCollateralTokenId: weth,
+              selectedMarketId: market.id,
+            }),
+          })
+        );
+      })
+  );
+
+  it.effect("chooses a market, tracks it and closes its sheet", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      s.send(BorrowPageMessage.OpenedSheet({ sheet: "market" }));
+      assert.strictEqual(s.model.sheet, "market");
+
+      s.send(BorrowPageMessage.ChangedSheetQuery({ query: "dai" }))
+        .send(BorrowPageMessage.ChoseMarket({ marketId: otherMarket.id }))
+        .sent(
+          BorrowEntryKey,
+          ChangedBorrowForm.make({
+            form: formWith({ selectedMarketId: otherMarket.id }),
+          })
+        )
+        .expectExact(TrackEvent)
+        .resolve(TrackEvent, Component.noop);
+      assert.isNull(s.model.sheet);
+      assert.strictEqual(s.model.query, "");
+    })
+  );
+
+  it.effect("fills the collateral with the wallet's balance on Max", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      s.send(BorrowPageMessage.PressedCollateralMax())
+        .sent(
+          BorrowEntryKey,
+          ChangedBorrowForm.make({
+            form: formWith({
+              collateralAmount: "2",
+              selectedCollateralTokenId: weth,
+              selectedMarketId: market.id,
+            }),
+          })
+        )
+        .expectExact(TrackEvent)
+        .resolve(TrackEvent, Component.noop);
+    })
+  );
+
+  it.effect(
+    "starts the form over, with a notice, when the catalog drops its market",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(
+          formWith({
+            borrowAmount: "25",
+            selectedMarketId: MarketId.make("dropped-market"),
+          })
+        );
+        s.sent(
+          BorrowEntryKey,
+          ChangedBorrowForm.make({ form: formWith({}, true) })
+        );
+      })
+  );
+
+  it.effect("loads the catalog again after it failed", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      s.send(BorrowPageMessage.PressedRetryCatalog())
+        .expectExact(
+          RetryBorrowCatalog.make({ network: "ethereum", scope: "all" })
+        )
+        .resolve(RetryBorrowCatalog, Component.noop);
+    })
+  );
+
+  it.effect("keeps which details sections the user closed", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      s.send(
+        BorrowPageMessage.ToggledDetails({ section: "stats", open: false })
+      ).send(BorrowPageMessage.ToggledBalance());
+      assert.deepStrictEqual(s.model.closedSections, ["stats"]);
+      assert.isTrue(s.model.balanceExpanded);
+
+      s.send(
+        BorrowPageMessage.ToggledDetails({ section: "stats", open: true })
+      );
+      assert.deepStrictEqual(s.model.closedSections, []);
+    })
+  );
+});
+
+describe("BorrowEntryPage view", () => {
+  it.effect("shows the form beside its market's details", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+        .shared(WalletKey, connected)
+        .shared(BorrowEntryKey, {
+          form: formWith(
+            { selectedMarketId: market.id, collateralAmount: "3" },
+            true
+          ),
+        })
+        .loaded("integrations", [integration])
+        .loaded("positionData", [])
+        .loaded("positionMarkets", [market])
+        .loaded("tokenBalances", balances)
+        .loaded("markets", [market])
+        .expect(Locator.text("Borrow APY"))
+        .toExist()
+        .expect(Locator.text("Market stats"))
+        .toExist()
+        .expect(Locator.text("Amount exceeds wallet balance."))
+        .toExist()
+        .expect(Locator.text("Borrow form reset"))
+        .toExist();
+    })
+  );
+
+  it.effect("asks for a wallet while none is connected", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+        .shared(WalletKey, walletShare(disconnectedNormalizedWalletState))
+        .shared(BorrowEntryKey, { form: null })
+        .expect(Locator.text("Connect wallet"))
+        .toExist();
+    })
+  );
+
+  it.effect("offers the way back to a Borrow network", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+        .shared(
+          WalletKey,
+          walletShare(
+            connectedWallet({ chain: base, connectorChains: [mainnet, base] })
+          )
+        )
+        .shared(BorrowEntryKey, { form: null })
+        .keepPending("markets")
+        .keepPending("integrations")
+        .keepPending("positionData")
+        .keepPending("positionMarkets")
+        .keepPending("tokenBalances")
+        .expect(Locator.text("Select a borrow market"))
+        .toExist();
+    })
+  );
+});

@@ -2,29 +2,61 @@ import { Schema } from "effect";
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { BorrowEntry } from "../features/borrow/pages.ts";
+import { reconcileEarnEntry, withEarnIntent } from "../features/earn/index.ts";
+import {
+  ChangedEarnIntent,
+  EarnEntryKey,
+  EarnEntryShare,
+} from "../features/earn/views.ts";
+import { WalletKey } from "../features/wallet/views.ts";
+import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
 import {
   ActivityFilterKey,
-  BorrowEntryKey,
   CampaignDetailsRequestKey,
-  EarnEntryKey,
   ShellOwnerShare,
 } from "../features/widget-shell/index.ts";
 
-/** Earn's entry state (17): the selection and amount survive navigation. */
+const ChangedWallet = Schema.TaggedStruct("ChangedWallet", {});
+
+const EarnEntryMessage = Schema.Union([ChangedEarnIntent, ChangedWallet]);
+
+/**
+ * Earn's entry state (spec §4): the selection and amount survive
+ * navigation. It follows the wallet: a new Wallet Scope Owner starts the
+ * entry over, and the init params seed the first selection once the wallet
+ * is resolved.
+ */
 const EarnEntry = Html.component({
   name: "EarnEntry",
-  model: Schema.Null,
-  message: Schema.Never,
-  shares: { key: EarnEntryKey, schema: ShellOwnerShare, value: () => null },
-}).make({ init: () => null, update: ($) => $.model });
-
-/** Borrow's entry state (25), which survives navigation like Earn's. */
-const BorrowEntry = Html.component({
-  name: "BorrowEntry",
-  model: Schema.Null,
-  message: Schema.Never,
-  shares: { key: BorrowEntryKey, schema: ShellOwnerShare, value: () => null },
-}).make({ init: () => null, update: ($) => $.model });
+  model: EarnEntryShare,
+  message: EarnEntryMessage,
+  reads: {
+    instance: WidgetInstanceKey,
+    wallet: { provider: WalletKey, onChange: () => ChangedWallet.make({}) },
+  },
+  shares: {
+    key: EarnEntryKey,
+    schema: EarnEntryShare,
+    value: ({ model }) => model,
+    receives: ["ChangedEarnIntent"],
+  },
+}).make({
+  init: () => null,
+  update: ($, message) => {
+    const { configuration, initParams } = $.reads.instance;
+    const current = reconcileEarnEntry($.model, $.reads.wallet, {
+      categoryGrouping: configuration.earnCategoryGrouping,
+      initParams,
+    });
+    switch (message._tag) {
+      case "ChangedWallet":
+        return current;
+      case "ChangedEarnIntent":
+        return withEarnIntent(current, message.intent);
+    }
+  },
+});
 
 /** The Activity filter (24), kept across Activity's pages. */
 const ActivityFilter = Html.component({
