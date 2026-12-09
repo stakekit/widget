@@ -8,7 +8,12 @@
  * - the `footer` slot → `children`;
  * - `openHelp` → a click on a rendered `HelpModal`'s trigger;
  * - the `chain-picker` slot, `yield-chain-state` and `switchChain` → Zerion's
- *   `chainModal` render prop.
+ *   `chainModal` render prop;
+ * - Ledger Live mode from `?embed` on the document URL, read once at mount as
+ *   `SKApp` reads it;
+ * - `externalNavigations` → the page navigations the Widget starts away from
+ *   the test page, cancelled and recorded through the Navigation API
+ *   (`location.assign` is unforgeable in Chromium, so it cannot be spied).
  *
  * It renders source rather than the built `dist` because the journeys' mock
  * wallets reach the Widget through `WalletConnectorSource`, which `dist`
@@ -28,6 +33,7 @@ import { applicationRoutes } from "../../../../../widget/src/app/routes/applicat
 import type { SKAppProps } from "../../../../../widget/src/public-api/react-types.ts";
 import { applicationRuntimeInitAtom } from "../../../../../widget/src/runtime/application-runtime-init.ts";
 import { walletConnectorSourceRuntime } from "../../../../../widget/src/runtime/wallet-connector-source-runtime.ts";
+import { isLedgerDappBrowserProvider } from "../../../../../widget/src/services/wallet/browser-environment.ts";
 import { WalletConnectorSource } from "../../../../../widget/src/services/wallet/wallet-connector-source.ts";
 import type {
   LayoutHook,
@@ -84,11 +90,11 @@ const ChainPicker = ({
   readonly report: (detail: WidgetEventDetail["yield-chain-state"]) => void;
 }) => {
   const chainKey = chainIds.join(",");
-  useEffect(
-    () =>
-      report({ selectedChainId, chainIds: chainKey.split(",").map(Number) }),
-    [selectedChainId, chainKey, report]
-  );
+  // A block body: `report` returns `dispatchEvent`'s boolean, which React
+  // would call as the effect's cleanup.
+  useEffect(() => {
+    report({ selectedChainId, chainIds: chainKey.split(",").map(Number) });
+  }, [selectedChainId, chainKey, report]);
   // An empty slot renders nothing, as a `chainModal` returning `null` did.
   return node ? <HostContent node={node} /> : null;
 };
@@ -111,6 +117,16 @@ const mount = async (
   const reportChainState = (detail: WidgetEventDetail["yield-chain-state"]) =>
     dispatch("yield-chain-state", detail);
   const chainPicker: { switchChain?: (chainId: number) => void } = {};
+  const isLedgerLive = isLedgerDappBrowserProvider();
+  const externalNavigations: Array<string> = [];
+  const onNavigate = (event: NavigateEvent) => {
+    if (new URL(event.destination.url).origin === window.location.origin) {
+      return;
+    }
+    externalNavigations.push(event.destination.url);
+    event.preventDefault();
+  };
+  navigation.addEventListener("navigate", onNavigate);
 
   const hostProps = (config: WidgetConfig): SKAppProps => {
     const shared = {
@@ -158,7 +174,7 @@ const mount = async (
               applicationRuntimeInitAtom,
               {
                 hostConfiguration,
-                isLedgerLive: false,
+                isLedgerLive,
                 routes: applicationRoutes,
               },
             ],
@@ -228,8 +244,10 @@ const mount = async (
       }
       await inAct(() => switchChain(chainId));
     },
+    externalNavigations: () => [...externalNavigations],
     unmount: async () => {
       await inAct(() => root.unmount());
+      navigation.removeEventListener("navigate", onNavigate);
       element.remove();
     },
   };

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { findTestLedgerProblems } from "../../scripts/ledgers/test-ledger.ts";
 
-const ledger = (rows: ReadonlyArray<string>) =>
+const ledger = (
+  rows: ReadonlyArray<string>,
+  newJourneys?: ReadonlyArray<string>
+) =>
   [
     "# Test ledger",
     "",
@@ -12,6 +15,16 @@ const ledger = (rows: ReadonlyArray<string>) =>
     "| --- | --- | --- |",
     ...rows,
     "",
+    ...(newJourneys === undefined
+      ? []
+      : [
+          "## New journeys",
+          "",
+          "| New journey | journeys-next |",
+          "| --- | --- |",
+          ...newJourneys,
+          "",
+        ]),
   ].join("\n");
 
 describe("findTestLedgerProblems", () => {
@@ -34,6 +47,10 @@ describe("findTestLedgerProblems", () => {
           "tests/f.browser.test.tsx",
           "tests/g.browser.test.tsx",
         ],
+        journeyFiles: [
+          "tests/journeys/f.browser.test.ts",
+          "tests/journeys/g.browser.test.ts",
+        ],
       })
     ).toEqual([]);
   });
@@ -43,6 +60,7 @@ describe("findTestLedgerProblems", () => {
       findTestLedgerProblems({
         ledger: ledger(["| `tests/a.test.ts` | pending | |"]),
         testFiles: ["tests/a.test.ts", "tests/b.test.ts"],
+        journeyFiles: [],
       })
     ).toEqual(["tests/b.test.ts: old test file has no row"]);
   });
@@ -55,6 +73,7 @@ describe("findTestLedgerProblems", () => {
           "| `tests/gone.test.ts` | pending | |",
         ]),
         testFiles: ["tests/a.test.ts"],
+        journeyFiles: [],
       })
     ).toEqual(["tests/gone.test.ts: row names no old test file"]);
   });
@@ -75,6 +94,7 @@ describe("findTestLedgerProblems", () => {
           "tests/c.test.ts",
           "tests/d.test.ts",
         ],
+        journeyFiles: [],
       })
     ).toEqual([
       "tests/a.test.ts: more than one row",
@@ -97,6 +117,10 @@ describe("findTestLedgerProblems", () => {
           "tests/b.browser.test.tsx",
           "tests/c.test.ts",
         ],
+        journeyFiles: [
+          "tests/journeys/a.browser.test.ts",
+          "tests/journeys/b.browser.test.ts",
+        ],
       })
     ).toEqual([
       "tests/a.browser.test.tsx: a journey needs its journeys-next state (`pending` or `passes`)",
@@ -110,10 +134,59 @@ describe("findTestLedgerProblems", () => {
       findTestLedgerProblems({
         ledger: "# Test ledger\n",
         testFiles: ["tests/a.test.ts"],
+        journeyFiles: [],
       })
     ).toEqual([
       "TEST-LEDGER.md has no `| Old test file | Status | journeys-next |` table",
       "tests/a.test.ts: old test file has no row",
+    ]);
+  });
+  it("lists new journeys with their journeys-next state", () => {
+    expect(
+      findTestLedgerProblems({
+        ledger: ledger(
+          [
+            "| `tests/a.browser.test.tsx` | ported → `tests/journeys/a.browser.test.ts` | pending |",
+          ],
+          [
+            "| `tests/journeys/new.browser.test.ts` | pending |",
+            "| `tests/journeys/area/done.browser.test.ts` | passes |",
+          ]
+        ),
+        testFiles: ["tests/a.browser.test.tsx"],
+        journeyFiles: [
+          "tests/journeys/a.browser.test.ts",
+          "tests/journeys/new.browser.test.ts",
+          "tests/journeys/area/done.browser.test.ts",
+        ],
+      })
+    ).toEqual([]);
+  });
+
+  it("reports a journey file with no row, and new journey rows that disagree", () => {
+    expect(
+      findTestLedgerProblems({
+        ledger: ledger(
+          [],
+          [
+            "| `tests/journeys/gone.browser.test.ts` | pending |",
+            "| `tests/journeys/b.browser.test.ts` | done |",
+            "| `tests/journeys/c.browser.test.ts` | pending |",
+            "| `tests/journeys/c.browser.test.ts` | pending |",
+          ]
+        ),
+        testFiles: [],
+        journeyFiles: [
+          "tests/journeys/a.browser.test.ts",
+          "tests/journeys/b.browser.test.ts",
+          "tests/journeys/c.browser.test.ts",
+        ],
+      })
+    ).toEqual([
+      "tests/journeys/gone.browser.test.ts: row names no journey file",
+      "tests/journeys/b.browser.test.ts: a journey needs its journeys-next state (`pending` or `passes`)",
+      "tests/journeys/c.browser.test.ts: more than one row",
+      "tests/journeys/a.browser.test.ts: journey has no row (ported or new)",
     ]);
   });
 });

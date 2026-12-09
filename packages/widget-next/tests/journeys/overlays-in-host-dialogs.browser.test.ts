@@ -11,6 +11,7 @@ import { HttpResponse, http } from "msw";
 import { page, userEvent } from "vitest/browser";
 
 import { yieldApiRoute } from "../mocks/api-routes.ts";
+import { setup as stakingSetup } from "./staking-flow/setup.ts";
 import { focusedElement } from "./support/focus.ts";
 import { mountWidget } from "./support/mount-widget.ts";
 import {
@@ -94,6 +95,41 @@ describe.each(hostDialogLibraries)(
       await expect.poll(() => modalElement.isConnected).toBe(false);
       expect(hostDialog()).not.toBeNull();
       expect(onHostOpenChange).not.toHaveBeenCalledWith(false);
+
+      await app.unmount();
+      await host.unmount();
+    });
+
+    it("closes a Select, then its widget dialog, then the host dialog on Escape", async ({
+      worker,
+    }) => {
+      await stakingSetup(worker);
+      const onHostOpenChange = vi.fn();
+      const host = await renderHostDialog(library, onHostOpenChange);
+      const app = await mountWidget({}, { container: await widgetMount() });
+
+      await app.getByTestId("select-opportunity").click();
+      const yieldDialog = app.getByRole("dialog", { name: "Select a yield" });
+      await expect.element(yieldDialog).toBeVisible();
+      await yieldDialog
+        .getByRole("combobox", { name: /^Sort yields/u })
+        .click();
+      const sortList = app.getByRole("listbox", { name: "Sort yields" });
+      await expect.element(sortList).toBeVisible();
+
+      await userEvent.keyboard("{Escape}");
+      await expect.element(sortList).not.toBeInTheDocument();
+      await expect.element(yieldDialog).toBeVisible();
+      expect(hostDialog()).not.toBeNull();
+
+      await userEvent.keyboard("{Escape}");
+      await expect.element(yieldDialog).not.toBeInTheDocument();
+      expect(hostDialog()).not.toBeNull();
+      expect(onHostOpenChange).not.toHaveBeenCalled();
+
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(() => hostDialog()).toBeNull();
+      expect(onHostOpenChange).toHaveBeenCalledExactlyOnceWith(false);
 
       await app.unmount();
       await host.unmount();

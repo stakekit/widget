@@ -8,7 +8,9 @@
  * - `dropped: <reason>`
  *
  * and, for a journey (ported into `tests/journeys`), whether it passes on
- * `journeys-next`: `pending` or `passes`.
+ * `journeys-next`: `pending` or `passes`. A second table lists the journeys
+ * written in `widget-next` with no old test file behind them, with the same
+ * `journeys-next` state; every journey file needs a row in one of the two.
  *
  * Used by `check-test-ledger.ts`.
  */
@@ -19,26 +21,32 @@ const separatorRow = /^\|\s*-+\s*\|\s*-+\s*\|\s*-+\s*\|\s*$/u;
 const row = /^\|\s*`([^`]+)`\s*\|\s*(.*?)\s*\|\s*(.*?)\s*\|\s*$/u;
 const status = /^(?:pending|ported → \S.*|replaced by → \S.*|dropped: \S.*)$/u;
 const journey = /^ported → `tests\/journeys\//u;
+const portedJourney = /^ported → `(tests\/journeys\/[^`]+)`/u;
 const journeyState = /^(?:pending|passes)$/u;
+const newJourneyHeader = /^\|\s*New journey\s*\|\s*journeys-next\s*\|\s*$/u;
+const newJourneySeparator = /^\|\s*-+\s*\|\s*-+\s*\|\s*$/u;
+const newJourneyRow = /^\|\s*`([^`]+)`\s*\|\s*(.*?)\s*\|\s*$/u;
 
 type LedgerRow = Readonly<{ file: string; status: string; next: string }>;
 
-/** The table's rows, or `null` when the ledger has no table. */
-const parseRows = (ledger: string): ReadonlyArray<LedgerRow> | null => {
+/**
+ * The cells of the table under `header`, one array per row, or `null` when
+ * the ledger has no such table.
+ */
+const parseTable = (
+  ledger: string,
+  header: RegExp,
+  separator: RegExp,
+  rowPattern: RegExp
+): ReadonlyArray<ReadonlyArray<string>> | null => {
   const lines = ledger.split("\n");
-  const header = lines.findIndex((line) => tableHeader.test(line));
-  if (header === -1 || !separatorRow.test(lines[header + 1] ?? "")) {
-    return null;
-  }
-  const rows: Array<LedgerRow> = [];
-  for (const line of lines.slice(header + 2)) {
-    const match = row.exec(line);
+  const start = lines.findIndex((line) => header.test(line));
+  if (start === -1 || !separator.test(lines[start + 1] ?? "")) return null;
+  const rows: Array<ReadonlyArray<string>> = [];
+  for (const line of lines.slice(start + 2)) {
+    const match = rowPattern.exec(line);
     if (match === null) break;
-    rows.push({
-      file: match[1] ?? "",
-      status: match[2] ?? "",
-      next: match[3] ?? "",
-    });
+    rows.push(match.slice(1).map((cell) => cell ?? ""));
   }
   return rows;
 };
@@ -52,13 +60,18 @@ const parseRows = (ledger: string): ReadonlyArray<LedgerRow> | null => {
 export const findTestLedgerProblems = ({
   ledger,
   testFiles,
+  journeyFiles,
 }: Readonly<{
   ledger: string;
   testFiles: ReadonlyArray<string>;
+  /** `widget-next`'s journey files (`tests/journeys/**`). */
+  journeyFiles: ReadonlyArray<string>;
 }>): ReadonlyArray<string> => {
-  const rows = parseRows(ledger);
+  const rows = parseTable(ledger, tableHeader, separatorRow, row)?.map(
+    ([file = "", status = "", next = ""]): LedgerRow => ({ file, status, next })
+  );
   const problems: Array<string> = [];
-  if (rows === null) {
+  if (rows === undefined) {
     problems.push(
       "TEST-LEDGER.md has no `| Old test file | Status | journeys-next |` table"
     );
@@ -87,6 +100,36 @@ export const findTestLedgerProblems = ({
   }
   for (const file of testFiles) {
     if (!seen.has(file)) problems.push(`${file}: old test file has no row`);
+  }
+
+  const journeys = new Set(journeyFiles);
+  const listed = new Set(
+    (rows ?? []).flatMap(({ status: value }) => {
+      const target = portedJourney.exec(value)?.[1];
+      return target === undefined ? [] : [target];
+    })
+  );
+  const newRows =
+    parseTable(ledger, newJourneyHeader, newJourneySeparator, newJourneyRow) ??
+    [];
+  for (const [file = "", next = ""] of newRows) {
+    if (listed.has(file)) {
+      problems.push(`${file}: more than one row`);
+      continue;
+    }
+    listed.add(file);
+    if (!journeys.has(file))
+      problems.push(`${file}: row names no journey file`);
+    if (!journeyState.test(next)) {
+      problems.push(
+        `${file}: a journey needs its journeys-next state (\`pending\` or \`passes\`)`
+      );
+    }
+  }
+  for (const file of journeyFiles) {
+    if (!listed.has(file)) {
+      problems.push(`${file}: journey has no row (ported or new)`);
+    }
   }
   return problems;
 };

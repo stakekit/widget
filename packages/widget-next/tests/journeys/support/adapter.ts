@@ -50,6 +50,13 @@ export type WidgetInstance = {
   readonly update: (changes: WidgetConfigChanges) => Promise<void>;
   readonly openHelp: (topic: HelpTopic) => Promise<void>;
   readonly switchChain: (chainId: number) => Promise<void>;
+  /**
+   * URLs the Widget sent the page to outside itself, in order, such as Ledger
+   * Live's `ledgerlive://earn`. Harness only: the legacy adapter cancels and
+   * records the page's navigations; the next one reads the
+   * `ExternalNavigation` fake.
+   */
+  readonly externalNavigations: () => ReadonlyArray<string>;
   readonly unmount: () => Promise<void>;
 };
 

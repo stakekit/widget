@@ -9,6 +9,8 @@ One row per test file of the old package (`packages/widget/tests`, paths relativ
 
 A journey (a file ported into `tests/journeys`, which runs on both `journeys-legacy` and `journeys-next`) also records whether it passes on `journeys-next`: `pending`, or `passes` once the issue that ports its area makes it pass. Every other row leaves that column empty.
 
+Journeys written in `widget-next` with no old test file behind them are listed under [New journeys](#new-journeys) with the same `journeys-next` state; the check also fails while a journey file has no row in either table.
+
 Whoever merges `main` adds a `pending` row for every new old test file and updates rows for deleted ones. Cutover needs no `pending` status and no `pending` journey.
 
 | Old test file                                                                               | Status                                                                                                                                      | journeys-next |
@@ -370,3 +372,15 @@ Whoever merges `main` adds a `pending` row for every new old test file and updat
 | `tests/utils/pointer-isolation.browser.test.ts`                                             | pending                                                                                                                                     |               |
 | `tests/utils/test-extend.dom.test.ts`                                                       | pending                                                                                                                                     |               |
 | `tests/utils/test-kits.test.ts`                                                             | pending                                                                                                                                     |               |
+
+## New journeys
+
+Added before porting (issue 03); the issue that ports each area makes it pass on `journeys-next`.
+
+| New journey                                               | journeys-next |
+| --------------------------------------------------------- | ------------- |
+| `tests/journeys/geo-blocking.browser.test.ts`             | pending       |
+| `tests/journeys/ledger-live-redirect.browser.test.ts`     | pending       |
+| `tests/journeys/page-views.browser.test.ts`               | pending       |
+| `tests/journeys/wallet-modal-steps-aside.browser.test.ts` | pending       |
+| `tests/journeys/zerion-chain-picker.browser.test.ts`      | pending       |
