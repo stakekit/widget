@@ -6,6 +6,7 @@ import { defineConfig, mergeConfig } from "vite";
 // wallet and Zama dependencies the root now bundles need them (issue 05).
 import { hostBundlerOutputPlugin } from "../../widget/vite/host-bundler-output.ts";
 import { optionalPeerDependenciesPlugin } from "../../widget/vite/optional-peer-dependencies.ts";
+import { chunkRelativeAssetUrls } from "../../widget/vite/vite.config.base.ts";
 import { splitStylexCssPlugin } from "./split-css.ts";
 import { stylexPlugin } from "./stylex.ts";
 import { baseConfig, packageRoot } from "./vite.config.base.ts";
@@ -20,6 +21,11 @@ import { baseConfig, packageRoot } from "./vite.config.base.ts";
 export default defineConfig(
   mergeConfig(baseConfig, {
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    // Asset and worker URLs relative to the chunk that loads them
+    // (`new URL("./…", import.meta.url)`), which host bundlers such as
+    // Turbopack and webpack resolve and copy; an absolute `/assets/…` URL
+    // breaks them (Zama's encrypt worker).
+    experimental: chunkRelativeAssetUrls,
     plugins: [
       stylexPlugin("build"),
       splitStylexCssPlugin(),

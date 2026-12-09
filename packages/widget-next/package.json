@@ -38,6 +38,7 @@
     "@effect/atom-react": "catalog:",
     "@effect/ui-devtools": "catalog:",
     "@effect/vitest": "catalog:",
+    "@msw/playwright": "catalog:",
     "@mswjs/interceptors": "catalog:",
     "@radix-ui/react-dialog": "catalog:",
     "@stylexjs/eslint-plugin": "catalog:",

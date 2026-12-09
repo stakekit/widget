@@ -11,8 +11,9 @@
  * network picker; picking a network called `switchChain`, which answered with
  * `yield-chain-state`; the footer button is slotted, shows and calls
  * `openHelp`; and no page error, console error, `yield-config-error`,
- * `yield-error` or request outside the host's origin happened. The CDN host's
- * unpkg URL is answered from the packed `dist`.
+ * `yield-error` or unmocked request happened. API calls are answered from the
+ * widget's MSW fixtures (`tests/mocks`); the CDN host's unpkg URL is answered
+ * from the packed `dist`.
  *
  * Run via `mise run test:smoke:widget-next`, which builds `dist` first
  * (`build:widget-next`); this script does not rebuild it.
@@ -26,9 +27,13 @@ import { extname, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 
+import { defineNetworkFixture } from "@msw/playwright";
 import { type Browser, chromium } from "playwright";
+import { runnerImport } from "vite";
 
 import type { YieldWidgetElement } from "../../src/public-api/element.ts";
+import type * as MockHandlers from "../../tests/mocks/handlers.ts";
+import { baseConfig } from "../../vite/vite.config.base.ts";
 import { installPackedPackage } from "../pack.ts";
 import { packageRoot } from "../paths.ts";
 import {
@@ -306,8 +311,29 @@ const answerCdnRequest = async (url: string) => {
   };
 };
 
+type GetMockHandlers = typeof MockHandlers.getHandlers;
+
+/**
+ * The widget's MSW fixtures, loaded through Vite in production mode, so
+ * `import.meta.env` resolves the API URLs as the package build did.
+ */
+const loadMockHandlers = async (): Promise<GetMockHandlers> => {
+  const { module } = await runnerImport<typeof MockHandlers>(
+    join(packageRoot, "tests/mocks/handlers.ts"),
+    {
+      configFile: false,
+      root: packageRoot,
+      mode: "production",
+      logLevel: "error",
+      resolve: baseConfig.resolve,
+    }
+  );
+  return module.getHandlers;
+};
+
 const checkHost = async (
   browser: Browser,
+  getMockHandlers: GetMockHandlers,
   host: ExampleHost,
   url: string
 ): Promise<ReadonlyArray<string>> => {
@@ -316,16 +342,14 @@ const checkHost = async (
   const context = await browser.newContext();
   try {
     const origin = new URL(url).origin;
-    // Registered first, so it runs last: requests no other route answered.
-    await context.route("**/*", async (route) => {
-      const requested = route.request().url();
-      if (new URL(requested).origin === origin) {
-        await route.continue();
-        return;
-      }
-      failures.push(`request outside the host: ${requested}`);
-      await route.abort("blockedbyclient");
-    });
+    // Registered first, so it runs last. HTTP never goes unhandled: the
+    // fixtures' catch-all answers an unmocked request with 500, and lets the
+    // host's own assets through.
+    await defineNetworkFixture({
+      context,
+      handlers: getMockHandlers(() => origin),
+      skipAssetRequests: false,
+    }).enable();
     await context.route(`${cdnDistUrl}**`, async (route) => {
       await route.fulfill(await answerCdnRequest(route.request().url()));
     });
@@ -337,6 +361,13 @@ const checkHost = async (
     );
     await context.addInitScript(recordWidgetEvents);
     const page = await context.newPage();
+    page.on("response", (response) => {
+      if (response.status() === 500) {
+        failures.push(
+          `unmocked request: ${response.request().method()} ${response.url()}`
+        );
+      }
+    });
     page.on("pageerror", (error) => {
       failures.push(`page error: ${error.stack ?? error.message}`);
     });
@@ -434,6 +465,7 @@ const main = async () => {
   await assertHostsResolvePackedWidget();
   await buildHosts();
 
+  const getMockHandlers = await loadMockHandlers();
   const browser = await chromium.launch();
   const failed: Array<string> = [];
   try {
@@ -443,7 +475,12 @@ const main = async () => {
           ? await serveStatic(host.serve.directory)
           : await startNext(host);
       try {
-        const failures = await checkHost(browser, host, running.url);
+        const failures = await checkHost(
+          browser,
+          getMockHandlers,
+          host,
+          running.url
+        );
         if (failures.length === 0) {
           log(`PASS ${host.label}`);
         } else {
