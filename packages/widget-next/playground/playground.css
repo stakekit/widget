@@ -257,3 +257,10 @@ body[data-theme="light"] .pg-chain-picker {
     13px / 1.4 system-ui,
     sans-serif;
 }
+
+/* Each Case's own frame, as wide as the gallery and as tall as the Case. */
+.pg-case {
+  display: block;
+  width: 100%;
+  border: 0;
+}

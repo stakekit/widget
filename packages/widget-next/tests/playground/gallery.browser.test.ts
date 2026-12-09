@@ -15,16 +15,21 @@ const mountGallery = Effect.gen(function* () {
   return container;
 });
 
-/** The theme roots the gallery mounted its Cases in, once all are there. */
+/**
+ * The theme roots the gallery mounted its Cases in, each in its own frame,
+ * once all are there.
+ */
 const themeRoots = (container: Element) =>
   Effect.promise(() =>
     vi.waitFor(() => {
-      const roots = [...container.querySelectorAll(".pg-case")].flatMap(
-        (element) => {
-          const root = element.shadowRoot?.querySelector("[data-sk-root]");
-          return root?.firstElementChild ? [root] : [];
-        }
-      );
+      const roots = [
+        ...container.querySelectorAll<HTMLIFrameElement>(".pg-case"),
+      ].flatMap((frame) => {
+        const root = frame.contentDocument
+          ?.querySelector(".pg-case-host")
+          ?.shadowRoot?.querySelector("[data-sk-root]");
+        return root?.firstElementChild ? [root] : [];
+      });
       if (roots.length !== designSystemCases.length) {
         throw new Error(`${String(roots.length)} Cases mounted`);
       }
