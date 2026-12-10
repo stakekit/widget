@@ -30,8 +30,5 @@ export default {
     "@effect/language-service",
     // `gen:api` runs the generator's `openapigen` binary.
     "@effect/openapi-generator",
-    // React 18's types, which `check:package-types` links into a consumer by
-    // path.
-    "@types/react-18",
   ],
 } satisfies KnipConfig;

@@ -16,20 +16,6 @@ run = "pnpm --filter @stakekit/widget build"
 sources = ["@group:widget-build"]
 outputs = ["packages/widget/dist"]
 
-# @stakekit/widget-react: tsc's `dist` with its `"use client"` directive. It
-# compiles against the widget's built declarations.
-["build:widget-react"]
-depends = ["build:widget"]
-run = "pnpm --filter @stakekit/widget-react build"
-sources = ["@group:widget-react", "@group:widget-build"]
-outputs = ["packages/widget-react/dist"]
-
-["lint:widget-react"]
-depends = ["build:widget"]
-run = "pnpm --filter @stakekit/widget-react lint"
-sources = ["@group:widget-react", "@group:widget-build"]
-outputs = []
-
 ["lint:widget"]
 run = "pnpm --filter @stakekit/widget lint"
 sources = ["@group:widget"]
@@ -74,108 +60,11 @@ run = "pnpm --filter @stakekit/widget test:journeys"
 sources = ["@group:widget"]
 outputs = []
 
-# The React wrapper against the built element, on React 19 and 18: Chromium
-# and server rendering.
-["test:widget-react"]
-depends = ["build:widget"]
-wait_for = ["test:browser", "test:dist", "test:journeys"]
-run = "pnpm --filter @stakekit/widget-react test"
-sources = ["@group:widget-react", "@group:widget-build"]
-outputs = []
-
-# Builds the example hosts (`packages/examples`) against `dist` and the
-# wrappers' builds, and loads them in Chromium.
+# Builds the example hosts (`packages/examples`) against `dist` and loads
+# them in Chromium.
 ["test:smoke"]
-depends = [
-  "build:widget",
-  "build:widget-angular",
-  "build:widget-react",
-  "build:widget-svelte",
-  "build:widget-vue",
-]
-wait_for = [
-  "test:browser",
-  "test:dist",
-  "test:journeys",
-  "test:widget-angular",
-  "test:widget-react",
-]
+depends = ["build:widget"]
+wait_for = ["test:browser", "test:dist", "test:journeys"]
 run = "pnpm --filter @stakekit/widget test:smoke"
-sources = [
-  "@group:widget",
-  "@group:widget-angular",
-  "@group:widget-react",
-  "@group:widget-svelte",
-  "@group:widget-vue",
-  "@group:examples",
-]
-outputs = []
-
-# @stakekit/widget-angular: regenerates its bindings from the built widget,
-# then builds it with @angular/build:library (partial Ivy).
-["build:widget-angular"]
-depends = ["build:widget"]
-run = "pnpm --filter @stakekit/widget-angular build"
-sources = ["@group:widget-angular"]
-outputs = ["packages/widget-angular/dist"]
-
-# oxlint with type checking, then ngc with strict templates.
-["lint:widget-angular"]
-depends = ["build:widget"]
-run = "pnpm --filter @stakekit/widget-angular lint"
-sources = ["@group:widget-angular"]
-outputs = []
-
-# The directive in Chromium (TestBed through `ng test`) and the
-# template type checks in Node.
-["test:widget-angular"]
-depends = ["build:widget"]
-wait_for = ["test:browser", "test:dist", "test:journeys"]
-run = "pnpm --filter @stakekit/widget-angular test"
-sources = ["@group:widget-angular"]
-outputs = []
-
-# @stakekit/widget-svelte: `.svelte` files and their types (`svelte-package`).
-["build:widget-svelte"]
-run = "pnpm --filter @stakekit/widget-svelte build"
-sources = ["@group:widget-svelte"]
-outputs = ["packages/widget-svelte/dist"]
-
-# oxlint with type checking, then svelte-check over the component and the
-# typed usage fixtures, against the built widget's declarations.
-["lint:widget-svelte"]
-depends = ["build:widget"]
-run = "pnpm --filter @stakekit/widget-svelte lint"
-sources = ["@group:widget-build", "@group:widget-svelte"]
-outputs = []
-
-# The component with the built element in Chromium.
-["test:widget-svelte"]
-depends = ["build:widget"]
-wait_for = ["test:browser", "test:dist", "test:journeys", "test:smoke"]
-run = "pnpm --filter @stakekit/widget-svelte test"
-sources = ["@group:widget", "@group:widget-svelte"]
-outputs = []
-
-# @stakekit/widget-vue (packages/widget-vue): the Vue wrapper, built against
-# the widget's `dist`.
-["build:widget-vue"]
-depends = ["build:widget"]
-run = "pnpm --filter @stakekit/widget-vue build"
-sources = ["@group:widget-vue", "@group:widget-build"]
-outputs = ["packages/widget-vue/dist"]
-
-# oxlint and type checks, and vue-tsc over the template type test.
-["lint:widget-vue"]
-depends = ["build:widget"]
-run = "pnpm --filter @stakekit/widget-vue lint"
-sources = ["@group:widget-vue", "@group:widget-build"]
-outputs = []
-
-# Its Chromium tests against the real element, and its server render in Node.
-["test:widget-vue"]
-depends = ["build:widget"]
-wait_for = ["test:browser", "test:dist", "test:journeys"]
-run = "pnpm --filter @stakekit/widget-vue test"
-sources = ["@group:widget-vue", "@group:widget-build"]
+sources = ["@group:widget", "@group:examples"]
 outputs = []

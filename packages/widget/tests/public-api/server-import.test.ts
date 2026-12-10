@@ -14,8 +14,8 @@ describe("in Node, without a DOM", { timeout: 60_000 }, () => {
     // does not throw, which a static import would turn into a load error.
     const root = await import("../../src/index.ts");
 
-    expect(root.yieldWidgetProperties).toContain("apiKey");
-    expect(root.yieldWidgetEvents["yield-track"]).toBe("track");
+    expect(root.defineYieldWidget).toBeTypeOf("function");
+    expect(root.EvmChainIds).toBeTypeOf("object");
   });
 
   it("imports /define without defining anything", async () => {

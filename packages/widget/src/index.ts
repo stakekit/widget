@@ -5,23 +5,15 @@
  * the implementation against the hand-written contract.
  */
 import { defineYieldWidget as defineImplementation } from "./app/element/define.ts";
-import type {
-  DefineYieldWidget,
-  YieldWidgetEventNames,
-  YieldWidgetProperty,
-} from "./public-api/element.js";
-import { hostConfigurationFields } from "./services/config/host-configuration.ts";
+import type { DefineYieldWidget } from "./public-api/element.js";
 
 export type {
   DefineYieldWidget,
   YieldWidgetConfigurationIssue,
   YieldWidgetElement,
   YieldWidgetElementConstructor,
-  YieldWidgetEventDetails,
   YieldWidgetEventMap,
-  YieldWidgetEventNames,
   YieldWidgetHelpType,
-  YieldWidgetProperty,
 } from "./public-api/element.js";
 export type {
   ActionMeta,
@@ -76,25 +68,7 @@ export {
 
 /**
  * Defines `<yield-widget>` and returns its class. The root exports the
- * element's type only, re-exported as declared, so the types a wrapper
- * library emits name it through the package root.
+ * element's type only, re-exported as declared, so the types a host library
+ * emits name it through the package root.
  */
 export const defineYieldWidget: DefineYieldWidget = defineImplementation;
-
-/**
- * Every Host Configuration field, one `<yield-widget>` property each. The
- * framework wrappers declare their inputs from it.
- */
-export const yieldWidgetProperties: ReadonlyArray<YieldWidgetProperty> =
-  hostConfigurationFields;
-
-/** Each `yield-*` event and its name in the framework wrappers. */
-export const yieldWidgetEvents: YieldWidgetEventNames = {
-  "yield-track": "track",
-  "yield-page-view": "pageView",
-  "yield-mount-animation-complete": "mountAnimationComplete",
-  "yield-chain-state": "chainState",
-  "yield-config-error": "configError",
-  "yield-config-warning": "configWarning",
-  "yield-error": "error",
-};

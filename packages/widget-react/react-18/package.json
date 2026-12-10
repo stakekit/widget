@@ -1,9 +1,0 @@
-{
-  "name": "@stakekit/widget-react-react-18",
-  "private": true,
-  "description": "React 18 for @stakekit/widget-react's tests: its vitest config aliases react and react-dom here.",
-  "dependencies": {
-    "react": "catalog:react18",
-    "react-dom": "catalog:react18"
-  }
-}

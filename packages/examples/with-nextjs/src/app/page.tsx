@@ -1,4 +1,4 @@
-import { Widget } from "./widget/widget.tsx";
+import { Widget } from "./widget/index.tsx";
 
 export default function Home() {
   return <Widget />;

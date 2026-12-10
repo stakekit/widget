@@ -59,10 +59,6 @@ Run pnpm through the version pinned by mise: `mise exec -- pnpm ...`. Root
   (`tests/journeys`): the Widget mounted as a host mounts it, through
   `mountWidget` (`tests/journeys/support/mount-widget.ts`), against the
   widget's MSW fixtures.
-- `pnpm --filter @stakekit/widget-react test` — the React wrapper
-  (`packages/widget-react`) against the built element, on React 19 and, through
-  the `react-18` fixture package, React 18: Chromium tests and server
-  rendering in Node. Build the widget first (`mise run test:widget-react` does).
 - `pnpm check-hygiene` — dependency-cruiser, Knip, jscpd duplication of
   source and of tests, and the translation files (English and French hold the
   same keys and placeholders; no key goes unread); run after changing the
@@ -154,12 +150,11 @@ browser command (`tests/support/emulated-media.ts`), never through `cdp()`.
 - A change hosts must act on or will notice goes into the README's Upgrading
   section in the same change (`docs/releases.md`).
 - Treat `.repos/` as read-only reference material and never import from it.
-  React appears only in the React wrapper (`packages/widget-react`), the
-  example hosts (`packages/examples/with-vite`, `with-nextjs`) and the widget's
-  test host pages (`tests/journeys/support/react-hosts`) that place the widget
-  inside React dialog libraries; those pages use `createElement`, so the
-  widget compiles no JSX, and the React lint rules apply only to them, the
-  wrapper and the example hosts.
+  React appears only in the example hosts (`packages/examples/with-vite`,
+  `with-nextjs`) and in the widget's test host pages
+  (`tests/journeys/support/react-hosts`) that place the widget inside React
+  dialog libraries; those pages use `createElement`, so the widget compiles no
+  JSX, and the React lint rules apply only to them and the example hosts.
 
 ## Documentation
 

@@ -47,7 +47,7 @@ const staticOutput = (name: string, output: string) =>
   ({ _tag: "Static", directory: join(examplesRoot, name, output) }) as const;
 
 export const exampleHosts: ReadonlyArray<ExampleHost> = [
-  host("with-vite", "Vite and React (@stakekit/widget-react)", {
+  host("with-vite", "Vite and React 19", {
     apiKey: smokeApiKey,
     installsWidget: true,
     serve: staticOutput("with-vite", "dist"),
@@ -56,16 +56,6 @@ export const exampleHosts: ReadonlyArray<ExampleHost> = [
     apiKey: smokeApiKey,
     installsWidget: true,
     serve: { _tag: "Next" },
-  }),
-  host("with-svelte", "Vite and Svelte 5", {
-    apiKey: smokeApiKey,
-    installsWidget: true,
-    serve: staticOutput("with-svelte", "dist"),
-  }),
-  host("with-vue", "Vite and Vue (@stakekit/widget-vue)", {
-    apiKey: smokeApiKey,
-    installsWidget: true,
-    serve: staticOutput("with-vue", "dist"),
   }),
   host("with-angular", "Angular", {
     apiKey: smokeApiKey,

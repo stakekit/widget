@@ -7,8 +7,6 @@ node_modules/
 build/
 dist/
 .next/
-# svelte-package's staging directory
-.svelte-kit/
 out/
 .cache/
 coverage/

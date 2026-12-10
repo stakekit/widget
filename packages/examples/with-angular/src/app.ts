@@ -1,24 +1,33 @@
-import { Component, computed, signal } from "@angular/core";
+import {
+  Component,
+  computed,
+  CUSTOM_ELEMENTS_SCHEMA,
+  signal,
+} from "@angular/core";
 import {
   EvmChainIds,
   type SKAppearance,
   type SupportedSKChainIds,
-  type YieldWidgetEventDetails,
+  type YieldWidgetElement,
+  type YieldWidgetEventMap,
 } from "@stakekit/widget";
-import { YieldWidgetDirective } from "@stakekit/widget-angular";
 
 import { demoWallet } from "./demo-wallet";
 
 // Replaced at build time from `VITE_API_KEY` by `ng build --define`.
 declare const SK_API_KEY: string;
 
+type ChainState = YieldWidgetEventMap["yield-chain-state"]["detail"];
+
 @Component({
   selector: "app-root",
-  imports: [YieldWidgetDirective],
+  // <yield-widget> is a custom element: Angular binds its properties and
+  // events as it does a native element's.
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <label>
       Wallet network
-      <select #network (change)="widget.switchChain(+network.value)">
+      <select (change)="selectNetwork(widget, $event)">
         @for (chainId of chainState()?.chainIds ?? []; track chainId) {
           <option
             [value]="chainId"
@@ -30,14 +39,14 @@ declare const SK_API_KEY: string;
       </select>
     </label>
     <yield-widget
-      #widget="yieldWidget"
+      #widget
       [apiKey]="apiKey"
       layout="dashboard"
       [appearance]="appearance"
       [externalProviders]="wallet()"
-      (chainState)="chainState.set($event)"
-      (track)="log('track', $event)"
-      (pageView)="log('page view', $event)"
+      (yield-chain-state)="onChainState($event)"
+      (yield-track)="log('track', $event)"
+      (yield-page-view)="log('page view', $event)"
     >
       <button
         slot="footer"
@@ -59,11 +68,21 @@ export class App {
   readonly wallet = computed(() =>
     demoWallet(this.walletChain(), (chainId) => this.walletChain.set(chainId))
   );
-  readonly chainState = signal<YieldWidgetEventDetails["chainState"] | null>(
-    null
-  );
+  readonly chainState = signal<ChainState | null>(null);
 
-  log(label: string, detail: unknown) {
-    console.log(label, detail);
+  selectNetwork(widget: YieldWidgetElement, event: Event) {
+    if (event.target instanceof HTMLSelectElement) {
+      widget.switchChain(Number(event.target.value));
+    }
+  }
+
+  onChainState(event: Event) {
+    this.chainState.set(
+      (event as YieldWidgetEventMap["yield-chain-state"]).detail
+    );
+  }
+
+  log(label: string, event: Event) {
+    console.log(label, (event as CustomEvent).detail);
   }
 }

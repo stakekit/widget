@@ -5,51 +5,12 @@
   "include-v-in-tag": false,
   "tag-separator": "@",
   "pull-request-title-pattern": "ci(release): release${component} ${version}",
-  "group-pull-request-title-pattern": "ci(release): release ${branch}",
   "packages": {
     "packages/widget": {
       "release-type": "node",
       "package-name": "@stakekit/widget",
       "component": "@stakekit/widget",
       "release-as": "1.0.0"
-    },
-    "packages/widget-react": {
-      "release-type": "node",
-      "package-name": "@stakekit/widget-react",
-      "component": "@stakekit/widget-react",
-      "release-as": "1.0.0"
-    },
-    "packages/widget-vue": {
-      "release-type": "node",
-      "package-name": "@stakekit/widget-vue",
-      "component": "@stakekit/widget-vue",
-      "release-as": "1.0.0"
-    },
-    "packages/widget-svelte": {
-      "release-type": "node",
-      "package-name": "@stakekit/widget-svelte",
-      "component": "@stakekit/widget-svelte",
-      "release-as": "1.0.0"
-    },
-    "packages/widget-angular": {
-      "release-type": "node",
-      "package-name": "@stakekit/widget-angular",
-      "component": "@stakekit/widget-angular",
-      "release-as": "1.0.0"
     }
-  },
-  "plugins": [
-    {
-      "type": "linked-versions",
-      "groupName": "widget",
-      "components": [
-        "@stakekit/widget",
-        "@stakekit/widget-react",
-        "@stakekit/widget-vue",
-        "@stakekit/widget-svelte",
-        "@stakekit/widget-angular"
-      ],
-      "merge": false
-    }
-  ]
+  }
 }

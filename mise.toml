@@ -52,38 +52,6 @@ widget-build = [
   "!packages/widget/**/.DS_Store",
   "@group:workspace",
 ]
-# @stakekit/widget-react; it builds and tests against the built widget.
-widget-react = [
-  "packages/widget-react/{src,tests,scripts}/**",
-  "packages/widget-react/*.{json,ts}",
-  "packages/widget-react/.oxlintrc.json",
-  "packages/widget-react/react-18/package.json",
-  "!packages/widget-react/**/.DS_Store",
-  "@group:workspace",
-]
-# @stakekit/widget-svelte: its source, tests and configs.
-widget-svelte = [
-  "packages/widget-svelte/{src,tests}/**",
-  "packages/widget-svelte/*.{json,ts,js}",
-  "!packages/widget-svelte/**/.DS_Store",
-  "@group:workspace",
-]
-# The Vue wrapper; it builds and tests against the built widget.
-widget-vue = [
-  "packages/widget-vue/{src,tests}/**",
-  "packages/widget-vue/*.{json,ts}",
-  "packages/widget-vue/.oxlintrc.json",
-  "!packages/widget-vue/**/.DS_Store",
-  "@group:workspace",
-]
-# @stakekit/widget-angular; it builds against the built widget.
-widget-angular = [
-  "packages/widget-angular/{src,scripts,tests}/**",
-  "packages/widget-angular/*.{json,ts}",
-  "packages/widget-angular/.oxlintrc.json",
-  "!packages/widget-angular/**/.DS_Store",
-  "@group:widget-build",
-]
 # The example hosts; they bundle the built widget.
 examples = [
   "packages/examples/*/{src,public}/**",
@@ -133,16 +101,8 @@ description = "Known advisories in the locked dependencies"
 run = "pnpm audit"
 
 [tasks.lint]
-description = "Formatting, widget, wrapper and workflow lint"
-depends = [
-  "lint:format",
-  "lint:widget",
-  "lint:widget-angular",
-  "lint:widget-react",
-  "lint:widget-svelte",
-  "lint:widget-vue",
-  "lint:workflows",
-]
+description = "Formatting, widget and workflow lint"
+depends = ["lint:format", "lint:widget", "lint:workflows"]
 
 [tasks.format]
 run = "pnpm exec oxfmt ."
@@ -151,27 +111,17 @@ run = "pnpm exec oxfmt ."
 run = "pnpm --recursive run clean"
 
 [tasks.build]
-description = "The package builds and their checks"
-depends = [
-  "build:widget",
-  "build:widget-angular",
-  "build:widget-react",
-  "build:widget-svelte",
-  "build:widget-vue",
-]
+description = "The package build and its checks (build:widget)"
+depends = ["build:widget"]
 
 [tasks.test]
-description = "Widget unit, browser, dist, journey, wrapper and example-host smoke tests"
+description = "Widget unit, browser, dist, journey and example-host smoke tests"
 depends = [
   "test:unit",
   "test:browser",
   "test:dist",
   "test:journeys",
   "test:smoke",
-  "test:widget-angular",
-  "test:widget-react",
-  "test:widget-svelte",
-  "test:widget-vue",
 ]
 
 # The widget in Chromium against the performance budgets in

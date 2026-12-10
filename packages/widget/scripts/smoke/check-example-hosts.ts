@@ -18,9 +18,8 @@
  * widget's MSW fixtures (`tests/mocks`); the CDN host's unpkg URL is answered
  * from `dist`.
  *
- * Run via `mise run test:smoke`, which builds `dist` first (`build:widget`,
- * and the wrappers the hosts use: `build:widget-vue`); this script does not
- * rebuild them.
+ * Run via `mise run test:smoke`, which builds `dist` first (`build:widget`);
+ * this script does not rebuild it.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";

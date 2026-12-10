@@ -1,9 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "noEmit": false,
-    "incremental": false,
-    "types": ["vitest/globals"]
-  },
-  "include": ["src"]
-}
