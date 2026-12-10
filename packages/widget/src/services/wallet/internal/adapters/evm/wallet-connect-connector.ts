@@ -401,17 +401,23 @@ export const walletConnectConnector = (
         const chain = config.chains.find((x) => x.id === chainId);
         if (!chain) throw new SwitchChainError(new ChainNotConfiguredError());
 
-        const changed = Promise.withResolvers<void>();
-        const listener = (change: { chainId?: number | undefined }) => {
-          if (change.chainId === chainId) {
-            config.emitter.off("change", listener);
-            changed.resolve();
-          }
-        };
+        let listener: (change: {
+          chainId?: number | undefined;
+        }) => void = () => {};
+        // A Promise constructor: `Promise.withResolvers` is above the browser
+        // floor (Safari 17.4, Chrome 119).
+        const changed = new Promise<void>((resolve) => {
+          listener = (change) => {
+            if (change.chainId === chainId) {
+              config.emitter.off("change", listener);
+              resolve();
+            }
+          };
+        });
         try {
           config.emitter.on("change", listener);
           await Promise.all([
-            changed.promise,
+            changed,
             provider.request({
               method: "wallet_switchEthereumChain",
               params: [{ chainId: numberToHex(chainId) }],

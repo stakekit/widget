@@ -39,12 +39,20 @@ const holdsNoSession = (stored: unknown) => {
   }
 };
 
-const settled = <T>(request: IDBRequest<T>) => {
-  const { promise, resolve, reject } = Promise.withResolvers<T>();
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
-  return promise;
-};
+// Plain Promise constructors: `Promise.withResolvers` (Safari 17.4, Chrome
+// 119) is above the browser floor.
+const settled = <T>(request: IDBRequest<T>) =>
+  new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+const completed = (tx: IDBTransaction) =>
+  new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
 
 /**
  * The WalletConnect database, or `undefined` when the origin has none:
@@ -80,10 +88,7 @@ const clearIdleWalletConnectClients = async (factory: IDBFactory) => {
     if (!db.objectStoreNames.contains(walletConnectStore)) return;
     const tx = db.transaction(walletConnectStore, "readwrite");
     const store = tx.objectStore(walletConnectStore);
-    const done = Promise.withResolvers<void>();
-    tx.oncomplete = () => done.resolve();
-    tx.onerror = () => done.reject(tx.error);
-    tx.onabort = () => done.reject(tx.error);
+    const done = completed(tx);
     const deleteIdle = async () => {
       const keys = await settled(store.getAllKeys());
       for (const prefix of Object.values(walletConnectStoragePrefixes)) {
@@ -94,7 +99,7 @@ const clearIdleWalletConnectClients = async (factory: IDBFactory) => {
       }
     };
     // A failed request aborts the transaction: both outcomes are awaited.
-    await Promise.all([deleteIdle(), done.promise]);
+    await Promise.all([deleteIdle(), done]);
   } finally {
     db.close();
   }
