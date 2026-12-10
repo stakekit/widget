@@ -1,10 +1,10 @@
-import plugin from "../../../scripts/oxlint/widget-plugin";
-import { ruleRunner, tester, widget } from "./rule-tester";
+import plugin from "../../../scripts/oxlint/widget-plugin.ts";
+import { root, ruleRunner } from "./rule-tester.ts";
 
-const source = `${widget}src/features/earn/state/page.ts`;
-const component = `${widget}src/features/earn/ui/page.tsx`;
-const testFile = `${widget}tests/features/earn/page.test.ts`;
-const generated = `${widget}src/generated/api/yield.ts`;
+const source = `${root}src/features/earn/model/page.ts`;
+const component = `${root}src/features/earn/components/page.ts`;
+const testFile = `${root}tests/features/earn/page.test.ts`;
+const generated = `${root}src/generated/api/yield.ts`;
 
 const run = ruleRunner(plugin.rules);
 
@@ -47,7 +47,7 @@ run("no-direct-bignumber-construction", {
   outOfScope: [
     {
       code: 'const amount = new BigNumber("1.5")',
-      filename: `${widget}src/domain/finance/exact-decimal.ts`,
+      filename: `${root}src/domain/finance/exact-decimal.ts`,
     },
     { code: 'const amount = new BigNumber("1.5")', filename: testFile },
   ],
@@ -73,11 +73,7 @@ run("no-direct-date-format", {
   outOfScope: [
     {
       code: "const label = DateTime.format(value, { locale })",
-      filename: `${widget}src/shared/lib/date.ts`,
-    },
-    {
-      code: "const label = DateTime.format(value, { locale })",
-      filename: `${widget}tests/generated/fixtures.ts`,
+      filename: `${root}src/shared/lib/date.ts`,
     },
   ],
 });
@@ -103,14 +99,14 @@ run("no-direct-number-format", {
   outOfScope: [
     {
       code: "const label = value.toFormat()",
-      filename: `${widget}src/shared/lib/number-format.ts`,
+      filename: `${root}src/shared/lib/number-format.ts`,
     },
     { code: "const label = value.toFormat()", filename: generated },
   ],
 });
 
 run("no-financial-finite-from-string", {
-  filename: `${widget}src/domain/borrow/catalog/market.ts`,
+  filename: `${root}src/domain/borrow/catalog/market.ts`,
   message:
     "Decode financial fields with ExactDecimal or ExactBaseUnitAmount, not Schema.FiniteFromString.",
   valid: [
@@ -122,48 +118,8 @@ run("no-financial-finite-from-string", {
   outOfScope: [
     {
       code: "const amount = Schema.FiniteFromString",
-      filename: `${widget}src/domain/settings/model.ts`,
+      filename: `${root}src/domain/settings/model.ts`,
     },
-  ],
-});
-
-run("no-manual-memo", {
-  filename: component,
-  message:
-    'React Compiler memoizes components and hooks; remove useMemo, useCallback, and memo. Only functions that opt out with a "use no memo" directive may memoize by hand.',
-  valid: [
-    "const total = items.length * price",
-    'const memo = { note: "useMemo" }',
-    "transaction.memo(value)",
-    `const List = () => {
-      "use no memo";
-      const end = useMemo(() => items.at(-1), [items]);
-      return end;
-    };`,
-    `function List() {
-      "use no memo";
-      const onScroll = useCallback(() => load(), [load]);
-      return onScroll;
-    }`,
-  ],
-  invalid: [
-    "const total = useMemo(() => items.length * price, [items, price])",
-    "const total = React.useMemo(() => items.length, [items])",
-    "const onClick = useCallback(() => submit(), [submit])",
-    "const onClick = React.useCallback(() => submit(), [submit])",
-    "export const Row = memo((props: Props) => <div>{props.label}</div>)",
-    "export const Row = React.memo(function Row() { return null; })",
-    `const List = () => {
-      const end = useMemo(() => items.at(-1), [items]);
-      return end;
-    };`,
-    `const List = () => {
-      const label = "use no memo";
-      return useMemo(() => label, [label]);
-    };`,
-  ],
-  outOfScope: [
-    { code: "const total = useMemo(() => 1, [])", filename: testFile },
   ],
 });
 
@@ -186,7 +142,7 @@ run("no-source-less-type-export", {
   outOfScope: [
     {
       code: 'import type { Model } from "./model"\nexport type { Model }',
-      filename: `${widget}src/index.package.ts`,
+      filename: `${root}src/index.ts`,
     },
   ],
 });
@@ -206,18 +162,18 @@ run("no-tonumber-outside-representation", {
   outOfScope: [
     {
       code: "const value = amount.toNumber()",
-      filename: `${widget}src/shared/lib/formatters.ts`,
+      filename: `${root}src/shared/lib/formatters.ts`,
     },
     {
       code: "const value = amount.toNumber()",
-      filename: `${widget}src/domain/finance/exact.ts`,
+      filename: `${root}src/domain/finance/exact.ts`,
     },
     { code: "const value = amount.toNumber()", filename: testFile },
   ],
 });
 
 run("no-unbranded-domain-identifier", {
-  filename: `${widget}src/domain/earn/yield.ts`,
+  filename: `${root}src/domain/earn/yield.ts`,
   message:
     "Use a brand (`Schema.NonEmptyString.pipe(Schema.brand(...))`) or a literal union for identifier-like domain fields, not an unbranded string schema.",
   valid: [
@@ -244,18 +200,18 @@ run("no-unbranded-domain-identifier", {
   outOfScope: [
     {
       code: "const Model = Schema.Struct({ yieldId: Schema.String })",
-      filename: `${widget}src/services/api/yield.ts`,
+      filename: `${root}src/services/api/yield.ts`,
     },
   ],
 });
 
-const moduleInterface = `${widget}src/features/earn/index.ts`;
+const moduleInterface = `${root}src/features/earn/index.ts`;
 
 for (const filename of [
   moduleInterface,
-  `${widget}src/domain/wallet/contract.ts`,
-  `${widget}src/ui/index.ts`,
-  `${widget}src/ui/composition.ts`,
+  `${root}src/domain/wallet/contract.ts`,
+  `${root}src/ui/index.ts`,
+  `${root}src/ui/composition.ts`,
 ]) {
   run("no-wildcard-module-interface-export", {
     filename,
@@ -275,7 +231,7 @@ for (const filename of [
     outOfScope: [
       {
         code: 'export * from "./model"',
-        filename: `${widget}src/features/earn/state/index.ts`,
+        filename: `${root}src/features/earn/model/index.ts`,
       },
     ],
   });
@@ -302,14 +258,14 @@ run("no-barrel-file", {
   ],
   outOfScope: [
     moduleInterface,
-    `${widget}src/features/borrow/supply/views.ts`,
-    `${widget}src/domain/earn/contract.ts`,
-    `${widget}src/public-api/index.bundle.ts`,
-    `${widget}src/index.package.ts`,
-    `${widget}src/services/api/operations.ts`,
-    `${widget}src/resources/yields/index.ts`,
-    `${widget}src/ui/index.ts`,
-    `${widget}src/ui/composition.ts`,
+    `${root}src/features/borrow/supply/views.ts`,
+    `${root}src/domain/earn/contract.ts`,
+    `${root}src/index.ts`,
+    `${root}src/define.ts`,
+    `${root}src/services/api/operations.ts`,
+    `${root}src/queries/yields/index.ts`,
+    `${root}src/ui/index.ts`,
+    `${root}src/ui/composition.ts`,
     testFile,
   ].map((filename) => ({ code: 'export * from "./model"', filename })),
 });
@@ -318,7 +274,7 @@ run("no-blanket-disable", {
   filename: testFile,
   message: "Suppress named rules and give the reason after `--`.",
   valid: [
-    "// oxlint-disable-next-line widget/no-manual-memo -- list virtualizer reads refs\nx()",
+    "// oxlint-disable-next-line widget/no-local-storage -- the host's storage contract\nx()",
     "/* oxlint-disable typescript/no-explicit-any, no-console -- generated shim */",
     "// eslint-disable-line no-console -- debug output",
     "// oxlint-enable",
@@ -356,26 +312,8 @@ run("no-module-mock-in-shared-test", {
     'vi.doMock("../../src/services/zama/encrypt-worker")',
   ],
   outOfScope: [
-    `${widget}tests/services/zama-service.isolated.test.ts`,
-    `${widget}tests/features/earn/page.dom.test.tsx`,
-    `${widget}tests/features/earn/page.browser.test.tsx`,
+    `${root}tests/services/zama-service.isolated.test.ts`,
+    `${root}tests/features/earn/page.browser.test.ts`,
     source,
   ],
 });
-
-tester.run(
-  "no-blanket-disable in .storybook",
-  plugin.rules["no-blanket-disable"],
-  {
-    valid: [],
-    invalid: [
-      {
-        code: "/* oxlint-disable */",
-        filename: `${widget}.storybook/preview.tsx`,
-        errors: [
-          { message: "Suppress named rules and give the reason after `--`." },
-        ],
-      },
-    ],
-  }
-);

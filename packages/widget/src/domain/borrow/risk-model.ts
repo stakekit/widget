@@ -1,7 +1,7 @@
 import BigNumber from "bignumber.js";
 import { Schema } from "effect";
 
-import { MarketId, TokenId } from "./ids";
+import { MarketId, TokenId } from "./ids.ts";
 
 export type RiskUnavailableReason =
   | "conflictingParameters"

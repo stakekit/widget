@@ -2,178 +2,30 @@ import {
   Context,
   Effect,
   Equal,
-  Layer,
-  Ref,
-  Result,
-  Semaphore,
   Stream,
   Struct,
   SubscriptionRef,
 } from "effect";
 
-import type { YieldCategory } from "../../domain/earn/contract";
-import { validatorAddressIdentities } from "../../domain/earn/validator";
+import type { YieldCategory } from "../../domain/earn/contract.ts";
+import { validatorAddressIdentities } from "../../domain/earn/validator.ts";
 import {
   type ValidatorsConfig,
   yieldCategories,
-} from "../../domain/earn/yield";
-import { Network } from "../../domain/network/network";
-import type { SKHostConfiguration } from "../../public-api/react-types";
-import { config } from "../../shared/config/widget-defaults";
-import type { ExternalProviderSnapshot } from "./external-provider-snapshot";
-import { type HostProfile, variantHostProfiles } from "./host-profile";
-import type { RenamedTranslationKey } from "./legacy-translation-keys";
-import {
-  type DecodedHostConfiguration,
-  decodeHostConfiguration,
-  type HostConfigurationDeprecations,
-  type HostConfigurationWarning,
-  hostLayout,
-  type InvalidHostConfiguration,
-  type MountFixedHostSettings,
-} from "./widget-config-boundary";
-import type { WidgetConfig, WidgetLayout } from "./widget-config-model";
+} from "../../domain/earn/yield.ts";
+import { Network } from "../../domain/network/network.ts";
+import { config } from "../../shared/config/widget-defaults.ts";
+import { type DecodedHostConfiguration, hostLayout } from "./host-decode.ts";
+import { type HostProfile, variantHostProfiles } from "./host-profile.ts";
+import type { InitParams } from "./init-params.ts";
+import type { WidgetConfig, WidgetLayout } from "./widget-config-model.ts";
 
-type WidgetConfigEnvironment = Readonly<{
-  apiUrl: string;
-  borrowApiUrl: string;
+/** What a Widget Instance reads once, when the element connects. */
+export type ConnectContext = Readonly<{
+  /** The document URL the init params come from (spec §7). */
+  href: string;
+  /** Ledger Live mode: `?embed` on the document URL. */
   isLedgerLive: boolean;
-  mountAnimationStartsFinishedByDefault: boolean;
-  yieldsApiUrl: string;
-}>;
-
-export type ApplicationApiIdentity = {
-  readonly apiKey: string;
-  readonly baseUrl: string;
-  readonly borrowApiUrl: string;
-  readonly yieldsApiUrl: string;
-};
-
-type WidgetTrackingSnapshot = {
-  readonly hostTracking: HostProfile["hostTracking"];
-  readonly tracking: WidgetConfig["tracking"];
-};
-
-type WidgetWalletSnapshot = {
-  readonly chainIconMapping: WidgetConfig["chainIconMapping"];
-  readonly disableInjectedProviderDiscovery: boolean;
-  readonly externalProviderInitToken: ExternalProviderSnapshot["initToken"];
-  readonly hasExternalProvider: boolean;
-  readonly institutionalWallets: boolean;
-  readonly isLedgerLive: boolean;
-  readonly isSafe: boolean;
-  readonly mapWalletFn: WidgetConfig["mapWalletFn"];
-  readonly tonConnectManifestUrl: string | undefined;
-  readonly walletCatalogue: HostProfile["walletCatalogue"];
-  readonly walletPolicy: WidgetConfig["walletPolicy"];
-};
-
-export type WidgetBootstrapSnapshot = {
-  readonly api: ApplicationApiIdentity;
-  readonly tracking: WidgetTrackingSnapshot;
-  readonly wallet: WidgetWalletSnapshot;
-};
-
-export const selectWidgetBootstrapSnapshot = (
-  settings: WidgetConfig
-): WidgetBootstrapSnapshot => ({
-  api: {
-    apiKey: settings.apiKey,
-    baseUrl: settings.baseUrl,
-    borrowApiUrl: settings.borrowApiUrl,
-    yieldsApiUrl: settings.yieldsApiUrl,
-  },
-  tracking: {
-    hostTracking: settings.hostProfile.hostTracking,
-    tracking: settings.tracking,
-  },
-  wallet: {
-    chainIconMapping: settings.chainIconMapping,
-    disableInjectedProviderDiscovery: settings.disableInjectedProviderDiscovery,
-    externalProviderInitToken: settings.externalProviders?.initToken,
-    hasExternalProvider: settings.externalProviders !== undefined,
-    institutionalWallets:
-      settings.institutionalWallets ||
-      settings.hostProfile.forcesInstitutionalWallets,
-    isLedgerLive: settings.isLedgerLive,
-    isSafe: settings.isSafe,
-    mapWalletFn: settings.mapWalletFn,
-    tonConnectManifestUrl: settings.tonConnectManifestUrl,
-    walletCatalogue: settings.hostProfile.walletCatalogue,
-    walletPolicy: settings.walletPolicy,
-  },
-});
-
-const walletSnapshotKeys = [
-  "chainIconMapping",
-  "disableInjectedProviderDiscovery",
-  "externalProviderInitToken",
-  "hasExternalProvider",
-  "institutionalWallets",
-  "isLedgerLive",
-  "isSafe",
-  "mapWalletFn",
-  "tonConnectManifestUrl",
-  "walletCatalogue",
-  "walletPolicy",
-] as const satisfies ReadonlyArray<keyof WidgetWalletSnapshot>;
-
-type WalletConfigDifference = {
-  readonly material: ReadonlyArray<keyof WidgetWalletSnapshot>;
-  readonly opaque: ReadonlyArray<keyof WidgetWalletSnapshot>;
-};
-
-export const diffWidgetWalletConfig = (
-  next: WidgetWalletSnapshot,
-  bootstrapped: WidgetWalletSnapshot
-): WalletConfigDifference => {
-  const isOpaque = (key: keyof WidgetWalletSnapshot) =>
-    typeof next[key] === "function" || typeof bootstrapped[key] === "function";
-  const changed = walletSnapshotKeys.filter(
-    (key) => !Equal.equals(next[key], bootstrapped[key])
-  );
-
-  return {
-    material: changed.filter((key) => !isOpaque(key)),
-    opaque: changed.filter(isOpaque),
-  };
-};
-
-/**
- * Widget Configuration fields the Application Runtime Generation reads once at
- * mount (ADR 0004). Updates keep their mount values.
- */
-const mountFixedKeys = [
-  "apiKey",
-  "baseUrl",
-  "borrowApiUrl",
-  "borrowEnabled",
-  "yieldsApiUrl",
-] as const satisfies ReadonlyArray<
-  keyof WidgetConfig & keyof MountFixedHostSettings
->;
-
-type MountFixedKey = (typeof mountFixedKeys)[number];
-
-type WidgetConfigUpdateOutcome =
-  | Readonly<{
-      readonly _tag: "RejectedInvalid";
-      readonly error: InvalidHostConfiguration;
-    }>
-  | Readonly<{ readonly _tag: "Updated" }>;
-
-type WidgetConfigServiceValue = {
-  readonly current: Effect.Effect<WidgetConfig>;
-  readonly update: (
-    hostConfiguration: SKHostConfiguration
-  ) => Effect.Effect<WidgetConfigUpdateOutcome>;
-  readonly values: Stream.Stream<WidgetConfig>;
-};
-
-type NormalizedWidgetConfiguration = Readonly<{
-  config: WidgetConfig;
-  deprecations: HostConfigurationDeprecations;
-  warnings: ReadonlyArray<HostConfigurationWarning>;
 }>;
 
 /** The Dashboard Layout condenses the Earn presentation of every variant. */
@@ -182,7 +34,6 @@ const resolveHostProfile = (
   layout: WidgetLayout
 ): HostProfile => {
   const profile = variantHostProfiles[variant];
-
   return layout === "Dashboard" && !profile.earnPresentation.condensed
     ? {
         ...profile,
@@ -191,320 +42,129 @@ const resolveHostProfile = (
     : profile;
 };
 
-const normalizeWidgetConfig = (
-  hostConfiguration: DecodedHostConfiguration,
-  environment: WidgetConfigEnvironment
+/** A decoded Host Configuration with every default applied. */
+export const normalizeWidgetConfig = (
+  host: DecodedHostConfiguration,
+  isLedgerLive: boolean
 ): WidgetConfig => {
-  const borrowEnabled = hostConfiguration.borrowEnabled ?? false;
-  const layout = hostLayout(hostConfiguration);
-  const variant = hostConfiguration.variant ?? "default";
+  const layout = hostLayout(host);
+  const variant = host.variant ?? "default";
   const yieldGrouping =
-    hostConfiguration.yieldGrouping ??
-    (layout === "Dashboard" ? "category" : "flat");
-
+    host.yieldGrouping ?? (layout === "Dashboard" ? "category" : "flat");
   const yieldCategoryOrder: ReadonlyArray<YieldCategory> = [
-    ...new Set([
-      ...(hostConfiguration.yieldCategoryOrder ?? []),
-      ...yieldCategories,
-    ]),
+    ...new Set([...(host.yieldCategoryOrder ?? []), ...yieldCategories]),
   ];
-  const validatorPolicies = hostConfiguration.validatorsConfig ?? {};
+  const validatorPolicies = host.validatorsConfig ?? {};
   const validatorsConfig: ValidatorsConfig = new Map(
     [...Network.literals, "*" as const].flatMap((network) => {
       const validators = validatorPolicies[network];
       if (validators === undefined) return [];
       const policy = {
-        ...(validators.allowed
-          ? { allowed: new Set(validatorAddressIdentities(validators.allowed)) }
-          : {}),
-        ...(validators.blocked
-          ? { blocked: new Set(validatorAddressIdentities(validators.blocked)) }
-          : {}),
+        ...(validators.allowed && {
+          allowed: new Set(validatorAddressIdentities(validators.allowed)),
+        }),
+        ...(validators.blocked && {
+          blocked: new Set(validatorAddressIdentities(validators.blocked)),
+        }),
         mergePreferredWithDefault: validators.mergePreferredWithDefault ?? true,
-        ...(validators.preferred
-          ? { preferred: validatorAddressIdentities(validators.preferred) }
-          : {}),
+        ...(validators.preferred && {
+          preferred: validatorAddressIdentities(validators.preferred),
+        }),
         preferredOnly: validators.preferredOnly ?? false,
         preferredOrder: validators.preferredOrder ?? "rewardRate",
       };
       return [[network, policy] as const];
     })
   );
-  const externalProviders = hostConfiguration.externalProviders
-    ? {
-        externalProviders: {
-          ...hostConfiguration.externalProviders,
-          ...(hostConfiguration.externalProviders.supportedChainIds
-            ? {
-                supportedChainIds: [
-                  ...new Set(
-                    hostConfiguration.externalProviders.supportedChainIds
-                  ),
-                ].sort((first, second) => first - second),
-              }
-            : {}),
-        },
-      }
-    : {};
+  const { externalProviders } = host;
   return {
-    ...Struct.pick(hostConfiguration, [
+    ...Struct.pick(host, [
       "customTranslations",
       "initialChain",
       "language",
       "tonConnectManifestUrl",
       "walletPolicy",
     ]),
-    apiKey: hostConfiguration.apiKey,
-    appearance: hostConfiguration.appearance,
-    baseUrl: hostConfiguration.baseUrl ?? environment.apiUrl,
-    borrowApiUrl: (hostConfiguration.borrowApiUrl ?? environment.borrowApiUrl)
+    apiKey: host.apiKey,
+    appearance: host.appearance,
+    baseUrl: host.baseUrl ?? config.env.apiUrl,
+    borrowApiUrl: (host.borrowApiUrl ?? config.env.borrowApiUrl)
       .trim()
       .replace(/\/+$/, ""),
-    borrowEnabled,
-    borrowMarketsScope: hostConfiguration.borrowMarketsScope ?? "all",
-    chainIconMapping: hostConfiguration.chainIconMapping,
-    ...(hostConfiguration.variant === "zerion" &&
-    hostConfiguration.chainModal !== undefined
-      ? { chainModal: hostConfiguration.chainModal }
-      : {}),
+    borrowEnabled: host.borrowEnabled ?? false,
+    borrowMarketsScope: host.borrowMarketsScope ?? "all",
+    chainIconMapping: host.chainIconMapping,
     earnCategoryGrouping:
       layout === "Dashboard" && yieldGrouping === "category",
     yieldCategoryOrder,
-    disableAutoScrollToTop: hostConfiguration.disableAutoScrollToTop ?? false,
-    disableInitLayoutAnimation:
-      hostConfiguration.disableInitLayoutAnimation ?? false,
+    disableAutoScrollToTop: host.disableAutoScrollToTop ?? false,
+    disableInitLayoutAnimation: host.disableInitLayoutAnimation ?? false,
     disableInjectedProviderDiscovery:
-      hostConfiguration.disableInjectedProviderDiscovery ?? false,
-    disableResizingInputFontSize:
-      hostConfiguration.disableResizingInputFontSize ?? false,
-    ...externalProviders,
-    hideAccountAndChainSelector:
-      hostConfiguration.hideAccountAndChainSelector ?? false,
-    hideChainSelector: hostConfiguration.hideChainSelector ?? false,
-    hideGasFee: hostConfiguration.hideGasFee ?? false,
-    hideNetworkLogo: hostConfiguration.hideNetworkLogo ?? false,
+      host.disableInjectedProviderDiscovery ?? false,
+    disableResizingInputFontSize: host.disableResizingInputFontSize ?? false,
+    ...(externalProviders && {
+      externalProviders: {
+        ...externalProviders,
+        ...(externalProviders.supportedChainIds && {
+          supportedChainIds: [
+            ...new Set(externalProviders.supportedChainIds),
+          ].sort((first, second) => first - second),
+        }),
+      },
+    }),
+    hideAccountAndChainSelector: host.hideAccountAndChainSelector ?? false,
+    hideChainSelector: host.hideChainSelector ?? false,
+    hideGasFee: host.hideGasFee ?? false,
+    hideNetworkLogo: host.hideNetworkLogo ?? false,
     hostProfile: resolveHostProfile(variant, layout),
-    institutionalWallets: hostConfiguration.institutionalWallets ?? false,
-    isLedgerLive: environment.isLedgerLive,
-    isSafe: hostConfiguration.isSafe ?? false,
+    institutionalWallets: host.institutionalWallets ?? false,
+    isLedgerLive,
+    isSafe: host.isSafe ?? false,
     layout,
-    mapWalletFn: hostConfiguration.mapWalletFn,
+    mapWalletFn: host.mapWalletFn,
     mountAnimationStartsFinished:
       layout === "Dashboard" ||
-      (hostConfiguration.disableInitLayoutAnimation === undefined &&
-        environment.mountAnimationStartsFinishedByDefault),
-    onMountAnimationComplete: hostConfiguration.onMountAnimationComplete,
-    portalContainer: hostConfiguration.portalContainer,
-    ...(hostConfiguration.preferredTokenYieldsPerNetwork === undefined
-      ? {}
-      : {
-          preferredTokenYieldsPerNetwork:
-            hostConfiguration.preferredTokenYieldsPerNetwork,
-        }),
-    tokenIconMapping: hostConfiguration.tokenIconMapping,
-    tracking: hostConfiguration.tracking,
+      (host.disableInitLayoutAnimation === undefined && config.env.isTestMode),
+    ...(host.preferredTokenYieldsPerNetwork !== undefined && {
+      preferredTokenYieldsPerNetwork: host.preferredTokenYieldsPerNetwork,
+    }),
+    tokenIconMapping: host.tokenIconMapping,
     validatorsConfig,
     variant,
     yieldGrouping,
-    yieldProviderOrder: hostConfiguration.yieldProviderOrder ?? {},
-    yieldsApiUrl: hostConfiguration.yieldsApiUrl ?? environment.yieldsApiUrl,
+    yieldProviderOrder: host.yieldProviderOrder ?? {},
+    yieldsApiUrl: host.yieldsApiUrl ?? config.env.yieldsApiUrl,
   };
 };
 
-const prepareWidgetConfig = (
-  hostConfiguration: SKHostConfiguration,
-  environment: WidgetConfigEnvironment,
-  mountFixed?: MountFixedHostSettings
-): Result.Result<NormalizedWidgetConfiguration, InvalidHostConfiguration> => {
-  const decoded = decodeHostConfiguration(hostConfiguration, mountFixed);
-  if (Result.isFailure(decoded)) return Result.fail(decoded.failure);
-
-  return Result.succeed({
-    config: normalizeWidgetConfig(decoded.success.configuration, environment),
-    deprecations: decoded.success.deprecations,
-    warnings: decoded.success.warnings,
-  });
-};
-
-const logHostConfigurationWarnings = (
-  warnings: ReadonlyArray<HostConfigurationWarning>
-) =>
-  warnings.length === 0
-    ? Effect.void
-    : Effect.logWarning("Invalid Host Configuration values ignored").pipe(
-        Effect.annotateLogs({
-          event: "invalid_widget_configuration_warning",
-          warnings,
-        })
-      );
-
 /**
- * A warning a host sees once per value and Widget, in every build: setting
- * the same deprecated value again, or updating the configuration with it,
- * does not repeat it.
+ * The Widget Configuration of one Widget Instance (spec §4): the authority
+ * for the checked configuration. The element applies each accepted Host
+ * Configuration; the root subscribes to `values` and shares them.
  */
-const makeOnceReporter = <A>(
-  name: string,
-  identify: (value: A) => string,
-  warn: (fresh: ReadonlyArray<A>) => Effect.Effect<void>
-) =>
-  Effect.map(Ref.make<ReadonlySet<string>>(new Set()), (reported) =>
-    Effect.fn(name)(function* (values: ReadonlyArray<A>) {
-      const seen = yield* Ref.get(reported);
-      const fresh = values.filter((value) => !seen.has(identify(value)));
-      if (fresh.length === 0) return;
-
-      yield* Ref.set(reported, new Set([...seen, ...fresh.map(identify)]));
-      yield* warn(fresh);
-    })
-  );
-
 export class WidgetConfigService extends Context.Service<
   WidgetConfigService,
-  WidgetConfigServiceValue
->()("@stakekit/widget/services/config/widget-config/WidgetConfigService") {
-  static layer(
-    initialHostConfiguration: SKHostConfiguration,
-    options: { readonly isLedgerLive?: boolean } = {}
-  ) {
-    return Layer.effect(
-      WidgetConfigService,
-      Effect.gen(function* () {
-        const environment = {
-          apiUrl: config.env.apiUrl,
-          borrowApiUrl: config.env.borrowApiUrl,
-          isLedgerLive: options.isLedgerLive ?? false,
-          mountAnimationStartsFinishedByDefault: config.env.isTestMode,
-          yieldsApiUrl: config.env.yieldsApiUrl,
-        } satisfies WidgetConfigEnvironment;
-        const initialResult = prepareWidgetConfig(
-          initialHostConfiguration,
-          environment
-        );
-        if (Result.isFailure(initialResult)) {
-          yield* Effect.logError(
-            "Initial Widget Configuration is invalid"
-          ).pipe(
-            Effect.annotateLogs({
-              issuePaths: initialResult.failure.issuePaths,
-              event: "invalid_initial_widget_configuration",
-              issues: initialResult.failure.issues,
-            })
-          );
-          return yield* initialResult.failure;
-        }
-
-        yield* logHostConfigurationWarnings(initialResult.success.warnings);
-        const reportLegacyThemeKeys = yield* makeOnceReporter(
-          "WidgetConfigService.reportDroppedLegacyThemeKeys",
-          (key: string) => key,
-          (keys) =>
-            Effect.logWarning(
-              "Legacy theme values no longer apply; set them through `appearance`"
-            ).pipe(
-              Effect.annotateLogs({ event: "legacy_theme_keys_dropped", keys })
-            )
-        );
-        const reportDeprecatedOptions = yield* makeOnceReporter(
-          "WidgetConfigService.reportDeprecatedOptions",
-          (option: "dashboardVariant") => option,
-          () =>
-            Effect.logWarning(
-              '`dashboardVariant` is deprecated; set `layout: "dashboard"` or `layout: "compact"` instead'
-            ).pipe(
-              Effect.annotateLogs({ event: "deprecated_dashboard_variant" })
-            )
-        );
-        const reportRenamedTranslationKeys = yield* makeOnceReporter(
-          "WidgetConfigService.reportRenamedTranslationKeys",
-          (key: RenamedTranslationKey) => key.from,
-          (keys) =>
-            Effect.logWarning(
-              "`customTranslations` keys were renamed; set the new keys instead"
-            ).pipe(
-              Effect.annotateLogs({ event: "renamed_translation_keys", keys })
-            )
-        );
-        const reportDeprecations = Effect.fn(
-          "WidgetConfigService.reportDeprecations"
-        )(function* (deprecations: HostConfigurationDeprecations) {
-          yield* reportLegacyThemeKeys(deprecations.legacyThemeKeys);
-          yield* reportDeprecatedOptions(deprecations.options);
-          yield* reportRenamedTranslationKeys(deprecations.translationKeys);
-        });
-        yield* reportDeprecations(initialResult.success.deprecations);
-        const initial = initialResult.success.config;
-        const state = yield* SubscriptionRef.make(initial);
-        const updatePermit = yield* Semaphore.make(1);
-        const current: WidgetConfigServiceValue["current"] =
-          SubscriptionRef.get(state);
-        const values: WidgetConfigServiceValue["values"] =
-          SubscriptionRef.changes(state).pipe(
-            Stream.changesWith((previous, next) => Equal.equals(previous, next))
-          );
-        const reportIgnoredMountFixedKeys = yield* makeOnceReporter(
-          "WidgetConfigService.reportIgnoredMountFixedKeys",
-          (key: MountFixedKey) => key,
-          (keys) =>
-            Effect.logWarning(
-              "Mount-fixed Widget Configuration changed after mount and was ignored"
-            ).pipe(
-              Effect.annotateLogs({
-                event: "mount_fixed_configuration_changed",
-                keys,
-              })
-            )
-        );
-        const rejectInvalid = Effect.fn("WidgetConfigService.rejectInvalid")(
-          function* (error: InvalidHostConfiguration) {
-            yield* Effect.logWarning(
-              "Widget Configuration update rejected"
-            ).pipe(
-              Effect.annotateLogs({
-                issuePaths: error.issuePaths,
-                event: "invalid_widget_configuration_update",
-                issues: error.issues,
-              })
-            );
-            return { _tag: "RejectedInvalid", error } as const;
-          }
-        );
-        const update = Effect.fn("WidgetConfigService.update")(function* (
-          hostConfiguration: SKHostConfiguration
-        ) {
-          const requested = prepareWidgetConfig(hostConfiguration, environment);
-          if (Result.isFailure(requested)) {
-            return yield* rejectInvalid(requested.failure);
-          }
-
-          const changed = mountFixedKeys.filter(
-            (key) => !Equal.equals(requested.success.config[key], initial[key])
-          );
-          // Re-run the decode with the mount values so cross-field rules such
-          // as Borrow requiring the dashboard hold for the published value.
-          const nextResult =
-            changed.length === 0
-              ? requested
-              : prepareWidgetConfig(hostConfiguration, environment, {
-                  apiKey: initialHostConfiguration.apiKey,
-                  baseUrl: initialHostConfiguration.baseUrl,
-                  borrowApiUrl: initialHostConfiguration.borrowApiUrl,
-                  borrowEnabled: initialHostConfiguration.borrowEnabled,
-                  yieldsApiUrl: initialHostConfiguration.yieldsApiUrl,
-                });
-          if (Result.isFailure(nextResult)) {
-            return yield* rejectInvalid(nextResult.failure);
-          }
-
-          yield* reportIgnoredMountFixedKeys(changed);
-          yield* logHostConfigurationWarnings(nextResult.success.warnings);
-          yield* reportDeprecations(nextResult.success.deprecations);
-          yield* SubscriptionRef.set(state, nextResult.success.config);
-          return { _tag: "Updated" } as const;
-        }, updatePermit.withPermits(1));
-
-        return WidgetConfigService.of({ current, update, values });
-      })
-    );
+  {
+    readonly current: Effect.Effect<WidgetConfig>;
+    /** The current configuration, then each change. */
+    readonly values: Stream.Stream<WidgetConfig>;
+    readonly apply: (configuration: WidgetConfig) => Effect.Effect<void>;
+    /** Decoded once at connect (spec §7); later URL changes are ignored. */
+    readonly initParams: InitParams;
   }
+>()("@stakekit/widget/services/config/WidgetConfigService") {
+  static readonly make = Effect.fn("WidgetConfigService.make")(function* (
+    initial: WidgetConfig,
+    initParams: InitParams
+  ) {
+    const state = yield* SubscriptionRef.make(initial);
+    return WidgetConfigService.of({
+      current: SubscriptionRef.get(state),
+      values: SubscriptionRef.changes(state).pipe(
+        Stream.changesWith((previous, next) => Equal.equals(previous, next))
+      ),
+      apply: (configuration) => SubscriptionRef.set(state, configuration),
+      initParams,
+    });
+  });
 }

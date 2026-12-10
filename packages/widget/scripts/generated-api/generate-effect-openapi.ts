@@ -15,19 +15,19 @@ import path from "node:path";
 import ts from "typescript";
 import { parse, stringify } from "yaml";
 
-import { repositoryRoot, widgetRoot } from "../paths";
+import { repositoryRoot, packageRoot } from "../paths.ts";
 import {
   assertGeneratedSchemasSafe,
   findUnsafeGeneratedSchemaUnions,
   normalizeGeneratedTypeOnlySource,
   normalizeOpenApiUnionObjects,
-} from "./generated-schema-safety";
+} from "./generated-schema-safety.ts";
 import {
   type OpenApiPruneConfig,
   pruneOpenApiDocument,
   stripExtraSchemaRoots,
   withExtraSchemaRoots,
-} from "./prune-openapi-document";
+} from "./prune-openapi-document.ts";
 
 type JsonPatchOperation = {
   op: "replace";
@@ -81,7 +81,7 @@ const binaryPath = (root: string, name: string) =>
     "node_modules/.bin",
     `${name}${process.platform === "win32" ? ".CMD" : ""}`
   );
-const openApiGeneratorBin = binaryPath(widgetRoot, "openapigen");
+const openApiGeneratorBin = binaryPath(packageRoot, "openapigen");
 const oxfmtBin = binaryPath(repositoryRoot, "oxfmt");
 // oxlint ignores src/generated/api (packages/widget/.oxlintrc.json), so the
 // files carry no lint directives.
@@ -95,7 +95,7 @@ const specs: SpecConfig[] = [
   {
     name: "LegacyApi",
     networksOutputPath: path.join(
-      widgetRoot,
+      packageRoot,
       "src/generated/api/legacy-networks.ts"
     ),
     url: process.env.LEGACY_API_SPEC_URL ?? "https://api.stakek.it/docs.yaml",
@@ -103,11 +103,14 @@ const specs: SpecConfig[] = [
     outputs: [
       {
         format: "httpclient-type-only",
-        outputPath: path.join(widgetRoot, "src/generated/api/legacy.ts"),
+        outputPath: path.join(packageRoot, "src/generated/api/legacy.ts"),
       },
       {
         format: "httpclient",
-        outputPath: path.join(widgetRoot, "src/generated/api/legacy-schema.ts"),
+        outputPath: path.join(
+          packageRoot,
+          "src/generated/api/legacy-schema.ts"
+        ),
         schemaOnly: true,
       },
     ],
@@ -132,7 +135,7 @@ const specs: SpecConfig[] = [
   {
     name: "YieldApi",
     networksOutputPath: path.join(
-      widgetRoot,
+      packageRoot,
       "src/generated/api/yield-networks.ts"
     ),
     url: process.env.YIELD_API_SPEC_URL ?? "https://api.yield.xyz/docs.yaml",
@@ -140,11 +143,11 @@ const specs: SpecConfig[] = [
     outputs: [
       {
         format: "httpclient-type-only",
-        outputPath: path.join(widgetRoot, "src/generated/api/yield.ts"),
+        outputPath: path.join(packageRoot, "src/generated/api/yield.ts"),
       },
       {
         format: "httpclient",
-        outputPath: path.join(widgetRoot, "src/generated/api/yield-schema.ts"),
+        outputPath: path.join(packageRoot, "src/generated/api/yield-schema.ts"),
         schemaOnly: true,
       },
     ],
@@ -348,11 +351,14 @@ const specs: SpecConfig[] = [
     outputs: [
       {
         format: "httpclient-type-only",
-        outputPath: path.join(widgetRoot, "src/generated/api/borrow-client.ts"),
+        outputPath: path.join(
+          packageRoot,
+          "src/generated/api/borrow-client.ts"
+        ),
       },
       {
         format: "httpclient",
-        outputPath: path.join(widgetRoot, "src/generated/api/borrow.ts"),
+        outputPath: path.join(packageRoot, "src/generated/api/borrow.ts"),
         schemaOnly: true,
       },
     ],
@@ -409,7 +415,7 @@ const run = async (
 ) =>
   new Promise<{ stderr: string; stdout: string }>((resolve, reject) => {
     const child = spawn(command, args, {
-      cwd: widgetRoot,
+      cwd: packageRoot,
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -573,7 +579,7 @@ const generateSpec = async (spec: SpecConfig, tempDir: string) => {
     await mkdir(path.dirname(output.outputPath), { recursive: true });
 
     console.log(
-      `Generating ${path.relative(widgetRoot, output.outputPath)} (${output.format})`
+      `Generating ${path.relative(packageRoot, output.outputPath)} (${output.format})`
     );
     const { stdout, stderr } = await run(openApiGeneratorBin, [
       "--spec",
@@ -606,7 +612,7 @@ const generateSpec = async (spec: SpecConfig, tempDir: string) => {
     if (output.schemaOnly) {
       const issues = findUnsafeGeneratedSchemaUnions(
         generatedOutput,
-        path.relative(widgetRoot, output.outputPath)
+        path.relative(packageRoot, output.outputPath)
       );
       if (issues.length > 0) {
         throw new Error(
@@ -659,10 +665,10 @@ const main = async () => {
       oxfmtBin,
       selectedSpecs.flatMap((spec) => [
         ...spec.outputs.map((output) =>
-          path.relative(widgetRoot, output.outputPath)
+          path.relative(packageRoot, output.outputPath)
         ),
         ...(spec.networksOutputPath
-          ? [path.relative(widgetRoot, spec.networksOutputPath)]
+          ? [path.relative(packageRoot, spec.networksOutputPath)]
           : []),
       ])
     );

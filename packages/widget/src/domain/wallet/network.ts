@@ -1,6 +1,6 @@
 import { Record as ERecord, Schema } from "effect";
 
-import type { Network } from "../network/network";
+import type { Network } from "../network/network.ts";
 import { EvmChainIds, MiscChainIds, SubstrateChainIds } from "./chain-ids.ts";
 
 export type WalletProtocolFamily =

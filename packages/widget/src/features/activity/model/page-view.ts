@@ -1,17 +1,17 @@
 import { Array as EArray, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
-import type { NormalizedWalletState } from "../../../services/wallet/wallet-state";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 import {
   type Presentable,
   toPresentable,
-} from "../../../shared/effect/async-result";
-import type { ActivityActionItem } from "./activity-action";
+} from "../../../shared/effect/async-result.ts";
+import type { ActivityActionItem } from "./activity-action.ts";
 import {
   type ActivityFilter,
   type ActivityFilterOption,
   isUncategorizedActivityAction,
-} from "./filters";
+} from "./filters.ts";
 
 export type ActivityPageWalletStatus =
   | "connect-wallet"
@@ -41,7 +41,7 @@ export type ActivityFilterOptionsResult<E> = AsyncResult.AsyncResult<
   E
 >;
 
-export type ActivityPagePagination =
+type ActivityPagePagination =
   | { readonly status: "complete" }
   | { readonly status: "idle" }
   | { readonly status: "loading-more" }
@@ -65,25 +65,16 @@ export type ActivityPageView =
   | { readonly status: "loading" }
   | ActivityPageReadyView;
 
-export const hasActivityActions = (view: ActivityPageView): boolean =>
-  view.status === "ready" && view.actions.length > 0;
-
-export const resolveActivityPageWalletStatus = <A, E>({
-  configResult,
+/** Until the wallets have started, a disconnected wallet is still connecting. */
+export const resolveActivityPageWalletStatus = ({
   connectionStatus,
+  ready,
 }: {
-  readonly configResult: AsyncResult.AsyncResult<A, E>;
   readonly connectionStatus: NormalizedWalletState["status"];
+  /** Whether the wallets have started. */
+  readonly ready: boolean;
 }): ActivityPageWalletStatus => {
-  const config = toPresentable(configResult);
-  if (
-    config._tag === "Loading" ||
-    (config._tag === "Ready" && config.refreshing) ||
-    connectionStatus === "connecting"
-  ) {
-    return "connecting";
-  }
-
+  if (!ready || connectionStatus === "connecting") return "connecting";
   return connectionStatus === "connected" ? "connected" : "connect-wallet";
 };
 
@@ -109,7 +100,7 @@ export const resolveActivityPageFilter = <E>({
     : "all";
 };
 
-export const getVisibleFilterOptions = <E>(
+const getVisibleFilterOptions = <E>(
   options: Presentable<ReadonlyArray<ActivityFilterOption>, E>
 ): Array<ActivityFilterOption> =>
   options._tag === "Ready" ? [...options.value] : [];

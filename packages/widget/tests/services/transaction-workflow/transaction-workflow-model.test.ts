@@ -1,16 +1,16 @@
 import { Equal, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { Action } from "../../../src/domain/borrow/action";
-import { Transaction } from "../../../src/domain/borrow/transaction";
-import type { ActionTransaction } from "../../../src/domain/earn/action-models";
+import { Action } from "../../../src/domain/borrow/action.ts";
+import { Transaction } from "../../../src/domain/borrow/transaction.ts";
+import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
 import {
   TransactionId,
   TransactionWorkflowId,
   WalletAddress,
   YieldId,
-} from "../../../src/domain/identity/identifiers";
-import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope";
+} from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import {
   appendTransactionWorkflowBatch,
   getNextTransactionWorkflowStage,
@@ -18,7 +18,7 @@ import {
   makeBorrowTransactionWorkflowBatch,
   updateCurrentTransactionWorkflowTransaction,
   validateTransactionWorkflowInput,
-} from "../../../src/services/transaction-workflow/internal/model";
+} from "../../../src/services/transaction-workflow/internal/model.ts";
 import {
   BorrowTransactionWorkflowInput,
   getCurrentTransactionWorkflowTransaction,
@@ -36,14 +36,14 @@ import {
   TransactionSubmissionError,
   type TransactionWorkflowState,
   YieldTransactionWorkflowInput,
-} from "../../../src/services/transaction-workflow/transaction-workflow-model";
-import { ExternalProviderError } from "../../../src/services/wallet/external-provider";
+} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
 import {
   WalletBroadcastError,
   WalletSigningError,
-} from "../../../src/services/wallet/wallet-errors";
-import type { YieldActionMeta } from "../../../src/services/wallet/wallet-transactions";
-import { yieldApiTransactionFixture } from "../../fixtures";
+} from "../../../src/services/wallet/wallet-errors.ts";
+import type { YieldActionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
+import { yieldApiTransactionFixture } from "../../fixtures/index.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"

@@ -17,53 +17,53 @@ import {
 } from "effect/http";
 import { TestClock } from "effect/testing";
 
-import { Action } from "../../../src/domain/borrow/action";
-import { Transaction } from "../../../src/domain/borrow/transaction";
-import type { ActionTransaction } from "../../../src/domain/earn/action-models";
+import { Action } from "../../../src/domain/borrow/action.ts";
+import { Transaction } from "../../../src/domain/borrow/transaction.ts";
+import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
 import {
   SignedTransactionPayload,
   TransactionHash,
   WalletAddress,
   WalletSignature,
   YieldId,
-} from "../../../src/domain/identity/identifiers";
+} from "../../../src/domain/identity/identifiers.ts";
 import {
   WalletScopeKey,
   walletScopeOwnerKey,
-} from "../../../src/domain/wallet/wallet-scope";
-import { BorrowApiError } from "../../../src/generated/api/borrow-client";
-import { makeBorrowOperations } from "../../../src/services/api/internal/borrow-operations";
+} from "../../../src/domain/wallet/wallet-scope.ts";
+import { BorrowApiError } from "../../../src/generated/api/borrow-client.ts";
+import { makeBorrowOperations } from "../../../src/services/api/internal/borrow-operations.ts";
 import type {
   BorrowOperations,
   YieldOperations,
-} from "../../../src/services/api/operations";
-import { ApiRequestError } from "../../../src/services/api/resource-sources";
+} from "../../../src/services/api/operations.ts";
+import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
 import {
   BorrowTransactionWorkflowInput,
   type TransactionWorkflowState,
   YieldTransactionWorkflowInput,
-} from "../../../src/services/transaction-workflow/transaction-workflow-model";
+} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   type TransactionWorkflowHandle,
   TransactionWorkflowService,
-} from "../../../src/services/transaction-workflow/transaction-workflow-service";
+} from "../../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import {
   WalletOwnerMismatchError,
   WalletSigningError,
-} from "../../../src/services/wallet/wallet-errors";
-import type { WalletState } from "../../../src/services/wallet/wallet-state";
+} from "../../../src/services/wallet/wallet-errors.ts";
+import type { WalletState } from "../../../src/services/wallet/wallet-state.ts";
 import type {
   WalletBroadcastResult,
   WalletSignedPayloadResult,
   YieldActionMeta,
-} from "../../../src/services/wallet/wallet-transactions";
-import { yieldApiTransactionFixture } from "../../fixtures";
-import { makeConnectedWalletState } from "../../fixtures/wallet-state";
-import type { TestWalletBehaviorOptions } from "../../utils/services/wallet-service";
+} from "../../../src/services/wallet/wallet-transactions.ts";
+import { yieldApiTransactionFixture } from "../../fixtures/index.ts";
+import { makeConnectedWalletState } from "../../fixtures/wallet-state.ts";
+import type { TestWalletBehaviorOptions } from "../../support/services/wallet-service.ts";
 import {
   makeTransactionWorkflowTestKit,
   type TransactionWorkflowTestKitOptions,
-} from "../../utils/transaction-workflow-test-kit";
+} from "../../support/transaction-workflow-test-kit.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"

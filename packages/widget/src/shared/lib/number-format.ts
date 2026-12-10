@@ -1,6 +1,6 @@
 import BigNumber from "bignumber.js";
 
-import { exactDecimal } from "../../domain/finance/exact";
+import { exactDecimal } from "../../domain/finance/exact.ts";
 
 /**
  * The only display formatter for numbers, and for the value ticks of a

@@ -4,27 +4,27 @@ import { describe, expect, it } from "vitest";
 import {
   type CampaignLifecycle,
   YieldCampaign,
-} from "../../../src/domain/earn/campaign";
+} from "../../../src/domain/earn/campaign.ts";
 import {
   getEffectiveYieldRewardRateDetails,
   getRateComposition,
   type RatePart,
   withCampaignRate,
   type YieldRewardRate,
-} from "../../../src/domain/earn/reward-rate";
+} from "../../../src/domain/earn/reward-rate.ts";
 import {
   EarnYield as EarnYieldSchema,
   type EarnYield,
-} from "../../../src/domain/earn/yield-schema";
-import { exactDecimal } from "../../../src/domain/finance/exact";
+} from "../../../src/domain/earn/yield-schema.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
 import {
   yieldApiCampaignDtoFixture,
   yieldApiValidatorFixture,
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
   yieldRewardRateFixture,
-} from "../../fixtures";
-import { decodeValidator } from "../../utils/validators";
+} from "../../fixtures/index.ts";
+import { decodeValidator } from "../../support/validators.ts";
 
 const token = yieldApiYieldFixture().token;
 

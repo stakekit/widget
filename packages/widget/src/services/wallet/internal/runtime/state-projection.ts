@@ -6,13 +6,13 @@ import type { Connector } from "wagmi";
 import {
   WalletAddress,
   type WalletAddress as WalletAddressType,
-} from "../../../../domain/identity/identifiers";
-import { AdditionalAddresses } from "../../../../domain/wallet/address";
-import type { WalletNetwork } from "../../../../domain/wallet/network";
-import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope";
-import { config } from "../../../../shared/config/widget-defaults";
-import type { WidgetPersistence } from "../../../persistence/widget-persistence";
-import { isConnectorWithFilteredChains } from "../../wallet-connectors";
+} from "../../../../domain/identity/identifiers.ts";
+import { AdditionalAddresses } from "../../../../domain/wallet/address.ts";
+import type { WalletNetwork } from "../../../../domain/wallet/network.ts";
+import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope.ts";
+import { config } from "../../../../shared/config/widget-defaults.ts";
+import type { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
+import { isConnectorWithFilteredChains } from "../../wallet-connectors.ts";
 import {
   disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
@@ -20,19 +20,19 @@ import {
   type NormalizedWalletState,
   type WalletCoreState,
   type WalletState,
-} from "../../wallet-state";
-import type { MiscChainsMap } from "../adapters/configured-chains";
-import type { CosmosChainsMap } from "../adapters/cosmos/chains";
+} from "../../wallet-state.ts";
+import type { MiscChainsMap } from "../adapters/configured-chains.ts";
+import type { CosmosChainsMap } from "../adapters/cosmos/chains.ts";
 import {
   type CosmosChainWallet,
   isCosmosConnector,
-} from "../adapters/cosmos/cosmos-connector-meta";
-import type { EvmChainsMap } from "../adapters/evm/chains";
-import { isExternalProviderConnector } from "../adapters/external-provider";
-import { isLedgerLiveConnector } from "../adapters/ledger/ledger-live-connector-meta";
-import type { SubstrateChainsMap } from "../adapters/substrate/chains";
-import type { WalletRoutingContext } from "./router";
-import type { WalletController } from "./wagmi-config";
+} from "../adapters/cosmos/cosmos-connector-meta.ts";
+import type { EvmChainsMap } from "../adapters/evm/chains.ts";
+import { isExternalProviderConnector } from "../adapters/external-provider/index.ts";
+import { isLedgerLiveConnector } from "../adapters/ledger/ledger-live-connector-meta.ts";
+import type { SubstrateChainsMap } from "../adapters/substrate/chains.ts";
+import type { WalletRoutingContext } from "./router.ts";
+import type { WalletController } from "./wagmi-config.ts";
 
 const wagmiNetworkToSKNetwork = ({
   chain,

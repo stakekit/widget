@@ -2,17 +2,17 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Fiber, FiberSet, Queue } from "effect";
 import type { Connector } from "wagmi";
 
-import { makeTronWalletDriver } from "../../../src/services/wallet/internal/adapters/tron/driver";
-import { getTronConnectors } from "../../../src/services/wallet/internal/adapters/tron/tron-connector";
-import type { WalletConnectProtocol } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol";
-import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
+import { makeTronWalletDriver } from "../../../src/services/wallet/internal/adapters/tron/driver.ts";
+import { getTronConnectors } from "../../../src/services/wallet/internal/adapters/tron/tron-connector.ts";
+import type { WalletConnectProtocol } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
+import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import {
   type FakeSignClient,
   makeFakeSignClient,
   makeTestWalletConnect,
   walletConnectSession,
-} from "../../utils/wallet-connect";
+} from "../../support/wallet-connect.ts";
 
 const mainnet = "tron:0x2b6653dc";
 const address = "TJRabPrwbZy45sbavfcjinPJC18kjpRTv8";

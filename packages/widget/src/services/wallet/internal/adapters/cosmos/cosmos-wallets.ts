@@ -1,17 +1,20 @@
-import type { WalletAddress } from "../../../../../domain/identity/identifiers";
-import { keplrChainInfos } from "../../../../../generated/keplr-chain-infos";
-import type { Chain, WalletList } from "../../../wallet-descriptors";
-import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol";
-import { walletImages } from "../../runtime/assets";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import type { CosmosChainsMap } from "./chains";
-import { type CosmosWallet, createCosmosConnector } from "./cosmos-connector";
+import type { WalletAddress } from "../../../../../domain/identity/identifiers.ts";
+import { keplrChainInfos } from "../../../../../generated/keplr-chain-infos.ts";
+import type { Chain, WalletList } from "../../../wallet-descriptors.ts";
+import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol.ts";
+import { walletImages } from "../../runtime/assets.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import type { CosmosChainsMap } from "./chains.ts";
+import {
+  type CosmosWallet,
+  createCosmosConnector,
+} from "./cosmos-connector.ts";
 import {
   keplrExtension,
   leapExtension,
   makeExtensionWallet,
-} from "./extension-wallet";
-import { makeCosmosWalletConnectWallet } from "./wallet-connect";
+} from "./extension-wallet.ts";
+import { makeCosmosWalletConnectWallet } from "./wallet-connect.ts";
 
 export type CosmosConnectorsOptions = {
   cosmosChainsMap: Partial<CosmosChainsMap>;

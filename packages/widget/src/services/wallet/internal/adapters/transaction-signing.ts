@@ -5,13 +5,13 @@ import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletSigningError,
-} from "../../wallet-errors";
+} from "../../wallet-errors.ts";
 import {
   decodeWalletBroadcastResult,
   decodeWalletSignedPayloadResult,
   type WalletBroadcastResult,
   type WalletSignedPayloadResult,
-} from "../../wallet-transactions";
+} from "../../wallet-transactions.ts";
 
 /**
  * The driver's signer for this connector, or a failure saying the connector

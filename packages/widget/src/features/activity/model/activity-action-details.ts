@@ -1,29 +1,24 @@
 import type BigNumber from "bignumber.js";
 import { DateTime } from "effect";
 
-import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities";
-import { getBorrowMarketPairLabel } from "../../../domain/borrow/market";
-import type { BorrowActivityAction } from "../../../domain/borrow/responses";
-import type { BorrowToken } from "../../../domain/borrow/token";
-import type { ActionTransaction } from "../../../domain/earn/action-models";
-import type { ConfidentialSettlement } from "../../../domain/earn/confidential";
-import type { Token } from "../../../domain/token/token";
-import { formatDateTime } from "../../../shared/lib/date";
-import { formatAddress } from "../../../shared/lib/general";
+import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities.ts";
+import { getBorrowMarketPairLabel } from "../../../domain/borrow/market.ts";
+import type { BorrowActivityAction } from "../../../domain/borrow/responses.ts";
+import type { BorrowToken } from "../../../domain/borrow/token.ts";
+import type { ActionTransaction } from "../../../domain/earn/action-models.ts";
+import type { ConfidentialSettlement } from "../../../domain/earn/confidential.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import { formatDateTime } from "../../../shared/lib/date.ts";
+import { formatAddress } from "../../../shared/lib/general.ts";
 import {
   formatFigureChange,
   formatTokenAmount,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 import {
   formatBorrowProviderName,
   formatHealthFactor,
   formatLtv,
-} from "../../borrow-presentation/index";
-import type {
-  ActivityActionItem,
-  BorrowActivityItem,
-  YieldActivityItem,
-} from "./activity-action";
+} from "../../borrow-presentation/index.ts";
 import {
   type ActivityActionTitle,
   type ActivityDirection,
@@ -32,12 +27,17 @@ import {
   getActivitySettlement,
   projectActivityActionListItem,
   resolveBorrowActivityAmount,
-} from "./activity-action-list-item";
-import { findBorrowMarketToken } from "./activity-enrichment";
+} from "./activity-action-list-item.ts";
+import type {
+  ActivityActionItem,
+  BorrowActivityItem,
+  YieldActivityItem,
+} from "./activity-action.ts";
+import { findBorrowMarketToken } from "./activity-enrichment.ts";
 import {
   type ActivityTransactionErrorReason,
   getTransactionErrorReason,
-} from "./transaction-error";
+} from "./transaction-error.ts";
 
 type BorrowActivityTransaction = BorrowActivityAction["transactions"][number];
 

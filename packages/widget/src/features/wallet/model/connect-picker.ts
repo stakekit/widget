@@ -1,15 +1,15 @@
 import { Effect, Option, Stream } from "effect";
 import type { Connector } from "wagmi";
 
-import { EvmChainIds } from "../../../domain/wallet/chain-ids";
-import { evmChainGroup } from "../../../services/wallet/evm-chain-group";
-import { isConnectorWithFilteredChains } from "../../../services/wallet/wallet-connectors";
+import { EvmChainIds } from "../../../domain/wallet/chain-ids.ts";
+import { evmChainGroup } from "../../../services/wallet/evm-chain-group.ts";
+import { isConnectorWithFilteredChains } from "../../../services/wallet/wallet-connectors.ts";
 import {
   type ConnectorWithWalletDetails,
   type WalletAvailability,
   type WalletChainGroup,
   walletAvailabilityKey,
-} from "../../../services/wallet/wallet-descriptors";
+} from "../../../services/wallet/wallet-descriptors.ts";
 
 type ConnectPickerWalletAction =
   | Readonly<{ _tag: "Connect" }>
@@ -17,7 +17,7 @@ type ConnectPickerWalletAction =
   /** Its extension is still being detected; neither action is offered yet. */
   | Readonly<{ _tag: "Checking" }>;
 
-export type ConnectPickerWallet = Readonly<{
+type ConnectPickerWallet = Readonly<{
   action: ConnectPickerWalletAction;
   connector: ConnectorWithWalletDetails;
   iconUrl: string | (() => Promise<string>) | undefined;

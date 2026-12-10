@@ -3,19 +3,19 @@ import { Data, Effect, Schema } from "effect";
 import {
   TransactionHash,
   WalletSignature,
-} from "../../domain/identity/identifiers";
+} from "../../domain/identity/identifiers.ts";
 import type {
   SKBorrowTx,
   SKTx,
   SKWallet,
   SKZamaPermitMeta,
-} from "../../public-api/types";
-import type { ExternalProviderSnapshot } from "../config/external-provider-snapshot";
-import type { Eip712TypedData } from "./wallet-commands";
+} from "../../domain/wallet/contract.ts";
+import type { ExternalProviderSnapshot } from "../config/external-provider-snapshot.ts";
+import type { Eip712TypedData } from "./wallet-commands.ts";
 import type {
   BorrowTransactionMeta,
   YieldTransactionMeta,
-} from "./wallet-transactions";
+} from "./wallet-transactions.ts";
 
 export class ExternalProviderError extends Data.TaggedError(
   "ExternalProviderError"
@@ -62,16 +62,8 @@ export class ExternalProvider {
 
       return callHost(
         () => sendTransaction(tx, txMeta),
-        LegacyTransactionOutcome
-      ).pipe(
-        // A bare string is the legacy success shape.
-        Effect.map((result) =>
-          typeof result === "string"
-            ? { type: "success" as const, txHash: result }
-            : result
-        ),
-        Effect.flatMap(toTransactionHash("yield"))
-      );
+        TransactionOutcome
+      ).pipe(Effect.flatMap(toTransactionHash("yield")));
     });
   }
 
@@ -113,16 +105,8 @@ export class ExternalProvider {
     return Effect.suspend(() =>
       callHost(
         () => this.variantProvider.current.provider.signMessage(messageHash),
-        LegacySignatureOutcome
-      ).pipe(
-        // A bare string is the legacy success shape.
-        Effect.map((result) =>
-          typeof result === "string"
-            ? { type: "success" as const, signature: result }
-            : result
-        ),
-        Effect.flatMap(toSignature)
-      )
+        SignatureOutcome
+      ).pipe(Effect.flatMap(toSignature))
     );
   }
 
@@ -218,17 +202,6 @@ const SignatureOutcome = Schema.Union([
   SignatureSuccess,
   HostCancelled,
   SignatureError,
-]);
-
-/** Yield callbacks also accept the legacy bare string. */
-const LegacyTransactionOutcome = Schema.Union([
-  TransactionHash,
-  ...TransactionOutcome.members,
-]);
-
-const LegacySignatureOutcome = Schema.Union([
-  WalletSignature,
-  ...SignatureOutcome.members,
 ]);
 
 /**

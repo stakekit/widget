@@ -182,3 +182,85 @@ body[data-theme="light"] .pg-badge {
     14px / 1.5 system-ui,
     sans-serif;
 }
+
+@media (prefers-color-scheme: light) {
+  body[data-theme="system"] {
+    background: #f8f8f9;
+  }
+}
+
+.pg-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 0 40px;
+}
+
+.pg-footer,
+.pg-chain-picker {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  color: #e6e6e6;
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+}
+
+body[data-theme="light"] .pg-footer,
+body[data-theme="light"] .pg-chain-picker {
+  color: #333333;
+}
+
+.pg-log {
+  box-sizing: border-box;
+  max-width: 960px;
+  margin: 0 auto;
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1d1d1f;
+  font:
+    12px / 1.5 system-ui,
+    sans-serif;
+}
+
+.pg-log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pg-log ol {
+  max-height: 320px;
+  margin: 0;
+  overflow-y: auto;
+  padding-left: 32px;
+}
+
+.pg-log code {
+  font:
+    12px ui-monospace,
+    monospace;
+  word-break: break-all;
+}
+
+.pg-gallery {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 40px;
+  background: #ffffff;
+  color: #1d1d1f;
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+}
+
+/* Each Case's own frame, as wide as the gallery and as tall as the Case. */
+.pg-case {
+  display: block;
+  width: 100%;
+  border: 0;
+}

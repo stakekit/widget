@@ -1,13 +1,13 @@
-import type { ProviderId } from "../identity/identifiers";
-import type { YieldCategory } from "./contract";
+import type { ProviderId } from "../identity/identifiers.ts";
+import type { YieldCategory } from "./contract.ts";
+import type { EarnYieldWithProvider } from "./yield-schema.ts";
 import {
   type ExtendedYieldType,
   getExtendedYieldType,
   getYieldCategory,
   getYieldTypesSortRank,
   isNonZeroRewardRateYield,
-} from "./yield";
-import type { EarnYieldWithProvider } from "./yield-schema";
+} from "./yield.ts";
 
 /**
  * Yield provider IDs to list first, per Yield Category, in rank order.

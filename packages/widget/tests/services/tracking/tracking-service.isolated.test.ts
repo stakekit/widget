@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { vi } from "vitest";
 
-import { WidgetConfigService } from "../../../src/services/config/widget-config";
-import { TrackingService } from "../../../src/services/tracking/tracking-service";
+import { HostEvents } from "../../../src/services/host-events/host-events.ts";
+import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
+import { widgetConfigLayer } from "../../support/widget-config.ts";
 
 const variantTracking = vi.hoisted(() => ({
   initMixpanel: vi.fn(),
@@ -11,7 +12,7 @@ const variantTracking = vi.hoisted(() => ({
   trackPageView: vi.fn(),
 }));
 
-vi.mock("../../../src/services/tracking/tracking-variants", () => ({
+vi.mock("../../../src/services/tracking/tracking-variants.ts", () => ({
   initMixpanel: variantTracking.initMixpanel,
   tracking: {
     trackEvent: variantTracking.trackEvent,
@@ -31,64 +32,58 @@ describe("tracking service", () => {
   });
 
   it.effect(
-    "resolves the latest live tracking configuration per invocation",
+    "sends events and page views to the host as yield-track and yield-page-view",
     () =>
       Effect.gen(function* () {
-        const firstTrackEvent = vi.fn();
-        const secondTrackEvent = vi.fn();
-        const trackPageView = vi.fn();
-        const input = {
-          apiKey: "test-api-key",
-          tracking: { trackEvent: firstTrackEvent, trackPageView },
-          variant: "default" as const,
-        };
-        const configLayer = WidgetConfigService.layer(input);
-        const layer = Layer.merge(
-          configLayer,
-          TrackingService.layer.pipe(Layer.provide(configLayer))
+        const element = new EventTarget();
+        const received: Array<readonly [string, unknown]> = [];
+        for (const type of ["yield-track", "yield-page-view"]) {
+          element.addEventListener(type, (event) => {
+            if (event instanceof CustomEvent)
+              received.push([type, event.detail]);
+          });
+        }
+        const layer = TrackingService.layer.pipe(
+          Layer.provide([
+            widgetConfigLayer({ apiKey: "test-api-key", variant: "default" }),
+            HostEvents.layer(element),
+          ])
         );
 
         yield* TrackingService.use((tracking) =>
           Effect.gen(function* () {
-            const config = yield* WidgetConfigService;
             yield* tracking.trackEvent("txSigned", transaction("first"));
-            yield* config.update({
-              apiKey: "test-api-key",
-              tracking: { trackEvent: secondTrackEvent, trackPageView },
-              variant: "default",
-            });
-            yield* tracking.trackEvent("txSubmitted", transaction("second"));
+            // Declared but never sent to the host (spec §2).
+            yield* tracking.trackEvent("yieldSelected");
             yield* tracking.trackPageView("positionDetails", {
               yield: "Test yield",
             });
+            yield* tracking.trackPageView("positions");
           })
         ).pipe(Effect.provide(layer));
 
-        expect(firstTrackEvent).toHaveBeenCalledOnce();
-        expect(firstTrackEvent).toHaveBeenCalledWith(
-          "Transaction signed",
-          transaction("first")
-        );
-        expect(secondTrackEvent).toHaveBeenCalledOnce();
-        expect(secondTrackEvent).toHaveBeenCalledWith(
-          "Transaction submitted",
-          transaction("second")
-        );
-        expect(trackPageView).toHaveBeenCalledWith("Position details", {
-          yield: "Test yield",
-        });
+        expect(received).toEqual([
+          [
+            "yield-track",
+            { event: "Transaction signed", properties: transaction("first") },
+          ],
+          [
+            "yield-page-view",
+            { page: "Position details", properties: { yield: "Test yield" } },
+          ],
+          ["yield-page-view", { page: "Positions", properties: {} }],
+        ]);
+        expect(variantTracking.initMixpanel).not.toHaveBeenCalled();
       })
   );
 
   it.effect("initializes variant tracking once during layer construction", () =>
     Effect.gen(function* () {
-      const input = {
-        apiKey: "test-api-key",
-        chainModal: () => null,
-        variant: "zerion" as const,
-      };
       const layer = TrackingService.layer.pipe(
-        Layer.provide(WidgetConfigService.layer(input))
+        Layer.provide([
+          widgetConfigLayer({ apiKey: "test-api-key", variant: "zerion" }),
+          HostEvents.layer(new EventTarget()),
+        ])
       );
 
       yield* TrackingService.use((tracking) =>

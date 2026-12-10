@@ -5,9 +5,9 @@ import {
   EarnLegacyTokenOptionsResponse,
   EarnValidatorPage,
   EarnYieldPage,
-} from "../../../src/domain/earn/responses";
-import { EarnYield } from "../../../src/domain/earn/yield-schema";
-import { yieldApiYieldDtoFixture } from "../../fixtures";
+} from "../../../src/domain/earn/responses.ts";
+import { EarnYield } from "../../../src/domain/earn/yield-schema.ts";
+import { yieldApiYieldDtoFixture } from "../../fixtures/index.ts";
 
 const token = {
   name: "Ethereum",

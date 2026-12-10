@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { color } from "../tokens/color.stylex";
+import { color } from "../tokens/color.stylex.ts";
 
 /**
  * The text tones, shared by every part that colors text or an icon. `subtle`

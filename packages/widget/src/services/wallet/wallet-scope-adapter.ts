@@ -1,5 +1,5 @@
-import { WalletScopeKey } from "../../domain/wallet/wallet-scope";
-import type { NormalizedWalletState } from "./wallet-state";
+import { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
+import type { NormalizedWalletState } from "./wallet-state.ts";
 
 export const walletScopeFromState = (
   state: NormalizedWalletState

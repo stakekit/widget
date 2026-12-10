@@ -1,18 +1,18 @@
 export {
   getEstimatedRewardsUsd,
   getYieldEstimatedRewards,
-} from "./model/estimated-rewards";
+} from "./model/estimated-rewards.ts";
 export {
   formatDailyBatch,
   formatDurationUntil,
   formatNextBatchLabel,
   formatNextBatchTiming,
   getNextBatchCopyOptions,
-} from "./model/next-batch";
+} from "./model/next-batch.ts";
 export {
   getRiskRatingTone,
   getYieldRiskSourceLabel,
-} from "./model/risk-rating";
+} from "./model/risk-rating.ts";
 export {
   formatCommission,
   formatCooldownDays,
@@ -24,18 +24,18 @@ export {
   formatRateTypeLabel,
   formatRewardRateLabel,
   formatRatePartLabel,
-} from "./model/yield-details-formatters";
+} from "./model/yield-details-formatters.ts";
 export {
   getYieldContracts,
   getYieldFacts,
   type YieldFact,
   type YieldFactId,
   type YieldFactValue,
-} from "./model/yield-facts";
+} from "./model/yield-facts.ts";
 export {
   formatTvlAmount,
   getYieldFigures,
   type YieldRateFigure,
   type YieldTvlFigure,
-} from "./model/yield-figures";
-export { getYieldTypeLabels } from "./model/yield-type-labels";
+} from "./model/yield-figures.ts";
+export { getYieldTypeLabels } from "./model/yield-type-labels.ts";

@@ -10,14 +10,14 @@ import {
 import { Effect, Result } from "effect";
 import type { Connector } from "wagmi";
 
-import { getCardanoConnectors } from "../../../src/services/wallet/internal/adapters/cardano/cardano-connector";
+import { getCardanoConnectors } from "../../../src/services/wallet/internal/adapters/cardano/cardano-connector.ts";
 import {
   isWalletCancellation,
   isWalletRejection,
-} from "../../../src/services/wallet/wallet-cancellation";
-import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors";
-import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors";
-import { runWalletEffect } from "../../utils/run-wallet-effect";
+} from "../../../src/services/wallet/wallet-cancellation.ts";
+import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";
+import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 
 // Mainnet enterprise address: header 0x61 followed by a 28-byte key hash.
 const enterpriseAddressHex = `61${"00".repeat(28)}`;

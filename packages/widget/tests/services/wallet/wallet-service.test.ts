@@ -15,57 +15,58 @@ import { mainnet, optimism } from "viem/chains";
 import type { Config, Connector } from "wagmi";
 import { getConnection, getConnectors } from "wagmi/actions";
 
-import type { WalletAddress } from "../../../src/domain/identity/identifiers";
-import type { WalletNetwork } from "../../../src/domain/wallet/network";
-import { WalletScopeOwnerKey } from "../../../src/domain/wallet/wallet-scope";
-import { WidgetConfigService } from "../../../src/services/config/widget-config";
-import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence";
-import { TrackingService } from "../../../src/services/tracking/tracking-service";
-import { makeDefaultConfig } from "../../../src/services/wallet/default-wagmi-config";
-import { ExternalProviderError } from "../../../src/services/wallet/external-provider";
+import type { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import type { WalletNetwork } from "../../../src/domain/wallet/network.ts";
+import { WalletScopeOwnerKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import { HostEvents } from "../../../src/services/host-events/host-events.ts";
+import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence.ts";
+import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
+import { makeDefaultConfig } from "../../../src/services/wallet/default-wagmi-config.ts";
+import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
 import {
   SolanaPlatform,
   type SolanaRuntime,
-} from "../../../src/services/wallet/internal/platform/solana-platform";
+} from "../../../src/services/wallet/internal/platform/solana-platform.ts";
 import {
   type WagmiCoreObservation,
   WagmiPlatform,
   type WagmiPlatformService,
-} from "../../../src/services/wallet/internal/platform/wagmi-platform";
-import { WalletEnvironment } from "../../../src/services/wallet/internal/platform/wallet-environment";
-import { WalletBootstrapError } from "../../../src/services/wallet/internal/runtime/bootstrap";
-import type { WalletController } from "../../../src/services/wallet/internal/runtime/wagmi-config";
+} from "../../../src/services/wallet/internal/platform/wagmi-platform.ts";
+import { WalletEnvironment } from "../../../src/services/wallet/internal/platform/wallet-environment.ts";
+import { WalletBootstrapError } from "../../../src/services/wallet/internal/runtime/bootstrap.ts";
+import type { WalletController } from "../../../src/services/wallet/internal/runtime/wagmi-config.ts";
 import {
   WalletStorageCleanup,
   WalletStorageCleanupError,
-} from "../../../src/services/wallet/internal/runtime/wallet-storage-cleanup";
+} from "../../../src/services/wallet/internal/runtime/wallet-storage-cleanup.ts";
 import {
   WalletBootstrapSource,
   WalletBootstrapSourceReadError,
-} from "../../../src/services/wallet/wallet-bootstrap-source";
+} from "../../../src/services/wallet/wallet-bootstrap-source.ts";
 import {
   WalletConnectorSource,
   type WalletListFactory,
-} from "../../../src/services/wallet/wallet-connector-source";
+} from "../../../src/services/wallet/wallet-connector-source.ts";
 import {
   WalletBroadcastError,
   WalletConnectionError,
   WalletIntegrationError,
   WalletSigningError,
-} from "../../../src/services/wallet/wallet-errors";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
-import { WalletService } from "../../../src/services/wallet/wallet-service";
-import type { WalletCoreState } from "../../../src/services/wallet/wallet-state";
-import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions";
-import { stubWalletModal } from "../../utils/wallet-modal";
-import { makeWalletTestController } from "./wallet-test-controller";
+} from "../../../src/services/wallet/wallet-errors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import { WalletService } from "../../../src/services/wallet/wallet-service.ts";
+import type { WalletCoreState } from "../../../src/services/wallet/wallet-state.ts";
+import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
+import { stubWalletModal } from "../../support/wallet-modal.ts";
+import { widgetConfigLayer } from "../../support/widget-config.ts";
+import { makeWalletTestController } from "./wallet-test-controller.ts";
 
 // ---------------------------------------------------------------------------
 // WalletService harness: real WalletService.layer, narrow platform stubs.
 // ---------------------------------------------------------------------------
 
 const makeConfigLayer = () =>
-  WidgetConfigService.layer({
+  widgetConfigLayer({
     apiKey: "api-key",
     disableInjectedProviderDiscovery: true,
     variant: "default",
@@ -130,7 +131,9 @@ const makeWalletServiceLayer = ({
         ),
         Layer.succeed(SolanaPlatform, solana),
         Layer.succeed(WagmiPlatform, WagmiPlatform.of(wagmi)),
-        TrackingService.layer.pipe(Layer.provide(configLayer)),
+        TrackingService.layer.pipe(
+          Layer.provide([configLayer, HostEvents.layer(new EventTarget())])
+        ),
         modal,
         storageCleanup,
         WidgetPersistence.layer

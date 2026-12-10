@@ -1,10 +1,11 @@
-import type { MarketId } from "../../domain/borrow/ids";
-import type { YieldPendingActionType } from "../../domain/earn/action-models";
-import type { YieldCategory } from "../../domain/earn/contract";
+import type { MarketId } from "../../domain/borrow/ids.ts";
+import type { YieldPendingActionType } from "../../domain/earn/action-models.ts";
+import type { YieldCategory } from "../../domain/earn/contract.ts";
 import type {
   ValidatorAddress,
   YieldId,
-} from "../../domain/identity/identifiers";
+} from "../../domain/identity/identifiers.ts";
+import type { SKTrackEvent } from "../../domain/tracking/contract.ts";
 
 export const trackPageMap = {
   earn: "Earn",
@@ -213,3 +214,32 @@ export type TrackEventArgs<Event extends TrackEventKey> = TrackingArgs<
 export type TrackPageArgs<Page extends TrackPageKey> = TrackingArgs<
   TrackPageProperties[Page]
 >;
+
+/**
+ * Declared in the tracking map but never sent; this major removes them from
+ * the public event names (spec §2).
+ */
+const neverSentTrackEvents = [
+  "Import validator modal opened",
+  "Transaction not confirmed",
+  "Validator imported",
+  "Yield selected",
+  "system/initToken",
+  "system/initYield",
+] as const;
+
+type TrackEvent = (typeof trackEventMap)[TrackEventKey];
+
+type SentTrackEvent = Exclude<
+  TrackEvent,
+  (typeof neverSentTrackEvents)[number]
+>;
+
+/** Compiles only while every sent event is a published name. */
+type Published<Event extends SKTrackEvent> = Event;
+
+/** A tracking event `yield-track` carries; the never-sent ones are not. */
+export const isSentTrackEvent = (
+  event: TrackEvent
+): event is Published<SentTrackEvent> =>
+  !neverSentTrackEvents.some((neverSent) => neverSent === event);

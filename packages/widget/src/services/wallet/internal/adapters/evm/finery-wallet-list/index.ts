@@ -1,20 +1,20 @@
 import { createStore } from "mipd";
 import { injected } from "wagmi";
 
-import { evmChainGroup } from "../../../../../../services/wallet/evm-chain-group";
-import type { Chain, WalletList } from "../../../../wallet-descriptors";
+import { evmChainGroup } from "../../../../../../services/wallet/evm-chain-group.ts";
+import type { Chain, WalletList } from "../../../../wallet-descriptors.ts";
 import safeWalletIcon from "../icons/safe-wallet.svg";
 import {
   announcedWalletAvailability,
   failWhenProviderMissing,
-} from "../injected-availability";
-import { passCorrectChainsToWallet } from "../utils";
-import { coinbaseWallet, type EvmWallets, injectedWallet } from "../wallets";
+} from "../injected-availability.ts";
+import { passCorrectChainsToWallet } from "../utils.ts";
+import { coinbaseWallet, type EvmWallets, injectedWallet } from "../wallets.ts";
 import bitGoIcon from "./custom-wallet-icons/bitgo.svg";
-import { cactusIcon } from "./custom-wallet-icons/cactus-icon";
+import { cactusIcon } from "./custom-wallet-icons/cactus-icon.ts";
 import finoaIcon from "./custom-wallet-icons/finoa.svg";
-import { fireblocksIcon } from "./custom-wallet-icons/fireblocks-icon";
-import { mpcVaultIcon } from "./custom-wallet-icons/mpcvault-icon";
+import { fireblocksIcon } from "./custom-wallet-icons/fireblocks-icon.ts";
+import { mpcVaultIcon } from "./custom-wallet-icons/mpcvault-icon.ts";
 import utilIcon from "./custom-wallet-icons/utila.svg";
 
 type CommonWalletOptions = Pick<

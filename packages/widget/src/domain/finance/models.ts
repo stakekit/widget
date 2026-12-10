@@ -1,13 +1,17 @@
 import { Schema } from "effect";
 
-import * as LegacyApi from "../../generated/api/legacy-schema";
-import * as YieldApi from "../../generated/api/yield-schema";
-import { TolerantArray } from "../decoding/response-schema";
-import { TokenAddress, WalletAddress, YieldId } from "../identity/identifiers";
-import { Network } from "../network/network";
-import { LegacyToken } from "../token/token";
-import { AdditionalAddresses } from "../wallet/address";
-import { ExactDecimal } from "./scalars";
+import * as LegacyApi from "../../generated/api/legacy-schema.ts";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { TolerantArray } from "../decoding/response-schema.ts";
+import {
+  TokenAddress,
+  WalletAddress,
+  YieldId,
+} from "../identity/identifiers.ts";
+import { Network } from "../network/network.ts";
+import { LegacyToken } from "../token/token.ts";
+import { AdditionalAddresses } from "../wallet/address.ts";
+import { ExactDecimal } from "./scalars.ts";
 
 export const TokenBalanceScanCommand = Schema.Struct({
   address: WalletAddress,

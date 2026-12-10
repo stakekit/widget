@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyWalletPolicy,
   type WalletPolicy,
-} from "../../../src/domain/wallet/wallet-policy";
+} from "../../../src/domain/wallet/wallet-policy.ts";
 
 type TestWallet = Readonly<{
   id: string;

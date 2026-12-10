@@ -1,17 +1,17 @@
 import { Effect, Record } from "effect";
 
-import type { Network } from "../../../../domain/network/network";
-import { config } from "../../../../shared/config/widget-defaults";
-import type { HostProfile } from "../../../config/host-profile";
-import type { Chain, WalletList } from "../../wallet-descriptors";
-import { WalletIntegrationError } from "../../wallet-errors";
-import type { WalletModal } from "../../wallet-modal";
-import type { StellarWalletsKitPlatformService } from "../platform/stellar-wallets-kit-platform";
-import type { WalletConnectProtocol } from "../platform/wallet-connect-protocol";
-import type { RunWalletEffect } from "../runtime/effect-runner";
-import type { SolanaWallets } from "../runtime/solana-runtime";
-import { type MiscChainsMap, miscChainsMap } from "./configured-chains";
-import { loadStellarConnector } from "./stellar/config";
+import type { Network } from "../../../../domain/network/network.ts";
+import { config } from "../../../../shared/config/widget-defaults.ts";
+import type { HostProfile } from "../../../config/host-profile.ts";
+import type { Chain, WalletList } from "../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../wallet-errors.ts";
+import type { WalletModal } from "../../wallet-modal.ts";
+import type { StellarWalletsKitPlatformService } from "../platform/stellar-wallets-kit-platform.ts";
+import type { WalletConnectProtocol } from "../platform/wallet-connect-protocol.ts";
+import type { RunWalletEffect } from "../runtime/effect-runner.ts";
+import type { SolanaWallets } from "../runtime/solana-runtime.ts";
+import { type MiscChainsMap, miscChainsMap } from "./configured-chains.ts";
+import { loadStellarConnector } from "./stellar/config.ts";
 
 const queryFn = async ({
   buildConnectors,
@@ -57,7 +57,7 @@ const queryFn = async ({
     ? [
         ...(await Promise.all([
           filteredMiscChainsMap.tron
-            ? import("./tron/tron-connector").then((module) =>
+            ? import("./tron/tron-connector.ts").then((module) =>
                 module.getTronConnectors({
                   walletConnectProtocol,
                   runWalletEffect,
@@ -65,17 +65,17 @@ const queryFn = async ({
               )
             : null,
           filteredMiscChainsMap.solana && solana && !config.env.isTestMode
-            ? import("./solana/solana-connector").then((module) =>
+            ? import("./solana/solana-connector.ts").then((module) =>
                 module.getSolanaConnectors({ ...solana, walletCatalogue })
               )
             : null,
           filteredMiscChainsMap.cardano
-            ? import("./cardano/cardano-connector").then((module) =>
+            ? import("./cardano/cardano-connector.ts").then((module) =>
                 module.getCardanoConnectors({ runWalletEffect })
               )
             : null,
           filteredMiscChainsMap.ton
-            ? import("./ton/ton-connector").then((module) =>
+            ? import("./ton/ton-connector.ts").then((module) =>
                 module.getTonConnectors({
                   runWalletEffect,
                   tonConnectManifestUrl,

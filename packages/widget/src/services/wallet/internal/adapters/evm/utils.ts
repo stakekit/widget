@@ -1,7 +1,7 @@
 import { Array as EArray } from "effect";
 import { createConnector } from "wagmi";
 
-import type { Chain, WalletList } from "../../../wallet-descriptors";
+import type { Chain, WalletList } from "../../../wallet-descriptors.ts";
 
 export const passCorrectChainsToWallet =
   (

@@ -3,16 +3,16 @@ import { Effect } from "effect";
 import { vi } from "vitest";
 import type { Connector } from "wagmi";
 
-import { getStellarConnectors } from "../../../src/services/wallet/internal/adapters/stellar/stellar-connector";
+import { getStellarConnectors } from "../../../src/services/wallet/internal/adapters/stellar/stellar-connector.ts";
 import {
   makeDirectStellarWalletClient,
   makeWalletConnectStellarWalletClient,
   type StellarWalletModule,
-} from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform";
-import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors";
-import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors";
-import { runWalletEffect } from "../../utils/run-wallet-effect";
-import { unusedWalletConnectProtocol } from "../../utils/wallet-connect";
+} from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
+import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";
+import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
 
 const address = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 

@@ -1,9 +1,0 @@
-{
-  "path": ["src", "scripts", "vite"],
-  "format": ["typescript"],
-  "ignore": ["**/src/generated/**"],
-  "minTokens": 50,
-  "threshold": 1,
-  "reporters": ["console"],
-  "absolute": false
-}

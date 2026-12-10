@@ -1,25 +1,25 @@
 import { Effect, HashMap, Option } from "effect";
 import { isHex } from "viem";
 
+import { ConfidentialTokenBalanceKey } from "../../../domain/earn/confidential-balance.ts";
+import type { ConfidentialEncryptPreparation } from "../../../domain/earn/confidential-vault.ts";
 import {
   planConfidentialEncryption,
   toConfidentialArguments,
-} from "../../../domain/earn/confidential";
-import { ConfidentialTokenBalanceKey } from "../../../domain/earn/confidential-balance";
-import type { ConfidentialEncryptPreparation } from "../../../domain/earn/confidential-vault";
-import { WalletService } from "../../wallet/wallet-service";
+} from "../../../domain/earn/confidential.ts";
+import { WalletService } from "../../wallet/wallet-service.ts";
 import {
   type ConfidentialPreparationApi,
   ConfidentialPreparationError,
-} from "../confidential-preparation";
-import { RevealedBalances } from "../revealed-balances";
+} from "../confidential-preparation.ts";
+import { RevealedBalances } from "../revealed-balances.ts";
 import {
   findUnwrapRequest,
   readUnwrapReceipt,
   readWrappedAmount,
-} from "./confidential-contracts";
-import type { ZamaSdkAdapter } from "./sdk";
-import { toEvmAddress, type ZamaError } from "./zama-error";
+} from "./confidential-contracts.ts";
+import type { ZamaSdkAdapter } from "./sdk.ts";
+import { toEvmAddress, type ZamaError } from "./zama-error.ts";
 
 const retryableFailure = (error: ZamaError) =>
   new ConfidentialPreparationError({

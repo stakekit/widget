@@ -5,34 +5,34 @@ import {
   type ActionType,
   findYieldToken,
   getActionInputToken,
-} from "../../../domain/action/rules";
-import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities";
-import { toBorrowNetworkToken } from "../../../domain/borrow/token";
+} from "../../../domain/action/rules.ts";
+import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities.ts";
+import { toBorrowNetworkToken } from "../../../domain/borrow/token.ts";
 import {
   type ConfidentialActionKind,
   type ConfidentialSettlement,
   getConfidentialActionKind,
   getConfidentialSettlement,
-} from "../../../domain/earn/confidential";
-import { getExitAmountToken } from "../../../domain/earn/denomination";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import { fromBaseUnits } from "../../../domain/finance/base-units";
-import type { Token } from "../../../domain/token/token";
+} from "../../../domain/earn/confidential.ts";
+import { getExitAmountToken } from "../../../domain/earn/denomination.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   formatDateTime,
   getActivityRelativeTime,
-} from "../../../shared/lib/date";
-import { sentenceCaseEnumValue } from "../../../shared/lib/formatters";
+} from "../../../shared/lib/date.ts";
+import { sentenceCaseEnumValue } from "../../../shared/lib/formatters.ts";
 import {
   formatTokenAmount,
   formatUsd,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 import type {
   ActivityActionItem,
   BorrowActivityItem,
   YieldActivityItem,
-} from "./activity-action";
-import { getActivityDayKey } from "./activity-days";
+} from "./activity-action.ts";
+import { getActivityDayKey } from "./activity-days.ts";
 
 export type ActivityDirection = "deposit" | "withdraw" | "rewards" | "neutral";
 

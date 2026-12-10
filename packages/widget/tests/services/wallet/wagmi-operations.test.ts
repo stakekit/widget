@@ -14,7 +14,7 @@ import { mock } from "wagmi/connectors";
 import {
   ownWagmiConnections,
   wagmiOperations,
-} from "../../../src/services/wallet/internal/platform/wagmi-operations";
+} from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
 
 const firstAddress = "0x0000000000000000000000000000000000000001";
 const secondAddress = "0x0000000000000000000000000000000000000002";

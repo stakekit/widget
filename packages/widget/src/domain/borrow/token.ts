@@ -1,9 +1,9 @@
 import { Schema, Struct } from "effect";
 
-import * as BorrowApi from "../../generated/api/borrow";
-import type { Token } from "../token/token";
-import { TokenAddress } from "./ids";
-import type { BorrowNetwork } from "./network";
+import * as BorrowApi from "../../generated/api/borrow.ts";
+import type { Token } from "../token/token.ts";
+import { TokenAddress } from "./ids.ts";
+import type { BorrowNetwork } from "./network.ts";
 
 export const BorrowToken = Schema.Struct({
   ...Struct.pick(BorrowApi.TokenDto.fields, [

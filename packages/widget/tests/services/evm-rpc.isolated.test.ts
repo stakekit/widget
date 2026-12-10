@@ -9,11 +9,14 @@ import {
 import { mainnet } from "viem/chains";
 import { vi } from "vitest";
 
-import { WalletAddress } from "../../src/domain/identity/identifiers";
-import { WalletScopeKey } from "../../src/domain/wallet/wallet-scope";
-import { EvmRpc, explorerAddressUrl } from "../../src/services/evm-rpc/evm-rpc";
-import { makeConnectedWalletState } from "../fixtures/wallet-state";
-import { makeTestWallet } from "../utils/services/wallet-service";
+import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../src/domain/wallet/wallet-scope.ts";
+import {
+  EvmRpc,
+  explorerAddressUrl,
+} from "../../src/services/evm-rpc/evm-rpc.ts";
+import { makeConnectedWalletState } from "../fixtures/wallet-state.ts";
+import { makeTestWallet } from "../support/services/wallet-service.ts";
 
 const rpc = vi.hoisted(() => ({
   getTransaction: vi.fn(),

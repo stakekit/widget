@@ -4,8 +4,11 @@ import { describe, expect, it } from "vitest";
 import {
   getEnterAmountConstraint,
   getMinStakeAmount,
-} from "../../../src/domain/earn/stake";
-import { yieldApiYieldDtoFixture, yieldApiYieldFixture } from "../../fixtures";
+} from "../../../src/domain/earn/stake.ts";
+import {
+  yieldApiYieldDtoFixture,
+  yieldApiYieldFixture,
+} from "../../fixtures/index.ts";
 
 type EntryLimits = {
   readonly maximum: string | null;

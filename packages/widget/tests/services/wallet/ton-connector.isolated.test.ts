@@ -3,9 +3,9 @@ import { Effect } from "effect";
 import { vi } from "vitest";
 import type { Connector } from "wagmi";
 
-import { getTonConnectors } from "../../../src/services/wallet/internal/adapters/ton/ton-connector";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
-import { runWalletEffect } from "../../utils/run-wallet-effect";
+import { getTonConnectors } from "../../../src/services/wallet/internal/adapters/ton/ton-connector.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 
 type ModalState =
   | { readonly status: "opened"; readonly closeReason: null }

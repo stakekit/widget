@@ -1,4 +1,4 @@
-import type { WalletController } from "../../../src/services/wallet/internal/runtime/wagmi-config";
+import type { WalletController } from "../../../src/services/wallet/internal/runtime/wagmi-config.ts";
 
 export const makeWalletTestController = (
   controller: Record<string, unknown>

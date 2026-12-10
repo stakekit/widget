@@ -3,9 +3,9 @@ import type { TFunction } from "i18next";
 import {
   formatTokenAmount,
   formatUsd,
-} from "../../../shared/lib/number-format";
-import type { AmountPanelNote } from "../../../ui/index";
-import type { MaxGasReserveNote, NetworkFeeNote } from "./network-fee";
+} from "../../../shared/lib/number-format.ts";
+import type { AmountPanelNote } from "../../../ui/index.ts";
+import type { MaxGasReserveNote, NetworkFeeNote } from "./network-fee.ts";
 
 const feeText = (t: TFunction, locale: string, note: NetworkFeeNote) => {
   switch (note._tag) {

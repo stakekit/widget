@@ -1,13 +1,13 @@
 import { Effect, Schema } from "effect";
 import type { Connector } from "wagmi";
 
-import { WalletDecodeError } from "../../../wallet-errors";
+import { WalletDecodeError } from "../../../wallet-errors.ts";
 import {
   requireTransactionSigner,
   signedPayloadResult,
-} from "../transaction-signing";
-import { isSubstrateConnector } from "./substrate-connector-meta";
-import { substratePayloadCodec } from "./transaction";
+} from "../transaction-signing.ts";
+import { isSubstrateConnector } from "./substrate-connector-meta.ts";
+import { substratePayloadCodec } from "./transaction.ts";
 
 export const makeSubstrateWalletDriver = ({
   connector,

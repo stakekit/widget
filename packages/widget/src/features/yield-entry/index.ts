@@ -1,22 +1,22 @@
 export {
   getYieldEntryPriceToken,
   isHiddenTokenBalance,
-} from "./model/confidential-token-balance";
-export { getNetworkFeeEstimate } from "./model/network-fee";
+  resolveYieldEntryTokenBalance,
+} from "./model/confidential-token-balance.ts";
+export {
+  getMaxGasReserve,
+  getMaxGasReserveNote,
+  getNetworkFeeEstimate,
+} from "./model/network-fee.ts";
+export { getNetworkFeeNotes } from "./model/network-fee-notes.ts";
 export {
   getYieldAmountConstraints,
-  type YieldEntryBalanceWarning,
+  getYieldEntrySimulations,
+  projectYieldEntry,
   type YieldEntryCtaBlocker,
-} from "./model/yield-entry";
-export { useNetworkFeeNotes } from "./ui/use-network-fee-notes";
-export { makeConfidentialTokenBalance } from "./state/confidential-token-balance";
-export { makeYieldEntry } from "./state/yield-entry";
-export {
-  type PolicyValidators,
-  PolicyValidatorsKey,
-  policyBoundValidatorsAtom,
-  policyValidatorsAtom,
-  uniqueValidators,
-  YieldValidatorsKey,
-  yieldValidatorsPullAtom,
-} from "./state/yield-validators";
+  type YieldEntryProjectionInput,
+  type YieldEntryReadiness,
+} from "./model/yield-entry.ts";
+export { resolveYieldEntrySubmission } from "./model/yield-entry-submission.ts";
+export { getValidatorMetaInfo } from "./model/validator-meta.ts";
+export { inPolicyOrder, uniqueValidators } from "./model/validator-policy.ts";

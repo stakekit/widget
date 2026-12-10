@@ -1,7 +1,8 @@
 import { Context, Effect, Layer } from "effect";
 
-import { config } from "../../shared/config/widget-defaults";
-import { WidgetConfigService } from "../config/widget-config";
+import { config } from "../../shared/config/widget-defaults.ts";
+import { WidgetConfigService } from "../config/widget-config.ts";
+import { HostEvents } from "../host-events/host-events.ts";
 import {
   type AnyTrackEventProperties,
   type AnyTrackPageProperties,
@@ -9,18 +10,20 @@ import {
   type TrackEventKey,
   type TrackPageArgs,
   type TrackPageKey,
+  isSentTrackEvent,
   trackEventMap,
   trackPageMap,
-} from "./types";
+} from "./types.ts";
 
 export class TrackingService extends Context.Service<TrackingService>()(
   "@stakekit/widget/services/tracking/tracking-service/TrackingService",
   {
     make: Effect.gen(function* () {
       const widgetConfig = yield* WidgetConfigService;
+      const hostEvents = yield* HostEvents;
       const getVariantTracking = yield* Effect.cached(
         Effect.tryPromise({
-          try: () => import("./tracking-variants"),
+          try: () => import("./tracking-variants.ts"),
           catch: () => undefined,
         }).pipe(
           Effect.tap((module) =>
@@ -36,24 +39,23 @@ export class TrackingService extends Context.Service<TrackingService>()(
 
       const sendEvent = Effect.fn("TrackingService.trackEvent")(
         function* (event: TrackEventKey, properties?: AnyTrackEventProperties) {
-          const { hostProfile, tracking } = yield* widgetConfig.current;
+          const { hostProfile } = yield* widgetConfig.current;
           const variantTracking = hostProfile.hostTracking
             ? yield* getVariantTracking
             : undefined;
+          const name = trackEventMap[event];
+
+          if (isSentTrackEvent(name)) {
+            yield* hostEvents.dispatch("yield-track", {
+              event: name,
+              properties: properties ?? {},
+            });
+          }
 
           yield* Effect.try({
             try: () =>
-              tracking?.trackEvent?.(
-                trackEventMap[event],
-                ...(properties ? [properties] : [])
-              ),
-            catch: () => undefined,
-          });
-
-          yield* Effect.try({
-            try: () =>
-              variantTracking?.trackEvent?.(
-                trackEventMap[event],
+              variantTracking?.trackEvent(
+                name,
                 ...(properties ? [properties] : [])
               ),
             catch: () => undefined,
@@ -64,23 +66,19 @@ export class TrackingService extends Context.Service<TrackingService>()(
 
       const sendPageView = Effect.fn("TrackingService.trackPageView")(
         function* (page: TrackPageKey, properties?: AnyTrackPageProperties) {
-          const { hostProfile, tracking } = yield* widgetConfig.current;
+          const { hostProfile } = yield* widgetConfig.current;
           const variantTracking = hostProfile.hostTracking
             ? yield* getVariantTracking
             : undefined;
 
-          yield* Effect.try({
-            try: () =>
-              tracking?.trackPageView?.(
-                trackPageMap[page],
-                ...(properties ? [properties] : [])
-              ),
-            catch: () => undefined,
+          yield* hostEvents.dispatch("yield-page-view", {
+            page: trackPageMap[page],
+            properties: properties ?? {},
           });
 
           yield* Effect.try({
             try: () =>
-              variantTracking?.trackPageView?.(
+              variantTracking?.trackPageView(
                 trackPageMap[page],
                 ...(properties ? [properties] : [])
               ),

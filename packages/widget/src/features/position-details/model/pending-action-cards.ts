@@ -1,10 +1,10 @@
-import { isRedelegation } from "../../../domain/action/pending-action";
-import type { YieldPendingActionType } from "../../../domain/earn/action-models";
+import { isRedelegation } from "../../../domain/action/pending-action.ts";
+import type { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
 import {
   getPendingActionUrgency,
   type PendingActionBalance,
-} from "../../../domain/portfolio/position-callout";
-import { getLeadingPendingAction } from "./hub";
+} from "../../../domain/portfolio/position-callout.ts";
+import { getLeadingPendingAction } from "./hub.ts";
 
 type CardOffer = {
   readonly id: string;

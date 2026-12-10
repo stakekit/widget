@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 
-import { hideNodeBuiltinImports } from "../../vite/host-bundler-output";
+import { hideNodeBuiltinImports } from "../../vite/host-bundler-output.ts";
 
 // The shapes Zama's tfhe loader takes after Vite builds it: minified string
 // literals and unminified template literals, behind bundler ignore comments.

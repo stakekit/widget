@@ -1,12 +1,9 @@
-// The route mechanics and page frames every Transaction Flow shares.
-
-export { TransactionFlowFailureNotice } from "./ui/transaction-flow-failure-notice";
-export { TransactionFlowPageHeader } from "./ui/transaction-flow-page-header";
 export {
-  TransactionFlowExecutionPage,
-  TransactionFlowExecutionRoute,
-  TransactionFlowSessionMount,
-  TransactionFlowSessionRoute,
-} from "./ui/transaction-flow-route";
-export { TransactionFlowStepsPage } from "./ui/transaction-flow-steps-page";
-export type { TransactionFlowStepsRow } from "./ui/transaction-flow-steps-page";
+  TransactionFlowPageHeader,
+  TransactionFlowTrail,
+} from "./components/flow-page-header.ts";
+export {
+  type TransactionFlowStepsRow,
+  TransactionFlowStepsPage,
+} from "./components/steps-page.ts";
+export { TransactionTerms } from "./components/transaction-terms.ts";

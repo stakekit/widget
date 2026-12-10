@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 
-import type { TransactionPhaseProgress } from "../../../services/transaction-workflow/transaction-workflow-model";
-import type { TransactionFailure } from "./transaction-failure";
+import type { TransactionPhaseProgress } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import type { TransactionFailure } from "./transaction-failure.ts";
 
 /** A step sent to the network: being broadcast or confirmed. */
 const isInFlight = (phases: TransactionPhaseProgress) =>

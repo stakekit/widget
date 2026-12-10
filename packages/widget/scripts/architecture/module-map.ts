@@ -1,8 +1,9 @@
 /**
- * The widget's Module map: the layers under `src`, what each may import, and
- * where Modules start. Every architecture check derives its paths from here:
- * the dependency-cruiser rules, the Module cycle check, and the oxlint rules
- * that apply to Module interfaces.
+ * The widget's Module map (spec §3; ADRs 0007, 0013): the
+ * layers under `src`, what each may import, and where Modules start. Every
+ * architecture check derives its paths from here: the dependency-cruiser
+ * rules, the Module cycle check, and the oxlint rules that apply to Module
+ * interfaces.
  *
  * A Module is an immediate child of a Module layer (a directory or a single
  * file), a child of a Module Collection, or a whole other layer. Its root
@@ -10,73 +11,67 @@
  */
 
 export const layerNames = [
+  "public-api",
   "app",
+  "layouts",
   "features",
-  "runtime",
-  "resources",
+  "ui",
+  "queries",
   "services",
   "domain",
-  "shared",
   "generated",
-  "public-api",
-  "ui",
+  "shared",
 ] as const;
 
 export type LayerName = (typeof layerNames)[number];
 
-/** What each layer may import: a default-deny matrix. */
+/**
+ * What each layer may import: a default-deny matrix of the direction
+ * `public-api ← app ← layouts ← features ← (ui, queries) ← services ← domain
+ * ← generated`, with `shared` below every layer above `domain`. The Design
+ * System imports only itself (ADR 0015); `public-api` reads Domain only
+ * through `contract.ts` files (`public-api-domain-contracts-only`).
+ */
 export const layerImports: Readonly<
   Record<LayerName, ReadonlyArray<LayerName>>
 > = {
+  "public-api": ["public-api", "app", "domain"],
   app: [
     "app",
+    "layouts",
     "features",
-    "runtime",
-    "resources",
+    "ui",
+    "queries",
     "services",
     "domain",
     "shared",
-    "public-api",
-    "ui",
   ],
-  features: [
+  layouts: [
+    "layouts",
     "features",
-    "runtime",
-    "resources",
-    "services",
-    "domain",
-    "shared",
-    "public-api",
     "ui",
-  ],
-  runtime: ["runtime", "services", "domain", "shared", "public-api"],
-  resources: [
-    "resources",
-    "runtime",
+    "queries",
     "services",
     "domain",
     "shared",
-    "public-api",
   ],
-  services: ["services", "domain", "shared", "generated", "public-api"],
-  domain: ["domain", "generated"],
-  shared: ["shared", "domain"],
-  generated: ["generated"],
-  "public-api": ["domain", "public-api"],
+  features: ["features", "ui", "queries", "services", "domain", "shared"],
   ui: ["ui"],
+  queries: ["queries", "services", "domain", "shared"],
+  services: ["services", "domain", "generated", "shared"],
+  domain: ["domain", "generated"],
+  generated: ["generated"],
+  shared: ["shared", "domain"],
 };
-
-/** Source directories that hold only ambient declarations. */
-export const ambientDirectories = ["types"] as const;
 
 /**
  * Layers whose immediate children are Modules; every other layer is one
- * Module. Application composition (`app`) is one Module: it composes the
- * others, and nothing but the package entries and `App.tsx` imports it.
+ * Module. Application composition (`app`), the Layouts and the Design System
+ * are one Module each.
  */
 export const moduleLayers = [
   "features",
-  "resources",
+  "queries",
   "services",
   "domain",
   "shared",
@@ -86,24 +81,18 @@ export const moduleLayers = [
 export const moduleCollections = ["src/features/borrow"] as const;
 
 /**
- * Root files with a fixed audience. Any other root file of a Module is part of
- * its main interface.
+ * Root files with a fixed audience (ADR 0007): `index` for model types
+ * and shared keys, `pages` for the page and owner components only `layouts/`
+ * and `app/` mount, `views` for components other Features reuse. Any other
+ * root file of a Module is part of its main interface.
  */
-export const interfaceRoles = [
-  "index",
-  "composition",
-  "views",
-  "runtime",
-] as const;
+export const interfaceRoles = ["index", "pages", "views"] as const;
 
 /** Feature tiers, from the most to the least dependent. */
-export const featureTiers = ["ui", "state", "model"] as const;
+export const featureTiers = ["components", "model"] as const;
 
-/** Application composition: everything in `app` but its runtime assembly. */
-export const appCompositionPaths = ["^src/app/(?!runtime/)", "^src/App\\.tsx$"];
-
-/** Runtime construction and assembly. */
-export const runtimeAssemblyPath = "^src/(?:app/)?runtime/";
+/** The package entries; nothing under `src` imports them. */
+export const entryPaths = ["src/index.ts", "src/define.ts"] as const;
 
 /** A regular expression source matching a Module root directory, unanchored. */
 export const moduleRootPattern = `src/(?:${moduleLayers.join("|")})/[^/]+`;

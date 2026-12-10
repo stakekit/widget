@@ -15,20 +15,20 @@ import {
   watchConnectors,
 } from "wagmi/actions";
 
-import type { WidgetPersistence } from "../../../persistence/widget-persistence";
-import { WalletModal } from "../../wallet-modal";
-import type { WalletCoreState } from "../../wallet-state";
-import { makeInitializeWallet } from "../runtime/initial-connection";
-import { makeWagmiActions } from "../runtime/wagmi-actions";
+import type { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
+import { WalletModal } from "../../wallet-modal.ts";
+import type { WalletCoreState } from "../../wallet-state.ts";
+import { makeInitializeWallet } from "../runtime/initial-connection.ts";
+import { makeWagmiActions } from "../runtime/wagmi-actions.ts";
 import {
   type BuildWagmiConfigOptions,
   buildWagmiConfig,
   type WalletController,
-} from "../runtime/wagmi-config";
-import { StellarWalletsKitPlatform } from "./stellar-wallets-kit-platform";
-import { ownWagmiConnections, WagmiOperations } from "./wagmi-operations";
-import { WalletConnectPresentationPlatform } from "./wallet-connect-presentation";
-import { WalletConnectProtocolPlatform } from "./wallet-connect-protocol";
+} from "../runtime/wagmi-config.ts";
+import { StellarWalletsKitPlatform } from "./stellar-wallets-kit-platform.ts";
+import { ownWagmiConnections, WagmiOperations } from "./wagmi-operations.ts";
+import { WalletConnectPresentationPlatform } from "./wallet-connect-presentation.ts";
+import { WalletConnectProtocolPlatform } from "./wallet-connect-protocol.ts";
 
 class WagmiPlatformError extends Schema.TaggedError<
   WagmiPlatformError,

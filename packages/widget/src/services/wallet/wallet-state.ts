@@ -2,10 +2,10 @@ import type { Account } from "@ledgerhq/wallet-api-client";
 import type { Connector } from "wagmi";
 import type { getConnection } from "wagmi/actions";
 
-import type { WalletAddress } from "../../domain/identity/identifiers";
-import type { AdditionalAddresses } from "../../domain/wallet/address";
-import type { WalletNetwork } from "../../domain/wallet/network";
-import type { Chain } from "./wallet-descriptors";
+import type { WalletAddress } from "../../domain/identity/identifiers.ts";
+import type { AdditionalAddresses } from "../../domain/wallet/address.ts";
+import type { WalletNetwork } from "../../domain/wallet/network.ts";
+import type { Chain } from "./wallet-descriptors.ts";
 
 export type LedgerConnectorState = {
   readonly accounts: Account[];

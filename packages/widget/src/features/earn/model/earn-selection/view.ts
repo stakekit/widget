@@ -1,38 +1,43 @@
 import { Option, Schema } from "effect";
 
-import { getConfidentialAssetToken } from "../../../../domain/earn/confidential";
-import type { YieldCategory } from "../../../../domain/earn/contract";
-import { filterValidators } from "../../../../domain/earn/yield";
-import { orderYieldsByProvider } from "../../../../domain/earn/yield-provider-order";
-import { YieldId } from "../../../../domain/identity/identifiers";
+import { getConfidentialAssetToken } from "../../../../domain/earn/confidential.ts";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import {
+  orderYieldsByProvider,
+  type YieldProviderOrder,
+} from "../../../../domain/earn/yield-provider-order.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import { filterValidators } from "../../../../domain/earn/yield.ts";
+import { YieldId } from "../../../../domain/identity/identifiers.ts";
 import {
   hostTokenKey,
   sameTokenContract,
-} from "../../../../domain/token/token";
+} from "../../../../domain/token/token.ts";
 import {
   type Presentable,
   toPresentable,
-} from "../../../../shared/effect/async-result";
-import { canSubmitEarnForm, resolveForm } from "./form";
-import { findReachableDefaultToken, resolveToken } from "./token";
+} from "../../../../shared/effect/async-result.ts";
+import { identityMemo } from "../../../../shared/identity-memo.ts";
+import { canSubmitEarnForm, resolveForm } from "./form.ts";
+import { findReachableDefaultToken, resolveToken } from "./token.ts";
 import type {
   EarnCatalogError,
   EarnEntry,
   EarnEntryIntent,
   EarnSelectionView,
   EarnTokenOption,
-} from "./types";
-import { resolveValidators } from "./validators";
+} from "./types.ts";
+import { resolveValidators } from "./validators.ts";
 import {
   disabledValidatorsViewResource,
   type EarnViewObservations,
-} from "./view-inputs";
+} from "./view-inputs.ts";
 import {
   type EarnViewFacts,
   makeEarnView,
   makeEmptyPositionsData,
-} from "./view-model";
-import { resolveYield, resolveYieldOptions } from "./yield";
+} from "./view-model.ts";
+import { resolveYield, resolveYieldOptions } from "./yield.ts";
 
 type EarnPresentable<A> = Presentable<A, EarnCatalogError>;
 
@@ -174,6 +179,14 @@ const resolveCategorySelection = ({
   };
 };
 
+const noYieldProviderOrder: YieldProviderOrder = {};
+
+/** The yields in the providers' order; the same for the same yields and order. */
+const providerOrdered = identityMemo(
+  (yields: ReadonlyArray<EarnYieldWithProvider>, order: YieldProviderOrder) =>
+    orderYieldsByProvider(yields, order)
+);
+
 export const resolveEarnView = ({
   entry,
   intent,
@@ -314,9 +327,9 @@ export const resolveEarnView = ({
     resources: {
       ...tokenFacts.resources,
       yields: {
-        items: orderYieldsByProvider(
+        items: providerOrdered(
           yieldOptions,
-          entry.yieldProviderOrder ?? {}
+          entry.yieldProviderOrder ?? noYieldProviderOrder
         ),
         waiting: yieldResult.waiting,
       },

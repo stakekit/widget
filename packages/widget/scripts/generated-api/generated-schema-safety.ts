@@ -7,7 +7,7 @@ import path from "node:path";
 
 import ts from "typescript";
 
-import { widgetRoot } from "../paths";
+import { packageRoot } from "../paths.ts";
 
 type JsonObject = Record<string, unknown>;
 
@@ -208,7 +208,7 @@ export const assertGeneratedSchemasSafe = async (): Promise<void> => {
     await Promise.all(
       generatedSchemaFiles.map(async (relativePath) => {
         const sourceText = await readFile(
-          path.join(widgetRoot, relativePath),
+          path.join(packageRoot, relativePath),
           "utf8"
         );
         return findUnsafeGeneratedSchemaUnions(sourceText, relativePath).map(

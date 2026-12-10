@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { initMixpanel } from "../../../src/services/tracking/tracking-variants";
+import { initMixpanel } from "../../../src/services/tracking/tracking-variants.ts";
 
 // Mixpanel keeps its session recordings in one IndexedDB database per origin,
 // shared by every Mixpanel instance on the page, the host's included.

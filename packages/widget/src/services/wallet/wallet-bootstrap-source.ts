@@ -1,8 +1,8 @@
 import { Context, type Effect, Schema } from "effect";
 
-import type { EarnYield } from "../../domain/earn/yield-schema";
-import type { YieldId } from "../../domain/identity/identifiers";
-import type { EnabledWalletNetworks } from "../../domain/wallet/models";
+import type { EarnYield } from "../../domain/earn/yield-schema.ts";
+import type { YieldId } from "../../domain/identity/identifiers.ts";
+import type { EnabledWalletNetworks } from "../../domain/wallet/models.ts";
 
 export class WalletBootstrapSourceReadError extends Schema.TaggedError<
   WalletBootstrapSourceReadError,

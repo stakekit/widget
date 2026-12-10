@@ -1,20 +1,20 @@
 import type BigNumber from "bignumber.js";
 import { DateTime, Duration, Schema, SchemaGetter, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import { TolerantArray, TolerantNullOr } from "../decoding/response-schema";
-import { exactDecimal, exactZero } from "../finance/exact";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { TolerantArray, TolerantNullOr } from "../decoding/response-schema.ts";
+import { exactDecimal, exactZero } from "../finance/exact.ts";
 import {
   ExactDecimal,
   NonNegativeExactDecimal,
   TolerantNullableUtcDateTimeFromString,
   UtcDateTimeFromString,
-} from "../finance/scalars";
-import { CampaignId, YieldId } from "../identity/identifiers";
-import { Token } from "../token/token";
-import type { WalletCampaignStanding } from "./campaign-rewards";
-import { getExtendedYieldType } from "./yield";
-import type { EarnYield } from "./yield-schema";
+} from "../finance/scalars.ts";
+import { CampaignId, YieldId } from "../identity/identifiers.ts";
+import { Token } from "../token/token.ts";
+import type { WalletCampaignStanding } from "./campaign-rewards.ts";
+import type { EarnYield } from "./yield-schema.ts";
+import { getExtendedYieldType } from "./yield.ts";
 
 const operation = "campaigns";
 

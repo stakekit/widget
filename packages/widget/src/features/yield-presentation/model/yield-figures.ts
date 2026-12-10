@@ -4,16 +4,16 @@ import type { TFunction } from "i18next";
 import {
   getEffectiveYieldRewardRateDetails,
   type SelectedValidators,
-} from "../../../domain/earn/reward-rate";
-import { getYieldTvl, getYieldTvlUsd } from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import { exactDecimal } from "../../../domain/finance/exact";
-import { formatCompactNumber } from "../../../shared/lib/number-format";
+} from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldTvl, getYieldTvlUsd } from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import { formatCompactNumber } from "../../../shared/lib/number-format.ts";
 import {
   formatMeaningfulCompactUsd,
   formatRateTypeLabel,
   formatRewardRate,
-} from "./yield-details-formatters";
+} from "./yield-details-formatters.ts";
 
 /** A reward rate with the type it is quoted in. */
 export type YieldRateFigure = {

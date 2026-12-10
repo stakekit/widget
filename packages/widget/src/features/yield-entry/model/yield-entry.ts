@@ -1,46 +1,46 @@
 import type BigNumber from "bignumber.js";
 import { Array as EArray, Option } from "effect";
 
-import { ActionCommand } from "../../../domain/earn/action-models";
+import { ActionCommand } from "../../../domain/earn/action-models.ts";
+import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards.ts";
 import {
   type CampaignAtTime,
   getCampaignLifecycle,
   getCampaignMinimum,
   getCampaignMinimumShortfall,
   isCampaignEarning,
-} from "../../../domain/earn/campaign";
-import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards";
-import { isConfidentialYield } from "../../../domain/earn/confidential";
+} from "../../../domain/earn/campaign.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
 import {
   getMaxAmount,
   getMinStakeAmount,
   getMinUnstakeAmount,
   isForceMaxAmount,
   stakeTokenSameAsGasToken,
-} from "../../../domain/earn/stake";
-import type { TronResource } from "../../../domain/earn/tron-resource";
+} from "../../../domain/earn/stake.ts";
+import type { TronResource } from "../../../domain/earn/tron-resource.ts";
 import type {
   EarnValidator,
   EarnValidatorKey,
-} from "../../../domain/earn/validator";
-import { getYieldActionArg } from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
+} from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldActionArg } from "../../../domain/earn/yield.ts";
 import {
   exactZero,
   roundUpToTokenDecimals,
   truncateToTokenDecimals,
-} from "../../../domain/finance/exact";
+} from "../../../domain/finance/exact.ts";
 import type {
   ProviderOption,
   WalletAddress,
-} from "../../../domain/identity/identifiers";
+} from "../../../domain/identity/identifiers.ts";
 import {
   equalTokens,
   getTokenArgumentAddress,
   type Token,
-} from "../../../domain/token/token";
-import type { AdditionalAddresses } from "../../../domain/wallet/address";
-import { getYieldEstimatedRewards } from "../../yield-presentation/index";
+} from "../../../domain/token/token.ts";
+import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
+import { getYieldEstimatedRewards } from "../../yield-presentation/index.ts";
 
 type YieldEntryInput = Readonly<{
   readonly amount: BigNumber;
@@ -62,9 +62,7 @@ type YieldEntryRewardProvider = Readonly<{
   readonly rewardRate?: BigNumber | number | null | undefined;
 }>;
 
-export type YieldEntryAmountInitialization =
-  | "PreserveIntent"
-  | "DefaultToMinimum";
+type YieldEntryAmountInitialization = "PreserveIntent" | "DefaultToMinimum";
 
 export type YieldEntryReadiness =
   | Readonly<{ readonly _tag: "Loading" }>
@@ -236,7 +234,7 @@ export type YieldEntryCtaBlocker =
   | "VerifyIdentity"
   | YieldEntrySelectionBlocker;
 
-export const getYieldEntryCta = ({
+const getYieldEntryCta = ({
   balanceShort,
   blocker,
   connected,

@@ -3,13 +3,13 @@ import { DateTime, Duration } from "effect";
 import {
   ActionStatus,
   type ActionStatus as ActionStatusValue,
-} from "../action/rules";
-import type { YieldAction } from "../earn/action-models";
-import type { EarnYield } from "../earn/yield-schema";
+} from "../action/rules.ts";
+import type { YieldAction } from "../earn/action-models.ts";
+import type { EarnYield } from "../earn/yield-schema.ts";
 import {
   type WalletScopeKey,
   walletScopeOwnerKey,
-} from "../wallet/wallet-scope";
+} from "../wallet/wallet-scope.ts";
 
 export type ActivityActionCapabilities = Readonly<{
   readonly visibleInFeed: boolean;

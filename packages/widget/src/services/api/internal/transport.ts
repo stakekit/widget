@@ -2,11 +2,11 @@ import { Context, Effect, flow, Layer } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { version as widgetVersion } from "../../../../package.json";
-import * as BorrowApi from "../../../generated/api/borrow-client";
-import * as LegacyApi from "../../../generated/api/legacy";
-import * as YieldApi from "../../../generated/api/yield";
-import { WidgetConfigService } from "../../config/widget-config";
-import { GeoBlockService } from "../../geoblocking";
+import * as BorrowApi from "../../../generated/api/borrow-client.ts";
+import * as LegacyApi from "../../../generated/api/legacy.ts";
+import * as YieldApi from "../../../generated/api/yield.ts";
+import { WidgetConfigService } from "../../config/widget-config.ts";
+import { GeoBlockService } from "../../geoblocking.ts";
 
 /**
  * Clients for one backend. Reads retry transient failures; writes are sent

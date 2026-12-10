@@ -1,9 +1,9 @@
 import type BigNumber from "bignumber.js";
 
-import type { RiskAssessment } from "./risk-model";
+import type { RiskAssessment } from "./risk-model.ts";
 
 /** The Borrow Constraint Warning the Risk Gate raises. */
-export type RiskGateWarning = "RiskCapacityExceeded";
+type RiskGateWarning = "RiskCapacityExceeded";
 
 /** The protocol limit a blocked change would cross. */
 export type RiskGateBlockReason = "healthFactor" | "ltv";

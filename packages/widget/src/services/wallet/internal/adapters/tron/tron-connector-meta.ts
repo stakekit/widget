@@ -1,7 +1,7 @@
 import type { Connector } from "wagmi";
 
-import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
-import type { UnsignedTronTransaction } from "./transaction";
+import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
+import type { UnsignedTronTransaction } from "./transaction.ts";
 
 export const configMeta = {
   tronLink: {

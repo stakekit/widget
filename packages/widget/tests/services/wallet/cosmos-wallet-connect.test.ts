@@ -14,26 +14,26 @@ import {
 import { Base64, Hex } from "effect/encoding";
 import { vi } from "vitest";
 
-import type { CosmosChainsMap } from "../../../src/services/wallet/internal/adapters/cosmos/chains";
-import type { KeplrChainInfo } from "../../../src/services/wallet/internal/adapters/cosmos/chains/keplr-chain-info";
-import { createCosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector";
-import type { CosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector-meta";
+import type { CosmosChainsMap } from "../../../src/services/wallet/internal/adapters/cosmos/chains.ts";
+import type { KeplrChainInfo } from "../../../src/services/wallet/internal/adapters/cosmos/chains/keplr-chain-info.ts";
+import type { CosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector-meta.ts";
+import { createCosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector.ts";
 import {
   keplrExtension,
   makeExtensionWallet,
-} from "../../../src/services/wallet/internal/adapters/cosmos/extension-wallet";
-import { makeCosmosWalletConnectWallet } from "../../../src/services/wallet/internal/adapters/cosmos/wallet-connect";
-import type { WalletConnectProtocol } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol";
-import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation";
-import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
-import { runWalletEffect } from "../../utils/run-wallet-effect";
+} from "../../../src/services/wallet/internal/adapters/cosmos/extension-wallet.ts";
+import { makeCosmosWalletConnectWallet } from "../../../src/services/wallet/internal/adapters/cosmos/wallet-connect.ts";
+import type { WalletConnectProtocol } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
+import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation.ts";
+import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import {
   type FakeSignClient,
   makeFakeSignClient,
   makeTestWalletConnect,
   walletConnectSession,
-} from "../../utils/wallet-connect";
+} from "../../support/wallet-connect.ts";
 
 const chainId = "cosmoshub-4";
 const address = "cosmos1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu";

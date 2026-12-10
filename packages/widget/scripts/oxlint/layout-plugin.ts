@@ -1,12 +1,14 @@
 /**
  * Layout and Host Profile rules: Features stay Layout-agnostic, read Host
- * Profile capabilities instead of variant names, and build Widget paths from
- * the route registry (ADR 0013; ARCHITECTURE.md, Enforcement).
+ * Profile capabilities instead of variant names, and take Widget paths from
+ * the route registry (ADR 0013). Re-targeted from the old package to
+ * `layouts/` and Feature `components/compact` and `components/dashboard`.
  */
 import {
   excluding,
   type FileScope,
   memberName,
+  memberPath,
   type Node,
   type Rule,
   scopedRule,
@@ -98,14 +100,10 @@ const noLayoutNameInLogic: Rule = scopedRule(
   {
     files: [
       "src/domain/**/*.ts",
-      "src/runtime/**/*.ts",
-      "src/resources/**/*.ts",
+      "src/queries/**/*.ts",
       "src/services/**/*.ts",
       "src/features/**/model/**/*.ts",
-      "src/features/**/state/**/*.ts",
     ],
-    // Decodes the public `dashboardVariant` Host Configuration flag.
-    ignores: ["src/services/config/widget-config-boundary.ts"],
   },
   (context) => {
     // A shorthand property or import names one source token with two nodes.
@@ -121,7 +119,7 @@ const noLayoutNameInLogic: Rule = scopedRule(
           context.report({
             node,
             message:
-              "Logic is Layout-agnostic. Name what the code models, not the Layout that shows it; Layout names belong to the application composition and Feature `ui/compact` or `ui/dashboard`.",
+              "Logic is Layout-agnostic. Name what the code models, not the Layout that shows it; Layout names belong to `layouts/` and Feature `components/compact` or `components/dashboard`.",
           });
         }
       },
@@ -136,10 +134,10 @@ const layoutPathScope: FileScope = {
     "src/**/*[Dd][Aa][Ss][Hh][Bb][Oo][Aa][Rr][Dd]*",
     "src/**/*[Dd][Aa][Ss][Hh][Bb][Oo][Aa][Rr][Dd]*/**",
   ],
-  ignores: ["src/**/ui/**", "src/app/layouts/**"],
+  ignores: ["src/features/**/components/**", "src/layouts/**"],
 };
 
-/** Only Layout `ui/` directories and `src/app/layouts` name a Layout in their path. */
+/** Only Feature `components/` and `src/layouts` name a Layout in their path. */
 const noLayoutPathOutsideLayoutUi: Rule = scopedRule(
   layoutPathScope,
   (context) => ({
@@ -147,7 +145,7 @@ const noLayoutPathOutsideLayoutUi: Rule = scopedRule(
       context.report({
         node,
         message:
-          "A path naming a Layout belongs under a `ui/compact` or `ui/dashboard` directory or `src/app/layouts`. Elsewhere, name the file or directory after what it holds, not the Layout.",
+          "A path naming a Layout belongs under a Feature's `components/compact` or `components/dashboard` directory or `src/layouts`. Elsewhere, name the file or directory after what it holds, not the Layout.",
       });
     },
   })
@@ -155,14 +153,9 @@ const noLayoutPathOutsideLayoutUi: Rule = scopedRule(
 
 const layoutKey = /^layout$/;
 
-/** `config`, `useWidgetPresentation()`, or a call reading `widgetConfigAtom`. */
+/** A Widget Configuration value: `config`, `widgetConfig`, `settings`. */
 const isLayoutSource: Predicate = (node) =>
-  isIdentifierMatching(node, /^(?:config|widgetConfig|settings)$/) ||
-  (node.type === "CallExpression" &&
-    (isIdentifierMatching(node.callee, /^useWidgetPresentation$/) ||
-      node.arguments.some((argument) =>
-        isIdentifierMatching(argument, /^widgetConfigAtom$/)
-      )));
+  isIdentifierMatching(node, /^(?:config|widgetConfig|settings)$/);
 
 /** `{ layout }` or `{ layout: name }`. */
 const destructuresLayout = (node: Node): boolean =>
@@ -174,31 +167,16 @@ const destructuresLayout = (node: Node): boolean =>
       isIdentifierMatching(property.key, layoutKey)
   );
 
-/** Only the application composition and Widget Configuration read the Layout. */
+/** Only the root, the Layouts and Widget Configuration read the Layout. */
 const noLayoutReadInFeatures: Rule = scopedRule(
   {
     files: sourceFiles.files,
-    ignores: [
-      "src/App.tsx",
-      "src/app/**",
-      "src/runtime/**",
-      "src/services/config/**",
-    ],
+    ignores: ["src/app/**", "src/layouts/**", "src/services/config/**"],
   },
   (context) => {
     const message =
-      "Features are Layout-agnostic; the application composes each Layout. Put a Layout-specific screen under `ui/compact` or `ui/dashboard`, or take a prop the Layout composition supplies.";
+      "Features are Layout-agnostic; the root mounts each Layout. Put a Layout-specific screen under `components/compact` or `components/dashboard`, or take a value the Layout supplies.";
     return {
-      CallExpression(node) {
-        if (
-          isIdentifierMatching(node.callee, /^useWidgetConfig$/) &&
-          node.arguments.some((argument) =>
-            isStringMatching(argument, layoutKey)
-          )
-        ) {
-          context.report({ node, message });
-        }
-      },
       MemberExpression(node) {
         if (
           isPropertyReadMatching(node, layoutKey) &&
@@ -238,38 +216,12 @@ const isPathnameReference: Predicate = (node) =>
   isIdentifierMatching(node, /[Pp]athname$/) ||
   isPropertyReadMatching(node, /^pathname$/);
 
-const routerAttributes: Record<string, RegExp> = {
-  to: /^(?:Navigate|Link|NavLink|SKLink|WidgetNavigate|WidgetLink)$/,
-  path: /^Route$/,
-};
-
-/** `<Link to="…">` or `<Route path="…">` given a string or template literal. */
-const isRawRouterAttribute = (node: Node): boolean => {
-  if (
-    node.type !== "JSXAttribute" ||
-    node.name.type !== "JSXIdentifier" ||
-    node.value === null ||
-    node.parent.type !== "JSXOpeningElement" ||
-    node.parent.name.type !== "JSXIdentifier"
-  ) {
-    return false;
-  }
-  const element = routerAttributes[node.name.name];
-  const { value } = node;
-  return (
-    element !== undefined &&
-    element.test(node.parent.name.name) &&
-    (isRawPath(value) ||
-      (value.type === "JSXExpressionContainer" && isRawPath(value.expression)))
-  );
-};
-
-/** Widget paths, route patterns and matchers come from the route registry. */
+/** Widget routes, paths and matchers come from the route registry. */
 const noRawWidgetPath: Rule = scopedRule(
-  excluding(sourceFiles, ["src/services/navigation/widget-routes.ts"]),
+  excluding(sourceFiles, ["src/services/navigation/**"]),
   (context) => {
     const message =
-      "Build Widget paths, route patterns, and route matchers from the route registry (`services/navigation/widget-routes.ts`) instead of string literals. Only relative `..` redirects and `*` catch-alls may stay literal.";
+      "Define routes and build Widget paths and matchers from the route registry (`services/navigation`) instead of string literals. Only relative `..` redirects and `*` catch-alls may stay literal.";
     const report = (node: Node) => context.report({ node, message });
     return {
       CallExpression(node) {
@@ -281,6 +233,11 @@ const noRawWidgetPath: Rule = scopedRule(
           isIdentifierMatching(callee, /^(?:useMatch|matchPath)$/);
         // pathname.startsWith("/…"), startsWith("/…")
         const testsPrefix = isCalleeNamed(callee, /^startsWith$/);
+        // Route.make(…) defines a route; only the registry does.
+        if (memberPath(callee) === "Route.make") {
+          report(node);
+          return;
+        }
         if (
           first !== undefined &&
           ((takesPath && isRawPath(first)) ||
@@ -291,11 +248,6 @@ const noRawWidgetPath: Rule = scopedRule(
       },
       BinaryExpression(node) {
         if (comparesWith(node, isAbsolutePathLiteral, isPathnameReference)) {
-          report(node);
-        }
-      },
-      JSXAttribute(node) {
-        if (isRawRouterAttribute(node)) {
           report(node);
         }
       },

@@ -1,6 +1,0 @@
-# The packed widget the examples install (`link:`), written by
-# `mise run test:smoke:widget-next` or `pnpm --filter @stakekit/widget-next pack:examples`.
-.packed/
-
-# Angular build cache.
-.angular/

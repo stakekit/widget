@@ -1,5 +1,5 @@
-import { isEvmWalletNetwork } from "../../domain/wallet/network";
-import type { NormalizedWalletState } from "./wallet-state";
+import { isEvmWalletNetwork } from "../../domain/wallet/network.ts";
+import type { NormalizedWalletState } from "./wallet-state.ts";
 
 export type WalletCommandIdentity = Readonly<{
   readonly address: string | null;

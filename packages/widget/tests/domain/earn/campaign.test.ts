@@ -1,6 +1,7 @@
 import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
+import type { WalletCampaignStanding } from "../../../src/domain/earn/campaign-rewards.ts";
 import {
   getCampaignLifecycle,
   getCampaignProgress,
@@ -9,15 +10,14 @@ import {
   getEarningCampaign,
   pinCampaignYields,
   YieldCampaign,
-} from "../../../src/domain/earn/campaign";
-import type { WalletCampaignStanding } from "../../../src/domain/earn/campaign-rewards";
-import { exactDecimal } from "../../../src/domain/finance/exact";
-import { YieldId } from "../../../src/domain/identity/identifiers";
+} from "../../../src/domain/earn/campaign.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
+import { YieldId } from "../../../src/domain/identity/identifiers.ts";
 import {
   yieldApiCampaignDtoFixture,
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
-} from "../../fixtures";
+} from "../../fixtures/index.ts";
 
 const campaign = (
   overrides?: Parameters<typeof yieldApiCampaignDtoFixture>[0]

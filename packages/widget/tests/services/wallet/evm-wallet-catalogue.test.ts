@@ -4,15 +4,15 @@ import { vi } from "vitest";
 import { createConfig, http } from "wagmi";
 import { mainnet } from "wagmi/chains";
 
-import { getConfig } from "../../../src/services/wallet/internal/adapters/evm/config";
-import { WalletConnectPresentationPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation";
+import { getConfig } from "../../../src/services/wallet/internal/adapters/evm/config.ts";
+import { WalletConnectPresentationPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
 import {
   type ConnectorWithWalletDetails,
   connectorsForWallets,
-} from "../../../src/services/wallet/wallet-descriptors";
-import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
-import { runWalletEffect } from "../../utils/run-wallet-effect";
+} from "../../../src/services/wallet/wallet-descriptors.ts";
+import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 
 const makeCatalogue = Effect.gen(function* () {
   const platform = yield* WalletConnectPresentationPlatform;

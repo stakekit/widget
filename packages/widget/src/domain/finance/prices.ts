@@ -1,10 +1,10 @@
 import type BigNumber from "bignumber.js";
 import { Schema, SchemaTransformation } from "effect";
 
-import * as LegacyApi from "../../generated/api/legacy-schema";
-import { TolerantRecord } from "../decoding/response-schema";
-import { Token } from "../token/token";
-import { ExactDecimal } from "./scalars";
+import * as LegacyApi from "../../generated/api/legacy-schema.ts";
+import { TolerantRecord } from "../decoding/response-schema.ts";
+import { Token } from "../token/token.ts";
+import { ExactDecimal } from "./scalars.ts";
 
 const PriceToken = LegacyApi.TokenDto.pipe(Schema.decodeTo(Token));
 

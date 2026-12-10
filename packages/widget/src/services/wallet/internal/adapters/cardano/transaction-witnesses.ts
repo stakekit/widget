@@ -8,7 +8,7 @@ import {
   readHead,
   type Span,
   writeHead,
-} from "./cbor";
+} from "./cbor.ts";
 
 /** CDDL's tag for a set, which Conway-era witness sets may use. */
 const setTag = 258;

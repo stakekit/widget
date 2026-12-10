@@ -1,22 +1,22 @@
 import BigNumber from "bignumber.js";
 
-import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market";
-import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt";
-import { assessRiskGate } from "../../../../domain/borrow/risk-gate";
+import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market.ts";
+import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt.ts";
+import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
-} from "../../../../domain/finance/exact";
-import { toBorrowTransactionFlowReview } from "./review";
-import { toBorrowRiskProjection } from "./risk-projection";
+} from "../../../../domain/finance/exact.ts";
+import { toBorrowTransactionFlowReview } from "./review.ts";
+import { toBorrowRiskProjection } from "./risk-projection.ts";
 import type {
   BorrowActionPreparation,
   BorrowConstraintWarning,
   PreparedActionFacts,
   RepayDraft,
   RepayProjection,
-} from "./types";
-import { deriveBorrowTokenWalletBalance } from "./wallet-balances";
+} from "./types.ts";
+import { deriveBorrowTokenWalletBalance } from "./wallet-balances.ts";
 
 export const prepareRepayAction = (
   input: RepayDraft

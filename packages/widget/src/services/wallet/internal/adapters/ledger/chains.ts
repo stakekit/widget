@@ -1,6 +1,6 @@
 import type { Currency, Families } from "@ledgerhq/wallet-api-client";
 
-import type { WalletNetwork } from "../../../../../domain/wallet/network";
+import type { WalletNetwork } from "../../../../../domain/wallet/network.ts";
 
 export type SupportedLedgerLiveFamilies = Extract<
   Families,

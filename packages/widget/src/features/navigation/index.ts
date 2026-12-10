@@ -1,7 +1,6 @@
 export {
-  useWidgetLinkProps,
-  useWidgetNavigate,
-  useWidgetRouteMatch,
-  useWidgetRoutePrefixMatch,
-  useWidgetRouteState,
-} from "./ui/widget-navigation";
+  type WidgetSection,
+  widgetSectionOf,
+  type DetailsTab,
+  detailsTabOf,
+} from "./model/tabs.ts";

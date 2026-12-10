@@ -1,13 +1,13 @@
 import { Effect, Schema, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import { TolerantArray, TolerantNullOr } from "../decoding/response-schema";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { TolerantArray, TolerantNullOr } from "../decoding/response-schema.ts";
 import {
   ExactBaseUnitAmount,
   ExactDecimal,
   TolerantNullableUtcDateTimeFromString,
   UtcDateTimeFromString,
-} from "../finance/scalars";
+} from "../finance/scalars.ts";
 import {
   ActionId,
   ProviderOption,
@@ -18,8 +18,8 @@ import {
   WalletAddress,
   WalletSignature,
   YieldId,
-} from "../identity/identifiers";
-import { Token } from "../token/token";
+} from "../identity/identifiers.ts";
+import { Token } from "../token/token.ts";
 
 const PendingActionArgumentField = Schema.Struct({
   ...Struct.pick(YieldApi.ArgumentFieldDto.fields, ["name", "required"]),

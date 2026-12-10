@@ -1,10 +1,10 @@
-import { isRedelegation } from "../../../domain/action/pending-action";
-import type { YieldPendingActionType } from "../../../domain/earn/action-models";
+import { isRedelegation } from "../../../domain/action/pending-action.ts";
+import type { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
 import {
   getPendingActionUrgency,
   type PendingActionBalance,
-} from "../../../domain/portfolio/position-callout";
-import type { PositionDetailsPageState } from "./page-state";
+} from "../../../domain/portfolio/position-callout.ts";
+import type { PositionDetailsPageState } from "./page-state.ts";
 
 /**
  * An action of a position's page that takes an amount: exiting it, or

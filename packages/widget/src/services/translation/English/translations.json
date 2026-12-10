@@ -808,8 +808,6 @@
     "rwa": "RWA",
     "borrow": "Borrow",
     "manage": "Manage",
-    "overview": "Overview",
-    "rewards": "Rewards",
     "activity": "Activity"
   },
   "positions": {
@@ -1821,5 +1819,9 @@
       }
     },
     "complete_terms_link": "For the complete Terms of Use, please visit: <link0>https://docs.yield.xyz/docs/terms-of-use</link0>"
+  },
+  "widget_refused": {
+    "title": "Only one widget per page",
+    "description": "This page already shows a Yield widget."
   }
 }

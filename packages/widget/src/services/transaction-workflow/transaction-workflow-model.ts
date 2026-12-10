@@ -1,26 +1,26 @@
 import type BigNumber from "bignumber.js";
 import { Data, Match, Ref, type Schema } from "effect";
 
-import type { DirectTransaction } from "../../domain/action/direct-transaction";
-import type { Action as BorrowAction } from "../../domain/borrow/action";
-import type { Transaction as BorrowTransaction } from "../../domain/borrow/transaction";
+import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
+import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
+import type { Transaction as BorrowTransaction } from "../../domain/borrow/transaction.ts";
 import type {
   ActionTransaction,
   YieldAction,
-} from "../../domain/earn/action-models";
-import type { ConfidentialChainId } from "../../domain/earn/confidential";
-import type { ConfidentialPreparation } from "../../domain/earn/confidential-vault";
-import { toRepresentationNumber } from "../../domain/finance/exact";
+} from "../../domain/earn/action-models.ts";
+import type { ConfidentialPreparation } from "../../domain/earn/confidential-vault.ts";
+import type { ConfidentialChainId } from "../../domain/earn/confidential.ts";
+import { toRepresentationNumber } from "../../domain/finance/exact.ts";
 import type {
   SignedTransactionPayload,
   TransactionHash,
   TransactionWorkflowId,
   WalletSignature,
-} from "../../domain/identity/identifiers";
-import type { Network } from "../../domain/network/network";
-import { WalletScopeKey } from "../../domain/wallet/wallet-scope";
-import type { EvmRpcError } from "../evm-rpc/evm-rpc";
-import { ExternalProviderError } from "../wallet/external-provider";
+} from "../../domain/identity/identifiers.ts";
+import type { Network } from "../../domain/network/network.ts";
+import { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
+import type { EvmRpcError } from "../evm-rpc/evm-rpc.ts";
+import { ExternalProviderError } from "../wallet/external-provider.ts";
 import type {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
@@ -28,8 +28,8 @@ import type {
   WalletRequestCancelledError,
   WalletRuntimeInvariantError,
   WalletSigningError,
-} from "../wallet/wallet-errors";
-import type { YieldActionMeta } from "../wallet/wallet-transactions";
+} from "../wallet/wallet-errors.ts";
+import type { YieldActionMeta } from "../wallet/wallet-transactions.ts";
 
 export type DirectTransactionRecord = Readonly<{
   readonly _tag: "Confirmed" | "Sent";

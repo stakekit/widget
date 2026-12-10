@@ -1,11 +1,11 @@
 import { Schema } from "effect";
 import { mainnet } from "viem/chains";
 
-import { Network } from "../../../../../../domain/network/network";
-import type { Chain } from "../../../../wallet-descriptors";
-import { getWalletNetworkLogo } from "../../../runtime/assets";
-import { toWagmiChainId } from "../../../wagmi-seam";
-import type { CosmosChain } from "../chains";
+import { Network } from "../../../../../../domain/network/network.ts";
+import type { Chain } from "../../../../wallet-descriptors.ts";
+import { getWalletNetworkLogo } from "../../../runtime/assets.ts";
+import { toWagmiChainId } from "../../../wagmi-seam.ts";
+import type { CosmosChain } from "../chains.ts";
 
 const isNetwork = Schema.is(Network);
 

@@ -1,28 +1,28 @@
 import type BigNumber from "bignumber.js";
 
-import type { BorrowPositions } from "../../../../domain/borrow/borrow-positions";
-import type { CollateralToken } from "../../../../domain/borrow/collateral-token";
+import type { BorrowPositions } from "../../../../domain/borrow/borrow-positions.ts";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
 import type {
   IntegrationId,
   MarketId,
   TokenAddress,
-} from "../../../../domain/borrow/ids";
-import type { Integration } from "../../../../domain/borrow/integration";
-import type { Market } from "../../../../domain/borrow/market";
-import type { BorrowNetwork } from "../../../../domain/borrow/network";
-import type { RiskGateVerdict } from "../../../../domain/borrow/risk-gate";
-import type { TokenBalance } from "../../../../domain/finance/models";
-import type { WalletAddress } from "../../../../domain/identity/identifiers";
+} from "../../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../../domain/borrow/integration.ts";
+import type { Market } from "../../../../domain/borrow/market.ts";
+import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
+import type { RiskGateVerdict } from "../../../../domain/borrow/risk-gate.ts";
+import type { TokenBalance } from "../../../../domain/finance/models.ts";
+import type { WalletAddress } from "../../../../domain/identity/identifiers.ts";
 import type {
   BorrowConstraintWarning as BorrowFlowConstraintWarning,
   BorrowTransactionFlowReview,
-} from "../../../borrow-transaction-flow/index";
+} from "../../../borrow-transaction-flow/index.ts";
 import type {
   BorrowCollateralToggleActionContext,
   BorrowRepayActionContext,
   BorrowWithdrawActionContext,
   BorrowWithdrawTokenOption,
-} from "./action-context";
+} from "./action-context.ts";
 
 export type BorrowConstraintWarning = BorrowFlowConstraintWarning;
 

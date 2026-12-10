@@ -9,21 +9,21 @@ import {
   Schedule,
 } from "effect";
 
-import type { TransactionHash } from "../../../domain/identity/identifiers";
+import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import {
   BorrowOperations,
   isTransientApiFailure,
   YieldOperations,
-} from "../../api/operations";
+} from "../../api/operations.ts";
 import type {
   WalletBroadcastResult,
   WalletSignedPayloadResult,
-} from "../../wallet/wallet-transactions";
+} from "../../wallet/wallet-transactions.ts";
 import {
   getCurrentTransactionWorkflowTransaction,
   type TransactionWorkflowState,
   type TransactionWorkflowTransactionFor,
-} from "../transaction-workflow-model";
+} from "../transaction-workflow-model.ts";
 
 /** Retries after the first attempt: five attempts in all, 1s, 2s, 4s, 8s apart. */
 const registrationRetries = 4;

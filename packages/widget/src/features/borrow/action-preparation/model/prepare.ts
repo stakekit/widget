@@ -1,7 +1,7 @@
-import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate";
-import { prepareCollateralToggleAction } from "./collateral-toggle";
-import { prepareOpenPositionAction } from "./open-position";
-import { prepareRepayAction } from "./repay";
+import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
+import { prepareCollateralToggleAction } from "./collateral-toggle.ts";
+import { prepareOpenPositionAction } from "./open-position.ts";
+import { prepareRepayAction } from "./repay.ts";
 import type {
   BorrowActionPreparation,
   CollateralToggleIntent,
@@ -12,8 +12,8 @@ import type {
   RepayProjection,
   WithdrawDraft,
   WithdrawProjection,
-} from "./types";
-import { prepareWithdrawAction } from "./withdraw";
+} from "./types.ts";
+import { prepareWithdrawAction } from "./withdraw.ts";
 
 export type {
   BorrowActionPreparation,
@@ -22,7 +22,7 @@ export type {
   OpenPositionProjection,
   RepayProjection,
   WithdrawProjection,
-} from "./types";
+} from "./types.ts";
 
 export function prepareBorrowAction(
   input: OpenPositionDraft

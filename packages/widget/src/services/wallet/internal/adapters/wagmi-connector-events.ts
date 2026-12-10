@@ -4,7 +4,7 @@ import {
   toWagmiAccounts,
   toWagmiChainId,
   type WalletRoutingId,
-} from "../wagmi-seam";
+} from "../wagmi-seam.ts";
 
 export type WagmiConnectorEvents = Pick<
   Connector,

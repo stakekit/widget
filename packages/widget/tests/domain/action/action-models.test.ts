@@ -6,11 +6,11 @@ import {
   PendingAction,
   TransactionGasEstimateJson,
   YieldAction,
-} from "../../../src/domain/earn/action-models";
+} from "../../../src/domain/earn/action-models.ts";
 import {
   yieldApiActionDtoFixture,
   yieldApiTransactionDtoFixture,
-} from "../../fixtures";
+} from "../../fixtures/index.ts";
 
 const transaction = yieldApiTransactionDtoFixture({
   gasEstimate: JSON.stringify({

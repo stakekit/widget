@@ -6,13 +6,16 @@ import {
   type ColorScheme,
   presetColorScheme,
   resolveColorRoles,
-} from "../../../src/ui/composition";
-import { focusRing, selectionRing } from "../../../src/ui/tokens/border.stylex";
+} from "../../../src/ui/composition.ts";
+import {
+  focusRing,
+  selectionRing,
+} from "../../../src/ui/tokens/border.stylex.ts";
 import {
   badgeTint,
   pressTint,
   softControlTint,
-} from "../../../src/ui/tokens/color.stylex";
+} from "../../../src/ui/tokens/color.stylex.ts";
 
 type Rgb = readonly [red: number, green: number, blue: number];
 
@@ -596,6 +599,7 @@ describe("hover surface", () => {
 // gap between, where selection is one. A focused selected surface draws the
 // same two lines from the selection ring outward, so it keeps its selection
 // ring beside the focus ring.
+
 describe("focus ring apart from the selection ring", () => {
   it("draws focus outside the edge past a gap, and selection inside it", () => {
     const gap = Number.parseFloat(focusRing.offset);

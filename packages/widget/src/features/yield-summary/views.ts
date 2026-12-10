@@ -1,10 +1,21 @@
-export { useYieldMetaInfo } from "./ui/use-yield-meta-info";
-export { EstimatedRewardAmounts } from "./ui/components/estimated-reward-amounts";
-export { KycGateCard } from "./ui/components/kyc-gate-card";
-export { MetaInfo } from "./ui/components/meta-info";
-export { RewardRateBreakdown } from "./ui/components/reward-rate-breakdown";
-export { isMorphoProvider } from "./ui/components/reward-token-details";
-export { getRewardTokenSymbols } from "./ui/components/reward-token-details/get-reward-token-symbols";
-export { YieldDetailsHeader } from "./ui/components/yield-details-header";
-export { YieldFactsSection, YieldFactValue } from "./ui/components/yield-facts";
-export { YieldRiskRatingSummary } from "./ui/components/yield-risk";
+export { EstimatedRewardAmounts } from "./components/estimated-reward-amounts.ts";
+export { MetaInfo, type MetaInfoNote } from "./components/meta-info.ts";
+export { RewardRateBreakdown } from "./components/reward-rate-breakdown.ts";
+export { YieldRiskRatingSummary } from "./components/yield-risk.ts";
+export {
+  isMorphoProvider,
+  RewardTokenSymbols,
+} from "./components/reward-token-symbols.ts";
+export {
+  CheckKycStatus,
+  KycGateCard,
+  kycVerification,
+  KycVerificationModal,
+  OpenKycVerification,
+} from "./components/kyc-gate-card.ts";
+export { YieldDetailsHeader } from "./components/yield-details-header.ts";
+export {
+  type YieldFactTips,
+  YieldFactsSection,
+  YieldFactValue,
+} from "./components/yield-facts.ts";

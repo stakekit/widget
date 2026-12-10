@@ -1,10 +1,10 @@
 import { Match, Predicate } from "effect";
 
-import type { DirectTransaction } from "../../../domain/action/direct-transaction";
-import type { Action as BorrowAction } from "../../../domain/borrow/action";
-import type { YieldAction } from "../../../domain/earn/action-models";
-import { TransactionWorkflowId } from "../../../domain/identity/identifiers";
-import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope";
+import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
+import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
+import { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
+import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import {
   type DirectTransactionRecord,
   getCurrentTransactionWorkflowBatch,
@@ -15,7 +15,7 @@ import {
   type TransactionWorkflowState,
   type TransactionWorkflowTransactionFor,
   type YieldTransactionWorkflowInput,
-} from "../transaction-workflow-model";
+} from "../transaction-workflow-model.ts";
 
 type TransactionWorkflowBatch = TransactionWorkflowContext["batches"][number];
 type TransactionWorkflowTransaction =

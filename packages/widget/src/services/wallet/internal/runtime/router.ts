@@ -1,49 +1,49 @@
 import { Effect } from "effect";
 import type { Connector } from "wagmi";
 
-import { isEvmWalletNetwork } from "../../../../domain/wallet/network";
+import { isEvmWalletNetwork } from "../../../../domain/wallet/network.ts";
 import type {
   WalletSignBorrowTypedDataInput,
   WalletSignMessageInput,
   WalletSignPermitInput,
   WalletSwitchAccountInput,
-} from "../../wallet-commands";
-import type { Chain } from "../../wallet-descriptors";
+} from "../../wallet-commands.ts";
+import type { Chain } from "../../wallet-descriptors.ts";
 import {
   WalletCapabilityUnavailableError,
   WalletDecodeError,
-} from "../../wallet-errors";
+} from "../../wallet-errors.ts";
 import type {
   LedgerConnectorState,
   NormalizedWalletState,
-} from "../../wallet-state";
-import type { WalletSignTransactionInput } from "../../wallet-transactions";
-import { isCardanoConnector } from "../adapters/cardano/cardano-connector-meta";
-import { makeCardanoWalletDriver } from "../adapters/cardano/driver";
+} from "../../wallet-state.ts";
+import type { WalletSignTransactionInput } from "../../wallet-transactions.ts";
+import { isCardanoConnector } from "../adapters/cardano/cardano-connector-meta.ts";
+import { makeCardanoWalletDriver } from "../adapters/cardano/driver.ts";
 import {
   type CosmosChainWallet,
   isCosmosConnector,
-} from "../adapters/cosmos/cosmos-connector-meta";
-import { makeCosmosWalletDriver } from "../adapters/cosmos/driver";
-import { makeEvmWalletDriver } from "../adapters/evm/driver";
-import { isEvmAddress } from "../adapters/evm/transaction";
-import { isExternalProviderConnector } from "../adapters/external-provider";
-import { makeExternalProviderWalletDriver } from "../adapters/external-provider/driver";
-import { makeLedgerWalletDriver } from "../adapters/ledger/driver";
-import { isLedgerLiveConnector } from "../adapters/ledger/ledger-live-connector-meta";
-import { makeSafeWalletDriver } from "../adapters/safe/driver";
-import { isSafeConnector } from "../adapters/safe/safe-connector-meta";
-import { makeSolanaWalletDriver } from "../adapters/solana/driver";
-import { isSolanaConnector } from "../adapters/solana/solana-connector-meta";
-import { makeStellarWalletDriver } from "../adapters/stellar/driver";
-import { isStellarConnector } from "../adapters/stellar/stellar-connector-meta";
-import { makeSubstrateWalletDriver } from "../adapters/substrate/driver";
-import { isSubstrateConnector } from "../adapters/substrate/substrate-connector-meta";
-import { makeTonWalletDriver } from "../adapters/ton/driver";
-import { isTonConnector } from "../adapters/ton/ton-connector-meta";
-import { makeTronWalletDriver } from "../adapters/tron/driver";
-import { isTronConnector } from "../adapters/tron/tron-connector-meta";
-import type { WagmiActions } from "./wagmi-actions";
+} from "../adapters/cosmos/cosmos-connector-meta.ts";
+import { makeCosmosWalletDriver } from "../adapters/cosmos/driver.ts";
+import { makeEvmWalletDriver } from "../adapters/evm/driver.ts";
+import { isEvmAddress } from "../adapters/evm/transaction.ts";
+import { makeExternalProviderWalletDriver } from "../adapters/external-provider/driver.ts";
+import { isExternalProviderConnector } from "../adapters/external-provider/index.ts";
+import { makeLedgerWalletDriver } from "../adapters/ledger/driver.ts";
+import { isLedgerLiveConnector } from "../adapters/ledger/ledger-live-connector-meta.ts";
+import { makeSafeWalletDriver } from "../adapters/safe/driver.ts";
+import { isSafeConnector } from "../adapters/safe/safe-connector-meta.ts";
+import { makeSolanaWalletDriver } from "../adapters/solana/driver.ts";
+import { isSolanaConnector } from "../adapters/solana/solana-connector-meta.ts";
+import { makeStellarWalletDriver } from "../adapters/stellar/driver.ts";
+import { isStellarConnector } from "../adapters/stellar/stellar-connector-meta.ts";
+import { makeSubstrateWalletDriver } from "../adapters/substrate/driver.ts";
+import { isSubstrateConnector } from "../adapters/substrate/substrate-connector-meta.ts";
+import { makeTonWalletDriver } from "../adapters/ton/driver.ts";
+import { isTonConnector } from "../adapters/ton/ton-connector-meta.ts";
+import { makeTronWalletDriver } from "../adapters/tron/driver.ts";
+import { isTronConnector } from "../adapters/tron/tron-connector-meta.ts";
+import type { WagmiActions } from "./wagmi-actions.ts";
 
 export type WalletRoutingContext = {
   readonly actions: WagmiActions;

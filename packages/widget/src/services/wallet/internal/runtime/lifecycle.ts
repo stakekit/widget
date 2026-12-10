@@ -1,9 +1,9 @@
 import { Effect, Ref } from "effect";
 
-import { TrackingService } from "../../../tracking/tracking-service";
-import type { NormalizedWalletState } from "../../wallet-state";
-import { isExternalProviderConnector } from "../adapters/external-provider";
-import type { WagmiActions } from "./wagmi-actions";
+import { TrackingService } from "../../../tracking/tracking-service.ts";
+import type { NormalizedWalletState } from "../../wallet-state.ts";
+import { isExternalProviderConnector } from "../adapters/external-provider/index.ts";
+import type { WagmiActions } from "./wagmi-actions.ts";
 
 type WalletLifecycleMemory = {
   readonly trackedConnection: string | null;

@@ -1,14 +1,14 @@
 import type BigNumber from "bignumber.js";
 
-import type { TokenAddress } from "../../../../domain/borrow/ids";
+import type { TokenAddress } from "../../../../domain/borrow/ids.ts";
 import {
   classifyRiskBand,
   type RiskBand,
-} from "../../../../domain/borrow/risk-band";
-import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate";
-import { exactDecimal } from "../../../../domain/finance/exact";
-import type { TokenBalance } from "../../../../domain/finance/models";
-import type { WalletAddress } from "../../../../domain/identity/identifiers";
+} from "../../../../domain/borrow/risk-band.ts";
+import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
+import { exactDecimal } from "../../../../domain/finance/exact.ts";
+import type { TokenBalance } from "../../../../domain/finance/models.ts";
+import type { WalletAddress } from "../../../../domain/identity/identifiers.ts";
 import type {
   BorrowCollateralToggleActionContext,
   BorrowRepayActionContext,
@@ -19,11 +19,11 @@ import type {
   CollateralToggleProjection,
   RepayProjection,
   WithdrawProjection,
-} from "../../action-preparation/index";
+} from "../../action-preparation/index.ts";
 import {
   getBorrowActionRiskBlock,
   prepareBorrowAction,
-} from "../../action-preparation/index";
+} from "../../action-preparation/index.ts";
 
 export type BorrowPositionActionFormWarning =
   | "repayDebt"

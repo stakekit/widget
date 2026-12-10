@@ -4,8 +4,8 @@ import { Effect, Logger, References, Schema, SchemaGetter } from "effect";
 import {
   TolerantArray,
   TolerantRecord,
-} from "../../../src/domain/decoding/response-schema";
-import { ExactDecimal } from "../../../src/domain/finance/scalars";
+} from "../../../src/domain/decoding/response-schema.ts";
+import { ExactDecimal } from "../../../src/domain/finance/scalars.ts";
 
 const ItemId = Schema.String.pipe(Schema.brand("ResponseSchemaTestItemId"));
 const Item = Schema.Struct({

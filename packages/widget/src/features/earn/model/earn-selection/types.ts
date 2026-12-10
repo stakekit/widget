@@ -1,22 +1,22 @@
 import type BigNumber from "bignumber.js";
 import { Data } from "effect";
 
-import type { YieldCategory } from "../../../../domain/earn/contract";
-import type { EarnProvider } from "../../../../domain/earn/provider";
-import type { TronResource } from "../../../../domain/earn/tron-resource";
-import type { EarnValidator } from "../../../../domain/earn/validator";
-import type { PreferredTokenYieldsPerNetwork } from "../../../../domain/earn/yield";
-import type { YieldProviderOrder } from "../../../../domain/earn/yield-provider-order";
-import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import type { EarnProvider } from "../../../../domain/earn/provider.ts";
+import type { TronResource } from "../../../../domain/earn/tron-resource.ts";
+import type { EarnValidator } from "../../../../domain/earn/validator.ts";
+import type { YieldProviderOrder } from "../../../../domain/earn/yield-provider-order.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import type { PreferredTokenYieldsPerNetwork } from "../../../../domain/earn/yield.ts";
 import type {
   ProviderOption,
   YieldId,
-} from "../../../../domain/identity/identifiers";
-import type { PositionsData } from "../../../../domain/portfolio/positions";
-import type { Token, TokenString } from "../../../../domain/token/token";
-import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope";
-import type { InitParams } from "../../../../services/wallet/init-params";
-import type { YieldValidatorsKey } from "./keys";
+} from "../../../../domain/identity/identifiers.ts";
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
+import type { Token, TokenString } from "../../../../domain/token/token.ts";
+import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
+import type { InitParams } from "../../../../services/config/init-params.ts";
+import type { YieldValidatorsKey } from "./keys.ts";
 
 export type EarnTokenOption = {
   readonly token: Token;
@@ -24,6 +24,8 @@ export type EarnTokenOption = {
   readonly amount: BigNumber | null;
   /** The balance is worth depositing, not dust, by the funded-balance rule. */
   readonly funded: boolean;
+  /** The balance's USD value; null while unpriced. */
+  readonly valueUsd: BigNumber | null;
   readonly source: "balance" | "default";
 };
 export type EarnTokenKey = TokenString;

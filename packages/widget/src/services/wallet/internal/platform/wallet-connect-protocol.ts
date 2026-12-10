@@ -17,14 +17,14 @@ import {
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { UserRejectedRequestError } from "viem";
 
-import { config } from "../../../../shared/config/widget-defaults";
-import { WalletIntegrationError } from "../../wallet-errors";
+import { config } from "../../../../shared/config/widget-defaults.ts";
+import { WalletIntegrationError } from "../../wallet-errors.ts";
 import {
   makeWalletConnectConnection,
   type WalletConnectConnection,
   type WalletConnectPresentation,
   WalletConnectPresentationPlatform,
-} from "./wallet-connect-presentation";
+} from "./wallet-connect-presentation.ts";
 
 export const WalletConnectNamespaceSchema = Schema.Literals([
   "solana",

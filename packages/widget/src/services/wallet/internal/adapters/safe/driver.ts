@@ -6,16 +6,16 @@ import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletDecodeError,
-} from "../../../wallet-errors";
+} from "../../../wallet-errors.ts";
 import {
   decodeWalletBroadcastResult,
   type WalletBroadcastResult,
-} from "../../../wallet-transactions";
+} from "../../../wallet-transactions.ts";
 import {
   decodeAndPrepareBorrowEvmTransaction,
   decodeAndPrepareEvmTransaction,
-} from "../evm/transaction";
-import { isSafeConnector } from "./safe-connector-meta";
+} from "../evm/transaction.ts";
+import { isSafeConnector } from "./safe-connector-meta.ts";
 
 class SafeConfirmationPendingError extends Data.TaggedError(
   "SafeConfirmationPendingError"

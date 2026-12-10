@@ -1,52 +1,52 @@
 import { Effect, Result, Schema } from "effect";
 import type { Connector } from "wagmi";
 
-import type { WalletSignature } from "../../../../../domain/identity/identifiers";
-import type { Network } from "../../../../../domain/network/network";
-import { isEvmWalletNetwork } from "../../../../../domain/wallet/network";
+import type { WalletSignature } from "../../../../../domain/identity/identifiers.ts";
+import type { Network } from "../../../../../domain/network/network.ts";
 import type {
   BittensorTx,
   SKBorrowTx,
   SKTx,
   TronTx,
-} from "../../../../../public-api/types";
+} from "../../../../../domain/wallet/contract.ts";
+import { isEvmWalletNetwork } from "../../../../../domain/wallet/network.ts";
 import type {
   ExternalProviderCancelled,
   ExternalProviderError,
-} from "../../../external-provider";
+} from "../../../external-provider.ts";
 import type {
   WalletSignBorrowTypedDataInput,
   WalletSignPermitInput,
-} from "../../../wallet-commands";
+} from "../../../wallet-commands.ts";
 import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletDecodeError,
   WalletRequestCancelledError,
   WalletSigningError,
-} from "../../../wallet-errors";
+} from "../../../wallet-errors.ts";
 import type {
   BorrowTransactionMeta,
   WalletBroadcastResult,
   YieldTransactionMeta,
-} from "../../../wallet-transactions";
-import { decodeWalletPayload } from "../decode-wallet-payload";
+} from "../../../wallet-transactions.ts";
+import { decodeWalletPayload } from "../decode-wallet-payload.ts";
 import {
   decodeAndPrepareBorrowEvmTransaction,
   decodeAndPrepareEvmTransaction,
   isEvmAddress,
-} from "../evm/transaction";
+} from "../evm/transaction.ts";
 import {
   normalizeSolanaTransactionToHex,
   unsignedSolanaTransactionCodec,
-} from "../solana/transaction";
-import { substratePayloadCodec } from "../substrate/transaction";
+} from "../solana/transaction.ts";
+import { substratePayloadCodec } from "../substrate/transaction.ts";
 import {
   normalizeTonTransactionToRaw,
   unsignedTonTransactionCodec,
-} from "../ton/transaction";
-import { unsignedTronTransactionCodec } from "../tron/transaction";
-import { isExternalProviderConnector } from "./index";
+} from "../ton/transaction.ts";
+import { unsignedTronTransactionCodec } from "../tron/transaction.ts";
+import { isExternalProviderConnector } from "./index.ts";
 
 type HostFailure = ExternalProviderCancelled | ExternalProviderError;
 

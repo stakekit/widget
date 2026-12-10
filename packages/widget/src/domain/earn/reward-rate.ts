@@ -1,10 +1,10 @@
 import type BigNumber from "bignumber.js";
 import { Array as EArray } from "effect";
 
-import { exactDecimal, exactZero } from "../finance/exact";
-import type { DisplayedCampaign, YieldCampaign } from "./campaign";
-import type { EarnValidator, EarnValidatorKey } from "./validator";
-import type { EarnYield, EarnYieldWithProvider } from "./yield-schema";
+import { exactDecimal, exactZero } from "../finance/exact.ts";
+import type { DisplayedCampaign, YieldCampaign } from "./campaign.ts";
+import type { EarnValidator, EarnValidatorKey } from "./validator.ts";
+import type { EarnYield, EarnYieldWithProvider } from "./yield-schema.ts";
 
 export type YieldRewardRate = NonNullable<EarnYieldWithProvider["rewardRate"]>;
 type YieldRewardDto = YieldRewardRate["components"][number];

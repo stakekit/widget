@@ -5,46 +5,49 @@ import { createClient } from "viem";
 import { type Connector, createConfig, http } from "wagmi";
 import { type Chain, mainnet } from "wagmi/chains";
 
-import type { Network } from "../../../../domain/network/network";
-import type { EnabledWalletNetworks } from "../../../../domain/wallet/models";
-import type { WalletNetwork } from "../../../../domain/wallet/network";
+import type { Network } from "../../../../domain/network/network.ts";
+import type { EnabledWalletNetworks } from "../../../../domain/wallet/models.ts";
+import type { WalletNetwork } from "../../../../domain/wallet/network.ts";
 import {
   applyWalletPolicy,
   type WalletPolicy,
-} from "../../../../domain/wallet/wallet-policy";
-import { evmChainGroup } from "../../../../services/wallet/evm-chain-group";
-import type { InitParams } from "../../../../services/wallet/init-params";
-import { config } from "../../../../shared/config/widget-defaults";
-import type { ExternalProviderSnapshot } from "../../../config/external-provider-snapshot";
-import type { HostProfile } from "../../../config/host-profile";
-import type { WidgetConfig } from "../../../config/widget-config-model";
-import type { WidgetPersistence } from "../../../persistence/widget-persistence";
-import { omitEnsUniversalResolver } from "../../default-wagmi-config";
-import type { CurrentRef } from "../../external-provider";
+} from "../../../../domain/wallet/wallet-policy.ts";
+import { evmChainGroup } from "../../../../services/wallet/evm-chain-group.ts";
+import { config } from "../../../../shared/config/widget-defaults.ts";
+import type { ExternalProviderSnapshot } from "../../../config/external-provider-snapshot.ts";
+import type { HostProfile } from "../../../config/host-profile.ts";
+import type { InitParams } from "../../../config/init-params.ts";
+import type { WidgetConfig } from "../../../config/widget-config-model.ts";
+import type { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
+import { omitEnsUniversalResolver } from "../../default-wagmi-config.ts";
+import type { CurrentRef } from "../../external-provider.ts";
 import {
   connectorsForWallets,
   type Chain as WalletChain,
   type WalletDescriptor,
   type WalletList,
-} from "../../wallet-descriptors";
-import { WalletIntegrationError } from "../../wallet-errors";
-import type { WalletModal } from "../../wallet-modal";
-import { getConfig as getMiscConfig } from "../adapters/config";
-import { getConfig as getCosmosConfig } from "../adapters/cosmos/config";
-import { getConfig as getEvmConfig } from "../adapters/evm/config";
-import { announcedWalletAvailability } from "../adapters/evm/injected-availability";
-import { externalProviderConnector } from "../adapters/external-provider";
-import { getConfig as getLedgerLiveConfig } from "../adapters/ledger/config";
-import { getConfig as getSafeConnector } from "../adapters/safe/config";
-import { getConfig as getSubstrateConfig } from "../adapters/substrate/config";
-import type { StellarWalletsKitPlatformService } from "../platform/stellar-wallets-kit-platform";
-import type { WalletConnectPresentationPlatform } from "../platform/wallet-connect-presentation";
-import type { WalletConnectProtocolPlatform } from "../platform/wallet-connect-protocol";
-import { buildsEcosystemConnectors } from "./connector-mode";
-import type { RunWalletEffect } from "./effect-runner";
-import { getVariantNetworkUrl } from "./network-icon";
-import type { SolanaWalletDescriptor, SolanaWallets } from "./solana-runtime";
-import type { makeWagmiActions } from "./wagmi-actions";
+} from "../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../wallet-errors.ts";
+import type { WalletModal } from "../../wallet-modal.ts";
+import { getConfig as getMiscConfig } from "../adapters/config.ts";
+import { getConfig as getCosmosConfig } from "../adapters/cosmos/config.ts";
+import { getConfig as getEvmConfig } from "../adapters/evm/config.ts";
+import { announcedWalletAvailability } from "../adapters/evm/injected-availability.ts";
+import { externalProviderConnector } from "../adapters/external-provider/index.ts";
+import { getConfig as getLedgerLiveConfig } from "../adapters/ledger/config.ts";
+import { getConfig as getSafeConnector } from "../adapters/safe/config.ts";
+import { getConfig as getSubstrateConfig } from "../adapters/substrate/config.ts";
+import type { StellarWalletsKitPlatformService } from "../platform/stellar-wallets-kit-platform.ts";
+import type { WalletConnectPresentationPlatform } from "../platform/wallet-connect-presentation.ts";
+import type { WalletConnectProtocolPlatform } from "../platform/wallet-connect-protocol.ts";
+import { buildsEcosystemConnectors } from "./connector-mode.ts";
+import type { RunWalletEffect } from "./effect-runner.ts";
+import { getVariantNetworkUrl } from "./network-icon.ts";
+import type {
+  SolanaWalletDescriptor,
+  SolanaWallets,
+} from "./solana-runtime.ts";
+import type { makeWagmiActions } from "./wagmi-actions.ts";
 
 type MipdProviders = ReturnType<MipdStore["getProviders"]>;
 
@@ -508,7 +511,7 @@ export const buildWagmiConfig = (
       connection: Connection
     ) {
       const { getSolanaConnectors } = yield* Effect.promise(
-        () => import("../adapters/solana/solana-connector")
+        () => import("../adapters/solana/solana-connector.ts")
       );
       const solanaGroup = getSolanaConnectors({
         connection,

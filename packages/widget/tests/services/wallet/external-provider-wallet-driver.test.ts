@@ -15,15 +15,15 @@ import {
   IntegrationId as BorrowIntegrationId,
   MarketId as BorrowMarketId,
   TransactionId as BorrowTransactionId,
-} from "../../../src/domain/borrow/ids";
+} from "../../../src/domain/borrow/ids.ts";
 import {
   decodeBorrowTransactionForWallet,
   Transaction,
-} from "../../../src/domain/borrow/transaction";
-import { WalletAddress } from "../../../src/domain/identity/identifiers";
-import { ExternalProviderError } from "../../../src/services/wallet/external-provider";
-import { makeExternalProviderWalletDriver } from "../../../src/services/wallet/internal/adapters/external-provider/driver";
-import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions";
+} from "../../../src/domain/borrow/transaction.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
+import { makeExternalProviderWalletDriver } from "../../../src/services/wallet/internal/adapters/external-provider/driver.ts";
+import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
 
 const tx = JSON.stringify({
   chainId: 1,

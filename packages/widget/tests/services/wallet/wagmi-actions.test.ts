@@ -8,8 +8,8 @@ import {
   WagmiOperations,
   WagmiOperationsError,
   type WagmiOperationsService,
-} from "../../../src/services/wallet/internal/platform/wagmi-operations";
-import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions";
+} from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
+import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
 
 const connector = {
   id: "test",

@@ -1,28 +1,28 @@
 import { Data, Duration, Effect, Match, Ref, Schedule } from "effect";
 import { isHex } from "viem";
 
-import { isTransactionError } from "../../../domain/action/rules";
+import { isTransactionError } from "../../../domain/action/rules.ts";
 import {
   type Action as BorrowAction,
   isUnsuccessfulBorrowActionStatus,
-} from "../../../domain/borrow/action";
-import { BorrowOperations, YieldOperations } from "../../api/operations";
-import { EvmRpc } from "../../evm-rpc/evm-rpc";
+} from "../../../domain/borrow/action.ts";
+import { BorrowOperations, YieldOperations } from "../../api/operations.ts";
+import { EvmRpc } from "../../evm-rpc/evm-rpc.ts";
 import {
   type DirectTransactionLedger,
   TransactionConfirmationError,
   type TransactionConfirmationOutcome,
   type TransactionWorkflowContext,
   type TransactionWorkflowInput,
-} from "../transaction-workflow-model";
-import { requireCurrentWorkflow } from "./current";
-import { recordDirectTransaction } from "./ledger";
+} from "../transaction-workflow-model.ts";
+import { requireCurrentWorkflow } from "./current.ts";
+import { recordDirectTransaction } from "./ledger.ts";
 import {
   confirmCurrentTransactionWorkflowTransaction,
   isTransactionWorkflowDoneStatus,
   reconcileBorrowTransactionWorkflowBatch,
   updateCurrentTransactionWorkflowTransaction,
-} from "./model";
+} from "./model.ts";
 
 class ConfirmationPendingError extends Data.TaggedError(
   "ConfirmationPendingError"

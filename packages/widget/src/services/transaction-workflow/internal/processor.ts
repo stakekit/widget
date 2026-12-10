@@ -10,20 +10,20 @@ import {
   type TransactionWorkflowInput,
   TransactionWorkflowInvariantError,
   type TransactionWorkflowState,
-} from "../transaction-workflow-model";
-import { makeAdvanceBatch } from "./advancement";
-import { makeCheckApproval } from "./approval-check";
-import { makeConfirmCurrent } from "./confirmation";
-import type { HeldHashRegistration } from "./held-hash-registration";
+} from "../transaction-workflow-model.ts";
+import { makeAdvanceBatch } from "./advancement.ts";
+import { makeCheckApproval } from "./approval-check.ts";
+import { makeConfirmCurrent } from "./confirmation.ts";
+import type { HeldHashRegistration } from "./held-hash-registration.ts";
 import {
   getNextTransactionWorkflowStage,
   getTransactionWorkflowId,
   type TransactionWorkflowStage,
   updateCurrentTransactionWorkflowTransaction,
-} from "./model";
-import { makePrepareAction } from "./preparation";
-import { makePrepareAndSign, withSignedTransaction } from "./signing";
-import { makeSubmitCurrent } from "./submission";
+} from "./model.ts";
+import { makePrepareAction } from "./preparation.ts";
+import { makePrepareAndSign, withSignedTransaction } from "./signing.ts";
+import { makeSubmitCurrent } from "./submission.ts";
 
 export const makeTransactionWorkflowProcessor = Effect.fn(
   "makeTransactionWorkflowProcessor"

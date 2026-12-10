@@ -7,8 +7,8 @@ import {
   TransactionHash,
   WalletAddress,
   WalletSignature,
-} from "../../../src/domain/identity/identifiers";
-import type { Network } from "../../../src/domain/network/network";
+} from "../../../src/domain/identity/identifiers.ts";
+import type { Network } from "../../../src/domain/network/network.ts";
 import {
   routeWalletAccountSwitch,
   routeWalletLedgerAccountRequest,
@@ -16,13 +16,13 @@ import {
   routeWalletTransaction,
   routeWalletTypedData,
   type WalletRoutingContext,
-} from "../../../src/services/wallet/internal/runtime/router";
-import type { WagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions";
+} from "../../../src/services/wallet/internal/runtime/router.ts";
+import type { WagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
 import {
   disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
   type NormalizedWalletState,
-} from "../../../src/services/wallet/wallet-state";
+} from "../../../src/services/wallet/wallet-state.ts";
 
 const transactionInput = {
   family: "yield" as const,

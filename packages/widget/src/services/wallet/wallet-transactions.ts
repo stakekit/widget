@@ -2,21 +2,21 @@ import { Effect, Schema } from "effect";
 import type { Address, Hex } from "viem";
 import type { Connector } from "wagmi";
 
-import type { Action as BorrowAction } from "../../domain/borrow/action";
-import type { Transaction as BorrowTransaction } from "../../domain/borrow/transaction";
+import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
+import type { Transaction as BorrowTransaction } from "../../domain/borrow/transaction.ts";
 import type {
   ActionTransaction,
   YieldAction,
-} from "../../domain/earn/action-models";
+} from "../../domain/earn/action-models.ts";
 import {
   SignedTransactionPayload,
   TransactionHash,
   WalletSignature,
-} from "../../domain/identity/identifiers";
-import type { Network } from "../../domain/network/network";
-import type { Token } from "../../domain/token/token";
-import * as LegacyApi from "../../generated/api/legacy-schema";
-import { WalletBroadcastError, WalletSigningError } from "./wallet-errors";
+} from "../../domain/identity/identifiers.ts";
+import type { Network } from "../../domain/network/network.ts";
+import type { Token } from "../../domain/token/token.ts";
+import * as LegacyApi from "../../generated/api/legacy-schema.ts";
+import { WalletBroadcastError, WalletSigningError } from "./wallet-errors.ts";
 
 type YieldProviderDetail = {
   readonly name: string;

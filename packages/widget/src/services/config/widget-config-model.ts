@@ -1,17 +1,18 @@
-import type { BorrowMarketsScope } from "../../domain/borrow/market";
-import type { YieldCategory } from "../../domain/earn/contract";
+import type { BorrowMarketsScope } from "../../domain/borrow/market.ts";
+import type {
+  SKColorRole,
+  YieldWidgetConfiguration,
+} from "../../domain/configuration/contract.ts";
+import type { YieldCategory } from "../../domain/earn/contract.ts";
+import type { YieldProviderOrder } from "../../domain/earn/yield-provider-order.ts";
 import type {
   PreferredTokenYieldsPerNetwork,
   ValidatorsConfig,
-} from "../../domain/earn/yield";
-import type { YieldProviderOrder } from "../../domain/earn/yield-provider-order";
-import type { SupportedSKChainIds } from "../../domain/wallet/chain-ids";
-import type { WalletPolicy } from "../../domain/wallet/wallet-policy";
-import type { SKColorRole } from "../../public-api/appearance";
-import type { VariantProps } from "../../public-api/react-types";
-import type { SettingsProps } from "../../public-api/types";
-import type { ExternalProviderSnapshot } from "./external-provider-snapshot";
-import type { HostProfile, WidgetVariant } from "./host-profile";
+} from "../../domain/earn/yield.ts";
+import type { SupportedSKChainIds } from "../../domain/wallet/chain-ids.ts";
+import type { WalletPolicy } from "../../domain/wallet/wallet-policy.ts";
+import type { ExternalProviderSnapshot } from "./external-provider-snapshot.ts";
+import type { HostProfile, WidgetVariant } from "./host-profile.ts";
 
 type YieldGrouping = "flat" | "category";
 
@@ -24,9 +25,8 @@ type WidgetColorScheme = "light" | "dark" | "system";
 type CssValues<Key extends string> = Readonly<Partial<Record<Key, string>>>;
 
 /**
- * The host's Appearance after the legacy theme mapping: the color scheme and
- * the CSS values set over the Design System's defaults. A legacy theme's
- * colors stay apart from the host's, in the scheme the theme was inferred as.
+ * The host's Appearance: the color scheme and the CSS values set over the
+ * Design System's defaults.
  */
 export type WidgetAppearance = Readonly<{
   colorScheme: WidgetColorScheme;
@@ -34,12 +34,6 @@ export type WidgetAppearance = Readonly<{
     light: CssValues<SKColorRole>;
     dark: CssValues<SKColorRole>;
   }>;
-  legacyColors:
-    | Readonly<{
-        colorScheme: "light" | "dark";
-        values: CssValues<SKColorRole>;
-      }>
-    | undefined;
   radius: CssValues<"badge" | "control" | "card" | "overlay" | "shell">;
   controlHeight: CssValues<"sm" | "md" | "lg">;
   font: CssValues<"sans" | "mono">;
@@ -56,22 +50,14 @@ type CustomTranslations = Partial<
   Record<WidgetLanguage, { readonly translation: TranslationTree }>
 >;
 
-/** Opaque host render capability; its signature is owned by the host contract. */
-type ZerionChainModal = Extract<
-  VariantProps,
-  { readonly variant: "zerion" }
->["chainModal"];
-
 export type WidgetConfig = {
   readonly apiKey: string;
   readonly baseUrl: string;
   readonly borrowApiUrl: string;
   readonly borrowEnabled: boolean;
-  /** The host's `appearance` over its mapped legacy `theme`. */
   readonly appearance: WidgetAppearance;
   readonly borrowMarketsScope: BorrowMarketsScope;
-  readonly chainIconMapping?: SettingsProps["chainIconMapping"];
-  readonly chainModal?: ZerionChainModal;
+  readonly chainIconMapping?: YieldWidgetConfiguration["chainIconMapping"];
   readonly customTranslations?: CustomTranslations;
   readonly yieldCategoryOrder: ReadonlyArray<YieldCategory>;
   readonly disableAutoScrollToTop: boolean;
@@ -91,17 +77,14 @@ export type WidgetConfig = {
   readonly institutionalWallets: boolean;
   readonly isLedgerLive: boolean;
   readonly isSafe: boolean;
-  /** The public `layout`, or else the deprecated `dashboardVariant` flag. */
+  /** The public `layout`. */
   readonly layout: WidgetLayout;
   readonly language?: WidgetLanguage;
-  readonly mapWalletFn?: SettingsProps["mapWalletFn"];
+  readonly mapWalletFn?: YieldWidgetConfiguration["mapWalletFn"];
   readonly mountAnimationStartsFinished: boolean;
-  readonly onMountAnimationComplete?: SettingsProps["onMountAnimationComplete"];
-  readonly portalContainer?: SettingsProps["portalContainer"];
   readonly preferredTokenYieldsPerNetwork?: PreferredTokenYieldsPerNetwork;
-  readonly tokenIconMapping?: SettingsProps["tokenIconMapping"];
+  readonly tokenIconMapping?: YieldWidgetConfiguration["tokenIconMapping"];
   readonly tonConnectManifestUrl?: string;
-  readonly tracking?: SettingsProps["tracking"];
   readonly validatorsConfig: ValidatorsConfig;
   readonly variant: WidgetVariant;
   readonly walletPolicy?: WalletPolicy;

@@ -1,8 +1,9 @@
 import type { DateTime } from "effect";
 import type { TFunction } from "i18next";
 
-import { isConfidentialYield } from "../../../domain/earn/confidential";
-import type { SelectedValidators } from "../../../domain/earn/reward-rate";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import type { SelectedValidators } from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getYieldCooldownPeriod,
   getYieldLockupPeriod,
@@ -10,23 +11,22 @@ import {
   getYieldWarmupPeriod,
   isMakinaYield,
   type YieldRiskDisplay,
-} from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import type { Token } from "../../../domain/token/token";
+} from "../../../domain/earn/yield.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   formatNetworkName,
   humanizeEnumValue,
-} from "../../../shared/lib/formatters";
+} from "../../../shared/lib/formatters.ts";
 import {
   formatRoundedPercent,
   formatTokenAmountWithSymbol,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 import {
   formatDailyBatch,
   formatNextBatchLabel,
   formatNextBatchTiming,
-} from "./next-batch";
-import { getYieldRiskSourceLabel } from "./risk-rating";
+} from "./next-batch.ts";
+import { getYieldRiskSourceLabel } from "./risk-rating.ts";
 import {
   formatCooldownDays,
   formatMeaningfulCompactUsd,
@@ -39,9 +39,9 @@ import {
   formatRequirementStatus,
   formatRewardClaiming,
   formatRewardTokenLabel,
-} from "./yield-details-formatters";
-import { getYieldFigures } from "./yield-figures";
-import { getYieldTypeLabels } from "./yield-type-labels";
+} from "./yield-details-formatters.ts";
+import { getYieldFigures } from "./yield-figures.ts";
+import { getYieldTypeLabels } from "./yield-type-labels.ts";
 
 export type YieldFactId =
   | "reward-rate"

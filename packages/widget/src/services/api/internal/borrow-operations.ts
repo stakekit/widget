@@ -1,25 +1,25 @@
 import { Effect, Schema } from "effect";
 
-import { Action as BorrowAction } from "../../../domain/borrow/action";
-import type { ActionCommand as BorrowActionCommand } from "../../../domain/borrow/action-command";
+import type { ActionCommand as BorrowActionCommand } from "../../../domain/borrow/action-command.ts";
+import { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type {
   ActionId as BorrowActionId,
   TransactionId as BorrowTransactionId,
-} from "../../../domain/borrow/ids";
+} from "../../../domain/borrow/ids.ts";
 import {
   type SubmitTransactionCommand as BorrowSubmitTransactionCommand,
   SubmitTransactionResult as BorrowSubmitTransactionResult,
-} from "../../../domain/borrow/transaction";
-import type * as BorrowApi from "../../../generated/api/borrow-client";
-import type { RichErrorService } from "../../errors/rich-error-service";
+} from "../../../domain/borrow/transaction.ts";
+import type * as BorrowApi from "../../../generated/api/borrow-client.ts";
+import type { RichErrorService } from "../../errors/rich-error-service.ts";
 import {
   decodeApiResponse,
   presentApiRequestError,
   withApiRequestError,
   withResponseDecodeError,
-} from "./api-operation";
-import { requireBorrowTransport } from "./borrow-transport";
-import type { ApiClients } from "./transport";
+} from "./api-operation.ts";
+import { requireBorrowTransport } from "./borrow-transport.ts";
+import type { ApiClients } from "./transport.ts";
 
 type SubmitTransactionRequest = {
   readonly command: BorrowSubmitTransactionCommand;

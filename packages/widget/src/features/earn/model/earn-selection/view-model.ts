@@ -1,12 +1,12 @@
 import { Option } from "effect";
 
-import type { PositionsData } from "../../../../domain/portfolio/positions";
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
 import type {
   EarnEntryIntent,
   EarnSelectionForm,
   EarnSelectionView,
-} from "./types";
-import { disabledValidatorsViewResource } from "./view-inputs";
+} from "./types.ts";
+import { disabledValidatorsViewResource } from "./view-inputs.ts";
 
 export const makeEmptyPositionsData = (): PositionsData => new Map();
 

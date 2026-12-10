@@ -1,15 +1,12 @@
 export type {
   BorrowConstraintWarning,
   BorrowTransactionFlowReview,
-} from "./model/review";
+} from "./model/review.ts";
 export {
   type LtvMeter,
   type RiskValueTone,
   riskBandMeterTone,
-  riskBandValueTone,
   riskValueTone,
   toLtvMeter,
-} from "./model/risk-display";
-export type { BorrowEntryFlowDetails } from "./model/session";
-export { useBorrowFlowSession } from "./ui/borrow-flow-session";
-export { startBorrowTransactionFlowAtom } from "./state/borrow-flow-session";
+} from "./model/risk-display.ts";
+export { getBorrowReviewTrackingProperties } from "./model/session.ts";

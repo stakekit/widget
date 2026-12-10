@@ -1,17 +1,17 @@
 import { Effect, Match } from "effect";
 
-import type { TransactionWorkflowId } from "../../../domain/identity/identifiers";
-import type { YieldActionMeta } from "../../wallet/wallet-transactions";
+import type { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
+import type { YieldActionMeta } from "../../wallet/wallet-transactions.ts";
 import {
   getCurrentTransactionWorkflowBatch,
   type TransactionWorkflowContext,
   TransactionWorkflowInvariantError,
   type TransactionWorkflowTransactionFor,
-} from "../transaction-workflow-model";
+} from "../transaction-workflow-model.ts";
 import {
   getCurrentTransactionWorkflowTransactionFor,
   getTransactionWorkflowId,
-} from "./model";
+} from "./model.ts";
 
 type CurrentBatch = NonNullable<
   ReturnType<typeof getCurrentTransactionWorkflowBatch>

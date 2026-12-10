@@ -1,14 +1,14 @@
 import type BigNumber from "bignumber.js";
 
-import type { CollateralToken } from "../../../../domain/borrow/collateral-token";
-import { decodeTokenId, type TokenId } from "../../../../domain/borrow/ids";
-import type { Market } from "../../../../domain/borrow/market";
-import type { BorrowNetwork } from "../../../../domain/borrow/network";
-import type { BorrowToken } from "../../../../domain/borrow/token";
-import { exactZero } from "../../../../domain/finance/exact";
-import type { TokenBalance } from "../../../../domain/finance/models";
-import { addressIdentity } from "../../../../domain/identity/identifiers";
-import { equalTokens } from "../../../../domain/token/token";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
+import { decodeTokenId, type TokenId } from "../../../../domain/borrow/ids.ts";
+import type { Market } from "../../../../domain/borrow/market.ts";
+import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
+import type { BorrowToken } from "../../../../domain/borrow/token.ts";
+import { exactZero } from "../../../../domain/finance/exact.ts";
+import type { TokenBalance } from "../../../../domain/finance/models.ts";
+import { addressIdentity } from "../../../../domain/identity/identifiers.ts";
+import { equalTokens } from "../../../../domain/token/token.ts";
 
 type BorrowBalanceToken = Pick<
   BorrowToken,

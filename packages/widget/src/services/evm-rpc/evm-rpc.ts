@@ -20,9 +20,9 @@ import {
   waitForTransactionReceipt,
 } from "viem/actions";
 
-import type { Erc20Approval } from "../../domain/action/direct-transaction";
-import type { EvmChainIds } from "../../domain/wallet/chain-ids";
-import { WalletService } from "../wallet/wallet-service";
+import type { Erc20Approval } from "../../domain/action/direct-transaction.ts";
+import type { EvmChainIds } from "../../domain/wallet/chain-ids.ts";
+import { WalletService } from "../wallet/wallet-service.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 

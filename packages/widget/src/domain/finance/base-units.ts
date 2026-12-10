@@ -1,6 +1,6 @@
 import BigNumber from "bignumber.js";
 
-import "./config";
+import "./config.ts";
 
 /**
  * How an amount finer than one base unit becomes a whole base unit: `truncate`

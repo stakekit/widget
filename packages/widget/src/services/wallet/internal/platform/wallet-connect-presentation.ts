@@ -16,10 +16,10 @@ import {
 import { UserRejectedRequestError } from "viem";
 import { mainnet } from "viem/chains";
 
-import { getProtocolChainIdentity } from "../../../../domain/wallet/network";
-import { config } from "../../../../shared/config/widget-defaults";
-import { WalletIntegrationError } from "../../wallet-errors";
-import { WalletModal } from "../../wallet-modal";
+import { getProtocolChainIdentity } from "../../../../domain/wallet/network.ts";
+import { config } from "../../../../shared/config/widget-defaults.ts";
+import { WalletIntegrationError } from "../../wallet-errors.ts";
+import { WalletModal } from "../../wallet-modal.ts";
 
 export type WalletConnectModal = Readonly<{
   open: (options: { uri: string; namespace?: ChainNamespace }) => Promise<void>;

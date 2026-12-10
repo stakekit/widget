@@ -7,27 +7,27 @@ import {
   walletConnect,
 } from "wagmi/connectors";
 
-import { evmChainGroup } from "../../../../../services/wallet/evm-chain-group";
-import { isMobileWalletEnvironment } from "../../../browser-environment";
+import { evmChainGroup } from "../../../../../services/wallet/evm-chain-group.ts";
+import { isMobileWalletEnvironment } from "../../../browser-environment.ts";
 import type {
   CreateWalletDescriptor,
   CreateWalletOptions,
   WalletDescriptor,
-} from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
+} from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
 import {
   makeWalletConnectConnection,
   type WalletConnectConnection,
   type WalletConnectPresentation,
-} from "../../platform/wallet-connect-presentation";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { wagmiConnectResult } from "../wagmi-connect-result";
+} from "../../platform/wallet-connect-presentation.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import coinbaseWalletIcon from "./icons/coinbase-wallet.svg";
 import injectedWalletIcon from "./icons/injected-wallet.svg";
 import ledgerWalletIcon from "./icons/ledger-wallet.svg";
 import metaMaskWalletIcon from "./icons/meta-mask.svg";
 import walletConnectIcon from "./icons/wallet-connect.svg";
-import { failWhenProviderMissing } from "./injected-availability";
+import { failWhenProviderMissing } from "./injected-availability.ts";
 
 const withWalletDetails = (
   connector: CreateConnectorFn,

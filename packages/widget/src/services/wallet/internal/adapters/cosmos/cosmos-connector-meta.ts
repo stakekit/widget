@@ -2,8 +2,8 @@ import type { SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import type { Effect, Stream } from "effect";
 import type { Connector } from "wagmi";
 
-import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
-import type { WalletIntegrationError } from "../../../wallet-errors";
+import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
+import type { WalletIntegrationError } from "../../../wallet-errors.ts";
 
 export const configMeta = { type: "cosmosProvider" };
 

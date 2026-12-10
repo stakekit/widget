@@ -1,7 +1,6 @@
 packages:
   - packages/*
   - packages/examples/*
-  - packages/examples-next/*
 
 allowBuilds:
   "@parcel/watcher": false
@@ -44,7 +43,6 @@ catalog:
   "@commitlint/cli": ^21.3.0
   "@commitlint/config-conventional": ^21.3.0
   "@creit-tech/stellar-wallets-kit": jsr:2.8.0
-  "@effect/atom-react": 4.2.1
   "@effect/openapi-generator": 4.2.1
   "@effect/platform-browser": 4.2.1
   "@effect/platform-node": 4.2.1
@@ -73,13 +71,9 @@ catalog:
   "@solana/wallet-standard-wallet-adapter-base": ^1.1.7
   # The Solana wallet adapters peer on @solana/web3.js ^1.99.0.
   "@solana/web3.js": ^1.99.0
-  "@storybook/addon-a11y": 11.0.2
-  "@storybook/addon-vitest": 11.0.2
-  "@storybook/react-vite": 11.0.2
   "@stylexjs/eslint-plugin": 0.19.2
   "@stylexjs/stylex": 0.19.2
   "@stylexjs/unplugin": 0.19.2
-  "@tanstack/react-virtual": ^3.14.32
   "@ton/core": ^0.63.1
   "@tonconnect/ui": ^6.2.1
   "@tronweb3/tronwallet-abstract-adapter": ^1.3.0
@@ -91,11 +85,9 @@ catalog:
   "@types/node": ^24.19.4
   "@types/react": 19.3.3
   "@types/react-dom": 19.3.0
-  "@types/react-is": ^19.3.0
   "@typescript/native": npm:typescript@7.0.2
   "@vitejs/plugin-react": ^6.3.1
   "@vitest/browser-playwright": 5.1.2
-  "@vitest/ui": 5.1.2
   "@wallet-standard/app": ^1.1.1
   "@wallet-standard/base": ^1.1.1
   # wagmi's `walletConnect` connector imports it as an optional peer. Kept equal to
@@ -105,7 +97,6 @@ catalog:
   # Must equal the exact version @reown/appkit depends on: createAppKit types its universalProvider option against it.
   "@walletconnect/universal-provider": 2.23.7
   "@zama-fhe/sdk": 3.9.2
-  autoprefixer: ^10.7.1
   axe-core: 4.14.0
   bignumber.js: ^11.1.5
   bs58: 6.0.0
@@ -120,32 +111,19 @@ catalog:
   husky: ^9.1.7
   i18next: ^27.2.11
   jscpd: 5.4.3
-  jsdom: ^31.0.1
   knip: ^6.52.0
   mipd: ^0.0.7
   mixpanel-browser: ^2.87.0
-  motion: 15.0.1
   msw: ^3.0.9
   next: ^16.5.0
-  # Must satisfy the @vitejs/plugin-react peer range.
-  oxc-transform-react: ^0.156.0
   oxfmt: 0.81.0
   oxlint: 1.96.0
   playwright: ^1.65.2
   postcss: ^8.5.34
   react: ^19.3.1
   react-dom: ^19.3.1
-  react-i18next: ^18.0.3
-  react-is: ^19.3.1
-  # 8.5.3 forwards `viewTransition` from the Widget's links to the router, so opening a
-  # Dashboard position starts a document view transition, which crashes the Chromium 159
-  # renderer (Playwright 1.65.2; tests/app/journeys/campaign-rewards.browser.test.tsx).
-  react-router: 8.5.2
-  recharts: ^3.11.3
   rxjs: ~7.8.2
-  scheduler: ">=0.25.0 <0.29.0"
   serve: ^14.2.8
-  storybook: 11.0.2
   tslib: ^2.9.1
   tsx: ^4.23.15
   # @angular/compiler-cli and @angular/build 22 peer on typescript >=6.0 <6.1.
@@ -159,11 +137,6 @@ catalog:
   yaml: ^2.9.1
 
 minimumReleaseAge: 4320
-# Effect 4.2.1 (published 2026-12-06T19:50Z) carries Effect UI fixes the widget-next
-# build needs before its three-day age; drop this exclusion once it is older.
-minimumReleaseAgeExclude:
-  - effect@4.2.1
-  - "@effect/*@4.2.1"
 
 overrides:
   "@reown/appkit": 1.8.24

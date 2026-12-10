@@ -3,18 +3,18 @@ import { Arbitrary, DateTime, Effect, Random, Schema } from "effect";
 import {
   ActionTransaction,
   YieldAction,
-} from "../../src/domain/earn/action-models";
-import type { EarnBalance } from "../../src/domain/earn/balance";
-import type { EarnProvider } from "../../src/domain/earn/provider";
-import { EarnProvider as EarnProviderSchema } from "../../src/domain/earn/provider";
-import type { YieldRewardRate } from "../../src/domain/earn/reward-rate";
-import { EarnYield } from "../../src/domain/earn/yield-schema";
-import { exactDecimal } from "../../src/domain/finance/exact";
-import * as YieldApi from "../../src/generated/api/yield-schema";
+} from "../../src/domain/earn/action-models.ts";
+import type { EarnBalance } from "../../src/domain/earn/balance.ts";
+import type { EarnProvider } from "../../src/domain/earn/provider.ts";
+import { EarnProvider as EarnProviderSchema } from "../../src/domain/earn/provider.ts";
+import type { YieldRewardRate } from "../../src/domain/earn/reward-rate.ts";
+import { EarnYield } from "../../src/domain/earn/yield-schema.ts";
+import { exactDecimal } from "../../src/domain/finance/exact.ts";
+import * as YieldApi from "../../src/generated/api/yield-schema.ts";
 import type {
   ValidatorDto,
   YieldDto as YieldApiYieldDto,
-} from "../generated/yield-api-types";
+} from "../generated/yield-api-types.ts";
 
 type YieldApiProviderDto = typeof EarnProvider.Encoded;
 // oxlint-disable-next-line effect/no-run-effect-in-test -- synchronous fixture helper for random APY values

@@ -1,17 +1,21 @@
 import { Schema, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
 import {
   OpenLiterals,
   TolerantArray,
   TolerantNullOr,
-} from "../decoding/response-schema";
-import { ExactDecimal, NonNegativeExactDecimal } from "../finance/scalars";
-import { ContractAddress, ProviderId, YieldId } from "../identity/identifiers";
-import { Token } from "../token/token";
-import { EarnYieldArguments } from "./mechanic-arguments";
-import { EarnProvider } from "./provider";
-import { EarnRewardRate, TolerantExactDecimal } from "./wire-fields";
+} from "../decoding/response-schema.ts";
+import { ExactDecimal, NonNegativeExactDecimal } from "../finance/scalars.ts";
+import {
+  ContractAddress,
+  ProviderId,
+  YieldId,
+} from "../identity/identifiers.ts";
+import { Token } from "../token/token.ts";
+import { EarnYieldArguments } from "./mechanic-arguments.ts";
+import { EarnProvider } from "./provider.ts";
+import { EarnRewardRate, TolerantExactDecimal } from "./wire-fields.ts";
 
 const EarnYieldTokens = TolerantArray(Token, { operation: "yield-tokens" });
 

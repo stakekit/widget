@@ -8,23 +8,23 @@ import {
   SubscriptionRef,
 } from "effect";
 
-import { WalletAddress } from "../../../../domain/identity/identifiers";
-import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope";
-import type { WidgetPersistence } from "../../../persistence/widget-persistence";
-import type { WalletRuntimeInvariantError } from "../../wallet-errors";
+import { WalletAddress } from "../../../../domain/identity/identifiers.ts";
+import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope.ts";
+import type { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
+import type { WalletRuntimeInvariantError } from "../../wallet-errors.ts";
 import {
   disconnectedLedgerConnectorState,
   type NormalizedWalletState,
   type WalletCoreState,
   type WalletState,
-} from "../../wallet-state";
-import type { WagmiCoreObservation } from "../platform/wagmi-platform";
-import type { WalletRoutingContext } from "./router";
+} from "../../wallet-state.ts";
+import type { WagmiCoreObservation } from "../platform/wagmi-platform.ts";
+import type { WalletRoutingContext } from "./router.ts";
 import {
   makeCompleteWalletStateStream,
   transitionalWalletState,
-} from "./state-projection";
-import type { WalletController } from "./wagmi-config";
+} from "./state-projection.ts";
+import type { WalletController } from "./wagmi-config.ts";
 
 class WalletStateInitializationError extends Schema.TaggedError<
   WalletStateInitializationError,

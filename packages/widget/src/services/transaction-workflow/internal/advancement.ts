@@ -3,20 +3,20 @@ import { Effect, Match } from "effect";
 import {
   type Action as BorrowAction,
   isUnsuccessfulBorrowActionStatus,
-} from "../../../domain/borrow/action";
-import type { TransactionWorkflowId } from "../../../domain/identity/identifiers";
-import { BorrowOperations } from "../../api/operations";
+} from "../../../domain/borrow/action.ts";
+import type { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
+import { BorrowOperations } from "../../api/operations.ts";
 import {
   getCurrentTransactionWorkflowBatch,
   TransactionAdvanceError,
   type TransactionWorkflowContext,
-} from "../transaction-workflow-model";
+} from "../transaction-workflow-model.ts";
 import {
   appendTransactionWorkflowBatch,
   getTransactionWorkflowId,
   makeBorrowTransactionWorkflowBatch,
   reconcileBorrowTransactionWorkflowBatch,
-} from "./model";
+} from "./model.ts";
 
 type AdvanceResult =
   | {

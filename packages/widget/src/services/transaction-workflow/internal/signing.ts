@@ -1,28 +1,28 @@
 import { Effect, Match, Schema } from "effect";
 import { isAddress } from "viem";
 
-import type { Action as BorrowAction } from "../../../domain/borrow/action";
+import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import {
   decodeBorrowTransactionForWallet,
   decodeBorrowTypedDataForWallet,
-} from "../../../domain/borrow/transaction";
+} from "../../../domain/borrow/transaction.ts";
 import {
   TransactionId,
   type WalletSignature,
-} from "../../../domain/identity/identifiers";
-import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope";
-import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc";
-import { TrackingService } from "../../tracking/tracking-service";
+} from "../../../domain/identity/identifiers.ts";
+import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
+import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc.ts";
+import { TrackingService } from "../../tracking/tracking-service.ts";
 import type {
   WalletOwnerMismatchError,
   WalletRuntimeInvariantError,
-} from "../../wallet/wallet-errors";
-import { WalletService } from "../../wallet/wallet-service";
+} from "../../wallet/wallet-errors.ts";
+import { WalletService } from "../../wallet/wallet-service.ts";
 import type {
   BorrowTransactionMeta,
   WalletBroadcastResult,
   WalletSignedPayloadResult,
-} from "../../wallet/wallet-transactions";
+} from "../../wallet/wallet-transactions.ts";
 import {
   type DirectTransactionLedger,
   makeTransactionSignError,
@@ -30,17 +30,17 @@ import {
   type TransactionSignFailureReason,
   type TransactionSignWalletOperationCause,
   type TransactionWorkflowContext,
-} from "../transaction-workflow-model";
+} from "../transaction-workflow-model.ts";
 import {
   getCurrentWorkflowTrackingYieldId,
   requireCurrentWorkflow,
-} from "./current";
+} from "./current.ts";
 import type {
   ApiRecordedSource,
   HeldHashRegistration,
-} from "./held-hash-registration";
-import { recordDirectTransaction } from "./ledger";
-import { updateCurrentTransactionWorkflowTransaction } from "./model";
+} from "./held-hash-registration.ts";
+import { recordDirectTransaction } from "./ledger.ts";
+import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 

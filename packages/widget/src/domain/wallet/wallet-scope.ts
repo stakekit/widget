@@ -1,8 +1,8 @@
 import { Data } from "effect";
 
-import { WalletAddress } from "../identity/identifiers";
-import type { AdditionalAddresses } from "./address";
-import { isEvmWalletNetwork, type WalletNetwork } from "./network";
+import { WalletAddress } from "../identity/identifiers.ts";
+import type { AdditionalAddresses } from "./address.ts";
+import { isEvmWalletNetwork, type WalletNetwork } from "./network.ts";
 
 const normalizeStrings = (values: ReadonlyArray<string>) =>
   [...new Set(values)].sort();

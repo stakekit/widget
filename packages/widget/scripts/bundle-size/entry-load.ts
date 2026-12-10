@@ -1,7 +1,6 @@
 /**
  * The JavaScript a host downloads before an entry runs, read from the Vite
- * build manifest (`dist/<build>/.vite/manifest.json`). Library builds list the
- * stylesheet under its own key, unlinked from the entry, so it is not counted.
+ * build manifest (`dist/.vite/manifest.json`).
  */
 
 type ManifestChunk = Readonly<{
@@ -34,3 +33,8 @@ export const entryLoadFiles = (
   }
   return files;
 };
+
+/** The build manifest of `dist`, from `build:package`. */
+export const readManifest = async (
+  read: (file: string) => Promise<string>
+): Promise<BuildManifest> => JSON.parse(await read(".vite/manifest.json"));

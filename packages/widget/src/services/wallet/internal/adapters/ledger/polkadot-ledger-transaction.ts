@@ -5,8 +5,8 @@ import type {
 import { TypeRegistry } from "@polkadot/types";
 import { Option, Result, Schema } from "effect";
 
-import type { YieldTransactionMeta } from "../../../wallet-transactions";
-import type { substratePayloadCodec } from "../substrate/transaction";
+import type { YieldTransactionMeta } from "../../../wallet-transactions.ts";
+import type { substratePayloadCodec } from "../substrate/transaction.ts";
 
 const SubstrateHumanMethod = Schema.Struct({
   method: Schema.String,

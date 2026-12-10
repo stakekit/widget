@@ -1,9 +1,9 @@
 import type { Adapter } from "@solana/wallet-adapter-base";
 import type { Connector } from "wagmi";
 
-import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
-import type { SolanaWalletDescriptor } from "../../runtime/solana-runtime";
-import type { DecodedSolanaTransaction } from "./transaction";
+import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
+import type { SolanaWalletDescriptor } from "../../runtime/solana-runtime.ts";
+import type { DecodedSolanaTransaction } from "./transaction.ts";
 
 /** Desktop extension store pages, by wallet-adapter name. */
 export const extensionInstallUrls: Readonly<Record<string, string>> = {

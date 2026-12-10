@@ -1,20 +1,20 @@
 import { Effect, Record } from "effect";
 
-import type { Network } from "../../../../../domain/network/network";
-import { evmChainGroup } from "../../../../../services/wallet/evm-chain-group";
+import type { Network } from "../../../../../domain/network/network.ts";
+import { evmChainGroup } from "../../../../../services/wallet/evm-chain-group.ts";
 import portoIcon from "../../../../../shared/assets/porto.svg";
-import type { HostProfile } from "../../../../config/host-profile";
-import type { Chain, WalletList } from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import { type EvmChainsMap, evmChainsMap } from "./chains";
-import { createFineryWallets } from "./finery-wallet-list";
-import { passCorrectChainsToWallet } from "./utils";
+import type { HostProfile } from "../../../../config/host-profile.ts";
+import type { Chain, WalletList } from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import { type EvmChainsMap, evmChainsMap } from "./chains.ts";
+import { createFineryWallets } from "./finery-wallet-list/index.ts";
+import { passCorrectChainsToWallet } from "./utils.ts";
 import {
   coinbaseWallet,
   createEvmWallets,
   type EvmWalletPresentationOptions,
   injectedWallet,
-} from "./wallets";
+} from "./wallets.ts";
 
 const queryFn = async ({
   enabledNetworks,

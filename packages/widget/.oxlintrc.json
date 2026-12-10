@@ -1,24 +1,23 @@
 {
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
   // Shared rules for every workspace; overrides below are relative to this
-  // package.
+  // package. The old package's rule set (spec §3): its framework-neutral rules
+  // kept, its Atom and React rules dropped, its Design System and Layout rules
+  // rewritten for Effect UI, and the effect-ui rules added.
   "extends": ["../../.oxlintrc.json"],
   "jsPlugins": [
     "@stylexjs/eslint-plugin",
     "./scripts/oxlint/design-system-plugin.ts",
     "./scripts/oxlint/effect-plugin.ts",
+    "./scripts/oxlint/effect-ui-plugin.ts",
     "./scripts/oxlint/layout-plugin.ts",
     "./scripts/oxlint/widget-plugin.ts"
   ],
-  // The widget's own rules. Each one scopes itself to the files it governs.
+  // Each rule scopes itself to the files it governs.
   "rules": {
-    "effect/no-ad-hoc-atom-runtime": "error",
-    "effect/no-async-result-in-feature-ui": "error",
-    "effect/no-default-atom-idle-ttl": "error",
-    "effect/no-direct-atom-idle-ttl": "error",
-    "effect/no-direct-atom-lifecycle-in-features": "error",
+    // No React in this package.
+    "react/rules-of-hooks": "off",
     "effect/no-direct-effect-runtime-execution": "error",
-    "effect/no-effect-atom-in-feature-logic": "error",
     "effect/no-literal-effect-failure": "error",
     "effect/no-native-date": "error",
     "effect/no-native-effect-failure": "error",
@@ -28,7 +27,10 @@
     "effect/no-unknown-async-result-failure": "error",
     "effect/no-unknown-effect-failure": "error",
     "effect/no-unsafe-date-time": "error",
-    "effect/presentable-resource-sources": "error",
+    "effect-ui/command-service-in-component-files": "error",
+    "effect-ui/effect-ui-import-scope": "error",
+    "effect-ui/no-react-or-atom-import": "error",
+    "effect-ui/no-unsupported-kit-part": "error",
     "widget/no-barrel-file": "error",
     "widget/no-blanket-disable": "error",
     "widget/no-direct-bignumber-construction": "error",
@@ -36,7 +38,6 @@
     "widget/no-direct-number-format": "error",
     "widget/no-financial-finite-from-string": "error",
     "widget/no-local-storage": "error",
-    "widget/no-manual-memo": "error",
     "widget/no-module-mock-in-shared-test": "error",
     "widget/no-source-less-type-export": "error",
     "widget/no-tonumber-outside-representation": "error",
@@ -62,23 +63,6 @@
       }
     },
     {
-      // Effect services' `Service.use(...)` reads as a React hook. Headless
-      // modules and non-JSX tests hold no hooks; JSX tests keep the check.
-      "files": [
-        "src/app/runtime/**",
-        "src/runtime/**",
-        "src/domain/**",
-        "src/resources/**",
-        "src/services/**",
-        "src/**/model/**",
-        "src/**/state/**",
-        "tests/**/*.ts"
-      ],
-      "rules": {
-        "react/rules-of-hooks": "off"
-      }
-    },
-    {
       "files": ["tests/**"],
       "rules": {
         "typescript/no-non-null-assertion": "off"
@@ -97,7 +81,7 @@
   ],
   "ignorePatterns": [
     "src/generated/api/**",
-    // Compiled against the packed tarball by check:package-types; without
+    // Compiled against the packed package by check:package-types; without
     // `dist`, the type-aware rules see its imports as error types.
     "tests/package-types/**"
   ]

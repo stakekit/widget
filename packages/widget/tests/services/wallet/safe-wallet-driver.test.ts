@@ -3,7 +3,7 @@ import { Effect, Schedule } from "effect";
 import { zeroAddress } from "viem";
 import type { Connector } from "wagmi";
 
-import { makeSafeWalletDriver } from "../../../src/services/wallet/internal/adapters/safe/driver";
+import { makeSafeWalletDriver } from "../../../src/services/wallet/internal/adapters/safe/driver.ts";
 
 const tx = JSON.stringify({
   chainId: 1,

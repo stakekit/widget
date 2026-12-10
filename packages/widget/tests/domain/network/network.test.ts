@@ -1,15 +1,15 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import type { BorrowNetwork } from "../../../src/domain/borrow/network";
-import type { Network as NetworkContract } from "../../../src/domain/network/contract";
-import { intersectNetworkLiterals } from "../../../src/domain/network/intersection";
-import type { Network } from "../../../src/domain/network/network";
-import type { WalletNetwork } from "../../../src/domain/wallet/network";
+import type { BorrowNetwork } from "../../../src/domain/borrow/network.ts";
+import type { Network as NetworkContract } from "../../../src/domain/network/contract.ts";
+import { intersectNetworkLiterals } from "../../../src/domain/network/intersection.ts";
+import type { Network } from "../../../src/domain/network/network.ts";
+import type { WalletNetwork } from "../../../src/domain/wallet/network.ts";
 import {
   isCosmosWalletNetwork,
   isEvmWalletNetwork,
-} from "../../../src/domain/wallet/network";
-import type { SKNetwork } from "../../../src/public-api/types";
+} from "../../../src/domain/wallet/network.ts";
+import type { SKNetwork } from "../../../src/public-api/types.ts";
 
 describe("Network", () => {
   it("contains only network identities declared by both backends", () => {

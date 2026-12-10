@@ -7,15 +7,15 @@ import {
   WalletConnectTopic,
   walletConnectSessionHint,
   walletConnectSessionOwners,
-} from "../../../src/services/wallet/internal/platform/wallet-connect-protocol";
-import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
+} from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
+import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import {
   makeFakeSignClient,
   makeTestWalletConnect,
   makeWalletConnectTestStore,
   walletConnectSession,
-} from "../../utils/wallet-connect";
+} from "../../support/wallet-connect.ts";
 
 const toChain = Schema.decodeSync(CaipChainId);
 const toTopic = Schema.decodeSync(WalletConnectTopic);

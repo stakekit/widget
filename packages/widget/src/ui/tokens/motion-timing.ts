@@ -1,46 +1,72 @@
 /**
- * The motion tokens (`motion.stylex.ts`) in the units `motion` takes: seconds
- * and cubic-bezier points. A browser test holds `fast`, `base`, `slow` and
- * the easing to the tokens. `count` is how long an animated number takes to
- * reach a new value; `reveal`, how long the Widget's frame takes to grow open
- * on mount; `pageSettle`, how long the frame's height must hold still after a
- * page change before the frame stops easing to it, which covers the old
- * page's exit and the new page's first layout; `pageShrinkDelay`, how long a
- * smaller height must hold during a page change before the frame shrinks to
- * it, so a moment between pages does not dip it. Parts that animate through
- * `motion` read reduced motion themselves and then skip the animation.
+ * The motion tokens (`motion.stylex.ts`) for motion driven from script, in
+ * milliseconds and as an easing function. A browser test holds the easing to
+ * the `motion.easing` token. Parts that animate from script read reduced
+ * motion from `DisplayPreferences` and then skip the animation.
  */
-export const motionSeconds = {
-  fast: 0.12,
-  base: 0.2,
-  slow: 0.32,
-  count: 0.8,
-  reveal: 0.6,
-  pageSettle: 0.6,
-  pageShrinkDelay: 0.2,
-} as const;
 
-export const motionEasing = [0.2, 0, 0, 1] as const;
+/** The `motion.easing` token's cubic-bezier control points. */
+export const motionEasingPoints = [0.2, 0, 0, 1] as const;
+
+/** How long an animated number takes to reach a new value, in ms. */
+export const countDuration = 800;
 
 /**
- * How far a page moves as it enters, and how much it blurs and shrinks as it
- * leaves, in pixels and as a scale.
+ * The CSS `cubic-bezier(x1, y1, x2, y2)` timing function: the eased progress
+ * at a linear progress from 0 to 1. Solves the curve's x for its parameter
+ * by Newton's method, falling back to bisection where the slope is flat.
  */
-export const pageMotion = {
-  rise: 12,
-  blur: "blur(8px)",
-  shrink: 0.96,
-} as const;
+export const cubicBezier = (x1: number, y1: number, x2: number, y2: number) => {
+  // Each coordinate of the curve is a cubic in its parameter t, from
+  // (0, 0) to (1, 1): 3(1-t)²t·p1 + 3(1-t)t²·p2 + t³.
+  const at = (p1: number, p2: number, t: number) =>
+    ((1 - 3 * p2 + 3 * p1) * t + (3 * p2 - 6 * p1)) * t * t + 3 * p1 * t;
+  const slope = (p1: number, p2: number, t: number) =>
+    3 * (1 - 3 * p2 + 3 * p1) * t * t + 2 * (3 * p2 - 6 * p1) * t + 3 * p1;
+  const parameterOf = (x: number) => {
+    let t = x;
+    for (let step = 0; step < 8; step++) {
+      const error = at(x1, x2, t) - x;
+      if (Math.abs(error) < 1e-7) return t;
+      const d = slope(x1, x2, t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= error / d;
+    }
+    let low = 0;
+    let high = 1;
+    t = x;
+    while (high - low > 1e-7) {
+      if (at(x1, x2, t) < x) low = t;
+      else high = t;
+      t = (low + high) / 2;
+    }
+    return t;
+  };
+  return (progress: number) => {
+    if (progress <= 0) return 0;
+    if (progress >= 1) return 1;
+    return at(y1, y2, parameterOf(progress));
+  };
+};
+
+/** The `motion.easing` token's curve. */
+export const motionEasing = cubicBezier(...motionEasingPoints);
+
+/** The `motion.easing` token as a CSS timing function, for `element.animate`. */
+export const motionEasingCss = `cubic-bezier(${motionEasingPoints.join(", ")})`;
 
 /**
- * How content enters the Widget: on its first mount it waits for the frame
- * to open and drops in from further up, slowly; later it drops in briefly.
- * Seconds and pixels.
+ * The Widget frame's height motion, in ms: `reveal`, how long the frame takes
+ * to grow open on mount; `page`, how long it eases to a new page's height
+ * (the `motion.slow` token); `pageSettle`, how long the frame's content must
+ * hold its height after a page change before the frame stops easing to it,
+ * which covers the old page's exit and the new page's first layout;
+ * `pageShrinkDelay`, how long a smaller height must hold during a page change
+ * before the frame shrinks to it, so a moment between pages does not dip it.
  */
-export const entranceMotion = {
-  firstDelay: 0.8,
-  firstDuration: 1,
-  firstRise: 40,
-  laterDuration: 0.3,
-  laterRise: 10,
+export const frameMotion = {
+  reveal: 600,
+  page: 320,
+  pageSettle: 600,
+  pageShrinkDelay: 200,
 } as const;

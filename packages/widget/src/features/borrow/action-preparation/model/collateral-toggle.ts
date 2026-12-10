@@ -1,13 +1,13 @@
-import { decodeTokenId } from "../../../../domain/borrow/ids";
-import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market";
-import { assessRiskGate } from "../../../../domain/borrow/risk-gate";
-import { toBorrowTransactionFlowReview } from "./review";
-import { toBorrowRiskProjection } from "./risk-projection";
+import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
+import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market.ts";
+import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
+import { toBorrowTransactionFlowReview } from "./review.ts";
+import { toBorrowRiskProjection } from "./risk-projection.ts";
 import type {
   BorrowActionPreparation,
   CollateralToggleIntent,
   CollateralToggleProjection,
-} from "./types";
+} from "./types.ts";
 
 export const prepareCollateralToggleAction = (
   input: CollateralToggleIntent

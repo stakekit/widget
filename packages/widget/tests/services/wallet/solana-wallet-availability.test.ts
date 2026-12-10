@@ -9,9 +9,9 @@ import { Connection } from "@solana/web3.js";
 import { Effect } from "effect";
 import type { Connector } from "wagmi";
 
-import { getSolanaConnectors } from "../../../src/services/wallet/internal/adapters/solana/solana-connector";
-import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors";
-import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors";
+import { getSolanaConnectors } from "../../../src/services/wallet/internal/adapters/solana/solana-connector.ts";
+import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";
+import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
 
 /** A wallet-adapter whose readyState the test moves, as the SDK does when an extension injects late. */
 type FakeSolanaAdapter = {

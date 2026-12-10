@@ -1,21 +1,21 @@
 import { Effect } from "effect";
 import type { Connector } from "wagmi";
 
-import type { WalletSwitchAccountInput } from "../../../wallet-commands";
+import type { WalletSwitchAccountInput } from "../../../wallet-commands.ts";
 import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletDecodeError,
   WalletSwitchError,
-} from "../../../wallet-errors";
+} from "../../../wallet-errors.ts";
 import {
   decodeWalletBroadcastResult,
   type WalletSignTransactionInput,
-} from "../../../wallet-transactions";
+} from "../../../wallet-transactions.ts";
 import {
   isLedgerLiveConnector,
   type ExtraProps as LedgerConnectorExtraProps,
-} from "./ledger-live-connector-meta";
+} from "./ledger-live-connector-meta.ts";
 
 const requireLedgerConnector = (
   connector: Connector

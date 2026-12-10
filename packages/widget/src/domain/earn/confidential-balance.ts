@@ -1,26 +1,26 @@
 import type BigNumber from "bignumber.js";
 import { Data, type HashMap, Option, Schema, Struct } from "effect";
 
-import { fromBaseUnits, toBaseUnits } from "../finance/base-units";
-import { exactDecimal, truncateToTokenDecimals } from "../finance/exact";
-import { TokenAddress, WalletAddress } from "../identity/identifiers";
-import type { Network } from "../network/network";
-import type { Token } from "../token/token";
-import type { WalletScopeOwner } from "../wallet/wallet-scope";
-import type { YieldAction, YieldPendingActionType } from "./action-models";
+import { fromBaseUnits, toBaseUnits } from "../finance/base-units.ts";
+import { exactDecimal, truncateToTokenDecimals } from "../finance/exact.ts";
+import { TokenAddress, WalletAddress } from "../identity/identifiers.ts";
+import type { Network } from "../network/network.ts";
+import type { Token } from "../token/token.ts";
+import type { WalletScopeOwner } from "../wallet/wallet-scope.ts";
+import type { YieldAction, YieldPendingActionType } from "./action-models.ts";
 import {
   type BalanceShares,
   ConfidentialHandle,
   type EarnBalance,
   type EarnBalanceShares,
   getEncryptedHandle,
-} from "./balance";
+} from "./balance.ts";
 import {
   type ConfidentialChainId,
   getConfidentialChainId,
   getConfidentialHandleContract,
-} from "./confidential";
-import type { EarnYieldWithProvider } from "./yield-schema";
+} from "./confidential.ts";
+import type { EarnYieldWithProvider } from "./yield-schema.ts";
 
 /** A token balance its owner revealed; EVM addresses compare lowercased. */
 export class ConfidentialTokenBalanceKey extends Data.Class<{

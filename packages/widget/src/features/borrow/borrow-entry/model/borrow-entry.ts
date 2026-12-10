@@ -6,29 +6,30 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   type BorrowPositions,
   emptyBorrowPositions,
-} from "../../../../domain/borrow/borrow-positions";
-import type { CollateralToken } from "../../../../domain/borrow/collateral-token";
+} from "../../../../domain/borrow/borrow-positions.ts";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
 import {
   decodeTokenId,
   type MarketId,
   type TokenId,
-} from "../../../../domain/borrow/ids";
-import type { Integration } from "../../../../domain/borrow/integration";
+} from "../../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../../domain/borrow/integration.ts";
+import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
 import {
   getListedCollateralTokens,
   isListedBorrowMarket,
   type Market,
-} from "../../../../domain/borrow/market";
-import type { MarketPosition } from "../../../../domain/borrow/market-position";
-import type { BorrowNetwork } from "../../../../domain/borrow/network";
-import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate";
-import { exactDecimal, exactZero } from "../../../../domain/finance/exact";
-import type { TokenBalance } from "../../../../domain/finance/models";
-import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope";
+} from "../../../../domain/borrow/market.ts";
+import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
+import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
+import { exactDecimal, exactZero } from "../../../../domain/finance/exact.ts";
+import type { TokenBalance } from "../../../../domain/finance/models.ts";
+import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
+import type { BorrowReadError } from "../../../../queries/borrow-resource-error.ts";
 import {
   type Presentable,
   toPresentable,
-} from "../../../../shared/effect/async-result";
+} from "../../../../shared/effect/async-result.ts";
 import {
   type BorrowActionPreparation,
   type BorrowConstraintWarning,
@@ -37,12 +38,11 @@ import {
   getBorrowActionRiskBlock,
   type OpenPositionProjection,
   prepareBorrowAction,
-} from "../../action-preparation/index";
-import type { BorrowAtomResultError } from "./errors";
+} from "../../action-preparation/index.ts";
 import {
   type BorrowCollateralOption,
   rankBorrowCollateralOptions,
-} from "./market-groups";
+} from "./market-groups.ts";
 
 export type BorrowFormIntent = {
   readonly borrowAmount: string;
@@ -112,15 +112,12 @@ export type BorrowEntryView = {
   readonly integrations: ReadonlyArray<Integration>;
   readonly integrationsView: Presentable<
     ReadonlyArray<Integration>,
-    BorrowAtomResultError
+    BorrowReadError
   >;
   readonly isActionReady: boolean;
   /** Listed markets of the catalog, empty until it has a value. */
   readonly markets: ReadonlyArray<Market>;
-  readonly marketsView: Presentable<
-    ReadonlyArray<Market>,
-    BorrowAtomResultError
-  >;
+  readonly marketsView: Presentable<ReadonlyArray<Market>, BorrowReadError>;
   readonly preparation: BorrowActionPreparation<OpenPositionProjection> | null;
   readonly projection: BorrowFormProjection;
   readonly selectedCollateralBalance:
@@ -295,18 +292,15 @@ export const resolveBorrowEntryView = ({
 }: {
   readonly integrationsResult: AtomAsyncResult<
     ReadonlyArray<Integration>,
-    BorrowAtomResultError
+    BorrowReadError
   >;
   readonly intent: BorrowFormIntent;
   readonly key: BorrowEntryKey;
   readonly marketsResult: AtomAsyncResult<
     ReadonlyArray<Market>,
-    BorrowAtomResultError
+    BorrowReadError
   >;
-  readonly positionsResult?: AtomAsyncResult<
-    BorrowPositions,
-    BorrowAtomResultError
-  >;
+  readonly positionsResult?: AtomAsyncResult<BorrowPositions, BorrowReadError>;
   readonly tokenBalances: ReadonlyArray<TokenBalance>;
   readonly tokenBalancesAvailable?: boolean;
 }): BorrowEntryView => {

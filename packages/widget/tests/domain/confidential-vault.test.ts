@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
-import type { ActionCommand } from "../../src/domain/earn/action-models";
-import { ConfidentialHandle } from "../../src/domain/earn/balance";
+import type { ActionCommand } from "../../src/domain/earn/action-models.ts";
+import { ConfidentialHandle } from "../../src/domain/earn/balance.ts";
 import {
   type ConfidentialPreparation,
   getConfidentialOperatorGrants,
@@ -13,13 +13,13 @@ import {
   getShownAmount,
   hasEncryptedBalance,
   isEncryptedBalance,
-} from "../../src/domain/earn/confidential-vault";
-import { WalletAddress } from "../../src/domain/identity/identifiers";
+} from "../../src/domain/earn/confidential-vault.ts";
+import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
 import {
   confidentialFixture,
   confidentialYieldFixture,
   yieldApiYieldFixture,
-} from "../fixtures";
+} from "../fixtures/index.ts";
 
 const { cShare, cUsdc, router, usdc } = confidentialFixture;
 const toHandle = Schema.decodeSync(ConfidentialHandle);

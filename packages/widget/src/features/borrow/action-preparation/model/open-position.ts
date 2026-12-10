@@ -1,13 +1,16 @@
-import { decodeTokenId } from "../../../../domain/borrow/ids";
-import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt";
-import { resolveBorrowOrigination } from "../../../../domain/borrow/origination-fee";
-import { assessRiskGate } from "../../../../domain/borrow/risk-gate";
+import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
+import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt.ts";
+import { resolveBorrowOrigination } from "../../../../domain/borrow/origination-fee.ts";
+import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
-} from "../../../../domain/finance/exact";
-import { makeOpenPositionFacts, toBorrowTransactionFlowReview } from "./review";
-import { toBorrowRiskProjection } from "./risk-projection";
+} from "../../../../domain/finance/exact.ts";
+import {
+  makeOpenPositionFacts,
+  toBorrowTransactionFlowReview,
+} from "./review.ts";
+import { toBorrowRiskProjection } from "./risk-projection.ts";
 import type {
   BorrowActionPreparation,
   BorrowConstraintWarning,
@@ -15,8 +18,8 @@ import type {
   OpenPositionFinancialFacts,
   OpenPositionProjection,
   PreparedActionCommonFacts,
-} from "./types";
-import { deriveBorrowMarketWalletBalances } from "./wallet-balances";
+} from "./types.ts";
+import { deriveBorrowMarketWalletBalances } from "./wallet-balances.ts";
 
 export const prepareOpenPositionAction = (
   input: OpenPositionDraft

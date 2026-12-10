@@ -1,9 +1,9 @@
 import {
   getBorrowNetworkForChainId,
   isBorrowNetwork,
-} from "../../../../domain/borrow/network";
-import type { Chain } from "../../../../services/wallet/wallet-descriptors";
-import type { NormalizedWalletState } from "../../../../services/wallet/wallet-state";
+} from "../../../../domain/borrow/network.ts";
+import type { Chain } from "../../../../services/wallet/wallet-descriptors.ts";
+import type { NormalizedWalletState } from "../../../../services/wallet/wallet-state.ts";
 
 /** How a wallet outside Borrow's networks can get back to one. */
 export type BorrowNetworkRecovery =

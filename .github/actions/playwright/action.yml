@@ -1,5 +1,5 @@
 name: Playwright Chromium and WebKit
-description: Installs Playwright's Chromium and WebKit (widget-next's element tests), from cache while the Playwright version is unchanged. Run after the setup action.
+description: Installs Playwright's Chromium and WebKit (the element and popup tests), from cache while the Playwright version is unchanged. Run after the setup action.
 
 runs:
   using: composite

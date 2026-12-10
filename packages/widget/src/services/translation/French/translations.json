@@ -1415,8 +1415,6 @@
     "rwa": "RWA",
     "borrow": "Emprunter",
     "manage": "Gérer",
-    "overview": "Aperçu",
-    "rewards": "Récompenses",
     "activity": "Activité"
   },
   "earn_details": {
@@ -1821,5 +1819,9 @@
       }
     },
     "complete_terms_link": "Pour les Conditions d'utilisation complètes, veuillez visiter : <link0>https://docs.yield.xyz/docs/terms-of-use</link0>"
+  },
+  "widget_refused": {
+    "title": "Un seul widget par page",
+    "description": "Cette page affiche déjà un widget Yield."
   }
 }

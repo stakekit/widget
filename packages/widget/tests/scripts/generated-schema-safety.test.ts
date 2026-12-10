@@ -4,7 +4,7 @@ import {
   findUnsafeGeneratedSchemaUnions,
   normalizeGeneratedTypeOnlySource,
   normalizeOpenApiUnionObjects,
-} from "../../scripts/generated-api/generated-schema-safety";
+} from "../../scripts/generated-api/generated-schema-safety.ts";
 
 describe("generated schema safety", () => {
   it("opens unbounded object members in OpenAPI unions", () => {

@@ -8,15 +8,15 @@ import { assetLists, chains as registryChains } from "chain-registry";
 import {
   getProtocolChainIdentity,
   walletCosmosNetworks,
-} from "../../src/domain/wallet/network";
-import type { CosmosChain } from "../../src/services/wallet/internal/adapters/cosmos/chains";
-import type { KeplrChainInfo } from "../../src/services/wallet/internal/adapters/cosmos/chains/keplr-chain-info";
-import { toKeplrChainInfo } from "./keplr-chain-info";
+} from "../../src/domain/wallet/network.ts";
+import type { CosmosChain } from "../../src/services/wallet/internal/adapters/cosmos/chains.ts";
+import type { KeplrChainInfo } from "../../src/services/wallet/internal/adapters/cosmos/chains/keplr-chain-info.ts";
+import { toKeplrChainInfo } from "./keplr-chain-info.ts";
 import {
   decodeRegistryChain,
   nativeAssets,
   type RegistryChain,
-} from "./registry-chain";
+} from "./registry-chain.ts";
 
 const supportedChainIds = new Set<string>(
   walletCosmosNetworks.map(

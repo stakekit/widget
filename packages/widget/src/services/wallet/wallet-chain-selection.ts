@@ -8,24 +8,24 @@ import {
   SubscriptionRef,
 } from "effect";
 
-import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations";
+import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations.ts";
 import {
   sameWalletCommandIdentity,
   type WalletCommandIdentity,
   walletCommandIdentity,
-} from "./wallet-command-identity";
-import type { Chain } from "./wallet-descriptors";
+} from "./wallet-command-identity.ts";
+import type { Chain } from "./wallet-descriptors.ts";
 import type {
   WalletIntegrationError,
   WalletRuntimeInvariantError,
   WalletSwitchError,
-} from "./wallet-errors";
+} from "./wallet-errors.ts";
 import {
   makeScopedWalletModalOpening,
   WalletModal,
   type WalletModalOpening,
-} from "./wallet-modal";
-import { WalletService } from "./wallet-service";
+} from "./wallet-modal.ts";
+import { WalletService } from "./wallet-service.ts";
 
 /** The wallet's chain selection: a switch in flight or the last that failed. */
 type WalletChainSelectionState = Readonly<{
@@ -33,7 +33,7 @@ type WalletChainSelectionState = Readonly<{
   readonly failedChainId?: number;
 }>;
 
-export type WalletChainSelectionInput = Readonly<{
+type WalletChainSelectionInput = Readonly<{
   readonly chain: Chain;
   readonly addLedgerAccount: boolean;
 }>;

@@ -5,11 +5,11 @@ import { Effect } from "effect";
 import { afterEach, vi } from "vitest";
 import type { Connector } from "wagmi";
 
-import { getTronConnectors } from "../../../src/services/wallet/internal/adapters/tron/tron-connector";
-import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors";
-import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors";
-import { runWalletEffect } from "../../utils/run-wallet-effect";
-import { unusedWalletConnectProtocol } from "../../utils/wallet-connect";
+import { getTronConnectors } from "../../../src/services/wallet/internal/adapters/tron/tron-connector.ts";
+import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";
+import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
 
 const tronAddress = "TJRabPrwbZy45sbavfcjinPJC18kjpRTv8";
 

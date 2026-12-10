@@ -2,21 +2,21 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Fiber, FiberSet, Queue } from "effect";
 import { vi } from "vitest";
 
-import { substrateChainsMap } from "../../../src/services/wallet/internal/adapters/substrate/chains";
-import { getSubstrateConnectors } from "../../../src/services/wallet/internal/adapters/substrate/substrate-connector";
-import type { ExtraProps } from "../../../src/services/wallet/internal/adapters/substrate/substrate-connector-meta";
-import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation";
+import { substrateChainsMap } from "../../../src/services/wallet/internal/adapters/substrate/chains.ts";
+import type { ExtraProps } from "../../../src/services/wallet/internal/adapters/substrate/substrate-connector-meta.ts";
+import { getSubstrateConnectors } from "../../../src/services/wallet/internal/adapters/substrate/substrate-connector.ts";
+import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation.ts";
 import {
   WalletIntegrationError,
   WalletNotAvailableError,
-} from "../../../src/services/wallet/wallet-errors";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
+} from "../../../src/services/wallet/wallet-errors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import {
   type FakeSignClient,
   makeFakeSignClient,
   makeTestWalletConnect,
   walletConnectSession,
-} from "../../utils/wallet-connect";
+} from "../../support/wallet-connect.ts";
 
 const polkadotChain = "polkadot:91b171bb158e2d3848fa23a9f1c25182";
 const bittensorChain = "polkadot:2f0555cc76fc2840a25a6ea3b9637146";

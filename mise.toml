@@ -7,8 +7,8 @@ task.timings = true
 # Compare source contents, not timestamps: a branch switch or a new worktree
 # rewrites timestamps without changing what a task reads.
 task.source_freshness_hash_contents = true
-# Each build:widget entry stores dist (about 45 MB); mise evicts the least
-# recently used entries past this.
+# Each build:widget entry stores dist; mise evicts the least recently used
+# entries past this.
 task.cache_max_size = "2GiB"
 
 [tools]
@@ -31,10 +31,10 @@ includes = ["tools/mise/cached-tasks.toml"]
 # What the cached tasks read. Docs and generated output stay out.
 [task_config.input_groups]
 widget = [
-  "packages/widget/{src,tests,scripts,playground,vite,.storybook,public,ledger-manifest}/**",
+  "packages/widget/{src,tests,scripts,vite,playground}/**",
   "packages/widget/*.{json,ts,html}",
   "packages/widget/.{oxlintrc,jscpd,jscpd-tests}.json",
-  # Vite reads them: API URLs reach the build and the tests.
+  # Vite reads them: API URLs reach the build, the playground and the tests.
   "packages/widget/.env*",
   "!packages/widget/**/*.md",
   "!packages/widget/**/.DS_Store",
@@ -42,58 +42,23 @@ widget = [
   "@group:workspace",
 ]
 # What `build:widget` reads: the tests only through the packed-types consumers.
-# A test or story edit leaves the build, and the examples behind it, cached.
+# A test edit leaves the build cached.
 widget-build = [
-  "packages/widget/{src,scripts,playground,vite,public,ledger-manifest}/**",
+  "packages/widget/{src,scripts,vite,playground}/**",
   "packages/widget/tests/package-types/**",
   "packages/widget/*.{json,ts,html}",
   "packages/widget/.env*",
-  "!packages/widget/src/**/*.stories.tsx",
   "!packages/widget/**/*.md",
   "!packages/widget/**/.DS_Store",
   "@group:workspace",
 ]
-# What the story tests read: the Design System only imports itself.
-widget-stories = [
-  "packages/widget/{src/ui,.storybook,vite}/**",
-  "packages/widget/tests/utils/setup.storybook.ts",
-  "packages/widget/*.{json,ts}",
-  "packages/widget/.env*",
-  "!packages/widget/**/*.md",
-  "!packages/widget/**/.DS_Store",
-  "@group:workspace",
-]
-# What the `*:widget-next` tasks read: the new package, and the old package's
-# source (the legacy journey adapter renders it) and test files
-# (TEST-LEDGER.md lists them).
-widget-next = [
-  "packages/widget-next/{src,tests,scripts,vite,playground}/**",
-  "packages/widget-next/*.{json,ts,html}",
-  "packages/widget-next/.{oxlintrc,jscpd,jscpd-tests}.json",
-  "packages/widget-next/TEST-LEDGER.md",
-  # The playground's API settings (`build:website`, `dev`).
-  "packages/widget/.env*",
-  "packages/widget/src/**",
-  "packages/widget/tests/**/*.test.{ts,tsx}",
-  "!packages/widget-next/**/.DS_Store",
-  "!packages/widget-next/**/.vitest/**",
-  "@group:workspace",
-]
+# The example hosts; they bundle the built widget.
 examples = [
-  "packages/examples/*/{src,public,app,pages}/**",
-  "packages/examples/*/*.{json,ts,mts,mjs,js,html,css}",
-  "packages/examples/*/.env*",
+  "packages/examples/*/{src,public}/**",
+  "packages/examples/*/*.{json,ts,mjs,html}",
   "!packages/examples/**/.DS_Store",
   # Next.js rewrites it on every dev server start and build.
   "!packages/examples/*/next-env.d.ts",
-  "@group:workspace",
-]
-# The example hosts of the new package; they read the packed widget.
-examples-next = [
-  "packages/examples-next/*/{src,public}/**",
-  "packages/examples-next/*/*.{json,ts,mjs,html}",
-  "!packages/examples-next/**/.DS_Store",
-  "!packages/examples-next/*/next-env.d.ts",
   "@group:workspace",
 ]
 workspace = [
@@ -125,11 +90,6 @@ command_inputs = ["echo \"api-key:${VITE_API_KEY:-}\""]
 raw = true
 run = "pnpm --filter @stakekit/widget dev"
 
-# The widget-next playground (`packages/widget-next/playground`).
-[tasks."dev:widget-next"]
-raw = true
-run = "pnpm --filter @stakekit/widget-next dev"
-
 # One oxfmt pass formats the whole repository; oxlint runs per package.
 [tasks."lint:format"]
 run = "pnpm exec oxfmt --check ."
@@ -141,14 +101,8 @@ description = "Known advisories in the locked dependencies"
 run = "pnpm audit"
 
 [tasks.lint]
-description = "Formatting, widget, widget-next, example and workflow lint"
-depends = [
-  "lint:format",
-  "lint:widget",
-  "lint:widget-next",
-  "lint:examples",
-  "lint:workflows",
-]
+description = "Formatting, widget and workflow lint"
+depends = ["lint:format", "lint:widget", "lint:workflows"]
 
 [tasks.format]
 run = "pnpm exec oxfmt ."
@@ -156,37 +110,32 @@ run = "pnpm exec oxfmt ."
 [tasks.clean]
 run = "pnpm --recursive run clean"
 
+[tasks.build]
+description = "The package build and its checks (build:widget)"
+depends = ["build:widget"]
+
 [tasks.test]
-description = "Widget unit, jsdom, Chromium and Storybook tests; widget-next unit, browser, dist, journey (legacy and next) and smoke tests"
+description = "Widget unit, browser, dist, journey and example-host smoke tests"
 depends = [
   "test:unit",
-  "test:dom",
   "test:browser",
-  "test:storybook",
-  "test:unit:widget-next",
-  "test:browser:widget-next",
-  "test:dist:widget-next",
-  "test:journeys:legacy",
-  "test:journeys:next",
-  "test:smoke:widget-next",
+  "test:dist",
+  "test:journeys",
+  "test:smoke",
 ]
 
-# The old widget against widget-next in Chromium (spec §8): builds both packages,
-# writes `packages/widget-next/PERF.md`. Uncached and outside `check`: it reads the
-# clock. Pass a checkpoint as `mise run perf:compare -- --label "after Earn"`.
+# The widget in Chromium against the old widget's figures recorded in
+# `packages/widget/PERF.md` (spec §8): builds the package and writes a run
+# into PERF.md. Uncached and outside `check`: it reads the clock. Name the run:
+# `mise run perf:compare -- --label "1.0.0"`.
 [tasks."perf:compare"]
-description = "Compare the old widget's and widget-next's performance into PERF.md"
-depends = ["build:widget", "build:widget-next"]
-run = "pnpm --filter @stakekit/widget-next perf:compare"
-
-# Builds the example hosts against the built `dist` and loads them in Chromium.
-[tasks."test:smoke"]
+description = "Measure the widget against the performance gates into PERF.md"
 depends = ["build:widget"]
-run = "pnpm --filter @stakekit/widget test:smoke"
+run = "pnpm --filter @stakekit/widget perf:compare"
 
 # Continue independent gates so one run reports every failure, then fail if any did.
 # Mise suppresses nested timings by default; keep individual gate durations visible.
 [tasks.check]
 description = "Lint, hygiene, tests and builds"
-run = "MISE_TASK_TIMINGS=1 mise run --jobs 4 --continue-on-error --output prefix lint ::: check-hygiene ::: check-hygiene:widget-next ::: test ::: build"
+run = "MISE_TASK_TIMINGS=1 mise run --jobs 4 --continue-on-error --output prefix lint ::: check-hygiene ::: test ::: build"
 output = "interleave"

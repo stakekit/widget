@@ -5,7 +5,7 @@ import {
   RewardRateHistoryResponse,
   TvlHistoryResponse,
   YieldRewardsSummary,
-} from "../../../src/domain/portfolio/models";
+} from "../../../src/domain/portfolio/models.ts";
 
 const envelope = {
   from: "2026-06-01T00:00:00.000Z",

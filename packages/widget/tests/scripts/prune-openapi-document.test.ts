@@ -4,7 +4,7 @@ import {
   pruneOpenApiDocument,
   stripExtraSchemaRoots,
   withExtraSchemaRoots,
-} from "../../scripts/generated-api/prune-openapi-document";
+} from "../../scripts/generated-api/prune-openapi-document.ts";
 
 const ref = (section: string, name: string) => ({
   $ref: `#/components/${section}/${name}`,

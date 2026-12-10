@@ -8,19 +8,19 @@ import type {
   WalletSignMessageInput,
   WalletSignTypedDataInput,
   WalletSwitchChainInput,
-} from "../../wallet-commands";
+} from "../../wallet-commands.ts";
 import {
   WalletBroadcastError,
   WalletConnectionError,
   WalletSigningError,
   WalletSwitchError,
-} from "../../wallet-errors";
+} from "../../wallet-errors.ts";
 import {
   decodeWalletBroadcastResult,
   decodeWalletSignature,
   type WalletEvmTransactionInput,
-} from "../../wallet-transactions";
-import { WagmiOperations } from "../platform/wagmi-operations";
+} from "../../wallet-transactions.ts";
+import { WagmiOperations } from "../platform/wagmi-operations.ts";
 
 export const makeWagmiActions = Effect.gen(function* () {
   const operations = yield* WagmiOperations;

@@ -1,19 +1,19 @@
 import type { SignerPayloadJSON } from "@polkadot/types/types";
 import { Array as EArray, Effect, Option, Predicate, Schema } from "effect";
 
-import { WalletIntegrationError } from "../../../wallet-errors";
-import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts.ts";
 import {
   caipAddresses,
   caipChainId,
   type WalletConnectProtocol,
   type WalletConnectSession,
-} from "../../platform/wallet-connect-protocol";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import type { SubstrateChain } from "./chains";
-import { isSameSubstrateAccount } from "./ss58";
-import type { SubstrateWallet } from "./substrate-connector-meta";
-import { HexString } from "./transaction";
+} from "../../platform/wallet-connect-protocol.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import type { SubstrateChain } from "./chains.ts";
+import { isSameSubstrateAccount } from "./ss58.ts";
+import type { SubstrateWallet } from "./substrate-connector-meta.ts";
+import { HexString } from "./transaction.ts";
 
 const signTransactionMethod = "polkadot_signTransaction";
 const methods = [signTransactionMethod, "polkadot_signMessage"];

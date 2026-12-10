@@ -1,12 +1,10 @@
 import * as stylex from "@stylexjs/stylex";
-import type { AriaAttributes, AriaRole, ReactNode } from "react";
 
-import type { HostHook } from "../host-hook";
-import { containerBand, splitMarker } from "../tokens/container.stylex";
-import { gutter } from "../tokens/presentation.stylex";
-import { gridTrack } from "../tokens/size.stylex";
-import { space } from "../tokens/space.stylex";
-import { columnsVars as v } from "./layout.stylex";
+import { containerBand, splitMarker } from "../tokens/container.stylex.ts";
+import { gutter } from "../tokens/presentation.stylex.ts";
+import { gridTrack } from "../tokens/size.stylex.ts";
+import { space } from "../tokens/space.stylex.ts";
+import { columnsVars as v } from "./layout.stylex.ts";
 
 /** Sets a layout primitive's flex direction. */
 export const directionStyles = stylex.create({
@@ -223,8 +221,12 @@ export const columnsStyles = (value: ResponsiveColumns) => {
   ];
 };
 
-/** The elements a layout primitive can render. */
-type LayoutElement =
+/**
+ * The elements a layout primitive can render. Anything else an element
+ * needs (an id, a role, ARIA attributes, a test id) the caller chains onto
+ * the builder the primitive returns.
+ */
+export type LayoutElement =
   | "div"
   | "span"
   | "section"
@@ -237,25 +239,6 @@ type LayoutElement =
   | "ul"
   | "ol"
   | "li";
-
-/** Props every layout primitive passes through to its element. */
-export type LayoutElementProps = {
-  readonly as?: LayoutElement;
-  readonly id?: string;
-  readonly role?: AriaRole;
-  readonly children?: ReactNode;
-  /** Rendered as `data-testid`, for tests and hosts that locate the element. */
-  readonly testId?: string | undefined;
-  /** Rendered as `data-rk`, a hook a host's stylesheet or script relies on. */
-  readonly hostHook?: HostHook;
-} & Pick<
-  AriaAttributes,
-  | "aria-label"
-  | "aria-labelledby"
-  | "aria-describedby"
-  | "aria-live"
-  | "aria-busy"
->;
 
 /** Shared by the layout primitives: `grow` takes the remaining space in a row. */
 export const flexItemStyles = stylex.create({

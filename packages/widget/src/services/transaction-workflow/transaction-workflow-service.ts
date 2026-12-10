@@ -10,22 +10,22 @@ import {
   SubscriptionRef,
 } from "effect";
 
-import { walletScopeOwnerKey } from "../../domain/wallet/wallet-scope";
-import { WidgetDomainEvents } from "../events/widget-domain-events";
-import { makeHeldHashRegistration } from "./internal/held-hash-registration";
+import { walletScopeOwnerKey } from "../../domain/wallet/wallet-scope.ts";
+import { WidgetDomainEvents } from "../events/widget-domain-events.ts";
+import { makeHeldHashRegistration } from "./internal/held-hash-registration.ts";
 import {
   getNextTransactionWorkflowStage,
   initializeTransactionWorkflow,
   validateTransactionWorkflowInput,
-} from "./internal/model";
-import { makeTransactionWorkflowProcessor } from "./internal/processor";
+} from "./internal/model.ts";
+import { makeTransactionWorkflowProcessor } from "./internal/processor.ts";
 import {
   isTransactionWorkflowLeaveGuarded,
   type TransactionWorkflowCommand,
   type TransactionWorkflowInput,
   type TransactionWorkflowInputError,
   type TransactionWorkflowState,
-} from "./transaction-workflow-model";
+} from "./transaction-workflow-model.ts";
 
 export type TransactionWorkflowHandle = {
   readonly dispatch: (

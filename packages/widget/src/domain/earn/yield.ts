@@ -7,31 +7,31 @@ import {
   Schema,
 } from "effect";
 
-import { exactZero } from "../finance/exact";
-import type { PriceRequest } from "../finance/prices";
+import { exactZero } from "../finance/exact.ts";
+import type { PriceRequest } from "../finance/prices.ts";
 import {
   type ProviderOption,
   ValidatorAddress,
   YieldId,
-} from "../identity/identifiers";
-import type { Network } from "../network/network";
+} from "../identity/identifiers.ts";
+import type { Network } from "../network/network.ts";
 import {
   equalTokens,
   type HostTokenKey,
   type Token,
   tokenString,
-} from "../token/token";
+} from "../token/token.ts";
 import {
   YieldCategory,
   type YieldCategory as YieldCategoryType,
   YieldProviderId,
-} from "./contract";
-import type { EarnProvider } from "./provider";
+} from "./contract.ts";
+import type { EarnProvider } from "./provider.ts";
 import {
   validatorAddressIdentities,
   validatorAddressIdentity,
-} from "./validator";
-import type { EarnYieldWithProvider } from "./yield-schema";
+} from "./validator.ts";
+import type { EarnYieldWithProvider } from "./yield-schema.ts";
 
 type YieldRiskEntry = NonNullable<
   EarnYieldWithProvider["risk"]

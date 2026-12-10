@@ -22,8 +22,8 @@ import type {
   WalletSignMessageInput,
   WalletSignTypedDataInput,
   WalletSwitchChainInput,
-} from "../../wallet-commands";
-import type { WalletEvmTransactionInput } from "../../wallet-transactions";
+} from "../../wallet-commands.ts";
+import type { WalletEvmTransactionInput } from "../../wallet-transactions.ts";
 
 export class WagmiOperationsError extends Schema.TaggedError<
   WagmiOperationsError,

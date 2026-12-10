@@ -4,7 +4,7 @@ export type {
   BorrowRepayActionContext,
   BorrowWithdrawActionContext,
   BorrowWithdrawTokenOption,
-} from "./model/action-context";
+} from "./model/action-context.ts";
 export type {
   BorrowActionPreparation,
   BorrowConstraintWarning,
@@ -12,7 +12,10 @@ export type {
   OpenPositionProjection,
   RepayProjection,
   WithdrawProjection,
-} from "./model/prepare";
-export { getBorrowActionRiskBlock, prepareBorrowAction } from "./model/prepare";
-export type { BorrowMarketWalletBalances } from "./model/wallet-balances";
-export { deriveBorrowMarketWalletBalances } from "./model/wallet-balances";
+} from "./model/prepare.ts";
+export {
+  getBorrowActionRiskBlock,
+  prepareBorrowAction,
+} from "./model/prepare.ts";
+export type { BorrowMarketWalletBalances } from "./model/wallet-balances.ts";
+export { deriveBorrowMarketWalletBalances } from "./model/wallet-balances.ts";

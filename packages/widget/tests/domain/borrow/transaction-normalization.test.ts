@@ -5,8 +5,8 @@ import {
   decodeBorrowTransactionForWallet,
   decodeBorrowTypedDataForWallet,
   Transaction,
-} from "../../../src/domain/borrow/transaction";
-import { WalletAddress } from "../../../src/domain/identity/identifiers";
+} from "../../../src/domain/borrow/transaction.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"

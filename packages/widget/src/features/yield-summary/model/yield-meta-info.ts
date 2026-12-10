@@ -1,9 +1,10 @@
 import type { DateTime } from "effect";
 import type { TFunction } from "i18next";
 
-import { isConfidentialYield } from "../../../domain/earn/confidential";
-import { getConfidentialIncentivesUrl } from "../../../domain/earn/confidential-incentives";
-import type { ValidatorInput } from "../../../domain/earn/validator";
+import { getConfidentialIncentivesUrl } from "../../../domain/earn/confidential-incentives.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import type { ValidatorInput } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   getYieldCooldownPeriod,
@@ -12,13 +13,12 @@ import {
   getYieldWarmupPeriod,
   hasYieldFeeConfigurationEnabled,
   isEthenaUsdeStaking,
-} from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import type { Token } from "../../../domain/token/token";
+} from "../../../domain/earn/yield.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   formatNextBatchTiming,
   getNextBatchCopyOptions,
-} from "../../yield-presentation/index";
+} from "../../yield-presentation/index.ts";
 
 /** A selected validator, named by its name or else its address. */
 export type YieldMetaValidator = {

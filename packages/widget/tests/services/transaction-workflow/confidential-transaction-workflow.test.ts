@@ -18,50 +18,50 @@ import {
   type DirectTransaction,
   DirectTransactionId,
   makeErc20Approval,
-} from "../../../src/domain/action/direct-transaction";
-import type { ActionTransaction } from "../../../src/domain/earn/action-models";
+} from "../../../src/domain/action/direct-transaction.ts";
+import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
 import {
   ConfidentialHandle,
   EarnPosition,
-} from "../../../src/domain/earn/balance";
-import { zeroEncryptedBalance } from "../../../src/domain/earn/confidential-balance";
-import type { ConfidentialPreparation } from "../../../src/domain/earn/confidential-vault";
+} from "../../../src/domain/earn/balance.ts";
+import { zeroEncryptedBalance } from "../../../src/domain/earn/confidential-balance.ts";
+import type { ConfidentialPreparation } from "../../../src/domain/earn/confidential-vault.ts";
 import {
   SignedTransactionPayload,
   TransactionHash,
   WalletAddress,
   YieldId,
-} from "../../../src/domain/identity/identifiers";
-import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope";
-import type { ActionPreviewRequest } from "../../../src/services/api/operations";
-import { InputValidationError } from "../../../src/services/api/resource-sources";
+} from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import type { ActionPreviewRequest } from "../../../src/services/api/operations.ts";
+import { InputValidationError } from "../../../src/services/api/resource-sources.ts";
 import {
   EvmBroadcastRejectedError,
   EvmRpcError,
-} from "../../../src/services/evm-rpc/evm-rpc";
+} from "../../../src/services/evm-rpc/evm-rpc.ts";
 import {
   ConfidentialTransactionWorkflowInput,
   type DirectTransactionLedger,
   makeDirectTransactionLedger,
   type TransactionWorkflowState,
-} from "../../../src/services/transaction-workflow/transaction-workflow-model";
+} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   type TransactionWorkflowHandle,
   TransactionWorkflowService,
-} from "../../../src/services/transaction-workflow/transaction-workflow-service";
-import { WalletRequestCancelledError } from "../../../src/services/wallet/wallet-errors";
-import { ConfidentialPreparationError } from "../../../src/services/zama/confidential-preparation";
+} from "../../../src/services/transaction-workflow/transaction-workflow-service.ts";
+import { WalletRequestCancelledError } from "../../../src/services/wallet/wallet-errors.ts";
+import { ConfidentialPreparationError } from "../../../src/services/zama/confidential-preparation.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
   yieldApiYieldFixture,
   yieldBalanceFixture,
-} from "../../fixtures";
-import { makeConnectedWalletState } from "../../fixtures/wallet-state";
+} from "../../fixtures/index.ts";
+import { makeConnectedWalletState } from "../../fixtures/wallet-state.ts";
 import {
   makeTransactionWorkflowTestKit,
   type TransactionWorkflowTestKitOptions,
-} from "../../utils/transaction-workflow-test-kit";
+} from "../../support/transaction-workflow-test-kit.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"

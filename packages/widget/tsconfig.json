@@ -13,14 +13,12 @@
         "ignoreEffectSuggestionsInTscExitCode": false,
         "ignoreEffectWarningsInTscExitCode": false,
         "ignoreEffectErrorsInTscExitCode": false,
-        // Rules on by default already fail `lint`. The default-off rules are
-        // enforced in `src` (overrides below); tests, scripts, the playground
-        // and Vite config keep the defaults. These stay off everywhere:
+        // Rules on by default already fail `lint`; the default-off rules are
+        // enforced in `src` (override below). These stay off everywhere:
         "diagnosticSeverity": {
-          // `effect/reactivity` and `effect/unstable/*` are the widget's
-          // foundation (docs/adr/0002); every Effect package upgrades together.
+          // `effect/ui`, `effect/reactivity` and `effect/unstable/*` are the
+          // widget's foundation; every Effect package upgrades together.
           "unstableApiUsage": "off",
-          // Reports every export typed with an Atom, for the same reason.
           "apiStabilityLeak": "off",
           // Flags every non-boolean condition, even objects that can't be
           // falsy, so it trades a rare truthiness bug for noise.
@@ -39,8 +37,8 @@
           // Errors that never cross a boundary need no schema: Schema owns
           // value-shaped boundary decoding (docs/adr/0009).
           "preferSchemaTaggedError": "off",
-          // Rewrites hook and Atom family calls such as
-          // `useAtomValue(viewAtom(key))` into `key.pipe(viewAtom, useAtomValue)`.
+          // Rewrites view builder chains such as `h.div.children(...)` into
+          // pipes without making them clearer.
           "missedPipeableOpportunity": "off"
         },
         "overrides": [
@@ -88,35 +86,6 @@
                 "yieldInCallArgument": "error"
               }
             }
-          },
-          {
-            // React event handlers take promises, and the wallet internals
-            // (adapters, SDK platform clients, the Solana WalletConnect
-            // adapter) implement the Promise-based contracts of wallet SDKs.
-            "include": ["src/**/*.tsx", "src/services/wallet/internal/**/*"],
-            "options": { "diagnosticSeverity": { "asyncFunction": "off" } }
-          },
-          {
-            // React hooks and Design System components own their timers; no
-            // Effect runtime runs there.
-            "include": ["src/shared/react/**/*", "src/ui/**/*"],
-            "options": { "diagnosticSeverity": { "globalTimers": "off" } }
-          },
-          {
-            // Storybook play functions wait on real promises and timers.
-            "include": ["src/**/*.stories.tsx"],
-            "options": { "diagnosticSeverity": { "newPromise": "off" } }
-          },
-          {
-            // Wallet adapters build the promises and retry delays the wallet
-            // SDKs' connector contracts await, outside any Effect.
-            "include": ["src/services/wallet/internal/adapters/**/*"],
-            "options": {
-              "diagnosticSeverity": {
-                "newPromise": "off",
-                "globalTimers": "off"
-              }
-            }
           }
         ]
       }
@@ -129,11 +98,9 @@
     "scripts",
     "tests",
     "vite/**/*.ts",
-    ".storybook/*.ts",
-    ".storybook/*.tsx",
     "knip.ts"
   ],
-  // tests/package-types import the built package; check:package-types compiles
-  // them against the packed tarball, so source checks must not depend on dist.
+  // tests/package-types import the packed package; check:package-types
+  // compiles them in an isolated consumer project.
   "exclude": ["dist", "tests/package-types"]
 }

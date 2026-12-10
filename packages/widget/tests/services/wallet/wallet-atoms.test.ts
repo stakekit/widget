@@ -2,34 +2,34 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Cause, Effect, Exit, Schema } from "effect";
 import type { Connector, createConfig } from "wagmi";
 
-import { EnabledWalletNetworksResponse } from "../../../src/domain/wallet/models";
-import { InitParams } from "../../../src/services/wallet/init-params";
-import { getConfig as getEvmConfig } from "../../../src/services/wallet/internal/adapters/evm/config";
-import { StellarWalletsKitPlatform } from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform";
+import { EnabledWalletNetworksResponse } from "../../../src/domain/wallet/models.ts";
+import { InitParams } from "../../../src/services/config/init-params.ts";
+import { getConfig as getEvmConfig } from "../../../src/services/wallet/internal/adapters/evm/config.ts";
+import { StellarWalletsKitPlatform } from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
 import {
   WagmiOperations,
   WagmiOperationsError,
   type WagmiOperationsService,
   wagmiOperations,
-} from "../../../src/services/wallet/internal/platform/wagmi-operations";
+} from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
 import {
   type WalletConnectPresentation,
   WalletConnectPresentationPlatform,
-} from "../../../src/services/wallet/internal/platform/wallet-connect-presentation";
-import { WalletConnectProtocolPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol";
+} from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
+import { WalletConnectProtocolPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
 import {
   makeInitializeWallet,
   type WalletInitialConnectionInput,
-} from "../../../src/services/wallet/internal/runtime/initial-connection";
-import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions";
+} from "../../../src/services/wallet/internal/runtime/initial-connection.ts";
+import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
 import {
   buildWagmiConfig,
   getUnseenMipdProviders,
   scopedMipdSubscription,
-} from "../../../src/services/wallet/internal/runtime/wagmi-config";
-import { runWalletEffect } from "../../utils/run-wallet-effect";
-import { unusedWalletConnectProtocol } from "../../utils/wallet-connect";
-import { stubWalletModal } from "../../utils/wallet-modal";
+} from "../../../src/services/wallet/internal/runtime/wagmi-config.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
+import { stubWalletModal } from "../../support/wallet-modal.ts";
 
 const emptyInitParams = {
   accountId: null,

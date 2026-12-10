@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   declarationSpecifiers,
-  resolveDeclarationImport,
-} from "../../scripts/declarations/declaration-graph";
+  resolveDeclaration,
+} from "../../scripts/declarations/declaration-graph.ts";
 
 describe("declaration graph", () => {
   it("collects import, export, and type-query specifiers", () => {
@@ -23,7 +23,7 @@ describe("declaration graph", () => {
     expect([...specifiers].sort()).toEqual(["./bar", "./baz", "./foo"]);
   });
 
-  it("resolves an extensionless specifier to a .d.ts file and a .js import", async () => {
+  it("resolves an extensionless specifier to its .d.ts file", async () => {
     const declarationRoot = await mkdtemp(join(tmpdir(), "declaration-graph-"));
 
     try {
@@ -31,15 +31,12 @@ describe("declaration graph", () => {
       await writeFile(join(declarationRoot, "target.d.ts"), "export {};\n");
 
       await expect(
-        resolveDeclarationImport({
+        resolveDeclaration(
           declarationRoot,
-          fromPath: join(declarationRoot, "from.d.ts"),
-          specifier: "./target",
-        })
-      ).resolves.toEqual({
-        declarationPath: join(declarationRoot, "target.d.ts"),
-        finalizedSpecifier: "./target.js",
-      });
+          join(declarationRoot, "from.d.ts"),
+          "./target"
+        )
+      ).resolves.toBe(join(declarationRoot, "target.d.ts"));
     } finally {
       await rm(declarationRoot, { force: true, recursive: true });
     }
@@ -55,12 +52,12 @@ describe("declaration graph", () => {
       await writeFile(join(workspace, "outside.d.ts"), "export {};\n");
 
       await expect(
-        resolveDeclarationImport({
+        resolveDeclaration(
           declarationRoot,
-          fromPath: join(declarationRoot, "from.d.ts"),
-          specifier: "../outside",
-        })
-      ).rejects.toThrow(/escapes/);
+          join(declarationRoot, "from.d.ts"),
+          "../outside"
+        )
+      ).rejects.toThrow(/leaves/);
     } finally {
       await rm(workspace, { force: true, recursive: true });
     }

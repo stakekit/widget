@@ -5,24 +5,27 @@ import type {
   ManageActionCommand,
   PendingAction,
   YieldPendingActionType,
-} from "../earn/action-models";
+} from "../earn/action-models.ts";
 import type {
   BalanceShares,
   EarnBalance,
   YieldBalanceType,
-} from "../earn/balance";
-import { getPendingActionAmount, type TokenAmount } from "../earn/denomination";
-import type { ValidatorInput as ValidatorDto } from "../earn/validator";
-import type { EarnYieldWithProvider } from "../earn/yield-schema";
-import { truncateToTokenDecimals } from "../finance/exact";
-import type { WalletAddress } from "../identity/identifiers";
-import { type Token, tokenString } from "../token/token";
-import type { AdditionalAddresses } from "../wallet/address";
+} from "../earn/balance.ts";
+import {
+  getPendingActionAmount,
+  type TokenAmount,
+} from "../earn/denomination.ts";
+import type { ValidatorInput as ValidatorDto } from "../earn/validator.ts";
+import type { EarnYieldWithProvider } from "../earn/yield-schema.ts";
+import { truncateToTokenDecimals } from "../finance/exact.ts";
+import type { WalletAddress } from "../identity/identifiers.ts";
+import { type Token, tokenString } from "../token/token.ts";
+import type { AdditionalAddresses } from "../wallet/address.ts";
 import {
   isPendingActionAmountRequired,
   isPendingActionValidatorAddressesRequired,
   isPendingActionValidatorAddressRequired,
-} from "./pending-action";
+} from "./pending-action.ts";
 
 export const PendingActionStateKey = Schema.NonEmptyString.pipe(
   Schema.brand("PendingActionStateKey")

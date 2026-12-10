@@ -1,36 +1,38 @@
 /**
  * API key and API URL overrides, kept in this browser's localStorage rather
- * than the page link so shared links never carry keys. Empty means the
- * env default (`VITE_API_KEY`, `VITE_API_URL`, ...).
+ * than the page link so shared links never carry keys. Empty means the env
+ * default (`VITE_API_KEY`) or the widget's own default URL.
  */
 import { Option, Schema } from "effect";
 
-const ConnectionSettingsSchema = Schema.Struct({
+export const ConnectionSettingsSchema = Schema.Struct({
   apiKey: Schema.String,
-  apiUrl: Schema.String,
+  baseUrl: Schema.String,
   yieldsApiUrl: Schema.String,
   borrowApiUrl: Schema.String,
 });
 
 export type ConnectionSettings = typeof ConnectionSettingsSchema.Type;
 
-const storageKey = "sk-playground:connection";
+/** The Host Configuration fields that come only from here, never from a link. */
+export type ConnectionField = keyof ConnectionSettings;
 
-const decodeConnectionSettings = Schema.decodeUnknownOption(
-  Schema.fromJsonString(ConnectionSettingsSchema)
-);
-
-/** Widget props that carry connection settings. They come only from here, never from a link. */
-export const connectionProps: ReadonlyArray<string> = [
+export const connectionFields: ReadonlyArray<ConnectionField> = [
   "apiKey",
   "baseUrl",
   "yieldsApiUrl",
   "borrowApiUrl",
 ];
 
-const noOverrides: ConnectionSettings = {
+const storageKey = "sk-widget-playground:connection";
+
+const decodeConnectionSettings = Schema.decodeUnknownOption(
+  Schema.fromJsonString(ConnectionSettingsSchema)
+);
+
+const noConnectionOverrides: ConnectionSettings = {
   apiKey: "",
-  apiUrl: "",
+  baseUrl: "",
   yieldsApiUrl: "",
   borrowApiUrl: "",
 };
@@ -41,10 +43,10 @@ export const readConnectionSettings = (): ConnectionSettings => {
   try {
     return decodeConnectionSettings(
       localStorage.getItem(storageKey) ?? ""
-    ).pipe(Option.getOrElse(() => noOverrides));
+    ).pipe(Option.getOrElse(() => noConnectionOverrides));
   } catch (error) {
     console.warn("[playground] Cannot read connection settings", error);
-    return noOverrides;
+    return noConnectionOverrides;
   }
 };
 

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   fromBaseUnits,
   toBaseUnits,
-} from "../../../src/domain/finance/base-units";
-import { exactDecimal } from "../../../src/domain/finance/exact";
+} from "../../../src/domain/finance/base-units.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
 
 describe("fromBaseUnits", () => {
   it("reads base units as token units", () => {

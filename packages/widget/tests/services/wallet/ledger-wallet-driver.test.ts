@@ -4,7 +4,7 @@ import type { RawTransaction } from "@ledgerhq/wallet-api-core";
 import { Effect } from "effect";
 import type { Connector } from "wagmi";
 
-import { makeLedgerWalletDriver } from "../../../src/services/wallet/internal/adapters/ledger/driver";
+import { makeLedgerWalletDriver } from "../../../src/services/wallet/internal/adapters/ledger/driver.ts";
 
 const account = { id: "ledger-account" } as Account;
 type LedgerTransactionInput = Parameters<

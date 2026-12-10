@@ -20,14 +20,14 @@ import {
 import base58 from "bs58";
 import { Effect, Predicate, Schema } from "effect";
 
-import { makeWalletConnectAttempts } from "../platform/wallet-connect-attempts";
+import { makeWalletConnectAttempts } from "../platform/wallet-connect-attempts.ts";
 import {
   CaipChainId,
   caipAddresses,
   type WalletConnectProtocol,
   type WalletConnectSession,
-} from "../platform/wallet-connect-protocol";
-import type { RunWalletEffect } from "./effect-runner";
+} from "../platform/wallet-connect-protocol.ts";
+import type { RunWalletEffect } from "./effect-runner.ts";
 
 const SignedTransaction = Schema.Union([
   Schema.Struct({ transaction: Schema.String }),

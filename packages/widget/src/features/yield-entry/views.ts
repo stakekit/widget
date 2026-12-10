@@ -1,4 +1,7 @@
-export { useConfidentialTokenBalance } from "./ui/use-confidential-token-balance";
-export { SelectValidator } from "./ui/components/select-validator";
-export { useMetaInfo } from "./ui/components/select-validator/meta-info";
-export { TronResourceSelection } from "./ui/components/tron-resource-selection";
+export {
+  ConfidentialEntryBalance,
+  confidentialEntryBalance,
+  EntryBalanceReveal,
+} from "./components/confidential-entry-balance.ts";
+export { SelectValidator } from "./components/select-validator.ts";
+export { TronResourceSelection } from "./components/tron-resource-selection.ts";

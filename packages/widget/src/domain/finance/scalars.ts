@@ -8,8 +8,8 @@ import {
   SchemaTransformation,
 } from "effect";
 
-import { logDecodeFieldRejection } from "../decoding/decode-diagnostics";
-import "./config";
+import { logDecodeFieldRejection } from "../decoding/decode-diagnostics.ts";
+import "./config.ts";
 
 export const ExactDecimalInput = Schema.Union([
   Schema.String.check(Schema.isStringFinite()),

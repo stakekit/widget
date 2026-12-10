@@ -1,10 +1,10 @@
 import type BigNumber from "bignumber.js";
 import type { TFunction } from "i18next";
 
-import type { RiskBand } from "../../../domain/borrow/risk-band";
-import { toRepresentationNumber } from "../../../domain/finance/exact";
-import { formatPercent } from "../../../shared/lib/number-format";
-import { formatLtv } from "../../borrow-presentation/index";
+import type { RiskBand } from "../../../domain/borrow/risk-band.ts";
+import { toRepresentationNumber } from "../../../domain/finance/exact.ts";
+import { formatPercent } from "../../../shared/lib/number-format.ts";
+import { formatLtv } from "../../borrow-presentation/index.ts";
 
 /**
  * How each risk band reads on every part that shows it. Safe reads plain:
@@ -14,7 +14,7 @@ import { formatLtv } from "../../borrow-presentation/index";
 export type RiskValueTone = "default" | "warning" | "danger";
 
 /** The text tone of an LTV or health factor in its band. */
-export const riskBandValueTone = {
+const riskBandValueTone = {
   safe: "default",
   caution: "warning",
   danger: "danger",

@@ -1,23 +1,23 @@
 import { DateTime, Duration } from "effect";
 import type { TFunction } from "i18next";
 
-import { exactDecimal } from "../../../domain/finance/exact";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
 import type {
   HistoryPeriod,
   HistoryPoint,
-} from "../../../domain/portfolio/models";
-import { formatDateTime, formatTimeAxis } from "../../../shared/lib/date";
+} from "../../../domain/portfolio/models.ts";
+import { formatDateTime, formatTimeAxis } from "../../../shared/lib/date.ts";
 import {
   formatAmountAxis,
   formatPercentAxis,
   formatRoundedPercent,
   getValueAxisTicks,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 import {
   formatTvlAmount,
   type YieldRateFigure,
   type YieldTvlFigure,
-} from "../../yield-presentation/index";
+} from "../../yield-presentation/index.ts";
 
 // History is sampled per day, week, or month at UTC midnight; formatting in
 // any other zone would show the neighbouring calendar day.
@@ -78,10 +78,15 @@ export type HistoryChart = {
   readonly figure: string | null;
   /** A line under the title, such as the TVL in token units. */
   readonly secondary: string | null;
-  /** The points, `time` in epoch milliseconds, earliest first. */
+  /**
+   * The points, `time` in epoch milliseconds, earliest first, each with how
+   * its hint reads.
+   */
   readonly data: ReadonlyArray<{
     readonly time: number;
     readonly value: number;
+    readonly valueText: string;
+    readonly timeText: string;
   }>;
   readonly valueAxis: HistoryChartAxis;
   /** Spans the selected period up to now, even where the data stops short. */
@@ -154,7 +159,15 @@ const getHistoryChart = (
   // A bounded period starts exactly its span before the end, and points older
   // than that fall outside it; `all` starts at the first point.
   const start = span ? end - Duration.toMillis(span) : (series[0]?.time ?? end);
-  const data = series.filter((point) => point.time >= start);
+  const formatTime = (time: number) =>
+    formatHistoryDate(time, locale, { year: "numeric" });
+  const data = series
+    .filter((point) => point.time >= start)
+    .map((point) => ({
+      ...point,
+      valueText: formatValue(point.value),
+      timeText: formatTime(point.time),
+    }));
   const latest = data.at(-1);
   const valueTicks = getValueAxisTicks(
     axisValues(data.map((point) => point.value))
@@ -181,7 +194,7 @@ const getHistoryChart = (
         })
       : null,
     formatValue,
-    formatTime: (time) => formatHistoryDate(time, locale, { year: "numeric" }),
+    formatTime,
   };
 };
 

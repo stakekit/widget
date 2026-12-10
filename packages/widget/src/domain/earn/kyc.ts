@@ -1,7 +1,7 @@
 import { Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import type { EarnYieldWithProvider } from "./yield-schema";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import type { EarnYieldWithProvider } from "./yield-schema.ts";
 
 export const KycStatus = YieldApi.KycStatusResponseDto.mapFields(
   Struct.pick(["kycStatus", "authorizeUrl"])

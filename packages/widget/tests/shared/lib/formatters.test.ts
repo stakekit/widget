@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatNetworkName,
   humanizeEnumValue,
-} from "../../../src/shared/lib/formatters";
+} from "../../../src/shared/lib/formatters.ts";
 
 describe("shared formatters", () => {
   it("formats network names", () => {

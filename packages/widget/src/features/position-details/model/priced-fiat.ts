@@ -1,10 +1,10 @@
 import type BigNumber from "bignumber.js";
 
-import type { Presentable } from "../../../shared/effect/async-result";
+import type { Presentable } from "../../../shared/effect/async-result.ts";
 import {
   formatUsd,
   unavailableFigure,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 
 /** Where the prices that value a fiat figure stand. */
 export type PricesStatus = Presentable<unknown, unknown>["_tag"];

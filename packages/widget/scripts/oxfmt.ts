@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 
-import { repositoryRoot, widgetRoot } from "./paths";
+import { repositoryRoot, packageRoot } from "./paths.ts";
 
 const oxfmtBin = path.join(
   repositoryRoot,
@@ -17,8 +17,8 @@ export const formatWithOxfmt = (files: ReadonlyArray<string>) => {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const child = spawn(
     oxfmtBin,
-    files.map((file) => path.relative(widgetRoot, file)),
-    { cwd: widgetRoot, stdio: "inherit" }
+    files.map((file) => path.relative(packageRoot, file)),
+    { cwd: packageRoot, stdio: "inherit" }
   );
   child.on("error", reject);
   child.on("exit", (code) =>

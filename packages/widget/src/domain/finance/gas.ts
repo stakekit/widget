@@ -1,7 +1,7 @@
 import type BigNumber from "bignumber.js";
 
-import { equalTokens, type Token } from "../token/token";
-import type { TokenBalance } from "./models";
+import { equalTokens, type Token } from "../token/token.ts";
+import type { TokenBalance } from "./models.ts";
 
 type ComparableToken = Pick<Token, "symbol" | "network" | "address">;
 

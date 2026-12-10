@@ -1,0 +1,17 @@
+{
+  "name": "@stakekit/with-html",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@stakekit/widget": "workspace:*"
+  },
+  "devDependencies": {
+    "@typescript/native": "catalog:",
+    "vite": "catalog:"
+  }
+}

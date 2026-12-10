@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildCosmosChains,
   buildKeplrChainInfos,
-} from "../../../scripts/cosmos-chains/cosmos-chains";
-import { walletCosmosNetworks } from "../../../src/domain/wallet/network";
-import { cosmosChains } from "../../../src/generated/cosmos-chains";
-import { keplrChainInfos } from "../../../src/generated/keplr-chain-infos";
-import { registryIdsToSKCosmosNetworks } from "../../../src/services/wallet/internal/adapters/cosmos/chains/chain-registry";
+} from "../../../scripts/cosmos-chains/cosmos-chains.ts";
+import { walletCosmosNetworks } from "../../../src/domain/wallet/network.ts";
+import { cosmosChains } from "../../../src/generated/cosmos-chains.ts";
+import { keplrChainInfos } from "../../../src/generated/keplr-chain-infos.ts";
+import { registryIdsToSKCosmosNetworks } from "../../../src/services/wallet/internal/adapters/cosmos/chains/chain-registry.ts";
 
 describe("Cosmos chain data", () => {
   it("is what the pinned chain registry builds (run `pnpm gen:cosmos-chains`)", () => {

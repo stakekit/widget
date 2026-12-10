@@ -2,7 +2,8 @@
 
 How the widget finds wallets, connects them, keeps them connected, and signs
 with them. Ownership and dependency rules are in
-`packages/widget/ARCHITECTURE.md`; the WalletConnect decision is
+`packages/widget/scripts/architecture/module-map.ts`; the WalletConnect
+decision is
 [ADR 0010](adr/0010-widget-owns-the-walletconnect-protocol.md). Paths below are
 relative to `packages/widget/src`.
 
@@ -12,19 +13,18 @@ relative to `packages/widget/src`.
 flowchart TB
   User((User))
 
-  subgraph UI["features/wallet/ui (React: render + dispatch)"]
-    Btn["connect-button<br/>header Connect / network / account buttons"]
-    Picker["connect-modal<br/>choose chain family, then wallet"]
-    Account["account-modal<br/>copy address, disconnect"]
-    Chain["chain-modal<br/>switch network, add Ledger account"]
-    Dialog["Design System Modal<br/>dialog shell, focus, portal"]
+  subgraph UI["features/wallet/components (Effect UI components and their Commands)"]
+    Btn["connect-button, wallet-header<br/>header Connect / network / account buttons"]
+    Picker["connect-dialog<br/>choose chain family, then wallet; ConnectWallet"]
+    Account["account-dialog<br/>CopyAddress, SwitchAccount, disconnect"]
+    Chain["chain-dialog<br/>SelectChain, add Ledger account"]
+    Slot["chain-picker-slot<br/>host chain-picker slot, yield-chain-state"]
+    Dialog["Design System Modal<br/>dialog shell, focus, shadow root"]
   end
 
-  subgraph State["features/wallet/state (Effect Atom adapters)"]
-    PickerAtom["connectPickerAtom<br/>picker rows from connectors + availability"]
-    ConnectCmd["connectWalletAtom<br/>connect with initialChain"]
-    PresAtoms["account-presentation<br/>copied feedback, chain selection Atoms"]
-    Model["model/connect-picker.ts<br/>availability policy, grouping, initialChain"]
+  subgraph State["features/wallet/model (plain functions)"]
+    Model["connect-picker.ts<br/>picker rows, availability policy,<br/>grouping, initialChain"]
+    ChainState["chain-state.ts, network-picker.ts<br/>host chain state, network rows"]
   end
 
   subgraph Svc["services/wallet (WalletService and friends)"]
@@ -66,17 +66,14 @@ flowchart TB
     AppKit["Reown AppKit modal"]
   end
 
-  User --> Btn & Picker & Account & Chain
+  User --> Btn & Picker & Account & Chain & Slot
   Btn & Picker & Account & Chain --> Dialog
-  Picker --> PickerAtom & ConnectCmd
-  Account & Chain --> PresAtoms
-  PickerAtom --> Model
-  ConnectCmd --> Model
-  PickerAtom --> WS
-  ConnectCmd --> WS
-  PresAtoms --> WS & ChainSel
+  Picker --> Model
+  Chain & Slot --> ChainState
+  Picker & Account --> WS
+  Chain & Slot --> ChainSel
   ChainSel --> WS & Modal
-  PickerAtom & Account & Chain --> Modal
+  Picker & Account & Chain --> Modal
 
   WS --> Boot & Proj & Router
   WS --> Modal
@@ -104,12 +101,11 @@ flowchart TB
 
 | Part                                                           | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wallet dialogs                                                 | Every wallet dialog is the Design System's `Modal`. It portals into the portal container, carries the theme root, restores focus to the opener, and hides itself (`suspended`) while AppKit or TonConnect's modal is on top or a Leave Confirmation asks. Bottom sheet below 520px, centred dialog above. `ui/wallet-dialog/chain-icon.tsx` holds the chain icon the dialogs share.                                                                         |
-| `ui/connect-modal`                                             | The picker: chain family list, then wallets grouped into "Installed" and catalogue groups. Shows Connect, Install (store link) or a non-interactive Checking row. Footer disclaimer.                                                                                                                                                                                                                                                                        |
-| `ui/account-modal`, `ui/chain-modal`                           | Account actions and network switching; Ledger chains not yet added route to "add Ledger account".                                                                                                                                                                                                                                                                                                                                                           |
-| `model/connect-picker.ts`                                      | Plain functions: the availability policy, grouping, first-paint placement, and `connectionChainId` (host `initialChain` when the wallet supports it).                                                                                                                                                                                                                                                                                                       |
-| `state/wallet-modal.ts`                                        | `connectPickerAtom` and `connectWalletAtom`: shallow adapters between the picker and `WalletService`.                                                                                                                                                                                                                                                                                                                                                       |
-| `state/account-presentation.ts`                                | Copied-address feedback, held in Atoms, and the Atoms that project `WalletChainSelection` for the chain dialogs.                                                                                                                                                                                                                                                                                                                                            |
+| Wallet dialogs                                                 | Every wallet dialog is the Design System's `Modal`, inside the widget's shadow root. It restores focus to the opener, and steps aside (taken out of the document) while AppKit or TonConnect's modal is on top or a Leave Confirmation asks. Bottom sheet below 520px, centred dialog above.                                                                                                                                                                |
+| `components/connect-dialog.ts`                                 | The picker: chain family list, then wallets grouped into "Installed" and catalogue groups. Shows Connect, Install (store link) or a non-interactive Checking row. Footer disclaimer. Its `ConnectWallet` Command connects through `WalletService`.                                                                                                                                                                                                          |
+| `components/account-dialog.ts`, `components/chain-dialog.ts`   | Account actions (`CopyAddress`, `SwitchAccount`) and network switching (`SelectChain`); Ledger chains not yet added route to "add Ledger account".                                                                                                                                                                                                                                                                                                          |
+| `components/chain-picker-slot.ts`                              | The host's `chain-picker` slot, with the built-in network pill as its fallback, for a Host Profile that hides the header's wallet controls. `model/chain-state.ts` gives the `yield-chain-state` the host reads.                                                                                                                                                                                                                                            |
+| `model/connect-picker.ts`                                      | Plain functions: the picker rows, the availability policy, grouping, first-paint placement, and `connectionChainId` (host `initialChain` when the wallet supports it).                                                                                                                                                                                                                                                                                      |
 | `WalletChainSelection`                                         | Chain switching from the header network dialog or a surface's own picker. Runs one switch at a time and publishes the current wallet's pending or failed selection, which every surface reads. A selection ends with the dialog or Scope that started it.                                                                                                                                                                                                   |
 | `WalletService`                                                | The wallet runtime's single entry point: `connect`, `logout`, `signMessage`, `signTypedData`, `signTransaction`, `switchChain`, `switchAccount`, `addLedgerAccount`, the Wallet State stream, `connectors`, and the per-wallet `availability` cache with `detectAvailability`.                                                                                                                                                                              |
 | `WalletModal`                                                  | Open state of the connect and chain dialogs, plus `presentationOpen` while AppKit or TonConnect's modal is visible.                                                                                                                                                                                                                                                                                                                                         |
@@ -129,17 +125,15 @@ flowchart TB
 ```mermaid
 sequenceDiagram
   actor U as User
-  participant P as connect-modal
-  participant A as connectPickerAtom
+  participant P as connect-dialog
   participant WS as WalletService
   participant F as Family connector
   participant X as Extension
 
   Note over WS,F: After bootstrap, WalletService runs every Injected detect in the background and caches the result per wallet.
   U->>P: Connect Wallet
-  P->>A: open
-  A->>WS: detectAvailability (re-check in background)
-  A-->>P: rows from cached results (Checking where none yet)
+  P->>WS: detectAvailability (re-check in background)
+  WS-->>P: rows from cached results (Checking where none yet)
   U->>P: choose family, then wallet
   P->>WS: connect(connector, initialChain if supported)
   WS->>F: connect
@@ -230,9 +224,11 @@ desktop; a late result only changes the row's action.
 
 ## Tests
 
-- `tests/utils/wallet-connect.ts`: the real protocol and presentation over a
+- `tests/support/wallet-connect.ts`: the real protocol and presentation over a
   fake `SignClient` and fake AppKit; share a store to model a reload.
-- `tests/utils/wallet-connect-picker.tsx`: the real picker and runtime with fake
+- `tests/support/connect-picker.ts`: the real picker and runtime with fake
   connectors and injected providers.
 - Per family: `tests/services/wallet/*-wallet-connect.test.ts` and
   `*-wallet-availability.test.ts`.
+- `tests/app/wallet-families.browser.test.ts`: every family's SDK loads in the
+  browser build.

@@ -1,7 +1,7 @@
 import type {
   SKBorrowExternalProviders,
   SKExternalProviders,
-} from "../../public-api/types";
+} from "../../domain/wallet/contract.ts";
 
 /**
  * Host external provider captured at the configuration boundary. `borrow` is

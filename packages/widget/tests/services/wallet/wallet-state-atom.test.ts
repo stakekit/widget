@@ -3,14 +3,14 @@ import { mainnet, optimism } from "viem/chains";
 import { describe, expect, it } from "vitest";
 import type { Connector } from "wagmi";
 
-import { evmChainsMap } from "../../../src/services/wallet/internal/adapters/evm/chains";
+import { evmChainsMap } from "../../../src/services/wallet/internal/adapters/evm/chains.ts";
 import {
   normalizeWalletState,
   transitionalWalletState,
   type WalletStateController,
-} from "../../../src/services/wallet/internal/runtime/state-projection";
-import type { WalletCoreState } from "../../../src/services/wallet/wallet-state";
-import { disconnectedLedgerConnectorState } from "../../../src/services/wallet/wallet-state";
+} from "../../../src/services/wallet/internal/runtime/state-projection.ts";
+import type { WalletCoreState } from "../../../src/services/wallet/wallet-state.ts";
+import { disconnectedLedgerConnectorState } from "../../../src/services/wallet/wallet-state.ts";
 
 type WalletConnectionSnapshot = WalletCoreState["connection"];
 

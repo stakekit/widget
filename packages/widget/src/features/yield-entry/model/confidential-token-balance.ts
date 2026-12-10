@@ -1,15 +1,15 @@
 import type BigNumber from "bignumber.js";
 import { HashMap, Option } from "effect";
 
-import { getConfidentialAssetToken } from "../../../domain/earn/confidential";
 import {
   ConfidentialTokenBalanceKey,
   type RevealedBalances,
-} from "../../../domain/earn/confidential-balance";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import { fromBaseUnits } from "../../../domain/finance/base-units";
-import type { WalletAddress } from "../../../domain/identity/identifiers";
-import { sameTokenContract, type Token } from "../../../domain/token/token";
+} from "../../../domain/earn/confidential-balance.ts";
+import { getConfidentialAssetToken } from "../../../domain/earn/confidential.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
+import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import { sameTokenContract, type Token } from "../../../domain/token/token.ts";
 
 /** The API cannot read a confidential asset's balance; the owner reveals it. */
 export const isHiddenTokenBalance = (

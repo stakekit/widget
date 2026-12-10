@@ -3,14 +3,14 @@ import type { Chain } from "viem";
 import { describe, expect, it } from "vitest";
 import type { Connector } from "wagmi";
 
-import { WalletAddress } from "../../../src/domain/identity/identifiers";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 import {
   sameWalletScopeOwner,
   WalletScopeKey,
-} from "../../../src/domain/wallet/wallet-scope";
-import { walletScopeFromState } from "../../../src/services/wallet/wallet-scope-adapter";
-import type { NormalizedWalletState } from "../../../src/services/wallet/wallet-state";
-import { disconnectedNormalizedWalletState } from "../../../src/services/wallet/wallet-state";
+} from "../../../src/domain/wallet/wallet-scope.ts";
+import { walletScopeFromState } from "../../../src/services/wallet/wallet-scope-adapter.ts";
+import type { NormalizedWalletState } from "../../../src/services/wallet/wallet-state.ts";
+import { disconnectedNormalizedWalletState } from "../../../src/services/wallet/wallet-state.ts";
 
 const firstAddress = Schema.decodeSync(WalletAddress)("0xwallet-a");
 const secondAddress = Schema.decodeSync(WalletAddress)("0xwallet-b");

@@ -1,20 +1,20 @@
 import BigNumber from "bignumber.js";
 
-import { decodeTokenId } from "../../../../domain/borrow/ids";
-import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market";
-import { assessRiskGate } from "../../../../domain/borrow/risk-gate";
+import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
+import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market.ts";
+import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
-} from "../../../../domain/finance/exact";
-import { toBorrowTransactionFlowReview } from "./review";
-import { toBorrowRiskProjection } from "./risk-projection";
+} from "../../../../domain/finance/exact.ts";
+import { toBorrowTransactionFlowReview } from "./review.ts";
+import { toBorrowRiskProjection } from "./risk-projection.ts";
 import type {
   BorrowActionPreparation,
   BorrowConstraintWarning,
   WithdrawDraft,
   WithdrawProjection,
-} from "./types";
+} from "./types.ts";
 
 export const prepareWithdrawAction = (
   input: WithdrawDraft

@@ -5,10 +5,13 @@ import {
   type ActionTransaction,
   TransactionGasEstimateJson,
   type YieldAction,
-} from "../earn/action-models";
-import type { EarnYieldWithProvider } from "../earn/yield-schema";
-import type { TokenAddress, ValidatorAddress } from "../identity/identifiers";
-import { NATIVE_TOKEN_ADDRESS, type Token } from "../token/token";
+} from "../earn/action-models.ts";
+import type { EarnYieldWithProvider } from "../earn/yield-schema.ts";
+import type {
+  TokenAddress,
+  ValidatorAddress,
+} from "../identity/identifiers.ts";
+import { NATIVE_TOKEN_ADDRESS, type Token } from "../token/token.ts";
 
 export type TransactionType = ActionTransaction["type"];
 export type ActionType = YieldAction["type"];

@@ -1,6 +1,6 @@
 import { Option } from "effect";
 
-import type { Presentable } from "../../../shared/effect/async-result";
+import type { Presentable } from "../../../shared/effect/async-result.ts";
 
 /** The wallet as a positions page sees it. */
 export type WalletConnection = "connected" | "connecting" | "disconnected";

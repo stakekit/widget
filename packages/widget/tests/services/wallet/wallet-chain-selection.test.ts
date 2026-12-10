@@ -13,14 +13,14 @@ import { createConfig, http } from "wagmi";
 import { avalanche, mainnet } from "wagmi/chains";
 import { mock } from "wagmi/connectors";
 
-import { WalletAddress } from "../../../src/domain/identity/identifiers";
-import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-selection";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-selection.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import {
   disconnectedLedgerConnectorState,
   type WalletState,
-} from "../../../src/services/wallet/wallet-state";
-import { makeTestWallet } from "../../utils/services/wallet-service";
+} from "../../../src/services/wallet/wallet-state.ts";
+import { makeTestWallet } from "../../support/services/wallet-service.ts";
 
 const rawAddress = "0x1111111111111111111111111111111111111111";
 const firstAddress = Schema.decodeSync(WalletAddress)(rawAddress);

@@ -7,7 +7,7 @@ import type {
 import type { Effect } from "effect";
 import type { Connector } from "wagmi";
 
-import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
+import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
 
 export const configMeta = {
   id: "safe",

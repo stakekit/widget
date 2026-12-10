@@ -1,24 +1,24 @@
 import type { SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { Data, Effect, Option, Schema } from "effect";
 
-import { WalletAddress } from "../../../../../domain/identity/identifiers";
-import { isWalletRejection } from "../../../wallet-cancellation";
+import { WalletAddress } from "../../../../../domain/identity/identifiers.ts";
+import { isWalletRejection } from "../../../wallet-cancellation.ts";
 import {
   WalletIntegrationError,
   WalletNotAvailableError,
-} from "../../../wallet-errors";
-import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { InjectedMethod } from "../injected-method";
-import type { CosmosChain } from "./chains";
-import type { KeplrChainInfo } from "./chains/keplr-chain-info";
+} from "../../../wallet-errors.ts";
+import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { InjectedMethod } from "../injected-method.ts";
+import type { CosmosChain } from "./chains.ts";
+import type { KeplrChainInfo } from "./chains/keplr-chain-info.ts";
+import type { CosmosChainWallet } from "./cosmos-connector-meta.ts";
 import {
   CosmosExtensionChainRecord,
   type CosmosWallet,
   type CosmosWalletConnection,
   cosmosExtensionChainStorageKey,
-} from "./cosmos-connector";
-import type { CosmosChainWallet } from "./cosmos-connector-meta";
+} from "./cosmos-connector.ts";
 // Wallet logos from the wallets' cosmos-kit extension packages.
 import keplrIcon from "./icons/keplr.png";
 import leapIcon from "./icons/leap.svg";

@@ -10,25 +10,25 @@ import { createConnector } from "wagmi";
 import type {
   WalletDetailsParams,
   WalletList,
-} from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import type { WalletModal } from "../../../wallet-modal";
-import { getWalletNetworkLogo } from "../../runtime/assets";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { toWagmiAccount } from "../../wagmi-seam";
-import { ton } from "../configured-chains";
-import { wagmiConnectResult } from "../wagmi-connect-result";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
+} from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { WalletModal } from "../../../wallet-modal.ts";
+import { getWalletNetworkLogo } from "../../runtime/assets.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { toWagmiAccount } from "../../wagmi-seam.ts";
+import { ton } from "../configured-chains.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
 import {
   configMeta,
   type ExtraProps,
   type StorageItem,
-} from "./ton-connector-meta";
+} from "./ton-connector-meta.ts";
 import {
   decodeTonInternalTransfer,
   tonCellHash,
   unsignedTonTransactionTonConnectCodec,
-} from "./transaction";
+} from "./transaction.ts";
 
 type TonConnectorOptions = Readonly<{
   runWalletEffect: RunWalletEffect;

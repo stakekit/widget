@@ -4,7 +4,7 @@ import {
   formatBorrowProviderName,
   formatHealthFactor,
   formatLtv,
-} from "../../../src/features/borrow-presentation/index";
+} from "../../../src/features/borrow-presentation/index.ts";
 
 // French separators: U+00A0 precedes `%` and compact suffixes.
 const nbsp = "\u00a0";

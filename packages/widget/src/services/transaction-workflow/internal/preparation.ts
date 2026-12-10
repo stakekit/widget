@@ -1,36 +1,36 @@
 import { Data, Duration, Effect, Result, Schedule } from "effect";
 import { isHex, keccak256 } from "viem";
 
-import { getValidStakeSessionTx } from "../../../domain/action/rules";
+import { getValidStakeSessionTx } from "../../../domain/action/rules.ts";
 import type {
   ManageActionCommand,
   YieldAction,
-} from "../../../domain/earn/action-models";
-import { getEncryptedHandle } from "../../../domain/earn/balance";
-import type { ConfidentialChainId } from "../../../domain/earn/confidential";
-import { TransactionHash } from "../../../domain/identity/identifiers";
+} from "../../../domain/earn/action-models.ts";
+import { getEncryptedHandle } from "../../../domain/earn/balance.ts";
+import type { ConfidentialChainId } from "../../../domain/earn/confidential.ts";
+import { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import {
   type ActionPreviewRequest,
   isTransientApiFailure,
   YieldOperations,
-} from "../../api/operations";
+} from "../../api/operations.ts";
 import {
   type ConfidentialPreparationError,
   prepareConfidentialCommand,
-} from "../../zama/confidential-preparation";
-import { ZamaService } from "../../zama/zama-service";
+} from "../../zama/confidential-preparation.ts";
+import { ZamaService } from "../../zama/zama-service.ts";
 import {
   type ConfidentialTransactionWorkflowInput,
   flattenTransactionWorkflowTransactions,
   makeYieldTransactionWorkflowInput,
   TransactionPrepareError,
   type TransactionWorkflowContext,
-} from "../transaction-workflow-model";
+} from "../transaction-workflow-model.ts";
 import {
   attachPreparedYieldAction,
   getTransactionWorkflowId,
   validateTransactionWorkflowInput,
-} from "./model";
+} from "./model.ts";
 
 /** The API does not list the unwrap yet; its indexer runs once it confirms. */
 class UnwrapNotListedError extends Data.TaggedError("UnwrapNotListedError") {}

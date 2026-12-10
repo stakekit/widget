@@ -1,4 +1,4 @@
-import type { WalletBackend, WalletRequest } from "./playground-wallet";
+import type { WalletBackend, WalletRequest } from "./playground-wallet.ts";
 
 const signatureMethods: ReadonlyArray<WalletRequest["method"]> = [
   "signMessage",

@@ -5,7 +5,7 @@ import {
   getTransactionSignCustomMessage,
   type TransactionSignError,
   type TransactionWorkflowError,
-} from "../../../services/transaction-workflow/transaction-workflow-model";
+} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 
 /**
  * What went wrong with a flow's transaction, in plain words with what to do

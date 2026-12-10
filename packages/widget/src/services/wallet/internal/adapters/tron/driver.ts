@@ -5,14 +5,14 @@ import {
   type WalletCapabilityUnavailableError,
   WalletDecodeError,
   WalletSigningError,
-} from "../../../wallet-errors";
+} from "../../../wallet-errors.ts";
 import {
   decodeWalletSignedPayloadResult,
   type WalletSignedPayloadResult,
-} from "../../../wallet-transactions";
-import { requireTransactionSigner } from "../transaction-signing";
-import { unsignedTronTransactionCodec } from "./transaction";
-import { isTronConnector } from "./tron-connector-meta";
+} from "../../../wallet-transactions.ts";
+import { requireTransactionSigner } from "../transaction-signing.ts";
+import { unsignedTronTransactionCodec } from "./transaction.ts";
+import { isTronConnector } from "./tron-connector-meta.ts";
 
 export const makeTronWalletDriver = ({
   connector,

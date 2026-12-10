@@ -1,6 +1,7 @@
 {
   "path": ["tests"],
-  "format": ["typescript", "tsx"],
+  "format": ["typescript"],
+  "ignore": ["**/tests/journeys/**"],
   "minTokens": 50,
   "threshold": 4.8,
   "reporters": ["console"],

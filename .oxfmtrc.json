@@ -18,7 +18,6 @@
     "**/.vitest",
     ".repos",
     ".pnpm-store",
-    "**/storybook-static",
     "pnpm-lock.yaml",
     // Written by release-please.
     "**/CHANGELOG.md",

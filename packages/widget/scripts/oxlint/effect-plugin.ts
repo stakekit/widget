@@ -1,6 +1,6 @@
 /**
- * Effect and Effect Atom rules: runtime ownership, typed failure channels,
- * DateTime boundaries and feature layering (ARCHITECTURE.md, Enforcement).
+ * Effect rules: who runs Effects, typed failure channels and DateTime
+ * boundaries. Ported from the old package without its Atom rules (spec §3).
  */
 import {
   excluding,
@@ -8,7 +8,6 @@ import {
   findAncestor,
   hasAncestor,
   isMemberPath,
-  memberName,
   memberPath,
   type Node,
   type Rule,
@@ -20,8 +19,7 @@ import {
 type NodeOf<Type extends Node["type"]> = Extract<Node, { type: Type }>;
 type Call = NodeOf<"CallExpression">;
 
-const testFiles: FileScope = { files: ["tests/**/*.ts", "tests/**/*.tsx"] };
-const widgetFiles: FileScope = { files: ["**/*.ts", "**/*.tsx"] };
+const testFiles: FileScope = { files: ["tests/**/*.ts"] };
 
 /** A dotted type name such as `Effect.fn.Return`. */
 const typeNamePath = (node: NodeOf<"TSTypeReference">["typeName"]): string => {
@@ -94,20 +92,6 @@ const memberRule = (
     },
   }));
 
-/** Reports every string literal `matches` accepts. */
-const stringRule = (
-  scope: FileScope,
-  message: string,
-  matches: (node: Node, value: string) => boolean
-): Rule =>
-  scopedRule(scope, (context) => ({
-    Literal(node) {
-      if (typeof node.value === "string" && matches(node, node.value)) {
-        context.report({ node, message });
-      }
-    },
-  }));
-
 /** `Effect.runPromise`, `Effect.runSyncExit`, `Effect.runForkWith`, … */
 const effectRunner =
   /^Effect\.run(?:Promise|PromiseExit|Fork|Sync|SyncExit|Callback)(?:With)?$/;
@@ -119,109 +103,14 @@ const isEffectRunner = (node: Node) =>
 const onlyArgument = (args: Call["arguments"]) =>
   args.length === 1 ? args[0] : undefined;
 
-/** Forbids `Atom.runtime(...)` outside runtime construction and assembly. */
-const noAdHocAtomRuntime = callsTo(
-  excluding(sourceFiles, ["src/runtime/**", "src/app/runtime/**"]),
-  "Widget runtimes are built in src/runtime, or assembled in src/app/runtime.",
-  "Atom.runtime"
-);
-
-const moduleDeclarations: Record<string, true> = {
-  ImportDeclaration: true,
-  ExportNamedDeclaration: true,
-  ExportAllDeclaration: true,
-  ExportDefaultDeclaration: true,
-  TSImportEqualsDeclaration: true,
-  TSExportAssignment: true,
-};
-
-/** Forbids importing or re-exporting `effect/reactivity/AsyncResult` in feature UI. */
-const noAsyncResultInFeatureUi = stringRule(
-  { files: ["src/features/**/ui/**/*.ts", "src/features/**/ui/**/*.tsx"] },
-  "Feature UI presents view states, never raw async results. Publish a Presentable (shared/effect/async-result) or a plain value from the feature's state read model.",
-  (node, value) =>
-    value === "effect/reactivity/AsyncResult" &&
-    hasAncestor(node, (ancestor) => moduleDeclarations[ancestor.type] === true)
-);
-
-const defaultIdleTtl = "defaultIdleTTL";
-
-/** Forbids a `defaultIdleTTL` key, member or JSX prop on the Atom registry. */
-const noDefaultAtomIdleTtl: Rule = scopedRule(widgetFiles, (context) => {
-  const message =
-    "The application Atom registry must use native immediate disposal without a default idle TTL.";
-  return {
-    Identifier(node) {
-      if (node.name === defaultIdleTtl && isPropertyName(node)) {
-        context.report({ node, message });
-      }
-    },
-    JSXAttribute(node) {
-      if (
-        node.name.type === "JSXIdentifier" &&
-        node.name.name === defaultIdleTtl
-      ) {
-        context.report({ node, message });
-      }
-    },
-  };
-});
-
-/** Forbids `Atom.setIdleTTL(ttl)` outside the shared API resource policy. */
-const noDirectAtomIdleTtl = callsTo(
-  excluding(widgetFiles, ["src/shared/effect/api-resource.ts"]),
-  "Atom retention is transient by default; only the shared API resource policy may configure a finite idle TTL.",
-  "Atom.setIdleTTL",
-  (args) => onlyArgument(args) !== undefined
-);
-
-/** Forbids `x.registry`, `x.mount(atom)` and `x.subscribe(...)` in features. */
-const noDirectAtomLifecycleInFeatures: Rule = scopedRule(
-  { files: ["src/features/**/*.ts", "src/features/**/*.tsx"] },
-  (context) => {
-    const message =
-      "Feature modules must use the shared app-runtime lifecycle adapters instead of accessing Atom registry lifecycle operations directly.";
-    const calledWith = (
-      node: Node,
-      matches: (args: Call["arguments"]) => boolean
-    ) =>
-      node.parent?.type === "CallExpression" &&
-      node.parent.callee === node &&
-      matches(node.parent.arguments);
-    return {
-      MemberExpression(node) {
-        const name = memberName(node);
-        if (name === undefined) return;
-        if (name === "registry") context.report({ node, message });
-        if (
-          (name === "mount" &&
-            calledWith(node, (args) => onlyArgument(args) !== undefined)) ||
-          (name === "subscribe" && calledWith(node, () => true))
-        ) {
-          context.report({ node: node.parent, message });
-        }
-      },
-    };
-  }
-);
-
-/** Forbids `Effect.runPromise(...)` and the other `Effect.run*` calls in `src`. */
+/**
+ * Forbids `Effect.runPromise(...)` and the other `Effect.run*` calls in `src`
+ * outside `app/element`, which mounts the root.
+ */
 const noDirectEffectRuntimeExecution = callRule(
-  sourceFiles,
-  "Run Effects through the scoped Atom runtime or an injected scoped runner.",
+  excluding(sourceFiles, ["src/app/element/**"]),
+  "Only app/element runs the root. Components run Effects through Commands and Subscriptions; services compose them into Layers.",
   (node) => isEffectRunner(node.callee)
-);
-
-const atomModules: Record<string, true> = {
-  "effect/reactivity/Atom": true,
-  "effect/reactivity/AtomRegistry": true,
-};
-
-/** Forbids Effect Atom module specifiers in feature models. */
-const noEffectAtomInFeatureLogic = stringRule(
-  { files: ["src/features/**/model/**/*.ts"] },
-  "Feature models must stay independent of Effect Atom.",
-  (_node, value) => atomModules[value] === true
 );
 
 const isKey = (node: Node | undefined, name: string) =>
@@ -443,61 +332,10 @@ const noUnsafeDateTime = memberRule(
   (node) => isMemberPath(node, unsafeDateTimeMembers)
 );
 
-const presentableResourceFactories: Record<string, true> = {
-  makePresentableResource: true,
-  makePresentableResourceFamily: true,
-};
-
-/** Requires Resources importing a `*ResourceSource` to use a presentable resource factory. */
-const presentableResourceSources: Rule = scopedRule(
-  { files: ["src/resources/**/*.ts"] },
-  (context) => {
-    const sourceImports: Array<Node> = [];
-    const factoryReferences: Array<Node> = [];
-    return {
-      ImportDeclaration(node) {
-        if (
-          node.specifiers.some(
-            (specifier) =>
-              specifier.type === "ImportSpecifier" &&
-              specifier.local.name.endsWith("ResourceSource")
-          )
-        ) {
-          sourceImports.push(node);
-        }
-      },
-      Identifier(node) {
-        if (
-          presentableResourceFactories[node.name] === true &&
-          !isPropertyName(node)
-        ) {
-          factoryReferences.push(node);
-        }
-      },
-      "Program:exit"() {
-        if (factoryReferences.length > 0) return;
-        for (const node of sourceImports) {
-          context.report({
-            node,
-            message:
-              "A Resource that reads an API ResourceSource must publish it through makePresentableResource or makePresentableResourceFamily, so failures are presented only while a foreground observer is mounted.",
-          });
-        }
-      },
-    };
-  }
-);
-
 export default {
   meta: { name: "effect" },
   rules: {
-    "no-ad-hoc-atom-runtime": noAdHocAtomRuntime,
-    "no-async-result-in-feature-ui": noAsyncResultInFeatureUi,
-    "no-default-atom-idle-ttl": noDefaultAtomIdleTtl,
-    "no-direct-atom-idle-ttl": noDirectAtomIdleTtl,
-    "no-direct-atom-lifecycle-in-features": noDirectAtomLifecycleInFeatures,
     "no-direct-effect-runtime-execution": noDirectEffectRuntimeExecution,
-    "no-effect-atom-in-feature-logic": noEffectAtomInFeatureLogic,
     "no-literal-effect-failure": noLiteralEffectFailure,
     "no-native-date": noNativeDate,
     "no-native-effect-failure": noNativeEffectFailure,
@@ -507,6 +345,5 @@ export default {
     "no-unknown-async-result-failure": noUnknownAsyncResultFailure,
     "no-unknown-effect-failure": noUnknownEffectFailure,
     "no-unsafe-date-time": noUnsafeDateTime,
-    "presentable-resource-sources": presentableResourceSources,
   },
 };

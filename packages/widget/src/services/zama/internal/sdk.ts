@@ -14,19 +14,19 @@ import {
   type PublicClient,
 } from "viem";
 
-import { ConfidentialHandle } from "../../../domain/earn/balance";
+import { ConfidentialHandle } from "../../../domain/earn/balance.ts";
 import type {
   ConfidentialChainId,
   ConfidentialEncryption,
   ConfidentialEncryptionPlan,
-} from "../../../domain/earn/confidential";
-import type { WalletAddress } from "../../../domain/identity/identifiers";
-import type { Token } from "../../../domain/token/token";
-import { WidgetConfigService } from "../../config/widget-config";
-import { WalletService } from "../../wallet/wallet-service";
-import type { EncryptWorkerSource } from "../encrypt-worker";
-import { makePermitSigner } from "./permit-signer";
-import { toEvmAddress, tryZama, ZamaError } from "./zama-error";
+} from "../../../domain/earn/confidential.ts";
+import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import { WidgetConfigService } from "../../config/widget-config.ts";
+import { WalletService } from "../../wallet/wallet-service.ts";
+import type { EncryptWorkerSource } from "../encrypt-worker.ts";
+import { makePermitSigner } from "./permit-signer.ts";
+import { toEvmAddress, tryZama, ZamaError } from "./zama-error.ts";
 
 // The SDK returns hex handles; the domain keeps them branded.
 const EncryptedHandles = Schema.Struct({
@@ -105,7 +105,7 @@ export const makeZamaSdk = Effect.gen(function* () {
             import("@zama-fhe/sdk/chains"),
           ])
         ),
-        tryZama("load-sdk", () => import("../encrypt-worker")).pipe(
+        tryZama("load-sdk", () => import("../encrypt-worker.ts")).pipe(
           Effect.flatMap((worker) => worker.loadEncryptWorker(httpClient))
         ),
       ],

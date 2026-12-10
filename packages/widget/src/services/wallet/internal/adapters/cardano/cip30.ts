@@ -3,10 +3,10 @@ import { Effect, Result, Schema } from "effect";
 import {
   WalletIntegrationError,
   WalletNotAvailableError,
-} from "../../../wallet-errors";
-import { InjectedMethod } from "../injected-method";
-import { toBech32Address } from "./address";
-import { addVkeyWitnesses } from "./transaction-witnesses";
+} from "../../../wallet-errors.ts";
+import { InjectedMethod } from "../injected-method.ts";
+import { toBech32Address } from "./address.ts";
+import { addVkeyWitnesses } from "./transaction-witnesses.ts";
 
 /** A CIP-30 wallet's entry in `window.cardano`. */
 const Cip30Provider = Schema.Struct({

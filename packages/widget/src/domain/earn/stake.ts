@@ -1,12 +1,12 @@
 import BigNumber from "bignumber.js";
 import { Schema } from "effect";
 
-import { exactDecimal, exactZero } from "../finance/exact";
-import { YieldId } from "../identity/identifiers";
-import { equalTokens, type Token } from "../token/token";
-import { isConfidentialYield } from "./confidential";
-import { getYieldActionArg, isBittensorStaking } from "./yield";
-import type { EarnYieldWithProvider } from "./yield-schema";
+import { exactDecimal, exactZero } from "../finance/exact.ts";
+import { YieldId } from "../identity/identifiers.ts";
+import { equalTokens, type Token } from "../token/token.ts";
+import { isConfidentialYield } from "./confidential.ts";
+import type { EarnYieldWithProvider } from "./yield-schema.ts";
+import { getYieldActionArg, isBittensorStaking } from "./yield.ts";
 
 export const stakeTokenSameAsGasToken = ({
   stakeToken,

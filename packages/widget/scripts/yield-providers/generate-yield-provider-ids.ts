@@ -12,10 +12,13 @@ import { parseArgs } from "node:util";
 
 import ts from "typescript";
 
-import { formatWithOxfmt } from "../oxfmt";
-import { widgetRoot } from "../paths";
+import { formatWithOxfmt } from "../oxfmt.ts";
+import { packageRoot } from "../paths.ts";
 
-const outputPath = path.join(widgetRoot, "src/generated/yield-provider-ids.ts");
+const outputPath = path.join(
+  packageRoot,
+  "src/generated/yield-provider-ids.ts"
+);
 
 type ProviderMember = { readonly name: string; readonly value: string };
 
@@ -105,5 +108,5 @@ const members = readProviderMembers(
 await writeFile(outputPath, renderModule(members));
 await formatWithOxfmt([outputPath]);
 console.log(
-  `Wrote ${members.length} yield provider IDs to ${path.relative(widgetRoot, outputPath)}`
+  `Wrote ${members.length} yield provider IDs to ${path.relative(packageRoot, outputPath)}`
 );

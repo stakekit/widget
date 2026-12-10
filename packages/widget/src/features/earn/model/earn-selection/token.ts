@@ -1,17 +1,17 @@
 import { Option, Schema } from "effect";
 
-import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema";
-import { YieldId } from "../../../../domain/identity/identifiers";
-import type { PositionsData } from "../../../../domain/portfolio/positions";
-import { hostTokenKey, tokenString } from "../../../../domain/token/token";
-import type { InitToken } from "../../../../services/wallet/init-params";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import { YieldId } from "../../../../domain/identity/identifiers.ts";
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
+import { hostTokenKey, tokenString } from "../../../../domain/token/token.ts";
+import type { InitToken } from "../../../../services/config/init-params.ts";
 import type {
   EarnEntry,
   EarnEntryIntent,
   EarnTokenKey,
   EarnTokenOption,
-} from "./types";
-import { isReachableDefaultYield, resolveYieldOptions } from "./yield";
+} from "./types.ts";
+import { isReachableDefaultYield, resolveYieldOptions } from "./yield.ts";
 
 /**
  * The tokens a default selection may land on, in their listed order: the

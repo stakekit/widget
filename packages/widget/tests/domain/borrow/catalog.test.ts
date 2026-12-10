@@ -1,13 +1,13 @@
 import BigNumber from "bignumber.js";
 import { describe, expect, it } from "vitest";
 
-import { getBorrowMarketPairLabel } from "../../../src/domain/borrow/market";
-import { deriveMarketRiskLimits } from "../../../src/domain/borrow/market-risk";
+import { deriveMarketRiskLimits } from "../../../src/domain/borrow/market-risk.ts";
+import { getBorrowMarketPairLabel } from "../../../src/domain/borrow/market.ts";
 import {
   getBorrowNetworkForChainId,
   isBorrowNetwork,
-} from "../../../src/domain/borrow/network";
-import { makeBorrowMarket } from "../../fixtures/borrow";
+} from "../../../src/domain/borrow/network.ts";
+import { makeBorrowMarket } from "../../fixtures/borrow.ts";
 
 describe("borrow domain", () => {
   it("decodes markets and derives risk values", () => {

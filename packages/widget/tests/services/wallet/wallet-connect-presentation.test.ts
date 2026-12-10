@@ -5,9 +5,9 @@ import {
   makeWalletConnectConnection,
   makeWalletConnectPresentation,
   type WalletConnectModal,
-} from "../../../src/services/wallet/internal/platform/wallet-connect-presentation";
-import { WalletIntegrationError } from "../../../src/services/wallet/wallet-errors";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
+} from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
+import { WalletIntegrationError } from "../../../src/services/wallet/wallet-errors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 
 const uri = "wc:proposal@2?relay-protocol=irn&symKey=0123456789abcdef";
 

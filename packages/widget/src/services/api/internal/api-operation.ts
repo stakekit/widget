@@ -2,16 +2,16 @@ import { Effect, Option, Schema } from "effect";
 import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import type { BorrowFeatureDisabled } from "../../../domain/borrow/availability";
-import { RichError } from "../../errors/rich-error";
-import type { RichErrorService } from "../../errors/rich-error-service";
+import type { BorrowFeatureDisabled } from "../../../domain/borrow/availability.ts";
+import type { RichErrorService } from "../../errors/rich-error-service.ts";
+import { RichError } from "../../errors/rich-error.ts";
 import {
   ApiFailure,
   ApiRequestError,
   InputValidationError,
   type MissingBorrowApiConfig,
   ResponseDecodeError,
-} from "../resource-sources";
+} from "../resource-sources.ts";
 
 /**
  * The failure a generated client raises for a status its OpenAPI operation

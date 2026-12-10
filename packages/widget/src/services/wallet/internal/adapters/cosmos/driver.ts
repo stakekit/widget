@@ -4,11 +4,11 @@ import type { Connector } from "wagmi";
 import {
   requireTransactionSigner,
   signedPayloadResult,
-} from "../transaction-signing";
+} from "../transaction-signing.ts";
 import {
   type CosmosChainWallet,
   isCosmosConnector,
-} from "./cosmos-connector-meta";
+} from "./cosmos-connector-meta.ts";
 
 export const makeCosmosWalletDriver = ({
   chainWallet,

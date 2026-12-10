@@ -1,9 +1,9 @@
 import { Schema, SchemaGetter, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import { TolerantArray } from "../decoding/response-schema";
-import { ProviderId } from "../identity/identifiers";
-import { TolerantExactDecimal } from "./wire-fields";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { TolerantArray } from "../decoding/response-schema.ts";
+import { ProviderId } from "../identity/identifiers.ts";
+import { TolerantExactDecimal } from "./wire-fields.ts";
 
 // Provider `type` is not picked, so new provider kinds stay decodable.
 export const EarnProvider = Schema.Struct({

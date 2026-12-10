@@ -8,35 +8,35 @@ import { Effect, Result, Stream } from "effect";
 import type { CreateConnectorFn } from "wagmi";
 import { createConnector } from "wagmi";
 
-import type { InitParams } from "../../../../../services/wallet/init-params";
+import type { InitParams } from "../../../../config/init-params.ts";
 import type {
   Chain,
   WalletDetailsParams,
   WalletList,
-} from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import { walletImages } from "../../runtime/assets";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { parseWalletRoutingId, toWagmiAccount } from "../../wagmi-seam";
-import { makeCurrentValueStream } from "../current-value-stream";
-import { wagmiConnectResult } from "../wagmi-connect-result";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
+} from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import { walletImages } from "../../runtime/assets.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { parseWalletRoutingId, toWagmiAccount } from "../../wagmi-seam.ts";
+import { makeCurrentValueStream } from "../current-value-stream.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
 import {
   ledgerChainPriority,
   type SupportedLedgerLiveFamilies,
-} from "./chains";
-import { configMeta, type ExtraProps } from "./ledger-live-connector-meta";
+} from "./chains.ts";
+import { configMeta, type ExtraProps } from "./ledger-live-connector-meta.ts";
 import {
   makePrepareLedgerLiveTransaction,
   type PrepareLedgerLiveTransaction,
-} from "./prepare-ledger-live-transaction";
+} from "./prepare-ledger-live-transaction.ts";
 import {
   type EnabledChainsMap,
   getFilteredSupportedLedgerFamiliesWithCurrency,
   getLedgerCurrencies,
   isSupportedLedgerLiveFamily,
   type LedgerChainItem,
-} from "./utils";
+} from "./utils.ts";
 
 const createLedgerLiveConnector = ({
   walletDetailsParams,

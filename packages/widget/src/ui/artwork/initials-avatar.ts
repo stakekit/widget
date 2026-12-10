@@ -1,4 +1,4 @@
-import { hashIndex, avatarColors as palette } from "./account-avatar";
+import { hashIndex, avatarColors as palette } from "./account-avatar.ts";
 
 /**
  * The gradients a fallback's initials sit on: pairs of neighboring hues of

@@ -1,13 +1,13 @@
 import { Effect, Schema, SchemaGetter, SchemaParser, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import { ExactDecimal, ExactDecimalInput } from "../finance/scalars";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { ExactDecimal, ExactDecimalInput } from "../finance/scalars.ts";
 import {
   ContractAddress,
   ProviderOption,
   TokenAddress,
-} from "../identity/identifiers";
-import { TronResource } from "./tron-resource";
+} from "../identity/identifiers.ts";
+import { TronResource } from "./tron-resource.ts";
 
 type ApiArgumentField = typeof ArgumentField.Type;
 type ApiArgumentName = YieldApi.ArgumentFieldDto["name"];

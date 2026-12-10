@@ -1,65 +1,51 @@
 /**
- * Fails when a build's stylesheets hold no StyleX rules.
+ * Fails when the built element would render unstyled (spec §6): the shadow
+ * sheet and the page part are inlined into the code the `/define` entry
+ * loads (`vite/split-css.ts`), so this reads them there.
  *
- * StyleX appends its rules to one stylesheet per build (`vite/stylex.ts`). If
- * it picked a file the page does not load up front, or emitted none, the
- * Design System would render unstyled while every source test still passed.
- * Checks:
+ * - no marker is left, so both parts were inlined;
+ * - the shadow part holds StyleX rules and the token defaults on `:host`;
+ * - no stylesheet ships.
  *
- * - the package stylesheet hosts import (`@stakekit/widget/style.css`);
- * - the bundle stylesheet CDN hosts link;
- * - the stylesheets the website's `index.html` links, when it was built.
- *
- * Run via `pnpm check:stylex-css` after the builds; part of `build`.
+ * Run via `pnpm check:stylex-css` after `build:package`; part of `build`.
  */
-
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { widgetRoot } from "../paths";
-import { countStyleXRules } from "./stylex-rules";
+import { entryLoadFiles, readManifest } from "../bundle-size/entry-load.ts";
+import { packageRoot } from "../paths.ts";
+import { countStyleXRules } from "./stylex-rules.ts";
 
-type Manifest = {
-  readonly exports: Readonly<Record<string, { readonly default?: string }>>;
-};
+const dist = join(packageRoot, "dist");
+const read = (file: string) => readFile(join(dist, file), "utf8");
+const manifest = await readManifest(read);
+const code = (
+  await Promise.all([...entryLoadFiles(manifest, "src/define.ts")].map(read))
+).join("\n");
+const failures: Array<string> = [];
 
-const linkedStylesheet = /<link rel="stylesheet"[^>]*\bhref="\/([^"]+\.css)"/g;
-
-const read = (path: string) => readFile(join(widgetRoot, path), "utf8");
-
-const manifest: Manifest = JSON.parse(await read("package.json"));
-const packageStylesheet = manifest.exports["./style.css"]?.default;
-
-if (packageStylesheet === undefined) {
-  throw new Error('package.json does not export "./style.css".');
+if (code.includes("__SK_SHADOW_CSS__") || code.includes("__SK_PAGE_CSS__")) {
+  failures.push(
+    "A stylesheet marker is left: the split StyleX CSS was not inlined."
+  );
+}
+const rules = countStyleXRules(code);
+if (rules === 0) failures.push("The /define code holds no StyleX rules.");
+if (!code.includes(":host")) {
+  failures.push("The shadow sheet sets no token defaults on :host.");
+}
+const stylesheets = (await readdir(dist, { recursive: true })).filter((file) =>
+  file.endsWith(".css")
+);
+if (stylesheets.length > 0) {
+  failures.push(`Stylesheets ship: ${stylesheets.join(", ")}.`);
 }
 
-// The website loads every stylesheet its index.html links; StyleX picks one.
-const websiteStylesheets = await read("dist/website/index.html").then(
-  (html) =>
-    [...html.matchAll(linkedStylesheet)].flatMap(([, href]) =>
-      href === undefined ? [] : [`dist/website/${href}`]
-    ),
-  () => undefined
-);
-
-const builds = [
-  { name: "package", stylesheets: [packageStylesheet] },
-  { name: "bundle", stylesheets: ["dist/bundle/index.bundle.css"] },
-  ...(websiteStylesheets
-    ? [{ name: "website", stylesheets: websiteStylesheets }]
-    : []),
-];
-
-for (const { name, stylesheets } of builds) {
-  const sources = await Promise.all(stylesheets.map(read));
-  const rules = sources.map(countStyleXRules).reduce((a, b) => a + b, 0);
-  const files = stylesheets.join(", ") || "none";
-
-  if (rules === 0) {
-    console.error(`No StyleX rules in the ${name} stylesheets: ${files}.`);
-    process.exitCode = 1;
-  } else {
-    console.log(`${rules} StyleX rules in the ${name} stylesheets: ${files}.`);
-  }
+if (failures.length > 0) {
+  console.error(failures.join("\n"));
+  process.exitCode = 1;
+} else {
+  console.log(
+    `${String(rules)} StyleX rules in the /define code's shadow sheet.`
+  );
 }

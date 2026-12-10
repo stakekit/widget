@@ -12,11 +12,11 @@ import type { Chain } from "viem";
 import { mainnet, optimism } from "viem/chains";
 import type { Connector } from "wagmi";
 
-import { makeDefaultConfig } from "../../../src/services/wallet/default-wagmi-config";
-import { makeWalletStateRuntime } from "../../../src/services/wallet/internal/runtime/state";
-import type { WalletController } from "../../../src/services/wallet/internal/runtime/wagmi-config";
-import type { WalletCoreState } from "../../../src/services/wallet/wallet-state";
-import { makeWalletTestController } from "./wallet-test-controller";
+import { makeDefaultConfig } from "../../../src/services/wallet/default-wagmi-config.ts";
+import { makeWalletStateRuntime } from "../../../src/services/wallet/internal/runtime/state.ts";
+import type { WalletController } from "../../../src/services/wallet/internal/runtime/wagmi-config.ts";
+import type { WalletCoreState } from "../../../src/services/wallet/wallet-state.ts";
+import { makeWalletTestController } from "./wallet-test-controller.ts";
 
 const address = "0x0000000000000000000000000000000000000001";
 const nextAddress = "0x0000000000000000000000000000000000000002";

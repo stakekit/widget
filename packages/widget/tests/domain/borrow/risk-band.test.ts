@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   classifyRiskBand,
   liquidationPriceDrop,
-} from "../../../src/domain/borrow/risk-band";
+} from "../../../src/domain/borrow/risk-band.ts";
 
 const band = ({
   healthFactor = null,

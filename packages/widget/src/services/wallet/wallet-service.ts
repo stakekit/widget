@@ -11,25 +11,25 @@ import {
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
-} from "../../domain/wallet/wallet-scope";
-import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations";
-import { WidgetConfigService } from "../config/widget-config";
-import { WidgetPersistence } from "../persistence/widget-persistence";
-import { ExternalProviderError } from "./external-provider";
-import { areExternalProviderChainsEnabled } from "./internal/adapters/external-provider";
-import { isLedgerLiveConnector } from "./internal/adapters/ledger/ledger-live-connector-meta";
-import { SolanaPlatform } from "./internal/platform/solana-platform";
-import { WagmiPlatform } from "./internal/platform/wagmi-platform";
-import { WalletConnectPresentationPlatform } from "./internal/platform/wallet-connect-presentation";
-import { WalletConnectProtocolPlatform } from "./internal/platform/wallet-connect-protocol";
-import { WalletEnvironment } from "./internal/platform/wallet-environment";
+} from "../../domain/wallet/wallet-scope.ts";
+import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations.ts";
+import { WidgetConfigService } from "../config/widget-config.ts";
+import { WidgetPersistence } from "../persistence/widget-persistence.ts";
+import { ExternalProviderError } from "./external-provider.ts";
+import { areExternalProviderChainsEnabled } from "./internal/adapters/external-provider/index.ts";
+import { isLedgerLiveConnector } from "./internal/adapters/ledger/ledger-live-connector-meta.ts";
+import { SolanaPlatform } from "./internal/platform/solana-platform.ts";
+import { WagmiPlatform } from "./internal/platform/wagmi-platform.ts";
+import { WalletConnectPresentationPlatform } from "./internal/platform/wallet-connect-presentation.ts";
+import { WalletConnectProtocolPlatform } from "./internal/platform/wallet-connect-protocol.ts";
+import { WalletEnvironment } from "./internal/platform/wallet-environment.ts";
 import {
   bootstrapWallet,
   WalletBootstrapError,
-} from "./internal/runtime/bootstrap";
-import { installExternalProviderSynchronization } from "./internal/runtime/external-provider-sync";
-import { makeWalletLifecyclePolicy } from "./internal/runtime/lifecycle";
-import type { WalletRoutingContext } from "./internal/runtime/router";
+} from "./internal/runtime/bootstrap.ts";
+import { installExternalProviderSynchronization } from "./internal/runtime/external-provider-sync.ts";
+import { makeWalletLifecyclePolicy } from "./internal/runtime/lifecycle.ts";
+import type { WalletRoutingContext } from "./internal/runtime/router.ts";
 import {
   canRouteWalletPermit,
   routeWalletAccountSwitch,
@@ -38,15 +38,18 @@ import {
   routeWalletPermit,
   routeWalletTransaction,
   routeWalletTypedData,
-} from "./internal/runtime/router";
-import { makeWalletStateRuntime } from "./internal/runtime/state";
-import { WalletStorageCleanup } from "./internal/runtime/wallet-storage-cleanup";
-import { isWalletCancellation, isWalletRejection } from "./wallet-cancellation";
+} from "./internal/runtime/router.ts";
+import { makeWalletStateRuntime } from "./internal/runtime/state.ts";
+import { WalletStorageCleanup } from "./internal/runtime/wallet-storage-cleanup.ts";
+import {
+  isWalletCancellation,
+  isWalletRejection,
+} from "./wallet-cancellation.ts";
 import {
   sameWalletCommandIdentity,
   type WalletCommandIdentity,
   walletCommandIdentity,
-} from "./wallet-command-identity";
+} from "./wallet-command-identity.ts";
 import type {
   WalletConnectInput,
   WalletOwnerCheckedInput,
@@ -55,12 +58,12 @@ import type {
   WalletSignPermitInput,
   WalletSwitchAccountInput,
   WalletSwitchChainInput,
-} from "./wallet-commands";
+} from "./wallet-commands.ts";
 import {
   type Chain,
   type ConnectorWithWalletDetails,
   walletAvailabilityKey,
-} from "./wallet-descriptors";
+} from "./wallet-descriptors.ts";
 import {
   WalletBroadcastError,
   type WalletIntegrationError,
@@ -69,9 +72,9 @@ import {
   WalletRequestCancelledError,
   type WalletRuntimeInvariantError,
   WalletSigningError,
-} from "./wallet-errors";
-import { WalletModal, type WalletModalOpening } from "./wallet-modal";
-import type { WalletSignTransactionInput } from "./wallet-transactions";
+} from "./wallet-errors.ts";
+import { WalletModal, type WalletModalOpening } from "./wallet-modal.ts";
+import type { WalletSignTransactionInput } from "./wallet-transactions.ts";
 
 type AddLedgerAccountInput = Readonly<{
   readonly expected: WalletCommandIdentity;

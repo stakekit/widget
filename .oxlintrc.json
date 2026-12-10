@@ -86,7 +86,6 @@
     "**/.vitest",
     ".repos",
     ".pnpm-store",
-    "**/storybook-static",
     "**/region-iso-3166-codes.ts"
   ]
 }

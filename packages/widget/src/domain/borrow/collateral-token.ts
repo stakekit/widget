@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 
-import { ExactDecimal, NonNegativeExactDecimal } from "../finance/scalars";
-import { RiskRatio } from "./risk-values";
-import { BorrowToken } from "./token";
+import { ExactDecimal, NonNegativeExactDecimal } from "../finance/scalars.ts";
+import { RiskRatio } from "./risk-values.ts";
+import { BorrowToken } from "./token.ts";
 
 export const CollateralToken = Schema.Struct({
   liquidationPenalty: RiskRatio,
