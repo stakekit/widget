@@ -1,14 +1,20 @@
 /**
  * A Widget-like world for Plays of the Borrow flow (spec §5): the Borrow
  * entry's owner above the routes, the Borrow page on its routes drawing the
- * flow on Review, Steps and Complete, a memory Router, the page's reads
- * answered at once, and the real Transaction Workflow service over a wallet
- * and Borrow API each scenario scripts.
+ * flow on Review, Steps and Complete, a Router, the page's reads answered at
+ * once, and the real Transaction Workflow service over a wallet and Borrow
+ * API each scenario scripts. A scenario may also draw the header's account
+ * pill beside the page, and run under the Widget's own Router over a window
+ * whose unloading it checks.
  */
 import { Effect, Layer, Ref, Schema, Stream } from "effect";
 import { Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import {
+  HtmlLocator,
+  HtmlPlay,
+  TestMediaQueries,
+} from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
 import { Action } from "#legacy/domain/borrow/action.ts";
@@ -18,8 +24,13 @@ import type { BorrowOperations } from "#legacy/services/api/operations.ts";
 import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
 import { GeoBlockService } from "#legacy/services/geoblocking.ts";
 import { WalletChainSelection } from "#legacy/services/wallet/wallet-chain-selection.ts";
-import { WalletRequestCancelledError } from "#legacy/services/wallet/wallet-errors.ts";
+import { WalletClipboard } from "#legacy/services/wallet/wallet-clipboard.ts";
+import {
+  type WalletOwnerMismatchError,
+  WalletRequestCancelledError,
+} from "#legacy/services/wallet/wallet-errors.ts";
 import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
+import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
 import type {
   WalletBroadcastResult,
   WalletSignTransactionInput,
@@ -31,13 +42,18 @@ import { BorrowEntry } from "../../../src/features/borrow/borrow-entry/component
 import { BorrowPage } from "../../../src/features/borrow/borrow-entry/components/borrow.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
-import { WalletKey } from "../../../src/features/wallet/views.ts";
+import { WalletHeader, WalletKey } from "../../../src/features/wallet/views.ts";
 import { BorrowIntegrations } from "../../../src/queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../src/queries/borrow-markets/borrow-markets.ts";
 import { BorrowPositionData } from "../../../src/queries/borrow-positions/borrow-positions.ts";
+import { GasTokenBalances } from "../../../src/queries/gas-token-balances/gas-token-balances.ts";
 import { TokenBalances } from "../../../src/queries/token-balances/token-balances.ts";
 import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
 import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
+import {
+  HostWindow,
+  widgetRouterLayer,
+} from "../../../src/services/navigation/router.ts";
 import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
 import {
   standaloneTranslator,
@@ -98,20 +114,21 @@ export const createdAction = (
     ...overrides,
   });
 
-/** Shares a connected wallet with the page and the flow. */
-const TestWallet = Component.define({
-  name: "Wallet",
-  model: WalletShareSchema,
-  message: UiSchema.TaggedEnum({ Never: {} }),
-  shares: {
-    key: WalletKey,
-    value: ({ model }) => model,
-    schema: WalletShareSchema,
-  },
-}).make({
-  init: () => walletShare(wallet),
-  update: ($) => $.model,
-});
+/** Shares `connection` as the connected wallet with the page and the flow. */
+const testWallet = (connection: NormalizedWalletState) =>
+  Component.define({
+    name: "Wallet",
+    model: WalletShareSchema,
+    message: UiSchema.TaggedEnum({ Never: {} }),
+    shares: {
+      key: WalletKey,
+      value: ({ model }) => model,
+      schema: WalletShareSchema,
+    },
+  }).make({
+    init: () => walletShare(connection),
+    update: ($) => $.model,
+  });
 
 const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: BorrowFlowRoute },
@@ -125,30 +142,41 @@ type AppPlay = HtmlPlay.HtmlPlay<
   AppState
 >;
 
-/** The Borrow page under its entry's owner, on the Router's route. */
-const App = Html.component({
-  name: "App",
-  props: Schema.Struct({ route: BorrowFlowRoute }),
-  model: Schema.Struct({ route: BorrowFlowRoute }),
-  message: AppMessage,
-}).make({
-  init: ($) => ({ route: $.props.route }),
-  update: { ChangedRoute: (_, { route }) => ({ route }) },
-  subscriptions: ({ model }) => [
-    Router.subscription(BorrowFlowRoute, model.route, (route) =>
-      AppMessage.ChangedRoute({ route })
-    ),
-  ],
-  // Another page (a market position) takes the Borrow page's place.
-  view: (h, { route }) =>
-    BorrowEntry(h, {
-      key: "borrow-entry",
-      view: () =>
-        route._tag === "BorrowPosition"
-          ? h.p.children("Another page")
-          : BorrowPage(h, route._tag === "Borrow" ? null : route),
-    }),
-});
+/**
+ * The Borrow page under its entry's owner, on the Router's route, with the
+ * header's account pill beside it when `account`.
+ */
+const app = (account: boolean) =>
+  Html.component({
+    name: "App",
+    props: Schema.Struct({ route: BorrowFlowRoute }),
+    model: Schema.Struct({ route: BorrowFlowRoute }),
+    message: AppMessage,
+  }).make({
+    init: ($) => ({ route: $.props.route }),
+    update: { ChangedRoute: (_, { route }) => ({ route }) },
+    subscriptions: ({ model }) => [
+      Router.subscription(BorrowFlowRoute, model.route, (route) =>
+        AppMessage.ChangedRoute({ route })
+      ),
+    ],
+    view: (h, { route }) =>
+      h.div.children(
+        account &&
+          WalletHeader(h, {
+            controls: { network: false, account: true, disconnect: false },
+            size: "sm",
+          }),
+        BorrowEntry(h, {
+          key: "borrow-entry",
+          // Another page (a market position) takes the Borrow page's place.
+          view: () =>
+            route._tag === "BorrowPosition"
+              ? h.p.children("Another page")
+              : BorrowPage(h, route._tag === "Borrow" ? null : route),
+        })
+      ),
+  });
 
 const answering = <A>(value: A) => Effect.succeed(() => Effect.succeed(value));
 
@@ -158,13 +186,14 @@ const queries = queryTestLayer(
     BorrowMarkets.toLayer(answering([market])),
     BorrowIntegrations.toLayer(answering([integration])),
     BorrowPositionData.toLayer(answering([])),
-    TokenBalances.toLayer(answering(balances))
+    TokenBalances.toLayer(answering(balances)),
+    GasTokenBalances.toLayer(answering([]))
   )
 );
 
 type WalletAnswer = Effect.Effect<
   WalletBroadcastResult,
-  WalletRequestCancelledError
+  WalletRequestCancelledError | WalletOwnerMismatchError
 >;
 
 /** The wallet broadcasts the transaction it signed. */
@@ -181,18 +210,37 @@ export const cancelled: WalletAnswer = Effect.fail(
 export type BorrowApiScript = Readonly<{
   /** What creating the action answers, each time. */
   executeAction?: BorrowOperations["Service"]["executeAction"];
-  /** The action's state once its transaction is sent. */
-  settled?: Action;
+  /**
+   * The action's state each time it is read once a transaction is sent, in
+   * turn, the last one repeating; it succeeds by default.
+   */
+  progress?: ReadonlyArray<Action>;
+  /** What advancing the action to its next step answers. */
+  stepAction?: BorrowOperations["Service"]["stepAction"];
   /** The first submission of a sent transaction's hash fails. */
   failFirstSubmit?: boolean;
+}>;
+
+export type ScenarioOptions = Readonly<{
+  /** The connected wallet the page and the flow are shown; the mock connector's by default. */
+  connection?: NormalizedWalletState;
+  /** Draws the header's account pill beside the page. */
+  account?: boolean;
+  /**
+   * Runs under the Widget's own Router (`widgetRouterLayer`) on this window,
+   * which a scenario dispatches `beforeunload` on; a memory Router otherwise.
+   */
+  hostWindow?: EventTarget;
 }>;
 
 /**
  * Runs `body` with the Borrow page on `/borrow` under the real Transaction
  * Workflow service: the wallet answers each signature with the next of
- * `answers` (broadcasting once they run out); the API creates the action
- * and confirms what is sent. Records the actions created, the wallet's
- * requests, the workflows started and what was tracked.
+ * `answers` (broadcasting once they run out); the API creates the action,
+ * reports its `progress`, advances it by `stepAction`, and confirms what is
+ * sent.
+ * Records the actions created, the wallet's requests, the hashes submitted,
+ * the workflows started, the disconnects and what was tracked.
  */
 export const scenario = <A, E, R>(
   answers: ReadonlyArray<WalletAnswer>,
@@ -200,17 +248,23 @@ export const scenario = <A, E, R>(
   body: (
     world: Readonly<{
       play: AppPlay;
+      /** The memory Router's history; unused under the Widget's own Router. */
       history: Router.History & {
         readonly entries: () => ReadonlyArray<string>;
       };
       created: Effect.Effect<number>;
       requests: Effect.Effect<ReadonlyArray<string>>;
+      /** How many signed transactions' hashes were submitted. */
+      submitted: Effect.Effect<number>;
       started: Effect.Effect<number>;
       tracked: Effect.Effect<ReadonlyArray<string>>;
       /** Hashes registered after the flow let go of them (Held Hashes). */
       heldHashes: Effect.Effect<ReadonlyArray<string>>;
+      /** How many times the wallet was disconnected. */
+      logouts: Effect.Effect<number>;
     }>
-  ) => Effect.Effect<A, E, R>
+  ) => Effect.Effect<A, E, R>,
+  options: ScenarioOptions = {}
 ) =>
   Effect.gen(function* () {
     const queued = yield* Ref.make(answers);
@@ -218,6 +272,8 @@ export const scenario = <A, E, R>(
     const created = yield* Ref.make(0);
     const submissions = yield* Ref.make(0);
     const heldHashes = yield* Ref.make<ReadonlyArray<string>>([]);
+    const logouts = yield* Ref.make(0);
+    const progress = yield* Ref.make(api.progress ?? []);
     const kit = yield* makeTransactionWorkflowKit({
       wallet: ownerWalletState(owner),
       signing: {
@@ -228,6 +284,7 @@ export const scenario = <A, E, R>(
             ),
             Effect.flatten
           ),
+        logout: Ref.update(logouts, (count) => count + 1),
       },
       borrow: {
         executeAction: (command) =>
@@ -266,9 +323,10 @@ export const scenario = <A, E, R>(
               transactionHash: null,
             } as never)
           ),
+        // Each read answers the next state, the last one repeating.
         getAction: () =>
-          Effect.succeed(
-            api.settled ??
+          Ref.modify(progress, (all) => [
+            all[0] ??
               Schema.decodeSync(Action)(
                 createdAction({
                   status: "SUCCESS",
@@ -281,8 +339,10 @@ export const scenario = <A, E, R>(
                     }),
                   ],
                 })
-              )
-          ),
+              ),
+            all.length > 1 ? all.slice(1) : all,
+          ]),
+        ...(api.stepAction === undefined ? {} : { stepAction: api.stepAction }),
       },
     });
     const history = Router.memoryHistory("/borrow");
@@ -293,9 +353,9 @@ export const scenario = <A, E, R>(
     });
     const translator = standaloneTranslator();
     const root = Component.provide(
-      Component.provide(App, [
+      Component.provide(app(options.account === true), [
         { provider: WidgetInstanceState, props: () => ({ seed, translator }) },
-        TestWallet,
+        testWallet(options.connection ?? wallet),
       ]),
       Layer.mergeAll(
         Layer.succeed(WidgetConfigService, seed.service),
@@ -306,13 +366,26 @@ export const scenario = <A, E, R>(
         GeoBlockService.layer
       )
     );
+    const router =
+      options.hostWindow === undefined
+        ? Router.memory({ routes: BorrowFlowRoute, history, restore: false })
+        : widgetRouterLayer({ routes: BorrowFlowRoute, url: "/borrow" }).pipe(
+            Layer.provide(
+              Layer.succeed(HostWindow, options.hostWindow as Window)
+            )
+          );
     const services = Layer.mergeAll(
-      Router.memory({ routes: BorrowFlowRoute, history, restore: false }),
+      router,
       queries,
       TransactionExecutions.layer,
       RichErrorService.layer,
       TrackEvent.layer,
-      WalletChainSelection.layer.pipe(Layer.provideMerge(WalletModal.layer))
+      WalletChainSelection.layer.pipe(Layer.provideMerge(WalletModal.layer)),
+      Layer.succeed(
+        WalletClipboard,
+        WalletClipboard.of({ copyAddress: () => Effect.void })
+      ),
+      TestMediaQueries.layer
     ).pipe(Layer.provideMerge(kit.layer), Layer.provideMerge(TestHost.layer()));
     return yield* Effect.gen(function* () {
       const play = yield* HtmlPlay.make(root, Router.props(BorrowFlowRoute));
@@ -321,6 +394,7 @@ export const scenario = <A, E, R>(
         history,
         created: Ref.get(created),
         requests: Ref.get(requests),
+        submitted: Ref.get(submissions),
         started: Effect.map(
           kit.published,
           (events) =>
@@ -332,6 +406,7 @@ export const scenario = <A, E, R>(
           events.map(({ event }) => event)
         ),
         heldHashes: Ref.get(heldHashes),
+        logouts: Ref.get(logouts),
       });
     }).pipe(Effect.provide(services));
   }).pipe(Effect.scoped);

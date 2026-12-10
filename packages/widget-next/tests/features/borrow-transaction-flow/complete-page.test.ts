@@ -135,4 +135,26 @@ describe("Borrow Complete", () => {
         .toExist();
     })
   );
+
+  it.effect("names the asset a collateral toggle completed for", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf({
+        ...withdrawal,
+        review: {
+          ...withdrawal.review,
+          summary: {
+            ...withdrawal.review.summary,
+            action: "enableCollateral",
+            collateralTokenSymbol: "WETH",
+          },
+        } as BorrowReview,
+      });
+      s.loaded("positionData", [{ integration, position: account }])
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(Locator.text("WETH enabled as collateral"))
+        .toExist()
+        .expect(Locator.text("Withdrawal complete"))
+        .toBeAbsent();
+    })
+  );
 });

@@ -51,6 +51,7 @@ export const ownerWalletState = (scope: WalletScopeKey): WalletState => ({
 export type ScriptedWallet = Partial<
   Pick<
     WalletService["Service"],
+    | "logout"
     | "signMessage"
     | "signPermit"
     | "signTypedData"

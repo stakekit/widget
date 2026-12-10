@@ -237,6 +237,18 @@ describe("Yield flow Execution", () => {
       )
   );
 
+  it.effect("asks to approve the transaction in the named wallet", () =>
+    scenario(() =>
+      Effect.gen(function* () {
+        const flow = yield* withWorkflows([Effect.never]);
+        const play = yield* flow.stakeAndConfirm;
+        yield* play
+          .expect(Locator.testId("flow-steps-signature-prompt"))
+          .toHaveText(/transaction in Mock Connector/);
+      })
+    )
+  );
+
   it.effect("an unguarded Execution ends on Back without asking", () =>
     scenario((history) =>
       Effect.gen(function* () {
