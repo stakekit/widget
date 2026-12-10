@@ -1,0 +1,42 @@
+import type { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
+import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
+import type { ValidatorAddress } from "#legacy/domain/identity/identifiers.ts";
+import {
+  type BalanceDataKey,
+  getPositionBalanceDataKey,
+} from "#legacy/domain/portfolio/positions.ts";
+
+/**
+ * A deep link with `balanceId` targets only balances under that position key;
+ * without it, the first balance offering the pending action wins.
+ */
+export const findPendingActionDeepLinkTarget = ({
+  balanceId,
+  balances,
+  pendingActionType,
+  validator,
+}: {
+  readonly balanceId: BalanceDataKey | null;
+  readonly balances: ReadonlyArray<EarnBalance>;
+  readonly pendingActionType: YieldPendingActionType;
+  readonly validator: ValidatorAddress | null;
+}) => {
+  for (const balance of balances) {
+    if (balanceId && getPositionBalanceDataKey(balance) !== balanceId) continue;
+    if (
+      validator &&
+      balance.validator?.address !== validator &&
+      !balance.validators?.some((item) => item.address === validator)
+    ) {
+      continue;
+    }
+
+    const pendingAction = balance.pendingActions.find(
+      (item) => item.type === pendingActionType
+    );
+
+    if (pendingAction) return { balance, pendingAction };
+  }
+
+  return null;
+};

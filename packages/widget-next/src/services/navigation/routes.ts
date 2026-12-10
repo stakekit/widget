@@ -37,11 +37,14 @@ export const yieldRoutes = {
   EarnSteps: Route.make("/steps"),
   EarnComplete: Route.make("/complete"),
   Positions: Route.make("/positions"),
-  PositionDetails: Route.make(positionPath, { params: position }),
-  PositionSelectValidator: Route.make(
-    `${positionPath}/select-validator/:pendingActionType`,
-    { params: { ...position, pendingActionType: YieldPendingActionType } }
-  ),
+  /**
+   * A position's page; `selectValidator` opens the validator selection of
+   * the pending action of that type, as a pending-action deep link does.
+   */
+  PositionDetails: Route.make(positionPath, {
+    params: position,
+    search: { selectValidator: Schema.optional(YieldPendingActionType) },
+  }),
   /** Staking more into a position: an Enter intake, as Earn's Review. */
   PositionStakeReview: Route.make(`${positionPath}/stake/review`, {
     params: position,

@@ -22,7 +22,6 @@ const sharedPaths = [
   ["/complete", "EarnComplete"],
   ["/positions", "Positions"],
   [position, "PositionDetails"],
-  [`${position}/select-validator/CLAIM_REWARDS`, "PositionSelectValidator"],
   [`${position}/stake/review`, "PositionStakeReview"],
   [`${position}/stake/steps`, "PositionStakeSteps"],
   [`${position}/stake/complete`, "PositionStakeComplete"],

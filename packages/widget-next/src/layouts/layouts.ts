@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { MarketId } from "#legacy/domain/borrow/ids.ts";
 import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
 import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import type { InitParams } from "#legacy/services/wallet/init-params.ts";
 import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
 
 import {
@@ -22,7 +23,10 @@ import {
   CompactPositionsPage,
   PendingActionsCount,
 } from "../features/portfolio/pages.ts";
-import { CompactPositionDetailsPage } from "../features/position-details/pages.ts";
+import {
+  CompactPositionDetailsPage,
+  DashboardPositionDetailsPage,
+} from "../features/position-details/pages.ts";
 import { trackEvent } from "../features/tracking/views.ts";
 import {
   type HeaderWalletControls,
@@ -138,6 +142,8 @@ const layoutFrame = <M, R = never, RH = never>(
     path: string;
     page: string;
     mountAnimation: Readonly<{ finished: boolean; revealReady: boolean }>;
+    /** The init params a deep link names, led to once the mount is done. */
+    initParams: InitParams;
     header?: View.Content<M, RH> | undefined;
     onRevealed: M;
     onExitComplete: M;
@@ -158,15 +164,27 @@ const layoutFrame = <M, R = never, RH = never>(
     brandName: props.brandName,
     header: options.header,
     // The shell's owners sit above the routes, so their state outlives a page.
-    page: shellOwners(h, () =>
-      PageTransition(h, {
-        pageKey: options.page,
-        variant: "rise",
-        mode: "wait",
-        fill: true,
-        onExitComplete: options.onExitComplete,
-        page: options.drawPage,
-      })
+    page: shellOwners(
+      h,
+      {
+        link: {
+          yieldId: options.initParams.yieldId,
+          balanceId: options.initParams.balanceId,
+          pendingaction: options.initParams.pendingaction,
+          validator: options.initParams.validator,
+        },
+        wallet: props.walletScope,
+        ready: options.mountAnimation.finished,
+      },
+      () =>
+        PageTransition(h, {
+          pageKey: options.page,
+          variant: "rise",
+          mode: "wait",
+          fill: true,
+          onExitComplete: options.onExitComplete,
+          page: options.drawPage,
+        })
     ),
   });
 };
@@ -233,15 +251,34 @@ const tabRoutes: Readonly<Record<DetailsTab, CompactRoute>> = {
   activity: CompactRoute.Activity(),
 };
 
-/** The position a route shows the page of; null for any other route. */
-const positionOf = (route: CompactRoute | DashboardRoute) => {
+/**
+ * The position a route shows the page of, with the validator selection it
+ * opens; null for any other route. In the Dashboard Layout a position's
+ * flows show in its page (`flowActive`).
+ */
+const positionOf = (
+  route: CompactRoute | DashboardRoute,
+  layout: "Compact" | "Dashboard"
+) => {
   switch (route._tag) {
     case "PositionDetails":
-    case "PositionSelectValidator":
       return {
-        integrationId: route.params.integrationId,
-        balanceId: route.params.balanceId,
+        ...route.params,
+        selectValidator: route.search.selectValidator ?? null,
+        flowActive: false,
       };
+    case "PositionStakeReview":
+    case "PositionStakeSteps":
+    case "PositionStakeComplete":
+    case "PositionExitReview":
+    case "PositionExitSteps":
+    case "PositionExitComplete":
+    case "PositionManageReview":
+    case "PositionManageSteps":
+    case "PositionManageComplete":
+      return layout === "Dashboard"
+        ? { ...route.params, selectValidator: null, flowActive: true }
+        : null;
     default:
       return null;
   }
@@ -276,12 +313,12 @@ const yieldFlowRouteOf = (
  */
 const yieldFlowPage = <M>(
   h: Html.H<M>,
-  page: string,
   route: CompactRoute | DashboardRoute,
   owner: WalletScopeKey | null
 ) => {
   const flowRoute = yieldFlowRouteOf(route);
   if (flowRoute === null) return null;
+  const page = compactPages[flowRoute._tag];
   const position =
     "integrationId" in flowRoute.params
       ? `:${flowRoute.params.integrationId}/${flowRoute.params.balanceId}`
@@ -507,19 +544,14 @@ export const CompactLayoutNoDeps = Html.component({
         page: tabPage(tab),
       }),
     ];
-    const position = positionOf(route);
+    const position = positionOf(route, "Compact");
     const positionPage =
       position !== null &&
       CompactPositionDetailsPage(h, {
         key: `position:${position.integrationId}/${position.balanceId}`,
         props: position,
       });
-    const flowPage = yieldFlowPage(
-      h,
-      compactPages[route._tag],
-      route,
-      h.props.walletScope
-    );
+    const flowPage = yieldFlowPage(h, route, h.props.walletScope);
     const actionPage = activityActionPage(h, route);
     return layoutFrame(h, h.props, {
       width: "narrow",
@@ -527,6 +559,7 @@ export const CompactLayoutNoDeps = Html.component({
       path: CompactRoute.printPath(route),
       page: compactPages[route._tag],
       mountAnimation,
+      initParams: instance.initParams,
       header: compactHeader(h, {
         translator,
         onBack: tab === null ? CompactMessage.PressedBack() : undefined,
@@ -599,8 +632,31 @@ type DashboardPage = View.Input<
     | ReturnType<typeof BorrowPage<DashboardMessage>>
     | ReturnType<typeof BorrowPositionPage<DashboardMessage>>
     | ReturnType<typeof yieldFlowPage<DashboardMessage>>
+    | ReturnType<typeof dashboardPositionPage>
   >
 >;
+
+/**
+ * A position's page in the Dashboard Layout, with the flow its route runs
+ * in its left column.
+ */
+const dashboardPositionPage = (
+  h: Html.H<DashboardMessage>,
+  route: DashboardRoute,
+  owner: WalletScopeKey | null
+) => {
+  const position = positionOf(route, "Dashboard");
+  return (
+    position !== null &&
+    DashboardPositionDetailsPage(h, {
+      key: `position:${position.integrationId}/${position.balanceId}`,
+      props: position,
+      slots: {
+        flow: yieldFlowPage(h, route, owner),
+      },
+    })
+  );
+};
 
 const BorrowPositionParams = Schema.Struct({
   marketId: MarketId,
@@ -744,6 +800,7 @@ export const DashboardLayoutNoDeps = Html.component({
       path: DashboardRoute.printPath(route),
       page: dashboardPages[route._tag],
       mountAnimation: h.reads.mountAnimation,
+      initParams: h.reads.instance.initParams,
       header: dashboardHeader(
         h,
         headerWalletControls({
@@ -756,8 +813,11 @@ export const DashboardLayoutNoDeps = Html.component({
       onExitComplete: DashboardMessage.ExitedPages(),
       drawPage: (page): DashboardPage => {
         if (page === "borrow") return BorrowPage(h);
+        if (page === "position-details") {
+          return dashboardPositionPage(h, route, h.props.walletScope);
+        }
         if (page.startsWith("flow:")) {
-          return yieldFlowPage(h, page, route, h.props.walletScope);
+          return yieldFlowPage(h, route, h.props.walletScope);
         }
         if (page === "borrow-position" && borrowPosition !== null) {
           return BorrowPositionPage(h, {

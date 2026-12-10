@@ -185,17 +185,24 @@ describe("Changing validator", () => {
     worker,
   }) => {
     const base = await setupJailedPosition(worker);
-    // Only a search by name finds Figment, and its answer takes a while.
+    // Only a search by name finds Figment, and its answer takes a while; a
+    // lookup of its address, as a Review naming it reads it, finds it too.
+    const figment = "0x3333333333333333333333333333333333333333";
     worker.use(
       http.get(
         yieldApiRoute("/v1/yields/:yieldId/validators"),
         async ({ request }) => {
-          if (!new URL(request.url).searchParams.get("name")) return;
+          const params = new URL(request.url).searchParams;
+          const lookedUp = params
+            .getAll("addresses")
+            .flatMap((value) => value.split(","))
+            .includes(figment);
+          if (!params.get("name") && !lookedUp) return;
           await delay(200);
           return HttpResponse.json({
             items: [
               yieldApiValidatorFixture({
-                address: "0x3333333333333333333333333333333333333333",
+                address: figment,
                 name: "Figment",
               }),
             ],

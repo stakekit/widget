@@ -74,6 +74,7 @@ import { YieldProviders } from "../queries/yield-provider/yield-provider.ts";
 import { YieldRewardsSummary } from "../queries/yield-rewards-summary/yield-rewards-summary.ts";
 import { WidgetConfigService } from "../services/config/widget-config.ts";
 import { RichErrorService } from "../services/errors/rich-error-service.ts";
+import { DeepLinkCoordinator } from "../services/navigation/deep-link-coordinator.ts";
 import { TransactionExecutions } from "../services/transaction-workflow/transaction-executions.ts";
 import { WidgetTranslation } from "../services/translation/widget-translation.ts";
 import { walletSdkReleaseLayer } from "./wallet-sdk-release.ts";
@@ -144,6 +145,7 @@ export const instanceLayer = (() => {
     GeoBlockService.layer,
     RevealedBalances.layer,
     WidgetPersistence.layer,
+    DeepLinkCoordinator.layer,
     TrackEvent.layer.pipe(Layer.provideMerge(tracking)),
     WidgetTranslation.layer,
     WidgetDomainEvents.layer,

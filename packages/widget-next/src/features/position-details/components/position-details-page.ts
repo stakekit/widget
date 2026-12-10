@@ -18,6 +18,7 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
 import { YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
 import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
@@ -43,6 +44,7 @@ import {
 import { trackPageOf } from "../../tracking/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
+import { PositionActions } from "./position-actions.ts";
 import {
   positionDetailsQueries,
   positionDetailsSources,
@@ -134,6 +136,19 @@ const PositionDetailsModel = Schema.Struct({
 });
 export type PositionDetailsModel = typeof PositionDetailsModel.Type;
 
+const PositionDetailsProps = Schema.Struct({
+  integrationId: YieldId,
+  balanceId: BalanceDataKey,
+  /** A deep-linked pending action whose validators are to be chosen. */
+  selectValidator: Schema.NullOr(YieldPendingActionType),
+  /**
+   * A flow started from the position runs in the page (the Dashboard's left
+   * column, `flow` slot): the page keeps its pane meanwhile.
+   */
+  flowActive: Schema.Boolean,
+});
+type PositionDetailsProps = typeof PositionDetailsProps.Type;
+
 /** The routes a position's page leaves for. */
 const PositionDetailsRoute = Route.union({ Positions: yieldRoutes.Positions });
 
@@ -142,7 +157,8 @@ const clockInterval = "1 minute";
 
 export const positionDetailsPage = Html.component({
   name: "PositionDetailsPage",
-  props: Schema.Struct({ integrationId: YieldId, balanceId: BalanceDataKey }),
+  props: PositionDetailsProps,
+  slots: ["flow"],
   model: PositionDetailsModel,
   message: PositionDetailsMessage,
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
@@ -306,12 +322,35 @@ export const positionDetailsPageSubscriptions =
         )
       ),
       sources.page._tag === "PositionLost" &&
+        !props.flowActive &&
         Subscription.make(
           "position-lost",
           `${props.integrationId}/${props.balanceId}`,
           () => Stream.make(PositionDetailsMessage.LostPosition())
         ),
     ];
+  });
+
+/**
+ * The position's actions as its page places them: they tick with the page's
+ * clock and reveal confidential balances through the page.
+ */
+export const positionActionsOf = (
+  h: Html.H<PositionDetailsMessage>,
+  props: PositionDetailsProps,
+  model: PositionDetailsModel
+) =>
+  PositionActions(h, {
+    key: "position-actions",
+    props: {
+      integrationId: props.integrationId,
+      balanceId: props.balanceId,
+      now: model.now,
+      selectValidator: props.selectValidator,
+      revealing: model.reveal === "revealing",
+      revealFailed: model.reveal === "failed",
+    },
+    onEmit: { PressedReveal: () => PositionDetailsMessage.PressedReveal() },
   });
 
 export const positionDetailsPageLayer = [

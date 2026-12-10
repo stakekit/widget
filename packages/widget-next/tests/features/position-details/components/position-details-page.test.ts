@@ -34,6 +34,8 @@ import {
 const props = {
   integrationId: positionYield.id,
   balanceId: "default",
+  selectValidator: null,
+  flowActive: false,
 } as const;
 const offline = new ApiRequestError({
   cause: new Error("offline"),

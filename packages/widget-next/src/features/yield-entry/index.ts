@@ -10,6 +10,7 @@ export {
 } from "./model/network-fee.ts";
 export { getNetworkFeeNotes } from "./model/network-fee-notes.ts";
 export {
+  getYieldAmountConstraints,
   getYieldEntrySimulations,
   projectYieldEntry,
   type YieldEntryCtaBlocker,

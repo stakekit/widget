@@ -57,7 +57,6 @@ const guards = <R>(
 const earnFlow = ["EarnReview", "EarnSteps", "EarnComplete"] as const;
 const positionRoutes = [
   "PositionDetails",
-  "PositionSelectValidator",
   "PositionStakeReview",
   "PositionStakeSteps",
   "PositionStakeComplete",

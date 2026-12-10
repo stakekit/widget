@@ -28,7 +28,6 @@ const sharedPages = {
   EarnSteps: "flow:Earn",
   EarnComplete: "flow:Earn",
   PositionDetails: "position-details",
-  PositionSelectValidator: "position-details",
   PositionStakeReview: "flow:PositionStake",
   PositionStakeSteps: "flow:PositionStake",
   PositionStakeComplete: "flow:PositionStake",
@@ -49,10 +48,22 @@ const sharedPages = {
 export const compactPages: Readonly<Record<CompactRoute["_tag"], PageKey>> =
   sharedPages;
 
-/** The Dashboard Layout's route table, one entry per route of its union. */
+/**
+ * The Dashboard Layout's route table, one entry per route of its union. A
+ * position's flows run in its page's left column, so they keep its page.
+ */
 export const dashboardPages: Readonly<Record<DashboardRoute["_tag"], PageKey>> =
   {
     ...sharedPages,
+    PositionStakeReview: "position-details",
+    PositionStakeSteps: "position-details",
+    PositionStakeComplete: "position-details",
+    PositionExitReview: "position-details",
+    PositionExitSteps: "position-details",
+    PositionExitComplete: "position-details",
+    PositionManageReview: "position-details",
+    PositionManageSteps: "position-details",
+    PositionManageComplete: "position-details",
     Borrow: "borrow",
     BorrowReview: "flow:BorrowEntry",
     BorrowSteps: "flow:BorrowEntry",

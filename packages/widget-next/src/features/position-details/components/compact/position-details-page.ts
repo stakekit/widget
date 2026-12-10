@@ -14,6 +14,7 @@ import {
   positionDetailsPageInit,
   positionDetailsPageLayer,
   PositionDetailsMessage,
+  positionActionsOf,
   positionDetailsPageSubscriptions,
   positionDetailsPageUpdate,
 } from "../position-details-page.ts";
@@ -22,8 +23,9 @@ import { PositionCards, PositionHeader } from "../position-sections.ts";
 
 /**
  * A position's page in the Compact Layout, in the Dashboard's order: the
- * header, the summary card, then the position's other cards, 16px apart as
- * in the Dashboard's details pane.
+ * header, the summary card, the actions (exiting, entering further and the
+ * pending actions), then the position's other cards, 16px apart as in the
+ * Dashboard's details pane.
  */
 export const PositionDetailsPageNoDeps = positionDetailsPage.make({
   init: positionDetailsPageInit,
@@ -62,6 +64,7 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
               onEarnedInfo: (open) =>
                 PositionDetailsMessage.ToggledEarnedInfo({ open }),
             }),
+            positionActionsOf(h, h.props, model),
             Stack(h, { gap: 16 }).children(
               ...PositionCards(h, {
                 model,

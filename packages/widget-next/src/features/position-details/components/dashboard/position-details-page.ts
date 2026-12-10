@@ -14,6 +14,7 @@ import {
   positionDetailsPageInit,
   positionDetailsPageLayer,
   PositionDetailsMessage,
+  positionActionsOf,
   positionDetailsPageSubscriptions,
   positionDetailsPageUpdate,
 } from "../position-details-page.ts";
@@ -24,9 +25,10 @@ import { PositionCards, PositionHeader } from "../position-sections.ts";
  * A position's own page in the Dashboard Layout, laid out as the Earn tab
  * is: its actions on the left, and on the right the position as cards: its
  * summary, its validators, its Campaign rewards, its Details and the
- * yield's facts. The trail back to the positions list always leads the
- * page; a page that failed to load shows the failure in the right pane
- * under it.
+ * yield's facts. A flow started from an action runs its Review, Steps and
+ * Complete in the left column (the `flow` slot) while the right keeps the
+ * position. The trail back to the positions list always leads the page; a
+ * page that failed to load shows the failure in the right pane under it.
  */
 export const PositionDetailsPageNoDeps = positionDetailsPage.make({
   init: positionDetailsPageInit,
@@ -41,8 +43,9 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
       now: model.now,
     });
     const overview = positionOverview({ sources, t, locale, now: model.now });
+    const { flowActive } = h.props;
     const layout = resolvePositionDetailsPageLayout({
-      flowActive: false,
+      flowActive,
       page: sources.page,
     });
     // The page leaves for the positions list.
@@ -50,13 +53,19 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
 
     const showsActions = layout === "Actions";
     // Off a flow the header names the position, so the trail stops at its
-    // root, and back returns to the positions list.
+    // root. Off a flow, back returns to the positions list however the page
+    // was reached; in a flow, it steps back through it to the position.
     const head = [
       PositionPageHeader(h, {
         key: "position-page-header",
-        props: { back: "PositionsList", title: null },
+        props: flowActive
+          ? {
+              back: "History",
+              title: sources.integration?.metadata.name ?? null,
+            }
+          : { back: "PositionsList", title: null },
       }),
-      PositionHeader(h, { sources, configuration, translator }),
+      !flowActive && PositionHeader(h, { sources, configuration, translator }),
     ];
     // One side of the split view: its actions or its facts, 16px apart, the
     // gap between the right side's cards.
@@ -64,7 +73,14 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
 
     return SplitView(h, {
       secondaryLabel: t("split_view.details"),
-      primary: showsActions ? pane().children(...head) : undefined,
+      primary: showsActions
+        ? pane().children(
+            ...head,
+            Stack(h, { grow: true, gap: 32, justify: "between" }).children(
+              flowActive ? h.slots.flow : positionActionsOf(h, h.props, model)
+            )
+          )
+        : undefined,
       secondary: pane().children(
         ...(showsActions ? [] : head),
         sources.page._tag === "Failed"
