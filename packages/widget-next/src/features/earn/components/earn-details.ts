@@ -1,11 +1,14 @@
 import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Subscription, UiSchema } from "effect/ui";
+import { type Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { HistoryPeriod } from "#legacy/domain/portfolio/models.ts";
+import {
+  HistoryPeriod,
+  type HistoryPoint,
+} from "#legacy/domain/portfolio/models.ts";
 
 import {
   loadedCampaignsByYield,
@@ -26,6 +29,7 @@ import {
   delayedBusyTiming,
   settleDelayedBusy,
 } from "../../../shared/delayed-busy.ts";
+import { identityMemo } from "../../../shared/identity-memo.ts";
 import {
   Card,
   EmptyState,
@@ -83,12 +87,20 @@ const Validator = held<EarnValidator>(
   (value) => "address" in value && "key" in value
 );
 
-/** A chart's series, kept for the yield it belongs to. */
-const HeldSeries = Schema.NullOr(
-  held<Readonly<{ yieldId: string; series: YieldHistorySeries }>>(
-    (value) => "yieldId" in value && "series" in value
-  )
+/**
+ * What a chart last showed of its Yield: the period its points belong to,
+ * whether any period drew (the section stays while another has too few
+ * points) and whether its load failed. The points stay in the query.
+ */
+const Shown = Schema.NullOr(
+  Schema.Struct({
+    yieldId: Schema.String,
+    period: HistoryPeriod,
+    drawn: Schema.Boolean,
+    failed: Schema.Boolean,
+  })
 );
+type Shown = typeof Shown.Type;
 
 const Chart = Schema.Literals(["rate", "tvl"]);
 type Chart = typeof Chart.Type;
@@ -111,28 +123,127 @@ const defaultPeriod: HistoryPeriod = "90d";
 const intervalOf = (period: HistoryPeriod): "day" | "week" =>
   period === "1y" || period === "all" ? "week" : "day";
 
-type HeldSeries = typeof HeldSeries.Type;
+/** A history read: a page of one Yield's items. */
+type HistoryPage = Readonly<{
+  yieldId: string;
+  items: ReadonlyArray<unknown>;
+}>;
 
-/** A chart's series, while it belongs to the Yield shown. */
-const seriesFor = (held: HeldSeries, yieldId: string | undefined) =>
-  held !== null && held.yieldId === yieldId ? held.series : null;
+const ratePoints = identityMemo(
+  (items: ReadonlyArray<RateHistoryItem>): ReadonlyArray<HistoryPoint> =>
+    toHistoryPoints(items, toRewardRateHistoryChartPoint)
+);
+const tvlPoints = identityMemo(
+  (items: ReadonlyArray<TvlHistoryItem>): ReadonlyArray<HistoryPoint> =>
+    toHistoryPoints(items, toTvlHistoryChartPoint)
+);
+type RateHistoryItem = Parameters<typeof toRewardRateHistoryChartPoint>[0];
+type TvlHistoryItem = Parameters<typeof toTvlHistoryChartPoint>[0];
+
+/**
+ * A chart's series, read through its query: the selected period's points
+ * once they load. Over new args a query keeps its last Success, waiting:
+ * those points stay on screen with the period `shown` says they belong to
+ * (`resolveYieldHistorySeries`).
+ */
+const seriesOf = <Page extends HistoryPage, E>(
+  result: AsyncResult.AsyncResult<Page, E>,
+  pointsOf: (page: Page) => ReadonlyArray<HistoryPoint>,
+  shown: Shown,
+  yieldId: string,
+  period: HistoryPeriod
+): YieldHistorySeries => {
+  const own = shown !== null && shown.yieldId === yieldId ? shown : null;
+  const page = Option.getOrNull(AsyncResult.value(result));
+  const points =
+    page !== null && page.yieldId === yieldId ? pointsOf(page) : null;
+  const kept =
+    points !== null && result.waiting && own !== null && own.period !== period;
+  return resolveYieldHistorySeries({
+    hasFailed: AsyncResult.isFailure(result),
+    isWaiting: result.waiting,
+    period,
+    points: kept ? null : points,
+    previous: own && {
+      hasDisplayedPoints: own.drawn,
+      hasFailed: own.failed,
+      isLoading: false,
+      isRefreshing: false,
+      period: own.period,
+      points: kept && !own.failed ? points : [],
+    },
+  });
+};
+
+type HistoryResult<Q> = AsyncResult.AsyncResult<
+  Query.Success<Q>,
+  Query.Error<Q>
+>;
+
+type ChartReads = Readonly<{
+  model: Readonly<{
+    ratePeriod: HistoryPeriod;
+    tvlPeriod: HistoryPeriod;
+    rateShown: Shown;
+    tvlShown: Shown;
+  }>;
+  props: Readonly<{ yieldDto: EarnYieldWithProvider | null }>;
+  queries: Readonly<{
+    rateHistory?: HistoryResult<typeof YieldRewardRateHistory>;
+    tvlHistory?: HistoryResult<typeof YieldTvlHistory>;
+  }>;
+}>;
+
+/** `chart`'s series for the Yield shown; null without one. */
+const chartSeries = (
+  chart: Chart,
+  { model, props, queries }: ChartReads
+): YieldHistorySeries | null => {
+  const yieldDto = props.yieldDto;
+  if (yieldDto === null) return null;
+  return chart === "rate"
+    ? seriesOf(
+        queries.rateHistory ?? AsyncResult.initial(),
+        (page) => ratePoints(page.items),
+        model.rateShown,
+        yieldDto.id,
+        model.ratePeriod
+      )
+    : seriesOf(
+        queries.tvlHistory ?? AsyncResult.initial(),
+        (page) => tvlPoints(page.items),
+        model.tvlShown,
+        yieldDto.id,
+        model.tvlPeriod
+      );
+};
+
+/** What a chart shows of `series`, kept across its next period's load. */
+const shownOf = (
+  series: YieldHistorySeries | null,
+  yieldId: string | undefined
+): Shown =>
+  series === null || yieldId === undefined
+    ? null
+    : {
+        yieldId,
+        period: series.period,
+        drawn: series.hasDisplayedPoints,
+        failed: series.hasFailed,
+      };
 
 /**
  * What a chart's busy chrome waits on: the load of its period over the
  * points it keeps showing.
  */
 const busyWaitOf = (
-  held: HeldSeries,
-  yieldId: string | undefined,
+  series: YieldHistorySeries | null,
   period: HistoryPeriod
-): BusyWait => {
-  const series = seriesFor(held, yieldId);
-  return {
-    // The points on screen are another period's until the selected one loads.
-    busy: series !== null && (series.isRefreshing || series.period !== period),
-    key: period,
-  };
-};
+): BusyWait => ({
+  // The points on screen are another period's until the selected one loads.
+  busy: series !== null && (series.isRefreshing || series.period !== period),
+  key: period,
+});
 
 const historyArgs = (
   yieldDto: EarnYieldWithProvider | null,
@@ -162,8 +273,8 @@ export const EarnDetails = Html.component({
     now: Schema.NullOr(Schema.DateTimeUtc),
     ratePeriod: HistoryPeriod,
     tvlPeriod: HistoryPeriod,
-    rateSeries: HeldSeries,
-    tvlSeries: HeldSeries,
+    rateShown: Shown,
+    tvlShown: Shown,
     /** Each chart's busy chrome, shown only past a delay (`shared/delayed-busy`). */
     rateBusy: DelayedBusy,
     tvlBusy: DelayedBusy,
@@ -193,8 +304,8 @@ export const EarnDetails = Html.component({
     now: null,
     ratePeriod: defaultPeriod,
     tvlPeriod: defaultPeriod,
-    rateSeries: null,
-    tvlSeries: null,
+    rateShown: null,
+    tvlShown: null,
     rateBusy: null,
     tvlBusy: null,
     // The facts open with the details, as they always did.
@@ -203,108 +314,79 @@ export const EarnDetails = Html.component({
   }),
   update: {
     Ticked: ($, { now }) => $.evolve({ now }),
-    // Another period is another wait: its chrome has to wait again.
+    // Another period is another wait: its chrome has to wait again. The
+    // points on screen stay, with the period they belong to.
     ChangedPeriod: ($, { chart, period }) => {
-      const yieldId = $.props.yieldDto?.id;
+      const series = chartSeries(chart, $);
+      const shown = shownOf(series, $.props.yieldDto?.id);
       return chart === "rate"
         ? $.evolve({
             ratePeriod: period,
+            rateShown: shown,
             rateBusy: settleDelayedBusy(
               $.model.rateBusy,
-              busyWaitOf($.model.rateSeries, yieldId, period)
+              busyWaitOf(series, period)
             ),
           })
         : $.evolve({
             tvlPeriod: period,
+            tvlShown: shown,
             tvlBusy: settleDelayedBusy(
               $.model.tvlBusy,
-              busyWaitOf($.model.tvlSeries, yieldId, period)
+              busyWaitOf(series, period)
             ),
           });
     },
-    // Keeps the points on screen, and the period they belong to, while
-    // another period loads (`resolveYieldHistorySeries`).
     ChangedHistory: ($, { chart }) => {
-      const yieldDto = $.props.yieldDto;
-      if (yieldDto === null) return $.model;
-      const held = chart === "rate" ? $.model.rateSeries : $.model.tvlSeries;
-      const previous = held?.yieldId === yieldDto.id ? held.series : null;
-      const series = (() => {
-        if (chart === "rate") {
-          const result = $.queries.rateHistory;
-          return resolveYieldHistorySeries({
-            hasFailed: AsyncResult.isFailure(result),
-            isWaiting: result.waiting,
-            period: $.model.ratePeriod,
-            points: Option.getOrNull(
-              Option.map(AsyncResult.value(result), (page) =>
-                toHistoryPoints(page.items, toRewardRateHistoryChartPoint)
-              )
-            ),
-            previous,
-          });
-        }
-        const result = $.queries.tvlHistory;
-        return resolveYieldHistorySeries({
-          hasFailed: AsyncResult.isFailure(result),
-          isWaiting: result.waiting,
-          period: $.model.tvlPeriod,
-          points: Option.getOrNull(
-            Option.map(AsyncResult.value(result), (page) =>
-              toHistoryPoints(page.items, toTvlHistoryChartPoint)
-            )
-          ),
-          previous,
-        });
-      })();
-      const next = { yieldId: yieldDto.id, series };
+      const series = chartSeries(chart, $);
+      const shown = shownOf(series, $.props.yieldDto?.id);
       return chart === "rate"
         ? $.evolve({
-            rateSeries: next,
+            rateShown: shown,
             rateBusy: settleDelayedBusy(
               $.model.rateBusy,
-              busyWaitOf(next, yieldDto.id, $.model.ratePeriod)
+              busyWaitOf(series, $.model.ratePeriod)
             ),
           })
         : $.evolve({
-            tvlSeries: next,
+            tvlShown: shown,
             tvlBusy: settleDelayedBusy(
               $.model.tvlBusy,
-              busyWaitOf(next, yieldDto.id, $.model.tvlPeriod)
+              busyWaitOf(series, $.model.tvlPeriod)
             ),
           });
     },
     BusyOutlived: ($, { chart, key }) => {
-      const yieldId = $.props.yieldDto?.id;
+      const series = chartSeries(chart, $);
       return chart === "rate"
         ? $.evolve({
             rateBusy: busyOutlivedDelay(
               $.model.rateBusy,
-              busyWaitOf($.model.rateSeries, yieldId, $.model.ratePeriod),
+              busyWaitOf(series, $.model.ratePeriod),
               key
             ),
           })
         : $.evolve({
             tvlBusy: busyOutlivedDelay(
               $.model.tvlBusy,
-              busyWaitOf($.model.tvlSeries, yieldId, $.model.tvlPeriod),
+              busyWaitOf(series, $.model.tvlPeriod),
               key
             ),
           });
     },
     BusyHeld: ($, { chart }) => {
-      const yieldId = $.props.yieldDto?.id;
+      const series = chartSeries(chart, $);
       return chart === "rate"
         ? $.evolve({
             rateBusy: busyHeldLongEnough(
               $.model.rateBusy,
-              busyWaitOf($.model.rateSeries, yieldId, $.model.ratePeriod)
+              busyWaitOf(series, $.model.ratePeriod)
             ),
           })
         : $.evolve({
             tvlBusy: busyHeldLongEnough(
               $.model.tvlBusy,
-              busyWaitOf($.model.tvlSeries, yieldId, $.model.tvlPeriod)
+              busyWaitOf(series, $.model.tvlPeriod)
             ),
           });
     },
@@ -315,7 +397,7 @@ export const EarnDetails = Html.component({
       return $.model.factTip === id ? $.evolve({ factTip: null }) : $.model;
     },
   },
-  subscriptions: ({ model, props }) => [
+  subscriptions: ({ model, props, queries }) => [
     Subscription.make(
       "presentation-clock",
       Stream.fromEffectSchedule(DateTime.now, Schedule.spaced("1 minute")).pipe(
@@ -323,19 +405,14 @@ export const EarnDetails = Html.component({
       )
     ),
     ...charts.map((chart) => {
-      const { busy, held, period } =
+      const { busy, period } =
         chart === "rate"
-          ? {
-              busy: model.rateBusy,
-              held: model.rateSeries,
-              period: model.ratePeriod,
-            }
-          : {
-              busy: model.tvlBusy,
-              held: model.tvlSeries,
-              period: model.tvlPeriod,
-            };
-      const wait = busyWaitOf(held, props.yieldDto?.id, period);
+          ? { busy: model.rateBusy, period: model.ratePeriod }
+          : { busy: model.tvlBusy, period: model.tvlPeriod };
+      const wait = busyWaitOf(
+        chartSeries(chart, { model, props, queries }),
+        period
+      );
       const timer = delayedBusyTimer(busy, wait);
       // Keyed by the wait: a new period restarts its timer.
       return (
@@ -388,8 +465,9 @@ export const EarnDetails = Html.component({
       onOpenChange: (id: string, open: boolean) =>
         Msg.ChangedFactTip({ id, open }),
     };
-    const rateSeries = seriesFor(model.rateSeries, yieldDto.id);
-    const tvlSeries = seriesFor(model.tvlSeries, yieldDto.id);
+    const reads = { model, props: h.props, queries: h.queries };
+    const rateSeries = chartSeries("rate", reads);
+    const tvlSeries = chartSeries("tvl", reads);
     return Stack(h, { gap: 16 }).children(
       YieldDetailsHeader(h, {
         headerBadges: details.headerBadges,
@@ -425,7 +503,7 @@ export const EarnDetails = Html.component({
           series: rateSeries,
           busy: delayedBusyShows(
             model.rateBusy,
-            busyWaitOf(model.rateSeries, yieldDto.id, model.ratePeriod)
+            busyWaitOf(rateSeries, model.ratePeriod)
           ),
           period: model.ratePeriod,
           onPeriod: (period) => Msg.ChangedPeriod({ chart: "rate", period }),
@@ -448,7 +526,7 @@ export const EarnDetails = Html.component({
           series: tvlSeries,
           busy: delayedBusyShows(
             model.tvlBusy,
-            busyWaitOf(model.tvlSeries, yieldDto.id, model.tvlPeriod)
+            busyWaitOf(tvlSeries, model.tvlPeriod)
           ),
           period: model.tvlPeriod,
           onPeriod: (period) => Msg.ChangedPeriod({ chart: "tvl", period }),
