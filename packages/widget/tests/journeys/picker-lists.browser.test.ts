@@ -7,7 +7,7 @@ import {
 } from "../fixtures/index.ts";
 import type { TokenDto } from "../generated/legacy-api-types.ts";
 import { legacyApiRoute, yieldApiRoute } from "../mocks/api-routes.ts";
-import { changesOver, frames, rowsCover } from "../support/list-rows.ts";
+import { frames, rowsCover, settles } from "../support/list-rows.ts";
 import { type MountedWidget, mountWidget } from "./support/mount-widget.ts";
 import {
   describe,
@@ -143,23 +143,23 @@ const coverOnOpen = async (app: MountedWidget, open: () => Promise<void>) => {
  */
 const scrollThrough = async (scroller: HTMLElement, step: number) => {
   const end = scroller.scrollHeight - scroller.clientHeight;
-  const landed: Array<readonly [number, number, number, number]> = [];
+  const landed: Array<readonly [number, number, number, boolean]> = [];
   for (let top = step; top < Math.min(end, step * 12); top += step) {
     scroller.scrollTop = top;
     await frames(3);
-    const changes = await changesOver(scroller, 10);
+    const rested = await settles(scroller);
     landed.push([
       top,
       Math.round(scroller.scrollTop),
       rowsCover(scroller),
-      changes,
+      rested,
     ]);
   }
   return landed;
 };
 
-const settled = (landed: ReadonlyArray<readonly [number, ...Array<number>]>) =>
-  landed.map(([top]) => [top, top, 1, 0]);
+const settled = (landed: ReadonlyArray<readonly [number, ...Array<unknown>]>) =>
+  landed.map(([top]) => [top, top, 1, true]);
 
 describe("Picker lists", () => {
   it(
@@ -189,7 +189,7 @@ describe("Picker lists", () => {
         await userEvent.type(field, search);
         await userEvent.clear(field);
         await expect.poll(() => rowsCover(scroller)).toBe(1);
-        expect(await changesOver(scroller, 10)).toBe(0);
+        expect(await settles(scroller)).toBe(true);
 
         // Closed and opened again at once: its rows show from the start.
         await userEvent.keyboard("{Escape}");

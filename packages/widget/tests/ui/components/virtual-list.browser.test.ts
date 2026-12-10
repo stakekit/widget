@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { userEvent } from "vitest/browser";
 
 import { VirtualListCases } from "../../../src/ui/components/virtual-list.cases.ts";
-import { changesOver, frames, rowsCover } from "../../support/list-rows.ts";
+import { frames, rowsCover, settles } from "../../support/list-rows.ts";
 import { mountCase } from "../../support/mount-view.ts";
 import { focusedElement, step } from "../../support/overlay-stage.ts";
 
@@ -90,19 +90,19 @@ describe("VirtualList", () => {
         // each step stays put, rows fill the list's box, and the list
         // settles rather than drawing again and again.
         const end = list.scrollHeight - list.clientHeight;
-        const landed: Array<readonly [number, number, number, number]> = [];
+        const landed: Array<readonly [number, number, number, boolean]> = [];
         for (let top = 100; top < end; top += 100) {
           list.scrollTop = top;
           yield* step(() => frames(3));
-          const changes = yield* step(() => changesOver(list, 10));
+          const rested = yield* step(() => settles(list));
           landed.push([
             top,
             Math.round(list.scrollTop),
             rowsCover(list),
-            changes,
+            rested,
           ]);
         }
-        expect(landed).toEqual(landed.map(([top]) => [top, top, 1, 0]));
+        expect(landed).toEqual(landed.map(([top]) => [top, top, 1, true]));
       })
   );
 

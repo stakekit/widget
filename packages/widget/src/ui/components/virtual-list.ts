@@ -382,10 +382,10 @@ export const VirtualList = <M, T>(
       // The current group's title, over the rows scrolling under it. It is
       // drawn apart from the rows: the kit reads where each row is drawn,
       // and a row stuck to the top is drawn off its place. Its own row is
-      // the announced one.
+      // the announced one. At the start the first title is in its place.
       const first = list.first;
       const pinnedRow =
-        sticky && first !== null
+        sticky && first !== null && !list.atStart
           ? rows[headers.findLast((index) => index <= first) ?? -1]
           : undefined;
       const pinnedTitle =

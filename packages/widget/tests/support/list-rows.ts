@@ -37,10 +37,11 @@ export const rowsCover = (scroller: Element) => {
 };
 
 /**
- * How many changes `element`'s subtree takes over the next `count` frames:
- * 0 once a list has settled, while a list caught in a loop keeps changing.
+ * Whether `element`'s subtree comes to rest: ten frames pass with no change
+ * in it within `windows` such tries. A list still settling its rows rests
+ * soon; one caught in a loop of drawing and measuring never does.
  */
-export const changesOver = async (element: Element, count: number) => {
+export const settles = async (element: Element, windows = 20) => {
   let changes = 0;
   const observer = new MutationObserver((records) => {
     changes += records.length;
@@ -51,7 +52,14 @@ export const changesOver = async (element: Element, count: number) => {
     attributes: true,
     characterData: true,
   });
-  await frames(count);
-  observer.disconnect();
-  return changes;
+  try {
+    for (let tries = 0; tries < windows; tries += 1) {
+      changes = 0;
+      await frames(10);
+      if (changes === 0) return true;
+    }
+    return false;
+  } finally {
+    observer.disconnect();
+  }
 };
