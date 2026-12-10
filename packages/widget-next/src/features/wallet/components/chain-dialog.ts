@@ -24,6 +24,10 @@ import {
   SelectSheet,
   Stack,
 } from "../../../ui/index.ts";
+import {
+  LeaveConfirmationDialog,
+  leaveGuardedSubscription,
+} from "../../leave-confirmation/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { networkPickerGroups } from "../model/network-picker.ts";
 import { resolveWalletIcon } from "../model/wallet-icon.ts";
@@ -82,6 +86,8 @@ const chainSheet = <M>(
     onQuery: (query: string) => M;
     onClose: NoInfer<M>;
     onSelect: (chainId: number) => M;
+    /** Hidden, without closing, while the Leave Confirmation asks over it. */
+    suspended?: boolean;
   }>
 ) => {
   const { t } = options.translator;
@@ -137,6 +143,9 @@ const chainSheet = <M>(
     open: options.open,
     onClose: options.onClose,
     density: "condensed",
+    ...(options.suspended === undefined
+      ? {}
+      : { suspended: options.suspended }),
     testIds: { container: "wallet-chain-dialog" },
     title: t("wallet_modal.network"),
     closeLabel: t("wallet_modal.close"),
@@ -221,6 +230,21 @@ export class SelectChain extends Command.Service<SelectChain>()(
   );
 }
 
+/**
+ * Selecting `chainId` in the header's network dialog, for `wallet`; null
+ * for a network it cannot pick.
+ */
+const selectionOf = (wallet: WalletShare, chainId: number) => {
+  const { chains, disabledChainIds } = pickableChains(wallet);
+  const chain = chains.find(({ id }) => id === chainId);
+  return chain === undefined
+    ? null
+    : SelectChain.make({
+        chain,
+        addLedgerAccount: disabledChainIds.has(chainId),
+      });
+};
+
 /** Disconnects the wallet; the wallet service closes the network dialog. */
 export class DisconnectWallet extends Command.Service<DisconnectWallet>()(
   "@stakekit/widget-next/features/wallet/DisconnectWallet"
@@ -253,12 +277,23 @@ export const ChainModalMessage = UiSchema.TaggedEnum({
   ChangedQuery: { query: Schema.String },
   ChoseChain: { chainId: Schema.Number },
   PressedDisconnect: {},
+  ChangedLeaveGuarded: { guarded: Schema.Boolean },
+  ConfirmedLeave: {},
+  CancelledLeave: {},
 });
+
+/** What the network dialog does once the user answers its Leave Confirmation. */
+const HeldChainAction = Schema.Union([
+  Schema.TaggedStruct("Disconnect", {}),
+  Schema.TaggedStruct("SelectChain", { chainId: Schema.Number }),
+]);
 
 /**
  * The wallet header's network pill and the network dialog it opens, while
  * a wallet is on a network. `size` sizes the pill to its header's row. The
- * wallet modal service keeps whether the dialog is open.
+ * wallet modal service keeps whether the dialog is open. Switching networks
+ * or disconnecting would end a leave-guarded Execution, so it asks first
+ * (Leave Confirmation); staying returns to the dialog.
  */
 const ChainModalNoDeps = Html.component({
   name: "ChainModal",
@@ -282,6 +317,10 @@ const ChainModalNoDeps = Html.component({
         src: Schema.UndefinedOr(Schema.String),
       })
     ),
+    /** Ending a Transaction Flow's Execution would abandon work under way. */
+    guarded: Schema.Boolean,
+    /** What the Leave Confirmation asks about, until the user answers. */
+    held: Schema.NullOr(HeldChainAction),
   }),
   message: ChainModalMessage,
   reads: {
@@ -305,6 +344,8 @@ const ChainModalNoDeps = Html.component({
     selection: {},
     chain: null,
     icon: null,
+    guarded: false,
+    held: null,
   }),
   update: {
     ChangedOpen: ($, { open }) => {
@@ -319,22 +360,33 @@ const ChainModalNoDeps = Html.component({
     RequestedClose: ($) => $.run(CloseChainDialog.make()),
     ChangedQuery: ($, { query }) => $.evolve({ query }),
     ChoseChain: ($, { chainId }) => {
-      const { connection } = $.reads.wallet;
-      if (chainId === connection.chain?.id) {
+      if (chainId === $.reads.wallet.connection.chain?.id) {
         return $.run(CloseChainDialog.make());
       }
-      const { chains, disabledChainIds } = pickableChains($.reads.wallet);
-      const chain = chains.find(({ id }) => id === chainId);
-      return chain === undefined
-        ? $.model
-        : $.run(
-            SelectChain.make({
-              chain,
-              addLedgerAccount: disabledChainIds.has(chainId),
-            })
-          );
+      const command = selectionOf($.reads.wallet, chainId);
+      if (command === null) return $.model;
+      return $.model.guarded
+        ? $.evolve({ held: { _tag: "SelectChain", chainId } })
+        : $.run(command);
     },
-    PressedDisconnect: ($) => $.run(DisconnectWallet.make()),
+    PressedDisconnect: ($) =>
+      $.model.guarded
+        ? $.evolve({ held: { _tag: "Disconnect" } })
+        : $.run(DisconnectWallet.make()),
+    // Once nothing is guarded the question no longer applies.
+    ChangedLeaveGuarded: ($, { guarded }) =>
+      $.evolve({ guarded, held: guarded ? $.model.held : null }),
+    ConfirmedLeave: ($) => {
+      const { held } = $.model;
+      if (held === null) return $.model;
+      const answered = $.evolve({ held: null });
+      if (held._tag === "Disconnect") {
+        return answered.run(DisconnectWallet.make());
+      }
+      const command = selectionOf($.reads.wallet, held.chainId);
+      return command === null ? answered : answered.run(command);
+    },
+    CancelledLeave: ($) => $.evolve({ held: null }),
   },
   subscriptions: ({ model: { chain } }) => {
     return [
@@ -343,6 +395,9 @@ const ChainModalNoDeps = Html.component({
         Stream.unwrap(
           WalletModal.useSync((modal) => modal.chainOpen.changes)
         ).pipe(Stream.map((open) => ChainModalMessage.ChangedOpen({ open })))
+      ),
+      leaveGuardedSubscription((guarded) =>
+        ChainModalMessage.ChangedLeaveGuarded({ guarded })
       ),
       Subscription.make(
         "selection",
@@ -416,6 +471,14 @@ const ChainModalNoDeps = Html.component({
         onQuery: (query) => ChainModalMessage.ChangedQuery({ query }),
         onClose: ChainModalMessage.RequestedClose(),
         onSelect: (chainId) => ChainModalMessage.ChoseChain({ chainId }),
+        suspended: model.held !== null,
+      }),
+      LeaveConfirmationDialog(h, {
+        translator,
+        open: model.held !== null,
+        resumable: false,
+        onLeave: ChainModalMessage.ConfirmedLeave(),
+        onStay: ChainModalMessage.CancelledLeave(),
       })
     );
   },

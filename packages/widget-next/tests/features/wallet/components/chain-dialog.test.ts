@@ -61,6 +61,39 @@ describe("ChainModal", () => {
     })
   );
 
+  it.effect(
+    "asks before a network switch or a disconnect ends a guarded Execution",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(ChainModal, { size: "sm" });
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .shared(WalletKey, onTwoChains)
+          .send(ChainModalMessage.ChangedLeaveGuarded({ guarded: true }))
+          .send(ChainModalMessage.ChoseChain({ chainId: avalanche.id }))
+          .expectNone();
+        assert.deepStrictEqual(s.model.held, {
+          _tag: "SelectChain",
+          chainId: avalanche.id,
+        });
+
+        // Staying keeps the dialog as it was; leaving switches.
+        s.send(ChainModalMessage.CancelledLeave())
+          .send(ChainModalMessage.ChoseChain({ chainId: avalanche.id }))
+          .send(ChainModalMessage.ConfirmedLeave())
+          .expectExact(
+            SelectChain.make({ chain: avalanche, addLedgerAccount: false })
+          )
+          .resolve(SelectChain, Component.noop);
+        assert.isNull(s.model.held);
+
+        s.send(ChainModalMessage.PressedDisconnect()).expectNone();
+        assert.deepStrictEqual(s.model.held, { _tag: "Disconnect" });
+        s.send(ChainModalMessage.ConfirmedLeave())
+          .expectExact(DisconnectWallet)
+          .resolve(DisconnectWallet, Component.noop);
+      })
+  );
+
   it.effect("keeps the query and the selection's state, and disconnects", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ChainModal, { size: "sm" });
@@ -126,6 +159,8 @@ describe("ChainModal view", () => {
             selection: { failedChainId: avalanche.id },
             chain: null,
             icon: null,
+            guarded: false,
+            held: null,
           })
           .expect(Locator.text("Wrong network", { exact: false }))
           .toExist()

@@ -16,6 +16,7 @@ import {
 import type { WalletSwitchAccountInput } from "#legacy/services/wallet/wallet-commands.ts";
 import { shouldShowDisconnect } from "#legacy/services/wallet/wallet-connectors.ts";
 import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
+import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
 import { formatAddress } from "#legacy/shared/lib/general.ts";
 import { formatTokenAmountWithSymbol } from "#legacy/shared/lib/number-format.ts";
 
@@ -37,6 +38,10 @@ import {
   TokenAvatar,
   VisuallyHidden,
 } from "../../../ui/index.ts";
+import {
+  LeaveConfirmationDialog,
+  leaveGuardedSubscription,
+} from "../../leave-confirmation/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { getOtherAccounts } from "../model/account-identities.ts";
 import { DisconnectWallet } from "./chain-dialog.ts";
@@ -56,6 +61,12 @@ const SwitchAccountInputSchema = Schema.declare(
     "connector" in value
 );
 
+/** What the account dialog does once the user answers its Leave Confirmation. */
+const HeldAccountAction = Schema.Union([
+  Schema.TaggedStruct("Disconnect", {}),
+  Schema.TaggedStruct("SwitchAccount", { address: Schema.String }),
+]);
+
 export const AccountModalMessage = UiSchema.TaggedEnum({
   PressedTrigger: {},
   RequestedClose: {},
@@ -66,6 +77,9 @@ export const AccountModalMessage = UiSchema.TaggedEnum({
   ExpiredCopy: { id: Schema.Number },
   PressedAccount: { address: Schema.String },
   PressedDisconnect: {},
+  ChangedLeaveGuarded: { guarded: Schema.Boolean },
+  ConfirmedLeave: {},
+  CancelledLeave: {},
 });
 
 /** Reports the account dialog opening. */
@@ -122,6 +136,21 @@ class SwitchAccount extends Command.Service<SwitchAccount>()(
   );
 }
 
+/**
+ * Switching to the Ledger account at `address`; null for an account the
+ * wallet does not hold.
+ */
+const switchTo = (connection: NormalizedWalletState, address: string) => {
+  const account = connection.ledgerAccounts?.find(
+    (candidate) => candidate.address === address
+  );
+  return account === undefined || connection.connector === null
+    ? null
+    : SwitchAccount.make({
+        input: { account, connector: connection.connector },
+      });
+};
+
 /** How long "Copied!" shows after the latest copy. */
 const copiedFor = "1500 millis";
 
@@ -129,7 +158,9 @@ const copiedFor = "1500 millis";
  * The wallet header's account pill and the account dialog it opens, while
  * a wallet is on a network: the address to copy, the wallet it connected
  * through, its network and gas token balance, the Ledger account's others,
- * the explorer link and disconnecting. `size` sizes the pill to its
+ * the explorer link and disconnecting. Disconnecting or switching accounts
+ * would end a leave-guarded Execution, so it asks first (Leave
+ * Confirmation); staying returns to the dialog. `size` sizes the pill to its
  * header's row.
  */
 const AccountModalNoDeps = Html.component({
@@ -142,6 +173,10 @@ const AccountModalNoDeps = Html.component({
       Schema.Struct({ id: Schema.Number, owner: IdentitySchema })
     ),
     copies: Schema.Number,
+    /** Ending a Transaction Flow's Execution would abandon work under way. */
+    guarded: Schema.Boolean,
+    /** What the Leave Confirmation asks about, until the user answers. */
+    held: Schema.NullOr(HeldAccountAction),
   }),
   message: AccountModalMessage,
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
@@ -161,7 +196,13 @@ const AccountModalNoDeps = Html.component({
     },
   },
 }).make({
-  init: () => ({ open: false, copy: null, copies: 0 }),
+  init: () => ({
+    open: false,
+    copy: null,
+    copies: 0,
+    guarded: false,
+    held: null,
+  }),
   update: {
     PressedTrigger: ($) =>
       $.evolve({ open: true }).run(TrackAccountDialog.make()),
@@ -176,20 +217,29 @@ const AccountModalNoDeps = Html.component({
     ExpiredCopy: ($, { id }) =>
       $.model.copy?.id === id ? $.evolve({ copy: null }) : $.model,
     PressedAccount: ($, { address }) => {
-      const { connection } = $.reads.wallet;
-      const account = connection.ledgerAccounts?.find(
-        (candidate) => candidate.address === address
-      );
-      return account === undefined || connection.connector === null
-        ? $.model
-        : $.evolve({ open: false }).run(
-            SwitchAccount.make({
-              input: { account, connector: connection.connector },
-            })
-          );
+      const command = switchTo($.reads.wallet.connection, address);
+      if (command === null) return $.model;
+      return $.model.guarded
+        ? $.evolve({ held: { _tag: "SwitchAccount", address } })
+        : $.evolve({ open: false }).run(command);
     },
     PressedDisconnect: ($) =>
-      $.evolve({ open: false }).run(DisconnectWallet.make()),
+      $.model.guarded
+        ? $.evolve({ held: { _tag: "Disconnect" } })
+        : $.evolve({ open: false }).run(DisconnectWallet.make()),
+    // Once nothing is guarded the question no longer applies.
+    ChangedLeaveGuarded: ($, { guarded }) =>
+      $.evolve({ guarded, held: guarded ? $.model.held : null }),
+    ConfirmedLeave: ($) => {
+      const { held } = $.model;
+      if (held === null) return $.model;
+      const closed = $.evolve({ open: false, held: null });
+      if (held._tag === "Disconnect")
+        return closed.run(DisconnectWallet.make());
+      const command = switchTo($.reads.wallet.connection, held.address);
+      return command === null ? closed : closed.run(command);
+    },
+    CancelledLeave: ($) => $.evolve({ held: null }),
   },
   subscriptions: ({ model: { copy } }) => [
     copy !== null &&
@@ -200,6 +250,9 @@ const AccountModalNoDeps = Html.component({
           )
         )
       ),
+    leaveGuardedSubscription((guarded) =>
+      AccountModalMessage.ChangedLeaveGuarded({ guarded })
+    ),
   ],
   view: (h, model) => {
     const { connection } = h.reads.wallet;
@@ -263,6 +316,7 @@ const AccountModalNoDeps = Html.component({
           closeLabel: t("wallet_modal.close"),
           testId: "wallet-account-dialog",
           initialFocus: "dialog",
+          suspended: model.held !== null,
         },
         onEmit: {
           RequestedClose: () => AccountModalMessage.RequestedClose(),
@@ -376,6 +430,13 @@ const AccountModalNoDeps = Html.component({
               ...actions
             ),
         },
+      }),
+      LeaveConfirmationDialog(h, {
+        translator,
+        open: model.held !== null,
+        resumable: false,
+        onLeave: AccountModalMessage.ConfirmedLeave(),
+        onStay: AccountModalMessage.CancelledLeave(),
       })
     );
   },

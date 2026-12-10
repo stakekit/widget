@@ -1,13 +1,15 @@
-import { Effect, Schema, Stream } from "effect";
-import { Command, Component, Subscription, UiSchema } from "effect/ui";
+import { Effect, Schema } from "effect";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
-import { TransactionWorkflowService } from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
 import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
 
 import { IconButton, Stack } from "../../../ui/index.ts";
-import { LeaveConfirmationDialog } from "../../leave-confirmation/views.ts";
+import {
+  LeaveConfirmationDialog,
+  leaveGuardedSubscription,
+} from "../../leave-confirmation/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import type { HeaderWalletControls } from "../model/header.ts";
 import { AccountModal } from "./account-dialog.ts";
@@ -82,17 +84,8 @@ const DisconnectButtonNoDeps = Html.component({
     CancelledLeave: ($) => $.evolve({ asking: false }),
   },
   subscriptions: () => [
-    Subscription.make(
-      "leave-guarded",
-      Stream.unwrap(
-        TransactionWorkflowService.useSync(
-          (workflows) => workflows.leaveGuarded
-        )
-      ).pipe(
-        Stream.map((guarded) =>
-          DisconnectButtonMessage.ChangedLeaveGuarded({ guarded })
-        )
-      )
+    leaveGuardedSubscription((guarded) =>
+      DisconnectButtonMessage.ChangedLeaveGuarded({ guarded })
     ),
   ],
   view: (h, { asking }) => {

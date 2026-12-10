@@ -51,7 +51,13 @@ describe("AccountModal", () => {
         const owner = walletCommandIdentity(first);
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .shared(WalletKey, walletShare(first))
-          .given({ open: true, copy: null, copies: 0 })
+          .given({
+            open: true,
+            copy: null,
+            copies: 0,
+            guarded: false,
+            held: null,
+          })
           .loaded("balances", [])
           .click(Locator.testId("wallet-account-copy"))
           .resolve(CopyAddress, AccountModalMessage.CopiedAddress({ owner }))
@@ -86,6 +92,8 @@ describe("AccountModal", () => {
           open: true,
           copy: { id: 1, owner: walletCommandIdentity(first) },
           copies: 1,
+          guarded: false,
+          held: null,
         })
         .loaded("balances", [])
         .expect(copied)
@@ -110,13 +118,63 @@ describe("AccountModal", () => {
       const s = yield* Story.make(AccountModal, { size: "sm" });
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(first))
-        .given({ open: true, copy: null, copies: 0 })
+        .given({
+          open: true,
+          copy: null,
+          copies: 0,
+          guarded: false,
+          held: null,
+        })
         .loaded("balances", [])
         .send(AccountModalMessage.PressedDisconnect())
         .expectExact(DisconnectWallet)
         .resolve(DisconnectWallet, Component.noop);
 
       assert.isFalse(s.model.open);
+    })
+  );
+
+  it.effect(
+    "asks before a disconnect ends a guarded Execution, and stays in the dialog",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(AccountModal, { size: "sm" });
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .shared(WalletKey, walletShare(first))
+          .send(AccountModalMessage.PressedTrigger())
+          .resolve(TrackAccountDialog, Component.noop)
+          .loaded("balances", [])
+          .send(AccountModalMessage.ChangedLeaveGuarded({ guarded: true }))
+          .send(AccountModalMessage.PressedDisconnect())
+          .expectNone();
+        assert.deepStrictEqual(s.model.held, { _tag: "Disconnect" });
+
+        s.send(AccountModalMessage.CancelledLeave()).expectNone();
+        assert.isNull(s.model.held);
+        assert.isTrue(s.model.open);
+
+        s.send(AccountModalMessage.PressedDisconnect())
+          .send(AccountModalMessage.ConfirmedLeave())
+          .expectExact(DisconnectWallet)
+          .resolve(DisconnectWallet, Component.noop);
+        assert.isNull(s.model.held);
+        assert.isFalse(s.model.open);
+      })
+  );
+
+  it.effect("drops its question once nothing is guarded any more", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountModal, { size: "sm" });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(first))
+        .send(AccountModalMessage.ChangedLeaveGuarded({ guarded: true }))
+        .send(AccountModalMessage.PressedDisconnect())
+        .send(AccountModalMessage.ChangedLeaveGuarded({ guarded: false }));
+      assert.isNull(s.model.held);
+
+      s.send(AccountModalMessage.PressedDisconnect())
+        .expectExact(DisconnectWallet)
+        .resolve(DisconnectWallet, Component.noop);
     })
   );
 
