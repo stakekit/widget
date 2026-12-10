@@ -199,6 +199,44 @@ describe("Yield flow Execution", () => {
       )
   );
 
+  it.effect(
+    "drops a held question once the wallet declines, and asks anew after Retry",
+    () =>
+      scenario((history) =>
+        Effect.gen(function* () {
+          const declined = yield* Deferred.make<void>();
+          const flow = yield* withWorkflows([
+            Deferred.await(declined).pipe(Effect.andThen(cancelled)),
+            Effect.never,
+          ]);
+          const play = yield* flow.stakeAndConfirm;
+          yield* play.expect(steps).toHaveCount(1);
+          yield* TestHost.settle;
+
+          history.go(-1);
+          yield* play.expect(leaveDialog).toHaveCount(1);
+
+          // Nothing was signed, so the question no longer applies.
+          yield* Deferred.succeed(declined, undefined);
+          yield* play.expect(leaveDialog).toBeAbsent();
+          yield* play.expect(steps).toHaveCount(1);
+
+          yield* play.click(retry);
+          yield* TestHost.settle;
+          assert.deepStrictEqual(yield* flow.requests, [
+            "transaction-0",
+            "transaction-0",
+          ]);
+          yield* play.expect(leaveDialog).toBeAbsent();
+
+          // A new navigation asks again, and Leave carries that one out.
+          history.go(-1);
+          yield* play.click(inDialog("Leave"));
+          yield* play.expect(confirm).toHaveCount(1);
+        })
+      )
+  );
+
   it.effect("an unguarded Execution ends on Back without asking", () =>
     scenario((history) =>
       Effect.gen(function* () {

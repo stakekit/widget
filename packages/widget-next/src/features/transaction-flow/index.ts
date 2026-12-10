@@ -4,6 +4,7 @@ export {
   endExecution,
   type FlowPage,
   Handoff,
+  heldLeave,
   isLeaveGuarded,
   releaseBlockedHandoff,
   reportWorkflow,

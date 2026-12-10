@@ -160,6 +160,18 @@ export const isLeaveGuarded = <Intake, Source, State>(
   guarded(session.state);
 
 /**
+ * The navigation the Leave Confirmation holds, `attempt`, while leaving
+ * would abandon work under way. Once it no longer would (the wallet declined
+ * before anything was signed), the question no longer applies and is
+ * dropped, not carried out: the user navigates again, unasked.
+ */
+export const heldLeave = <Intake, Source, State, Attempt>(
+  session: FlowSession<Intake, Source, State>,
+  attempt: Attempt | null,
+  guarded: (state: State) => boolean
+): Attempt | null => (isLeaveGuarded(session, guarded) ? attempt : null);
+
+/**
  * The user chose to leave: the Execution ends (its Subscription goes with
  * the Handoff) and the block with it, before the navigation runs again.
  */

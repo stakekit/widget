@@ -45,6 +45,7 @@ import {
   endExecution,
   type FlowPage,
   Handoff,
+  heldLeave,
   isLeaveGuarded,
   releaseBlockedHandoff,
   reportWorkflow,
@@ -539,9 +540,17 @@ export const YieldFlowNoDeps = Html.component({
           message.state,
           isYieldTransactionWorkflowFinished
         );
+        const leaving = heldLeave(
+          session,
+          $.model.leaving,
+          isTransactionWorkflowLeaveGuarded
+        );
         const next = $.set({
           ...$.model,
           ...session,
+          leaving,
+          // A dropped question takes the exit it held with it.
+          exit: leaving === $.model.leaving ? $.model.exit : null,
           completedAt:
             complete && $.model.completedAt === null
               ? message.at

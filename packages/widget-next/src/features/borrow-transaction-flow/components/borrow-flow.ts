@@ -63,6 +63,7 @@ import {
   endExecution,
   type FlowPage,
   Handoff,
+  heldLeave,
   isLeaveGuarded,
   releaseBlockedHandoff,
   reportWorkflow,
@@ -485,7 +486,15 @@ export const BorrowFlowNoDeps = Html.component({
           message.state,
           isFinished
         );
-        const next = $.set({ ...model, ...session });
+        const next = $.set({
+          ...model,
+          ...session,
+          leaving: heldLeave(
+            session,
+            model.leaving,
+            isTransactionWorkflowLeaveGuarded
+          ),
+        });
         const completeRoute = completeOf(model.route);
         // Completion replaces Steps with Complete, on the same Execution.
         return complete && completeRoute !== null
