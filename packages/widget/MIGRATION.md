@@ -24,8 +24,8 @@ how you mount the widget, how it reports to you, and how you style it.
 - [Tracking](#tracking)
 - [Wallet adapter results](#wallet-adapter-results)
 - [Hosts](#hosts): [React 19](#react-19), [Next.js](#nextjs),
-  [Angular](#angular), [Vue](#vue), [plain HTML](#plain-html),
-  [CDN](#cdn)
+  [Angular](#angular), [Vue](#vue), [Svelte](#svelte),
+  [plain HTML](#plain-html), [CDN](#cdn)
 - [One widget per page](#one-widget-per-page)
 - [Server rendering](#server-rendering)
 - [Supported browsers](#supported-browsers)
@@ -683,6 +683,100 @@ declare module "vue" {
     };
   }
 }
+```
+
+### Svelte
+
+Use `<YieldWidget>` from `@stakekit/widget-svelte`, a Svelte 5 component
+over the element:
+
+```sh
+pnpm add @stakekit/widget@^1 @stakekit/widget-svelte
+```
+
+Every Host Configuration field is a typed prop, written to the element as a
+property: a prop you leave out is never written, and one that becomes
+`undefined` clears the property. Each event is a callback prop named like a
+DOM event attribute, called with the event's `detail`: `ontrack`,
+`onpageview`, `onmountanimationcomplete`, `onchainstate`, `onconfigerror`,
+`onconfigwarning`, `onerror`. The `chainPicker` and `footer` snippets fill
+the slots. `switchChain` and `openHelp` are exported from the component
+(`bind:this`), and `bind:element` gives the element. Other attributes
+(`class`, `style`, `id`) go to the element. Importing the component defines
+`<yield-widget>`; a server render (SvelteKit) writes the bare tag and the
+widget starts on hydration.
+
+```svelte
+<script lang="ts">
+  import {
+    EvmChainIds,
+    type SupportedSKChainIds,
+    type YieldWidgetEventDetails,
+  } from "@stakekit/widget";
+  // Importing the component defines <yield-widget>.
+  import { YieldWidget } from "@stakekit/widget-svelte";
+
+  import { demoWallet } from "./demo-wallet.ts";
+
+  let widget = $state<ReturnType<typeof YieldWidget>>();
+  let walletChain = $state<SupportedSKChainIds>(EvmChainIds.Ethereum);
+  let chainState = $state<YieldWidgetEventDetails["chainState"]>();
+  // The host wallet follows the chain the widget switches it to.
+  const wallet = $derived(
+    demoWallet(walletChain, (chainId) => {
+      walletChain = chainId;
+    })
+  );
+</script>
+
+<main>
+  <label>
+    Wallet network
+    <select
+      value={chainState?.selectedChainId ?? ""}
+      onchange={(event) =>
+        widget?.switchChain(Number(event.currentTarget.value))}
+    >
+      {#each chainState?.chainIds ?? [] as chainId (chainId)}
+        <option value={chainId}>{chainId}</option>
+      {/each}
+    </select>
+  </label>
+  <YieldWidget
+    bind:this={widget}
+    apiKey={import.meta.env.VITE_API_KEY ?? ""}
+    layout="dashboard"
+    appearance={{ colorScheme: "dark" }}
+    externalProviders={wallet}
+    onchainstate={(detail) => (chainState = detail)}
+    ontrack={(detail) => console.log("track", detail)}
+    onpageview={(detail) => console.log("page view", detail)}
+  >
+    {#snippet footer()}
+      <button type="button" onclick={() => widget?.openHelp("getInTouch")}>
+        Contact support
+      </button>
+    {/snippet}
+  </YieldWidget>
+</main>
+```
+
+To use the raw element instead, import `@stakekit/widget/define` before the
+first render and type it in templates with the package's
+`svelteHTML.IntrinsicElements` declaration (properties, and `yield-*` events
+as `onyield-*` attributes), in a `.d.ts` file of your app such as
+`src/app.d.ts`:
+
+```ts
+/// <reference types="@stakekit/widget-svelte/elements" />
+```
+
+```svelte
+<yield-widget
+  apiKey="…"
+  layout="dashboard"
+  onyield-chain-state={(event) => console.log(event.detail.chainIds)}
+></yield-widget>
 ```
 
 ### Plain HTML

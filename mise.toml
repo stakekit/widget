@@ -52,6 +52,13 @@ widget-build = [
   "!packages/widget/**/.DS_Store",
   "@group:workspace",
 ]
+# @stakekit/widget-svelte: its source, tests and configs.
+widget-svelte = [
+  "packages/widget-svelte/{src,tests}/**",
+  "packages/widget-svelte/*.{json,ts,js}",
+  "!packages/widget-svelte/**/.DS_Store",
+  "@group:workspace",
+]
 # The example hosts; they bundle the built widget.
 examples = [
   "packages/examples/*/{src,public}/**",
@@ -102,7 +109,7 @@ run = "pnpm audit"
 
 [tasks.lint]
 description = "Formatting, widget and workflow lint"
-depends = ["lint:format", "lint:widget", "lint:workflows"]
+depends = ["lint:format", "lint:widget", "lint:widget-svelte", "lint:workflows"]
 
 [tasks.format]
 run = "pnpm exec oxfmt ."
@@ -111,17 +118,18 @@ run = "pnpm exec oxfmt ."
 run = "pnpm --recursive run clean"
 
 [tasks.build]
-description = "The package build and its checks (build:widget)"
-depends = ["build:widget"]
+description = "The package builds and their checks"
+depends = ["build:widget", "build:widget-svelte"]
 
 [tasks.test]
-description = "Widget unit, browser, dist, journey and example-host smoke tests"
+description = "Widget unit, browser, dist, journey, example-host smoke and wrapper tests"
 depends = [
   "test:unit",
   "test:browser",
   "test:dist",
   "test:journeys",
   "test:smoke",
+  "test:widget-svelte",
 ]
 
 # The widget in Chromium against the old widget's figures recorded in

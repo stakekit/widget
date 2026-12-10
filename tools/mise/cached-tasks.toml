@@ -63,8 +63,30 @@ outputs = []
 # Builds the example hosts (`packages/examples`) against `dist` and loads
 # them in Chromium.
 ["test:smoke"]
-depends = ["build:widget"]
+depends = ["build:widget", "build:widget-svelte"]
 wait_for = ["test:browser", "test:dist", "test:journeys"]
 run = "pnpm --filter @stakekit/widget test:smoke"
-sources = ["@group:widget", "@group:examples"]
+sources = ["@group:widget", "@group:widget-svelte", "@group:examples"]
+outputs = []
+
+# @stakekit/widget-svelte: `.svelte` files and their types (`svelte-package`).
+["build:widget-svelte"]
+run = "pnpm --filter @stakekit/widget-svelte build"
+sources = ["@group:widget-svelte"]
+outputs = ["packages/widget-svelte/dist"]
+
+# oxlint with type checking, then svelte-check over the component and the
+# typed usage fixtures, against the built widget's declarations.
+["lint:widget-svelte"]
+depends = ["build:widget"]
+run = "pnpm --filter @stakekit/widget-svelte lint"
+sources = ["@group:widget-build", "@group:widget-svelte"]
+outputs = []
+
+# The component with the built element in Chromium.
+["test:widget-svelte"]
+depends = ["build:widget"]
+wait_for = ["test:browser", "test:dist", "test:journeys", "test:smoke"]
+run = "pnpm --filter @stakekit/widget-svelte test"
+sources = ["@group:widget", "@group:widget-svelte"]
 outputs = []

@@ -57,6 +57,11 @@ export const exampleHosts: ReadonlyArray<ExampleHost> = [
     installsWidget: true,
     serve: { _tag: "Next" },
   }),
+  host("with-svelte", "Vite and Svelte 5", {
+    apiKey: smokeApiKey,
+    installsWidget: true,
+    serve: staticOutput("with-svelte", "dist"),
+  }),
   host("with-angular", "Angular", {
     apiKey: smokeApiKey,
     installsWidget: true,
