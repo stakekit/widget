@@ -11,9 +11,10 @@ import { ApiInputReadError } from "../conventions.ts";
 /**
  * An estimate of what an enter or exit of one Yield, address and amount
  * costs, without creating it. Each typed amount is its own entry: it waits
- * 400 ms for the amount to settle and is dropped the moment nothing watches
- * it, so typing on interrupts the wait or the request of the amount it
- * replaces, and a stale estimate never lands.
+ * 400 ms for the amount to settle, and an amount the page stops asking for
+ * abandons its wait or request, so typing on never lands a stale estimate.
+ * A settled estimate stays cached like any other entry: a page coming back
+ * to the same amount shows it at once while it refetches.
  */
 export class ActionSimulation extends Query.Service<ActionSimulation>()(
   "@stakekit/widget/queries/ActionSimulation",
@@ -25,7 +26,6 @@ export class ActionSimulation extends Query.Service<ActionSimulation>()(
     success: Schema.toType(ActionSimulationResult),
     error: ApiInputReadError,
     staleTime: 0,
-    idleTimeToLive: 0,
   }
 ) {
   static readonly layer = this.toLayer(
