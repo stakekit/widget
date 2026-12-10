@@ -52,12 +52,17 @@ const moduleSpecifierVisitor = (
   },
 });
 
+/**
+ * React, React DOM, the React bindings the wallet stack ships beside its
+ * framework-free cores (wagmi over `@wagmi/core`, and its
+ * `@tanstack/react-query` peer), and Atoms.
+ */
 const reactOrAtomModule =
-  /^(?:react|react-dom|@effect\/atom-react)(?:\/|$)|^effect\/reactivity\/Atom/u;
+  /^(?:react|react-dom|wagmi|@tanstack\/react-query|@effect\/atom-react)(?:\/|$)|^effect\/reactivity\/Atom/u;
 
 /**
- * No React, React DOM or Atom module anywhere in the package, except the
- * test host pages built with React dialog libraries.
+ * No React, React DOM, React binding or Atom module anywhere in the package,
+ * except the test host pages built with React dialog libraries.
  */
 const noReactOrAtomImport: Rule = scopedRule(
   {
@@ -70,7 +75,7 @@ const noReactOrAtomImport: Rule = scopedRule(
         context.report({
           node,
           message:
-            "The widget renders with Effect UI and keeps state in component Models and services: no React, React DOM or Atom imports.",
+            "The widget renders with Effect UI and keeps state in component Models and services: no React, React DOM, React bindings (wagmi: use @wagmi/core) or Atom imports.",
         });
       }
     })

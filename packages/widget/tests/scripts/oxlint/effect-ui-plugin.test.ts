@@ -11,12 +11,16 @@ const testFile = `${root}tests/features/earn/page.test.ts`;
 run("no-react-or-atom-import", {
   filename: component,
   message:
-    "The widget renders with Effect UI and keeps state in component Models and services: no React, React DOM or Atom imports.",
+    "The widget renders with Effect UI and keeps state in component Models and services: no React, React DOM, React bindings (wagmi: use @wagmi/core) or Atom imports.",
   valid: [
     'import { Component } from "effect/ui"',
     'import * as AsyncResult from "effect/reactivity/AsyncResult"',
     'import { Reactivity } from "effect/reactivity/Reactivity"',
     'import { reactive } from "./react-to-wallet"',
+    'import { createConfig } from "@wagmi/core"',
+    'import { getConnectors } from "@wagmi/core/actions"',
+    'import { coinbaseWallet } from "@wagmi/connectors"',
+    'import { wagmiConfig } from "./wagmi-config"',
     'const name = "react"',
   ],
   invalid: [
@@ -30,6 +34,11 @@ run("no-react-or-atom-import", {
     'export { Atom } from "effect/reactivity/Atom"',
     'export * from "react"',
     'const React = await import("react")',
+    'import { createConfig } from "wagmi"',
+    'import type { Connector } from "wagmi"',
+    'import { getConnectors } from "wagmi/actions"',
+    'import { mainnet } from "wagmi/chains"',
+    'import { useQuery } from "@tanstack/react-query"',
   ],
   outOfScope: [],
 });
