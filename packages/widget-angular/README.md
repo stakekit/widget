@@ -53,10 +53,10 @@ export class Earn {
 - **Methods**: `switchChain(chainId)` and `openHelp(type)` on the directive
   (`#widget="yieldWidget"`); `element` is the `<yield-widget>` itself.
 
-Importing the directive defines `<yield-widget>`, so no
+The directive defines `<yield-widget>` once it has set its first inputs, so no
 `CUSTOM_ELEMENTS_SCHEMA` or `@stakekit/widget/define` import is needed. With
-server rendering the server emits the tag and the widget renders in the
-browser.
+server rendering the server emits the tag; hydration sets the inputs before
+the tag upgrades, and the widget renders in the browser.
 
 See `@stakekit/widget`'s `MIGRATION.md` for the configuration, events and
 styling (`yield-widget::part(frame)`).

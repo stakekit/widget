@@ -5,7 +5,6 @@ import {
   type SupportedSKChainIds,
   type YieldWidgetEventDetails,
 } from "@stakekit/widget";
-// Importing the directive defines <yield-widget>.
 import { YieldWidgetDirective } from "@stakekit/widget-angular";
 
 import { demoWallet } from "./demo-wallet";

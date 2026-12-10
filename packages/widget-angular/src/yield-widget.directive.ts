@@ -4,6 +4,7 @@ import {
   ElementRef,
   inject,
   type OnChanges,
+  type OnInit,
   type SimpleChanges,
 } from "@angular/core";
 import {
@@ -16,17 +17,14 @@ import {
 
 import { YieldWidgetBindings } from "./generated/yield-widget-bindings";
 
-// Importing the wrapper defines <yield-widget> (on the server, where there is
-// no `customElements`, it does nothing).
-defineYieldWidget();
-
 /**
  * `<yield-widget>` with typed inputs and outputs: each Host Configuration
  * field is an input set as the element property of the same name, and each
  * `yield-*` event an output emitting its `detail` (`yield-chain-state` is
  * `(chainState)`). Children keep their `slot` attribute, so
  * `slot="chain-picker"` and `slot="footer"` fill the element's slots. Export
- * it as `yieldWidget` to call `switchChain` and `openHelp`.
+ * it as `yieldWidget` to call `switchChain` and `openHelp`. The first
+ * directive to initialize defines the element, once its inputs are set.
  */
 @Directive({
   selector: "yield-widget",
@@ -34,7 +32,7 @@ defineYieldWidget();
 })
 export class YieldWidgetDirective
   extends YieldWidgetBindings
-  implements OnChanges
+  implements OnChanges, OnInit
 {
   /** The `<yield-widget>` element. */
   readonly element: YieldWidgetElement =
@@ -64,6 +62,14 @@ export class YieldWidgetDirective
       if (change.firstChange && change.currentValue === undefined) continue;
       Reflect.set(this.element, property, change.currentValue);
     }
+  }
+
+  // Defines <yield-widget> after the first `ngOnChanges` set its properties.
+  // A server-rendered tag upgrades when the element is defined and checks
+  // its configuration then, so defining it on import would check the bare
+  // tag before hydration set anything.
+  ngOnInit(): void {
+    defineYieldWidget();
   }
 
   /** Switches the connected wallet to `chainId`, one of `(chainState)`'s `chainIds`. */
