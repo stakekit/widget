@@ -130,14 +130,13 @@ const toTokenOption = (item: CatalogToken): EarnTokenOption => ({
   ...item,
   amount: null,
   funded: false,
+  valueUsd: null,
   source: "default",
 });
 
 type RankedTokenOption = {
   readonly index: number;
   readonly option: EarnTokenOption;
-  /** The balance's USD value; null while unpriced. */
-  readonly valueUsd: BigNumber | null;
 };
 
 const rankTokenOption = (
@@ -152,19 +151,19 @@ const rankTokenOption = (
   const priced = price?.isGreaterThan(0) ? price : null;
   return {
     index,
-    // The one funded check Earn's selection ranks and defaults by.
+    // The one funded check and USD value Earn ranks, defaults and lists by.
     option: {
       ...option,
       funded: amount !== null && isFundedBalance({ amount, priceUsd: priced }),
+      valueUsd: amount && priced ? amount.times(priced) : null,
     },
-    valueUsd: amount && priced ? amount.times(priced) : null,
   };
 };
 
 /** Funded and priced first, by value; funded unpriced next; then the rest. */
-const tokenRankGroup = (ranked: RankedTokenOption) => {
-  if (!ranked.option.funded) return 2;
-  return ranked.valueUsd ? 0 : 1;
+const tokenRankGroup = ({ option }: RankedTokenOption) => {
+  if (!option.funded) return 2;
+  return option.valueUsd ? 0 : 1;
 };
 
 /**
@@ -198,10 +197,10 @@ const enrichTokenOptions = identityMemo(
       .sort((left, right) => {
         const group = tokenRankGroup(left) - tokenRankGroup(right);
         if (group !== 0) return group;
+        const leftValue = left.option.valueUsd;
+        const rightValue = right.option.valueUsd;
         const value =
-          left.valueUsd && right.valueUsd
-            ? (right.valueUsd.comparedTo(left.valueUsd) ?? 0)
-            : 0;
+          leftValue && rightValue ? (rightValue.comparedTo(leftValue) ?? 0) : 0;
         return value || left.index - right.index;
       })
       .map(({ option }) => option)

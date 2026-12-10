@@ -194,7 +194,6 @@ import {
   earnValidationKey,
   earnYieldSelection,
   type EarnEntryGates,
-  type EarnTokenSelectionItem,
 } from "../model/earn-page.ts";
 import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
 import type {
@@ -213,6 +212,7 @@ import {
   setAmount,
   setMaxAmount,
 } from "../model/earn-selection/transitions.ts";
+import type { EarnTokenOption } from "../model/earn-selection/types.ts";
 import type { EarnSelectionView } from "../model/earn-selection/types.ts";
 import {
   formatEntryFigure,
@@ -571,7 +571,7 @@ const entrySimulations = perContext((current) =>
  */
 const tokenSheetOption = identityMemo(
   (
-    item: EarnTokenSelectionItem,
+    item: EarnTokenOption,
     configuration: WidgetInstanceShare["configuration"],
     { t, language: locale }: WidgetInstanceShare["translator"]
   ) => {
@@ -583,12 +583,15 @@ const tokenSheetOption = identityMemo(
       title: item.token.symbol,
       subtitle: item.token.name,
       logo: tokenLogo(configuration, item.token),
-      value: item.fundedAmount
-        ? formatTokenAmount(item.fundedAmount, locale, "down")
-        : undefined,
-      subvalue: item.fundedUsd
-        ? `${formatUsd(item.fundedUsd, locale)} · ${yieldsCount}`
-        : yieldsCount,
+      // Only a funded balance shows, with its value once priced.
+      value:
+        item.funded && item.amount
+          ? formatTokenAmount(item.amount, locale, "down")
+          : undefined,
+      subvalue:
+        item.funded && item.valueUsd
+          ? `${formatUsd(item.valueUsd, locale)} · ${yieldsCount}`
+          : yieldsCount,
     };
   }
 );
@@ -596,7 +599,7 @@ const tokenSheetOption = identityMemo(
 /** The token sheet's rows; the same tokens give the same list. */
 const tokenSheetOptions = identityMemo(
   (
-    items: ReadonlyArray<EarnTokenSelectionItem>,
+    items: ReadonlyArray<EarnTokenOption>,
     configuration: WidgetInstanceShare["configuration"],
     translator: WidgetInstanceShare["translator"]
   ) => items.map((item) => tokenSheetOption(item, configuration, translator))
@@ -1455,9 +1458,6 @@ export const EarnPageNoDeps = Html.component({
     const { view } = resolved(current);
     const entry = entryOf(current);
     const tokenSelection = earnTokenSelection({
-      prices: h.queries.balancePrices
-        ? AsyncResult.value(h.queries.balancePrices).pipe(Option.getOrNull)
-        : null,
       search: model.tokenSearch,
       view,
     });

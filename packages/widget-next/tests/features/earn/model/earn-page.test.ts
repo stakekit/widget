@@ -29,7 +29,6 @@ import {
   catalogOf,
   earnReads,
   type FakeEarnApi,
-  pricesOf,
 } from "../../../support/earn-reads.ts";
 
 const ethStaking = yieldApiYieldFixture();
@@ -48,7 +47,7 @@ const browsing = (api: FakeEarnApi) =>
   earnReads({ wallet: disconnectedNormalizedWalletState }).resolve(api).view;
 
 const tokens = (view: EarnSelectionView, search: string) =>
-  earnTokenSelection({ prices: null, search, view }).filtered.map(
+  earnTokenSelection({ search, view }).filtered.map(
     ({ token }) => token.address ?? token.symbol
   );
 
@@ -179,15 +178,14 @@ describe("Earn token sheet balances", () => {
     const priced = reads.balancePrices ?? [];
     return {
       priced: priced.map(({ symbol }) => symbol),
-      shown: earnTokenSelection({
-        prices: pricesOf(prices, priced),
-        search: "",
-        view,
-      }).filtered.map(({ fundedAmount, fundedUsd, token }) => ({
-        symbol: token.symbol,
-        fundedAmount: fundedAmount?.toString(10) ?? null,
-        fundedUsd: fundedUsd?.toString(10) ?? null,
-      })),
+      // A row shows a funded balance only, with its value once priced.
+      shown: earnTokenSelection({ search: "", view }).filtered.map(
+        ({ amount, funded, token, valueUsd }) => ({
+          symbol: token.symbol,
+          fundedAmount: (funded && amount?.toString(10)) || null,
+          fundedUsd: (funded && valueUsd?.toString(10)) || null,
+        })
+      ),
     };
   };
 
@@ -247,6 +245,7 @@ describe("Earn validation key", () => {
       availableYields: [ethStaking.id],
       amount: null,
       funded: false,
+      valueUsd: null,
       source: "default",
     } as const;
     const selection = {

@@ -25,6 +25,8 @@ export type EarnTokenOption = {
   readonly amount: BigNumber | null;
   /** The balance is worth depositing, not dust, by the funded-balance rule. */
   readonly funded: boolean;
+  /** The balance's USD value; null while unpriced. */
+  readonly valueUsd: BigNumber | null;
   readonly source: "balance" | "default";
 };
 export type EarnTokenKey = TokenString;

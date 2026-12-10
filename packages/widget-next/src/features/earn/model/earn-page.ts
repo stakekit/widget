@@ -1,5 +1,3 @@
-import type BigNumber from "bignumber.js";
-
 import type { ActionSimulation } from "#legacy/domain/earn/action-models.ts";
 import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
 import { pinCampaignYields } from "#legacy/domain/earn/campaign.ts";
@@ -15,7 +13,6 @@ import {
   isBittensorStaking,
 } from "#legacy/domain/earn/yield.ts";
 import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { isFundedBalance } from "#legacy/domain/finance/funded-balance.ts";
 import { getTokenPriceInUSD } from "#legacy/domain/finance/price.ts";
 import type { Prices } from "#legacy/domain/finance/prices.ts";
 import type {
@@ -49,42 +46,9 @@ import type {
 } from "./earn-selection/types.ts";
 import { getSearchTerms, matchesSearchTerms } from "./search.ts";
 
-export type EarnTokenSelectionItem = EarnTokenOption & {
-  /** Positive balance worth showing; the UI formats it. */
-  readonly fundedAmount: BigNumber | null;
-  /** USD value of `fundedAmount` when priced. */
-  readonly fundedUsd: BigNumber | null;
-};
-
-const positiveAmount = (option: EarnTokenOption) =>
-  option.amount?.isGreaterThan(0) ? option.amount : null;
-
-const toSelectionItem = (
-  option: EarnTokenOption,
-  prices: Prices | null
-): EarnTokenSelectionItem => {
-  const amount = positiveAmount(option);
-  const price = amount
-    ? (prices?.getByToken(option.token)?.price ?? null)
-    : null;
-  const funded =
-    amount !== null && isFundedBalance({ amount, priceUsd: price });
-  return {
-    ...option,
-    fundedAmount: funded ? amount : null,
-    fundedUsd: funded && price?.isGreaterThan(0) ? amount.times(price) : null,
-  };
-};
-
-/** The listed tokens with their funded balances; the same for the same reads. */
-const selectionItems = identityMemo(
-  (options: ReadonlyArray<EarnTokenOption>, prices: Prices | null) =>
-    options.map((option) => toSelectionItem(option, prices))
-);
-
 /** The tokens a search matches; the same for the same tokens and search. */
 const matchingItems = identityMemo(
-  (all: ReadonlyArray<EarnTokenSelectionItem>, search: string) => {
+  (all: ReadonlyArray<EarnTokenOption>, search: string) => {
     const searchTerms = getSearchTerms(search);
     return searchTerms.length > 0
       ? all.filter((option) =>
@@ -98,19 +62,19 @@ const matchingItems = identityMemo(
   }
 );
 
-/** The tokens the token sheet lists, filtered by its search. */
+/**
+ * The tokens the token sheet lists, filtered by its search, with the funded
+ * check and USD value Earn ranked them by.
+ */
 export const earnTokenSelection = ({
-  prices,
   search,
   view,
 }: {
-  /** The prices of the positive balances, as Earn ranks them with. */
-  readonly prices: Prices | null;
   readonly search: string;
   readonly view: EarnSelectionView;
 }) => {
   const { tokenOptions } = view.resources;
-  const all = selectionItems(tokenOptions.items, prices);
+  const all = tokenOptions.items;
   const filtered = matchingItems(all, search);
   return {
     all,

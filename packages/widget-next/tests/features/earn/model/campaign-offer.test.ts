@@ -38,6 +38,7 @@ const optionFor = (
   availableYields: availableYields.map((id) => YieldId.make(id)),
   amount: null,
   funded: false,
+  valueUsd: null,
   source: "default",
 });
 
