@@ -19,6 +19,7 @@ import {
 import { hostTokenKey } from "#legacy/domain/token/token.ts";
 import { isWalletNetwork } from "#legacy/domain/wallet/network.ts";
 
+import { identityMemo } from "../../../../shared/identity-memo.ts";
 import type { EarnEntry, EarnTokenOption } from "./types.ts";
 
 export const resolveYieldOptions = ({
@@ -27,18 +28,22 @@ export const resolveYieldOptions = ({
 }: {
   selectedToken: EarnTokenOption | null;
   yieldsById: ReadonlyArray<EarnYieldWithProvider>;
-}) => {
-  if (!selectedToken) {
-    return [];
+}): ReadonlyArray<EarnYieldWithProvider> =>
+  selectedToken ? tokenYieldOptions(yieldsById, selectedToken) : [];
+
+/** The token's yields Earn can show; the same for the same yields and token. */
+const tokenYieldOptions = identityMemo(
+  (
+    yieldsById: ReadonlyArray<EarnYieldWithProvider>,
+    selectedToken: EarnTokenOption
+  ) => {
+    const availableYields = new Set(selectedToken.availableYields);
+    return yieldsById.filter(
+      (yieldOption) =>
+        availableYields.has(yieldOption.id) && canShowYieldOption(yieldOption)
+    );
   }
-
-  const availableYields = new Set(selectedToken.availableYields);
-
-  return yieldsById.filter(
-    (yieldOption) =>
-      availableYields.has(yieldOption.id) && canShowYieldOption(yieldOption)
-  );
-};
+);
 
 const canShowYieldOption = (yieldOption: EarnYieldWithProvider) =>
   isYieldVisible(yieldOption) && isWalletNetwork(yieldOption.token.network);

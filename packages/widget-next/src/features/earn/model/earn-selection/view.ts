@@ -2,7 +2,11 @@ import { Option, Schema } from "effect";
 
 import { getConfidentialAssetToken } from "#legacy/domain/earn/confidential.ts";
 import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import { orderYieldsByProvider } from "#legacy/domain/earn/yield-provider-order.ts";
+import {
+  orderYieldsByProvider,
+  type YieldProviderOrder,
+} from "#legacy/domain/earn/yield-provider-order.ts";
+import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import { filterValidators } from "#legacy/domain/earn/yield.ts";
 import { YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { hostTokenKey, sameTokenContract } from "#legacy/domain/token/token.ts";
@@ -11,6 +15,7 @@ import {
   toPresentable,
 } from "#legacy/shared/effect/async-result.ts";
 
+import { identityMemo } from "../../../../shared/identity-memo.ts";
 import { canSubmitEarnForm, resolveForm } from "./form.ts";
 import { findReachableDefaultToken, resolveToken } from "./token.ts";
 import type {
@@ -172,6 +177,14 @@ const resolveCategorySelection = ({
   };
 };
 
+const noYieldProviderOrder: YieldProviderOrder = {};
+
+/** The yields in the providers' order; the same for the same yields and order. */
+const providerOrdered = identityMemo(
+  (yields: ReadonlyArray<EarnYieldWithProvider>, order: YieldProviderOrder) =>
+    orderYieldsByProvider(yields, order)
+);
+
 export const resolveEarnView = ({
   entry,
   intent,
@@ -312,9 +325,9 @@ export const resolveEarnView = ({
     resources: {
       ...tokenFacts.resources,
       yields: {
-        items: orderYieldsByProvider(
+        items: providerOrdered(
           yieldOptions,
-          entry.yieldProviderOrder ?? {}
+          entry.yieldProviderOrder ?? noYieldProviderOrder
         ),
         waiting: yieldResult.waiting,
       },

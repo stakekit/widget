@@ -4,6 +4,8 @@ import type { ActionSimulation } from "#legacy/domain/earn/action-models.ts";
 import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
 import { pinCampaignYields } from "#legacy/domain/earn/campaign.ts";
 import type { RevealedBalances } from "#legacy/domain/earn/confidential-balance.ts";
+import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
+import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import { sortYields, type YieldSort } from "#legacy/domain/earn/yield-sort.ts";
 import {
   getExtendedYieldType,
@@ -26,6 +28,7 @@ import type { AdditionalAddresses } from "#legacy/domain/wallet/address.ts";
 import { fromAmountValue } from "#legacy/shared/lib/amount-value.ts";
 import { compositeKey } from "#legacy/shared/lib/composite-key.ts";
 
+import { identityMemo } from "../../../shared/identity-memo.ts";
 import type { YieldCampaignView } from "../../campaigns/index.ts";
 import {
   getMaxGasReserve,
@@ -73,6 +76,28 @@ const toSelectionItem = (
   };
 };
 
+/** The listed tokens with their funded balances; the same for the same reads. */
+const selectionItems = identityMemo(
+  (options: ReadonlyArray<EarnTokenOption>, prices: Prices | null) =>
+    options.map((option) => toSelectionItem(option, prices))
+);
+
+/** The tokens a search matches; the same for the same tokens and search. */
+const matchingItems = identityMemo(
+  (all: ReadonlyArray<EarnTokenSelectionItem>, search: string) => {
+    const searchTerms = getSearchTerms(search);
+    return searchTerms.length > 0
+      ? all.filter((option) =>
+          matchesSearchTerms(searchTerms, [
+            option.token.name,
+            option.token.symbol,
+            option.token.address,
+          ])
+        )
+      : all;
+  }
+);
+
 /** The tokens the token sheet lists, filtered by its search. */
 export const earnTokenSelection = ({
   prices,
@@ -85,20 +110,8 @@ export const earnTokenSelection = ({
   readonly view: EarnSelectionView;
 }) => {
   const { tokenOptions } = view.resources;
-  const all = tokenOptions.items.map((option) =>
-    toSelectionItem(option, prices)
-  );
-  const searchTerms = getSearchTerms(search);
-  const filtered =
-    searchTerms.length > 0
-      ? all.filter((option) =>
-          matchesSearchTerms(searchTerms, [
-            option.token.name,
-            option.token.symbol,
-            option.token.address,
-          ])
-        )
-      : all;
+  const all = selectionItems(tokenOptions.items, prices);
+  const filtered = matchingItems(all, search);
   return {
     all,
     filtered,
@@ -116,6 +129,43 @@ export const positiveBalanceTokens = (view: EarnSelectionView) =>
   view.resources.tokenOptions.items.flatMap((option) =>
     positiveAmount(option) === null ? [] : [option.token]
   );
+
+/**
+ * The yields a search and category leave, in the chosen order; the same
+ * for the same yields, search, category, order and campaign yields.
+ */
+const listedYields = identityMemo(
+  (
+    all: ReadonlyArray<EarnYieldWithProvider>,
+    search: string,
+    category: YieldCategory | null,
+    sort: YieldSort,
+    campaignYieldIds: ReadonlySet<YieldId>
+  ) => {
+    const searchTerms = getSearchTerms(search);
+    const searchFiltered =
+      searchTerms.length > 0
+        ? all.filter((item) =>
+            matchesSearchTerms(searchTerms, [
+              item.token.name,
+              item.token.symbol,
+              item.metadata.name,
+              item.provider?.name,
+              ...getYieldRewardTokens(item).flatMap((rewardToken) => [
+                rewardToken.name,
+                rewardToken.symbol,
+              ]),
+            ])
+          )
+        : all;
+    const inView = searchFiltered.filter(
+      (item) => !category || getYieldCategory(item) === category
+    );
+    return sort === "recommended"
+      ? pinCampaignYields(inView, campaignYieldIds)
+      : sortYields(inView, sort);
+  }
+);
 
 /**
  * The yields the yield sheet lists: filtered by its search and, while Earn
@@ -138,34 +188,16 @@ export const earnYieldSelection = ({
   readonly view: EarnSelectionView;
 }) => {
   const all = view.resources.yields.items;
-  const searchTerms = getSearchTerms(search);
-  const searchFiltered =
-    searchTerms.length > 0
-      ? all.filter((item) =>
-          matchesSearchTerms(searchTerms, [
-            item.token.name,
-            item.token.symbol,
-            item.metadata.name,
-            item.provider?.name,
-            ...getYieldRewardTokens(item).flatMap((rewardToken) => [
-              rewardToken.name,
-              rewardToken.symbol,
-            ]),
-          ])
-        )
-      : all;
-  const category = view.selection.category;
-  const inView = searchFiltered.filter(
-    (item) =>
-      !categoryGrouping || !category || getYieldCategory(item) === category
-  );
   const tokenOptions = view.resources.tokenOptions;
   return {
     all,
-    filtered:
-      sort === "recommended"
-        ? pinCampaignYields(inView, campaignYieldIds)
-        : sortYields(inView, sort),
+    filtered: listedYields(
+      all,
+      search,
+      categoryGrouping ? view.selection.category : null,
+      sort,
+      campaignYieldIds
+    ),
     isLoading:
       view.loading.wallet ||
       view.loading.initialSelection ||

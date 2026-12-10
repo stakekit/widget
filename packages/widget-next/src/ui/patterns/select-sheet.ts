@@ -348,6 +348,25 @@ const badgesOf = <M>(
   );
 
 /**
+ * The options as the keys move through them; the same options give the same
+ * list, so a sheet over many options compares none again as its owner draws.
+ */
+const keyOptions = new WeakMap<
+  ReadonlyArray<SelectSheetOption<unknown>>,
+  ReadonlyArray<typeof SheetOption.Type>
+>();
+const keyOptionsOf = <M>(options: ReadonlyArray<SelectSheetOption<M>>) => {
+  const found = keyOptions.get(options);
+  if (found !== undefined) return found;
+  const keyed = options.map((option) => ({
+    id: option.id,
+    disabled: option.disabled === true,
+  }));
+  keyOptions.set(options, keyed);
+  return keyed;
+};
+
+/**
  * A sheet to choose one of many options, such as a token, a yield or a
  * validator: a `Modal` with a search field over a virtualized list of rows.
  * With a search field, focus stays in it while the arrow keys move through
@@ -404,10 +423,7 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
   return SelectSheetKeys(h, {
     key,
     props: {
-      options: flat.map((option) => ({
-        id: option.id,
-        disabled: option.disabled === true,
-      })),
+      options: keyOptionsOf(flat),
       selectedIds,
       open,
       query: search?.value ?? "",

@@ -1,4 +1,10 @@
-import { Effect, Schema } from "effect";
+import {
+  Effect,
+  Schema,
+  SchemaGetter,
+  SchemaParser,
+  type SchemaAST,
+} from "effect";
 import { Query } from "effect/ui";
 
 import {
@@ -11,7 +17,44 @@ import { LegacyResourceSource } from "#legacy/services/api/resource-sources.ts";
 
 import { ApiInputReadError } from "../conventions.ts";
 
-const PriceRequestArgs = Schema.toType(PriceRequest);
+/** A prices request as the JSON its args key holds. */
+const PriceRequestJson = Schema.fromJsonString(
+  Schema.toCodecJson(Schema.toType(PriceRequest))
+);
+const encodeRequestJson = Schema.encodeSync(PriceRequestJson);
+const requestJson = new WeakMap<PriceRequest, string>();
+
+/**
+ * A prices request as query args, keyed by its JSON, which each request
+ * encodes once: a page that asks for the same request render after render,
+ * such as Earn's 500 balances while an amount is typed, keys it once rather
+ * than walking every token again.
+ */
+const PriceRequestArgs = Schema.declare(
+  (input): input is PriceRequest =>
+    typeof input === "object" &&
+    input !== null &&
+    "currency" in input &&
+    "tokenList" in input &&
+    Array.isArray(input.tokenList),
+  {
+    expected: "a prices request",
+    toCodecJson: () =>
+      Schema.link<PriceRequest>()(Schema.String, {
+        decode: SchemaGetter.transformEffect(
+          (json: string, options: SchemaAST.ParseOptions) =>
+            SchemaParser.decodeUnknownEffect(PriceRequestJson)(json, options)
+        ),
+        encode: SchemaGetter.transform((request: PriceRequest) => {
+          const found = requestJson.get(request);
+          if (found !== undefined) return found;
+          const json = encodeRequestJson(request);
+          requestJson.set(request, json);
+          return json;
+        }),
+      }),
+  }
+);
 
 /**
  * A prices request as query args, normalized so requests for the same

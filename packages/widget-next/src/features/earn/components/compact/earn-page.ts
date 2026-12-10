@@ -12,7 +12,6 @@ import {
 import { Html } from "effect/ui/html";
 
 import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
-import { ConfidentialTokenBalanceKey } from "#legacy/domain/earn/confidential-balance.ts";
 import {
   getConfidentialAssetToken,
   getConfidentialChainId,
@@ -36,16 +35,9 @@ import {
   rankedByRewardRate,
   rankedEligibleValidators,
 } from "#legacy/domain/earn/yield.ts";
-import {
-  ProviderId,
-  WalletAddress,
-  YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
+import { ProviderId, YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { Token, tokenString } from "#legacy/domain/token/token.ts";
-import { EvmChainIds } from "#legacy/domain/wallet/chain-ids.ts";
 import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
-import { ZamaService } from "#legacy/services/zama/zama-service.ts";
 import { config } from "#legacy/shared/config/widget-defaults.ts";
 import { amountSeparators } from "#legacy/shared/lib/amount-value.ts";
 import { capitalizeFirstLetters } from "#legacy/shared/lib/formatters.ts";
@@ -99,6 +91,7 @@ import {
 import { YieldPositions } from "../../../../queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../../../../queries/yield-provider/yield-provider.ts";
 import { yieldRoutes } from "../../../../services/navigation/routes.ts";
+import { identityMemo } from "../../../../shared/identity-memo.ts";
 import {
   AmountPanel,
   AnimatedNumber,
@@ -162,6 +155,7 @@ import {
   type YieldEntryCtaBlocker,
 } from "../../../yield-entry/index.ts";
 import {
+  ConfidentialEntryBalance,
   SelectValidator,
   TronResourceSelection,
 } from "../../../yield-entry/views.ts";
@@ -196,9 +190,13 @@ import {
   earnValidationKey,
   earnYieldSelection,
   type EarnEntryGates,
+  type EarnTokenSelectionItem,
 } from "../../model/earn-page.ts";
 import type { EarnEntryState } from "../../model/earn-selection/entry-state.ts";
-import type { EarnStage } from "../../model/earn-selection/resolution.ts";
+import type {
+  EarnReads,
+  EarnStage,
+} from "../../model/earn-selection/resolution.ts";
 import {
   removeValidator,
   selectCatalogYield,
@@ -325,45 +323,6 @@ export class RetryEarn extends Command.Service<RetryEarn>()(
   );
 }
 
-/**
- * Reveals the owner's balance of a confidential entry token, which only the
- * owner can decrypt, or forgets it again (`chainId: null`). Hiding
- * interrupts a reveal still running. Succeeds with whether it revealed.
- */
-class ConfidentialEntryBalance extends Command.Service<ConfidentialEntryBalance>()(
-  "@stakekit/widget-next/features/earn/ConfidentialEntryBalance",
-  {
-    args: {
-      owner: WalletAddress,
-      token: Token,
-      /** The chain to decrypt on; null hides the balance again. */
-      chainId: Schema.NullOr(
-        Schema.Literals([EvmChainIds.Ethereum, EvmChainIds.EthereumSepolia])
-      ),
-    },
-    success: Schema.Boolean,
-    mode: "switch",
-  }
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const zama = yield* ZamaService;
-      const values = yield* RevealedBalances;
-      return ({ owner, token, chainId }) =>
-        chainId === null
-          ? values
-              .forgetTokenBalance(
-                new ConfidentialTokenBalanceKey({ owner, token })
-              )
-              .pipe(Effect.as(false))
-          : zama.revealTokenBalance({ chainId, owner, token }).pipe(
-              Effect.as(true),
-              Effect.orElseSucceed(() => false)
-            );
-    })
-  );
-}
-
 /** Where submitting the entry goes: its Review, with the intake. */
 const EarnFlowRoute = Route.union({ EarnReview: yieldRoutes.EarnReview });
 
@@ -398,14 +357,50 @@ type Current = Readonly<{
 }>;
 
 /**
+ * `derive` once per query context. Effect UI gives every query's args and
+ * the view of one model, props, results and reads the same `queries` object,
+ * so what they derive from `Current` is computed once for all of them.
+ */
+const perContext = <A>(derive: (current: Current) => A) => {
+  const derived = new WeakMap<
+    object,
+    Readonly<{ current: Current; value: A }>
+  >();
+  return (current: Current): A => {
+    const found = derived.get(current.queries);
+    if (
+      found !== undefined &&
+      found.current.model === current.model &&
+      found.current.reads.instance === current.reads.instance &&
+      found.current.reads.wallet === current.reads.wallet &&
+      found.current.reads.earnEntry === current.reads.earnEntry
+    ) {
+      return found.value;
+    }
+    const value = derive(current);
+    derived.set(current.queries, { current, value });
+    return value;
+  };
+};
+
+const resolutionsOf = perContext(
+  () =>
+    new Map<
+      EarnStage,
+      Readonly<{ view: EarnSelectionView; reads: EarnReads }>
+    >()
+);
+
+/**
  * Earn's selection from the page's state and the reads it has, through
  * `through` (see `EarnStage`).
  */
-const resolved = (
-  { model, queries, reads }: Current,
-  through: EarnStage = "all"
-) =>
-  resolveEarnFromQueries({
+const resolved = (current: Current, through: EarnStage = "all") => {
+  const resolutions = resolutionsOf(current);
+  const found = resolutions.get(through);
+  if (found !== undefined) return found;
+  const { model, queries, reads } = current;
+  const resolution = resolveEarnFromQueries({
     through,
     configuration: reads.instance.configuration,
     initParams: reads.instance.initParams,
@@ -415,6 +410,9 @@ const resolved = (
     now: model.now,
     queries,
   });
+  resolutions.set(through, resolution);
+  return resolution;
+};
 
 const entryStateOf = ({ reads }: Current) =>
   earnEntryStateOf({
@@ -431,12 +429,32 @@ const ownerArgs = ({ reads }: Current) => {
     : undefined;
 };
 
-/** The project's campaigns by yield, as far as they have loaded. */
+const campaignsLoading: EarnQueryResults["campaigns"] =
+  AsyncResult.initial(true);
+const campaignsByYieldMemo = identityMemo(loadedCampaignsByYield);
+
+/**
+ * The project's campaigns by yield, as far as they have loaded; the same
+ * list gives the same map.
+ */
 const campaignsByYieldOf = ({ queries }: Current) =>
-  loadedCampaignsByYield(queries.campaigns ?? AsyncResult.initial(true));
+  campaignsByYieldMemo(queries.campaigns ?? campaignsLoading);
+
+/** The yields that show a campaign at `now`; the same for the same reads. */
+const campaignYieldIdsOf = identityMemo(
+  (
+    campaignsByYield: ReturnType<typeof loadedCampaignsByYield>,
+    now: DateTime.Utc | null
+  ): ReadonlySet<YieldId> =>
+    new Set(
+      [...campaignsByYield.keys()].filter(
+        (id) => yieldCampaignView(campaignsByYield, id, now) !== null
+      )
+    )
+);
 
 /** The KYC gate of the selected yield. */
-const kycOf = (current: Current) => {
+const kycOf = perContext((current) => {
   const yieldDto = resolved(current).view.selection.yield;
   return yieldKycGate({
     enabled: kycRequired(
@@ -446,10 +464,10 @@ const kycOf = (current: Current) => {
     result: current.queries.kycStatus,
     yieldDto,
   });
-};
+});
 
 /** What gates and enriches the entry: campaign, standing, KYC. */
-const gatesOf = (current: Current): EarnEntryGates =>
+const gatesOf = perContext((current): EarnEntryGates =>
   earnEntryGates({
     campaignsByYield: campaignsByYieldOf(current),
     connected: current.reads.wallet.connection.status === "connected",
@@ -461,7 +479,8 @@ const gatesOf = (current: Current): EarnEntryGates =>
       : null,
     rewards: current.queries.campaignRewards,
     yieldDto: resolved(current).view.selection.yield,
-  });
+  })
+);
 
 /** The earning campaigns at the presentation clock's time. */
 const earningOf = (current: Current) =>
@@ -522,14 +541,292 @@ const tokensReadyOf = (view: EarnSelectionView) =>
   !view.loading.tokens &&
   (view.empty.tokens || view.resources.tokenOptions.items.length > 0);
 
-const entrySimulations = (current: Current) =>
+const entrySimulations = perContext((current) =>
   earnEntrySimulations({
     externalProviders:
       current.reads.instance.configuration.externalProviders !== undefined,
     gates: gatesOf(current),
     view: resolved(current).view,
     wallet: earnEntryWalletOf(current.reads.wallet),
+  })
+);
+
+/**
+ * A token sheet row: the token, its funded balance and its yields. Each
+ * token draws its row once, so neither typing an amount nor a search formats
+ * a row again.
+ */
+const tokenSheetOption = identityMemo(
+  (
+    item: EarnTokenSelectionItem,
+    configuration: WidgetInstanceShare["configuration"],
+    { t, language: locale }: WidgetInstanceShare["translator"]
+  ) => {
+    const yieldsCount = t("select_token.yields_count", {
+      count: item.availableYields.length,
+    });
+    return {
+      id: tokenString(item.token),
+      title: item.token.symbol,
+      subtitle: item.token.name,
+      logo: tokenLogo(configuration, item.token),
+      value: item.fundedAmount
+        ? formatTokenAmount(item.fundedAmount, locale, "down")
+        : undefined,
+      subvalue: item.fundedUsd
+        ? `${formatUsd(item.fundedUsd, locale)} · ${yieldsCount}`
+        : yieldsCount,
+    };
+  }
+);
+
+/** The token sheet's rows; the same tokens give the same list. */
+const tokenSheetOptions = identityMemo(
+  (
+    items: ReadonlyArray<EarnTokenSelectionItem>,
+    configuration: WidgetInstanceShare["configuration"],
+    translator: WidgetInstanceShare["translator"]
+  ) => items.map((item) => tokenSheetOption(item, configuration, translator))
+);
+
+const sheetTestIds = {
+  container: "select-modal__container",
+  title: "select-modal__title",
+  search: "select-modal__search-input",
+};
+
+/** The token sheet over its rows; `h.lazy` keys it by `_key`. */
+const tokenSheetView = (
+  h: Html.H<typeof Msg.Type>,
+  _key: "token-sheet",
+  open: boolean,
+  search: string,
+  options: ReturnType<typeof tokenSheetOptions>,
+  selectedId: string | undefined,
+  t: WidgetInstanceShare["translator"]["t"]
+) =>
+  SelectSheet(h, {
+    key: "token-sheet",
+    title: t("select_token.title"),
+    closeLabel: t("shared.close"),
+    listLabel: t("select_token.title"),
+    open,
+    onClose: Msg.ClosedSheet(),
+    search: {
+      value: search,
+      onChange: (value) => Msg.SearchedToken({ value }),
+      label: t("shared.search"),
+      placeholder: t("shared.search_tokens"),
+      clearLabel: t("shared.clear_search"),
+    },
+    empty: { title: t("select_token.no_results") },
+    options,
+    selectedId,
+    onSelect: (id) => Msg.SelectedToken({ id }),
+    testIds: sheetTestIds,
   });
+
+/**
+ * The yield sheet's rows: each yield's rate, TVL, risk rating and campaign.
+ * In the recommended order each run of yields of one type is a group;
+ * another sort lists them as one run, in its order. The same yields, order
+ * and campaigns give the same rows.
+ */
+const yieldSheetOptions = identityMemo(
+  (
+    filtered: ReadonlyArray<EarnYieldWithProvider>,
+    sort: YieldSort,
+    campaignsByYield: ReturnType<typeof loadedCampaignsByYield>,
+    now: DateTime.Utc | null,
+    configuration: WidgetInstanceShare["configuration"],
+    { t, language: locale }: WidgetInstanceShare["translator"]
+  ) => {
+    const optionOf = (
+      item: EarnYieldWithProvider,
+      index: number,
+      figures: ReturnType<typeof getYieldFigures>,
+      sharedRateLabel: string | undefined
+    ) => {
+      const { rate, tvl } = figures;
+      const risk = getYieldRiskDisplay(item);
+      const campaign = yieldCampaignView(campaignsByYield, item.id, now);
+      const campaignBadge = campaign
+        ? getCampaignBadge(campaign.lifecycle, t)
+        : null;
+      const campaignNote = campaign
+        ? getCampaignSelectorNote(campaign, item, t, locale)
+        : null;
+      // A campaign yield's note stands under its rate, as the campaign is
+      // why it leads its group; other rows keep their rate type, and a
+      // campaign row without a group's shared type puts its own first.
+      const rateLabel = sharedRateLabel ? undefined : rate?.label;
+      const via = item.provider?.name
+        ? t("details.opportunity_item_subtitle_no_network", {
+            provider: item.provider.name,
+          })
+        : capitalizeFirstLetters(item.token.network);
+      return {
+        id: item.id,
+        testId: `select-opportunity__item_${item.id}-${index}`,
+        title: item.metadata.name,
+        subtitle: tvl
+          ? `${via} · ${t("details.opportunity_item_tvl", { amount: tvl.usd })}`
+          : via,
+        value: rate?.value ?? unavailableFigure,
+        ...(campaignNote
+          ? {
+              subvalue: rateLabel
+                ? `${rateLabel} · ${campaignNote}`
+                : campaignNote,
+              subvalueTone: "accent" as const,
+            }
+          : { subvalue: rateLabel }),
+        badges:
+          campaignBadge || risk
+            ? [
+                ...(campaignBadge ? [campaignBadge] : []),
+                ...(risk
+                  ? [
+                      {
+                        label: t("details.risk.badge", {
+                          rating: risk.rating,
+                        }),
+                        tone: getRiskRatingTone(risk),
+                        // Read with the row: an option holds no tooltip
+                        // trigger.
+                        hint: t("details.risk.rated_by", {
+                          source: getYieldRiskSourceLabel(risk.source, t),
+                        }),
+                      },
+                    ]
+                  : []),
+              ]
+            : undefined,
+        logo: tokenLogo(configuration, item.token, {
+          badge: "provider",
+          metadata: {
+            logoURI: item.metadata.logoURI,
+            name: item.metadata.name,
+            provider: item.provider,
+          },
+        }),
+      };
+    };
+    const runs = filtered.reduce<
+      Array<{
+        key: string;
+        label: string;
+        items: Array<{ item: EarnYieldWithProvider; index: number }>;
+      }>
+    >((acc, item, index) => {
+      const label = getYieldTypeLabels(item, t).title;
+      const run = acc.at(-1);
+      if (run?.label === label) run.items.push({ item, index });
+      else
+        acc.push({
+          key: `${label}-${index}`,
+          label,
+          items: [{ item, index }],
+        });
+      return acc;
+    }, []);
+    const figuresOf = (item: EarnYieldWithProvider) =>
+      getYieldFigures({ yieldDto: item, locale, t });
+    return sort === "recommended"
+      ? {
+          groups: runs.map((run) => {
+            const figures = run.items.map(({ item }) => figuresOf(item));
+            const rateLabels = new Set(
+              figures.flatMap((figure) =>
+                figure.rate ? [figure.rate.label] : []
+              )
+            );
+            // A rate label every row shares heads the group.
+            const [sharedRateLabel] =
+              rateLabels.size === 1 ? [...rateLabels] : [];
+            return {
+              key: run.key,
+              label: run.label,
+              caption: sharedRateLabel,
+              options: run.items.map(({ item, index }, position) =>
+                optionOf(
+                  item,
+                  index,
+                  figures[position] ?? { rate: null, tvl: null },
+                  sharedRateLabel
+                )
+              ),
+            };
+          }),
+        }
+      : {
+          options: filtered.map((item, index) =>
+            optionOf(item, index, figuresOf(item), undefined)
+          ),
+        };
+  }
+);
+
+/** The yield sheet with its sort; `h.lazy` keys it by `_key`. */
+const yieldSheetView = (
+  h: Html.H<typeof Msg.Type>,
+  _key: "yield-sheet",
+  open: boolean,
+  search: string,
+  sort: YieldSort,
+  sortOpen: boolean,
+  list: ReturnType<typeof yieldSheetOptions>,
+  selectedId: YieldId,
+  t: WidgetInstanceShare["translator"]["t"]
+) => {
+  const sortLabels = {
+    recommended: t("details.yield_sort.recommended"),
+    rewardRate: t("details.yield_sort.reward_rate"),
+    tvl: t("details.yield_sort.tvl"),
+    risk: t("details.yield_sort.risk"),
+  } satisfies Record<YieldSort, string>;
+  return SelectSheet(h, {
+    key: "yield-sheet",
+    title: t("details.opportunity_search_title"),
+    closeLabel: t("shared.close"),
+    listLabel: t("details.opportunity_search_title"),
+    open,
+    onClose: Msg.ClosedSheet(),
+    search: {
+      value: search,
+      onChange: (value) => Msg.SearchedYield({ value }),
+      label: t("shared.search"),
+      placeholder: t("shared.search_yields"),
+      clearLabel: t("shared.clear_search"),
+      action: Select(h, {
+        key: "yield-sort",
+        label: t("details.yield_sort.label"),
+        iconTrigger: {
+          icon: "SortIcon",
+          marked: sort !== "recommended",
+        },
+        options: yieldSorts.map((sort) => ({
+          value: sort,
+          label: sortLabels[sort],
+        })),
+        value: sort,
+        open: sortOpen,
+        onOpenChange: (open) => Msg.ChangedSortOpen({ open }),
+        onValueChange: (sort) => Msg.ChangedSort({ sort }),
+      }),
+    },
+    empty: { title: t("details.opportunities_no_results") },
+    ...list,
+    selectedId,
+    onSelect: (id) => Msg.SelectedYield({ id }),
+    testIds: sheetTestIds,
+  });
+};
+
+/** The prices request of the balances to price; the same for the same tokens. */
+const balancePricesArgs = identityMemo((tokenList: ReadonlyArray<Token>) =>
+  tokenPricesArgs({ currency: config.currency, tokenList })
+);
 
 const settled = () => Msg.Settled();
 
@@ -613,9 +910,7 @@ export const CompactEarnPageNoDeps = Html.component({
       query: TokenPrices,
       args: (current) => {
         const tokenList = resolved(current, "tokens").reads.balancePrices;
-        return tokenList
-          ? tokenPricesArgs({ currency: config.currency, tokenList })
-          : undefined;
+        return tokenList ? balancePricesArgs(tokenList) : undefined;
       },
       onChange: settled,
     },
@@ -1141,9 +1436,7 @@ export const CompactEarnPageNoDeps = Html.component({
     const campaignsByYield = campaignsByYieldOf(current);
     const campaignOf = (yieldId: YieldId) =>
       yieldCampaignView(campaignsByYield, yieldId, model.now);
-    const campaignYieldIds = new Set(
-      [...campaignsByYield.keys()].filter((id) => campaignOf(id) !== null)
-    );
+    const campaignYieldIds = campaignYieldIdsOf(campaignsByYield, model.now);
     const yieldSelection = earnYieldSelection({
       campaignYieldIds,
       categoryGrouping: configuration.earnCategoryGrouping,
@@ -1151,12 +1444,6 @@ export const CompactEarnPageNoDeps = Html.component({
       sort: model.sort,
       view,
     });
-    const sheetTestIds = {
-      container: "select-modal__container",
-      title: "select-modal__title",
-      search: "select-modal__search-input",
-    };
-
     /** The amount's title above a card with the amount and the token. */
     const amountSkeleton = () =>
       Stack(h, { gap: 8 })
@@ -1308,45 +1595,18 @@ export const CompactEarnPageNoDeps = Html.component({
       });
     };
 
+    // Typing an amount changes none of the sheet's inputs, so it is not
+    // drawn again.
     const tokenSheet = () =>
-      SelectSheet(h, {
-        key: "token-sheet",
-        title: t("select_token.title"),
-        closeLabel: t("shared.close"),
-        listLabel: t("select_token.title"),
-        open: model.sheet === "token",
-        onClose: Msg.ClosedSheet(),
-        search: {
-          value: model.tokenSearch,
-          onChange: (value) => Msg.SearchedToken({ value }),
-          label: t("shared.search"),
-          placeholder: t("shared.search_tokens"),
-          clearLabel: t("shared.clear_search"),
-        },
-        empty: { title: t("select_token.no_results") },
-        options: tokenSelection.filtered.map((item) => {
-          const yieldsCount = t("select_token.yields_count", {
-            count: item.availableYields.length,
-          });
-          return {
-            id: tokenString(item.token),
-            title: item.token.symbol,
-            subtitle: item.token.name,
-            logo: tokenLogo(configuration, item.token),
-            value: item.fundedAmount
-              ? formatTokenAmount(item.fundedAmount, locale, "down")
-              : undefined,
-            subvalue: item.fundedUsd
-              ? `${formatUsd(item.fundedUsd, locale)} · ${yieldsCount}`
-              : yieldsCount,
-          };
-        }),
-        selectedId: entry.selectedToken
-          ? tokenString(entry.selectedToken)
-          : undefined,
-        onSelect: (id) => Msg.SelectedToken({ id }),
-        testIds: sheetTestIds,
-      });
+      h.lazy(
+        tokenSheetView,
+        "token-sheet",
+        model.sheet === "token",
+        model.tokenSearch,
+        tokenSheetOptions(tokenSelection.filtered, configuration, translator),
+        entry.selectedToken ? tokenString(entry.selectedToken) : undefined,
+        t
+      );
 
     // An empty amount is worth nothing; one without a price shows none.
     const fiatValue = () => {
@@ -1509,179 +1769,27 @@ export const CompactEarnPageNoDeps = Html.component({
       });
     };
 
-    /**
-     * The yields to choose from; each row shows its rate, TVL and risk
-     * rating. In the recommended order each run of yields of one type is a
-     * group; another sort lists them as one run, in its order.
-     */
-    const yieldSheet = (selected: EarnYieldWithProvider) => {
-      const sortLabels = {
-        recommended: t("details.yield_sort.recommended"),
-        rewardRate: t("details.yield_sort.reward_rate"),
-        tvl: t("details.yield_sort.tvl"),
-        risk: t("details.yield_sort.risk"),
-      } satisfies Record<YieldSort, string>;
-      const optionOf = (
-        item: EarnYieldWithProvider,
-        index: number,
-        figures: ReturnType<typeof getYieldFigures>,
-        sharedRateLabel: string | undefined
-      ) => {
-        const { rate, tvl } = figures;
-        const risk = getYieldRiskDisplay(item);
-        const campaign = campaignOf(item.id);
-        const campaignBadge = campaign
-          ? getCampaignBadge(campaign.lifecycle, t)
-          : null;
-        const campaignNote = campaign
-          ? getCampaignSelectorNote(campaign, item, t, locale)
-          : null;
-        // A campaign yield's note stands under its rate, as the campaign is
-        // why it leads its group; other rows keep their rate type, and a
-        // campaign row without a group's shared type puts its own first.
-        const rateLabel = sharedRateLabel ? undefined : rate?.label;
-        const via = item.provider?.name
-          ? t("details.opportunity_item_subtitle_no_network", {
-              provider: item.provider.name,
-            })
-          : capitalizeFirstLetters(item.token.network);
-        return {
-          id: item.id,
-          testId: `select-opportunity__item_${item.id}-${index}`,
-          title: item.metadata.name,
-          subtitle: tvl
-            ? `${via} · ${t("details.opportunity_item_tvl", { amount: tvl.usd })}`
-            : via,
-          value: rate?.value ?? unavailableFigure,
-          ...(campaignNote
-            ? {
-                subvalue: rateLabel
-                  ? `${rateLabel} · ${campaignNote}`
-                  : campaignNote,
-                subvalueTone: "accent" as const,
-              }
-            : { subvalue: rateLabel }),
-          badges:
-            campaignBadge || risk
-              ? [
-                  ...(campaignBadge ? [campaignBadge] : []),
-                  ...(risk
-                    ? [
-                        {
-                          label: t("details.risk.badge", {
-                            rating: risk.rating,
-                          }),
-                          tone: getRiskRatingTone(risk),
-                          // Read with the row: an option holds no tooltip
-                          // trigger.
-                          hint: t("details.risk.rated_by", {
-                            source: getYieldRiskSourceLabel(risk.source, t),
-                          }),
-                        },
-                      ]
-                    : []),
-                ]
-              : undefined,
-          logo: tokenLogo(configuration, item.token, {
-            badge: "provider",
-            metadata: {
-              logoURI: item.metadata.logoURI,
-              name: item.metadata.name,
-              provider: item.provider,
-            },
-          }),
-        };
-      };
-      const runs = yieldSelection.filtered.reduce<
-        Array<{
-          key: string;
-          label: string;
-          items: Array<{ item: EarnYieldWithProvider; index: number }>;
-        }>
-      >((acc, item, index) => {
-        const label = getYieldTypeLabels(item, t).title;
-        const run = acc.at(-1);
-        if (run?.label === label) run.items.push({ item, index });
-        else
-          acc.push({
-            key: `${label}-${index}`,
-            label,
-            items: [{ item, index }],
-          });
-        return acc;
-      }, []);
-      const figuresOf = (item: EarnYieldWithProvider) =>
-        getYieldFigures({ yieldDto: item, locale, t });
-      const list =
-        model.sort === "recommended"
-          ? {
-              groups: runs.map((run) => {
-                const figures = run.items.map(({ item }) => figuresOf(item));
-                const rateLabels = new Set(
-                  figures.flatMap((figure) =>
-                    figure.rate ? [figure.rate.label] : []
-                  )
-                );
-                // A rate label every row shares heads the group.
-                const [sharedRateLabel] =
-                  rateLabels.size === 1 ? [...rateLabels] : [];
-                return {
-                  key: run.key,
-                  label: run.label,
-                  caption: sharedRateLabel,
-                  options: run.items.map(({ item, index }, position) =>
-                    optionOf(
-                      item,
-                      index,
-                      figures[position] ?? { rate: null, tvl: null },
-                      sharedRateLabel
-                    )
-                  ),
-                };
-              }),
-            }
-          : {
-              options: yieldSelection.filtered.map((item, index) =>
-                optionOf(item, index, figuresOf(item), undefined)
-              ),
-            };
-      return SelectSheet(h, {
-        key: "yield-sheet",
-        title: t("details.opportunity_search_title"),
-        closeLabel: t("shared.close"),
-        listLabel: t("details.opportunity_search_title"),
-        open: model.sheet === "yield",
-        onClose: Msg.ClosedSheet(),
-        search: {
-          value: model.yieldSearch,
-          onChange: (value) => Msg.SearchedYield({ value }),
-          label: t("shared.search"),
-          placeholder: t("shared.search_yields"),
-          clearLabel: t("shared.clear_search"),
-          action: Select(h, {
-            key: "yield-sort",
-            label: t("details.yield_sort.label"),
-            iconTrigger: {
-              icon: "SortIcon",
-              marked: model.sort !== "recommended",
-            },
-            options: yieldSorts.map((sort) => ({
-              value: sort,
-              label: sortLabels[sort],
-            })),
-            value: model.sort,
-            open: model.sortOpen,
-            onOpenChange: (open) => Msg.ChangedSortOpen({ open }),
-            onValueChange: (sort) => Msg.ChangedSort({ sort }),
-          }),
-        },
-        empty: { title: t("details.opportunities_no_results") },
-        ...list,
-        selectedId: selected.id,
-        onSelect: (id) => Msg.SelectedYield({ id }),
-        testIds: sheetTestIds,
-      });
-    };
+    // Typing an amount changes none of the sheet's inputs, so it is not
+    // drawn again.
+    const yieldSheet = (selected: EarnYieldWithProvider) =>
+      h.lazy(
+        yieldSheetView,
+        "yield-sheet",
+        model.sheet === "yield",
+        model.yieldSearch,
+        model.sort,
+        model.sortOpen,
+        yieldSheetOptions(
+          yieldSelection.filtered,
+          model.sort,
+          campaignsByYield,
+          model.now,
+          configuration,
+          translator
+        ),
+        selected.id,
+        t
+      );
 
     /** What the yield gives and through whom, its rewards and their rate. */
     const rewardDetails = (selected: EarnYieldWithProvider) => {
@@ -2471,7 +2579,7 @@ const providerOptionsOf = (current: Current) => {
 };
 
 /** The entry as the page shows it, from its state and reads. */
-const entryOf = (current: Current) => {
+const entryOf = perContext((current) => {
   const { view } = resolved(current);
   const { queries } = current;
   const { configuration } = current.reads.instance;
@@ -2502,7 +2610,7 @@ const entryOf = (current: Current) => {
     view,
     wallet: earnEntryWalletOf(current.reads.wallet),
   });
-};
+});
 
 /** The Compact Earn page with its retry. */
 export const CompactEarnPage = Component.provide(CompactEarnPageNoDeps, [

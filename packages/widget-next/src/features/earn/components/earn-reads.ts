@@ -29,6 +29,7 @@ import {
 import { enrichedYieldDirectory } from "../../../queries/yield-directory/yield-directory.ts";
 import type { ProvidersById } from "../../../queries/yield-provider/yield-provider.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import { identityMemo } from "../../../shared/identity-memo.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import type { EarnEntryWallet } from "../model/earn-page.ts";
 import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
@@ -112,6 +113,46 @@ const pending = <A, E>(
 ): AsyncResult.AsyncResult<A, E> => result ?? AsyncResult.initial(true);
 
 /**
+ * A directory's yields enriched with their providers and the live campaign
+ * rates at `now`; the same reads enrich to the same list.
+ */
+const enrichedYields = identityMemo(
+  (
+    directory: Directory,
+    providers: EarnQueryResults["providers"] | undefined,
+    campaigns: EarnQueryResults["campaigns"] | undefined,
+    now: DateTime.Utc | null
+  ) =>
+    asCatalog("earn-yield-catalog")(
+      AsyncResult.map(
+        enrichedYieldDirectory(
+          directory,
+          // A failed provider list enriches with no provider; a pending one
+          // waits for it.
+          pending(providers),
+          liveCampaignRate(
+            now === null ? new Map() : earningCampaigns(pending(campaigns), now)
+          )
+        ),
+        (enriched) => enriched.items
+      )
+    )
+);
+
+/** The wallet's balances by token; the same balances map to the same Map. */
+const balancesByToken = identityMemo(
+  (balances: ReadonlyArray<TokenBalance>): ReadonlyMap<string, BigNumber> =>
+    new Map(
+      balances.map((balance) => [tokenString(balance.token), balance.amount])
+    )
+);
+
+const positionsData = identityMemo(
+  (positions: typeof EarnPositionsResponse.Type) =>
+    toPositionsData(positions.items)
+);
+
+/**
  * The page's query results as Earn's selection observes them: positions and
  * balances as data, yields enriched with their providers and the live
  * campaign rates at `now`, and validator lists with whether they are whole.
@@ -129,33 +170,20 @@ export const earnObserved = ({
   /** Whether a wallet scope is connected: without one there is nothing to read. */
   readonly scoped: boolean;
 }): EarnObserved => {
-  const yields = (directory: Directory | undefined) => {
-    const campaigns = pending(queries.campaigns);
-    const rate = liveCampaignRate(
-      now === null ? new Map() : earningCampaigns(campaigns, now)
+  const yields = (directory: Directory | undefined) =>
+    enrichedYields(
+      pending(directory),
+      queries.providers,
+      queries.campaigns,
+      now
     );
-    return asCatalog("earn-yield-catalog")(
-      AsyncResult.map(
-        enrichedYieldDirectory(
-          pending(directory),
-          // A failed provider list enriches with no provider; a pending one
-          // waits for it.
-          pending(queries.providers),
-          rate
-        ),
-        (enriched) => enriched.items
-      )
-    );
-  };
   // Getters: a resolution that stops before a read never touches its
   // query, so the query's own args never read it.
   return {
     get positions() {
       return scoped
         ? asCatalog("positions-data")(
-            AsyncResult.map(pending(queries.positions), (positions) =>
-              toPositionsData(positions.items)
-            )
+            AsyncResult.map(pending(queries.positions), positionsData)
           )
         : AsyncResult.success(makeEmptyPositionsData());
     },
@@ -177,16 +205,7 @@ export const earnObserved = ({
     get balances() {
       return scoped
         ? asCatalog("token-balances-scan")(
-            AsyncResult.map(
-              pending(queries.balances),
-              (balances): ReadonlyMap<string, BigNumber> =>
-                new Map(
-                  balances.map((balance) => [
-                    tokenString(balance.token),
-                    balance.amount,
-                  ])
-                )
-            )
+            AsyncResult.map(pending(queries.balances), balancesByToken)
           )
         : AsyncResult.success(null);
     },
@@ -294,6 +313,9 @@ export const earnEntryStateOf = ({
     initParams,
   });
 
+/** Yields listed flat follow no provider ranking. */
+const noYieldProviderOrder = {};
+
 /** What Earn's selection takes from the configuration and the wallet. */
 export const earnEntryOf = (
   configuration: WidgetConfig,
@@ -310,7 +332,7 @@ export const earnEntryOf = (
       configuration.preferredTokenYieldsPerNetwork ?? null,
     yieldProviderOrder: categoryGrouping
       ? configuration.yieldProviderOrder
-      : {},
+      : noYieldProviderOrder,
   };
 };
 

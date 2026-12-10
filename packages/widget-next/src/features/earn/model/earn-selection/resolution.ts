@@ -25,6 +25,7 @@ import type {
   ResponseDecodeError,
 } from "#legacy/services/api/resource-sources.ts";
 
+import { identityMemo } from "../../../../shared/identity-memo.ts";
 import { defaultTokenCandidates, isDefaultTokenChoice } from "./token.ts";
 import type {
   EarnEntry,
@@ -166,51 +167,59 @@ const tokenRankGroup = (ranked: RankedTokenOption) => {
 };
 
 /**
- * Balances the user holds the most of, by USD value, come first; without a
- * price a balance falls back to the unit threshold of the funded-balance rule.
+ * The catalog's tokens with the wallet's balances. Balances the user holds
+ * the most of, by USD value, come first; without a price a balance falls back
+ * to the unit threshold of the funded-balance rule. The same catalog,
+ * balances and prices rank to the same list: typing an amount never ranks
+ * the tokens again.
  */
-const enrichTokenOptions = (
-  canonical: ReadonlyArray<EarnTokenOption>,
-  balances: ReadonlyMap<string, BigNumber> | null,
-  prices: Prices | null
-) =>
-  canonical
-    .map((option, index) =>
-      rankTokenOption(
-        balances
-          ? ({
-              ...option,
-              amount: balances.get(tokenString(option.token)) ?? exactZero(),
-              source: "balance",
-            } satisfies EarnTokenOption)
-          : option,
-        index,
-        prices
-      )
-    )
-    .sort((left, right) => {
-      const group = tokenRankGroup(left) - tokenRankGroup(right);
-      if (group !== 0) return group;
-      const value =
-        left.valueUsd && right.valueUsd
-          ? (right.valueUsd.comparedTo(left.valueUsd) ?? 0)
-          : 0;
-      return value || left.index - right.index;
-    })
-    .map(({ option }) => option);
+const enrichTokenOptions = identityMemo(
+  (
+    catalog: ReadonlyArray<CatalogToken>,
+    balances: ReadonlyMap<string, BigNumber> | null,
+    prices: Prices | null
+  ): ReadonlyArray<EarnTokenOption> =>
+    catalog
+      .map((item, index) => {
+        const option = toTokenOption(item);
+        return rankTokenOption(
+          balances
+            ? ({
+                ...option,
+                amount: balances.get(tokenString(option.token)) ?? exactZero(),
+                source: "balance",
+              } satisfies EarnTokenOption)
+            : option,
+          index,
+          prices
+        );
+      })
+      .sort((left, right) => {
+        const group = tokenRankGroup(left) - tokenRankGroup(right);
+        if (group !== 0) return group;
+        const value =
+          left.valueUsd && right.valueUsd
+            ? (right.valueUsd.comparedTo(left.valueUsd) ?? 0)
+            : 0;
+        return value || left.index - right.index;
+      })
+      .map(({ option }) => option)
+);
 
 /** The catalog's tokens the wallet holds some of: the ones to price. */
-const positiveBalanceTokens = (
-  catalog: ReadonlyArray<CatalogToken>,
-  balances: ReadonlyMap<string, BigNumber> | null
-) =>
-  balances
-    ? catalog
-        .filter((option) =>
-          balances.get(tokenString(option.token))?.isGreaterThan(0)
-        )
-        .map((option) => option.token)
-    : [];
+const positiveBalanceTokens = identityMemo(
+  (
+    catalog: ReadonlyArray<CatalogToken>,
+    balances: ReadonlyMap<string, BigNumber> | null
+  ) =>
+    balances
+      ? catalog
+          .filter((option) =>
+            balances.get(tokenString(option.token))?.isGreaterThan(0)
+          )
+          .map((option) => option.token)
+      : []
+);
 
 /** The balances as Earn reads them: a failed scan with nothing to show reads as none. */
 const usableBalances = (observed: EarnObserved) =>
@@ -256,7 +265,7 @@ const mergeTokenOptions = (
       ? null
       : AsyncResult.value(observed.balancePrices).pipe(Option.getOrNull);
   return AsyncResult.map(merged, ({ balances, catalog }) =>
-    enrichTokenOptions(catalog.map(toTokenOption), balances, prices)
+    enrichTokenOptions(catalog, balances, prices)
   );
 };
 
