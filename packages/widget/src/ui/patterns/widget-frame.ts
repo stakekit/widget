@@ -57,10 +57,15 @@ const animates = (args: Pick<MotionArgs, "pageKey" | "reveal">) =>
  * host's window), and `data-fills-viewport` while it is as wide as the
  * viewport. Under reduced motion (read from the media query, live) nothing
  * moves: the frame opens at once and fits its content.
+ *
+ * It needs no services, so it starts in the commit that inserts the frame
+ * (`beforeCommit`), never once a Layer above it has built: the frame is
+ * painted from that commit, and a wide frame painted before its first mark
+ * shows its split view stacked.
  */
 const FrameHeight = Mount.makeStream(
   "FrameHeight",
-  { args: MotionArgs },
+  { args: MotionArgs, beforeCommit: true },
   (frame: HTMLElement, initial, changes) =>
     Stream.callback<"opened">((queue) => {
       const content = frame.firstElementChild;
