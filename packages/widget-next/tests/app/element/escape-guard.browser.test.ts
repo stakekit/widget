@@ -79,4 +79,52 @@ describe("the element's Escape guard", () => {
       assert.strictEqual(hostListener.mock.calls.length, 1);
     }).pipe(Effect.scoped)
   );
+
+  it.effect(
+    "clears a search field inside a popup before a host dialog hears Escape",
+    () =>
+      Effect.gen(function* () {
+        const { host, overlays } = yield* setup;
+        // As Effect UI delivers it: a capture listener on the root's
+        // container, inside the shadow root.
+        const container = document.createElement("div");
+        const search = document.createElement("input");
+        search.type = "search";
+        search.value = "usdc";
+        container.append(search);
+        host.shadowRoot?.append(container);
+        container.addEventListener(
+          "keydown",
+          (event) => {
+            if (event.key !== "Escape" || search.value === "") return;
+            event.preventDefault();
+            search.value = "";
+          },
+          true
+        );
+        // A Radix dialog listens on the document in the capture phase.
+        const hostDialog = vi.fn();
+        document.addEventListener("keydown", hostDialog, true);
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() =>
+            document.removeEventListener("keydown", hostDialog, true)
+          )
+        );
+        yield* overlays.register().pipe(Stream.runDrain, Effect.forkChild);
+        yield* Effect.yieldNow;
+
+        const escape = new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        });
+        search.dispatchEvent(escape);
+
+        assert.strictEqual(search.value, "");
+        assert.isTrue(escape.defaultPrevented);
+        assert.strictEqual(hostDialog.mock.calls.length, 0);
+        assert.isTrue(overlays.isOpen());
+      }).pipe(Effect.scoped)
+  );
 });

@@ -114,7 +114,9 @@ const externalNavigationLayers = (
  * Whether Escape lands on a search field with a query, which clears it
  * first (`SearchInput`): the popup around it closes on the next Escape.
  */
-const clearsSearch = (target: EventTarget | undefined) =>
+const clearsSearch = (
+  target: EventTarget | undefined
+): target is HTMLInputElement =>
   target instanceof HTMLInputElement &&
   target.type === "search" &&
   target.value !== "";
@@ -123,7 +125,9 @@ const clearsSearch = (target: EventTarget | undefined) =>
  * The element's window-capture `keydown` listener (spec §6): Escape pressed
  * inside the widget while one of its popups is open closes the topmost popup
  * and never reaches the host's listeners, such as a host dialog that would
- * close around the widget.
+ * close around the widget. On a search field with a query, the field clears
+ * it first: the key goes to the field inside the shadow root only, where no
+ * host listener hears it.
  */
 export const escapeGuard =
   (element: Element, overlays: OverlayStack) =>
@@ -135,12 +139,24 @@ export const escapeGuard =
       event.key !== "Escape" ||
       event.isComposing ||
       !overlays.isOpen() ||
-      !path.includes(element) ||
-      clearsSearch(path[0])
+      !path.includes(element)
     ) {
       return;
     }
     event.stopPropagation();
+    const target = path[0];
+    if (clearsSearch(target)) {
+      // Not composed: it stays inside the shadow root, where the widget
+      // delivers its events.
+      const retargeted = new KeyboardEvent("keydown", {
+        key: event.key,
+        code: event.code,
+        bubbles: true,
+        cancelable: true,
+      });
+      if (!target.dispatchEvent(retargeted)) event.preventDefault();
+      return;
+    }
     overlays.escape();
   };
 
