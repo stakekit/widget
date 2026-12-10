@@ -6,11 +6,13 @@ import { Collapsible } from "effect/ui/kit";
 import { Locator, Story } from "effect/ui/testing";
 
 import { EarnBalance, EarnPosition } from "#legacy/domain/earn/balance.ts";
+import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
 import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
 
 import { ConfidentialBalances } from "../../../../src/features/portfolio/views.ts";
 import { PositionDetailsPageNoDeps as CompactPage } from "../../../../src/features/position-details/components/compact/position-details-page.ts";
 import { PositionDetailsPageNoDeps as DashboardPage } from "../../../../src/features/position-details/components/dashboard/position-details-page.ts";
+import { PositionActions } from "../../../../src/features/position-details/components/position-actions.ts";
 import {
   PositionDetailsMessage,
   positionDetailsPageInit,
@@ -119,6 +121,57 @@ describe("Compact position details page", () => {
         s.subscription(positionLost, PositionDetailsMessage.LostPosition())
           .expectExact(Router.Replace)
           .resolve(Router.Replace, "navigated");
+      })
+  );
+
+  it.effect(
+    "starts the actions afresh for another wallet owner, not for the same owner's refresh",
+    () =>
+      Effect.gen(function* () {
+        const owner = connectedWallet();
+        const actionsOf = (address: string) =>
+          `position-actions:ethereum:${address.toLowerCase()}`;
+        const s = yield* page(CompactPage);
+        s.loaded("opportunity", positionYield)
+          .loaded("positions", { items: [earnPosition()] })
+          .keepPending("prices")
+          .childEmit(PositionActions, actionsOf(owner.address), {
+            _tag: "PressedReveal",
+          })
+          .expectExact(ConfidentialBalances)
+          .resolve(ConfidentialBalances, "revealed")
+          // The same owner, its additional addresses refreshed.
+          .shared(
+            WalletKey,
+            walletShare({
+              ...owner,
+              address: WalletAddress.make(owner.address.toUpperCase()),
+              additionalAddresses: { cosmosPubKey: "refreshed" },
+            })
+          )
+          .keepPending("rewardsSummary")
+          .childEmit(PositionActions, actionsOf(owner.address), {
+            _tag: "PressedReveal",
+          })
+          .expectExact(ConfidentialBalances)
+          .resolve(ConfidentialBalances, "revealed");
+        const other = connectedWallet({
+          address: "0x2222222222222222222222222222222222222222",
+        });
+        // The other owner holds the position too: its actions are new ones.
+        s.shared(WalletKey, walletShare(other))
+          .loaded("positions", { items: [earnPosition()] })
+          .keepPending("rewardsSummary")
+          .childEmit(PositionActions, actionsOf(other.address), {
+            _tag: "PressedReveal",
+          })
+          .expectExact(ConfidentialBalances)
+          .resolve(ConfidentialBalances, "revealed");
+        assert.throws(() =>
+          s.childEmit(PositionActions, actionsOf(owner.address), {
+            _tag: "PressedReveal",
+          })
+        );
       })
   );
 });

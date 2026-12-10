@@ -77,7 +77,9 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
         ? pane().children(
             ...head,
             Stack(h, { grow: true, gap: 32, justify: "between" }).children(
-              flowActive ? h.slots.flow : positionActionsOf(h, h.props, model)
+              flowActive
+                ? h.slots.flow
+                : positionActionsOf(h, h.props, model, h.reads.wallet)
             )
           )
         : undefined,

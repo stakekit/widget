@@ -42,6 +42,7 @@ import {
   RevealState,
 } from "../../portfolio/views.ts";
 import { trackPageOf } from "../../tracking/views.ts";
+import type { WalletShare } from "../../wallet/index.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PositionActions } from "./position-actions.ts";
@@ -333,15 +334,24 @@ export const positionDetailsPageSubscriptions =
 
 /**
  * The position's actions as its page places them: they tick with the page's
- * clock and reveal confidential balances through the page.
+ * clock and reveal confidential balances through the page. Typed amounts
+ * and an open validator selection belong to the Wallet Scope Owner they
+ * were entered for: another owner starts the actions afresh, while a
+ * refresh of the same owner's additional addresses keeps them.
  */
 export const positionActionsOf = (
   h: Html.H<PositionDetailsMessage>,
   props: PositionDetailsProps,
-  model: PositionDetailsModel
-) =>
-  PositionActions(h, {
-    key: "position-actions",
+  model: PositionDetailsModel,
+  wallet: WalletShare
+) => {
+  const scope = walletScope(wallet);
+  const owner = scope === null ? null : walletScopeOwnerArgs(scope);
+  return PositionActions(h, {
+    key:
+      owner === null
+        ? "position-actions"
+        : `position-actions:${owner.network}:${owner.address}`,
     props: {
       integrationId: props.integrationId,
       balanceId: props.balanceId,
@@ -352,6 +362,7 @@ export const positionActionsOf = (
     },
     onEmit: { PressedReveal: () => PositionDetailsMessage.PressedReveal() },
   });
+};
 
 export const positionDetailsPageLayer = [
   RetryPositionDetails.layer,
