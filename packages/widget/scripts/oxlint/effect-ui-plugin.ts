@@ -155,7 +155,10 @@ const unsupportedKitOptions: Record<string, true> = {
 
 const isFalse = (node: Node) => node.type === "Literal" && node.value === false;
 
-/** No kit Menu, Combobox with its input in the popup, or NumberField wheel. */
+/**
+ * No kit Menu, Combobox with its input in the popup, or NumberField wheel:
+ * `tests/ui/kit-shadow-root.browser.test.ts` holds the kit gap.
+ */
 const noUnsupportedKitPart: Rule = scopedRule(sourceFiles, (context) => {
   const message =
     "Menu, a Combobox with its input in the popup, and NumberField wheel scrubbing do not work inside the widget's shadow root (spec §6). Use Select, Popover or a Combobox with its input in the trigger.";

@@ -65,7 +65,8 @@ const hiddenEdgesOf = (row: HTMLElement) => {
 /**
  * The tabs' row as it scrolls: places the indicator under the selected tab
  * through the `--active-tab-*` variables, measured from the row's padding
- * box (the kit's own indicator cannot measure inside a shadow root); keeps
+ * box (the kit's own indicator cannot measure inside a shadow root:
+ * `tests/ui/kit-shadow-root.browser.test.ts`); keeps
  * the selected tab out of the faded ends, scrolling the row only; and marks
  * the ends that hide tabs in `data-hidden-edges`, as the row scrolls and as
  * it or a tab resizes.

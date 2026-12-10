@@ -128,6 +128,7 @@ export default mergeConfig(
                     elementTestPattern,
                     overlayTestPattern,
                     "tests/ui/patterns/select-sheet.browser.test.ts",
+                    "tests/ui/kit-shadow-root.browser.test.ts",
                   ],
                 },
               ],
