@@ -1170,10 +1170,11 @@ export const EarnPageNoDeps = Html.component({
         return event === null ? opened : opened.run(trackEvent(event));
       }
       case "ClosedSheet": {
+        // The validator search stays for the next time the sheet opens, as the
+        // old widget's page-wide search did; "view all" is forgotten.
         const closed = $.evolve({
           sheet: null,
           sortOpen: false,
-          validatorSearch: "",
           validatorsViewMore: false,
         });
         return $.model.sheet === "validator"
@@ -1227,11 +1228,7 @@ export const EarnPageNoDeps = Html.component({
         return multiselect
           ? changed
           : changed
-              .evolve({
-                sheet: null,
-                validatorSearch: "",
-                validatorsViewMore: false,
-              })
+              .evolve({ sheet: null, validatorsViewMore: false })
               .run(trackEvent("selectValidatorModalClosed"));
       }
       case "RemovedValidator": {

@@ -292,6 +292,25 @@ describe("Compact Earn page logic", () => {
     })
   );
 
+  it.effect(
+    "keeps the validator search for the next time its sheet opens",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* story(ethStaking);
+        s.send(Msg.OpenedSheet({ sheet: "validator" }))
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop)
+          .send(Msg.SearchedValidator({ value: "lido" }))
+          .send(Msg.ClosedSheet())
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop);
+        assert.isNull(s.model.sheet);
+        // As the old widget's page-wide search: only "view all" is forgotten.
+        assert.strictEqual(s.model.validatorSearch, "lido");
+        assert.isFalse(s.model.validatorsViewMore);
+      })
+  );
+
   it.effect("toggles the balance's precision and the risk tip", () =>
     Effect.gen(function* () {
       const s = yield* story(ethStaking);
