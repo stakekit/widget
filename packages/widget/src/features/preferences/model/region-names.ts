@@ -14,8 +14,7 @@ export const regionName = (
   regionCode: string
 ): Effect.Effect<string, UnknownRegion> =>
   Effect.tryPromise({
-    try: () =>
-      import("./region-iso-3166-codes.json", { with: { type: "json" } }),
+    try: () => import("./region-iso-3166-codes.json"),
     catch: (cause) => new UnknownRegion({ regionCode, cause }),
   }).pipe(
     Effect.flatMap(({ default: list }) => {
