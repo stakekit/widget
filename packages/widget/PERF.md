@@ -317,6 +317,53 @@ Moved by 5% or more: New widget Amount typing, worst of 10 keystrokes.
 | Old widget | Amount typing, worst of 10 keystrokes | 17 ms  | 18 ms  | 4.9%       |
 | New widget | Amount typing, worst of 10 keystrokes | 17 ms  | 18 ms  | 6.1%       |
 
+## Run: page WalletConnect client
+
+2026-12-10, commit `e2a762f47a` on `yw/34b-walletconnect-page-client`; Chromium 159.0.8154.6, 4× CPU throttling; median of 10 runs per pass, 2 passes on the same builds; load average 4.4 → 5.5.
+
+### Gates
+
+| Gate                   | Measure                                                             | Old widget (recorded) | Widget (pass 1) | ratio (pass 1) | Widget (pass 2) | ratio (pass 2) | Limit                                        | Status |
+| ---------------------- | ------------------------------------------------------------------- | --------------------- | --------------- | -------------- | --------------- | -------------- | -------------------------------------------- | ------ |
+| 20 mount/remove cycles | 20 mount/remove cycles: heap after the last mount ÷ after the first | —                     | × 1.249         | —              | × 1.250         | —              | heap ≤ first mount × 1.10, no detached roots | fail   |
+|                        | 20 mount/remove cycles: detached widget roots (worst run)           | —                     | 0               | —              | 0               | —              |                                              |        |
+
+### Pass to pass
+
+Every median measured in both passes moved by under 5%.
+
+| Measure                                                             | Pass 1  | Pass 2  | Difference |
+| ------------------------------------------------------------------- | ------- | ------- | ---------- |
+| 20 mount/remove cycles: heap after the last mount ÷ after the first | × 1.249 | × 1.250 | 0.1%       |
+| 20 mount/remove cycles: detached widget roots (worst run)           | 0       | 0       | 0.0%       |
+
+### Mount/remove: WalletConnect per mount (issue 34)
+
+Written by hand; a rerun with this label replaces it. The same bare host page,
+4× throttling, 30 cycles of mount, 1.5 s, remove, then heap after two forced
+collections and the listeners for `relayer_message` on WalletConnect's
+page-wide `clientTwo` core (one per SignClient engine on that core). Base is
+`c2b24fd951` (`feat/yield-widget`); each figure is the mean of two runs,
+which differed by 0.05 MB at most.
+
+| After remove | Base: heap | Base: SignClients | This run: heap | This run: SignClients |
+| ------------ | ---------- | ----------------- | -------------- | --------------------- |
+| 1            | 17.36 MB   | 2                 | 17.36 MB       | 2                     |
+| 10           | 21.03 MB   | 11                | 20.71 MB       | 2                     |
+| 20           | 21.64 MB   | 21                | 21.15 MB       | 2                     |
+| 30           | 22.11 MB   | 31                | 21.48 MB       | 2                     |
+
+- Each mount no longer adds an EVM provider and SignClient: the page's
+  (`walletConnectPageClients`) serves every mount, so the count stays at the
+  first mount's (the EVM provider's SignClient and the non-EVM protocol's).
+  The heap after 30 cycles is 0.6 MB lower, and the ratio above went from
+  × 1.28 (run "after the removal leak fix") to × 1.25.
+- WalletConnect was about 0.015 MB of the growth per cycle from cycle 10
+  on, not the 0.05 MB estimated in run "after the removal leak fix". The
+  rest (0.044 MB per cycle from 10 to 20, 0.033 MB from 20 to 30, slowing)
+  is not WalletConnect's and is not broken down here. Most of the × 1.25 is
+  still the first cycles' JIT warm-up described there.
+
 ## Sign-offs
 
 A gate is loosened only with the developer's sign-off, recorded here (spec §8).
