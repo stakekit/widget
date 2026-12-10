@@ -270,6 +270,42 @@ of 12 flows, and heap snapshots after flows 2 and 12 (widget-next):
   the harness's request routing fills, and layout of the log's rows. The perf
   probe's 30 s condition timers also kept closures alive until the probe
   cleared them on success (fixed in the harness before this run).
+## Run: after the typing fix (amount typing only)
+
+2026-12-10, commit `907d0916d8` on `yw/perf-typing`; Chromium 159.0.8154.6, 4× CPU throttling; median of 10 runs per pass, 2 passes on the same builds; load average 2.6 → 4.5.
+
+### Gates
+
+| Gate                             | Measure                                                             | Old widget (pass 1) | widget-next (pass 1) | ratio (pass 1) | Old widget (pass 2) | widget-next (pass 2) | ratio (pass 2) | Limit                                        | Status             |
+| -------------------------------- | ------------------------------------------------------------------- | ------------------- | -------------------- | -------------- | ------------------- | -------------------- | -------------- | -------------------------------------------- | ------------------ |
+| Earn ready                       | Earn ready                                                          | not yet measurable  | not yet measurable   | —              | not yet measurable  | not yet measurable   | —              | ≤ old × 1.10                                 | not yet measurable |
+| Amount typing                    | Amount typing, worst of 10 keystrokes                               | 17 ms               | 17 ms                | 0.99           | 18 ms               | 18 ms                | 1.01           | ≤ old × 1.10 and < 100 ms                    | pass               |
+| 500-token picker open and filter | 500-token picker: open                                              | not yet measurable  | not yet measurable   | —              | not yet measurable  | not yet measurable   | —              | each ≤ old × 1.10                            | not yet measurable |
+|                                  | 500-token picker: filter                                            | not yet measurable  | not yet measurable   | —              | not yet measurable  | not yet measurable   | —              |                                              |                    |
+| 20 mount/remove cycles           | 20 mount/remove cycles: heap after the last mount ÷ after the first | not yet measurable  | not yet measurable   | —              | not yet measurable  | not yet measurable   | —              | heap ≤ first mount × 1.10, no detached roots | not yet measurable |
+|                                  | 20 mount/remove cycles: detached widget roots (worst run)           | not yet measurable  | not yet measurable   | —              | not yet measurable  | not yet measurable   | —              |                                              |                    |
+| 5 stake flows' heap growth       | 5 stake flows: heap growth                                          | not yet measurable  | not yet measurable   | —              | not yet measurable  | not yet measurable   | —              | ≤ old × 1.10                                 | not yet measurable |
+
+Not yet measurable, with what the warm-up run hit:
+
+- Old widget: not run (Earn ready; 500-token picker: open; 500-token picker: filter; 20 mount/remove cycles: heap after the last mount ÷ after the first; 20 mount/remove cycles: detached widget roots (worst run); 5 stake flows: heap growth; Page transition: Earn → Review; Frame height: mount until settled).
+- widget-next: not run (Earn ready; 500-token picker: open; 500-token picker: filter; 20 mount/remove cycles: heap after the last mount ÷ after the first; 20 mount/remove cycles: detached widget roots (worst run); 5 stake flows: heap growth; Page transition: Earn → Review; Frame height: mount until settled).
+
+### Recorded only
+
+| Measure                           | Old widget (pass 1) | widget-next (pass 1) | Old widget (pass 2) | widget-next (pass 2) |
+| --------------------------------- | ------------------- | -------------------- | ------------------- | -------------------- |
+| Page transition: Earn → Review    | not yet measurable  | not yet measurable   | not yet measurable  | not yet measurable   |
+| Frame height: mount until settled | not yet measurable  | not yet measurable   | not yet measurable  | not yet measurable   |
+
+### Pass to pass
+
+Moved by 5% or more: widget-next Amount typing, worst of 10 keystrokes.
+
+| Widget      | Measure                               | Pass 1 | Pass 2 | Difference |
+| ----------- | ------------------------------------- | ------ | ------ | ---------- |
+| Old widget  | Amount typing, worst of 10 keystrokes | 17 ms  | 18 ms  | 4.9%       |
+| widget-next | Amount typing, worst of 10 keystrokes | 17 ms  | 18 ms  | 6.1%       |
 
 ## Sign-offs
 
