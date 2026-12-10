@@ -5,12 +5,7 @@
     "allowImportingTsExtensions": true,
     "lib": ["dom", "dom.iterable", "ESNext"],
     "verbatimModuleSyntax": true,
-    // Unchanged modules of the old package's domain, services, generated and
-    // shared layers, until they are copied or cutover moves them. Keep in step
-    // with `legacyAlias` in vite/vite.config.base.ts; dependency-cruiser
-    // allows only those four layers.
     "paths": {
-      "#legacy/*": ["../widget/src/*"],
       // Each journey project resolves it to its own `mountWidget` adapter
       // (vite/vitest.config.ts); both export the same `WidgetAdapter`.
       "#journey-adapter": ["./tests/journeys/support/next/adapter.ts"]
@@ -103,16 +98,13 @@
     ],
     "tsBuildInfoFile": "dist/.tsbuildinfo/tsconfig.tsbuildinfo"
   },
-  // The old package's ambient types: `import.meta.env` and the wallet
-  // globals its `#legacy` modules and the legacy journey adapter read.
   "include": [
     "src",
     "playground",
     "scripts",
     "tests",
     "vite/**/*.ts",
-    "knip.ts",
-    "../widget/src/types/globals.d.ts"
+    "knip.ts"
   ],
   // tests/package-types import the packed package; check:package-types
   // compiles them in an isolated consumer project.

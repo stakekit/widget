@@ -23,7 +23,14 @@ export default {
     "tests/**/*.{ts,tsx}",
     "vite/**/*.ts!",
   ],
-  // The Effect language service runs inside effect-tsgo, configured in
-  // tsconfig.json.
-  ignoreDependencies: ["@effect/language-service"],
+  ignoreIssues: {
+    "src/generated/**": ["exports", "types"],
+  },
+  ignoreDependencies: [
+    // The Effect language service runs inside effect-tsgo, configured in
+    // tsconfig.json.
+    "@effect/language-service",
+    // `gen:api` runs the generator's `openapigen` binary.
+    "@effect/openapi-generator",
+  ],
 } satisfies KnipConfig;

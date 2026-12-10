@@ -15,6 +15,7 @@ import {
 } from "./vite.config.base.ts";
 
 const browserTestPattern = "tests/**/*.browser.test.ts";
+const isolatedTestPattern = "tests/**/*.isolated.test.ts";
 const distTestPattern = "tests/**/*.dist.browser.test.ts";
 /** The element's tests also run in WebKit (Safari is in the browser floor). */
 const elementTestPattern = "tests/app/element/**/*.browser.test.ts";
@@ -25,7 +26,13 @@ const journeysDir = path.join(packageRoot, "tests/journeys");
 const journeySupport = path.join(journeysDir, "support");
 
 const testCacheDir = (
-  project: "browser" | "dist" | "journeys-legacy" | "journeys-next" | "unit"
+  project:
+    | "browser"
+    | "dist"
+    | "journeys-legacy"
+    | "journeys-next"
+    | "unit"
+    | "unit-isolated"
 ) => path.resolve(packageRoot, "node_modules", ".vite", project);
 
 // Every host but the Vitest server resolves to nothing, so images, fonts and
@@ -37,6 +44,20 @@ const chromium = playwright({
     ],
   },
 });
+
+/**
+ * Node tests: wallet SDKs that ship CommonJS or untranspiled ESM run through
+ * Vite rather than Node's loader.
+ */
+const nodeTest = {
+  environment: "node",
+  testTimeout: 5_000,
+  server: {
+    deps: {
+      inline: [/@ledgerhq/, /@solana\/wallet-adapter/, /@tronweb3/, /@zondax/],
+    },
+  },
+} as const;
 
 const browser = {
   enabled: true,
@@ -85,10 +106,7 @@ const legacyJourneysProject = mergeConfig(
   {
     cacheDir: testCacheDir("journeys-legacy"),
     resolve: {
-      alias: [
-        ...baseConfig.resolve.alias,
-        journeyAdapter("legacy/adapter.tsx"),
-      ],
+      alias: [journeyAdapter("legacy/adapter.tsx")],
       // The mock wallets are built from the same wagmi and viem as the old
       // Widget that connects them.
       dedupe: ["@wagmi/connectors", "@wagmi/core", "viem", "wagmi"],
@@ -120,17 +138,27 @@ export default mergeConfig(
         {
           // Node test files share workers, so the modules they have in common
           // load once per worker. A module mock would leak into later files;
-          // widget/no-module-mock-in-shared-test rejects one.
+          // widget/no-module-mock-in-shared-test keeps module mocks in
+          // *.isolated.test.* files, which get a fresh worker each.
           extends: true,
           cacheDir: testCacheDir("unit"),
           plugins: [...stylexPlugin("runtime")],
           test: {
+            ...nodeTest,
             name: "unit",
-            environment: "node",
             isolate: false,
-            testTimeout: 5_000,
             include: ["tests/**/*.test.ts"],
-            exclude: [browserTestPattern],
+            exclude: [browserTestPattern, isolatedTestPattern],
+          },
+        },
+        {
+          extends: true,
+          cacheDir: testCacheDir("unit-isolated"),
+          plugins: [...stylexPlugin("runtime")],
+          test: {
+            ...nodeTest,
+            name: "unit-isolated",
+            include: [isolatedTestPattern],
           },
         },
         {
@@ -209,7 +237,7 @@ export default mergeConfig(
             ],
           },
           // The old package's `.env.test` holds the API settings the
-          // journeys and the `#legacy` config read.
+          // journeys and the widget's default configuration read.
           envDir: legacyPackageRoot,
           resolve: { alias: [journeyAdapter("next/adapter.ts")] },
           test: {

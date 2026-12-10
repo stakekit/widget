@@ -37,7 +37,6 @@ import {
 } from "playwright";
 import { runnerImport } from "vite";
 
-import { baseConfig } from "../../vite/vite.config.base.ts";
 import { legacyPackageRoot, packageRoot } from "../paths.ts";
 import { type Condition, installPageProbe } from "./page-probe.ts";
 import {
@@ -313,7 +312,6 @@ const loadScenario = async (): Promise<ScenarioModule> => {
       root: packageRoot,
       mode: "production",
       logLevel: "error",
-      resolve: baseConfig.resolve,
     }
   );
   return module;

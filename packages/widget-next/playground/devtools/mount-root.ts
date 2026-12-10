@@ -13,8 +13,6 @@
 import { Effect, Layer, type Scope } from "effect";
 import { BrowserHost } from "effect/ui/html";
 
-import { WalletConnectorSource } from "#legacy/services/wallet/wallet-connector-source.ts";
-
 import {
   installPageCss,
   shadowSheet,
@@ -33,6 +31,7 @@ import {
 import { ExternalNavigation } from "../../src/services/navigation/external-navigation.ts";
 import { HostWindow } from "../../src/services/navigation/router.ts";
 import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
+import { WalletConnectorSource } from "../../src/services/wallet/wallet-connector-source.ts";
 import { makeOverlayStack, OverlayStack } from "../../src/ui/composition.ts";
 
 /** The root's state for one Host Configuration, dispatching its issues on `host`. */

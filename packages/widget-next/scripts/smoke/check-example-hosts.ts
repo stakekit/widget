@@ -36,7 +36,6 @@ import { runnerImport } from "vite";
 import type { YieldWidgetElement } from "../../src/public-api/element.ts";
 import type * as ApiRoutes from "../../tests/mocks/api-routes.ts";
 import type * as MockHandlers from "../../tests/mocks/handlers.ts";
-import { baseConfig } from "../../vite/vite.config.base.ts";
 import { installPackedPackage } from "../pack.ts";
 import { packageRoot } from "../paths.ts";
 import {
@@ -328,7 +327,6 @@ const loadMockHandlers = async (): Promise<GetMockHandlers> => {
     root: packageRoot,
     mode: "production",
     logLevel: "error",
-    resolve: baseConfig.resolve,
   } as const;
   const [{ module: handlers }, { module: routes }] = await Promise.all([
     runnerImport<typeof MockHandlers>(

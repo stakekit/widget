@@ -4,19 +4,17 @@
  * - `index.d.ts` and `define.d.ts`: each entry transpiled alone under
  *   `isolatedDeclarations`, so implementation imports drop out and the
  *   declaration references only `src/public-api`;
- * - `public-api/`: the hand-written host types, emitted by
- *   `tsc -p tsconfig.build.json`;
- * - `legacy/`: the old package's Domain contracts `public-api` reads through
- *   `#legacy/*`, with those specifiers rewritten to relative paths. Cutover
- *   moves them into the package and drops this step.
+ * - `public-api/`: the hand-written host types, and the Domain contracts
+ *   (`domain/`, with what they read) they re-export, emitted by
+ *   `tsc -p tsconfig.build.json`.
  *
  * Fails when an entry needs implementation types or when a declaration
  * imports anything outside `dist/types`.
  */
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join, posix, relative, sep } from "node:path";
+import { join, relative } from "node:path";
 
 import ts from "typescript";
 
@@ -29,13 +27,6 @@ import {
 const entries = ["index", "define"] as const;
 const typesRoot = join(packageRoot, "dist/types");
 const buildRoot = join(packageRoot, "dist/types-build");
-
-const listFiles = async (directory: string): Promise<ReadonlyArray<string>> =>
-  (await readdir(directory, { recursive: true, withFileTypes: true }))
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name));
-
-const toPosix = (path: string) => path.split(sep).join(posix.sep);
 
 await rm(typesRoot, { recursive: true, force: true });
 await rm(buildRoot, { recursive: true, force: true });
@@ -50,24 +41,8 @@ if (emitted.status !== 0) {
   throw new Error("tsc could not emit the public-api declarations.");
 }
 
-// `rootDir` is `packages`: this package's files and the old package's.
-const emittedPublicApi = join(buildRoot, "widget-next/src/public-api");
-const emittedLegacy = join(buildRoot, "widget/src");
-await cp(emittedLegacy, join(typesRoot, "legacy"), { recursive: true });
-for (const file of await listFiles(emittedPublicApi)) {
-  const target = join(
-    typesRoot,
-    "public-api",
-    relative(emittedPublicApi, file)
-  );
-  const legacy = toPosix(relative(dirname(target), join(typesRoot, "legacy")));
-  const text = (await readFile(file, "utf8")).replaceAll(
-    /(["'])#legacy\//gu,
-    (_, quote: string) => `${quote}${legacy}/`
-  );
-  await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, text);
-}
+// `rootDir` is `src`: `public-api/` and the modules its declarations read.
+await cp(buildRoot, typesRoot, { recursive: true });
 await rm(buildRoot, { recursive: true, force: true });
 
 for (const entry of entries) {

@@ -7,8 +7,7 @@
 import BigNumber from "bignumber.js";
 import { HttpResponse, http } from "msw";
 
-import { formatUsd } from "#legacy/shared/lib/number-format.ts";
-
+import { formatUsd } from "../../src/shared/lib/number-format.ts";
 import {
   yieldApiActionDtoFixture,
   yieldApiTransactionDtoFixture,

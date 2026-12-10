@@ -64,7 +64,8 @@ widget-stories = [
   "@group:workspace",
 ]
 # What the `*:widget-next` tasks read: the new package, and the old package's
-# source (`#legacy/*` imports it) and test files (TEST-LEDGER.md lists them).
+# source (the legacy journey adapter renders it) and test files
+# (TEST-LEDGER.md lists them).
 widget-next = [
   "packages/widget-next/{src,tests,scripts,vite,playground}/**",
   "packages/widget-next/*.{json,ts,html}",

@@ -65,18 +65,6 @@ export const layerImports: Readonly<
 };
 
 /**
- * Old-package layers `#legacy/*` may read (`packages/widget/src/<layer>`),
- * each counting as the layer of the same name. Its `features`, `ui` and `app`
- * never.
- */
-export const legacyLayers = [
-  "domain",
-  "services",
-  "generated",
-  "shared",
-] as const satisfies ReadonlyArray<LayerName>;
-
-/**
  * Layers whose immediate children are Modules; every other layer is one
  * Module. Application composition (`app`), the Layouts and the Design System
  * are one Module each.

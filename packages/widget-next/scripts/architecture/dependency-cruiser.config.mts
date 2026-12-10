@@ -1,11 +1,7 @@
 /**
  * Import rules used by `check-architecture.ts`. Every path comes from the
- * Module map (`module-map.ts`): the layer matrix, the `#legacy/*` layers,
- * Module privacy, interface audiences, Feature tiers and the Design System's
+ * Module map (`module-map.ts`): the layer matrix, Module privacy, interface audiences, Feature tiers and the Design System's
  * rules.
- *
- * `#legacy/*` resolves to `../widget/src/*` (relative to this package). Those
- * files are not followed; an import of one counts as an import of its layer.
  */
 import type { IConfiguration, IForbiddenRuleType } from "dependency-cruiser";
 
@@ -16,20 +12,14 @@ import {
   interfaceRoles,
   layerImports,
   layerNames,
-  legacyLayers,
   moduleCollections,
   moduleLayers,
   moduleRootPattern,
 } from "./module-map.ts";
 
-const legacySource = "\\.\\./widget/src/";
-
-/** A layer's own files, or, for a `#legacy` layer, the old package's. */
-const layerPath = (name: string) =>
-  (legacyLayers as ReadonlyArray<string>).includes(name)
-    ? `^(?:src|${legacySource})${name}/`
-    : `^src/${name}/`;
-const layerRoot = `^(?:src|${legacySource})(?:${layerNames.join("|")})/`;
+/** A layer's own files. */
+const layerPath = (name: string) => `^src/${name}/`;
+const layerRoot = `^src/(?:${layerNames.join("|")})/`;
 const undeclaredLayerPath = `^src/(?!(?:${layerNames.join("|")})(?:/|$))[^/]+/`;
 
 const moduleLayerGroup = `(?:${moduleLayers.join("|")})`;
@@ -174,16 +164,6 @@ const architectureConfiguration: IConfiguration = {
       from: { path: undeclaredLayerPath },
       to: {},
     },
-    {
-      name: "legacy-layers-only",
-      severity: "error",
-      comment: `#legacy/* reads only the old package's ${legacyLayers.join(", ")} layers; its features, ui and app are never imported.`,
-      from: {},
-      to: {
-        path: "^\\.\\./widget/",
-        pathNot: `^${legacySource}(?:${legacyLayers.join("|")})/`,
-      },
-    },
     ...makeLayerRules(),
     ...makeModulePrivacyRules(),
     ...makeInterfaceRoleRules(),
@@ -202,7 +182,7 @@ const architectureConfiguration: IConfiguration = {
       comment: "Generated API clients stay private to services/api.",
       from: { pathNot: "^src/services/api/" },
       to: {
-        path: `^(?:src|${legacySource})generated/api/(?:borrow-client|legacy|yield)\\.ts$`,
+        path: "^src/generated/api/(?:borrow-client|legacy|yield)\\.ts$",
       },
     },
     {
@@ -212,8 +192,8 @@ const architectureConfiguration: IConfiguration = {
         "Host declarations may import Domain only through explicit contract.ts files.",
       from: { path: "^src/public-api/" },
       to: {
-        path: `^(?:src|${legacySource})domain/`,
-        pathNot: `^(?:src|${legacySource})domain/.+/contract\\.ts$`,
+        path: "^src/domain/",
+        pathNot: "^src/domain/.+/contract\\.ts$",
       },
     },
     {
@@ -296,8 +276,8 @@ const architectureConfiguration: IConfiguration = {
   ],
   options: {
     combinedDependencies: true,
-    doNotFollow: { path: ["node_modules", "^\\.\\./widget/"] },
-    includeOnly: ["^src/", "^\\.\\./widget/", stylexPath, kitPath],
+    doNotFollow: { path: ["node_modules"] },
+    includeOnly: ["^src/", stylexPath, kitPath],
     moduleSystems: ["es6"],
     progress: { type: "none" },
     tsConfig: { fileName: "tsconfig.json" },
