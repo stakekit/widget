@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
-import { Effect, Schema } from "effect";
-import { Component, Mount, UiSchema, type View } from "effect/ui";
+import { Effect, Schema, Stream } from "effect";
+import { Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { VirtualList as KitVirtualList, VirtualListProps } from "effect/ui/kit";
 
@@ -98,56 +98,60 @@ export const rowActionAnchor = "data-row-action-anchor";
  * Keeps each control of the action layer over its anchor in its option, as
  * rows render, leave or resize and as the list resizes; a control without
  * an anchor in view hides. The layer scrolls with the rows, so a scroll
- * moves nothing, and a change is placed before it paints.
+ * moves nothing, and a change is placed before it paints. It reports
+ * nothing, for as long as the layer shows.
  */
-const PlaceRowActions = Mount.make(
+const PlaceRowActions = Mount.makeStream(
   "PlaceRowActions",
   {},
   (layer: HTMLElement) =>
-    Effect.acquireUseRelease(
-      Effect.sync(() => {
-        const list =
-          layer.parentElement?.querySelector<HTMLElement>('[role="listbox"]') ??
-          layer;
-        const place = () => {
-          const origin = layer.getBoundingClientRect();
-          for (const control of layer.children) {
-            if (!(control instanceof HTMLElement)) continue;
-            const { rowKey = "", rowAction = "" } = control.dataset;
-            const anchor = list.querySelector(
-              `[data-key="${CSS.escape(rowKey)}"] [${rowActionAnchor}="${rowAction}"]`
-            );
-            if (anchor === null) {
-              control.style.visibility = "hidden";
-              continue;
-            }
-            const box = anchor.getBoundingClientRect();
-            control.style.transform = `translate(${box.left - origin.left}px, ${box.top - origin.top}px)`;
-            control.style.visibility = "visible";
-          }
-        };
-        const resizes = new ResizeObserver(place);
-        resizes.observe(list);
-        if (layer.parentElement !== null) resizes.observe(layer.parentElement);
-        // The rows' own changes and the list's padding as rows come and go;
-        // the controls' styles are left out, as placing writes them.
-        const rows = new MutationObserver(place);
-        rows.observe(list, {
-          attributeFilter: ["style"],
-          childList: true,
-          subtree: true,
-        });
-        const controls = new MutationObserver(place);
-        controls.observe(layer, { childList: true });
-        place();
-        return [resizes, rows, controls] as const;
-      }),
-      () => Effect.never,
-      (observers) =>
+    Stream.callback<never>(() =>
+      Effect.acquireRelease(
         Effect.sync(() => {
-          for (const observer of observers) observer.disconnect();
-        })
-    ).pipe(Effect.as(Component.noop))
+          const list =
+            layer.parentElement?.querySelector<HTMLElement>(
+              '[role="listbox"]'
+            ) ?? layer;
+          const place = () => {
+            const origin = layer.getBoundingClientRect();
+            for (const control of layer.children) {
+              if (!(control instanceof HTMLElement)) continue;
+              const { rowKey = "", rowAction = "" } = control.dataset;
+              const anchor = list.querySelector(
+                `[data-key="${CSS.escape(rowKey)}"] [${rowActionAnchor}="${rowAction}"]`
+              );
+              if (anchor === null) {
+                control.style.visibility = "hidden";
+                continue;
+              }
+              const box = anchor.getBoundingClientRect();
+              control.style.transform = `translate(${box.left - origin.left}px, ${box.top - origin.top}px)`;
+              control.style.visibility = "visible";
+            }
+          };
+          const resizes = new ResizeObserver(place);
+          resizes.observe(list);
+          if (layer.parentElement !== null)
+            resizes.observe(layer.parentElement);
+          // The rows' own changes and the list's padding as rows come and go;
+          // the controls' styles are left out, as placing writes them.
+          const rows = new MutationObserver(place);
+          rows.observe(list, {
+            attributeFilter: ["style"],
+            childList: true,
+            subtree: true,
+          });
+          const controls = new MutationObserver(place);
+          controls.observe(layer, { childList: true });
+          place();
+          return [resizes, rows, controls] as const;
+        }),
+        (observers) =>
+          Effect.sync(() => {
+            for (const observer of observers) observer.disconnect();
+          })
+      )
+    )
 );
 
 export type VirtualListOptions<M, T> = ItemsOrGroups<M, T> &
@@ -308,7 +312,12 @@ const VirtualListPosition = Html.component({
         Scrolled: ({ first, last, scrolling }) =>
           PositionMessage.Scrolled({ first, last, scrolling }),
       },
-      parts: (list) => ({ ...list, first: model.first }),
+      parts: (list) => ({
+        ...list,
+        first: model.first,
+        /** The action layer, whose controls it keeps over their anchors. */
+        actionLayer: p.part("div", (b) => b.onMount(PlaceRowActions())),
+      }),
     }),
 });
 
@@ -479,26 +488,23 @@ export const VirtualList = <M, T>(
       const actionLayer =
         renderActions === undefined
           ? null
-          : h.div
-              .pipe(sx(styles.actionLayer))
-              .onMount(PlaceRowActions())
-              .children(
-                list.items.flatMap((rowIndex) => {
-                  const row = rows[rowIndex];
-                  if (row?.kind !== "item") return [];
-                  return renderActions(row.item, row.index).map(
-                    (control, place) =>
-                      h.div
-                        .key(`${row.key}:${place}`)
-                        .attrs({
-                          "data-row-key": row.key,
-                          "data-row-action": String(place),
-                        })
-                        .pipe(sx(styles.rowAction))
-                        .children(control)
-                  );
-                })
-              );
+          : list.actionLayer(h.div.pipe(sx(styles.actionLayer))).children(
+              list.items.flatMap((rowIndex) => {
+                const row = rows[rowIndex];
+                if (row?.kind !== "item") return [];
+                return renderActions(row.item, row.index).map(
+                  (control, place) =>
+                    h.div
+                      .key(`${row.key}:${place}`)
+                      .attrs({
+                        "data-row-key": row.key,
+                        "data-row-action": String(place),
+                      })
+                      .pipe(sx(styles.rowAction))
+                      .children(control)
+                );
+              })
+            );
       // As a listbox the owner keeps the keyboard, so the region is neither
       // a tab stop, where the arrow keys would scroll but not select, nor a
       // second named landmark.
