@@ -252,8 +252,8 @@ const earnObserved = ({
 };
 
 /**
- * The validators a Validator Policy names, from their lookups by address,
- * in the policy's order: loading while a lookup loads; a failed lookup
+ * The validators a Validator Policy names, from their lookups by address
+ * in the lookups' order: loading while a lookup loads; a failed lookup
  * leaves its validators out and the list incomplete.
  */
 const namedValidators = (

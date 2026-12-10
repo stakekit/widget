@@ -3,7 +3,10 @@ import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
+import {
+  type EarnValidator,
+  validatorAddressIdentity,
+} from "#legacy/domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import {
   getValidatorPolicyListing,
@@ -300,6 +303,22 @@ const uniqueValidators = (
 };
 
 /**
+ * The validators looked up at the policy's addresses, back in the order the
+ * policy names them: the lookups answer in batches, in the directory's order.
+ */
+const inPolicyOrder = (
+  addresses: ReadonlyArray<string>,
+  validators: ReadonlyArray<EarnValidator>
+) => {
+  const atAddress = Map.groupBy(validators, (validator) =>
+    validatorAddressIdentity(validator.address)
+  );
+  return addresses.flatMap(
+    (address) => atAddress.get(validatorAddressIdentity(address)) ?? []
+  );
+};
+
+/**
  * The validators a yield lists before a search: when the Validator Policy
  * bounds the list, its named validators (with the API's preferred ones if it
  * keeps them); otherwise the preferred ones, the directory's first pages
@@ -311,7 +330,14 @@ const listedValidators = (
 ): EarnResourceResult<
   Readonly<{ complete: boolean; items: ReadonlyArray<EarnValidator> }>
 > => {
-  const { directory, named, preferred } = observed.validators;
+  const { directory, preferred } = observed.validators;
+  const named = AsyncResult.map(
+    observed.validators.named,
+    ({ complete, items }) => ({
+      complete,
+      items: inPolicyOrder(read.named, items),
+    })
+  );
   const listed = (() => {
     switch (read.fromDirectory) {
       case "none":
