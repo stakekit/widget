@@ -244,6 +244,12 @@ const ExitReason = Schema.Literals(["Cancel", "Leave"]);
 
 const YieldFlowModel = Schema.Struct({
   route: YieldFlowRoute,
+  /**
+   * The route the view draws: the route, or, once the route leaves the
+   * flow, the last one in it, so the flow's page goes on showing what it
+   * showed while it leaves (`PageTransition`).
+   */
+  shown: YieldFlowRoute,
   /** The Flow Session: the intake, the Handoff, the next Handoff's id, the workflow's state. */
   intake: Schema.NullOr(FlowIntake),
   handoff: Schema.NullOr(Handoff(ExecutionSourceSchema)),
@@ -400,6 +406,7 @@ const arrive = (
     ...model,
     ...session,
     route,
+    shown: page === "Outside" ? model.shown : route,
     slowStep: null,
     leaving: null,
     ...(page === "Review"
@@ -478,6 +485,7 @@ export const YieldFlowNoDeps = Html.component({
     const { model, leave } = arrive(
       {
         route: $.props.route,
+        shown: $.props.route,
         ...startFlowSession(null),
         subject: null,
         completedAt: null,
@@ -791,7 +799,7 @@ export const YieldFlowNoDeps = Html.component({
           Spinner(h, { size: "lg", label: t("transaction_steps.starting") })
         )
       );
-    switch (pageOf(model.route)) {
+    switch (pageOf(model.shown)) {
       case "Review": {
         const { intake } = model;
         if (intake === null || h.props.owner === null) return PageContainer(h);
@@ -816,7 +824,7 @@ export const YieldFlowNoDeps = Html.component({
           );
         }
         const review = ReviewPage(h, {
-          key: YieldFlowRoute.print(model.route),
+          key: YieldFlowRoute.print(model.shown),
           props: { flow: intake, owner: h.props.owner, ledger: model.ledger },
           onEmit: {
             Confirmed: ({ action, preparation, subject }) =>
@@ -915,7 +923,7 @@ export const YieldFlowNoDeps = Html.component({
             subject,
             state,
             completedAt: model.completedAt,
-            position: positionOf(model.route)?.balanceId ?? null,
+            position: positionOf(model.shown)?.balanceId ?? null,
             owner: h.props.owner,
           },
           onEmit: {

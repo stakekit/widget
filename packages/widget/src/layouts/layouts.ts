@@ -209,7 +209,8 @@ const layoutFrame = <M, R = never, RH = never>(
         header: options.header,
         page: PageTransition(h, {
           pageKey: options.page,
-          variant: "rise",
+          // As before: Compact's pages rise, the Dashboard's fade.
+          variant: options.layout === "Compact" ? "rise" : "fade",
           mode: "wait",
           fill: true,
           onExitComplete: options.onExitComplete,
@@ -416,6 +417,12 @@ export const CompactLayoutNoDeps = Html.component({
     pendingActionsCount: Schema.Number,
     /** The wallet the current wallet-scope routes started with. */
     walletOwner: Schema.NullOr(WalletScopeSchema),
+    /**
+     * The route each page on screen draws, by page: the current page's is
+     * the route; a leaving page keeps the route it left, so it draws what it
+     * showed until it has left (`PageTransition`).
+     */
+    pageRoutes: Schema.Record(Schema.String, CompactRoute),
   }),
   message: CompactMessage,
   reads: {
@@ -442,6 +449,7 @@ export const CompactLayoutNoDeps = Html.component({
       earnTokensReady: false,
       pendingActionsCount: 0,
       walletOwner: null,
+      pageRoutes: { [compactPages[route._tag]]: route },
     };
   },
   update: {
@@ -470,6 +478,10 @@ export const CompactLayoutNoDeps = Html.component({
         firstTab: null,
         scroll: change.scroll ? "pending" : $.model.scroll,
         walletOwner: guard.owner,
+        pageRoutes: {
+          ...$.model.pageRoutes,
+          [compactPages[route._tag]]: route,
+        },
       });
       const scrolled = change.scrollNow
         ? next.run(ScrollToTop.make().pipe(Command.asNoop))
@@ -511,12 +523,16 @@ export const CompactLayoutNoDeps = Html.component({
       $.run(trackEvent("backClicked")).run(
         Router.Back.make().pipe(Command.asNoop)
       ),
-    ExitedPages: ($) =>
-      $.model.scroll === "pending"
-        ? $.evolve({ scroll: "idle" }).run(
-            ScrollToTop.make().pipe(Command.asNoop)
-          )
-        : $.model,
+    ExitedPages: ($) => {
+      const left = $.evolve({
+        pageRoutes: { [compactPages[$.model.route._tag]]: $.model.route },
+      });
+      return $.model.scroll === "pending"
+        ? left
+            .evolve({ scroll: "idle" })
+            .run(ScrollToTop.make().pipe(Command.asNoop))
+        : left;
+    },
     CountedPendingActions: ($, { count }) =>
       count === $.model.pendingActionsCount
         ? $.model
@@ -534,13 +550,13 @@ export const CompactLayoutNoDeps = Html.component({
       landing: tabPrefetchLanding(CompactRoute.printPath(model.route)),
     }),
   ],
-  view: (h, { route, firstTab, pendingActionsCount }) => {
+  view: (h, { route, firstTab, pendingActionsCount, pageRoutes }) => {
     const { mountAnimation, instance, wallet } = h.reads;
     const { configuration, translator } = instance;
     const tab = detailsTabOf(route._tag);
-    const tabPage = (selected: DetailsTab) => {
+    const tabPage = (shown: CompactRoute, selected: DetailsTab) => {
       const first =
-        firstTab === route._tag && !configuration.mountAnimationStartsFinished;
+        firstTab === shown._tag && !configuration.mountAnimationStartsFinished;
       return MountAnimatedPage(h, {
         mountAnimationFinished: !first,
         still: configuration.disableInitLayoutAnimation,
@@ -560,31 +576,39 @@ export const CompactLayoutNoDeps = Html.component({
           selected === "activity" ? ActivityPage(h, { key: "activity" }) : null
         );
     };
-    const tabsPage = tab !== null && [
-      PendingActionsCount(h, {
-        key: "pending-actions",
-        onEmit: {
-          Counted: ({ count }) =>
-            CompactMessage.CountedPendingActions({ count }),
-        },
-      }),
-      CompactTabs(h, {
-        translator,
-        selected: tab,
-        pendingActionsCount,
-        onSelect: (selected) => CompactMessage.SelectedTab({ tab: selected }),
-        page: tabPage(tab),
-      }),
-    ];
-    const position = positionOf(route, "Compact");
-    const positionPage =
-      position !== null &&
-      CompactPositionDetailsPage(h, {
-        key: `position:${position.integrationId}/${position.balanceId}`,
-        props: position,
-      });
-    const flowPage = yieldFlowPage(h, route, h.props.walletScope);
-    const actionPage = activityActionPage(h, route, h.props.walletScope);
+    const tabsPage = (shown: CompactRoute) => {
+      const shownTab = detailsTabOf(shown._tag);
+      return (
+        shownTab !== null && [
+          PendingActionsCount(h, {
+            key: "pending-actions",
+            onEmit: {
+              Counted: ({ count }) =>
+                CompactMessage.CountedPendingActions({ count }),
+            },
+          }),
+          CompactTabs(h, {
+            translator,
+            selected: shownTab,
+            pendingActionsCount,
+            onSelect: (selected) =>
+              CompactMessage.SelectedTab({ tab: selected }),
+            page: tabPage(shown, shownTab),
+          }),
+        ]
+      );
+    };
+    const positionPage = (shown: CompactRoute) => {
+      const position = positionOf(shown, "Compact");
+      return (
+        position !== null &&
+        CompactPositionDetailsPage(h, {
+          key: `position:${position.integrationId}/${position.balanceId}`,
+          props: position,
+        })
+      );
+    };
+    const owner = h.props.walletScope;
     return layoutFrame(h, h.props, {
       width: "narrow",
       layout: "Compact",
@@ -603,34 +627,34 @@ export const CompactLayoutNoDeps = Html.component({
       }),
       onRevealed: CompactMessage.RevealedFrame(),
       onExitComplete: CompactMessage.ExitedPages(),
-      // A leaving page has left its route, so each page draws only while
-      // its route shows.
+      // Each page draws the route it shows, a leaving page the one it left.
       drawPage: (
         page
       ): View.Input<
         typeof CompactMessage.Type,
         View.Requirements<
           readonly [
-            typeof tabsPage,
-            typeof positionPage,
-            typeof flowPage,
-            typeof actionPage,
+            ReturnType<typeof tabsPage>,
+            ReturnType<typeof positionPage>,
+            ReturnType<typeof yieldFlowPage<typeof CompactMessage.Type>>,
+            ReturnType<typeof activityActionPage<typeof CompactMessage.Type>>,
           ]
         >
       > => {
+        const shown = pageRoutes[page] ?? route;
         switch (page) {
           case "tabs":
-            return tabsPage;
+            return tabsPage(shown);
           case "position-details":
-            return positionPage;
+            return positionPage(shown);
           case "flow:Earn":
           case "flow:PositionStake":
           case "flow:PositionExit":
           case "flow:PositionManage":
-            return flowPage;
+            return yieldFlowPage(h, shown, owner);
           case "flow:YieldActionContinuation":
           case "activity-borrow-action":
-            return actionPage;
+            return activityActionPage(h, shown, owner);
           default:
             return null;
         }
@@ -839,6 +863,15 @@ const borrowEntryFlowOf = (route: DashboardRoute): BorrowFlowRoute | null => {
 };
 
 /**
+ * The Dashboard page a route shows: its page from the route table, Earn's
+ * under the count of its category openings, each a new page.
+ */
+const dashboardPageKey = (route: DashboardRoute, earnVisit: number) => {
+  const page = dashboardPages[route._tag];
+  return page === "earn" ? `earn:${earnVisit}` : page;
+};
+
+/**
  * Whether Borrow's markets gate tab warming: with Borrow on and the wallet
  * on a Borrow network, until they load.
  */
@@ -861,10 +894,11 @@ export const DashboardLayoutNoDeps = Html.component({
     route: DashboardRoute,
     scroll: ScrollReset,
     /**
-     * The last market position shown, which its page keeps drawing while it
-     * leaves for another route.
+     * The route each page on screen draws, by page key: the current page's
+     * is the route; a leaving page keeps the route it left, so it draws what
+     * it showed until it has left (`PageTransition`).
      */
-    borrowPosition: Schema.NullOr(BorrowPositionParams),
+    pageRoutes: Schema.Record(Schema.String, DashboardRoute),
     /** The wallet the current wallet-scope routes started with. */
     walletOwner: Schema.NullOr(WalletScopeSchema),
     /** Earn's Yield Categories with something to earn, and Earn's own. */
@@ -901,7 +935,7 @@ export const DashboardLayoutNoDeps = Html.component({
     return {
       route,
       scroll: "idle" as const,
-      borrowPosition: borrowPositionParamsOf(route),
+      pageRoutes: { [dashboardPageKey(route, 0)]: route },
       walletOwner: null,
       categories: { available: [], selected: null },
       pendingCategory: null,
@@ -946,14 +980,18 @@ export const DashboardLayoutNoDeps = Html.component({
       // An accepted category tab opens Earn anew on its category.
       const category =
         route._tag === "Earn" ? (route.search.category ?? null) : null;
+      const earnVisit =
+        category === null ? $.model.earnVisit : $.model.earnVisit + 1;
       const next = $.evolve({
         route,
         scroll: change.scroll ? "pending" : $.model.scroll,
-        borrowPosition: borrowPositionParamsOf(route) ?? $.model.borrowPosition,
+        pageRoutes: {
+          ...$.model.pageRoutes,
+          [dashboardPageKey(route, earnVisit)]: route,
+        },
         walletOwner: guard.owner,
         pendingCategory: category,
-        earnVisit:
-          category === null ? $.model.earnVisit : $.model.earnVisit + 1,
+        earnVisit,
         earnFlowIntake:
           route._tag === "EarnReview"
             ? (route.search.intake ?? null)
@@ -984,12 +1022,17 @@ export const DashboardLayoutNoDeps = Html.component({
     // Dashboard Earn has no Earn page step: the frame's opening ends it.
     RevealedFrame: ($) =>
       $.send(MountAnimationKey, completedMountAnimationStep("all")),
-    ExitedPages: ($) =>
-      $.model.scroll === "pending"
-        ? $.evolve({ scroll: "idle" }).run(
-            ScrollToTop.make().pipe(Command.asNoop)
-          )
-        : $.model,
+    ExitedPages: ($) => {
+      const { route, earnVisit } = $.model;
+      const left = $.evolve({
+        pageRoutes: { [dashboardPageKey(route, earnVisit)]: route },
+      });
+      return $.model.scroll === "pending"
+        ? left
+            .evolve({ scroll: "idle" })
+            .run(ScrollToTop.make().pipe(Command.asNoop))
+        : left;
+    },
     SelectedTab: ($, { tab }) =>
       $.run(trackEvent("tabClicked", { selected: tab })).run(
         Router.push(
@@ -1033,7 +1076,7 @@ export const DashboardLayoutNoDeps = Html.component({
     }),
   ],
   view: (h, model) => {
-    const { route, borrowPosition } = model;
+    const { route, pageRoutes } = model;
     const { mountAnimation, instance, wallet } = h.reads;
     const { configuration, translator } = instance;
     const { t } = translator;
@@ -1066,12 +1109,11 @@ export const DashboardLayoutNoDeps = Html.component({
       },
       { value: "activity", label: t(tabLabelKeys.activity) },
     ];
-    const page = dashboardPages[route._tag];
     return layoutFrame(h, h.props, {
       width: "wide",
       layout: "Dashboard",
       path: DashboardRoute.printPath(route),
-      page: page === "earn" ? `earn:${model.earnVisit}` : page,
+      page: dashboardPageKey(route, model.earnVisit),
       mountAnimation,
       initParams: instance.initParams,
       header: Box(h)
@@ -1110,30 +1152,31 @@ export const DashboardLayoutNoDeps = Html.component({
         ),
       onRevealed: DashboardMessage.RevealedFrame(),
       onExitComplete: DashboardMessage.ExitedPages(),
-      // A leaving page has left its route, so each page draws only while
-      // its route shows.
+      // Each page draws the route it shows, a leaving page the one it left.
       drawPage: (key): DashboardPage => {
+        const shown = pageRoutes[key] ?? route;
         if (key.startsWith("earn:")) {
           return dashboardEarnPage(h, {
-            route,
+            route: shown,
             owner,
             intake: model.earnFlowIntake,
             trail: tabLabelKeys[earnTab],
             detailsLabel: t("split_view.details"),
           });
         }
+        const borrowPosition = borrowPositionParamsOf(shown);
         switch (key) {
           case "manage":
             return DashboardManagePage(h, { key: "manage" });
           case "activity":
-            return dashboardActivityPage(h, route, owner);
+            return dashboardActivityPage(h, shown, owner);
           case "borrow":
             return BorrowPage(h, {
-              flow: borrowEntryFlowOf(route),
+              flow: borrowEntryFlowOf(shown),
               onMarketsReady: DashboardMessage.BorrowMarketsReady(),
             });
           case "position-details":
-            return dashboardPositionPage(h, route, owner);
+            return dashboardPositionPage(h, shown, owner);
           case "borrow-position":
             return (
               borrowPosition !== null &&
