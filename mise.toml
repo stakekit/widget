@@ -52,6 +52,15 @@ widget-build = [
   "!packages/widget/**/.DS_Store",
   "@group:workspace",
 ]
+# @stakekit/widget-react; it builds and tests against the built widget.
+widget-react = [
+  "packages/widget-react/{src,tests,scripts}/**",
+  "packages/widget-react/*.{json,ts}",
+  "packages/widget-react/.oxlintrc.json",
+  "packages/widget-react/react-18/package.json",
+  "!packages/widget-react/**/.DS_Store",
+  "@group:workspace",
+]
 # @stakekit/widget-svelte: its source, tests and configs.
 widget-svelte = [
   "packages/widget-svelte/{src,tests}/**",
@@ -129,6 +138,7 @@ depends = [
   "lint:format",
   "lint:widget",
   "lint:widget-angular",
+  "lint:widget-react",
   "lint:widget-svelte",
   "lint:widget-vue",
   "lint:workflows",
@@ -145,6 +155,7 @@ description = "The package builds and their checks"
 depends = [
   "build:widget",
   "build:widget-angular",
+  "build:widget-react",
   "build:widget-svelte",
   "build:widget-vue",
 ]
@@ -158,6 +169,7 @@ depends = [
   "test:journeys",
   "test:smoke",
   "test:widget-angular",
+  "test:widget-react",
   "test:widget-svelte",
   "test:widget-vue",
 ]

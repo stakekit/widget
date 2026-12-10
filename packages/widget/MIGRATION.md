@@ -23,7 +23,7 @@ how you mount the widget, how it reports to you, and how you style it.
 - [Renamed translation keys](#renamed-translation-keys)
 - [Tracking](#tracking)
 - [Wallet adapter results](#wallet-adapter-results)
-- [Hosts](#hosts): [React 19](#react-19), [Next.js](#nextjs),
+- [Hosts](#hosts): [React](#react), [Next.js](#nextjs),
   [Angular](#angular), [Vue](#vue), [Svelte](#svelte),
   [plain HTML](#plain-html), [CDN](#cdn)
 - [One widget per page](#one-widget-per-page)
@@ -39,13 +39,15 @@ how you mount the widget, how it reports to you, and how you style it.
 pnpm add @stakekit/widget@^1
 ```
 
-| Entry                                          | What it does                                                                                                                                                                                                                                                                                               |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@stakekit/widget`                             | No side effects. Types, the constants `EvmChainIds`, `MiscChainIds`, `SubstrateChainIds`, `YieldCategory` and `YieldProviderId`, `yieldWidgetProperties` and `yieldWidgetEvents` (what the framework wrappers are built from), and `defineYieldWidget()`, which defines the element and returns its class. |
-| `@stakekit/widget/define`                      | Defines `<yield-widget>` when imported. Its types register the element in `HTMLElementTagNameMap`, so `document.querySelector("yield-widget")` is typed.                                                                                                                                                   |
-| `dist/yield-widget.js` (a file in the package) | The same as `/define`, as a file for a `<script type="module">` from a CDN. Its chunks load from beside it.                                                                                                                                                                                                |
+| Entry                                               | What it does                                                                                                                                                                                                                                                                                               |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@stakekit/widget`                                  | No side effects. Types, the constants `EvmChainIds`, `MiscChainIds`, `SubstrateChainIds`, `YieldCategory` and `YieldProviderId`, `yieldWidgetProperties` and `yieldWidgetEvents` (what the framework wrappers are built from), and `defineYieldWidget()`, which defines the element and returns its class. |
+| `@stakekit/widget/define`                           | Defines `<yield-widget>` when imported. Its types register the element in `HTMLElementTagNameMap`, so `document.querySelector("yield-widget")` is typed.                                                                                                                                                   |
+| `dist/yield-widget.js` (a file in the package)      | The same as `/define`, as a file for a `<script type="module">` from a CDN. Its chunks load from beside it.                                                                                                                                                                                                |
+| `@stakekit/widget/jsx`, `/jsx/preact`, `/jsx/solid` | Types only: put `<yield-widget>` in React 19's, Preact's or Solid's JSX `IntrinsicElements`, with the configuration as props and the events as `on<event-name>` (Solid: `on:<event-name>`) props. Import one for its types: `import type {} from "@stakekit/widget/jsx"`.                                  |
 
-The package has no framework peer dependency. Typed components for React,
+The package has no required framework peer dependency (the frameworks the
+`/jsx` entries type are optional peers). Typed components for React,
 Vue, Svelte and Angular ship as separate packages: `@stakekit/widget-react`,
 `@stakekit/widget-vue`, `@stakekit/widget-svelte` and
 `@stakekit/widget-angular`.
@@ -86,7 +88,7 @@ logs a warning when the versions differ.
 | A rejected configuration was only logged                                            | Still logged, and also reported as `yield-config-error` with its issues. A value the widget drops or a change it ignores is a `yield-config-warning`. A widget failure is `yield-error`.                                           |
 | Remounting to change a mount-time field                                             | Replace the element. The element reports the ignored change as `yield-config-warning`.                                                                                                                                             |
 | A second widget on the page was allowed at your own risk                            | Refused: it shows a notice and dispatches `yield-error`. See [One widget per page](#one-widget-per-page).                                                                                                                          |
-| React 19 peer dependency                                                            | None.                                                                                                                                                                                                                              |
+| React 19 peer dependency                                                            | None. `@stakekit/widget-react` peers on React 18 or later.                                                                                                                                                                         |
 
 Unchanged: every other configuration field and its value type; the wallet,
 transaction, token and tracking payload types (`SKWallet`, `SKTx`,
@@ -314,27 +316,36 @@ Each example connects a read-only demo wallet through
 widget, and opens help from a `footer` button. Leave out what you do not
 need.
 
-### React 19
+### React
 
-React 19 sets a defined custom element's props as properties and attaches
-`on<event-name>` props as event listeners. Import `/define` before the first
-render:
+`@stakekit/widget-react` wraps the element for React 18 and 19:
+
+```sh
+pnpm add @stakekit/widget-react
+```
+
+`<YieldWidget>` takes each configuration field as a prop and sets it as the
+element's property when it changes. Each event is an `on<Event>` callback
+that receives the event's `detail` (`onTrack`, `onPageView`,
+`onMountAnimationComplete`, `onChainState`, `onConfigError`,
+`onConfigWarning`, `onError`). `chainPicker` and `footer` render into the
+slots, and the ref is the element, for `switchChain` and `openHelp`.
+Importing the package defines `<yield-widget>`:
 
 ```tsx
-// Defines <yield-widget> on import, before React renders it, so React sets
-// the Host Configuration as properties.
-import "@stakekit/widget/define";
 import {
   EvmChainIds,
   type SupportedSKChainIds,
   type YieldWidgetElement,
-  type YieldWidgetEventMap,
+  type YieldWidgetEventDetails,
 } from "@stakekit/widget";
+// Defines <yield-widget> on import.
+import { YieldWidget } from "@stakekit/widget-react";
 import { useMemo, useRef, useState } from "react";
 
 import { demoWallet } from "./demo-wallet.ts";
 
-type ChainState = YieldWidgetEventMap["yield-chain-state"]["detail"];
+type ChainState = YieldWidgetEventDetails["chainState"];
 
 export const App = () => {
   const widget = useRef<YieldWidgetElement>(null);
@@ -365,87 +376,61 @@ export const App = () => {
           ))}
         </select>
       </label>
-      <yield-widget
+      <YieldWidget
         ref={widget}
         apiKey={import.meta.env.VITE_API_KEY ?? ""}
         layout="dashboard"
         appearance={{ colorScheme: "dark" }}
         externalProviders={wallet}
-        onyield-chain-state={(event) => setChainState(event.detail)}
-        onyield-track={(event) => console.log("track", event.detail)}
-        onyield-page-view={(event) => console.log("page view", event.detail)}
-      >
-        <button
-          slot="footer"
-          type="button"
-          onClick={() => widget.current?.openHelp("getInTouch")}
-        >
-          Contact support
-        </button>
-      </yield-widget>
+        onChainState={setChainState}
+        onTrack={(detail) => console.log("track", detail)}
+        onPageView={(detail) => console.log("page view", detail)}
+        footer={
+          <button
+            type="button"
+            onClick={() => widget.current?.openHelp("getInTouch")}
+          >
+            Contact support
+          </button>
+        }
+      />
     </main>
   );
 };
 ```
 
-The package ships no React types. To type `<yield-widget>` in JSX, add this
-file to your app (inside your `tsconfig.json`'s `include`):
-
-```ts
-// Types `<yield-widget>` in React 19 JSX: its Host Configuration as
-// properties and its events as `on<event>` props. The widget ships no React
-// types; copy this file into your app.
-import type {
-  YieldWidgetConfiguration,
-  YieldWidgetElement,
-  YieldWidgetEventMap,
-} from "@stakekit/widget";
-import type { DetailedHTMLProps, HTMLAttributes } from "react";
-
-type YieldWidgetEventProps = {
-  [Type in keyof YieldWidgetEventMap as `on${Type}`]?: (
-    event: YieldWidgetEventMap[Type]
-  ) => void;
-};
-
-declare module "react" {
-  namespace JSX {
-    interface IntrinsicElements {
-      "yield-widget": DetailedHTMLProps<
-        HTMLAttributes<YieldWidgetElement>,
-        YieldWidgetElement
-      > &
-        YieldWidgetConfiguration &
-        YieldWidgetEventProps;
-    }
-  }
-}
-```
-
-React 18 passes JSX props to a custom element as attributes and does not
-attach `on<event>` props: on React 18, set object and function fields and
-add listeners through a ref, as in [plain HTML](#plain-html).
+To render the element yourself on React 19, which sets a defined custom
+element's props as properties and attaches `on<event-name>` props
+(`onyield-chain-state`) as listeners, import `/define` before the first
+render and type `<yield-widget>` in JSX with
+`import type {} from "@stakekit/widget/jsx"` (Preact:
+`@stakekit/widget/jsx/preact`; Solid, with `on:yield-*` props:
+`@stakekit/widget/jsx/solid`). React 18 sets JSX props on a custom element
+as attributes and attaches no custom event listeners: use `<YieldWidget>`.
 
 ### Next.js
 
-Render the widget on the client only, so the server never loads it:
+`<YieldWidget>` is a client component (its module starts with
+`"use client"`) and renders nothing on the server, so render it from any
+client component, without `next/dynamic`. The element appears after
+hydration:
 
 ```tsx
 "use client";
 
-import dynamic from "next/dynamic";
+import { YieldWidget } from "@stakekit/widget-react";
 
-// The widget renders in the browser only: no server rendering. Loading its
-// module defines <yield-widget>.
-export const Widget = dynamic(
-  () => import("./widget.tsx").then((module) => module.Widget),
-  { ssr: false }
+export const Widget = () => (
+  <YieldWidget
+    apiKey={process.env.NEXT_PUBLIC_API_KEY ?? ""}
+    layout="dashboard"
+  />
 );
 ```
 
-`widget.tsx` is the [React 19](#react-19) component above, with
+The example host's `widget.tsx` is the [React](#react) component above, with
 `"use client";` as its first line and `process.env.NEXT_PUBLIC_API_KEY` for
-the API key. Add the same JSX type file.
+the API key.
 
 ### Angular
 
@@ -935,8 +920,9 @@ even within the same task.
 
 The widget does not render on the server. A server can emit an empty
 `<yield-widget>` tag (with attributes); it renders in the browser once the
-definition loads. Load the definition on the client only, as the
-[Next.js](#nextjs) example does with `next/dynamic` and `ssr: false`.
+definition loads. Load the definition on the client only. The package root
+and `/define` import on a server without side effects, and
+`@stakekit/widget-react` renders nothing there (see [Next.js](#nextjs)).
 
 ## Supported browsers
 

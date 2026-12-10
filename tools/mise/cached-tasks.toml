@@ -16,6 +16,20 @@ run = "pnpm --filter @stakekit/widget build"
 sources = ["@group:widget-build"]
 outputs = ["packages/widget/dist"]
 
+# @stakekit/widget-react: tsc's `dist` with its `"use client"` directive. It
+# compiles against the widget's built declarations.
+["build:widget-react"]
+depends = ["build:widget"]
+run = "pnpm --filter @stakekit/widget-react build"
+sources = ["@group:widget-react", "@group:widget-build"]
+outputs = ["packages/widget-react/dist"]
+
+["lint:widget-react"]
+depends = ["build:widget"]
+run = "pnpm --filter @stakekit/widget-react lint"
+sources = ["@group:widget-react", "@group:widget-build"]
+outputs = []
+
 ["lint:widget"]
 run = "pnpm --filter @stakekit/widget lint"
 sources = ["@group:widget"]
@@ -60,20 +74,37 @@ run = "pnpm --filter @stakekit/widget test:journeys"
 sources = ["@group:widget"]
 outputs = []
 
+# The React wrapper against the built element, on React 19 and 18: Chromium
+# and server rendering.
+["test:widget-react"]
+depends = ["build:widget"]
+wait_for = ["test:browser", "test:dist", "test:journeys"]
+run = "pnpm --filter @stakekit/widget-react test"
+sources = ["@group:widget-react", "@group:widget-build"]
+outputs = []
+
 # Builds the example hosts (`packages/examples`) against `dist` and the
 # wrappers' builds, and loads them in Chromium.
 ["test:smoke"]
 depends = [
   "build:widget",
   "build:widget-angular",
+  "build:widget-react",
   "build:widget-svelte",
   "build:widget-vue",
 ]
-wait_for = ["test:browser", "test:dist", "test:journeys", "test:widget-angular"]
+wait_for = [
+  "test:browser",
+  "test:dist",
+  "test:journeys",
+  "test:widget-angular",
+  "test:widget-react",
+]
 run = "pnpm --filter @stakekit/widget test:smoke"
 sources = [
   "@group:widget",
   "@group:widget-angular",
+  "@group:widget-react",
   "@group:widget-svelte",
   "@group:widget-vue",
   "@group:examples",

@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@stakekit/widget": "workspace:*",
+    "@stakekit/widget-react": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

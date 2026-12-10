@@ -27,6 +27,15 @@
     "./define": {
       "types": "./dist/types/define.d.ts",
       "default": "./dist/yield-widget.js"
+    },
+    "./jsx": {
+      "types": "./dist/types/public-api/jsx.d.ts"
+    },
+    "./jsx/preact": {
+      "types": "./dist/types/public-api/jsx-preact.d.ts"
+    },
+    "./jsx/solid": {
+      "types": "./dist/types/public-api/jsx-solid.d.ts"
     }
   },
   "files": [
@@ -36,6 +45,22 @@
     "!dist/website",
     "!**/.*"
   ],
+  "peerDependencies": {
+    "@types/react": ">=19",
+    "preact": ">=11",
+    "solid-js": ">=1"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    },
+    "preact": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
+  },
   "scripts": {
     "lint": "TSRS_FAST=1 effect-tsgo --tsrs-lint oxlint --type-check . && pnpm check:generated-schemas",
     "lint:fix": "effect-tsgo --tsrs-lint oxlint --fix .",
@@ -131,8 +156,10 @@
     "oxlint": "catalog:",
     "playwright": "catalog:",
     "postcss": "catalog:",
+    "preact": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "solid-js": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",
     "viem": "catalog:",

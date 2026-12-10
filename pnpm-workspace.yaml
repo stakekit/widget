@@ -1,6 +1,8 @@
 packages:
   - packages/*
   - packages/examples/*
+  # React 18 for @stakekit/widget-react's second test run.
+  - packages/widget-react/react-18
 
 allowBuilds:
   "@parcel/watcher": false
@@ -132,11 +134,15 @@ catalog:
   oxlint: 1.96.0
   playwright: ^1.65.2
   postcss: ^8.5.34
+  # Type-checks `@stakekit/widget/jsx` in a Preact consumer (check:package-types).
+  preact: ^11.3.0
   # The React example hosts and the widget's host-dialog tests (see @types/react).
   react: ^19.3.1
   react-dom: ^19.3.1
   rxjs: ~7.8.2
   serve: ^14.2.8
+  # Type-checks `@stakekit/widget/jsx` in a Solid consumer (check:package-types).
+  solid-js: ^1.9.20
   # @stakekit/widget-svelte (peer: svelte >=5) and the with-svelte example host.
   svelte: ^5.60.2
   svelte-check: ^4.7.9
@@ -155,6 +161,13 @@ catalog:
   # Type-checks the Vue wrapper's template type test and the Vue example host.
   vue-tsc: ^3.4.0
   yaml: ^2.9.1
+
+# React 18, installed by packages/widget-react/react-18 so react-dom resolves its own
+# React: @stakekit/widget-react supports React 18 and 19 and tests against both.
+catalogs:
+  react18:
+    react: 18.3.1
+    react-dom: 18.3.1
 
 minimumReleaseAge: 4320
 

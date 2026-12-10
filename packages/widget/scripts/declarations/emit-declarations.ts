@@ -6,7 +6,11 @@
  *   declaration references only `src/public-api`;
  * - `public-api/`: the hand-written host types, and the Domain contracts
  *   (`domain/`, with what they read) they re-export, emitted by
- *   `tsc -p tsconfig.build.json`.
+ *   `tsc -p tsconfig.build.json`;
+ * - `public-api/jsx*.d.ts` (`/jsx`, `/jsx/preact`, `/jsx/solid`), copied
+ *   as written: each augments the JSX namespace of a framework the package
+ *   does not depend on, which only a declaration file can do without it in
+ *   the program.
  *
  * Fails when an entry needs implementation types or when a declaration
  * imports anything outside `dist/types`.
@@ -44,6 +48,15 @@ if (emitted.status !== 0) {
 // `rootDir` is `src`: `public-api/` and the modules its declarations read.
 await cp(buildRoot, typesRoot, { recursive: true });
 await rm(buildRoot, { recursive: true, force: true });
+const jsxDeclarations = [
+  "jsx.d.ts",
+  "jsx-preact.d.ts",
+  "jsx-solid.d.ts",
+  "jsx-props.d.ts",
+].map((file) => `public-api/${file}`);
+for (const file of jsxDeclarations) {
+  await cp(join(packageRoot, "src", file), join(typesRoot, file));
+}
 
 for (const entry of entries) {
   const sourcePath = join(packageRoot, "src", `${entry}.ts`);
@@ -78,7 +91,10 @@ for (const entry of entries) {
 
 // Every declaration a host loads resolves inside `dist/types`, and none
 // needs another package's types.
-const pending = entries.map((entry) => join(typesRoot, `${entry}.d.ts`));
+const pending = [
+  ...entries.map((entry) => join(typesRoot, `${entry}.d.ts`)),
+  ...jsxDeclarations.map((file) => join(typesRoot, file)),
+];
 const visited = new Set<string>();
 for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
   if (visited.has(file)) continue;

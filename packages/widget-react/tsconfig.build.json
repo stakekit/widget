@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  // The published module and its declaration: `dist/index.js` keeps the
+  // `"use client"` directive the source starts with.
+  "include": ["src"],
+  "compilerOptions": {
+    "allowImportingTsExtensions": false,
+    "declaration": true,
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": [],
+    "tsBuildInfoFile": "dist/.tsbuildinfo/tsconfig.build.tsbuildinfo"
+  }
+}

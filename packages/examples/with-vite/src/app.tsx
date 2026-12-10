@@ -1,17 +1,16 @@
-// Defines <yield-widget> on import, before React renders it, so React sets
-// the Host Configuration as properties.
-import "@stakekit/widget/define";
 import {
   EvmChainIds,
   type SupportedSKChainIds,
   type YieldWidgetElement,
-  type YieldWidgetEventMap,
+  type YieldWidgetEventDetails,
 } from "@stakekit/widget";
+// Defines <yield-widget> on import.
+import { YieldWidget } from "@stakekit/widget-react";
 import { useMemo, useRef, useState } from "react";
 
 import { demoWallet } from "./demo-wallet.ts";
 
-type ChainState = YieldWidgetEventMap["yield-chain-state"]["detail"];
+type ChainState = YieldWidgetEventDetails["chainState"];
 
 export const App = () => {
   const widget = useRef<YieldWidgetElement>(null);
@@ -42,24 +41,24 @@ export const App = () => {
           ))}
         </select>
       </label>
-      <yield-widget
+      <YieldWidget
         ref={widget}
         apiKey={import.meta.env.VITE_API_KEY ?? ""}
         layout="dashboard"
         appearance={{ colorScheme: "dark" }}
         externalProviders={wallet}
-        onyield-chain-state={(event) => setChainState(event.detail)}
-        onyield-track={(event) => console.log("track", event.detail)}
-        onyield-page-view={(event) => console.log("page view", event.detail)}
-      >
-        <button
-          slot="footer"
-          type="button"
-          onClick={() => widget.current?.openHelp("getInTouch")}
-        >
-          Contact support
-        </button>
-      </yield-widget>
+        onChainState={setChainState}
+        onTrack={(detail) => console.log("track", detail)}
+        onPageView={(detail) => console.log("page view", detail)}
+        footer={
+          <button
+            type="button"
+            onClick={() => widget.current?.openHelp("getInTouch")}
+          >
+            Contact support
+          </button>
+        }
+      />
     </main>
   );
 };
