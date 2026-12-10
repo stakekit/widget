@@ -18,7 +18,7 @@ import {
   ThemeRoot,
   type ThemeSettings,
 } from "../ui/composition.ts";
-import { HostSlot } from "../ui/index.ts";
+import { Box, HostSlot } from "../ui/index.ts";
 import { MountAnimation } from "./mount-animation.ts";
 import { ShellNotice } from "./shell-notice.ts";
 import {
@@ -304,12 +304,16 @@ const RootNoDeps = Html.component({
                       RootMessage.FailedInstance({
                         message: "The widget failed unexpectedly",
                       }),
-                    fallback: () =>
-                      unavailableNotice(
-                        h,
-                        translator,
-                        state.configuration.layout
-                      ),
+                    // Nothing while its services build: the Layout's
+                    // frame opens from no height once they are ready.
+                    fallback: (result) =>
+                      result._tag === "Failure"
+                        ? unavailableNotice(
+                            h,
+                            translator,
+                            state.configuration.layout
+                          )
+                        : Box(h),
                   }),
               }),
           });

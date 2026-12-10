@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Cause, Effect } from "effect";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
@@ -148,6 +148,31 @@ describe("Root view", () => {
         );
 
       s.emitted(RootEvents.Failed({ message: "The wallets could not start" }));
+    })
+  );
+
+  it.effect("shows nothing while the Widget Instance's services build", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Root, {
+        state: yield* ready({ apiKey: "key" }),
+      });
+
+      s.childPending(WidgetInstance, "instance")
+        .expect(notice("widget-unavailable"))
+        .toBeAbsent();
+    })
+  );
+
+  it.effect("shows the widget-unavailable notice once they fail", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Root, {
+        state: yield* ready({ apiKey: "key" }),
+      });
+
+      s.childFailure(WidgetInstance, "instance", Cause.die("no services"))
+        .emitted(RootEvents.Failed({ message: "The widget failed unexpectedly" }))
+        .expect(notice("widget-unavailable"))
+        .toExist();
     })
   );
 
