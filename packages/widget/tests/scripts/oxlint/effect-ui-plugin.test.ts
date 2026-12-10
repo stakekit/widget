@@ -272,3 +272,18 @@ run("schema-json-form", {
     `${root}scripts/perf/compare.ts`,
   ],
 });
+
+tester.run(
+  "schema-json-form in the playground",
+  plugin.rules["schema-json-form"],
+  {
+    valid: [],
+    invalid: [
+      {
+        code: "Schema.declare(isWallet)",
+        filename: `${root}playground/playground.ts`,
+        errors: 1,
+      },
+    ],
+  }
+);

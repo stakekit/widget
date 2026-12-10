@@ -18,6 +18,7 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { opaque } from "../src/shared/effect/held-schema.ts";
 import {
   type ConnectionField,
   ConnectionSettingsSchema,
@@ -334,7 +335,8 @@ type PlaygroundMessage = typeof PlaygroundMessage.Type;
 
 const Mode = Schema.Literals(["element", "devtools"]);
 
-const PlaygroundWalletSchema = Schema.declare(
+const PlaygroundWalletSchema = opaque(
+  "PlaygroundWallet",
   (value: unknown): value is PlaygroundWallet =>
     typeof value === "object" &&
     value !== null &&

@@ -217,23 +217,30 @@ const hasToCodecJson = (node: Node | undefined) =>
  * `Schema.declare` and `Schema.instanceOf` give a `toCodecJson` annotation:
  * Effect UI's DevTools encode props, Models, messages, shared values and
  * query results to JSON, and a value without a JSON form logs "failed to
- * encode".
+ * encode". The widget's source and the playground, which the DevTools
+ * inspect.
  */
-const schemaJsonForm: Rule = scopedRule(sourceFiles, (context) => ({
-  CallExpression(node) {
-    const [, annotations] = node.arguments;
-    if (
-      isMemberPath(node.callee, declaringSchema) &&
-      !hasToCodecJson(annotations)
-    ) {
-      context.report({
-        node,
-        message:
-          "A declared Schema needs a JSON form, which Effect UI's DevTools encode values to: give it a `toCodecJson` annotation, use a Schema of its data, or `held`/`opaque` from `shared/effect/held-schema.ts`.",
-      });
-    }
+const schemaJsonForm: Rule = scopedRule(
+  {
+    files: [...sourceFiles.files, "playground/**/*.ts"],
+    ignores: ["src/generated/**"],
   },
-}));
+  (context) => ({
+    CallExpression(node) {
+      const [, annotations] = node.arguments;
+      if (
+        isMemberPath(node.callee, declaringSchema) &&
+        !hasToCodecJson(annotations)
+      ) {
+        context.report({
+          node,
+          message:
+            "A declared Schema needs a JSON form, which Effect UI's DevTools encode values to: give it a `toCodecJson` annotation, use a Schema of its data, or `held`/`opaque` from `shared/effect/held-schema.ts`.",
+        });
+      }
+    },
+  })
+);
 
 export default {
   meta: { name: "effect-ui" },
