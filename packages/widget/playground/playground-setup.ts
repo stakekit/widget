@@ -29,6 +29,8 @@ export const PlaygroundSetupSchema = Schema.Struct({
   footerSlot: Schema.Boolean,
   /** Renders a host network picker in the `chain-picker` slot. */
   chainPickerSlot: Schema.Boolean,
+  /** Shows the log of `yield-*` events under the widget. */
+  eventLog: Schema.Boolean,
 });
 
 export type PlaygroundSetup = typeof PlaygroundSetupSchema.Type;
@@ -41,8 +43,9 @@ export const defaultPlaygroundSetup: PlaygroundSetup = {
     borrowEnabled: true,
     appearance: { colorScheme: "dark" },
   },
-  footerSlot: true,
+  footerSlot: false,
   chainPickerSlot: true,
+  eventLog: false,
 };
 
 /**

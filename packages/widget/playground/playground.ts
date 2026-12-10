@@ -313,6 +313,7 @@ const PlaygroundMessage = UiSchema.TaggedEnum({
   CommittedDraft: { field: Schema.String },
   ToggledFooterSlot: {},
   ToggledChainPickerSlot: {},
+  ToggledEventLog: {},
   SelectedWalletMode: { mode: Schema.Literals(walletModes) },
   ClickedReload: {},
   ClickedResetSetup: {},
@@ -767,6 +768,17 @@ const panel = (h: H, model: PlaygroundModel, devtools: boolean) =>
       h.section
         .class("pg-section")
         .children(
+          h.h3("Events"),
+          checkbox(
+            h,
+            "Show the yield-* event log under the widget",
+            model.setup.eventLog,
+            PlaygroundMessage.ToggledEventLog()
+          )
+        ),
+      h.section
+        .class("pg-section")
+        .children(
           h.h3("Host Configuration"),
           ...editedFields.map((field) =>
             h.div.key(field).children(fieldControl(h, model, field))
@@ -930,6 +942,10 @@ const PlaygroundNoDeps = Html.component({
       };
       return $.evolve({ setup }).run(ReplaceLink.make({ setup }));
     },
+    ToggledEventLog: ($) => {
+      const setup = { ...$.model.setup, eventLog: !$.model.setup.eventLog };
+      return $.evolve({ setup }).run(ReplaceLink.make({ setup }));
+    },
     SelectedWalletMode: ($, { mode }) =>
       $.run(OpenSetup.make({ setup: { ...$.model.setup, wallet: mode } })),
     ClickedReload: ($) => $.run(OpenSetup.make({ setup: $.model.setup })),
@@ -1046,7 +1062,7 @@ const PlaygroundNoDeps = Html.component({
                 .children(
                   `The playground could not start: ${startError}. Change the setup in the panel or reset it to the defaults.`
                 ),
-          eventLog(h, model.log)
+          model.setup.eventLog ? eventLog(h, model.log) : null
         )
     );
   },

@@ -36,10 +36,10 @@ describe("Playground setup link", () => {
     expect(
       writePlaygroundSetup("?token=avalanche-c-", {
         ...defaultPlaygroundSetup,
-        footerSlot: false,
+        eventLog: true,
       })
     ).toBe(
-      `?token=avalanche-c-&playground=${encodeURIComponent('{"footerSlot":false}')}`
+      `?token=avalanche-c-&playground=${encodeURIComponent('{"eventLog":true}')}`
     );
   });
 
