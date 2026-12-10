@@ -3,8 +3,8 @@
  * the `<yield-widget>` custom element. Its props are the Host Configuration
  * (`yieldWidgetProperties`), its events the `yield-*` events under their
  * wrapper names (`yieldWidgetEvents`), emitted with the event's `detail`.
- * Importing it defines the element; on a server, where there is no
- * `customElements`, the define is a no-op and the bare tag renders.
+ * The first `<YieldWidget>` to mount defines the element, once it has set
+ * its properties; a server renders the bare tag.
  */
 import {
   defineYieldWidget,
@@ -26,8 +26,6 @@ import {
   toHandlerKey,
   type VNode,
 } from "vue";
-
-defineYieldWidget();
 
 type Configuration = YieldWidgetConfiguration;
 
@@ -155,12 +153,20 @@ export const YieldWidget = defineComponent({
       const applyValues = (vnode: VNode) => {
         if (vnode.el instanceof Element) apply(vnode.el, values);
       };
+      // Defined only once its properties are set: a server-rendered tag
+      // upgrades when the element is defined and checks its configuration
+      // then, so defining it on import would check the bare tag before
+      // hydration set anything.
+      const mountWidget = (vnode: VNode) => {
+        applyValues(vnode);
+        defineYieldWidget();
+      };
       return h(
         "yield-widget",
         {
           ref: element,
           ...listeners,
-          onVnodeBeforeMount: applyValues,
+          onVnodeBeforeMount: mountWidget,
           onVnodeBeforeUpdate: applyValues,
         },
         slotNames.flatMap((name) => {

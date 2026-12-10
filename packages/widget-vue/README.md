@@ -51,8 +51,9 @@ const onChainState = (state: YieldWidgetEventDetails["chainState"]) => {
 - **Template ref**: `switchChain(chainId)`, `openHelp(type)` and `element`,
   the rendered `<yield-widget>`.
 
-Importing the component defines `<yield-widget>`. Server rendering (Nuxt)
-emits the bare tag with its slot content; the widget renders once the page
-hydrates.
+The first `<YieldWidget>` to mount defines `<yield-widget>`, after setting
+its properties. Server rendering (Nuxt) emits the bare tag with its slot
+content; hydration sets the properties before the tag upgrades, and the
+widget renders.
 
 See the widget's `MIGRATION.md` (Vue section) for the full host example.

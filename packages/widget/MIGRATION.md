@@ -532,8 +532,9 @@ Install the Vue component, `@stakekit/widget-vue`, beside the widget:
 pnpm add @stakekit/widget@^1 @stakekit/widget-vue
 ```
 
-`<YieldWidget>` renders `<yield-widget>` and defines it on import, so Vue
-needs no `isCustomElement` option. Its props are the configuration fields
+`<YieldWidget>` renders `<yield-widget>` and defines it when it first mounts,
+after setting its properties (so a server-rendered tag upgrades configured);
+Vue needs no `isCustomElement` option. Its props are the configuration fields
 (typed, in camelCase or kebab-case), its events the `yield-*` events without
 the prefix, emitted with the event's `detail` (`@chain-state`, `@track`,
 `@page-view`, `@config-error`, …), its slots `#chain-picker` and `#footer`,
