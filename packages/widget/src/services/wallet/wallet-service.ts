@@ -232,10 +232,16 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
       Effect.mapError(classifySigningFailure(operation))
     );
   });
+  // Once the wallet is disconnected the cleanup runs to its end: the
+  // disconnect unmounts the views whose commands started the logout.
   const logout = yield* Effect.cachedWithTTL(
-    withContext((routing) => routing.actions.disconnect()).pipe(
-      Effect.andThen(
-        storageCleanup.clearOwnedStorage.pipe(Effect.ensuring(modal.closeChain))
+    Effect.uninterruptibleMask((restore) =>
+      restore(withContext((routing) => routing.actions.disconnect())).pipe(
+        Effect.andThen(
+          storageCleanup.clearOwnedStorage.pipe(
+            Effect.ensuring(modal.closeChain)
+          )
+        )
       )
     ),
     Duration.zero
