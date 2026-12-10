@@ -1,11 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { Component } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import { Prices } from "#legacy/domain/finance/prices.ts";
 import { makeDirectTransactionLedger } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
 
+import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
 import { PlanReviewConversion } from "../../../src/features/yield-transaction-flow/components/confidential-handoff.ts";
 import {
@@ -18,6 +20,7 @@ import { confidentialPreparationOf } from "../../../src/features/yield-transacti
 import { instanceShare } from "../../support/instance-share.ts";
 import {
   enterFlow,
+  exitFlow,
   owner,
   previewedAction,
   stake,
@@ -108,6 +111,42 @@ describe("Yield Review", () => {
       s.resolve(PreviewYieldAction, { _tag: "Previewed", action });
       s.loaded("gasBalances", []);
     })
+  );
+
+  it.effect(
+    "reports an exit's confirmation as an unstake, with its amount",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(ReviewPage, {
+          flow: exitFlow("1.5"),
+          owner,
+          ledger,
+        });
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .loaded("opportunity", stake)
+          .loaded("providers", new Map())
+          .loaded("prices", prices);
+
+        s.send(ReviewMessage.AllowedPreview()).resolve(PreviewYieldAction, {
+          _tag: "Previewed",
+          action,
+        });
+        s.loaded("gasBalances", []);
+
+        s.send(ReviewMessage.PressedConfirm()).expectExact(
+          TrackEvent.make({
+            event: "unstakeClicked",
+            properties: { yieldId: stake.id, amount: "1.5" },
+          })
+        );
+        s.emitted(
+          ReviewEvents.Confirmed({
+            action,
+            preparation: null,
+            subject: { ...subject, prices },
+          })
+        ).resolve(TrackEvent, Component.noop);
+      })
   );
 });
 

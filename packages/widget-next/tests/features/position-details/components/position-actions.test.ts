@@ -299,12 +299,27 @@ describe("PositionActions", () => {
           .send(Msg.ChangedExitAmount({ value: "1.5" }))
           .keepPending("exitFee")
           .send(Msg.PressedExit());
+        // This position's Exit Review, with the exit as its intake.
         const route = pushed(s);
+        assert.strictEqual(route?._tag, "PositionExitReview");
+        assert.deepStrictEqual(route?.params, {
+          integrationId: stakingYield.id,
+          balanceId: "default",
+        });
         assert.deepStrictEqual(
           route?._tag === "PositionExitReview"
-            ? route.search.intake?.request.arguments
+            ? route.search.intake
             : undefined,
-          { amount: "1.5" }
+          {
+            request: {
+              address: owner,
+              yieldId: stakingYield.id,
+              arguments: { amount: "1.5" },
+            },
+            unstakeToken: token,
+            receiveToken: null,
+            network: "ethereum",
+          }
         );
         s.expectExact(Router.Push).resolve(Router.Push, "navigated");
       })
@@ -378,6 +393,17 @@ describe("PositionActions entering further", () => {
           .send(Msg.ChangedEnterAmount({ value: "1" }))
           .keepPending("enterFee")
           .send(Msg.PressedEnter());
+        // This position's Stake Review, with the entry as its intake.
+        assert.deepStrictEqual(pushed(s)?.params, {
+          integrationId: stakingYield.id,
+          balanceId: "default",
+        });
+        assert.deepStrictEqual(stakeIntake(s)?.request, {
+          address: owner,
+          yieldId: stakingYield.id,
+          arguments: { amount: "1", inputToken: "0x" },
+        });
+        assert.strictEqual(stakeIntake(s)?.network, "ethereum");
         assert.deepStrictEqual(stakeIntake(s)?.campaignStanding, {
           _tag: "Unknown",
         });

@@ -41,12 +41,36 @@ export const enterFlow = (amount = "1"): YieldFlowIntake => ({
 });
 
 /** An exit of `amount` ETH from `stake`, as its position submits it. */
-export const exitFlow = (amount = "1"): YieldFlowIntake => ({
+export const exitFlow = (
+  amount = "1"
+): Extract<YieldFlowIntake, { _tag: "Exit" }> => ({
   _tag: "Exit",
   intake: Schema.decodeSync(ExitReviewIntake)({
     request: { address, yieldId: stake.id, arguments: { amount } },
     unstakeToken: stake.token,
     receiveToken: null,
+    network: "ethereum",
+  }),
+});
+
+/** A claim of `stake`'s rewards, as its position submits it. */
+export const claimFlow = (): Extract<YieldFlowIntake, { _tag: "Manage" }> => ({
+  _tag: "Manage",
+  intake: Schema.decodeSync(ManageReviewIntake)({
+    request: {
+      action: "CLAIM_REWARDS",
+      address,
+      passthrough: "claim",
+      yieldId: stake.id,
+    },
+    balanceType: "claimable",
+    amount: null,
+    balanceHidden: false,
+    cancelReturnToken: null,
+    confidentialHandle: null,
+    interactedToken: stake.token,
+    validatorAddresses: [],
+    redelegatesTo: [],
     network: "ethereum",
   }),
 });
