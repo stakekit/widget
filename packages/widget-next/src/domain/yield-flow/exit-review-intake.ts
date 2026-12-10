@@ -1,9 +1,9 @@
 import { Schema } from "effect";
 
-import { ActionCommand } from "#legacy/domain/earn/action-models.ts";
-import { TokenAddress } from "#legacy/domain/identity/identifiers.ts";
-import { Token } from "#legacy/domain/token/token.ts";
-import { WalletNetwork } from "#legacy/domain/wallet/network.ts";
+import { ActionCommand } from "../earn/action-models.ts";
+import { TokenAddress } from "../identity/identifiers.ts";
+import { Token } from "../token/token.ts";
+import { WalletNetwork } from "../wallet/network.ts";
 
 /**
  * The Exit intake a position hands its Review (spec §5): the exit to preview

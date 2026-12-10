@@ -1,10 +1,10 @@
 import { Schema } from "effect";
 
-import { ActionCommand } from "#legacy/domain/borrow/action-command.ts";
-import { CollateralToken } from "#legacy/domain/borrow/collateral-token.ts";
-import { Integration } from "#legacy/domain/borrow/integration.ts";
-import { Market } from "#legacy/domain/borrow/market.ts";
-import { BorrowNetwork } from "#legacy/domain/borrow/network.ts";
+import { ActionCommand } from "../borrow/action-command.ts";
+import { CollateralToken } from "../borrow/collateral-token.ts";
+import { Integration } from "../borrow/integration.ts";
+import { Market } from "../borrow/market.ts";
+import { BorrowNetwork } from "../borrow/network.ts";
 
 /** The Borrow Constraint Warnings a Review lists (the Risk Gate's among them). */
 const BorrowConstraintWarning = Schema.Literals([

@@ -1,11 +1,11 @@
 import { Schema } from "effect";
 
-import { ManageActionCommand } from "#legacy/domain/earn/action-models.ts";
-import { ConfidentialHandle } from "#legacy/domain/earn/balance.ts";
-import { ValidatorAddress } from "#legacy/domain/identity/identifiers.ts";
-import { Token } from "#legacy/domain/token/token.ts";
-import { WalletNetwork } from "#legacy/domain/wallet/network.ts";
-import { BalanceType } from "#legacy/generated/api/yield-schema.ts";
+import { BalanceType } from "../../generated/api/yield-schema.ts";
+import { ManageActionCommand } from "../earn/action-models.ts";
+import { ConfidentialHandle } from "../earn/balance.ts";
+import { ValidatorAddress } from "../identity/identifiers.ts";
+import { Token } from "../token/token.ts";
+import { WalletNetwork } from "../wallet/network.ts";
 
 /**
  * The Manage intake a position hands the Review of a pending action (spec
