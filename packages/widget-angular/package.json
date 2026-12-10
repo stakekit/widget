@@ -9,6 +9,11 @@
     "yield"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stakekit/widget.git",
+    "directory": "packages/widget-angular"
+  },
   "type": "module",
   "sideEffects": true,
   "exports": {
@@ -45,6 +50,8 @@
     "vitest": "catalog:"
   },
   "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/",
     "directory": "dist",
     "linkDirectory": true
   }

@@ -1,3 +1,7 @@
 {
-  "packages/widget": "0.0.302"
+  "packages/widget": "0.0.302",
+  "packages/widget-react": "0.0.0",
+  "packages/widget-vue": "0.0.0",
+  "packages/widget-svelte": "0.0.0",
+  "packages/widget-angular": "0.0.0"
 }
