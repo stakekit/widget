@@ -10,6 +10,7 @@ import { Command, Query, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { isBorrowNetwork } from "../../../domain/borrow/network.ts";
+import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import { BorrowMarkets } from "../../../queries/borrow-markets/borrow-markets.ts";
 import {
   BorrowPositionData,
@@ -42,7 +43,7 @@ import {
   getBorrowFlowPositionChangeRows,
 } from "../model/summary-rows.ts";
 import { borrowFlowDestination } from "./review-page.ts";
-import { WalletScopeSchema, WorkflowStateSchema } from "./schemas.ts";
+import { WorkflowStateSchema } from "./schemas.ts";
 
 /**
  * Reads the owner's Borrow positions afresh: cached ones may predate the
@@ -87,7 +88,7 @@ export const BorrowCompletePage = Html.component({
   props: Schema.Struct({
     intake: BorrowFlowIntake,
     state: WorkflowStateSchema,
-    owner: WalletScopeSchema,
+    owner: WalletScopeKeySchema,
   }),
   model: Schema.Struct({
     /** The positions were read after the action: they settle the position. */

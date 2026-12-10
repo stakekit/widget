@@ -3,8 +3,8 @@ import { AsyncResult } from "effect/reactivity";
 import { type Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { EarnValidator } from "../../../domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { EarnValidator } from "../../../domain/earn/validator.ts";
+import { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   HistoryPeriod,
   type HistoryPoint,
@@ -28,6 +28,7 @@ import {
   delayedBusyTiming,
   settleDelayedBusy,
 } from "../../../shared/delayed-busy.ts";
+import { held } from "../../../shared/effect/held-schema.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
 import {
   Card,
@@ -72,18 +73,23 @@ import {
   type YieldHistorySeries,
 } from "../model/yield-history-series.ts";
 
-/** A held value, compared by reference. */
-const held = <A>(is: (value: object) => boolean) =>
-  Schema.declare(
-    (value: unknown): value is A =>
-      typeof value === "object" && value !== null && is(value)
-  );
-
-const YieldDto = held<EarnYieldWithProvider>(
-  (value) => "id" in value && "mechanics" in value
+const YieldDto = held(
+  "EarnYield",
+  (value: unknown): value is EarnYieldWithProvider =>
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    "mechanics" in value,
+  Schema.toType(EarnYieldWithProvider)
 );
-const Validator = held<EarnValidator>(
-  (value) => "address" in value && "key" in value
+const Validator = held(
+  "EarnValidator",
+  (value: unknown): value is EarnValidator =>
+    typeof value === "object" &&
+    value !== null &&
+    "address" in value &&
+    "key" in value,
+  Schema.toType(EarnValidator)
 );
 
 /**

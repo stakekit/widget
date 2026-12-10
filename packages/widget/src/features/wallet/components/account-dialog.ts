@@ -14,13 +14,14 @@ import { walletChainIcon } from "../../../services/wallet/wallet-chain-icons.ts"
 import { WalletClipboard } from "../../../services/wallet/wallet-clipboard.ts";
 import {
   sameWalletCommandIdentity,
-  type WalletCommandIdentity,
+  WalletCommandIdentity,
   walletCommandIdentity,
 } from "../../../services/wallet/wallet-command-identity.ts";
 import type { WalletSwitchAccountInput } from "../../../services/wallet/wallet-commands.ts";
 import { shouldShowDisconnect } from "../../../services/wallet/wallet-connectors.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
+import { opaque } from "../../../shared/effect/held-schema.ts";
 import { formatAddress } from "../../../shared/lib/general.ts";
 import { formatTokenAmountWithSymbol } from "../../../shared/lib/number-format.ts";
 import {
@@ -47,12 +48,8 @@ import { DisconnectWallet } from "./chain-dialog.ts";
 import { WalletIcon } from "./wallet-icon.ts";
 import { WalletKey } from "./wallet-key.ts";
 
-const IdentitySchema = Schema.declare(
-  (value: unknown): value is WalletCommandIdentity =>
-    typeof value === "object" && value !== null && "connectorUid" in value
-);
-
-const SwitchAccountInputSchema = Schema.declare(
+const SwitchAccountInputSchema = opaque(
+  "WalletSwitchAccountInput",
   (value: unknown): value is WalletSwitchAccountInput =>
     typeof value === "object" &&
     value !== null &&
@@ -70,7 +67,7 @@ export const AccountModalMessage = UiSchema.TaggedEnum({
   PressedTrigger: {},
   RequestedClose: {},
   PressedCopy: {},
-  CopiedAddress: { owner: IdentitySchema },
+  CopiedAddress: { owner: WalletCommandIdentity },
   /** Nothing was copied: no wallet is connected, or the clipboard refused. */
   FailedCopy: {},
   ExpiredCopy: { id: Schema.Number },
@@ -169,7 +166,7 @@ const AccountModalNoDeps = Html.component({
     open: Schema.Boolean,
     /** The latest copy, until its feedback expires; ids restart its expiry. */
     copy: Schema.NullOr(
-      Schema.Struct({ id: Schema.Number, owner: IdentitySchema })
+      Schema.Struct({ id: Schema.Number, owner: WalletCommandIdentity })
     ),
     copies: Schema.Number,
     /** Ending a Transaction Flow's Execution would abandon work under way. */

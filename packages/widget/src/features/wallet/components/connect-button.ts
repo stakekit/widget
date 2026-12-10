@@ -5,12 +5,13 @@ import { Html } from "effect/ui/html";
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import {
-  type WalletCommandIdentity,
+  WalletCommandIdentity,
   walletCommandIdentity,
 } from "../../../services/wallet/wallet-command-identity.ts";
 import type { Chain } from "../../../services/wallet/wallet-descriptors.ts";
 import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
+import { opaque } from "../../../shared/effect/held-schema.ts";
 import { Button, EmptyState } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
@@ -41,14 +42,12 @@ export class AddLedgerAccount extends Command.Service<AddLedgerAccount>()(
   "@stakekit/widget/features/wallet/AddLedgerAccount",
   {
     args: {
-      chain: Schema.declare(
+      chain: opaque(
+        "Chain",
         (value: unknown): value is Chain =>
           typeof value === "object" && value !== null && "id" in value
       ),
-      expected: Schema.declare(
-        (value: unknown): value is WalletCommandIdentity =>
-          typeof value === "object" && value !== null && "status" in value
-      ),
+      expected: WalletCommandIdentity,
     },
     mode: "concurrent",
   }

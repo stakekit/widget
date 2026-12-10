@@ -1,10 +1,11 @@
-import { Schema, type Stream } from "effect";
+import type { Stream } from "effect";
 import { Component } from "effect/ui";
 
 import type { InitParams } from "../../services/config/init-params.ts";
 import type { WidgetConfig } from "../../services/config/widget-config-model.ts";
 import type { GeoBlockService } from "../../services/geoblocking.ts";
 import type { Translator } from "../../services/translation/widget-translation.ts";
+import { opaque } from "../../shared/effect/held-schema.ts";
 
 /** Whether the API refused this region, and where the user is. */
 type GeoBlockState = Stream.Success<GeoBlockService["Service"]["states"]>;
@@ -24,7 +25,8 @@ export type WidgetInstanceShare = Readonly<{
 }>;
 
 /** Held values: service-owned and compared by reference. */
-export const WidgetInstanceShareSchema = Schema.declare(
+export const WidgetInstanceShareSchema = opaque(
+  "WidgetInstanceShare",
   (value: unknown): value is WidgetInstanceShare =>
     typeof value === "object" &&
     value !== null &&

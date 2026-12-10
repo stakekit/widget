@@ -7,6 +7,7 @@ import { isMobileWalletEnvironment } from "../../../services/wallet/browser-envi
 import type { ConnectorWithWalletDetails } from "../../../services/wallet/wallet-descriptors.ts";
 import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
+import { opaque } from "../../../shared/effect/held-schema.ts";
 import {
   Badge,
   Box,
@@ -31,12 +32,14 @@ import {
 } from "../model/connect-picker.ts";
 import { WalletIcon } from "./wallet-icon.ts";
 
-const ConnectorSchema = Schema.declare(
+const ConnectorSchema = opaque(
+  "Connector",
   (value: unknown): value is ConnectorWithWalletDetails =>
     typeof value === "object" && value !== null && "uid" in value
 );
 
-const PickerSchema = Schema.declare(
+const PickerSchema = opaque(
+  "ConnectPickerState",
   (value: unknown): value is ConnectPickerState<ConnectPickerEcosystem> =>
     typeof value === "object" &&
     value !== null &&

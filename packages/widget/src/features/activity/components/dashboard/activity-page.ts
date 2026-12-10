@@ -10,9 +10,9 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { WalletScopeKeySchema } from "../../../../domain/wallet/wallet-scope.ts";
 import { Grid, Stack } from "../../../../ui/index.ts";
 import { TransactionFlowTrail } from "../../../transaction-flow/views.ts";
-import { WalletScopeSchema } from "../../../yield-transaction-flow/views.ts";
 import { ActivityTarget } from "../../model/activity-action.ts";
 import { ActivityActionPage, ContinuationRoute } from "../action-page.ts";
 import { ActivityPage } from "../activity-page.ts";
@@ -39,7 +39,7 @@ export const DashboardActivityPage = Html.component({
     /** The action the route names; null on the list's own route. */
     action: Schema.NullOr(ActivityRouteAction),
     /** The connected wallet's scope. */
-    owner: Schema.NullOr(WalletScopeSchema),
+    owner: Schema.NullOr(WalletScopeKeySchema),
     /** Where a continuation's pages lead back to. */
     trail: Schema.NullOr(TransactionFlowTrail),
   }),

@@ -26,7 +26,7 @@ import {
   YieldId,
 } from "../../../domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
-import { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { SingleYieldBalances } from "../../../queries/single-yield-balances/single-yield-balances.ts";
 import {
@@ -102,12 +102,7 @@ export const DeepLinksProps = Schema.Struct({
     pendingaction: Schema.NullOr(YieldPendingActionType),
     validator: Schema.NullOr(ValidatorAddress),
   }),
-  wallet: Schema.NullOr(
-    Schema.declare(
-      (value: unknown): value is WalletScopeKey =>
-        value instanceof WalletScopeKey
-    )
-  ),
+  wallet: Schema.NullOr(WalletScopeKeySchema),
   ready: Schema.Boolean,
 });
 export type DeepLinksProps = typeof DeepLinksProps.Type;

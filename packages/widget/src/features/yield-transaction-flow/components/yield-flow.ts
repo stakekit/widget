@@ -20,11 +20,11 @@ import {
 import { Html } from "effect/ui/html";
 
 import { YieldAction } from "../../../domain/earn/action-models.ts";
-import type { ConfidentialPreparation } from "../../../domain/earn/confidential-vault.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeKey,
+  WalletScopeKeySchema,
 } from "../../../domain/wallet/wallet-scope.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
@@ -90,8 +90,8 @@ import {
 import {
   ExecutionSourceSchema,
   ExecutionSubjectSchema,
+  ConfidentialPreparationSchema,
   LedgerSchema,
-  WalletScopeSchema,
   WorkflowStateSchema,
 } from "./execution-schemas.ts";
 import {
@@ -276,11 +276,6 @@ const YieldFlowModel = Schema.Struct({
 });
 type YieldFlowModel = typeof YieldFlowModel.Type;
 
-const ConfidentialPreparationSchema = Schema.declare(
-  (value: unknown): value is ConfidentialPreparation =>
-    typeof value === "object" && value !== null && "_tag" in value
-);
-
 export const YieldFlowMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: YieldFlowRoute },
   ConfirmedReview: {
@@ -460,7 +455,7 @@ const handOff = (
 const YieldFlowProps = Schema.Struct({
   route: YieldFlowRoute,
   /** The connected wallet's scope; a flow it does not own leaves. */
-  owner: Schema.NullOr(WalletScopeSchema),
+  owner: Schema.NullOr(WalletScopeKeySchema),
   /**
    * On an action's details: the action Activity read, to continue; none for
    * any other flow, or an action that can't continue.

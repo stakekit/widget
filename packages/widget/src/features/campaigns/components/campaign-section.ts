@@ -4,7 +4,8 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { getCampaignProgress } from "../../../domain/earn/campaign.ts";
 import { getRateComposition } from "../../../domain/earn/reward-rate.ts";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { held, opaque } from "../../../shared/effect/held-schema.ts";
 import { formatPercent } from "../../../shared/lib/number-format.ts";
 import {
   DetailList,
@@ -36,13 +37,6 @@ import {
 } from "./campaign-details-request.ts";
 import { CampaignRateRows } from "./campaign-parts.ts";
 
-/** A held value, compared by reference. */
-const held = <A extends object>(is: (value: object) => boolean) =>
-  Schema.declare(
-    (value: unknown): value is A =>
-      typeof value === "object" && value !== null && is(value)
-  );
-
 const CampaignSectionMessage = UiSchema.TaggedEnum({
   ChangedOpen: { open: Schema.Boolean },
   ChangedRequest: { request: CampaignDetailsRequestShare },
@@ -61,8 +55,17 @@ const revealed = () => CampaignSectionMessage.Revealed();
 export const CampaignSection = Html.component({
   name: "CampaignSection",
   props: Schema.Struct({
-    yieldDto: held<EarnYieldWithProvider>((value) => "rewardRate" in value),
-    view: held<YieldCampaignView>((value) => "lifecycle" in value),
+    yieldDto: held(
+      "EarnYield",
+      (value: unknown): value is EarnYieldWithProvider =>
+        typeof value === "object" && value !== null && "rewardRate" in value,
+      Schema.toType(EarnYieldWithProvider)
+    ),
+    view: opaque(
+      "YieldCampaignView",
+      (value: unknown): value is YieldCampaignView =>
+        typeof value === "object" && value !== null && "lifecycle" in value
+    ),
     defaultOpen: Schema.Boolean,
   }),
   model: Schema.Struct({ open: Schema.Boolean }),

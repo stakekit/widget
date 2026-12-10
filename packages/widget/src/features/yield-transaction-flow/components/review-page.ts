@@ -23,7 +23,7 @@ import { getTokensPricesRequest } from "../../../domain/earn/yield.ts";
 import { exactDecimal } from "../../../domain/finance/exact.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
 import { YieldId } from "../../../domain/identity/identifiers.ts";
-import { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import {
   GasTokenBalances,
   walletScopeGasTokenBalancesArgs,
@@ -101,16 +101,11 @@ import {
   PlanReviewConversion,
   ReviewConversionPlan,
 } from "./confidential-handoff.ts";
-import { ExecutionSubjectSchema, LedgerSchema } from "./execution-schemas.ts";
-
-const WalletScopeSchema = Schema.declare(
-  (value: unknown): value is WalletScopeKey => value instanceof WalletScopeKey
-);
-
-const ConfidentialPreparationSchema = Schema.declare(
-  (value: unknown): value is ConfidentialPreparation =>
-    typeof value === "object" && value !== null && "_tag" in value
-);
+import {
+  ConfidentialPreparationSchema,
+  ExecutionSubjectSchema,
+  LedgerSchema,
+} from "./execution-schemas.ts";
 
 const Action = Schema.toType(YieldAction);
 
@@ -326,7 +321,7 @@ export const ReviewPage = Html.component({
   props: Schema.Struct({
     flow: YieldFlowIntake,
     /** The Wallet Scope the intake was made for. */
-    owner: WalletScopeSchema,
+    owner: WalletScopeKeySchema,
     /** The Session's sent Direct transactions: a conversion leaves them out. */
     ledger: LedgerSchema,
   }),

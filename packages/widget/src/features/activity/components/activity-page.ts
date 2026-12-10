@@ -21,7 +21,10 @@ import { ActionId as BorrowActionId } from "../../../domain/borrow/ids.ts";
 import { getConfidentialSettlement } from "../../../domain/earn/confidential.ts";
 import { ActionId } from "../../../domain/identity/identifiers.ts";
 import { WalletScopeOwnerKey } from "../../../domain/wallet/wallet-scope.ts";
-import { ActivityHistory } from "../../../queries/activity-history/activity-history.ts";
+import {
+  ActivityHistory,
+  ActivityHistoryArgs,
+} from "../../../queries/activity-history/activity-history.ts";
 import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
@@ -30,6 +33,7 @@ import { enrichedYieldOpportunity } from "../../../queries/yield-opportunity/yie
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import { resourceInvalidationKeys } from "../../../services/resource-invalidation.ts";
+import { held } from "../../../shared/effect/held-schema.ts";
 import {
   ChipGroup,
   EmptyState,
@@ -116,9 +120,11 @@ export class ReloadActivity extends Command.Service<ReloadActivity>()(
   );
 }
 
-const FeedArgs = Schema.declare(
+const FeedArgs = held(
+  "ActivityHistoryArgs",
   (value: unknown): value is Query.Args<typeof ActivityHistory> =>
-    typeof value === "object" && value !== null && "owner" in value
+    typeof value === "object" && value !== null && "owner" in value,
+  ActivityHistoryArgs
 );
 
 /**

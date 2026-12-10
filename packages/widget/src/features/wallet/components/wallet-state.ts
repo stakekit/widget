@@ -7,9 +7,11 @@ import {
   disconnectedNormalizedWalletState,
   type WalletState as WalletServiceState,
 } from "../../../services/wallet/wallet-state.ts";
+import { opaque } from "../../../shared/effect/held-schema.ts";
 import { WalletKey, WalletShareSchema } from "./wallet-key.ts";
 
-const WalletServiceStateSchema = Schema.declare(
+const WalletServiceStateSchema = opaque(
+  "WalletServiceState",
   (value: unknown): value is WalletServiceState =>
     typeof value === "object" &&
     value !== null &&

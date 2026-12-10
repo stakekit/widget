@@ -9,13 +9,14 @@ import {
   isRevealedConfidentialBalance,
   isUserRevealableBalance,
 } from "../../../domain/earn/confidential-balance.ts";
-import { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import {
   hideConfidentialPositions,
   revealConfidentialPositions,
 } from "../../../services/zama/confidential-positions.ts";
 import { RevealedBalances } from "../../../services/zama/revealed-balances.ts";
 import { ZamaService } from "../../../services/zama/zama-service.ts";
+import { opaque } from "../../../shared/effect/held-schema.ts";
 import { Box, Button, Stack, Text } from "../../../ui/index.ts";
 import type { PositionsSources } from "./positions-source.ts";
 
@@ -23,7 +24,8 @@ import type { PositionsSources } from "./positions-source.ts";
 export const RevealState = Schema.Literals(["idle", "revealing", "failed"]);
 export type RevealState = typeof RevealState.Type;
 
-const RevealPositions = Schema.declare(
+const RevealPositions = opaque(
+  "ConfidentialRevealPositions",
   (value: unknown): value is ReadonlyArray<ConfidentialRevealPosition> =>
     Array.isArray(value)
 );
@@ -40,7 +42,7 @@ export class ConfidentialBalances extends Command.Service<ConfidentialBalances>(
   "@stakekit/widget/features/portfolio/ConfidentialBalances",
   {
     args: {
-      scope: Schema.instanceOf(WalletScopeKey),
+      scope: WalletScopeKeySchema,
       reveal: Schema.NullOr(RevealPositions),
     },
     success: RevealOutcome,

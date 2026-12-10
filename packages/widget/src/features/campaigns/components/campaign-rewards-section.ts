@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { CampaignId } from "../../../domain/identity/identifiers.ts";
 import {
   CampaignPayouts,
@@ -18,6 +18,7 @@ import {
   loadedCampaignsByYield,
   ProjectCampaigns,
 } from "../../../queries/project-campaigns/project-campaigns.ts";
+import { held } from "../../../shared/effect/held-schema.ts";
 import {
   Box,
   Button,
@@ -84,9 +85,11 @@ const Msg = CampaignRewardsMessage;
 const CampaignRewardsSectionNoDeps = Html.component({
   name: "CampaignRewardsSection",
   props: Schema.Struct({
-    yieldDto: Schema.declare(
+    yieldDto: held(
+      "EarnYield",
       (value: unknown): value is EarnYieldWithProvider =>
-        typeof value === "object" && value !== null && "rewardRate" in value
+        typeof value === "object" && value !== null && "rewardRate" in value,
+      Schema.toType(EarnYieldWithProvider)
     ),
     owner: WalletScopeOwnerArgs,
   }),

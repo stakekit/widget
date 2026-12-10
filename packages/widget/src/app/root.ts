@@ -23,6 +23,8 @@ import { ShellNotice } from "./shell-notice.ts";
 import {
   type InstanceSeed,
   InstanceSeedSchema,
+  TranslatorSchema,
+  WidgetConfigSchema,
   WidgetInstance,
 } from "./widget-instance.ts";
 
@@ -48,10 +50,7 @@ export type RootState =
 const RootStateSchema = Schema.Union([
   Schema.TaggedStruct("Ready", {
     seed: InstanceSeedSchema,
-    configuration: Schema.declare(
-      (value: unknown): value is WidgetConfig =>
-        typeof value === "object" && value !== null
-    ),
+    configuration: WidgetConfigSchema,
   }),
   Schema.TaggedStruct("Unavailable", {
     language: Schema.UndefinedOr(Schema.String),
@@ -91,11 +90,6 @@ export const RootEvents = UiSchema.TaggedEnum({
   /** The element dispatches it as `yield-mount-animation-complete`. */
   CompletedMountAnimation: {},
 });
-
-const TranslatorSchema = Schema.declare(
-  (value: unknown): value is Translator =>
-    typeof value === "object" && value !== null && "t" in value
-);
 
 const RootModel = Schema.Struct({
   /** The wallet's chain state, which the host's `chain-picker` reads. */

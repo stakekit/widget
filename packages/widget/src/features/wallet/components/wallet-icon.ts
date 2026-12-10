@@ -2,17 +2,19 @@ import { Schema, Stream } from "effect";
 import { Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { opaque } from "../../../shared/effect/held-schema.ts";
 import { Avatar } from "../../../ui/index.ts";
-import {
-  resolveWalletIcon,
-  type WalletIconSource,
-} from "../model/wallet-icon.ts";
+import { resolveWalletIcon } from "../model/wallet-icon.ts";
 
-const WalletIconSourceSchema = Schema.declare(
-  (value: unknown): value is WalletIconSource | undefined =>
-    value === undefined ||
-    typeof value === "string" ||
-    typeof value === "function"
+const WalletIconSourceSchema = Schema.UndefinedOr(
+  Schema.Union([
+    Schema.String,
+    opaque(
+      "IconLoader",
+      (value: unknown): value is () => Promise<string> =>
+        typeof value === "function"
+    ),
+  ])
 );
 
 const WalletIconMessage = UiSchema.TaggedEnum({

@@ -38,13 +38,9 @@ const SafeYieldId = SafeQueryParam.check(
 ).pipe(Schema.decodeTo(YieldId));
 
 const SupportedNetwork = Network.pipe(
-  Schema.decodeTo(
-    Schema.declare<WalletNetwork>(
-      (value): value is WalletNetwork =>
-        typeof value === "string" && isWalletNetwork(value),
-      { expected: "a widget-supported network" }
-    )
-  )
+  Schema.refine((value): value is WalletNetwork => isWalletNetwork(value), {
+    expected: "a widget-supported network",
+  })
 );
 
 const AccountId = Schema.String.pipe(

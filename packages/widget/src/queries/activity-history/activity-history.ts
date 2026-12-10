@@ -40,7 +40,8 @@ type ActionStatus = typeof ActionStatus.Type;
 const YieldType = ActivityActionsQuery.fields.yieldTypes.schema.value;
 type YieldType = typeof YieldType.Type;
 
-const ActivityHistoryArgs = Schema.Struct({
+/** One Activity feed's args, as `ActivityHistory` reads them. */
+export const ActivityHistoryArgs = Schema.Struct({
   includeBorrow: Schema.Boolean,
   includeYield: Schema.Boolean,
   owner: WalletScopeOwnerArgs,

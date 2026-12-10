@@ -247,3 +247,28 @@ run("no-unsupported-kit-part", {
   ],
   outOfScope: [testFile],
 });
+
+run("schema-json-form", {
+  filename: component,
+  message:
+    "A declared Schema needs a JSON form, which Effect UI's DevTools encode values to: give it a `toCodecJson` annotation, use a Schema of its data, or `held`/`opaque` from `shared/effect/held-schema.ts`.",
+  valid: [
+    "Schema.declare(isService, { expected: 'a service', toCodecJson: () => link })",
+    "Schema.instanceOf(Prices, { toCodecJson })",
+    'opaque("Translator", isTranslator)',
+    'held("EarnYield", isYield, Schema.toType(EarnYieldWithProvider))',
+    "Schema.String.pipe(Schema.refine(isHex))",
+  ],
+  invalid: [
+    "Schema.declare(isService)",
+    "Schema.declare(isService, { expected: 'a service' })",
+    "Schema.instanceOf(Prices)",
+    "Schema.instanceOf(Prices, annotations)",
+    "Schema.NullOr(Schema.instanceOf(WalletScopeKey))",
+  ],
+  outOfScope: [
+    testFile,
+    `${root}src/generated/api/yield-schema.ts`,
+    `${root}scripts/perf/compare.ts`,
+  ],
+});

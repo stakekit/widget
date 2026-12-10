@@ -20,7 +20,7 @@ import {
 import type { InitParams } from "../services/config/init-params.ts";
 import type { WidgetConfig } from "../services/config/widget-config-model.ts";
 import { WidgetConfigService } from "../services/config/widget-config.ts";
-import { GeoBlockService } from "../services/geoblocking.ts";
+import { GeoBlockService, GeoBlockState } from "../services/geoblocking.ts";
 import {
   type Translator,
   WidgetTranslation,
@@ -28,6 +28,7 @@ import {
 import { WalletModal } from "../services/wallet/wallet-modal.ts";
 import { walletScopeFromState } from "../services/wallet/wallet-scope-adapter.ts";
 import { WalletService } from "../services/wallet/wallet-service.ts";
+import { held, opaque } from "../shared/effect/held-schema.ts";
 import { WalletModalKey } from "../ui/composition.ts";
 import { Box } from "../ui/index.ts";
 import { instanceLayer, walletLayer } from "./instance-layer.ts";
@@ -43,13 +44,27 @@ export type InstanceSeed = Readonly<{
   initParams: InitParams;
 }>;
 
-export const InstanceSeedSchema = Schema.declare(
+export const InstanceSeedSchema = opaque(
+  "InstanceSeed",
   (value: unknown): value is InstanceSeed =>
     typeof value === "object" &&
     value !== null &&
     "service" in value &&
     "configuration" in value &&
     "initParams" in value
+);
+
+/** A Widget Configuration, which holds the host's callbacks. */
+export const WidgetConfigSchema = opaque(
+  "WidgetConfig",
+  (value: unknown): value is WidgetConfig =>
+    typeof value === "object" && value !== null
+);
+
+export const TranslatorSchema = opaque(
+  "Translator",
+  (value: unknown): value is Translator =>
+    typeof value === "object" && value !== null && "t" in value
 );
 
 const ChainStateSchema = Schema.Struct({
@@ -265,11 +280,6 @@ export const WalletScope = Component.provide(
   { onFailure: () => WalletScopeMessage.FailedWallets() }
 );
 
-const TranslatorSchema = Schema.declare(
-  (value: unknown): value is Translator =>
-    typeof value === "object" && value !== null && "t" in value
-);
-
 const InstanceProps = Schema.Struct({
   seed: InstanceSeedSchema,
   /** The copy until the instance's translation service has started. */
@@ -277,17 +287,14 @@ const InstanceProps = Schema.Struct({
 });
 
 const WidgetInstanceStateMessage = UiSchema.TaggedEnum({
-  ChangedConfiguration: {
-    configuration: Schema.declare(
-      (value: unknown): value is WidgetConfig =>
-        typeof value === "object" && value !== null
-    ),
-  },
+  ChangedConfiguration: { configuration: WidgetConfigSchema },
   ChangedTranslator: { translator: TranslatorSchema },
   ChangedGeoBlock: {
-    geoBlock: Schema.declare(
+    geoBlock: held(
+      "GeoBlockState",
       (value: unknown): value is WidgetInstanceShare["geoBlock"] =>
-        value === false || (typeof value === "object" && value !== null)
+        value === false || (typeof value === "object" && value !== null),
+      GeoBlockState
     ),
   },
 });

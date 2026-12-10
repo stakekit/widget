@@ -1,12 +1,14 @@
 /**
  * Effect UI rules (spec §3, §6): no React or Atoms,
  * `effect/ui` only where components live (and Route and Router in
- * services/navigation, Query in queries), Commands beside their components, and none of the
- * kit parts that fail inside the widget's shadow root.
+ * services/navigation, Query in queries), Commands beside their components,
+ * none of the kit parts that fail inside the widget's shadow root, and a
+ * JSON form for every declared Schema, which the DevTools encode values to.
  */
 import {
   excluding,
   inScope,
+  isMemberPath,
   memberPath,
   type Node,
   type Rule,
@@ -195,6 +197,44 @@ const noUnsupportedKitPart: Rule = scopedRule(sourceFiles, (context) => {
   };
 });
 
+const declaringSchema: Record<string, true> = {
+  "Schema.declare": true,
+  "Schema.instanceOf": true,
+};
+
+/** Whether an annotations argument is an object literal with `toCodecJson`. */
+const hasToCodecJson = (node: Node | undefined) =>
+  node?.type === "ObjectExpression" &&
+  node.properties.some(
+    (property) =>
+      property.type === "Property" &&
+      !property.computed &&
+      property.key.type === "Identifier" &&
+      property.key.name === "toCodecJson"
+  );
+
+/**
+ * `Schema.declare` and `Schema.instanceOf` give a `toCodecJson` annotation:
+ * Effect UI's DevTools encode props, Models, messages, shared values and
+ * query results to JSON, and a value without a JSON form logs "failed to
+ * encode".
+ */
+const schemaJsonForm: Rule = scopedRule(sourceFiles, (context) => ({
+  CallExpression(node) {
+    const [, annotations] = node.arguments;
+    if (
+      isMemberPath(node.callee, declaringSchema) &&
+      !hasToCodecJson(annotations)
+    ) {
+      context.report({
+        node,
+        message:
+          "A declared Schema needs a JSON form, which Effect UI's DevTools encode values to: give it a `toCodecJson` annotation, use a Schema of its data, or `held`/`opaque` from `shared/effect/held-schema.ts`.",
+      });
+    }
+  },
+}));
+
 export default {
   meta: { name: "effect-ui" },
   rules: {
@@ -202,5 +242,6 @@ export default {
     "effect-ui-import-scope": effectUiImportScope,
     "no-react-or-atom-import": noReactOrAtomImport,
     "no-unsupported-kit-part": noUnsupportedKitPart,
+    "schema-json-form": schemaJsonForm,
   },
 };

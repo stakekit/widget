@@ -3,14 +3,17 @@ import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { RichErrorService } from "../../../services/errors/rich-error-service.ts";
-import type { RichError } from "../../../services/errors/rich-error.ts";
+import { RichError } from "../../../services/errors/rich-error.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { held } from "../../../shared/effect/held-schema.ts";
 import { Button, Modal, Notice, Stack } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 
-const RichErrorSchema = Schema.declare(
+const RichErrorSchema = held(
+  "RichError",
   (value: unknown): value is RichError =>
-    typeof value === "object" && value !== null && "message" in value
+    typeof value === "object" && value !== null && "message" in value,
+  RichError
 );
 
 const RichErrorModalMessage = UiSchema.TaggedEnum({

@@ -81,6 +81,7 @@ import {
 } from "../../../services/navigation/routes.ts";
 import { resourceInvalidationKeys } from "../../../services/resource-invalidation.ts";
 import { config } from "../../../shared/config/widget-defaults.ts";
+import { opaque } from "../../../shared/effect/held-schema.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
 import { amountSeparators } from "../../../shared/lib/amount-value.ts";
 import { capitalizeFirstLetters } from "../../../shared/lib/formatters.ts";
@@ -236,7 +237,8 @@ import {
 } from "./provider-cards.ts";
 
 /** A held settled selection, compared by reference. */
-const SettledSelectionSchema = Schema.declare(
+const SettledSelectionSchema = opaque(
+  "SettledSelection",
   (value: unknown): value is SettledSelection =>
     typeof value === "object" &&
     value !== null &&

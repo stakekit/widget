@@ -1,14 +1,8 @@
-import { Schema } from "effect";
-
 import {
   sameWalletScopeOwner,
-  WalletScopeKey,
+  type WalletScopeKey,
 } from "../domain/wallet/wallet-scope.ts";
 import { CompactRoute, DashboardRoute } from "./routes.ts";
-
-export const WalletScopeSchema = Schema.declare(
-  (value: unknown): value is WalletScopeKey => value instanceof WalletScopeKey
-);
 
 /**
  * A route that shows one wallet's data or acts for it, as today's

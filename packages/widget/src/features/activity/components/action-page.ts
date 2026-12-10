@@ -22,7 +22,10 @@ import { Html } from "effect/ui/html";
 
 import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities.ts";
 import { isEthenaUsdeStaking } from "../../../domain/earn/yield.ts";
-import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+import {
+  type WalletScopeKey,
+  WalletScopeKeySchema,
+} from "../../../domain/wallet/wallet-scope.ts";
 import {
   ActivityAction,
   BorrowActivityAction,
@@ -43,10 +46,7 @@ import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageContainer } from "../../widget-shell/views.ts";
 import type { ContinuationIntake } from "../../yield-transaction-flow/index.ts";
-import {
-  WalletScopeSchema,
-  YieldFlow,
-} from "../../yield-transaction-flow/views.ts";
+import { YieldFlow } from "../../yield-transaction-flow/views.ts";
 import { projectActivityActionDetails } from "../model/activity-action-details.ts";
 import {
   type ActivityActionItem,
@@ -208,7 +208,7 @@ export const ActivityActionPageNoDeps = Html.component({
     /** A Yield action's route; none for a Borrow action's. */
     route: Schema.NullOr(ContinuationRoute),
     /** The connected wallet's scope, whose action the page shows. */
-    owner: Schema.NullOr(WalletScopeSchema),
+    owner: Schema.NullOr(WalletScopeKeySchema),
     /** Where the continuation's pages lead back to, in a Layout that heads them. */
     trail: Schema.optional(Schema.NullOr(TransactionFlowTrail)),
     /**

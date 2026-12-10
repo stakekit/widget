@@ -2,21 +2,35 @@ import { Effect, Schema, Stream } from "effect";
 import { Command, Subscription } from "effect/ui";
 
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
-import type {
-  AnyTrackEventProperties,
-  TrackEventArgs,
-  TrackEventKey,
-  TrackPageArgs,
-  TrackPageKey,
+import {
+  type AnyTrackEventProperties,
+  type TrackEventArgs,
+  type TrackEventKey,
+  trackEventMap,
+  type TrackPageArgs,
+  type TrackPageKey,
 } from "../../../services/tracking/types.ts";
+import { held } from "../../../shared/effect/held-schema.ts";
 
-const TrackEventKeySchema = Schema.declare(
-  (value: unknown): value is TrackEventKey => typeof value === "string"
+const TrackEventKeySchema = Schema.String.pipe(
+  Schema.refine((value): value is TrackEventKey =>
+    Object.hasOwn(trackEventMap, value)
+  )
 );
 
-const TrackEventPropertiesSchema = Schema.declare(
+/** An event's properties: strings, lists of them, or none. */
+const TrackEventPropertiesSchema = held(
+  "TrackEventProperties",
   (value: unknown): value is AnyTrackEventProperties | undefined =>
-    value === undefined || (typeof value === "object" && value !== null)
+    value === undefined || (typeof value === "object" && value !== null),
+  Schema.UndefinedOr(
+    Schema.Record(
+      Schema.String,
+      Schema.UndefinedOr(
+        Schema.Union([Schema.String, Schema.Array(Schema.String)])
+      )
+    )
+  )
 );
 
 /**

@@ -13,6 +13,7 @@ import {
   type EarnBalance,
 } from "../../domain/earn/balance.ts";
 import {
+  ConfidentialTokenBalanceKeySchema,
   type ConfidentialValuation,
   type RevealedBalances as RevealedBalancesValues,
   fillConfidentialPosition,
@@ -22,6 +23,7 @@ import type { EarnYieldWithProvider } from "../../domain/earn/yield-schema.ts";
 import type { Prices } from "../../domain/finance/prices.ts";
 import type { YieldId } from "../../domain/identity/identifiers.ts";
 import { RevealedBalances } from "../../services/zama/revealed-balances.ts";
+import { held } from "../../shared/effect/held-schema.ts";
 
 const Handles = Schema.ReadonlyMap(
   Schema.toType(ConfidentialHandle),
@@ -53,9 +55,17 @@ export class RevealedHandles extends Query.StreamService<RevealedHandles>()(
 export class RevealedValues extends Query.StreamService<RevealedValues>()(
   "@stakekit/widget/queries/RevealedValues",
   {
-    success: Schema.declare(
+    success: held(
+      "RevealedBalances",
       (value: unknown): value is RevealedBalancesValues =>
-        typeof value === "object" && value !== null && "tokenBalances" in value
+        typeof value === "object" && value !== null && "tokenBalances" in value,
+      Schema.Struct({
+        handles: Handles,
+        tokenBalances: Schema.HashMap(
+          ConfidentialTokenBalanceKeySchema,
+          Schema.BigInt
+        ),
+      })
     ),
     server: false,
   }

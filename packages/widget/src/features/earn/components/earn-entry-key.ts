@@ -7,6 +7,7 @@ import {
   type WidgetDomainEvent,
   WidgetDomainEvents,
 } from "../../../services/events/widget-domain-events.ts";
+import { opaque } from "../../../shared/effect/held-schema.ts";
 import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
 import type { EarnEntryIntent } from "../model/earn-selection/types.ts";
 
@@ -16,7 +17,8 @@ import type { EarnEntryIntent } from "../model/earn-selection/types.ts";
  * Held values, compared by reference.
  */
 export const EarnEntryShare = Schema.NullOr(
-  Schema.declare(
+  opaque(
+    "EarnEntryState",
     (value: unknown): value is EarnEntryState =>
       typeof value === "object" &&
       value !== null &&
@@ -25,7 +27,8 @@ export const EarnEntryShare = Schema.NullOr(
   )
 );
 
-const EarnEntryIntentSchema = Schema.declare(
+const EarnEntryIntentSchema = opaque(
+  "EarnEntryIntent",
   (value: unknown): value is EarnEntryIntent =>
     typeof value === "object" && value !== null && "stakeAmount" in value
 );

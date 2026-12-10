@@ -27,6 +27,7 @@ import {
 import {
   sameWalletScopeOwner,
   type WalletScopeKey,
+  WalletScopeKeySchema,
 } from "../../../domain/wallet/wallet-scope.ts";
 import {
   BorrowOperations,
@@ -85,7 +86,7 @@ import {
 import { BorrowFlowIntake, intakeOwner } from "../model/session.ts";
 import { BorrowCompletePage, RefreshSettledPosition } from "./complete-page.ts";
 import { BorrowReviewPage, borrowFlowDestination } from "./review-page.ts";
-import { WalletScopeSchema, WorkflowStateSchema } from "./schemas.ts";
+import { WorkflowStateSchema } from "./schemas.ts";
 
 /**
  * The routes of the Borrow flows, and the pages they begin on: the Borrow
@@ -395,7 +396,7 @@ export const BorrowFlowNoDeps = Html.component({
   props: Schema.Struct({
     route: BorrowFlowRoute,
     /** The connected wallet's scope; a flow it does not own leaves. */
-    owner: Schema.NullOr(WalletScopeSchema),
+    owner: Schema.NullOr(WalletScopeKeySchema),
   }),
   model: BorrowFlowModel,
   message: BorrowFlowMessage,

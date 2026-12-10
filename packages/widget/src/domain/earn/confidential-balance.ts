@@ -1,10 +1,17 @@
 import type BigNumber from "bignumber.js";
-import { Data, type HashMap, Option, Schema, Struct } from "effect";
+import {
+  Data,
+  type HashMap,
+  Option,
+  Schema,
+  SchemaGetter,
+  Struct,
+} from "effect";
 
 import { fromBaseUnits, toBaseUnits } from "../finance/base-units.ts";
 import { exactDecimal, truncateToTokenDecimals } from "../finance/exact.ts";
 import { TokenAddress, WalletAddress } from "../identity/identifiers.ts";
-import type { Network } from "../network/network.ts";
+import { Network } from "../network/network.ts";
 import type { Token } from "../token/token.ts";
 import type { WalletScopeOwner } from "../wallet/wallet-scope.ts";
 import type { YieldAction, YieldPendingActionType } from "./action-models.ts";
@@ -52,6 +59,36 @@ export class ConfidentialTokenBalanceKey extends Data.Class<{
     );
   }
 }
+
+/**
+ * A token balance key as a Schema, held as it is. Its JSON form is its
+ * network, owner and token, which Effect UI's DevTools show; a key is built
+ * from a Token, so it never decodes from them.
+ */
+export const ConfidentialTokenBalanceKeySchema = Schema.instanceOf(
+  ConfidentialTokenBalanceKey,
+  {
+    expected: "a revealed token balance key",
+    toCodecJson: () =>
+      Schema.link<ConfidentialTokenBalanceKey>()(
+        Schema.Struct({
+          network: Network,
+          owner: WalletAddress,
+          token: Schema.NullOr(TokenAddress),
+        }),
+        {
+          decode: SchemaGetter.forbidden(
+            () => "a revealed token balance key is built from its Token"
+          ),
+          encode: SchemaGetter.transform(({ network, owner, token }) => ({
+            network,
+            owner,
+            token,
+          })),
+        }
+      ),
+  }
+);
 
 /**
  * Revealed balances, held in memory only: position balances by the handle the

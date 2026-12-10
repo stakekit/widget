@@ -15,6 +15,7 @@ import {
   getPositionData,
   toPositionsData,
 } from "../../../domain/portfolio/positions.ts";
+import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
@@ -29,7 +30,6 @@ import { FlowIntake, trackedTag } from "../model/continuation.ts";
 import { completeView, trackedPages } from "../model/execution-view.ts";
 import {
   ExecutionSubjectSchema,
-  WalletScopeSchema,
   WorkflowStateSchema,
 } from "./execution-schemas.ts";
 
@@ -76,7 +76,7 @@ export const CompletePage = Html.component({
     completedAt: Schema.NullOr(Schema.DateTimeUtc),
     /** The balance of the position page the flow started from; null from Earn. */
     position: Schema.NullOr(BalanceDataKey),
-    owner: WalletScopeSchema,
+    owner: WalletScopeKeySchema,
   }),
   model: Schema.Struct({ now: Schema.NullOr(Schema.DateTimeUtc) }),
   message: CompleteMessage,

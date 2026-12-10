@@ -5,7 +5,10 @@ import { Html } from "effect/ui/html";
 import { MarketId } from "../domain/borrow/ids.ts";
 import { isBorrowNetwork } from "../domain/borrow/network.ts";
 import { BorrowPositionActionKey } from "../domain/borrow/position-action-key.ts";
-import type { WalletScopeKey } from "../domain/wallet/wallet-scope.ts";
+import {
+  type WalletScopeKey,
+  WalletScopeKeySchema,
+} from "../domain/wallet/wallet-scope.ts";
 import { EnterReviewIntake } from "../domain/yield-flow/enter-review-intake.ts";
 import {
   ActivityActionPage,
@@ -87,7 +90,6 @@ import {
   dashboardWalletGuards,
   guardWalletScope,
   sameWalletGuard,
-  WalletScopeSchema,
 } from "./wallet-scope-guard.ts";
 
 const LayoutProps = Schema.Struct({
@@ -99,7 +101,7 @@ const LayoutProps = Schema.Struct({
   poweredByLabel: Schema.String,
   brandName: Schema.String,
   /** The connected wallet's scope, whose tabs the Layout warms. */
-  walletScope: Schema.NullOr(WalletScopeSchema),
+  walletScope: Schema.NullOr(WalletScopeKeySchema),
   /**
    * Borrow is on (mount-fixed): a wide Layout warms Activity with Borrow's
    * actions, once Borrow's markets load.
@@ -265,7 +267,7 @@ const dashboardHeader = <M>(h: Html.H<M>, controls: HeaderWalletControls) =>
 
 const CompactMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: CompactRoute },
-  ChangedWallet: { scope: Schema.NullOr(WalletScopeSchema) },
+  ChangedWallet: { scope: Schema.NullOr(WalletScopeKeySchema) },
   RevealedFrame: {},
   EnteredEarnPage: {},
   EarnTokensReady: {},
@@ -416,7 +418,7 @@ export const CompactLayoutNoDeps = Html.component({
     /** Manage's positions with an action to take, for its tab. */
     pendingActionsCount: Schema.Number,
     /** The wallet the current wallet-scope routes started with. */
-    walletOwner: Schema.NullOr(WalletScopeSchema),
+    walletOwner: Schema.NullOr(WalletScopeKeySchema),
     /**
      * The route each page on screen draws, by page: the current page's is
      * the route; a leaving page keeps the route it left, so it draws what it
@@ -708,7 +710,7 @@ const Categories = Schema.Struct({
 
 const DashboardMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: DashboardRoute },
-  ChangedWallet: { scope: Schema.NullOr(WalletScopeSchema) },
+  ChangedWallet: { scope: Schema.NullOr(WalletScopeKeySchema) },
   RevealedFrame: {},
   ExitedPages: {},
   SelectedTab: { tab: DashboardTab },
@@ -900,7 +902,7 @@ export const DashboardLayoutNoDeps = Html.component({
      */
     pageRoutes: Schema.Record(Schema.String, DashboardRoute),
     /** The wallet the current wallet-scope routes started with. */
-    walletOwner: Schema.NullOr(WalletScopeSchema),
+    walletOwner: Schema.NullOr(WalletScopeKeySchema),
     /** Earn's Yield Categories with something to earn, and Earn's own. */
     categories: Categories,
     /** A category tab's navigation was accepted; Earn has yet to select it. */

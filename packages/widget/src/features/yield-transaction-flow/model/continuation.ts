@@ -13,25 +13,27 @@ import {
   getActionInputToken,
 } from "../../../domain/action/rules.ts";
 import {
-  type YieldAction,
+  YieldAction,
   YieldPendingActionType,
 } from "../../../domain/earn/action-models.ts";
 import {
   getConfidentialActionBatchSide,
   getConfidentialActionKind,
 } from "../../../domain/earn/confidential.ts";
-import type { EarnValidator } from "../../../domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { EarnValidator } from "../../../domain/earn/validator.ts";
+import { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   isUnstakeYieldType,
 } from "../../../domain/earn/yield.ts";
 import { exactDecimal } from "../../../domain/finance/exact.ts";
 import { equalTokens, type Token } from "../../../domain/token/token.ts";
-import type {
-  WalletScopeKey,
-  WalletScopeOwner,
+import {
+  type WalletScopeKey,
+  WalletScopeKeySchema,
+  type WalletScopeOwner,
 } from "../../../domain/wallet/wallet-scope.ts";
+import { held } from "../../../shared/effect/held-schema.ts";
 import { sentenceCaseEnumValue } from "../../../shared/lib/formatters.ts";
 import { getYieldTypeLabels } from "../../yield-presentation/index.ts";
 import { intakeOwner, YieldFlowIntake } from "./review.ts";
@@ -48,15 +50,25 @@ export type ContinuationIntake = Readonly<{
   owner: WalletScopeKey;
 }>;
 
-/** Held values, checked by shape only, as Activity read them. */
-export const ContinuationIntake = Schema.declare(
+/**
+ * Held values, checked by shape only, as Activity read them; shown as the
+ * action, yield, validators and Wallet Scope.
+ */
+export const ContinuationIntake = held(
+  "ContinuationIntake",
   (value: unknown): value is ContinuationIntake =>
     typeof value === "object" &&
     value !== null &&
     "action" in value &&
     "yieldDto" in value &&
     "validators" in value &&
-    "owner" in value
+    "owner" in value,
+  Schema.Struct({
+    action: Schema.toType(YieldAction),
+    yieldDto: Schema.toType(EarnYieldWithProvider),
+    validators: Schema.Array(Schema.toType(EarnValidator)),
+    owner: WalletScopeKeySchema,
+  })
 );
 
 /**

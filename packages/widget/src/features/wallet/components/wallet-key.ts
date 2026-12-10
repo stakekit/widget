@@ -1,10 +1,11 @@
-import { Schema } from "effect";
 import { Component } from "effect/ui";
 
+import { opaque } from "../../../shared/effect/held-schema.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
 
 /** Held values: service-owned and compared by reference. */
-export const WalletShareSchema = Schema.declare(
+export const WalletShareSchema = opaque(
+  "WalletShare",
   (value: unknown): value is WalletShare =>
     typeof value === "object" &&
     value !== null &&

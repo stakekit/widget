@@ -16,6 +16,7 @@ import { shouldShowDisconnect } from "../../../services/wallet/wallet-connectors
 import type { Chain } from "../../../services/wallet/wallet-descriptors.ts";
 import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
+import { opaque } from "../../../shared/effect/held-schema.ts";
 import {
   Box,
   Notice,
@@ -34,7 +35,8 @@ import type { WalletShare } from "../model/wallet-share.ts";
 import { WalletIcon } from "./wallet-icon.ts";
 import { WalletKey } from "./wallet-key.ts";
 
-const ChainSchema = Schema.declare(
+const ChainSchema = opaque(
+  "Chain",
   (value: unknown): value is Chain =>
     typeof value === "object" && value !== null && "id" in value
 );

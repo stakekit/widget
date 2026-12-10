@@ -1,13 +1,25 @@
-import { isEvmWalletNetwork } from "../../domain/wallet/network.ts";
+import { Schema } from "effect";
+
+import {
+  isEvmWalletNetwork,
+  WalletNetwork,
+} from "../../domain/wallet/network.ts";
 import type { NormalizedWalletState } from "./wallet-state.ts";
 
-export type WalletCommandIdentity = Readonly<{
-  readonly address: string | null;
-  readonly chainId: number | null;
-  readonly connectorUid: string | null;
-  readonly network: NormalizedWalletState["network"];
-  readonly status: NormalizedWalletState["status"];
-}>;
+/** The wallet a wallet command was issued for, which it checks before acting. */
+export const WalletCommandIdentity = Schema.Struct({
+  address: Schema.NullOr(Schema.String),
+  chainId: Schema.NullOr(Schema.Number),
+  connectorUid: Schema.NullOr(Schema.String),
+  network: Schema.NullOr(WalletNetwork),
+  status: Schema.Literals([
+    "connected",
+    "connecting",
+    "disconnected",
+    "unsupported",
+  ]),
+});
+export type WalletCommandIdentity = typeof WalletCommandIdentity.Type;
 
 export const walletCommandIdentity = (
   state: NormalizedWalletState

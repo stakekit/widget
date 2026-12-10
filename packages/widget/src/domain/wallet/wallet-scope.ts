@@ -1,8 +1,8 @@
-import { Data } from "effect";
+import { Data, Schema, SchemaGetter } from "effect";
 
 import { WalletAddress } from "../identity/identifiers.ts";
-import type { AdditionalAddresses } from "./address.ts";
-import { isEvmWalletNetwork, type WalletNetwork } from "./network.ts";
+import { AdditionalAddresses } from "./address.ts";
+import { isEvmWalletNetwork, WalletNetwork } from "./network.ts";
 
 const normalizeStrings = (values: ReadonlyArray<string>) =>
   [...new Set(values)].sort();
@@ -41,6 +41,32 @@ export class WalletScopeKey extends Data.TaggedClass("WalletScopeKey")<{
     });
   }
 }
+
+/**
+ * A Wallet Scope as a Schema, held as it is. Its JSON form is its address,
+ * network and additional addresses, which Effect UI's DevTools show.
+ */
+export const WalletScopeKeySchema = Schema.instanceOf(WalletScopeKey, {
+  expected: "a Wallet Scope",
+  toCodecJson: () =>
+    Schema.link<WalletScopeKey>()(
+      Schema.Struct({
+        address: WalletAddress,
+        network: WalletNetwork,
+        additionalAddresses: Schema.NullOr(AdditionalAddresses),
+      }),
+      {
+        decode: SchemaGetter.transform((fields) => new WalletScopeKey(fields)),
+        encode: SchemaGetter.transform(
+          ({ address, network, additionalAddresses }) => ({
+            address,
+            network,
+            additionalAddresses,
+          })
+        ),
+      }
+    ),
+});
 
 export class WalletScopeOwnerKey extends Data.TaggedClass(
   "WalletScopeOwnerKey"

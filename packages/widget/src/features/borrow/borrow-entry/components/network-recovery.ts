@@ -3,6 +3,7 @@ import { Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { WalletChainSelection } from "../../../../services/wallet/wallet-chain-selection.ts";
+import { opaque } from "../../../../shared/effect/held-schema.ts";
 import { Notice, Stack } from "../../../../ui/index.ts";
 import {
   ConnectButton,
@@ -19,7 +20,8 @@ export const borrowConnectCta = <M>(h: Html.H<M>) =>
     ConnectButton(h, { props: {} })
   );
 
-const RecoverySchema = Schema.declare(
+const RecoverySchema = opaque(
+  "BorrowNetworkRecovery",
   (value: unknown): value is Recovery =>
     typeof value === "object" && value !== null && "_tag" in value
 );

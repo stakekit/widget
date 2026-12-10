@@ -24,12 +24,11 @@ import { EvmRpc } from "../../../services/evm-rpc/evm-rpc.ts";
 import type { DirectTransactionLedger } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import { ZamaService } from "../../../services/zama/zama-service.ts";
 import type { ExecutionSource } from "../model/workflow-input.ts";
-import { ExecutionSourceSchema, LedgerSchema } from "./execution-schemas.ts";
-
-const PreparationSchema = Schema.declare(
-  (value: unknown): value is ConfidentialPreparation =>
-    typeof value === "object" && value !== null && "_tag" in value
-);
+import {
+  ConfidentialPreparationSchema,
+  ExecutionSourceSchema,
+  LedgerSchema,
+} from "./execution-schemas.ts";
 
 /**
  * The approve and wrap a confidential deposit of the underlying token needs.
@@ -104,7 +103,7 @@ export class PlanReviewConversion extends Command.Service<PlanReviewConversion>(
   "@stakekit/widget/features/yield-transaction-flow/PlanReviewConversion",
   {
     args: {
-      preparation: PreparationSchema,
+      preparation: ConfidentialPreparationSchema,
       ledger: LedgerSchema,
       gasFeeToken: Token,
     },
@@ -169,7 +168,7 @@ export class PlanConfidentialHandoff extends Command.Service<PlanConfidentialHan
   "@stakekit/widget/features/yield-transaction-flow/PlanConfidentialHandoff",
   {
     args: {
-      preparation: PreparationSchema,
+      preparation: ConfidentialPreparationSchema,
       prepared: Schema.NullOr(Schema.toType(YieldAction)),
       ledger: LedgerSchema,
     },
