@@ -289,8 +289,10 @@ views that are now reported once, or reported where 0.0.x missed them.
 
 ## Wallet adapter results
 
-The types no longer allow a bare string as an `externalProviders` wallet
-result. Return the tagged result:
+A bare string is no longer an `externalProviders` wallet result, in the types
+or at runtime: the call fails, and the element dispatches `yield-config-error`
+naming the callback (`externalProviders.provider.sendTransaction`). Return the
+tagged result:
 
 | Callback          | 0.0.x              | 1.0                                                                                                |
 | ----------------- | ------------------ | -------------------------------------------------------------------------------------------------- |

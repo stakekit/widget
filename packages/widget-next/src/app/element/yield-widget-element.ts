@@ -15,6 +15,7 @@ import {
   type HostInput,
   type MountedConfiguration,
 } from "../../services/config/host-configuration.ts";
+import { hostWalletGuard } from "../../services/config/host-wallet.ts";
 import {
   type ConnectContext,
   WidgetConfigService,
@@ -459,27 +460,24 @@ export class YieldWidgetElement extends HTMLElement {
         check.errors
       );
     }
+    const configuration = this.#guardHostWallet(check.configuration);
     this.#configuration ??= {
       host: check.host,
-      configuration: check.configuration,
+      configuration,
       initParams: check.initParams,
     };
     if (this.#seed) {
-      Effect.runSync(this.#seed.service.apply(check.configuration));
+      Effect.runSync(this.#seed.service.apply(configuration));
     } else {
       this.#seed = {
         service: Effect.runSync(
-          WidgetConfigService.make(check.configuration, check.initParams)
+          WidgetConfigService.make(configuration, check.initParams)
         ),
-        configuration: check.configuration,
+        configuration,
         initParams: check.initParams,
       };
     }
-    this.#render({
-      _tag: "Ready",
-      seed: this.#seed,
-      configuration: check.configuration,
-    });
+    this.#render({ _tag: "Ready", seed: this.#seed, configuration });
     // The root has no props-change hook, so the element reports the chain
     // state after each flush, changed or not, as `chainModal` rendered again
     // with each props change (spec §2).
@@ -552,6 +550,19 @@ export class YieldWidgetElement extends HTMLElement {
   }
 
   readonly #guardEscape = escapeGuard(this, this.#overlays);
+
+  /**
+   * The host's wallet without the removed bare-string results: one is a
+   * `yield-config-error`, and the call fails (spec §2).
+   */
+  readonly #guardHostWallet = hostWalletGuard((issue) => {
+    this.#dispatch("yield-config-error", { issues: [issue] });
+    logIssues(
+      Effect.logWarning("External provider result rejected"),
+      "external_provider_bare_string_result",
+      [issue]
+    );
+  });
 
   #unmount() {
     const mounted = this.#mounted;
