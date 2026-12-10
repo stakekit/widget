@@ -214,6 +214,28 @@ describe("Select opportunity", () => {
       )
       .toBeInTheDocument();
 
+    // The risk badge shows its rater over it while the pointer rests on it.
+    // Shown in an open popup of its own, not the sheet's.
+    const raterShown = () =>
+      app
+        .getByText("Rated by Credora", { exact: true })
+        .elements()
+        .some((hint) => {
+          const popup = hint.closest("[popover]");
+          return (
+            popup?.matches(":popover-open") === true &&
+            popup.querySelector('[role="dialog"]') === null
+          );
+        });
+    expect(raterShown()).toBe(false);
+    const riskBadge = selectContainer
+      .getByTestId(/^select-opportunity__item_ethereum-eth-lido-staking/)
+      .getByText("Risk A-", { exact: true });
+    await userEvent.hover(riskBadge);
+    await expect.poll(raterShown).toBe(true);
+    await userEvent.unhover(riskBadge);
+    await expect.poll(raterShown).toBe(false);
+
     await expect
       .element(
         selectContainer.getByTestId(

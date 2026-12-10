@@ -707,8 +707,8 @@ const yieldSheetOptions = identityMemo(
                           rating: risk.rating,
                         }),
                         tone: getRiskRatingTone(risk),
-                        // Read with the row: an option holds no tooltip
-                        // trigger.
+                        // Read with the row, and shown over the badge on
+                        // hover and while the keys reach the row.
                         hint: t("details.risk.rated_by", {
                           source: getYieldRiskSourceLabel(risk.source, t),
                         }),

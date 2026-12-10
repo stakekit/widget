@@ -12,6 +12,7 @@ import {
   yieldApiValidatorFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
+import { stubClipboard } from "../../../support/clipboard.ts";
 import { mountOverlayCase, step } from "../../../support/overlay-stage.ts";
 
 const translator = standaloneTranslator();
@@ -211,24 +212,46 @@ describe("SelectValidator", () => {
   );
 
   it.live(
-    "shows a validator's address with its facts, and a press chooses it",
+    "copies a validator's address from beside it without choosing it, and a press chooses it",
     () =>
       Effect.gen(function* () {
+        const writeText = yield* stubClipboard;
         const address = "cosmosvaloper1copyaddress0000000000000000000000";
         const { shadow } = yield* mountSheet({
-          validators: [validator({ address, name: "Copy Validator" })],
+          validators: [
+            validator({
+              address: "cosmosvaloper1otheraddress000000000000000000000",
+              name: "Other Validator",
+            }),
+            validator({ address, name: "Copy Validator" }),
+          ],
         });
         const sheet = yield* sheetOf(shadow);
 
         yield* step(() =>
           expect.poll(() => sheet.textContent).toContain("Copy Validator")
         );
-        const option = sheet.querySelector<HTMLElement>('[role="option"]');
-        if (option === null) throw new Error("No validator option");
+        const option = [
+          ...sheet.querySelectorAll<HTMLElement>('[role="option"]'),
+        ].find((candidate) =>
+          candidate.textContent?.includes("Copy Validator")
+        );
+        if (option === undefined) throw new Error("No validator option");
         expect(option.textContent).toContain("Address");
-        // A listbox option holds no other control, so the sheet offers no
-        // copy button (10); the row itself chooses the validator.
-        expect(sheet.querySelector('[title="Copy Address"]')).toBeNull();
+        // Its copy button draws over the option from outside the listbox,
+        // which holds options only.
+        expect(option.querySelector("button")).toBeNull();
+        const copy = sheet.querySelector<HTMLElement>(
+          `[data-row-key="${option.dataset["key"]}"] button`
+        );
+        if (copy === null) throw new Error("No copy button");
+        expect(copy.getAttribute("aria-label")).toBe("Copy Address");
+
+        yield* step(() => userEvent.click(copy));
+        yield* step(() =>
+          expect.poll(() => writeText.mock.calls).toEqual([[address]])
+        );
+        expect(received(shadow)).toBe("");
 
         yield* step(() => userEvent.click(option));
         const chosen = Schema.decodeSync(EarnValidator)(
