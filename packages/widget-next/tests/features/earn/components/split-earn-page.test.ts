@@ -6,18 +6,29 @@ import { Locator } from "effect/ui/testing";
 
 import { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import {
+  ProviderId,
+  ValidatorAddress,
+} from "#legacy/domain/identity/identifiers.ts";
 
 import {
   EarnPageEvents,
   EarnPageNoDeps as Page,
 } from "../../../../src/features/earn/components/earn-page.ts";
 import type { EarnEntryIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
+import {
+  reconcileEarnEntry,
+  withEarnIntent,
+} from "../../../../src/features/earn/model/entry-owner.ts";
 import { EarnEntryKey } from "../../../../src/features/earn/views.ts";
 import { MountAnimationKey } from "../../../../src/features/mount-animation/index.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { validatorsAtAddressesArgs } from "../../../../src/queries/validator-directory/validator-directory.ts";
+import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
 import {
+  yieldApiProviderFixture,
   yieldApiValidatorFixture,
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
@@ -57,12 +68,26 @@ const validator = (address: string, name: string) =>
     yieldApiValidatorFixture({ address, name, preferred: true })
   );
 
-/** The split page with `selected` the only yield, nothing connected. */
-const scene = (selected: EarnYieldWithProvider) =>
+/** A validator at `address` earning `rate`, preferred by the API or not. */
+const rated = (address: string, rate: number, preferred = false) =>
+  Schema.decodeSync(EarnValidator)(
+    yieldApiValidatorFixture({
+      address,
+      name: address,
+      preferred,
+      rewardRate: { rateType: "APR", total: rate },
+    })
+  );
+
+/** The split page for `host` with `selected` the only yield, nothing connected. */
+const scene = (
+  selected: EarnYieldWithProvider,
+  host: HostInput = { apiKey: "key" }
+) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(Page, split);
     return s
-      .shared(WidgetInstanceKey, yield* instanceShare())
+      .shared(WidgetInstanceKey, yield* instanceShare(host))
       .shared(WalletKey, walletShare())
       .shared(EarnEntryKey, null)
       .shared(MountAnimationKey, { finished: true, revealReady: true })
@@ -75,6 +100,41 @@ const scene = (selected: EarnYieldWithProvider) =>
       .loaded("tokenYields", { items: [selected], missingYieldIds: [] })
       .keepPending("entryPrices");
   });
+
+/** A yield the user stakes with several validators. */
+const severalValidators = yieldEntering("ethereum-eth-validators", {
+  name: "validatorAddresses",
+  required: true,
+  isArray: true,
+});
+
+/**
+ * The test ids of the options matching `testId`, in the order the view lists
+ * them; the validator sheet's are validator keys, which `testId` matches by
+ * default, leaving out the yield sheet's.
+ */
+const listedOptions = (
+  s: {
+    readonly all: (locator: Locator.Locator) => ReadonlyArray<Locator.Node>;
+  },
+  testId = /^(?!select-opportunity__item_)/
+) =>
+  s
+    .all(
+      Locator.and(
+        HtmlLocator.role("option"),
+        Locator.attr("data-testid", testId)
+      )
+    )
+    .map((node) => node.attrs?.["data-testid"]);
+
+/** The args the page reads the validator search with. */
+const searchArgs = (s: {
+  readonly current: {
+    readonly queryInfo: () => ReadonlyArray<{ name: string; args: unknown }>;
+  };
+}) =>
+  s.current.queryInfo().find(({ name }) => name === "searchedValidators")?.args;
 
 /** The intent the page last sent its entry owner. */
 const sentIntent = (s: {
@@ -123,6 +183,180 @@ describe("Split Earn page validator sheet", () => {
           .toExist();
       })
   );
+
+  describe("under a Validator Policy, in the Dashboard Layout", () => {
+    const apiPreferred = rated("api-preferred", 0.07, true);
+    const hostFirst = rated("host-first", 0.03);
+    const hostSecond = rated("host-second", 0.05);
+    const other = rated("other", 0.06);
+    /** The sheet open over the directory under `policy`. */
+    const opened = (policy: Readonly<Record<string, unknown>>) =>
+      Effect.gen(function* () {
+        const s = yield* scene(severalValidators, {
+          apiKey: "key",
+          layout: "dashboard",
+          yieldGrouping: "flat",
+          validatorsConfig: {
+            ethereum: { preferred: ["host-first", "host-second"], ...policy },
+          },
+        });
+        const [batch] = validatorsAtAddressesArgs({
+          addresses: ["host-first", "host-second"].map((address) =>
+            ValidatorAddress.make(address)
+          ),
+          status: "active",
+          yieldId: severalValidators.id,
+        });
+        if (batch === undefined) throw new Error("No lookup batch");
+        return s
+          .loaded("preferredValidators", [apiPreferred])
+          .loaded("directoryValidators", [
+            { items: [hostFirst, hostSecond, other], next: null },
+          ])
+          .loaded("namedValidators", batch, [hostFirst, hostSecond])
+          .click(HtmlLocator.role("button", { name: "Manage validators" }))
+          .resolve(TrackEvent, Component.noop);
+      });
+
+    it.effect("orders each group by reward rate without a listed order", () =>
+      Effect.gen(function* () {
+        const s = yield* opened({});
+        assert.deepStrictEqual(listedOptions(s), [
+          "api-preferred",
+          "host-second",
+          "host-first",
+          "other",
+        ]);
+      })
+    );
+
+    it.effect(
+      "keeps the policy's ranked validators first, then orders the rest by reward rate",
+      () =>
+        Effect.gen(function* () {
+          const s = yield* opened({ preferredOrder: "listed" });
+          assert.deepStrictEqual(listedOptions(s), [
+            "host-first",
+            "host-second",
+            "api-preferred",
+            "other",
+          ]);
+        })
+    );
+  });
+
+  describe("search under a Validator Policy", () => {
+    const directory = Array.from({ length: 150 }, (_, index) =>
+      rated(`validator-${index}`, 0.05)
+    );
+    const matching = (search: string) =>
+      directory.filter(({ address }) => address.includes(search));
+    /** The sheet searching `search`, its matches loaded page by page. */
+    const searched = (search: string, pages: ReadonlyArray<number>) =>
+      Effect.gen(function* () {
+        const s = yield* scene(severalValidators, {
+          apiKey: "key",
+          validatorsConfig: {
+            ethereum: {
+              preferred: ["validator-140", "validator-12"],
+              preferredOrder: "listed",
+            },
+          },
+        });
+        const found = matching(search);
+        return s
+          .keepPending("namedValidators")
+          .loaded("preferredValidators", [])
+          .loaded("directoryValidators", [{ items: [], next: null }])
+          .click(HtmlLocator.role("button", { name: "Manage validators" }))
+          .resolve(TrackEvent, Component.noop)
+          .type(searchInput, search)
+          .loaded(
+            "searchedValidators",
+            pages.map((start, index) => ({
+              items: found.slice(start, pages[index + 1]),
+              next: null,
+            }))
+          );
+      });
+
+    it.effect("ranks search results by the policy's preferred order", () =>
+      Effect.gen(function* () {
+        const s = yield* searched("validator-1", [0]);
+        assert.deepStrictEqual(listedOptions(s).slice(0, 3), [
+          "validator-140",
+          "validator-12",
+          "validator-1",
+        ]);
+      })
+    );
+
+    it.effect("ranks search results across every loaded page", () =>
+      Effect.gen(function* () {
+        // validator-12 on the first page, validator-140 on the second.
+        const s = yield* searched("validator", [0, 100]);
+        assert.deepStrictEqual(listedOptions(s).slice(0, 3), [
+          "validator-140",
+          "validator-12",
+          "validator-0",
+        ]);
+      })
+    );
+  });
+
+  it.effect(
+    "searches the trimmed query, keeping a validator chosen from it once the search clears",
+    () =>
+      Effect.gen(function* () {
+        const catalog = rated("catalog", 0.05, true);
+        const beta = rated("beta", 0.05);
+        const s = yield* scene(severalValidators);
+        s.loaded("preferredValidators", [catalog])
+          // The directory holds more past its first page.
+          .loaded("directoryValidators", [
+            { items: [], next: { list: 100, name: null, address: null } },
+          ])
+          .click(HtmlLocator.role("button", { name: "Manage validators" }))
+          .resolve(TrackEvent, Component.noop)
+          .type(searchInput, "  Alpha  ")
+          .keepPending("searchedValidators");
+        assert.include(searchArgs(s), { search: "Alpha" });
+
+        s.type(searchInput, "Beta");
+        assert.include(searchArgs(s), { search: "Beta" });
+        s.loaded("searchedValidators", [{ items: [beta], next: null }]);
+        assert.deepStrictEqual(listedOptions(s), ["beta"]);
+
+        s.click(Locator.testId("beta")).expectExact(
+          TrackEvent.make({
+            event: "validatorSelected",
+            properties: {
+              validatorName: "beta",
+              validatorAddress: beta.address,
+            },
+          })
+        );
+        const intent = sentIntent(s);
+        s.resolve(TrackEvent, Component.noop);
+        assert.deepStrictEqual(
+          intent.selectedValidators?.map(({ key }) => key),
+          ["catalog", "beta"]
+        );
+        s.shared(
+          EarnEntryKey,
+          withEarnIntent(
+            reconcileEarnEntry(null, walletShare(), {
+              categoryGrouping: false,
+              initParams: null,
+            }),
+            intent
+          )
+        ).type(searchInput, "");
+
+        assert.deepStrictEqual(listedOptions(s), ["catalog"]);
+        s.expect(Locator.text("beta", { exact: true })).toExist();
+      })
+  );
 });
 
 describe("Split Earn page provider options", () => {
@@ -159,5 +393,41 @@ describe("Split Earn page provider options", () => {
         .expect(HtmlLocator.role("button", { name: "Change" }))
         .toBeAbsent();
     })
+  );
+
+  it.effect(
+    "lists optional options in advertised order, named by their known providers",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* scene(
+          yieldEntering("ethereum-eth-optional-providers", {
+            name: "providerId",
+            required: false,
+            options: ["unlisted-operator", "P2P"],
+          })
+        );
+        s.loaded(
+          "providers",
+          new Map([
+            [
+              ProviderId.make("P2P"),
+              yieldApiProviderFixture({ id: "P2P", name: "P2P.org" }),
+            ],
+          ])
+        ).click(HtmlLocator.role("button", { name: "Change" }));
+        assert.deepStrictEqual(
+          s
+            .all(Locator.attr("data-testid", /^select-provider-option-/))
+            .map((node) => node.attrs?.["data-testid"]),
+          [
+            "select-provider-option-unlisted-operator",
+            "select-provider-option-P2P",
+          ]
+        );
+        s.expect(Locator.testId("select-provider-option-P2P"))
+          .toHaveText(/P2P\.org/)
+          .expect(Locator.testId("select-provider-option-unlisted-operator"))
+          .toHaveText(/unlisted-operator/);
+      })
   );
 });
