@@ -83,6 +83,20 @@ describe("YieldWidget", () => {
     expect(element.language).toBeUndefined();
   });
 
+  it("leaves a property it never wrote to the attribute that set it", () => {
+    // Defined already, so the attribute sets the property before the
+    // component's effects run.
+    defineYieldWidget();
+    const { element } = render({
+      apiKey: "key",
+      // Not a typed prop: an attribute the component passes through.
+      ...({ "hide-gas-fee": "" } as object),
+    });
+
+    expect(element.getAttribute("hide-gas-fee")).toBe("");
+    expect(element.hideGasFee).toBe(true);
+  });
+
   it("writes only the prop that changed, and clears one that becomes undefined", () => {
     const props: YieldWidgetProps = $state({ apiKey: "key" });
     const apiKey = setterSpy("apiKey");

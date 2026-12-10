@@ -2,6 +2,7 @@
   import {
     defineYieldWidget,
     type YieldWidgetHelpType,
+    type YieldWidgetProperty,
     yieldWidgetEvents,
     yieldWidgetProperties,
   } from "@stakekit/widget";
@@ -37,14 +38,21 @@
 
   const attributes = $derived(attributesOf(rest));
 
-  // One effect per property: a changed prop writes only its own property. A
-  // prop that was never defined is never written, so the element keeps
-  // reading its attribute.
+  // The properties this component has set. One it never set belongs to the
+  // element's attribute or the host, so an undefined prop leaves it alone.
+  const written = new Set<YieldWidgetProperty>();
+
+  // One effect per property: a changed prop writes only its own property; one
+  // that becomes undefined clears the property it set.
   for (const property of yieldWidgetProperties) {
     $effect(() => {
       const value: unknown = rest[property];
       if (element === undefined) return;
-      if (value === undefined && element[property] === undefined) return;
+      if (value === undefined) {
+        if (!written.delete(property)) return;
+      } else {
+        written.add(property);
+      }
       Reflect.set(element, property, value);
     });
   }
