@@ -488,12 +488,13 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
                 leading:
                   group.logo === undefined
                     ? undefined
-                    : TokenAvatar(h, {
-                        ...group.logo,
-                        key: `${key}:group:${group.key}`,
-                        size: "control",
-                        decorative: true,
-                      }),
+                    : (place: string) =>
+                        TokenAvatar(h, {
+                          ...group.logo,
+                          key: `${key}:group:${place}`,
+                          size: "control",
+                          decorative: true,
+                        }),
               })),
             };
       const list =

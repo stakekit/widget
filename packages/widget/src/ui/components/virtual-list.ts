@@ -1,7 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
-import type { View } from "effect/ui";
-import type { Html } from "effect/ui/html";
-import { VirtualList as KitVirtualList } from "effect/ui/kit";
+import { Schema } from "effect";
+import { UiSchema, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { VirtualList as KitVirtualList, VirtualListProps } from "effect/ui/kit";
 
 import { scrollStyles } from "../primitives/scroll.ts";
 import { Stack } from "../primitives/stack.ts";
@@ -28,7 +29,11 @@ import { Spinner } from "./spinner.ts";
 export type VirtualListGroup<M, T> = Readonly<{
   key: string;
   label: string;
-  leading?: View.Input<M>;
+  /**
+   * Drawn once in the title's row and again while the title is pinned, each
+   * time with its own `key` for the component it draws.
+   */
+  leading?: ((key: string) => View.Input<M>) | undefined;
   caption?: string | undefined;
   items: ReadonlyArray<T>;
 }>;
@@ -155,7 +160,8 @@ const toRows = <M, T>(
 /** A group's title, after its avatar, with its caption at the end. */
 const groupHeader = <M>(
   h: Html.H<M>,
-  group: Omit<VirtualListGroup<M, unknown>, "items">
+  group: Omit<VirtualListGroup<M, unknown>, "items">,
+  place: "row" | "pinned"
 ) =>
   Stack(h, { direction: "row", align: "center", gap: 8 }).children(
     group.leading === undefined
@@ -164,7 +170,7 @@ const groupHeader = <M>(
         h.span
           .attr("aria-hidden", "true")
           .pipe(sx(styles.headerLeading))
-          .children(group.leading),
+          .children(group.leading(`${group.key}:${place}`)),
     h.span.pipe(sx(styles.headerLabel)).children(
       group.leading === undefined
         ? Text(h, {
@@ -185,6 +191,53 @@ const groupHeader = <M>(
           }).children(group.caption)
         )
   );
+
+const PositionMessage = UiSchema.TaggedEnum({
+  Scrolled: {
+    first: Schema.Number,
+    last: Schema.Number,
+    scrolling: Schema.Boolean,
+  },
+});
+
+const PositionEvents = UiSchema.TaggedEnum({ EndReached: {} });
+
+/**
+ * The kit list with the first row in view, whose group's title is pinned
+ * over the rows. Headless: `VirtualList` draws it.
+ */
+const VirtualListPosition = Html.component({
+  name: "VirtualListPosition",
+  props: Schema.Struct({
+    list: VirtualListProps,
+    /** How many rows the list has. */
+    rows: Schema.Number,
+    /** Whether the last row coming into view asks for more. */
+    endable: Schema.Boolean,
+  }),
+  model: Schema.Struct({ first: Schema.NullOr(Schema.Number) }),
+  message: PositionMessage,
+  events: PositionEvents,
+}).make({
+  init: () => ({ first: null }),
+  update: ($, { first, last, scrolling }) =>
+    // Once a scroll to the end comes to rest, so one scroll asks once.
+    $.props.endable &&
+    !scrolling &&
+    $.props.rows > 0 &&
+    last >= $.props.rows - 1
+      ? $.set({ first }).emit(PositionEvents.EndReached())
+      : $.set({ first }),
+  parts: (p, model) =>
+    p.child(KitVirtualList, {
+      props: p.props.list,
+      onEmit: {
+        Scrolled: ({ first, last, scrolling }) =>
+          PositionMessage.Scrolled({ first, last, scrolling }),
+      },
+      parts: (list) => ({ ...list, first: model.first }),
+    }),
+});
 
 /**
  * A long list that renders only the rows in view (kit `VirtualList`), in a
@@ -225,38 +278,30 @@ export const VirtualList = <M, T>(
       : rows.findIndex(
           (row) => row.kind === "item" && row.index === activeIndex
         );
-  return KitVirtualList(h, {
+  return VirtualListPosition(h, {
     ...(key === undefined ? {} : { key }),
     props: {
-      keys: rows.map((row) => row.key),
-      itemSize: estimateSize,
-      overscan: 8,
-      ...(sticky ? { sticky: headers } : {}),
-      // While more may load, the set's size is unknown.
-      ...(hasMore ? { setSize: -1 } : {}),
-      ...(activeRow < 0
-        ? {}
-        : {
-            scrollTo: {
-              target: { _tag: "Index", index: activeRow },
-              align: "nearest",
-              id: activeRow,
-            },
-          }),
-      ...(listbox ? { scrollContainer: "nearest" } : {}),
+      rows: rows.length,
+      endable: onEndReached !== undefined && hasMore && !loadingMore,
+      list: {
+        keys: rows.map((row) => row.key),
+        itemSize: estimateSize,
+        overscan: 8,
+        // While more may load, the set's size is unknown.
+        ...(hasMore ? { setSize: -1 } : {}),
+        ...(activeRow < 0
+          ? {}
+          : {
+              scrollTo: {
+                target: { _tag: "Index", index: activeRow },
+                align: "nearest",
+                id: activeRow,
+              },
+            }),
+        ...(listbox ? { scrollContainer: "nearest" } : {}),
+      },
     },
-    onEmit: {
-      // Once a scroll to the end comes to rest, so one scroll asks once.
-      Scrolled: ({ last, scrolling }) =>
-        onEndReached !== undefined &&
-        !scrolling &&
-        hasMore &&
-        !loadingMore &&
-        rows.length > 0 &&
-        last >= rows.length - 1
-          ? onEndReached
-          : undefined,
-    },
+    onEmit: { EndReached: () => onEndReached },
     view: (list) => {
       const fade = dynamicStyles.fade(
         sticky || list.atStart ? 0 : 24,
@@ -312,17 +357,12 @@ export const VirtualList = <M, T>(
                       ? { role: "presentation", "aria-hidden": "true" }
                       : { role: "listitem" }
                   )
-                  .pipe(
-                    sx([
-                      row.kind === "header" && styles.header,
-                      row.kind === "header" && sticky && styles.stickyRow,
-                    ])
-                  ),
+                  .pipe(sx(row.kind === "header" && styles.header)),
                 index: rowIndex,
               })
               .children(
                 row.kind === "header"
-                  ? groupHeader(h, row.group)
+                  ? groupHeader(h, row.group, "row")
                   : options.renderItem?.(row.item, row.index)
               );
           })
@@ -339,6 +379,26 @@ export const VirtualList = <M, T>(
               )
             )
         : null;
+      // The current group's title, over the rows scrolling under it. It is
+      // drawn apart from the rows: the kit reads where each row is drawn,
+      // and a row stuck to the top is drawn off its place. Its own row is
+      // the announced one.
+      const first = list.first;
+      const pinnedRow =
+        sticky && first !== null
+          ? rows[headers.findLast((index) => index <= first) ?? -1]
+          : undefined;
+      const pinnedTitle =
+        pinnedRow?.kind === "header"
+          ? h.div
+              .attr("aria-hidden", "true")
+              .pipe(sx(styles.pinned))
+              .children(
+                h.div
+                  .pipe(sx([styles.header, styles.pinnedTitle]))
+                  .children(groupHeader(h, pinnedRow.group, "pinned"))
+              )
+          : null;
       // As a listbox the owner keeps the keyboard, so the region is neither
       // a tab stop, where the arrow keys would scroll but not select, nor a
       // second named landmark.
@@ -346,14 +406,14 @@ export const VirtualList = <M, T>(
         ? h.div
             .attr("tabindex", "-1")
             .pipe(regionStyles)
-            .children(listElement, loadingRow)
+            .children(pinnedTitle, listElement, loadingRow)
         : list
             .viewport(h.div.attrs({ role: "region", "aria-label": label }))
             // Always a tab stop, so the keyboard reaches it before it is
             // measured to overflow.
             .attr("tabindex", "0")
             .pipe(regionStyles)
-            .children(listElement, loadingRow);
+            .children(pinnedTitle, listElement, loadingRow);
     },
   });
 };
@@ -373,11 +433,15 @@ const styles = stylex.create({
   // 0, so a shorter column shrinks it.
   grow: { maxHeight: "none", minHeight: 0 },
   list: { width: "100%" },
-  stickyRow: {
+  // Takes no room, so the rows below it keep their place; its title hangs
+  // from it over them.
+  pinned: {
     position: "sticky",
     zIndex: layer.sticky,
+    height: 0,
     top: 0,
   },
+  pinnedTitle: { insetInline: 0, position: "absolute", top: 0 },
   header: {
     // As a `ListRow`'s corners, so where its fill shows, as over a pane of
     // another color, it reads as one of the list's shapes.

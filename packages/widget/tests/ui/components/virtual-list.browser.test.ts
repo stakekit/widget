@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { userEvent } from "vitest/browser";
 
 import { VirtualListCases } from "../../../src/ui/components/virtual-list.cases.ts";
+import { changesOver, frames, rowsCover } from "../../support/list-rows.ts";
 import { mountCase } from "../../support/mount-view.ts";
 import { focusedElement, step } from "../../support/overlay-stage.ts";
 
@@ -68,10 +69,40 @@ describe("VirtualList", () => {
                     top + 10
                   )
                 : null;
-              return hit?.closest("[data-index]")?.textContent ?? null;
+              return hit?.textContent ?? null;
             })
-            .toMatch(/^Solana/u)
+            // The title, with its caption, not a row such as "Solana 9".
+            .toMatch(/^Solana(?! \d)/u)
         );
+      })
+  );
+
+  it.live(
+    "with sticky group titles, stays where it is scrolled with its rows in view",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(VirtualListCases.stickyGroups);
+        const list = region(root, "Yields");
+        yield* step(() =>
+          expect.poll(() => list.getAttribute("tabindex")).toBe("0")
+        );
+        // Scrolled a step at a time, as a wheel does, through every group:
+        // each step stays put, rows fill the list's box, and the list
+        // settles rather than drawing again and again.
+        const end = list.scrollHeight - list.clientHeight;
+        const landed: Array<readonly [number, number, number, number]> = [];
+        for (let top = 100; top < end; top += 100) {
+          list.scrollTop = top;
+          yield* step(() => frames(3));
+          const changes = yield* step(() => changesOver(list, 10));
+          landed.push([
+            top,
+            Math.round(list.scrollTop),
+            rowsCover(list),
+            changes,
+          ]);
+        }
+        expect(landed).toEqual(landed.map(([top]) => [top, top, 1, 0]));
       })
   );
 
