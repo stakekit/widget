@@ -1,7 +1,7 @@
 import type { YieldWidgetElement } from "@stakekit/widget";
 /**
  * `@stakekit/widget/jsx` in a React 19 app: compiled by `check:package-types`
- * against the packed package and @types/react.
+ * against the packed package and @types/react, 19 and 18.
  */
 import type {} from "@stakekit/widget/jsx";
 import { useRef } from "react";

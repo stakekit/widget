@@ -164,8 +164,10 @@ catalog:
 
 # React 18, installed by packages/widget-react/react-18 so react-dom resolves its own
 # React: @stakekit/widget-react supports React 18 and 19 and tests against both.
+# @types/react-18: React 18's types, which `check:package-types` compiles `/jsx` against.
 catalogs:
   react18:
+    "@types/react-18": npm:@types/react@18.3.32
     react: 18.3.1
     react-dom: 18.3.1
 
