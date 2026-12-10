@@ -1,14 +1,20 @@
 /**
- * The validators a Validator Policy names, as Earn lists them: in the
- * policy's order, whatever order their address lookups answer in.
+ * The validators Earn lists and selects for a yield that needs them, as the
+ * Earn page resolves them from its validator reads: the Validator Policy's
+ * order and bounds, init params' requested validator, and the lists kept
+ * across a failed refetch.
  */
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
 import { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import type { EarnYield } from "#legacy/domain/earn/yield-schema.ts";
 
+import {
+  selectValidator,
+  setAmount,
+} from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import type { EarnSelectionView } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import { validatorsAtAddressesArgs } from "../../../../src/queries/validator-directory/validator-directory.ts";
 import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
@@ -42,10 +48,18 @@ const offline = AsyncResult.fail(unreachable("validators"));
 type ValidatorsConfig = NonNullable<HostInput["validatorsConfig"]>;
 
 /** Earn over the validator yield, holding some of its token. */
-const earnOver = (validatorsConfig: ValidatorsConfig) =>
+const earnOver = ({
+  validatorsConfig,
+  requested,
+}: {
+  readonly validatorsConfig?: ValidatorsConfig;
+  readonly requested?: string;
+} = {}) =>
   earnReads({
-    host: { validatorsConfig },
-    href: `https://host.test/?tab=earn&network=ethereum&yieldId=${validatorYield.id}`,
+    host: validatorsConfig ? { validatorsConfig } : {},
+    href: `https://host.test/?tab=earn&network=ethereum&yieldId=${validatorYield.id}${
+      requested ? `&validator=${requested}` : ""
+    }`,
   });
 
 const api = (validators: FakeValidators) => ({
@@ -55,8 +69,122 @@ const api = (validators: FakeValidators) => ({
   validators,
 });
 
+const chosen = (view: EarnSelectionView) =>
+  view.selection.validators.map(({ address }) => address);
+
 const listed = (view: EarnSelectionView) =>
   view.resources.validators.items.map(({ address }) => address);
+
+describe("Earn initial validator", () => {
+  const first = validator(
+    "0x1111111111111111111111111111111111111111",
+    "First"
+  );
+  const requested = validator(
+    "0x2222222222222222222222222222222222222222",
+    "Requested"
+  );
+  const hostFirst = validator(
+    "0x3333333333333333333333333333333333333333",
+    "Host first"
+  );
+  const apiPreferred = validator(
+    "0x4444444444444444444444444444444444444444",
+    "API preferred",
+    true
+  );
+  const unlisted = "0x5555555555555555555555555555555555555555";
+  /** A directory with one API Preferred Validator, answering address lookups. */
+  const policyDirectory = api({
+    preferred: [apiPreferred],
+    directory: [first, requested, hostFirst],
+  });
+
+  it("starts on the API's first preferred validator without a listed order", () => {
+    const { view } = earnOver({
+      validatorsConfig: {
+        [network]: { preferred: [hostFirst.address, requested.address] },
+      },
+    }).resolve(policyDirectory);
+
+    expect(chosen(view)).toEqual([apiPreferred.address]);
+  });
+
+  it("starts on the Validator Policy's first preferred validator", () => {
+    const { view } = earnOver({
+      validatorsConfig: {
+        [network]: {
+          preferred: [hostFirst.address, requested.address],
+          preferredOrder: "listed",
+        },
+      },
+    }).resolve(policyDirectory);
+
+    expect(chosen(view)).toEqual([hostFirst.address]);
+  });
+
+  it("starts on the policy's next preferred validator when its first is unlisted", () => {
+    const { view } = earnOver({
+      validatorsConfig: {
+        [network]: {
+          preferred: [unlisted, hostFirst.address],
+          preferredOrder: "listed",
+        },
+      },
+    }).resolve(policyDirectory);
+
+    expect(chosen(view)).toEqual([hostFirst.address]);
+  });
+
+  it("starts on the requested validator over the policy's preferred ones", () => {
+    const { view } = earnOver({
+      requested: requested.address,
+      validatorsConfig: {
+        [network]: { preferred: [hostFirst.address], preferredOrder: "listed" },
+      },
+    }).resolve(policyDirectory);
+
+    expect(chosen(view)).toEqual([requested.address]);
+  });
+
+  it("keeps the requested validator after the amount changes", () => {
+    const earn = earnOver({ requested: requested.address });
+    const directory = api({ directory: [first, requested] });
+    expect(chosen(earn.resolve(directory).view)).toEqual([requested.address]);
+
+    earn.change((intent) => setAmount(intent, "1"));
+    const { view } = earn.resolve(directory);
+
+    expect(view.form.stakeAmount).toBe("1");
+    expect(chosen(view)).toEqual([requested.address]);
+  });
+
+  it("finds a requested validator outside the loaded directory pages", () => {
+    const { view } = earnOver({ requested: "requested" }).resolve(
+      api({
+        directory: [first],
+        more: true,
+        search: (query) => (query === "requested" ? [requested] : []),
+      })
+    );
+
+    expect(chosen(view)).toEqual([requested.address]);
+  });
+
+  it("leaves the selection empty when the requested validator does not exist", () => {
+    const earn = earnOver({ requested: "missing" });
+    const directory = api({ directory: [first] });
+    const { reads, view } = earn.resolve(directory);
+    expect(reads.validators?.requested).toBe("missing");
+    expect(view.loading.validators).toBe(false);
+
+    earn.change((intent) => setAmount(intent, "1"));
+    const typed = earn.resolve(directory).view;
+
+    expect(chosen(typed)).toEqual([]);
+    expect(typed.can.submit).toBe(false);
+  });
+});
 
 describe("Earn validators under a Validator Policy", () => {
   const apiPreferred = validator("api-preferred", "api-preferred", true);
@@ -76,7 +204,52 @@ describe("Earn validators under a Validator Policy", () => {
           ),
   });
   const listedUnder = (validatorsConfig: ValidatorsConfig) =>
-    earnOver(validatorsConfig).resolve(directory);
+    earnOver({ validatorsConfig }).resolve(directory);
+  const ranked = (preferred: Array<string>): ValidatorsConfig => ({
+    [network]: { preferred, preferredOrder: "listed" },
+  });
+  const firstFour = (view: EarnSelectionView) =>
+    view.resources.validators.items
+      .slice(0, 4)
+      .map(({ address, preferred }) => ({ address, preferred }));
+
+  it("keeps the API's preferred validators first without a listed order", () => {
+    const { view } = listedUnder({
+      [network]: { preferred: ["validator-120", "validator-3"] },
+    });
+
+    expect(firstFour(view)).toEqual([
+      { address: "api-preferred", preferred: true },
+      // On the first page, so in the directory's order; then the looked-up one.
+      { address: "validator-3", preferred: true },
+      { address: "validator-120", preferred: true },
+      { address: "validator-0", preferred: false },
+    ]);
+  });
+
+  it("lists the policy's preferred validators first, in its order, then the API's", () => {
+    const { reads, view } = listedUnder(
+      ranked(["validator-120", "validator-3"])
+    );
+
+    expect(firstFour(view)).toEqual([
+      { address: "validator-120", preferred: true },
+      { address: "validator-3", preferred: true },
+      { address: "api-preferred", preferred: true },
+      { address: "validator-0", preferred: false },
+    ]);
+    // The policy's validators are looked up by address, whatever page holds them.
+    expect(reads.validators?.named).toEqual(["validator-120", "validator-3"]);
+  });
+
+  it("follows the policy when the host reorders its preferred validators", () => {
+    expect(
+      listed(listedUnder(ranked(["validator-3", "validator-120"])).view).slice(
+        0,
+        2
+      )
+    ).toEqual(["validator-3", "validator-120"]);
+  });
 
   it("lists exactly the allowed validators without reading the directory", () => {
     const { reads, view } = listedUnder({
@@ -101,6 +274,28 @@ describe("Earn validators under a Validator Policy", () => {
     ).toEqual([100, 50]);
   });
 
+  it("keeps a chosen validator of an allowlist whose lookup failed", () => {
+    const earn = earnOver({
+      validatorsConfig: {
+        [network]: { allowed: ["validator-7", "unavailable"] },
+      },
+    });
+    expect(listed(earn.resolve(directory).view)).toEqual([]);
+
+    // Incomplete, the list can't tell the chosen validator is gone.
+    earn.change((intent) =>
+      selectValidator({
+        fallbackSelection: [],
+        intent,
+        maxSelected: null,
+        multiselect: false,
+        validator: validator("validator-7"),
+      })
+    );
+
+    expect(chosen(earn.resolve(directory).view)).toEqual(["validator-7"]);
+  });
+
   it("keeps the validators of the batches that load when another fails", () => {
     const allowed = [
       "unavailable",
@@ -113,5 +308,62 @@ describe("Earn validators under a Validator Policy", () => {
     // 151 addresses: the failed batch held 100, among them "unavailable".
     expect(shown).toHaveLength(51);
     expect(shown).toEqual(allowed.filter((address) => shown.includes(address)));
+  });
+});
+
+describe("Earn validator directory", () => {
+  const gone = validator("gone");
+  const firstPage = Array.from({ length: 100 }, (_, index) =>
+    validator(`validator-${index}`)
+  );
+
+  it("drops a chosen validator only once every default page has loaded without it", () => {
+    const earn = earnOver();
+    earn.change((intent) =>
+      selectValidator({
+        fallbackSelection: [],
+        intent,
+        maxSelected: null,
+        multiselect: false,
+        validator: gone,
+      })
+    );
+
+    expect(
+      chosen(earn.resolve(api({ directory: firstPage, more: true })).view)
+    ).toEqual(["gone"]);
+    expect(
+      chosen(
+        earn.resolve(
+          api({ directory: [...firstPage, validator("validator-100")] })
+        ).view
+      )
+    ).toEqual([]);
+  });
+});
+
+describe("Earn validators after a failed refetch", () => {
+  it("keeps the merged validators when the preferred validators fail to refetch", () => {
+    const preferred = validator("preferred-validator", "Preferred", true);
+    const fallback = validator("default-validator", "Default");
+    const earn = earnOver();
+    expect(
+      listed(
+        earn.resolve(api({ preferred: [preferred], directory: [fallback] }))
+          .view
+      )
+    ).toEqual(["preferred-validator", "default-validator"]);
+
+    const { view } = earn.resolve(
+      api({
+        preferred: AsyncResult.failWithPrevious(unreachable("validators"), {
+          previous: Option.some(AsyncResult.success([preferred])),
+        }),
+        directory: [fallback],
+      })
+    );
+
+    expect(view.blockingFailure).toBe(false);
+    expect(listed(view)).toEqual(["preferred-validator", "default-validator"]);
   });
 });
