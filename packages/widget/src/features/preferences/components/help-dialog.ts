@@ -17,6 +17,7 @@ import {
 import { trackEvent } from "../../tracking/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { geoBlockNotice } from "../model/geo-block.ts";
+import { regionName } from "../model/region-names.ts";
 
 const siteUrl = "https://yield.xyz/";
 const faqUrl = "https://docs.yield.xyz/docs/faqs";
@@ -83,20 +84,6 @@ export const helpTitles = (
     }
   }
 };
-
-/** The region code's subdivision name, from the lazily loaded ISO list. */
-const regionName = (regionCode: string) =>
-  Effect.tryPromise(() => import("../model/region-iso-3166-codes.ts")).pipe(
-    Effect.map(({ countries }): string | null => {
-      const regions: Readonly<
-        Record<string, Readonly<{ subdivisionName: string }>>
-      > = countries;
-      return Object.hasOwn(regions, regionCode)
-        ? (regions[regionCode]?.subdivisionName ?? null)
-        : null;
-    }),
-    Effect.orElseSucceed(() => null)
-  );
 
 type H = Html.H<typeof HelpDialogMessage.Type>;
 
@@ -186,7 +173,9 @@ export const HelpDialog = Html.component({
             "region-name",
             props.content.geoBlock.regionCode,
             (regionCode) =>
-              Stream.fromEffect(regionName(regionCode)).pipe(
+              Stream.fromEffect(
+                regionName(regionCode).pipe(Effect.orElseSucceed(() => null))
+              ).pipe(
                 Stream.map((name) => HelpDialogMessage.ResolvedRegion({ name }))
               )
           ),

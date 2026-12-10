@@ -21,7 +21,6 @@
     "pnpm-lock.yaml",
     // Written by release-please.
     "**/CHANGELOG.md",
-    "**/region-iso-3166-codes.ts",
     "**/@dedot/api/chaintypes/substrate/tx.d.ts"
   ]
 }

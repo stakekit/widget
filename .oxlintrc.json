@@ -79,7 +79,6 @@
     "**/.angular",
     "**/.vitest",
     ".repos",
-    ".pnpm-store",
-    "**/region-iso-3166-codes.ts"
+    ".pnpm-store"
   ]
 }
