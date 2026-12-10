@@ -165,6 +165,16 @@ const languageOf = (host: HostInput) =>
   typeof host.language === "string" ? host.language : undefined;
 
 /**
+ * Logs what the element reports to the host about its configuration, as the
+ * old widget logged it (spec §2: logging stays).
+ */
+const logIssues = (
+  log: Effect.Effect<void>,
+  event: string,
+  issues: ReadonlyArray<ConfigurationIssue>
+): void => Effect.runSync(log.pipe(Effect.annotateLogs({ event, issues })));
+
+/**
  * `<yield-widget>` (spec §2, ADR draft 0016): the widget's own element over
  * `BrowserHost.mountEffect`, rendering into an open shadow root without focus
  * delegation.
@@ -381,12 +391,12 @@ export class YieldWidgetElement extends HTMLElement {
     dispatchHostEvent(this, type, detail);
   }
 
-  /** Dispatches a warning once per Widget Instance. */
-  #warn(warning: ConfigurationIssue) {
+  /** Whether a warning is new to this Widget Instance, which notes it. */
+  #isNew(warning: ConfigurationIssue) {
     const key = `${warning.path}\n${warning.message}`;
-    if (this.#reported.has(key)) return;
+    if (this.#reported.has(key)) return false;
     this.#reported.add(key);
-    this.#dispatch("yield-config-warning", warning);
+    return true;
   }
 
   #flush() {
@@ -414,13 +424,40 @@ export class YieldWidgetElement extends HTMLElement {
       this.#dispatch("yield-config-error", { issues: check.issues });
       // An update is rejected whole; a Widget Instance keeps what it applied.
       if (this.#configuration === undefined) {
+        logIssues(
+          Effect.logError("Initial Widget Configuration is invalid"),
+          "invalid_initial_widget_configuration",
+          check.issues
+        );
         this.#render({ _tag: "Unavailable", language: languageOf(this.#host) });
+      } else {
+        logIssues(
+          Effect.logWarning("Widget Configuration update rejected"),
+          "invalid_widget_configuration_update",
+          check.issues
+        );
       }
       return;
     }
-    for (const warning of check.warnings) this.#warn(warning);
+    // Each warning once per Widget Instance.
+    const warnings = check.warnings.filter((warning) => this.#isNew(warning));
+    for (const warning of warnings) {
+      this.#dispatch("yield-config-warning", warning);
+    }
+    if (warnings.length > 0) {
+      logIssues(
+        Effect.logWarning("Host Configuration values ignored"),
+        "widget_configuration_values_ignored",
+        warnings
+      );
+    }
     if (check.errors.length > 0) {
       this.#dispatch("yield-config-error", { issues: check.errors });
+      logIssues(
+        Effect.logWarning("Widget Configuration changes rejected"),
+        "widget_configuration_changes_rejected",
+        check.errors
+      );
     }
     this.#configuration ??= {
       host: check.host,

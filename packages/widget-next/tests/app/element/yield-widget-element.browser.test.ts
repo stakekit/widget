@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { defineYieldWidget } from "../../../src/app/element/define.ts";
 import {
@@ -252,6 +252,48 @@ describe("Invalid initial Host Configuration", () => {
       widget.root.querySelector('[data-testid="widget-unavailable"]')
     ).toBeNull();
     expect(widget.frame()?.dataset.layout).toBe("Compact");
+  });
+});
+
+describe("logging", () => {
+  /** The messages logged while `run` runs. */
+  const logged = async (run: () => Promise<void>) => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await run();
+      return log.mock.calls.map((args) => args.join(" "));
+    } finally {
+      log.mockRestore();
+    }
+  };
+
+  it("logs an invalid initial Host Configuration as an error", async () => {
+    const lines = await logged(async () => {
+      await mountYieldWidget({ ...base, borrowEnabled: true });
+    });
+
+    expect(lines).toContainEqual(
+      expect.stringMatching(/ERROR .*Initial Widget Configuration is invalid/)
+    );
+  });
+
+  it("logs rejected updates and ignored values as warnings", async () => {
+    const widget = await mountYieldWidget(base);
+
+    const lines = await logged(async () => {
+      await widget.update({ yieldGrouping: "nested" as "flat" });
+      await widget.update({ yieldGrouping: undefined, apiKey: "other" });
+      await widget.update({
+        apiKey: "key",
+        appearance: { colors: { light: { accent: 4 } } },
+      });
+    });
+
+    expect(lines).toEqual([
+      expect.stringMatching(/WARN .*Widget Configuration update rejected/),
+      expect.stringMatching(/WARN .*Host Configuration values ignored/),
+      expect.stringMatching(/WARN .*Host Configuration values ignored/),
+    ]);
   });
 });
 
