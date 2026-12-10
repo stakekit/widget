@@ -449,52 +449,37 @@ the API key. Add the same JSX type file.
 
 ### Angular
 
-Add `CUSTOM_ELEMENTS_SCHEMA` to the component that renders the element, and
-import `/define` in `main.ts`:
+Install `@stakekit/widget-angular` (Angular 17.3 or newer) and import
+`YieldWidgetDirective` where you render `<yield-widget>`. The directive
+defines the element when imported, declares every configuration field as a
+typed input and every `yield-*` event as an output emitting its `detail`
+(`(chainState)`, `(track)`, `(pageView)`, …), and exports `switchChain` and
+`openHelp` as `yieldWidget`. Strict templates check each binding; no
+`CUSTOM_ELEMENTS_SCHEMA` and no `/define` import.
 
 ```ts
-// Defines <yield-widget> on import, before Angular renders it.
-import "@stakekit/widget/define";
-import { bootstrapApplication } from "@angular/platform-browser";
-
-import { App } from "./app";
-
-bootstrapApplication(App).catch((error: unknown) => {
-  console.error(error);
-});
-```
-
-```ts
-import {
-  Component,
-  computed,
-  CUSTOM_ELEMENTS_SCHEMA,
-  signal,
-} from "@angular/core";
+import { Component, computed, signal } from "@angular/core";
 import {
   EvmChainIds,
   type SKAppearance,
   type SupportedSKChainIds,
-  type YieldWidgetElement,
-  type YieldWidgetEventMap,
+  type YieldWidgetEventDetails,
 } from "@stakekit/widget";
+// Importing the directive defines <yield-widget>.
+import { YieldWidgetDirective } from "@stakekit/widget-angular";
 
 import { demoWallet } from "./demo-wallet";
 
 // Replaced at build time from `VITE_API_KEY` by `ng build --define`.
 declare const SK_API_KEY: string;
 
-type ChainState = YieldWidgetEventMap["yield-chain-state"]["detail"];
-
 @Component({
   selector: "app-root",
-  // <yield-widget> is a custom element: Angular binds its properties and
-  // events as it does a native element's.
-  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  imports: [YieldWidgetDirective],
   template: `
     <label>
       Wallet network
-      <select (change)="selectNetwork(widget, $event)">
+      <select #network (change)="widget.switchChain(+network.value)">
         @for (chainId of chainState()?.chainIds ?? []; track chainId) {
           <option
             [value]="chainId"
@@ -506,14 +491,14 @@ type ChainState = YieldWidgetEventMap["yield-chain-state"]["detail"];
       </select>
     </label>
     <yield-widget
-      #widget
+      #widget="yieldWidget"
       [apiKey]="apiKey"
       layout="dashboard"
       [appearance]="appearance"
       [externalProviders]="wallet()"
-      (yield-chain-state)="onChainState($event)"
-      (yield-track)="log('track', $event)"
-      (yield-page-view)="log('page view', $event)"
+      (chainState)="chainState.set($event)"
+      (track)="log('track', $event)"
+      (pageView)="log('page view', $event)"
     >
       <button
         slot="footer"
@@ -535,25 +520,24 @@ export class App {
   readonly wallet = computed(() =>
     demoWallet(this.walletChain(), (chainId) => this.walletChain.set(chainId))
   );
-  readonly chainState = signal<ChainState | null>(null);
+  readonly chainState = signal<YieldWidgetEventDetails["chainState"] | null>(
+    null
+  );
 
-  selectNetwork(widget: YieldWidgetElement, event: Event) {
-    if (event.target instanceof HTMLSelectElement) {
-      widget.switchChain(Number(event.target.value));
-    }
-  }
-
-  onChainState(event: Event) {
-    this.chainState.set(
-      (event as YieldWidgetEventMap["yield-chain-state"]).detail
-    );
-  }
-
-  log(label: string, event: Event) {
-    console.log(label, (event as CustomEvent).detail);
+  log(label: string, detail: unknown) {
+    console.log(label, detail);
   }
 }
 ```
+
+An input you don't bind leaves its property alone; binding `undefined` clears
+it. Children keep their `slot` attribute, so `slot="chain-picker"` and
+`slot="footer"` fill the element's slots.
+
+Without the wrapper, use the element directly: import
+`@stakekit/widget/define` in `main.ts`, add `CUSTOM_ELEMENTS_SCHEMA` to the
+component's `schemas`, and listen to the `yield-*` events (`$event` is the
+`CustomEvent`).
 
 ### Vue
 

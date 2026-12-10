@@ -67,6 +67,14 @@ widget-vue = [
   "!packages/widget-vue/**/.DS_Store",
   "@group:workspace",
 ]
+# @stakekit/widget-angular; it builds against the built widget.
+widget-angular = [
+  "packages/widget-angular/{src,scripts,tests}/**",
+  "packages/widget-angular/*.{json,ts}",
+  "packages/widget-angular/.oxlintrc.json",
+  "!packages/widget-angular/**/.DS_Store",
+  "@group:widget-build",
+]
 # The example hosts; they bundle the built widget.
 examples = [
   "packages/examples/*/{src,public}/**",
@@ -120,6 +128,7 @@ description = "Formatting, widget, wrapper and workflow lint"
 depends = [
   "lint:format",
   "lint:widget",
+  "lint:widget-angular",
   "lint:widget-svelte",
   "lint:widget-vue",
   "lint:workflows",
@@ -133,7 +142,12 @@ run = "pnpm --recursive run clean"
 
 [tasks.build]
 description = "The package builds and their checks"
-depends = ["build:widget", "build:widget-svelte", "build:widget-vue"]
+depends = [
+  "build:widget",
+  "build:widget-angular",
+  "build:widget-svelte",
+  "build:widget-vue",
+]
 
 [tasks.test]
 description = "Widget unit, browser, dist, journey, wrapper and example-host smoke tests"
@@ -143,6 +157,7 @@ depends = [
   "test:dist",
   "test:journeys",
   "test:smoke",
+  "test:widget-angular",
   "test:widget-svelte",
   "test:widget-vue",
 ]

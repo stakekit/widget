@@ -1,0 +1,11 @@
+{
+  // The fixtures the template-type test compiles with ngc. Not part of the
+  // package's own type check: invalid.ts must fail.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    "types": []
+  },
+  "include": []
+}

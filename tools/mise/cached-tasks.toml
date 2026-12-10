@@ -60,18 +60,48 @@ run = "pnpm --filter @stakekit/widget test:journeys"
 sources = ["@group:widget"]
 outputs = []
 
-# Builds the example hosts (`packages/examples`) against `dist` and loads
-# them in Chromium.
+# Builds the example hosts (`packages/examples`) against `dist` and the
+# wrappers' builds, and loads them in Chromium.
 ["test:smoke"]
-depends = ["build:widget", "build:widget-svelte", "build:widget-vue"]
-wait_for = ["test:browser", "test:dist", "test:journeys"]
+depends = [
+  "build:widget",
+  "build:widget-angular",
+  "build:widget-svelte",
+  "build:widget-vue",
+]
+wait_for = ["test:browser", "test:dist", "test:journeys", "test:widget-angular"]
 run = "pnpm --filter @stakekit/widget test:smoke"
 sources = [
   "@group:widget",
+  "@group:widget-angular",
   "@group:widget-svelte",
   "@group:widget-vue",
   "@group:examples",
 ]
+outputs = []
+
+# @stakekit/widget-angular: regenerates its bindings from the built widget,
+# then builds it with @angular/build:library (partial Ivy).
+["build:widget-angular"]
+depends = ["build:widget"]
+run = "pnpm --filter @stakekit/widget-angular build"
+sources = ["@group:widget-angular"]
+outputs = ["packages/widget-angular/dist"]
+
+# oxlint with type checking, then ngc with strict templates.
+["lint:widget-angular"]
+depends = ["build:widget"]
+run = "pnpm --filter @stakekit/widget-angular lint"
+sources = ["@group:widget-angular"]
+outputs = []
+
+# The directive in Chromium (TestBed through `ng test`) and the
+# template type checks in Node.
+["test:widget-angular"]
+depends = ["build:widget"]
+wait_for = ["test:browser", "test:dist", "test:journeys"]
+run = "pnpm --filter @stakekit/widget-angular test"
+sources = ["@group:widget-angular"]
 outputs = []
 
 # @stakekit/widget-svelte: `.svelte` files and their types (`svelte-package`).

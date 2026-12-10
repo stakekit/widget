@@ -13,6 +13,7 @@
     "@angular/core": "catalog:",
     "@angular/platform-browser": "catalog:",
     "@stakekit/widget": "workspace:*",
+    "@stakekit/widget-angular": "workspace:*",
     "rxjs": "catalog:",
     "tslib": "catalog:"
   },
