@@ -5,11 +5,8 @@
  * the implementation against the hand-written contract.
  */
 import { defineYieldWidget as defineImplementation } from "./app/element/define.ts";
-import { YieldWidgetElement as ElementImplementation } from "./app/element/yield-widget-element.ts";
 import type {
   DefineYieldWidget,
-  YieldWidgetElement as PublicYieldWidgetElement,
-  YieldWidgetElementConstructor,
   YieldWidgetEventNames,
   YieldWidgetProperty,
 } from "./public-api/element.js";
@@ -18,6 +15,7 @@ import { hostConfigurationFields } from "./services/config/host-configuration.ts
 export type {
   DefineYieldWidget,
   YieldWidgetConfigurationIssue,
+  YieldWidgetElement,
   YieldWidgetElementConstructor,
   YieldWidgetEventDetails,
   YieldWidgetEventMap,
@@ -76,12 +74,11 @@ export {
   YieldProviderId,
 } from "./public-api/types.js";
 
-export type YieldWidgetElement = PublicYieldWidgetElement;
-
-/** The `<yield-widget>` class; `defineYieldWidget()` defines it. */
-export const YieldWidgetElement: YieldWidgetElementConstructor =
-  ElementImplementation;
-
+/**
+ * Defines `<yield-widget>` and returns its class. The root exports the
+ * element's type only, re-exported as declared, so the types a wrapper
+ * library emits name it through the package root.
+ */
 export const defineYieldWidget: DefineYieldWidget = defineImplementation;
 
 /**

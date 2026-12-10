@@ -12,7 +12,7 @@ import {
   type SupportedSKChainIds,
   YieldCategory,
   type YieldWidgetConfiguration,
-  YieldWidgetElement,
+  type YieldWidgetElement,
   type YieldWidgetEventMap,
 } from "@stakekit/widget";
 
@@ -79,5 +79,12 @@ element.externalProviders = wallet;
 export const rootValues = {
   category: YieldCategory.Stake,
   definition: defineYieldWidget(),
-  version: YieldWidgetElement.version,
 };
+
+/**
+ * An inferred export that mentions the element, as a framework wrapper's
+ * component does: its declaration must name the type through the root.
+ */
+export const wrapperBinding = () => ({
+  element: document.createElement("yield-widget"),
+});

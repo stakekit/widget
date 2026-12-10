@@ -39,11 +39,11 @@ how you mount the widget, how it reports to you, and how you style it.
 pnpm add @stakekit/widget@^1
 ```
 
-| Entry                                          | What it does                                                                                                                                                                                                          |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@stakekit/widget`                             | No side effects. Types, the constants `EvmChainIds`, `MiscChainIds`, `SubstrateChainIds`, `YieldCategory` and `YieldProviderId`, the `YieldWidgetElement` class and `defineYieldWidget()`, which defines the element. |
-| `@stakekit/widget/define`                      | Defines `<yield-widget>` when imported. Its types register the element in `HTMLElementTagNameMap`, so `document.querySelector("yield-widget")` is typed.                                                              |
-| `dist/yield-widget.js` (a file in the package) | The same as `/define`, as a file for a `<script type="module">` from a CDN. Its chunks load from beside it.                                                                                                           |
+| Entry                                          | What it does                                                                                                                                                                                                                                                                                               |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@stakekit/widget`                             | No side effects. Types, the constants `EvmChainIds`, `MiscChainIds`, `SubstrateChainIds`, `YieldCategory` and `YieldProviderId`, `yieldWidgetProperties` and `yieldWidgetEvents` (what the framework wrappers are built from), and `defineYieldWidget()`, which defines the element and returns its class. |
+| `@stakekit/widget/define`                      | Defines `<yield-widget>` when imported. Its types register the element in `HTMLElementTagNameMap`, so `document.querySelector("yield-widget")` is typed.                                                                                                                                                   |
+| `dist/yield-widget.js` (a file in the package) | The same as `/define`, as a file for a `<script type="module">` from a CDN. Its chunks load from beside it.                                                                                                                                                                                                |
 
 The package has no React peer dependency and ships no framework wrappers or
 React types.

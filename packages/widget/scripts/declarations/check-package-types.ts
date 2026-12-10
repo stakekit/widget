@@ -56,7 +56,11 @@ try {
           lib: ["ES2022", "DOM", "DOM.Iterable"],
           module: resolution === "NodeNext" ? "NodeNext" : "ESNext",
           moduleResolution: resolution,
-          noEmit: true,
+          // Declarations, as a wrapper library emits them: every type the
+          // consumer exports must be nameable through the package exports.
+          declaration: true,
+          emitDeclarationOnly: true,
+          outDir: `./out-${resolution.toLowerCase()}`,
           skipLibCheck: false,
           strict: true,
           target: "ES2022",

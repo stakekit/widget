@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
  * package and the framework wrappers in Node, which has no DOM: importing
  * them must not throw, and defining the element waits for a browser.
  */
-describe("in Node, without a DOM", () => {
+// The first import transforms the whole root graph (seconds), not a hang.
+describe("in Node, without a DOM", { timeout: 60_000 }, () => {
   it("imports the package root", async () => {
     expect(typeof globalThis.HTMLElement).toBe("undefined");
 
