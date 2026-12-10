@@ -1,0 +1,1823 @@
+{
+  "shared": {
+    "amount": "Amount",
+    "clear_search": "Clear search",
+    "search": "Search",
+    "search_tokens": "Search tokens",
+    "search_yields": "Search yields",
+    "insufficient_balance": "Insufficient balance",
+    "confidential": {
+      "decrypt": "Decrypt",
+      "decrypt_to_withdraw": "Your balance is encrypted. Decrypt it to withdraw.",
+      "hidden": "Hidden",
+      "hide": "Hide balance",
+      "hide_all": "Hide balances",
+      "hide_short": "Hide",
+      "masked_amount": "•••• {{symbol}}",
+      "retry": "Retry",
+      "reveal": "Reveal balance",
+      "reveal_all": "Reveal balances",
+      "reveal_all_failed": "Could not reveal the balances. Try again.",
+      "reveal_failed": "Could not reveal the balance. Try again.",
+      "reveal_short": "Reveal",
+      "revealing": "Revealing…"
+    },
+    "stake_kit": "Yield.xyz",
+    "max": "Max",
+    "min": "Min",
+    "fill_minimum": "Fill in the minimum",
+    "available": "available",
+    "yearly": "Yearly",
+    "monthly": "Monthly",
+    "fees": "Fees",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "continue": "Continue",
+    "something_went_wrong": "Something went wrong",
+    "retry": "Try again",
+    "load_failed_description": "Check your connection and try again.",
+    "start_earning": "Start earning",
+    "points": "Points",
+    "learn_more": "Learn more",
+    "change": "Change",
+    "manage_validators": "Manage validators",
+    "back": "Back",
+    "close": "Close",
+    "opens_in_new_tab": "opens in a new tab",
+    "powered_by_label": "Powered by",
+    "widget_sections": "Widget sections"
+  },
+  "errors": {
+    "InvalidArgumentError": {
+      "title": "Invalid argument",
+      "details": "One or more arguments are invalid for this operation",
+      "solution": "Check the submitted information and try again"
+    },
+    "InvalidAddressError": {
+      "title": "Invalid address",
+      "details": "The address is invalid or is not supported by the selected network",
+      "solution": "Check the address and network, then try again"
+    },
+    "BlockHeightUnavailableError": {
+      "title": "Block height unavailable",
+      "details": "The current block height is temporarily unavailable",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "MinimumAmountNotReachedError": {
+      "title": "Minimum amount not reached",
+      "details": "The amount is below the minimum required for this operation",
+      "solution": "Increase the amount and try again"
+    },
+    "MaximumAmountExceededError": {
+      "title": "Maximum amount exceeded",
+      "details": "The amount exceeds the maximum allowed for this operation",
+      "solution": "Reduce the amount and try again"
+    },
+    "DelegationNotActiveError": {
+      "title": "Delegation not active",
+      "details": "The delegation must be active before this operation can be performed",
+      "solution": "Wait for the delegation to become active and try again"
+    },
+    "UnstakeTemporarilyDisabledError": {
+      "title": "Unstaking temporarily disabled",
+      "details": "Unstaking is temporarily unavailable for this yield",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "StakeTemporarilyDisabledError": {
+      "title": "Staking temporarily disabled",
+      "details": "Staking is temporarily unavailable for this yield",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "ValidatorNotActiveError": {
+      "title": "Validator not active",
+      "details": "The selected validator is not currently active",
+      "solution": "Select an active validator and try again"
+    },
+    "FigmentValidatorNotExitableError": {
+      "title": "Validator cannot exit",
+      "details": "The selected validator is not currently eligible to exit",
+      "solution": "Try again when the validator becomes eligible or contact StakeKit support"
+    },
+    "UnauthorizedError": {
+      "title": "Unauthorized request",
+      "details": "This request is not authorized",
+      "solution": "Reconnect the wallet and try again or contact StakeKit support"
+    },
+    "TransactionConstructorNotFound": {
+      "title": "Transaction construction unsupported",
+      "details": "Transactions cannot currently be constructed for this operation",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "ShareConversionDidNotConvergeError": {
+      "title": "Share conversion failed",
+      "details": "The share amount could not be calculated reliably",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "RpcTimeoutError": {
+      "title": "Network request timed out",
+      "details": "The blockchain network did not respond in time",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "ApiUnreachableError": {
+      "title": "Can't reach the server",
+      "details": "The request got no answer. You may be offline, or the service may be temporarily unavailable",
+      "solution": "Check your internet connection and try again"
+    },
+    "WithdrawalLimitExceededError": {
+      "title": "Withdrawal limit exceeded",
+      "details": "The requested amount exceeds the current withdrawal limit",
+      "solution": "Reduce the amount or try again later"
+    },
+    "DecommissionedError": {
+      "title": "Service no longer available",
+      "details": "This staking service has been decommissioned",
+      "solution": "Select another yield or contact StakeKit support"
+    },
+    "SparkPoolFrozenError": {
+      "title": "Spark pool frozen",
+      "details": "The Spark pool is currently frozen and unavailable",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "SparkTokenPairNotFoundError": {
+      "title": "Spark token pair not found",
+      "details": "The specified Spark token pair could not be found",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "Snx420LockupPeriodNotElapsedError": {
+      "title": "Lockup period not complete",
+      "details": "The Synthetix lockup period has not yet elapsed",
+      "solution": "Wait until the lockup period ends and try again"
+    },
+    "ContractFunctionNotFoundError": {
+      "title": "Contract function not found",
+      "details": "The required smart contract function is not available",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "CardanoRewardAddressNotFoundError": {
+      "title": "Reward address not found",
+      "details": "A Cardano reward address could not be found for this account",
+      "solution": "Check the connected account and try again"
+    },
+    "CardanoStakeAccountNotActiveError": {
+      "title": "Stake account not active",
+      "details": "The Cardano stake account is not active",
+      "solution": "Activate the stake account and try again"
+    },
+    "CardanoNoUtxosFoundError": {
+      "title": "No UTXOs found",
+      "details": "No spendable Cardano transaction outputs were found",
+      "solution": "Add funds to the account and try again"
+    },
+    "CosmosAccountNotFoundError": {
+      "title": "Cosmos account not found",
+      "details": "The specified Cosmos account could not be found",
+      "solution": "Check the account and try again or contact StakeKit support"
+    },
+    "TonInvalidAddressError": {
+      "title": "Invalid TON address",
+      "details": "The TON address is invalid",
+      "solution": "Check the address and try again"
+    },
+    "TronInvalidAddressError": {
+      "title": "Invalid Tron address",
+      "details": "The Tron address is invalid",
+      "solution": "Check the address and try again"
+    },
+    "SolanaUnstakeRequiresFullAmountError": {
+      "title": "Full unstake required",
+      "details": "This Solana position can only be unstaked in full",
+      "solution": "Select the full staked amount and try again"
+    },
+    "SolanaUnableToEstimateGasForTransactionError": {
+      "title": "Unable to estimate transaction fee",
+      "details": "The fee for the Solana transaction could not be estimated",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "SolanaTransactionSimulationError": {
+      "title": "Transaction simulation failed",
+      "details": "The Solana transaction failed during simulation",
+      "solution": "Review the transaction and try again or contact StakeKit support"
+    },
+    "SolanaStakeAccountsDeactivationLimitExceeded": {
+      "title": "Stake account deactivation limit exceeded",
+      "details": "Too many Solana stake accounts would need to be deactivated",
+      "solution": "Reduce the amount or number of stake accounts and try again"
+    },
+    "SolanaMarinadeMinStakeUnavailableError": {
+      "title": "Marinade minimum stake unavailable",
+      "details": "The minimum Marinade stake amount is temporarily unavailable",
+      "solution": "Try again later or contact StakeKit support"
+    },
+    "DriftLendingNoDepositsFoundError": {
+      "title": "No Drift deposits found",
+      "details": "No Drift lending deposits were found for this account",
+      "solution": "Check the account and try again"
+    },
+    "DriftLendingUserAccountDoesNotExistError": {
+      "title": "Drift account not found",
+      "details": "A Drift user account does not exist for this wallet",
+      "solution": "Create or initialize the Drift account and try again"
+    },
+    "DriftLendingInsufficientBalanceError": {
+      "title": "Insufficient Drift balance",
+      "details": "The Drift lending balance is insufficient for this operation",
+      "solution": "Reduce the amount or add funds and try again"
+    },
+    "DriftLendingWithdrawalLimitExceededError": {
+      "title": "Drift withdrawal limit exceeded",
+      "details": "The requested amount exceeds the current Drift withdrawal limit",
+      "solution": "Reduce the amount or try again later"
+    },
+    "DriftLendingInsufficientSolForRentError": {
+      "title": "Insufficient SOL for account rent",
+      "details": "There is not enough SOL to fund the account rent required by Drift",
+      "solution": "Add SOL to the account and try again"
+    },
+    "KaminoLendingNoDepositsFoundError": {
+      "title": "No Kamino deposits found",
+      "details": "No Kamino lending deposits were found for this account",
+      "solution": "Check the account and try again"
+    },
+    "KaminoLendingInsufficientBalanceError": {
+      "title": "Insufficient Kamino balance",
+      "details": "The Kamino lending balance is insufficient for this operation",
+      "solution": "Reduce the amount or add funds and try again"
+    },
+    "KaminoLendingInsufficientSolForRentError": {
+      "title": "Insufficient SOL for account rent",
+      "details": "There is not enough SOL to fund the account rent required by Kamino Lending",
+      "solution": "Add SOL to the account and try again"
+    },
+    "KaminoVaultNoDepositsFoundError": {
+      "title": "No Kamino vault deposits found",
+      "details": "No Kamino vault deposits were found for this account",
+      "solution": "Check the account and try again"
+    },
+    "KaminoVaultInsufficientBalanceError": {
+      "title": "Insufficient Kamino vault balance",
+      "details": "The Kamino vault balance is insufficient for this operation",
+      "solution": "Reduce the amount or add funds and try again"
+    },
+    "KaminoVaultInsufficientSolForRentError": {
+      "title": "Insufficient SOL for account rent",
+      "details": "There is not enough SOL to fund the account rent required by Kamino Vaults",
+      "solution": "Add SOL to the account and try again"
+    }
+  },
+  "chain_modal": {
+    "disabled_chain_info": "Add account",
+    "search": "Search networks",
+    "no_results": "No networks found",
+    "groups": {
+      "current": "Current",
+      "networks": "Networks",
+      "testnets": "Testnets"
+    }
+  },
+  "init": {
+    "connect_wallet": "Connect wallet",
+    "ledger_add_account": "Add account"
+  },
+  "wallet_modal": {
+    "account": "Account",
+    "close": "Close",
+    "copy_address": "Copy address",
+    "copied": "Copied!",
+    "confirm": "Confirm in wallet",
+    "confirm_error": "Error switching chain",
+    "wrong_network": "Wrong network detected, switch or disconnect to continue.",
+    "connect_wallet": "Connect wallet",
+    "ecosystems": "Ecosystems",
+    "all_ecosystems": "All",
+    "connection_error": "Couldn't connect to the wallet. Try again.",
+    "wallet_not_available": "This wallet is no longer available. Enable or install its extension and try again.",
+    "disconnect": "Disconnect",
+    "connected_to": "Connected to {{network}}",
+    "other_accounts": "Other accounts",
+    "view_on_explorer": "View on explorer",
+    "network": "Switch networks",
+    "install": "Install",
+    "checking": "Checking",
+    "groups": {
+      "installed": "Installed",
+      "primary": "Primary",
+      "other": "Other"
+    }
+  },
+  "activity": {
+    "list_label": "Activity",
+    "loading_more": "Loading more activity",
+    "copy_hash": "Copy transaction hash",
+    "copied": "Copied",
+    "complete": {
+      "continue": "Continue"
+    },
+    "details": {
+      "canceled": "Cancelled",
+      "collateral_fee": "Collateral fee",
+      "completed": "Completed",
+      "continuation_unavailable": "This action cannot continue because its yield details are unavailable.",
+      "created": "Created",
+      "error_details": "Details",
+      "health_factor": "Health factor",
+      "ltv": "LTV",
+      "market": "Market",
+      "network": "Network",
+      "origination_fee": "Origination fee",
+      "provider": "Provider",
+      "status": "Status",
+      "unavailable_description": "This action does not exist or belongs to another wallet.",
+      "unavailable_title": "Activity unavailable",
+      "validators_one": "Validator",
+      "validators_other": "Validators",
+      "view_on_explorer": "View on explorer"
+    },
+    "errors": {
+      "contract_rejected": "The contract rejected this transaction",
+      "insufficient_funds": "Not enough funds to pay the network fee",
+      "network": "The transaction failed on the network",
+      "nonce": "The transaction was replaced or out of order",
+      "out_of_gas": "The transaction ran out of gas",
+      "cancelled_in_wallet": "Cancelled in wallet"
+    },
+    "groups": {
+      "today": "Today",
+      "yesterday": "Yesterday"
+    },
+    "review": {
+      "transactions": "Transactions",
+      "continue": "Continue",
+      "in_progress": "In progress",
+      "confirmed": "Confirmed",
+      "not_submitted": "Not submitted",
+      "transactions_all_confirmed_one": "{{count}} · confirmed",
+      "transactions_all_confirmed_other": "{{count}} · all confirmed",
+      "transactions_failed_one": "{{count}} failed",
+      "transactions_failed_other": "{{count}} failed",
+      "transactions_in_progress_one": "{{count}} in progress",
+      "transactions_in_progress_other": "{{count}} in progress",
+      "view_transaction": "View {{type}} transaction"
+    },
+    "empty_title": "No activity yet",
+    "empty_description": "Your deposits, withdrawals and claims will show here.",
+    "filter_empty_title": "No activity of this type",
+    "load_failed_title": "Couldn't load your activity",
+    "loading": "Loading activity",
+    "item": {
+      "deposited": "Deposited {{token}}",
+      "deposited_without_token": "Deposited",
+      "deposit": "Deposit {{token}}",
+      "deposit_without_token": "Deposit",
+      "deposit_submitted": "{{token}} deposit submitted",
+      "deposit_submitted_without_token": "Deposit submitted",
+      "deposit_canceled": "{{token}} deposit cancelled",
+      "deposit_canceled_without_token": "Deposit cancelled",
+      "withdrew": "Withdrew {{token}}",
+      "withdrew_without_token": "Withdrew",
+      "withdraw": "Withdraw {{token}}",
+      "withdraw_without_token": "Withdraw",
+      "private_withdrawal_requested": "{{token}} private withdrawal requested",
+      "private_withdrawal_requested_without_token": "Private withdrawal requested",
+      "private_withdrawal_canceled": "{{token}} private withdrawal cancelled",
+      "private_withdrawal_canceled_without_token": "Private withdrawal cancelled",
+      "instant_withdrawal_finalized": "{{token}} instant withdrawal finalized",
+      "instant_withdrawal_finalized_without_token": "Instant withdrawal finalized",
+      "rewards": "Rewards",
+      "generic": "{{action}} {{token}}",
+      "generic_without_token": "{{action}}",
+      "borrow": {
+        "supply": "Supplied {{token}}",
+        "supply_without_token": "Supplied",
+        "borrow": "Borrowed {{token}}",
+        "borrow_without_token": "Borrowed",
+        "supplyAndBorrow": "Supplied and borrowed {{token}}",
+        "supplyAndBorrow_without_token": "Supplied and borrowed",
+        "repay": "Repaid {{token}}",
+        "repay_without_token": "Repaid",
+        "withdraw": "Withdrew {{token}}",
+        "withdraw_without_token": "Withdrew",
+        "enableCollateral": "Enabled {{token}} as collateral",
+        "enableCollateral_without_token": "Enabled collateral",
+        "disableCollateral": "Disabled {{token}} as collateral",
+        "disableCollateral_without_token": "Disabled collateral"
+      },
+      "borrow_in_progress": {
+        "supply": "Supply {{token}}",
+        "supply_without_token": "Supply",
+        "borrow": "Borrow {{token}}",
+        "borrow_without_token": "Borrow",
+        "supplyAndBorrow": "Supply and borrow {{token}}",
+        "supplyAndBorrow_without_token": "Supply and borrow",
+        "repay": "Repay {{token}}",
+        "repay_without_token": "Repay",
+        "withdraw": "Withdraw {{token}}",
+        "withdraw_without_token": "Withdraw",
+        "enableCollateral": "Enable {{token}} as collateral",
+        "enableCollateral_without_token": "Enable collateral",
+        "disableCollateral": "Disable {{token}} as collateral",
+        "disableCollateral_without_token": "Disable collateral"
+      }
+    },
+    "time": {
+      "now": "just now",
+      "minutes_ago": "{{count}}m ago",
+      "hours_ago": "{{count}}h ago",
+      "ended": "Ended {{time}}"
+    },
+    "status": {
+      "awaiting_settlement": "Awaiting settlement",
+      "canceled": "Cancelled",
+      "completed": "Completed",
+      "created": "Created",
+      "expired": "Expired",
+      "failed": "Failed",
+      "in_progress": "In progress",
+      "processing": "Processing",
+      "stale": "Stale"
+    },
+    "showing_count": "Showing {{showing}} of {{total}}",
+    "filters": {
+      "label": "Filter activity",
+      "all": "All",
+      "stake": "Stake",
+      "defi": "DeFi",
+      "rwa": "RWA",
+      "borrow": "Borrow",
+      "other": "Other"
+    },
+    "connect_wallet": "Connect wallet to see your activity"
+  },
+  "campaign": {
+    "label": "Campaign",
+    "label_upcoming": "Upcoming",
+    "details_link": "Details",
+    "time": {
+      "upcoming": "Starts {{date}}",
+      "paused": "Paused · ends {{date}}",
+      "active": "Ends {{date}}"
+    },
+    "strip": {
+      "upcoming_note": "The campaign starts on {{date}}. Rewards build up from that day.",
+      "paused_note": "Rewards are paused. Rewards you've earned are kept."
+    },
+    "rate": {
+      "up_to": "Up to {{rate}}",
+      "up_to_from": "Up to {{rate}} from {{date}}",
+      "from": "From {{date}}",
+      "paused": "Paused",
+      "incentive": "+{{rate}}",
+      "incentive_from": "+{{rate}} from {{date}}"
+    },
+    "tip": {
+      "total": "Total",
+      "total_today": "Total today",
+      "incentive": "Campaign rate"
+    },
+    "metric": {
+      "active": "Incl. +{{rate}} campaign",
+      "upcoming": "+{{rate}} from {{date}}",
+      "paused": "Campaign paused"
+    },
+    "footer": {
+      "active": "Extra campaign rewards, {{payment}} until {{date}}.",
+      "upcoming": "Extra campaign rewards from {{start}} until {{end}}, {{payment}}.",
+      "paused": "Campaign rewards are paused. Rewards you've earned so far are kept.",
+      "active_sponsor": "{{sponsor}} adds extra rewards, {{payment}} until {{date}}.",
+      "upcoming_sponsor": "{{sponsor}} adds extra rewards from {{start}} until {{end}}, {{payment}}.",
+      "paused_sponsor": "{{sponsor}} campaign rewards are paused. Rewards you've earned so far are kept."
+    },
+    "payment": {
+      "compound": "paid {{cadence}} into your position",
+      "normal": "paid {{cadence}} in {{symbol}}",
+      "compound_no_cadence": "paid into your position",
+      "normal_no_cadence": "paid in {{symbol}}"
+    },
+    "cadence": {
+      "daily": "daily",
+      "weekly": "weekly",
+      "six_hourly": "every 6 hours",
+      "end_of_campaign": "at the end of the campaign",
+      "monthly": "monthly"
+    },
+    "frequency": {
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "six_hourly": "Every 6 hours",
+      "end_of_campaign": "At campaign end",
+      "monthly": "Monthly"
+    },
+    "offer": {
+      "text": "Earn up to {{rate}} {{rateType}} with boosted rewards on {{name}}.",
+      "text_provider": "Earn up to {{rate}} {{rateType}} with boosted rewards on {{provider}}'s {{name}}.",
+      "switch": "Switch"
+    },
+    "section": {
+      "title": "Campaign",
+      "payouts_compound": "{{frequency}}, added to your position",
+      "payouts_normal": "{{frequency}}, in {{symbol}}",
+      "payouts_compound_unscheduled": "Added to your position",
+      "payouts_normal_unscheduled": "In {{symbol}}",
+      "notice_upcoming": "Starts {{date}}. Until then you earn this yield's own rate.",
+      "notice_paused": "Paused. No new rewards build up for now. Rewards you've already earned are kept."
+    },
+    "details": {
+      "progress": "Campaign progress",
+      "payouts": "Payouts",
+      "next_payout": "Next payout planned {{date}}",
+      "first_payout": "First payout after the start",
+      "payouts_resume": "Payouts resume when the campaign resumes",
+      "reward_token": "Reward token",
+      "funded_by": "Funded by {{sponsor}}",
+      "terms": "Read the campaign terms",
+      "minimum": "Campaign minimum",
+      "minimum_caption": "Counts your whole position in this yield",
+      "cap": "Reward cap per wallet",
+      "cap_caption": "Above the cap, the yield's own rate applies"
+    },
+    "entry": {
+      "below_minimum": "Stake {{shortfall}} more to earn campaign rewards. The campaign minimum is {{minimum}} in this yield.",
+      "below_minimum_deposit": "Deposit {{shortfall}} more to earn campaign rewards. The campaign minimum is {{minimum}} in this yield."
+    },
+    "rewards": {
+      "title": "Campaign rewards",
+      "earned_line": "Campaign rewards earned",
+      "total_earned": "Total earned",
+      "paid_out": "Paid out",
+      "pending": "Pending",
+      "final_payout": "Final payout",
+      "paused_caption": "Paused. Earned rewards are kept",
+      "notice": {
+        "paused": "The campaign is paused, so no new rewards build up. What you've earned stays yours.",
+        "final_payout": "This campaign has ended. Your final payout is on its way, and your position keeps earning this yield's own rate.",
+        "paid_out": "This campaign has ended and all its rewards are paid out. Your position keeps earning this yield's own rate.",
+        "over_cap": "Only the first {{cap}} earns campaign rewards. The other {{rest}} still earns this yield's own rate.",
+        "below_minimum_title": "Not earning campaign rewards yet",
+        "below_minimum": "Deposit {{shortfall}} more to start earning. Campaign rewards need at least {{minimum}} in this position.",
+        "below_minimum_unknown": "This position holds less than the campaign's minimum, so it isn't earning campaign rewards yet.",
+        "not_eligible_title": "Not eligible for campaign rewards",
+        "not_eligible": "This wallet isn't earning campaign rewards. If you think this is a mistake, contact support.",
+        "not_eligible_earn": "This wallet can't earn campaign rewards. Your deposit will still earn this yield's own rate.",
+        "unavailable": "Campaign rewards can't be loaded right now. Your rewards are safe and keep building up.",
+        "retry": "Try again"
+      },
+      "compound_payouts": "Payouts are added to your position as {{symbol}}. {{amount}} of your balance came from campaign rewards.",
+      "payouts": {
+        "recent": "Recent payouts",
+        "all": "All payouts ({{count}})",
+        "show_all": "Show all {{count}}",
+        "show_less": "Show less",
+        "show_more": "Show more",
+        "pending": "Pending",
+        "unavailable": "Payouts can't be loaded right now.",
+        "retry": "Load payouts again"
+      },
+      "row_not_earning": "Not earning",
+      "row_below_minimum": "Below the minimum"
+    },
+    "selector": {
+      "paused": "Rewards paused",
+      "upcoming": "Starts {{date}}",
+      "incentive": "+{{rate}} campaign"
+    }
+  },
+  "details": {
+    "earn": "Earn",
+    "earn_with": "Earn with",
+    "yield_strategy": "Yield strategy",
+    "via": "via {{providerName}}",
+    "amount_error": {
+      "above_maximum": "Enter at most {{amount}} {{symbol}}",
+      "balance_below_minimum": "You need at least {{amount}} {{symbol}} to stake",
+      "balance_below_minimum_deposit": "You need at least {{amount}} {{symbol}} to deposit",
+      "below_minimum": "Enter at least {{amount}} {{symbol}}",
+      "no_balance": "You have no {{symbol}} to stake",
+      "no_balance_deposit": "You have no {{symbol}} to deposit"
+    },
+    "cta_blocker": {
+      "above_maximum": "Above maximum",
+      "below_minimum": "Below minimum",
+      "enter_amount": "Enter an amount",
+      "insufficient_token": "Insufficient {{symbol}}",
+      "select_provider": "Select a provider",
+      "select_validator": "Select a validator",
+      "verify_identity": "Verify identity first",
+      "yield_closed": "Closed to deposits"
+    },
+    "network_fee": {
+      "estimate": "Network fee ≈ {{fee}}",
+      "estimate_unknown": "Network fee —",
+      "max_reserve": "Max leaves {{amount}} {{symbol}} for network fees",
+      "max_reserve_unstated": "Max leaves some {{symbol}} for network fees"
+    },
+    "kyc_gate": {
+      "check_status": "Check status",
+      "modal": {
+        "title": "Complete verification",
+        "close": "Close verification",
+        "iframe_title": "KYC verification"
+      },
+      "checking": {
+        "title": "Confirming your verification status...",
+        "body": "Almost done. We're re-checking your {{providerName}} status now. This usually takes a few seconds.",
+        "body_fallback": "Almost done. We're re-checking your verification status now. This usually takes a few seconds."
+      },
+      "start_kyc": {
+        "title": "Identity verification required",
+        "body": "{{providerName}} requires a one-time identity check before you can hold this RWA. Verification is hosted by {{providerName}}. Yield.xyz never sees your data.",
+        "body_fallback": "This RWA requires a one-time identity check before you can hold it. Verification is hosted by the provider. Yield.xyz never sees your data.",
+        "cta": "Verify your identity"
+      },
+      "pending": {
+        "title": "Your verification is under review",
+        "body": "{{providerName}} is reviewing your submission. This typically takes a few minutes but can take up to 24 hours.",
+        "body_fallback": "Your verification is under review. This typically takes a few minutes but can take up to 24 hours."
+      },
+      "rejected": {
+        "title": "Verification not approved",
+        "body": "{{providerName}} could not approve this wallet for this yield. Contact {{providerName}} support for next steps.",
+        "body_fallback": "This wallet is not approved for this yield. Contact the provider for next steps.",
+        "cta": "Open provider"
+      },
+      "unknown": {
+        "title": "Verification status unavailable",
+        "body": "We could not confirm your {{providerName}} verification status. Check again before continuing.",
+        "body_fallback": "We could not confirm your verification status. Check again before continuing."
+      }
+    },
+    "rewards": {
+      "receive": "You'll receive <symbols1></symbols1> via",
+      "receive_output": "You'll receive",
+      "yearly": "Estimated yearly earnings",
+      "usd_per_year": "+{{amount}} / yr"
+    },
+    "tron_resources": {
+      "label": "Resource",
+      "placeholder": "Select resource"
+    },
+    "risk": {
+      "title": "Risk rating",
+      "rated_by": "Rated by {{source}}",
+      "scale": {
+        "credora": "Credora grades how likely a deposit is to lose 1% or more within a year, from A+, the lowest risk, to D, the highest.",
+        "staking_rewards": "Staking Rewards grades a provider's operations, reliability and security, from AAA, the strongest, to D, the riskiest.",
+        "other": "{{source}} grades risk with letters: A is the lowest risk, and each later letter means more."
+      },
+      "grade": {
+        "positive": "{{rating}} is one of its lowest-risk grades.",
+        "warning": "{{rating}} is a middle grade: moderate risk.",
+        "danger": "{{rating}} is a low grade: high risk."
+      },
+      "not_a_guarantee": "A rating is an independent opinion, not a guarantee against loss.",
+      "methodology": "How {{source}} rates",
+      "info_aria_label": "Risk rating details",
+      "badge": "Risk {{rating}}",
+      "sources": {
+        "credora": "Credora",
+        "staking_rewards": "Staking Rewards"
+      }
+    },
+    "no_opportunities": "No yield opportunities for this token",
+    "load_failed_title": "Couldn't load yields",
+    "selected_validators_one": "{{providerName}}",
+    "selected_validators_other": "{{providerName}} + {{count}} more",
+    "selected_validators_summary_other": "{{providerName}} and others",
+    "confidential_incentives": "See incentives and delegation options for this vault on Zama. <link0>Learn more</link0>.",
+    "lockup_period_one": "Minimum lock-up time is {{count}} day.",
+    "lockup_period_other": "Minimum lock-up time is {{count}} days.",
+    "native_staking": {
+      "earn_after_warmup_one": "You'll start earning {{count}} day after you supply your assets.",
+      "earn_after_warmup_other": "You'll start earning {{count}} days after you supply your assets.",
+      "earn_rewards_auto": "Earned rewards are distributed each {{rewardSchedule}} and accrue to your position automatically.",
+      "earn_rewards_manual": "Earned rewards are distributed each {{rewardSchedule}} and need to be claimed manually. Your earnings compound if you claim and restake quickly.",
+      "unstake_time_immediately": "When unstaking, your assets will be available immediately.",
+      "unstake_time_one": "When unstaking, it takes {{count}} day for your tokens to be available.",
+      "unstake_time_other": "When unstaking, it takes {{count}} days for your tokens to be available."
+    },
+    "vault": {
+      "description": "When you deposit {{stakeToken}} you'll receive {{depositToken}}. You can trade this liquid asset at any time.",
+      "description_with_fee_configuration": "When you deposit {{stakeToken}} you'll receive {{depositToken}}. This token accumulates yield and represents your share in the vault.",
+      "description_ethena_usde": "When you deposit {{stakeToken}} you'll receive {{depositToken}}.",
+      "description_confidential": "When you deposit {{stakeToken}} you'll receive {{depositToken}}. Your balance stays encrypted on-chain.",
+      "description_without_receipt": "Deposit {{stakeToken}} to earn yield.",
+      "description_without_receipt_with_fee_configuration": "Your {{stakeToken}} deposit accumulates yield and represents your share in the vault.",
+      "description_without_receipt_confidential": "Deposit {{stakeToken}} to earn yield. Your balance stays encrypted on-chain.",
+      "earn_after_batch": "You'll start earning once the batcher settles your deposit in the next batch.",
+      "earn_after_batch_imminent": "You'll start earning once the batcher settles your deposit in the next batch, due any moment.",
+      "earn_after_batch_timed": "You'll start earning once the batcher settles your deposit in the next batch, in {{duration}}.",
+      "earn_after_warmup_one": "You'll start earning {{count}} day after you supply your assets.",
+      "earn_after_warmup_other": "You'll start earning {{count}} days after you supply your assets.",
+      "earn_yield_auto": "Earned yield is updated each {{rewardSchedule}} and accrues automatically.",
+      "earn_yield_manual": "Earned yield is updated each {{rewardSchedule}} and needs to be claimed manually.",
+      "withdrawn_time_immediately": "After withdrawing, your assets will be available immediately.",
+      "withdrawn_time_one": "After withdrawing, your assets will be available in {{count}} day.",
+      "withdrawn_time_other": "After withdrawing, your assets will be available in {{count}} days.",
+      "withdrawn_time_confidential": "Withdraw privately when the next batch settles, or instantly with a public amount.",
+      "withdrawn_time_confidential_imminent": "Withdraw privately when the next batch settles, due any moment, or instantly with a public amount.",
+      "withdrawn_time_confidential_timed": "Withdraw privately when the next batch settles in {{duration}}, or instantly with a public amount."
+    },
+    "lend": {
+      "description": "When you supply {{stakeToken}} you'll receive {{rewardTokens}}. You can borrow against the supplied assets on {{providerName}}.",
+      "description_with_fee_configuration": "When you supply {{stakeToken}} you'll receive {{rewardTokens}}. This token accumulates yield and represents your share in the vault.",
+      "description_compound": "When you supply {{stakeToken}} you'll receive {{rewardTokens}}.",
+      "description_without_receipt": "Supply {{stakeToken}} to earn interest. You can borrow against the supplied assets on {{providerName}}.",
+      "description_without_receipt_with_fee_configuration": "Your supplied {{stakeToken}} accumulates yield and represents your share in the vault.",
+      "description_compound_without_receipt": "Supply {{stakeToken}} to earn interest.",
+      "earn_after_warmup_one": "You'll start earning {{count}} day after you supply your assets.",
+      "earn_after_warmup_other": "You'll start earning {{count}} days after you supply your assets.",
+      "earn_interest_auto": "Earned interest is distributed each {{rewardSchedule}} and accrues automatically.",
+      "earn_interest_manual": "Earned interest is distributed each {{rewardSchedule}} and needs to be claimed manually.",
+      "withdrawn_time_immediately": "Upon withdrawing, your assets will be available immediately.",
+      "withdrawn_time_one": "After withdrawing, your assets will be available in {{count}} day.",
+      "withdrawn_time_other": "After withdrawing, your assets will be available in {{count}} days."
+    },
+    "restake": {
+      "description": "When you deposit {{stakeToken}} you'll receive {{rewardTokens}}. You can trade this liquid asset at any time.",
+      "description_without_receipt": "Deposit {{stakeToken}} to earn restaking rewards.",
+      "earn_after_warmup_one": "You'll start earning {{count}} day after you stake.",
+      "earn_after_warmup_other": "You'll start earning {{count}} days after you stake.",
+      "earn_rewards_auto": "Earned rewards are distributed each {{rewardSchedule}} and accrue to your position automatically.",
+      "earn_rewards_manual": "Earned rewards are distributed each {{rewardSchedule}} and need to be claimed manually.",
+      "unstake_time_immediately": "When unstaking, your assets will be available immediately.",
+      "unstake_time_one": "When unstaking, it takes {{count}} day for your tokens to be available.",
+      "unstake_time_other": "When unstaking, it takes {{count}} days for your tokens to be available.",
+      "withdrawn_not_available": "Withdrawals aren't available at the moment. To exit your position, you can sell {{rewardTokens}} any time on DEXs.",
+      "withdrawn_not_available_without_receipt": "Withdrawals aren't available at the moment."
+    },
+    "extra_tezos": "You can use or send staked XTZ as normal.",
+    "opportunity_search_title": "Select a yield",
+    "opportunities_no_results": "No yields found",
+    "opportunity_item_subtitle_no_network": "via {{provider}}",
+    "opportunity_item_tvl": "TVL {{amount}}",
+    "yield_sort": {
+      "label": "Sort yields",
+      "recommended": "Recommended",
+      "reward_rate": "Highest rate",
+      "tvl": "Highest TVL",
+      "risk": "Lowest risk"
+    },
+    "validator_search_title_one": "Select validator",
+    "validator_search_title_other": "Select validators",
+    "provider_search_title": "Select provider",
+    "tabs": {
+      "earn": "Earn",
+      "positions": "Manage",
+      "activity": "Activity"
+    },
+    "validators_preferred": "Preferred",
+    "validators_other": "All validators",
+    "validators_view_all": "View all",
+    "validators_inactive": "Inactive",
+    "validators_jailed": "Jailed",
+    "validators_empty": "No validators available",
+    "validators_no_results": "No validators found",
+    "validators_loading": "Loading validators",
+    "validators_staked_balance": "Validator stake",
+    "validators_remove": "Remove {{name}}",
+    "validator_meta": {
+      "commission": "{{value}} commission",
+      "staked": "{{amount}} staked"
+    },
+    "validators_voting_power": "Voting power",
+    "validators_address": "Address",
+    "validators_comission": "Commission",
+    "validators_website": "Website",
+    "validators_nominator_count": "Nominator count",
+    "validators_subnet_name": "Subnet name",
+    "validators_market_cap": "Market cap",
+    "validators_token_symbol": "Token symbol",
+    "apy_composition": {
+      "title": "APY composition",
+      "native": "Native APY",
+      "native_apr": "Native APR",
+      "protocol_incentive": "Protocol incentive APY",
+      "protocol_incentive_apr": "Protocol incentive APR",
+      "campaign": "Campaign APY",
+      "campaign_apr": "Campaign APR",
+      "total": "Total APY",
+      "total_apr": "Total APR",
+      "up_to": "Up to {{value}}"
+    }
+  },
+  "split_view": {
+    "details": "Details"
+  },
+  "tabs": {
+    "earn": "Earn",
+    "stake": "Stake",
+    "defi": "DeFi",
+    "rwa": "RWA",
+    "borrow": "Borrow",
+    "manage": "Manage",
+    "activity": "Activity"
+  },
+  "positions": {
+    "sections": {
+      "stake": "Staking",
+      "defi": "DeFi",
+      "rwa": "RWA",
+      "borrow": "Borrow"
+    },
+    "my_positions": "My positions",
+    "active_one": "{{count}} active",
+    "active_other": "{{count}} active",
+    "connect_wallet_prompt": "Connect wallet to see your positions",
+    "partial_error": "Some positions could not be loaded.",
+    "title": "My positions",
+    "via_one": "via {{providerName}}",
+    "via_other": "via {{providerName}} + {{count}} more",
+    "connect_wallet_manage": "Connect wallet to manage your positions",
+    "empty_title": "No positions yet",
+    "empty_description": "Start earning and your positions will show here.",
+    "load_failed_title": "Couldn't load your positions",
+    "loading": "Loading positions",
+    "rewards_to_claim": "Rewards to claim",
+    "ready_to_withdraw": "Ready to withdraw",
+    "ready_to_unlock": "Ready to unlock",
+    "locked_balance": "Locked balance",
+    "action_required": "Action required",
+    "attention_count_one": "{{count}} action to take",
+    "attention_count_other": "{{count}} actions to take",
+    "in_progress": "In progress",
+    "search_for_validators": "Search for validators by address or name"
+  },
+  "earn_details": {
+    "empty": "Select a yield to see details",
+    "apy": "APY",
+    "tvl": "TVL",
+    "risk": "Risk",
+    "min_stake": "Min stake",
+    "minimum_subscription": "Minimum subscription",
+    "status": "Status",
+    "active": "Active",
+    "kyc": "KYC",
+    "native": "Native",
+    "pooled": "Pooled",
+    "auto_compound": "Auto-compound",
+    "reward_rate": "Reward rate",
+    "about": "About",
+    "read_docs": "Read the integration docs",
+    "chart_history": "{{chart}} history",
+    "chart_period": "{{chart}} period",
+    "period_1m": "1M",
+    "period_3m": "3M",
+    "period_1y": "1Y",
+    "period_all": "ALL",
+    "no_chart_data": "No chart data",
+    "chart_data_to": "Data to {{date}}",
+    "tvl_in_token": "≈ {{amount}}",
+    "reward_token": "Reward token",
+    "yield_bearing_reward_token": "{{symbol}} (yield-bearing)",
+    "price_per_share": "Price per share",
+    "capacity": "Capacity",
+    "capacity_used": "{{amount}} deposited",
+    "capacity_remaining": "{{amount}} available",
+    "capacity_full": "Full",
+    "capacity_unlimited": "Unlimited",
+    "capacity_unknown": "Limit unavailable",
+    "type": "Type",
+    "reward_schedule": "Reward schedule",
+    "cooldown": "Redemption time",
+    "cooldown_days_one": "{{count}} day",
+    "cooldown_days_other": "{{count}} days",
+    "daily_batch": "Daily batch · {{time}} {{timezone}}",
+    "warmup": "Warmup",
+    "lockup": "Lockup",
+    "withdrawal": "Withdrawal",
+    "reward_claiming": "Reward claiming",
+    "average_position": "Avg position",
+    "fee_per_year": "{{fee}} / yr",
+    "fee_of_earnings": "{{fee}} of earnings",
+    "vault": "Vault",
+    "asset": "Asset ({{symbol}})",
+    "instant": "Instant",
+    "no_minimum": "No minimum",
+    "available": "Available",
+    "unavailable": "Unavailable",
+    "kyc_required": "KYC required",
+    "auto_compounding": "Auto-compounding",
+    "manual": "Manual"
+  },
+  "borrow": {
+    "review_actions": {
+      "borrow": "Review borrow",
+      "repay": "Review repayment",
+      "supply": "Review supply",
+      "withdraw": "Review withdrawal"
+    },
+    "enter_amounts": "Enter amounts",
+    "connect_title": "Connect wallet",
+    "connect_description": "Connect a wallet to view borrow markets and start a borrow action.",
+    "unsupported_network": "Unsupported network",
+    "unsupported_network_description": "Switch to a supported network to view borrow markets and positions.",
+    "switch_network": "Switch network",
+    "switch_network_error": "The network was not switched. Try again or switch networks in your wallet.",
+    "switch_network_manually": "Switch your wallet to {{networks}} to view borrow markets and positions.",
+    "network_unavailable": "Borrow is not available on any network this wallet supports.",
+    "empty_title": "No borrow markets",
+    "empty_description": "Borrow markets are not available for this network yet.",
+    "error_title": "Borrow unavailable",
+    "error_description": "Borrow market data could not be loaded right now.",
+    "form_reset": {
+      "title": "Borrow form reset",
+      "description": "Market availability changed, so the borrow form was reset."
+    },
+    "form": {
+      "borrow": "Borrow",
+      "collateral": "Collateral",
+      "details": "Details",
+      "select_market": "Select borrow market",
+      "select_collateral": "Select collateral",
+      "search_assets": "Search assets...",
+      "borrowable_assets": "Borrowable assets",
+      "collateral_assets": "Collateral assets",
+      "no_assets": "No assets found",
+      "collateral_terms": "Max LTV {{maxLtv}} · Liq. {{liquidationThreshold}}",
+      "collateral_earns": "Earns {{rate}} APY",
+      "wallet_balance": "{{amount}} {{symbol}} in wallet",
+      "ltv_ratio": "LTV ratio",
+      "collateral_value": "Collateral value",
+      "loan": "Loan",
+      "borrow_rate": "Borrow rate",
+      "rate_from": "from {{rate}}",
+      "liquidity_available": "{{amount}} available",
+      "origination_fee_value": "{{value}} fee",
+      "pooled_collaterals_one": "Pooled · {{count}} collateral",
+      "pooled_collaterals_other": "Pooled · {{count}} collaterals",
+      "health_factor": "Health factor",
+      "ltv_note": "Liquidation can occur if LTV crosses the selected market threshold.",
+      "projection_unavailable": "We couldn't compute the LTV and health factor from this position's data.",
+      "validation": {
+        "available_liquidity": "Amount exceeds available liquidity.",
+        "minimum_loan": "Resulting debt is below the market minimum.",
+        "wallet_balance": "Amount exceeds wallet balance.",
+        "ltv": "Collateral is too low for this borrow amount."
+      }
+    },
+    "details": {
+      "empty_title": "Select a borrow market",
+      "empty_description": "Market details appear here after a market is selected.",
+      "borrow_apy": "Borrow APY",
+      "max_ltv": "Max LTV",
+      "about": "About",
+      "about_fallback": "Borrow against collateral in the {{market}} market via {{provider}}.",
+      "market_stats": "Market stats",
+      "protocol": "Protocol",
+      "provider": "Provider",
+      "network": "Network",
+      "market_type": "Market type",
+      "pool_address": "Pool address",
+      "total_supply": "Total supply",
+      "total_borrow": "Total borrow",
+      "available_liquidity": "Available liquidity",
+      "utilization": "Utilization"
+    },
+    "market_type": {
+      "pool": "Pooled market",
+      "isolated": "Isolated market"
+    },
+    "review_page": {
+      "titles": {
+        "borrow": "Borrow {{symbol}}",
+        "borrowAndSupply": "Borrow {{symbol}}",
+        "disableCollateral": "Disable {{symbol}} as collateral",
+        "enableCollateral": "Enable {{symbol}} as collateral",
+        "repay": "Repay {{symbol}}",
+        "supply": "Supply {{symbol}} as collateral",
+        "withdraw": "Withdraw {{symbol}}"
+      },
+      "borrow_amount": "Borrow amount",
+      "repay_amount": "Repay amount",
+      "collateral_amount": "Collateral amount",
+      "effective_collateral": "Effective collateral",
+      "market": "Market",
+      "confirm": "Confirm",
+      "ltv": "LTV",
+      "health_factor": "Health factor",
+      "collateral_fee": "Collateral fee",
+      "origination_fee": "Origination fee",
+      "debt_principal": "Debt principal",
+      "gas_fee": "Gas fee",
+      "gas_fee_in_wallet": "Estimated in your wallet",
+      "gas_fee_info_label": "About the gas fee",
+      "gas_fee_info": "The transactions are built when you confirm, so your wallet estimates the gas fee of each before you sign it.",
+      "confirmation_error_description": "We couldn't prepare this transaction. Please try again.",
+      "warning_title": "Review warning",
+      "warnings": {
+        "AmountExceedsAvailableLiquidity": "The amount exceeds the currently available market liquidity. The provider or blockchain may reject this action.",
+        "AmountExceedsPositionBalance": "The amount exceeds the current position balance. The provider or blockchain may reject this action.",
+        "AmountExceedsWalletBalance": "The amount exceeds the current wallet balance. The provider or blockchain may reject this action.",
+        "ProjectedDebtBelowMarketMinimum": "The resulting debt is below the current market minimum. The provider or blockchain may reject this action.",
+        "RemainingDebtBelowMarketMinimum": "The remaining debt is below the current market minimum. The provider or blockchain may reject this action.",
+        "RiskCapacityExceeded": "This action exceeds the currently known borrow capacity. The provider or blockchain may reject this action."
+      },
+      "risk_disclosures": {
+        "borrow": "Borrowing increases debt and liquidation risk if collateral value falls.",
+        "borrowAndSupply": "Supplying collateral and borrowing changes your LTV and liquidation risk.",
+        "disableCollateral": "Disabling collateral can reduce health factor and increase liquidation risk.",
+        "enableCollateral": "Enabling collateral can improve health factor, but the asset remains subject to market risk.",
+        "repay": "Repaying debt can improve LTV and reduce liquidation risk.",
+        "supply": "Supplying collateral may affect your withdrawal availability and borrowing capacity.",
+        "withdraw": "Withdrawing collateral can increase LTV and liquidation risk."
+      }
+    },
+    "risk": {
+      "max_ltv_marker": "Max LTV {{value}}",
+      "alert": {
+        "caution_title": "Close to liquidation",
+        "danger_title": "High liquidation risk",
+        "price_drop": "A {{drop}} drop in collateral value would liquidate this position. Repay debt to lower the risk.",
+        "liquidatable": "This position can be liquidated now. Repay debt to lower the risk.",
+        "near_max_ltv": "The LTV is close to the market's max LTV. Repay debt to lower the risk."
+      }
+    },
+    "risk_block": {
+      "title": "This action can't be confirmed",
+      "healthFactor": "The projected health factor would fall below 1, so the protocol would reject this action or the position could be liquidated. Reduce the amount or add collateral.",
+      "ltv": "The projected LTV would exceed the market's max LTV, so the protocol would reject this action. Reduce the amount or add collateral."
+    },
+    "execution_page": {
+      "error_titles": {
+        "borrow": "Borrow failed",
+        "borrowAndSupply": "Borrow failed",
+        "disableCollateral": "Disabling collateral failed",
+        "enableCollateral": "Enabling collateral failed",
+        "repay": "Repayment failed",
+        "supply": "Supply failed",
+        "withdraw": "Withdrawal failed"
+      },
+      "partial_supplied": "Your {{amount}} was supplied as collateral, but the borrow didn't go through. Try the borrow again, or withdraw the collateral from your position.",
+      "partial_supplied_without_amount": "Your collateral was supplied, but the borrow didn't go through. Try the borrow again, or withdraw the collateral from your position.",
+      "preparing_next_step": "Preparing the next step",
+      "tx_type": {
+        "APPROVAL": "Token approval",
+        "AUTHORIZE": "Authorize",
+        "DEAUTHORIZE": "Revoke authorization",
+        "SUPPLY": "Supply",
+        "BORROW": "Borrow",
+        "REPAY": "Repay",
+        "WITHDRAW": "Withdraw",
+        "ENABLE_COLLATERAL": "Enable collateral",
+        "DISABLE_COLLATERAL": "Disable collateral",
+        "BUNDLE": "Batch transaction",
+        "WRAP": "Wrap"
+      }
+    },
+    "success_page": {
+      "titles": {
+        "borrow": "Borrow complete",
+        "borrowAndSupply": "Borrow complete",
+        "disableCollateral": "{{symbol}} disabled as collateral",
+        "enableCollateral": "{{symbol}} enabled as collateral",
+        "repay": "Repayment complete",
+        "supply": "Supply complete",
+        "withdraw": "Withdrawal complete"
+      },
+      "transactions": "Transactions",
+      "view_transaction": "View {{type}} transaction",
+      "collateral_supplied": "Collateral supplied",
+      "position": {
+        "estimated": "Estimated position",
+        "settled": "Updated position"
+      },
+      "done": "Done",
+      "back_to_positions": "Back to positions"
+    },
+    "position_details": {
+      "borrowed": "Borrowed",
+      "collateral_supply_rate": "{{rate}} APY",
+      "debt": "Debt",
+      "empty": "No open position in this market.",
+      "health_factor": "Health factor",
+      "net_worth_caption": "Net worth · {{collateral}} collateral",
+      "liquidation_penalty": "Liquidation penalty",
+      "liquidation_threshold": "Liquidation threshold",
+      "ltv": "LTV",
+      "loan_to_value": "Loan to value",
+      "low_risk": "Lower risk",
+      "liquidation_at": "Liquidation {{value}}",
+      "no_actions": "No actions available",
+      "supplied": "Supplied",
+      "collateral_list": "Collateral",
+      "select_withdraw_token": "Select collateral to withdraw",
+      "outstanding_debt": "{{amount}} {{symbol}} outstanding",
+      "withdrawable": "{{amount}} {{symbol}} withdrawable",
+      "repay_full": "Repay full amount",
+      "repay_full_description": "Uses protocol full-repay semantics.",
+      "validation": {
+        "collateral_toggle_risk": {
+          "healthFactor": "Disabling this collateral would drop the health factor below 1. Repay debt or add other collateral first.",
+          "ltv": "Disabling this collateral would push the LTV past the market's max LTV. Repay debt or add other collateral first."
+        },
+        "repay_debt": "Amount exceeds outstanding debt.",
+        "repay_minimum": "Repayment would leave debt below the market minimum. Repay all or reduce the repayment.",
+        "wallet_balance": "Amount exceeds wallet balance.",
+        "withdraw_balance": "Amount exceeds withdrawable balance.",
+        "withdraw_ltv": "Withdrawal would exceed the market LTV limit."
+      },
+      "actions": {
+        "disableCollateral": "Disable collateral",
+        "enableCollateral": "Enable collateral",
+        "repay": "Repay",
+        "withdraw": "Withdraw"
+      }
+    }
+  },
+  "position_details": {
+    "shares": "Shares",
+    "no_actions": "No actions available",
+    "via": "{{stakeType}} via {{providerName}}",
+    "your_position": "Your position",
+    "details": "Details",
+    "load_failed_title": "Couldn't load this position",
+    "rate_badge": "{{rate}} {{label}}",
+    "earned_last_7d": "Earned · last 7 days",
+    "earned_all_time": "Earned · all time",
+    "projected_yearly": "Projected · per year",
+    "projected_amount": "≈ {{amount}}",
+    "earned_info_label": "About earned",
+    "earned_info": "Tracked since your wallet was first indexed · updated hourly",
+    "includes_rewards": "incl. rewards",
+    "not_earning": "Not earning",
+    "action_card": {
+      "title": "<bold>{{amount}} {{symbol}}</bold>",
+      "title_usd": "<bold>{{amount}} {{symbol}}</bold> <muted>{{usd}}</muted>",
+      "row": "{{action}} {{index}} of {{count}}",
+      "not_earning_jailed": "{{validator}} is jailed, so this stake earns nothing until you move it.",
+      "not_earning_inactive": "{{validator}} is inactive, so this stake earns nothing until you move it.",
+      "balance": {
+        "active": "Staked",
+        "active_deposit": "Deposited",
+        "entering": "Pending deposit",
+        "exiting": "Pending withdrawal",
+        "withdrawable": "Ready to withdraw",
+        "withdrawable_instant_withdrawal": "Instant withdrawal in progress",
+        "claimable": "Rewards",
+        "locked": "Locked"
+      }
+    },
+    "manage_position": "Manage position",
+    "cancel_returns": "Cancelling returns everything you have in this batch as {{symbol}}, right away",
+    "cancelling": "Cancelling…",
+    "unstake": "Unstake",
+    "withdraw": "Withdraw",
+    "available": "{{amount}} {{symbol}} available",
+    "amount_above_maximum": "Enter at most {{amount}} {{symbol}}",
+    "underlying_amount": "≈ {{amount}} {{symbol}}",
+    "personalized_apy": "Personalized APY",
+    "receive_token": {
+      "label": "Receive token",
+      "select_title": "Select receive token",
+      "note": "You will receive {{symbol}} when you withdraw.",
+      "note_with_address": "You will receive {{symbol}} ({{address}}) when you withdraw.",
+      "confidential_batched": "Private withdrawal: {{symbol}} stays private and is paid out when the next batch settles.",
+      "confidential_batched_imminent": "Private withdrawal: {{symbol}} stays private and is paid out when the next batch settles, due any moment.",
+      "confidential_batched_timed": "Private withdrawal: {{symbol}} stays private and is paid out when the next batch settles, in {{duration}}.",
+      "confidential_instant": "Instant withdrawal: {{symbol}} arrives right away, but the amount is public on-chain."
+    },
+    "select_validators": {
+      "submit": "Submit"
+    },
+    "stake_type": {
+      "staking": "Staked",
+      "native_staking": "Staked",
+      "pooled_staking": "Staked",
+      "liquid-staking": "Liquid staked",
+      "liquid_staking": "Liquid staked",
+      "lending": "Deposited",
+      "vault": "Deposited",
+      "restaking": "Restaked",
+      "fixed_yield": "Deposited",
+      "real_world_asset": "Deposited",
+      "concentrated_liquidity_pool": "Deposited",
+      "liquidity_pool": "Deposited",
+      "unknown": "Yield"
+    },
+    "unstake_label": {
+      "staking": "Unstake",
+      "native_staking": "Unstake",
+      "pooled_staking": "Unstake",
+      "liquid-staking": "Unstake",
+      "liquid_staking": "Unstake",
+      "lending": "Withdraw",
+      "vault": "Withdraw",
+      "restaking": "Unstake",
+      "fixed_yield": "Withdraw",
+      "real_world_asset": "Withdraw",
+      "concentrated_liquidity_pool": "Withdraw",
+      "liquidity_pool": "Withdraw",
+      "unknown": "Manage"
+    },
+    "balance_type": {
+      "active": "Active",
+      "active_yearn_or_deposit": "Deposited",
+      "entering": "Entering",
+      "entering_yearn_or_deposit": "Depositing",
+      "exiting": "Exiting",
+      "exiting_yearn_or_deposit": "Withdrawing",
+      "withdrawable": "Withdrawable",
+      "withdrawable_yearn_or_deposit": "Available to withdraw",
+      "claimable": "Claimable",
+      "available": "Available",
+      "staked": "Staked",
+      "staked_yearn_or_deposit": "Deposited",
+      "unstaking": "Unstaking",
+      "unstaking_yearn_or_deposit": "Withdrawing",
+      "unstaked": "Unstaked",
+      "unstaked_yearn_or_deposit": "Withdrawn",
+      "preparing": "Preparing",
+      "rewards": "Rewards",
+      "locked": "Locked",
+      "unlocking": "Unlocking",
+      "campaign_rewards": "Pending campaign rewards"
+    },
+    "duration": {
+      "less_than_minute": "less than a minute",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "months_one": "{{count}} month",
+      "months_other": "{{count}} months",
+      "years_one": "{{count}} year",
+      "years_other": "{{count}} years"
+    },
+    "unstaking_duration": "{{duration}} remaining",
+    "next_batch_in": "Next batch in {{duration}}",
+    "unstaking_imminent": "Imminent",
+    "estimated_unlock": "Estimated unlock: {{date}}",
+    "awaiting_finalization": "Awaiting finalization by {{provider}}",
+    "pending_action_button": {
+      "stake": "Stake",
+      "unstake": "Unstake",
+      "withdraw_request": "Request withdrawal",
+      "instant_withdraw": "Instant withdraw",
+      "claim_rewards": "Claim",
+      "auto_sweep_unstake_rewards": "Unstake rewards",
+      "auto_sweep_withdraw_rewards": "Withdraw rewards",
+      "restake_rewards": "Restake",
+      "withdraw": "Withdraw",
+      "withdraw_instant_withdrawal": "Complete withdrawal",
+      "withdraw_all": "Withdraw all",
+      "restake": "Restake",
+      "restake_redelegation": "Change validator",
+      "restake_share_recovery": "Recover shares",
+      "claim_unstaked": "Claim",
+      "unlock_locked": "Unlock",
+      "unlock_locked_legacy": "Unlock",
+      "stake_locked": "Stake",
+      "vote": "Vote",
+      "revoke": "Revoke",
+      "vote_locked": "Vote locked",
+      "revote": "Revote",
+      "rebond": "Rebond",
+      "migrate": "Migrate",
+      "merge": "Merge stake accounts",
+      "verify_withdraw_credentials": "Verify withdraw credentials",
+      "delegate": "Delegate",
+      "cancel_pending": "Cancel pending request",
+      "refund_request": "Refund expired request",
+      "cancel_pending_deposit": "Cancel deposit",
+      "cancel_pending_withdrawal": "Cancel withdrawal"
+    },
+    "actions_label": "Position actions",
+    "copy_address": "Copy {{label}}",
+    "copied": "Copied"
+  },
+  "portfolio": {
+    "summary": {
+      "total_value": "Total value",
+      "debt": "Debt",
+      "average_apy": "Average APY",
+      "average_apy_apr": "Average APR",
+      "average_apy_mixed": "Average rate",
+      "claimable_rewards": "Claimable rewards",
+      "partial": "Partial",
+      "net_worth": "Net worth",
+      "excludes_confidential": "Totals exclude hidden confidential positions. Reveal their balances to include them."
+    }
+  },
+  "review": {
+    "estimated_yearly_rewards": "Estimated yearly rewards",
+    "estimated_monthly_rewards": "Estimated monthly rewards",
+    "estimated_gas_fee": "Estimated gas fee",
+    "gas_fee_unavailable": "Unavailable",
+    "wallet_fee": "{{wallet}} fee",
+    "claim": "Claim",
+    "terms_of_use": "By selecting {{action}}, you agree to the <underline0>Terms of Use</underline0> and understand the <underline1>Risk Disclosures</underline1>.",
+    "fee_info": "About {{fee}}",
+    "gas_warning": "This action is unlikely to succeed due to insufficient funds to cover gas fees",
+    "additional_info": "Additional info",
+    "deposit_fee": "Deposit fee",
+    "management_fee": "Management fee",
+    "performance_fee": "Performance fee",
+    "withdrawal_fee": "Withdrawal fee",
+    "deposit_fee_explanation": "A flat fee deducted at deposit, reducing the principal.",
+    "management_fee_explanation": "A flat annual fee deducted from vault deposits by minting new shares, diluting participants. Calculated based on time since the last harvest and applied during harvest.",
+    "performance_fee_explanation": "A fee deducted from earnings when a vault harvests a strategy. It's only applied after surpassing a variable threshold.",
+    "withdrawal_fee_explanation": "A fee deducted from the amount you withdraw, reducing what you receive.",
+    "staking_fee": "Staking fee",
+    "signatures": "Wallet signatures",
+    "unlock_period": "Unlock period",
+    "lockup_period": "Lock-up period",
+    "destination": "{{yieldName}} via {{providerName}}",
+    "you_receive": "You receive",
+    "redelegate_from": "From validator",
+    "redelegate_to": "To validator",
+    "confirm_anyway": "Confirm anyway",
+    "fee_warning": {
+      "title": "High network fee",
+      "rewards_exceeds": "The network fee is higher than the rewards you'd claim.",
+      "rewards_half": "The network fee is more than half the rewards you'd claim.",
+      "amount_exceeds": "The network fee is higher than the amount of this transaction.",
+      "amount_half": "The network fee is more than half the amount of this transaction."
+    }
+  },
+  "leave_confirmation": {
+    "title": "Leave this transaction?",
+    "description": "Your transaction is in progress. If you leave now, its remaining steps won't be completed.",
+    "description_resumable": "Your transaction is in progress. If you leave now, you can finish the remaining steps later from Activity.",
+    "stay": "Stay",
+    "leave": "Leave"
+  },
+  "transaction_steps": {
+    "starting": "Preparing your transactions",
+    "page_title": {
+      "review": "Review",
+      "steps": "Transactions",
+      "complete": "Complete"
+    },
+    "execution_unavailable": {
+      "title": "Your transaction didn't start",
+      "description": "Nothing was sent from your wallet. Please try again."
+    }
+  },
+  "steps": {
+    "title": "Confirm in wallet",
+    "sign_transaction": "Sign transaction",
+    "sign_transaction_desc": "Go back to connected wallet to approve transaction",
+    "transaction_status": "Transaction status",
+    "transaction_status_desc": "Checking transaction status",
+    "finalize_stake": "Finalize stake",
+    "send_to_finalize_stake": "Send transaction to finalize your stake",
+    "approve": "Approve",
+    "approve_desc": "Approve this transaction in your wallet",
+    "submitting": "Submitting transaction",
+    "submitted": "Submitted",
+    "pending": "Pending",
+    "completed": "Completed",
+    "failed": "Failed",
+    "tx_of_one": "{{type}}",
+    "tx_of_other": "Step {{current}} of {{count}} · {{type}}",
+    "skipped": "Skipped",
+    "pending_approvals": "Pending approvals",
+    "pending_approvals_desc": "Please open your wallet to review and securely sign the transaction",
+    "decrypt": "Decrypting the withdrawal amount",
+    "decrypt_desc": "Zama publishes the unwrapped amount. Usually takes 10–30 seconds.",
+    "decrypt_error": "Decryption failed. Retry to try again.",
+    "encrypt": "Encrypting your amount",
+    "encrypt_desc": "Usually takes 10–30 seconds. Keep this page open.",
+    "encrypt_error": "Encryption failed. Retry to try again.",
+    "prepare_rejected": "This request can't be completed. Go back and change it.",
+    "failure": {
+      "rejected": "Nothing was sent. Try again when you're ready.",
+      "wallet_failed": "Your wallet couldn't complete the request. Try again.",
+      "network_changed": "Your wallet switched networks. Switch back and try again.",
+      "account_changed": "Your wallet switched accounts. Switch back and try again.",
+      "disconnected": "Your wallet disconnected. Reconnect it and try again.",
+      "estimate_failed": "The network fee couldn't be estimated. Try again.",
+      "unsignable": "This transaction can't be signed. Go back and try again.",
+      "prepare_failed": "This transaction couldn't be prepared. Try again.",
+      "not_sent": "The transaction couldn't be sent. Try again.",
+      "failed": "The transaction failed. Try again.",
+      "failed_on_chain": "The transaction failed on chain: {{reason}}.",
+      "unconfirmed": "We couldn't confirm the transaction. Try again to check its status.",
+      "dropped": "The transaction was dropped by the network. Try again to send it.",
+      "advance_failed": "The next step couldn't be prepared. Try again.",
+      "detail": "Details: {{detail}}"
+    },
+    "progress_label": "Transaction progress",
+    "progress_count": "{{confirmed}} of {{total}} confirmed",
+    "summary": "{{action}} {{amount}}",
+    "slow": "Taking longer than usual. It's still on its way.",
+    "leave": "Leave",
+    "sent_note": "Sent transactions can't be cancelled. They keep going if you leave.",
+    "check_wallet": {
+      "title": "Check your wallet",
+      "description": "Approve the {{type}} transaction in {{wallet}}",
+      "description_unknown_wallet": "Approve the {{type}} transaction in your wallet"
+    },
+    "details": {
+      "amount": "Amount",
+      "yield": "Yield",
+      "market": "Market",
+      "gas": "Estimated gas",
+      "receive": "You'll receive"
+    },
+    "state": {
+      "pending": "Waiting",
+      "active": "In progress",
+      "signing": "Waiting for signature",
+      "broadcasting": "Broadcasting",
+      "done": "Confirmed",
+      "failed": "Failed",
+      "cancelled": "Cancelled in wallet"
+    },
+    "view_transaction": "View on explorer",
+    "tx_type": {
+      "DECRYPT": "Decrypt amount",
+      "ENCRYPT": "Encrypt amount",
+      "SWAP": "Swap",
+      "DEPOSIT": "Deposit",
+      "APPROVAL": "Approval",
+      "RESET_APPROVAL": "Reset approval",
+      "STAKE": "Stake",
+      "SET_OPERATOR": "Set operator",
+      "STAKE_ETHENA_USDE": "Deposit",
+      "CLAIM_UNSTAKED": "Claim unstaked",
+      "CLAIM_UNSTAKED_ETHENA_USDE": "Claim",
+      "CLAIM_REWARDS": "Claim rewards",
+      "RESTAKE_REWARDS": "Restake rewards",
+      "UNSTAKE": "Unstake",
+      "UNSTAKE_ETHENA_USDE": "Cooldown",
+      "SPLIT": "Split",
+      "MERGE": "Merge",
+      "LOCK": "Lock",
+      "UNLOCK": "Unlock",
+      "SUPPLY": "Supply",
+      "ADD_LIQUIDITY": "Add liquidity",
+      "REMOVE_LIQUIDITY": "Remove liquidity",
+      "BRIDGE": "Bridge",
+      "VOTE": "Vote",
+      "REVOKE": "Revoke",
+      "RESTAKE": "Restake",
+      "REBOND": "Rebond",
+      "WITHDRAW": "Withdraw",
+      "WITHDRAW_ALL": "Withdraw all",
+      "CREATE_ACCOUNT": "Create account",
+      "REVEAL": "Reveal",
+      "MIGRATE": "Migrate",
+      "UTXO_P_TO_C_IMPORT": "UTXO P to C import",
+      "UTXO_C_TO_P_IMPORT": "UTXO C to P import",
+      "UNFREEZE_LEGACY": "Unfreeze legacy",
+      "UNFREEZE_LEGACY_BANDWIDTH": "Unfreeze legacy bandwidth",
+      "UNFREEZE_LEGACY_ENERGY": "Unfreeze legacy energy",
+      "UNFREEZE_BANDWIDTH": "Unfreeze bandwidth",
+      "UNFREEZE_ENERGY": "Unfreeze energy",
+      "FREEZE_BANDWIDTH": "Freeze bandwidth",
+      "FREEZE_ENERGY": "Freeze energy",
+      "UNDELEGATE_BANDWIDTH": "Undelegate bandwidth",
+      "UNDELEGATE_ENERGY": "Undelegate energy",
+      "P2P_NODE_REQUEST": "P2P node request",
+      "LUGANODES_PROVISION": "Luganodes provision",
+      "LUGANODES_EXIT_REQUEST": "Luganodes exit request",
+      "INFSTONES_PROVISION": "InfStones provision",
+      "INFSTONES_EXIT_REQUEST": "InfStones exit request",
+      "INFSTONES_CLAIM_REQUEST": "InfStones claim request",
+      "WRAP": "Wrap",
+      "UNWRAP": "Unwrap",
+      "REDEEM": "Redeem",
+      "CANCEL_PENDING": "Cancel pending request",
+      "DELEGATE": "Delegate",
+      "UNDELEGATE": "Undelegate",
+      "VERIFY_WITHDRAW_CREDENTIALS": "Verify withdraw credentials",
+      "CREATE_EIGENPOD": "Create EigenPod",
+      "START_CHECKPOINT": "Start checkpoint",
+      "VERIFY_CHECKPOINT_PROOFS": "Verify checkpoint proofs",
+      "QUEUE_WITHDRAWALS": "Queue withdrawals",
+      "COMPLETE_QUEUED_WITHDRAWALS": "Complete queued withdrawals",
+      "LZ_DEPOSIT": "LZ deposit",
+      "LZ_WITHDRAW": "LZ withdraw",
+      "BATCH": "Batch"
+    }
+  },
+  "complete": {
+    "successfully_staked": "Successfully {{action}} {{amount}} {{tokenNetwork}}",
+    "deposit_submitted": "Deposit of {{amount}} {{tokenNetwork}} submitted",
+    "withdrawal_submitted": "Withdrawal of {{amount}} {{tokenNetwork}} submitted",
+    "next_batch_in": "Joins the next batch in {{duration}}",
+    "next_batch_imminent": "Joins the next batch, due any moment",
+    "successfully_unstaked": "Successfully {{action}} {{amount}} {{tokenNetwork}}",
+    "successfully_pending_action": "Successfully {{pendingAction}} {{amount}} {{tokenNetwork}}",
+    "view_transaction": "View {{type}} transaction",
+    "via": "via {{providerName}}",
+    "continue": "Done",
+    "continue_ledger": "Go to Earn dashboard",
+    "position": {
+      "heading": "Your position",
+      "yearly_earnings": "Projected yearly earnings"
+    },
+    "stake": {
+      "staking": "staked",
+      "staking_ethena_usde": "deposited",
+      "liquid-staking": "staked",
+      "liquid_staking": "staked",
+      "vault": "deposited",
+      "lending": "supplied",
+      "restaking": "restaked",
+      "pooled_staking": "staked",
+      "native_staking": "staked",
+      "fixed_yield": "deposited",
+      "real_world_asset": "deposited",
+      "concentrated_liquidity_pool": "deposited",
+      "liquidity_pool": "deposited",
+      "unknown": "earned"
+    },
+    "unstake": {
+      "staking": "unstaked",
+      "staking_ethena_usde": "withdrawn",
+      "liquid-staking": "unstaked",
+      "liquid_staking": "unstaked",
+      "vault": "withdrawn",
+      "lending": "withdrawn",
+      "restaking": "unstaked",
+      "pooled_staking": "unstaked",
+      "native_staking": "unstaked",
+      "fixed_yield": "withdrawn",
+      "real_world_asset": "withdrawn",
+      "concentrated_liquidity_pool": "withdrawn",
+      "liquidity_pool": "withdrawn",
+      "unknown": "withdrawn"
+    },
+    "pending_action": {
+      "stake": "staked",
+      "unstake": "unstaked",
+      "withdraw_request": "requested withdrawal",
+      "instant_withdraw": "withdrew instantly",
+      "claim_rewards": "claimed rewards",
+      "auto_sweep_unstake_rewards": "unstaked rewards",
+      "auto_sweep_withdraw_rewards": "withdrew rewards",
+      "restake_rewards": "restaked rewards",
+      "withdraw": "withdrawn",
+      "restake": "restaked",
+      "restake_redelegation": "redelegated",
+      "restake_share_recovery": "recovered",
+      "claim_unstaked": "claimed unstaked",
+      "claim_unstaked_ethena_usde": "claimed",
+      "unlock_locked": "unlocked locked",
+      "unlock_locked_legacy": "unlocked locked",
+      "stake_locked": "staked locked",
+      "vote": "voted",
+      "revoke": "Revoke",
+      "vote_locked": "Vote locked",
+      "revote": "Revote",
+      "rebond": "Rebond",
+      "migrate": "Migrate",
+      "merge": "merged stake accounts",
+      "withdraw_all": "withdraw all",
+      "verify_withdraw_credentials": "verified withdraw credentials",
+      "delegate": "delegated",
+      "cancel_pending": "cancelled pending request",
+      "refund_request": "refunded expired request",
+      "cancel_pending_deposit": "cancelled deposit",
+      "cancel_pending_withdrawal": "cancelled withdrawal",
+      "undelegate": "undelegated",
+      "create_eigenpod": "created eigenpod",
+      "start_checkpoint": "started checkpoint",
+      "verify_checkpoint_proofs": "verified checkpoint proofs",
+      "queue_withdrawals": "queued withdrawals",
+      "complete_queued_withdrawals": "completed queued withdrawals"
+    },
+    "view_position": "View position",
+    "you_received": "You received",
+    "you_will_receive": "You will receive",
+    "unlock_reminder": "{{amount}} {{symbol}} unlocks around {{date}}. Come back then to withdraw it from your position.",
+    "transactions": "Transactions"
+  },
+  "help_modals": {
+    "close": "Close",
+    "faq": "Read the FAQ",
+    "geo_block": {
+      "title": "Not available in your region",
+      "title_in": "Not available in {{place}}",
+      "dismiss": "Got it",
+      "ofac": "{{countryName}} is on the Office of Foreign Assets Control (OFAC) list of sanctioned countries, so this feature is not available there. Learn more about <link0>OFAC sanctions</link0>.",
+      "ofsi": "{{countryName}} is on the U.K. Office of Financial Sanctions Implementation (OFSI) list of sanctioned countries, so this feature is not available there. Learn more about <link0>OFSI sanctions</link0>.",
+      "pending_litigation": "This feature is not available in {{nameOfRegion}} while litigation on staking cryptocurrencies is pending.",
+      "crypto_ban": "{{countryName}} has firm regulations against the use of cryptocurrencies, so this feature is not available there. See official {{countryName}} resources to learn more.",
+      "staking_ban": "The Securities and Exchange Commission (SEC) of {{countryName}} restricts digital asset businesses from offering staking, so this feature is not available there. Learn more in the <link0>SEC notice</link0>.",
+      "ofsi_crypto_ban": "{{countryName}} is on the U.K. Office of Financial Sanctions Implementation (OFSI) list of sanctioned countries and has firm regulations against the use of cryptocurrencies, so this feature is not available there. Learn more about <link0>OFSI sanctions</link0>.",
+      "ofac_ofsi": "{{countryName}} is on both the Office of Foreign Assets Control (OFAC) and the U.K. Office of Financial Sanctions Implementation (OFSI) lists of sanctioned countries, so this feature is not available there. Learn more about <link0>OFAC sanctions</link0> and <link1>OFSI sanctions</link1>.",
+      "default": "This feature is not available in {{countryName}}."
+    },
+    "get_in_touch": {
+      "title": "Need help?",
+      "description": "Questions about a yield or your position? Read the FAQ or message our team on X.",
+      "button": "Message us on X"
+    },
+    "what_is_stakekit": {
+      "title": "What is Yield.xyz?",
+      "description": "Yield.xyz lets you earn self-custodial yield across all major networks and tokens in a few clicks.",
+      "points": {
+        "yields": "Staking, liquid staking, vaults and lending in one place",
+        "custody": "Your assets stay in your own wallet",
+        "flow": "One simple flow for every yield"
+      },
+      "visit": "Visit yield.xyz"
+    },
+    "under_maintenance": {
+      "title": "Under maintenance",
+      "description": "Yield.xyz is down for routine maintenance and should be back in about 5–10 minutes."
+    },
+    "network_not_supported": {
+      "title": "Network not supported",
+      "description": "The selected network isn't enabled for this widget. Switch to a supported network to continue.",
+      "switch_network": "Switch network"
+    },
+    "no_enabled_yields": {
+      "title": "No yields enabled",
+      "description": "There are no yields enabled for this API key. Enable at least one yield to start earning."
+    },
+    "widget_unavailable": {
+      "title": "Something went wrong",
+      "description": "The widget couldn't load. Please refresh the page or try again later."
+    }
+  },
+  "yield_types": {
+    "native_staking": {
+      "title": "Native staking",
+      "review": "Stake",
+      "cta": "Stake"
+    },
+    "pooled_staking": {
+      "title": "Pooled staking",
+      "review": "Stake",
+      "cta": "Stake"
+    },
+    "fixed_yield": {
+      "title": "Fixed yield",
+      "review": "Deposit",
+      "cta": "Deposit"
+    },
+    "real_world_asset": {
+      "title": "Real-world asset",
+      "review": "Deposit",
+      "cta": "Deposit"
+    },
+    "concentrated_liquidity_pool": {
+      "title": "Concentrated liquidity",
+      "review": "Deposit",
+      "cta": "Deposit"
+    },
+    "liquidity_pool": {
+      "title": "Liquidity pool",
+      "review": "Deposit",
+      "cta": "Deposit"
+    },
+    "staking": {
+      "title": "Stake",
+      "review": "Stake",
+      "cta": "Stake"
+    },
+    "liquid-staking": {
+      "title": "Liquid staking",
+      "review": "Liquid staking",
+      "cta": "Stake"
+    },
+    "liquid_staking": {
+      "title": "Liquid staking",
+      "review": "Liquid staking",
+      "cta": "Stake"
+    },
+    "vault": {
+      "title": "Vault",
+      "review": "Deposit",
+      "cta": "Deposit"
+    },
+    "unknown": {
+      "title": "Yield",
+      "review": "Earn",
+      "cta": "Earn"
+    },
+    "lending": {
+      "title": "Lending",
+      "review": "Supply",
+      "cta": "Supply"
+    },
+    "restaking": {
+      "title": "Restaking",
+      "review": "Deposit",
+      "cta": "Deposit"
+    }
+  },
+  "select_token": {
+    "title": "Select token",
+    "no_results": "No tokens found",
+    "yields_count_one": "{{count}} yield",
+    "yields_count_other": "{{count}} yields"
+  },
+  "error_modal": {
+    "solution": "How to fix it",
+    "generic_description": "We couldn't complete that request. Try again in a moment.",
+    "dismiss": "Got it"
+  },
+  "tos_modal": {
+    "title": "Terms of use",
+    "accept_button": "I accept",
+    "agree_checkbox": "I have read and agree to the Terms of Use",
+    "close": "Close",
+    "introduction": "These StakeKit Terms of Use are entered into between you (\"you\" or \"your\") and StakeKit LLC, together with Omni Ltd. and its other affiliates (\"StakeKit\", \"we\", \"us\", and \"our\"). By accessing, downloading, using, or clicking on \"I Agree\" to accept any \"StakeKit Services\" provided by StakeKit, you agree that you have carefully read, understood, and accepted all of the terms and conditions within these Terms of Use (\"Terms\") as well as our Privacy Policy. Our Privacy Policy can be accessed here: StakeKit Privacy Policy.",
+    "additional_terms": "In addition, when using some features of the Services, you may be subject to specific additional terms and conditions applicable to those features.",
+    "risk_warning": "As with any asset, the values of \"Cryptocurrencies\" may fluctuate significantly and there is a substantial risk of economic losses when purchasing, selling, holding, or investing in Cryptocurrencies and their derivatives. By making use of StakeKit Services, you acknowledge and agree that (1) you are aware of the risks associated with transactions of Cryptocurrencies and their derivatives, (2) you shall assume all risks related to the use of StakeKit Services and transactions of digital currencies and their derivatives, and (3) StakeKit shall not be liable for any such risks or adverse outcomes.",
+    "agreement_binding": "By accessing, using, or attempting to use StakeKit Services in any capacity, you acknowledge that you accept and agree to be bound by these Terms. These Terms supersede and replace any and all prior oral and/or written agreements between StakeKit and you regarding the Services.",
+    "sections": {
+      "stakekit_services": {
+        "title": "StakeKit services",
+        "content": "StakeKit allows you to stake Cryptocurrency assets across all major blockchains and allows you to earn interest on your Cryptocurrencies. StakeKit Services include the creation of Cryptocurrency wallets where custody and personal keys remain with the user. Services also include the ability to send, receive, stake, bridge, and swap Cryptocurrency assets. The Cryptocurrency assets that are supported by StakeKit are subject to change."
+      },
+      "agreement_to_terms": {
+        "title": "Agreement to terms",
+        "content": "When you click \"I Agree\" or when you access the StakeKit application or use any of the StakeKit Services, you agree to be bound by these terms. If you do not agree to these Terms, do not agree to or use the Services."
+      },
+      "intellectual_property": {
+        "title": "Intellectual property rights",
+        "content_1": "The StakeKit application and websites, and their entire contents, features, and functionality (including software, text, images, videos, audio, design, and information) are owned by StakeKit LLC, its licensors, affiliates, or other providers of such material and are protected by both United States and international intellectual property laws (including copyright, trademark, patent, trade secret and other intellectual or proprietary rights laws).",
+        "content_2": "Under these Terms, you are permitted to make use of the StakeKit application for your personal, non-commercial use only."
+      },
+      "user_content": {
+        "title": "User content",
+        "content_1": "Any content that you make available to StakeKit through its Services constitutes User Content. You must possess the right and the authority to submit your User Content and that your User Content does not infringe upon any intellectual property rights or the rights of a third party. StakeKit reserves the right to a worldwide, non-exclusive, royalty-free, sub-licensable, and transferable license to use, copy, distribute, create derivative works of, and display the User Content that you upload, submit, store, send, or receive on the StakeKit application.",
+        "content_2": "You must acknowledge that there may be certain instances in which you may have deleted specific User Content, and some of your User Content may not be completely removed and copies of your User Content may continue to exist on the Services. StakeKit is not responsible or liable for the deletion of any of your User Content.",
+        "content_3": "StakeKit maintains no obligation to monitor User Content. When you access StakeKit Services, you must understand that you may be exposed to User Content that is offensive, indecent, or objectionable. StakeKit is neither responsible nor reserves any liability for User Content, including any loss or damage to your User Content."
+      },
+      "acceptable_use": {
+        "title": "Acceptable use",
+        "intro": "You may only use the StakeKit application and Services for lawful purposes and in compliance with these Terms. You may not use the StakeKit application in the following ways:",
+        "violation_laws": "• In any way that violates any applicable federal, state, local, or international law or regulation (including, without limitation, any laws regarding the export of data or software to and from the United States or other countries).",
+        "harm_minors": "• For the purpose of exploiting, harming, or attempting to exploit or harm minors in any way by exposing them to inappropriate content, asking for personally identifiable information, or otherwise.",
+        "impersonation": "• To impersonate or attempt to impersonate StakeKit, an StakeKit employee, another user, or any other person or entity.",
+        "restrict_use": "• To engage in any other conduct that restricts or inhibits anyone's use or enjoyment of StakeKit Services, or which, as determined by us, may harm StakeKit or users of the StakeKit, or expose them to liability.",
+        "interfere": "• To use any device, software, or routine that interferes with the proper working of the StakeKit application or Services.",
+        "additional": "Additionally, you agree not to otherwise attempt to interfere with the proper working of the StakeKit application and Services."
+      },
+      "termination": {
+        "title": "Termination of use",
+        "content": "StakeKit reserves the right to terminate your access and use to the StakeKit application and/or Services at our sole discretion."
+      },
+      "fees": {
+        "title": "Fees",
+        "content": "StakeKit may charge fees for certain Services. We reserve the right to make changes to the fee amount at our discretion. We will disclose the amount of fees that we will charge you for the applicable Services when you access the Services."
+      },
+      "taxes": {
+        "title": "Taxes and withholdings",
+        "content": "You are responsible for paying all taxes, assessments, charges, fees, and levies that may be imposed by any governmental authority in connection with your use of StakeKit Services."
+      },
+      "confidentiality": {
+        "title": "Confidentiality",
+        "content_1": "\"Confidential Information\" means any and all information that one party (the \"disclosing party\") discloses to the other party (the \"recipient\") learns or receives from or on behalf of the disclosing party in connection with the Agreement, whether in writing, orally, or in any other form, that the recipient knows or reasonably should know is considered confidential or proprietary by the disclosing party.",
+        "content_2": "A party's Confidential Information includes, but is not limited to, (a) that party's trade secrets, technical information, know-how, technology, prototypes, methods, ideas, data, cost information, client information, financial information, supplier and customer identities and lists, and business and marketing plans, and (b) any copies, extracts, analyses, compilations, forecasts, studies or other documents containing or reflecting that party's Confidential Information that are prepared by, on behalf of, or in cooperation with the other party. StakeKit's Confidential Information includes but is not limited to StakeKit application and Services, subject to the rights and permissions granted to you under these Terms."
+      },
+      "non_disclosure": {
+        "title": "Confidentiality and non-disclosure",
+        "content_1": "The recipient acknowledges that the disclosing party's Confidential Information is an asset of considerable value, and that disclosure of that Confidential Information to third parties would be damaging. The recipient will: (a) keep the disclosing party's Confidential Information confidential and use it solely for the purposes of exercising its rights and performing its obligations under the Agreement; (b) not directly, or indirectly, without authorization, reveal, report, publish, disclose or transfer the disclosing party's Confidential Information to any third party except as expressly authorized under this Agreement or otherwise in writing by the disclosing party; (c) use procedures constituting a high degree of care to maintain the security of the disclosing party's Confidential Information, but in no event less than a reasonable standard of care under the circumstances; and (d) disclose the disclosing party's Confidential Information to the recipient's employees, consultants and subcontractors solely as permitted under this Agreement, and in any case only on a need-to-know basis as required in connection with recipient's performance of its duties and exercise of its rights under the Agreement.",
+        "content_2": "The parties may disclose the general nature of the Agreement; however, all other terms of the Agreement are StakeKit's Confidential Information and may not be disclosed to any third party without StakeKit's prior written consent."
+      },
+      "required_disclosures": {
+        "title": "Required disclosures",
+        "content": "If the recipient is required by law or court order to disclose any of the disclosing party's Confidential Information, the recipient will: (a) notify the disclosing party in writing as soon as possible, but in no event less than ten days prior to any required disclosure; (b) cooperate with the disclosing party to preserve the confidentiality of its Confidential Information consistent with applicable law; and (c) limit any disclosure to the minimum disclosure necessary to comply with the applicable law or court order."
+      },
+      "return_confidential": {
+        "title": "Return of confidential information",
+        "content": "Subject to your rights in previously acquired Confidential Information in accordance with the Termination clause, the recipient shall return or destroy the disclosing party's Confidential Information within 20 days after the effective date of termination of this Agreement. The recipient will not be required to search archived electronic files for the disclosing party's Confidential Information in order to purge that information from its files. The recipient may retain copies of the disclosing party's Confidential Information as necessary to comply with applicable laws, the recipient's written document retention or information governance policies, or any applicable professional standard."
+      },
+      "limitation_liability": {
+        "title": "Limitation of liability",
+        "content_1": "TO THE FULLEST EXTENT PROVIDED BY LAW, IN NO EVENT WILL STAKEKIT, ITS AFFILIATES, OR THEIR LICENSORS, SERVICE PROVIDERS, EMPLOYEES, AGENTS, OFFICERS, OR DIRECTORS BE LIABLE FOR DAMAGES OF ANY KIND, UNDER ANY LEGAL THEORY, ARISING OUT OF OR IN CONNECTION WITH YOUR USE, OR INABILITY TO USE, THE APPLICATION, ANY SERVICES LINKED TO IT, ANY CONTENT ON THE APPLICATION, INCLUDING ANY DIRECT, INDIRECT, SPECIAL, INCIDENTAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, INCLUDING BUT NOT LIMITED TO, PERSONAL INJURY, PAIN AND SUFFERING, EMOTIONAL DISTRESS, LOSS OF REVENUE, LOSS OF PROFITS, LOSS OF BUSINESS OR ANTICIPATED SAVINGS, LOSS OF USE, LOSS OF GOODWILL, LOSS OF DATA, AND WHETHER CAUSED BY TORT (INCLUDING NEGLIGENCE), BREACH OF CONTRACT, OR OTHERWISE, EVEN IF FORESEEABLE.",
+        "content_2": "THE FOREGOING DOES NOT AFFECT ANY LIABILITY THAT CANNOT BE EXCLUDED OR LIMITED UNDER APPLICABLE LAW. IN NO EVENT SHALL THE TOTAL LIABILITY TO YOU FROM STAKEKIT FOR ALL DAMAGES EXCEED THE AMOUNT OF ONE HUNDRED U.S. DOLLARS ($100.00) OR ITS EQUIVALENT IN THE LOCAL CURRENCY OF THE APPLICABLE JURISDICTION."
+      },
+      "dispute_resolution": {
+        "title": "Dispute resolution",
+        "content_1": "You and StakeKit will work together in good faith first to resolve any issues through discussions between their respective relationship managers. If the relationship managers are unable to resolve the issue within 30 days after their discussions on that issue begin, then they will escalate the dispute to their senior management. If an issue is not resolved within 30 days after escalation to senior management, either party may initiate arbitration pursuant to the commercial rules of the American Arbitration Association (\"AAA\").",
+        "content_2": "The arbitration will be conducted in New York, New York by one arbitrator agreed upon by the parties or, in the absence of agreement, selected by the AAA. Each party will pay its own expenses arising from the arbitration, and the parties will share equally the expenses of the arbitrator and the AAA. The prevailing party in the arbitration proceedings will be entitled to recover reasonable attorneys' fees and expenses incurred in connection with the proceeding, in addition to any other relief to which the prevailing party may be entitled.",
+        "content_3": "Any arbitration award will be final, and judgment on it may be entered in any court of competent jurisdiction. If a party breaches or threatens to breach its obligations under these Terms, the other party may suffer harm that may not be adequately compensated by monetary damages. In that case, the other party may, in addition to pursuing arbitration in accordance with this clause, seek specific performance and injunctive or other equitable relief in any court of competent jurisdiction."
+      },
+      "governing_law": {
+        "title": "Governing law and jurisdiction",
+        "content": "These Terms will be governed by, and construed under, the laws of Delaware, without application of its conflict of laws rules. Subject the preceding Dispute Resolution clause, the parties hereby consent to the exclusive jurisdiction of, and venue in, the courts of Delaware. IF THE ARBITRATION PROVISION IN THE PRECEDING DISPUTE RESOLUTION CLAUSE IS HELD TO BE INVALID AND TO THE MAXIMUM EXTENT PERMITTED BY LAW, YOU AND STAKEKIT HEREBY WAIVE ANY RIGHT TO TRIAL BY JURY IN ANY ACTION OR PROCEEDING REGARDING ANY LITIGATION RELATED TO THIS AGREEMENT."
+      },
+      "class_action": {
+        "title": "Class action restrictions",
+        "content": "YOU AND STAKEKIT HEREBY AGREE THAT EACH PARTY MAY BRING CLAIMS AGAINST THE OTHER ONLY ON AN INDIVIDUAL BASIS AND NOT AS A PLAINTIFF OR CLASS MEMBER IN ANY PURPORTED CLASS OR REPRESENTATIVE ACTION OR PROCEEDING. UNLESS BOTH PARTIES AGREE OTHERWISE, THE ARBITRATOR MAY NOT CONSOLIDATE OR JOIN MORE THAN ONE PERSON'S OR PARTY'S CLAIMS AND MAY NOT OTHERWISE PRESIDE OVER ANY FORM OF A CONSOLIDATED, REPRESENTATIVE, OR CLASS PROCEEDING."
+      },
+      "time_limits": {
+        "title": "Time limits on claims",
+        "content": "No action against StakeKit arising from or relating to the violation of any rights pertaining to these Terms may be brought more than two years after the date on which the alleged claim arose."
+      },
+      "changes_terms": {
+        "title": "Changes to the terms of use",
+        "content": "It is the sole discretion of StakeKit to periodically revise and update these Terms of Use. These revisions and updates are effective immediately when we post them and apply to all access to and use of StakeKit. It is your responsibility to periodically check our Terms of Use page so that you are up to date on any changes made, since the changes are binding on you. If you continue to access and use StakeKit after a revision or update to the Terms of Use, then accept and agree to the changes."
+      },
+      "privacy_policy": {
+        "title": "Privacy policy",
+        "content_1": "All of the information that StakeKit collects from its users is subject to the StakeKit Privacy Policy, which could be found here: StakeKit Privacy Policy.",
+        "content_2": "By using our website and StakeKit Services, you consent to all of our actions with respect to your personal information in compliance with the StakeKit Privacy Policy."
+      },
+      "contact": {
+        "title": "Contact",
+        "content": "If you have any questions or comments in regard to these Terms, or wish to provide any other feedback, comments, or requests for technical support, please contact us at support@stakek.it. If you do not agree to these Terms, then you should not access or use StakeKit or any of our StakeKit Services."
+      }
+    },
+    "complete_terms_link": "For the complete Terms of Use, please visit: <link0>https://docs.yield.xyz/docs/terms-of-use</link0>"
+  }
+}

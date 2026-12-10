@@ -15,17 +15,14 @@ import {
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { createInstance, type i18n as I18n, type TFunction } from "i18next";
 
-import type { HostProfile } from "#legacy/services/config/host-profile.ts";
-import translationEN from "#legacy/services/translation/English/translations.json" with { type: "json" };
-import utilaTranslationsEN from "#legacy/services/translation/English/utila-variant.json" with { type: "json" };
-import translationFR from "#legacy/services/translation/French/translations.json" with { type: "json" };
-import utilaTranslationsFR from "#legacy/services/translation/French/utila-variant.json" with { type: "json" };
-import { mergeDeep } from "#legacy/services/translation/internal/merge-deep.ts";
-
-import {
-  WidgetConfigService,
-  type WidgetConfig,
-} from "../config/widget-config.ts";
+import type { HostProfile } from "../config/host-profile.ts";
+import type { WidgetConfig } from "../config/widget-config-model.ts";
+import { WidgetConfigService } from "../config/widget-config.ts";
+import translationEN from "./English/translations.json" with { type: "json" };
+import utilaTranslationsEN from "./English/utila-variant.json" with { type: "json" };
+import translationFR from "./French/translations.json" with { type: "json" };
+import utilaTranslationsFR from "./French/utila-variant.json" with { type: "json" };
+import { mergeDeep } from "./internal/merge-deep.ts";
 
 /**
  * Copy that `<yield-widget>` adds to the old package's translations; merged
@@ -92,11 +89,11 @@ const resolveSupportedLanguage = (
   return detected?.split("-")[0] === "fr" ? "fr" : "en";
 };
 
-const createI18n = (): I18n => {
+const createI18n = (language?: SupportedLanguage): I18n => {
   const instance = createInstance();
   void instance.init({
     resources: structuredClone(localResources),
-    lng: resolveSupportedLanguage(undefined),
+    lng: resolveSupportedLanguage(language),
     supportedLngs: [...supportedLanguages],
     fallbackLng: "en",
     initAsync: false,
@@ -125,11 +122,12 @@ const translatorOf = (i18n: I18n): Translator => ({
 });
 
 /**
- * Copy without a Widget Instance, in the browser's language: the notices
- * shown when no Widget Configuration exists or the instance failed.
+ * Copy without a Widget Instance, in `language` or else the browser's: the
+ * notices shown when no Widget Configuration exists or the instance failed.
  */
-export const standaloneTranslator = (): Translator =>
-  translatorOf(createI18n());
+export const standaloneTranslator = (
+  language?: SupportedLanguage
+): Translator => translatorOf(createI18n(language));
 
 const composeResources = ({
   apiErrors,
