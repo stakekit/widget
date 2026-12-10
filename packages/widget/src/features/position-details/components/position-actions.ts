@@ -467,6 +467,11 @@ const enterInputOf = (current: Current): PositionEnterInput | null => {
   };
 };
 
+/**
+ * An estimate's result as the fee lines read it: pending only while one
+ * loads with none settled yet. A disabled query (no usable amount) is
+ * `Initial` but not waiting, so it is not pending: no request is coming.
+ */
 const simulationRead = (
   result:
     | AsyncResult.AsyncResult<
@@ -476,9 +481,7 @@ const simulationRead = (
     | undefined
 ) => ({
   pending:
-    result !== undefined &&
-    !AsyncResult.isFailure(result) &&
-    Option.isNone(AsyncResult.value(result)),
+    result !== undefined && AsyncResult.isInitial(result) && result.waiting,
   simulation: valueOf(result),
 });
 
@@ -1611,14 +1614,13 @@ const exitView = (
   );
   const symbol = exit.token.symbol;
   const { name: _, ...exitLogo } = tokenLogo(configuration, exit.token);
+  const exitFee = simulationRead(current.queries.exitFee);
   const fee = getNetworkFeeEstimate({
     connected: connectedWallet(current) !== null,
     hidden: configuration.hideGasFee,
-    pending:
-      current.queries.exitFee !== undefined &&
-      simulationRead(current.queries.exitFee).pending,
+    pending: exitFee.pending,
     prices: valueOf(current.queries.prices),
-    simulation: valueOf(current.queries.exitFee),
+    simulation: exitFee.simulation,
   });
   const cta: PageCta<PositionActionsMessage> = {
     disabled: exit.disabled,

@@ -98,6 +98,50 @@ describe("Position details actions", () => {
     await app.unmount();
   });
 
+  it("settles the exit's network fee without an amount, then estimates a typed one", async ({
+    worker,
+  }) => {
+    const { account, customConnectors, yieldId, setUrl } = await setup(worker, {
+      editableAmounts: true,
+    });
+    setUrl({
+      accountId: account,
+      balanceId: "default",
+      yieldId,
+    });
+
+    const app = await mountWidget(
+      { layout: "dashboard" },
+      { wallets: customConnectors }
+    );
+
+    const tabs = app.getByRole("tablist", { name: "Position actions" });
+    const withdraw = tabs.getByRole("tab", { name: "Withdraw", exact: true });
+    await expect.element(withdraw).toHaveAttribute("aria-selected", "true");
+    const amount = app.getByRole("textbox", { name: "Amount" });
+    await expect.element(amount).toHaveValue("");
+
+    // No amount to estimate: the fee line says so instead of loading forever.
+    await expect.element(app.getByText("Network fee —")).toBeInTheDocument();
+
+    await userEvent.click(amount);
+    await userEvent.keyboard("{Control>}a{/Control}{Backspace}1");
+    await expect.element(app.getByText(/^Network fee ≈/)).toBeInTheDocument();
+
+    // Back to no amount, the line settles again.
+    await userEvent.clear(amount);
+    await expect.element(app.getByText("Network fee —")).toBeInTheDocument();
+
+    // The entry's line settles the same way without an amount.
+    await userEvent.click(tabs.getByRole("tab", { name: "Deposit" }));
+    await expect
+      .element(app.getByTestId("position-details-enter-amount"))
+      .toBeInTheDocument();
+    await expect.element(app.getByText("Network fee —")).toBeInTheDocument();
+
+    await app.unmount();
+  });
+
   it("stakes more in the compact Layout: an amount, then Review", async ({
     worker,
   }) => {
