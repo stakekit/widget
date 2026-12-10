@@ -3,11 +3,10 @@ import { HttpResponse, http } from "msw";
 import { avalanche } from "viem/chains";
 import { vitest } from "vitest";
 
-import type { YieldRewardRate } from "#legacy/domain/earn/reward-rate.ts";
-import type { EarnYield } from "#legacy/domain/earn/yield-schema.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { Token } from "#legacy/domain/token/token.ts";
-
+import type { YieldRewardRate } from "../../../src/domain/earn/reward-rate.ts";
+import type { EarnYield } from "../../../src/domain/earn/yield-schema.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
+import { Token } from "../../../src/domain/token/token.ts";
 import {
   encodeYieldRewardRateFixture,
   yieldApiCampaignDtoFixture,

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
-import { MarketId, TokenAddress } from "#legacy/domain/borrow/ids.ts";
-import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-
+import {
+  MarketId,
+  TokenAddress,
+} from "../../../../../src/domain/borrow/ids.ts";
+import { BorrowPositionActionKey } from "../../../../../src/domain/borrow/position-action-key.ts";
+import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import {
   type BorrowPositionFormKey,
   changedRepayIntent,

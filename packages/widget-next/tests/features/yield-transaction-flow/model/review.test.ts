@@ -1,8 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
-
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
+import { Prices } from "../../../../src/domain/finance/prices.ts";
 import {
   decideConfirm,
   gasShortfall,

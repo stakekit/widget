@@ -4,9 +4,8 @@ import { Html } from "effect/ui/html";
 import { Case } from "effect/ui/testing";
 import { userEvent } from "vitest/browser";
 
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
 import { SelectValidator } from "../../../../src/features/yield-entry/views.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import {

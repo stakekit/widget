@@ -7,16 +7,8 @@ import { Effect, Layer } from "effect";
 import { Component, Router } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
-import type { Action } from "#legacy/domain/borrow/action.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import {
-  type BorrowOperationFailure,
-  BorrowOperations,
-} from "#legacy/services/api/operations.ts";
-import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
-import { initializeTransactionWorkflow } from "#legacy/services/transaction-workflow/internal/model.ts";
-import { BorrowTransactionWorkflowInput } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
+import type { Action } from "../../../src/domain/borrow/action.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import {
   BorrowFlowMessage,
   BorrowFlowNoDeps,
@@ -27,6 +19,13 @@ import {
 } from "../../../src/features/borrow-transaction-flow/components/borrow-flow.ts";
 import { ActionCreation } from "../../../src/features/borrow-transaction-flow/model/confirmation.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
+import {
+  type BorrowOperationFailure,
+  BorrowOperations,
+} from "../../../src/services/api/operations.ts";
+import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
+import { initializeTransactionWorkflow } from "../../../src/services/transaction-workflow/internal/model.ts";
+import { BorrowTransactionWorkflowInput } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { outsideComponent } from "../../support/commands.ts";
 import {
   borrowAction,

@@ -2,14 +2,13 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import type { EarnProvider } from "#legacy/domain/earn/provider.ts";
-import { ProviderId } from "#legacy/domain/identity/identifiers.ts";
-import type { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+import type { EarnProvider } from "../../../src/domain/earn/provider.ts";
+import { ProviderId } from "../../../src/domain/identity/identifiers.ts";
 import {
   YieldProviders,
   yieldProviderOf,
 } from "../../../src/queries/yield-provider/yield-provider.ts";
+import type { YieldResourceSource } from "../../../src/services/api/resource-sources.ts";
 import { yieldApiProviderFixture } from "../../fixtures/index.ts";
 import {
   queryTestLayer,

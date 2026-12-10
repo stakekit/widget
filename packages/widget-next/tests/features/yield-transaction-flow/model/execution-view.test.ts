@@ -5,8 +5,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { stepsSummary } from "../../../../src/features/yield-transaction-flow/model/execution-view.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import { yieldApiValidatorFixture } from "../../../fixtures/index.ts";

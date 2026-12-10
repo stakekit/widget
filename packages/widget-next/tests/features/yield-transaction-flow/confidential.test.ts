@@ -11,21 +11,10 @@ import { Deferred, Effect, Layer, Option, Ref, Stream } from "effect";
 import {
   type DirectTransaction,
   DirectTransactionId,
-} from "#legacy/domain/action/direct-transaction.ts";
-import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
-import { SignedTransactionPayload } from "#legacy/domain/identity/identifiers.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import type { ActionPreviewRequest } from "#legacy/services/api/operations.ts";
-import { EvmRpc } from "#legacy/services/evm-rpc/evm-rpc.ts";
-import {
-  makeDirectTransactionLedger,
-  type TransactionWorkflowState,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-import { WalletRequestCancelledError } from "#legacy/services/wallet/wallet-errors.ts";
-import type { WalletSignTransactionInput } from "#legacy/services/wallet/wallet-transactions.ts";
-import { ConfidentialPreparationError } from "#legacy/services/zama/confidential-preparation.ts";
-import type { ZamaService } from "#legacy/services/zama/zama-service.ts";
-
+} from "../../../src/domain/action/direct-transaction.ts";
+import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
+import { SignedTransactionPayload } from "../../../src/domain/identity/identifiers.ts";
+import type { Token } from "../../../src/domain/token/token.ts";
 import {
   PlanConfidentialHandoff,
   PlanReviewConversion,
@@ -42,7 +31,17 @@ import {
   type ExecutionSource,
   workflowInputOf,
 } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
+import type { ActionPreviewRequest } from "../../../src/services/api/operations.ts";
+import { EvmRpc } from "../../../src/services/evm-rpc/evm-rpc.ts";
 import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
+import {
+  makeDirectTransactionLedger,
+  type TransactionWorkflowState,
+} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import { WalletRequestCancelledError } from "../../../src/services/wallet/wallet-errors.ts";
+import type { WalletSignTransactionInput } from "../../../src/services/wallet/wallet-transactions.ts";
+import { ConfidentialPreparationError } from "../../../src/services/zama/confidential-preparation.ts";
+import type { ZamaService } from "../../../src/services/zama/zama-service.ts";
 import { confidentialFixture } from "../../fixtures/index.ts";
 import { outsideComponent } from "../../support/commands.ts";
 import {

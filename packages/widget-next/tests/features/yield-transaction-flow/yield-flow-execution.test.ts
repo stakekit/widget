@@ -11,9 +11,8 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
-import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
-import { TransactionHash } from "#legacy/domain/identity/identifiers.ts";
-
+import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
+import { TransactionHash } from "../../../src/domain/identity/identifiers.ts";
 import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import { YieldFlowRoute } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";

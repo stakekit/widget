@@ -2,9 +2,8 @@ import BigNumber from "bignumber.js";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnPosition } from "#legacy/domain/earn/balance.ts";
-import { toPositionsData } from "#legacy/domain/portfolio/positions.ts";
-
+import { EarnPosition } from "../../../../src/domain/earn/balance.ts";
+import { toPositionsData } from "../../../../src/domain/portfolio/positions.ts";
 import {
   toBorrowManageOrder,
   toPositionItems,

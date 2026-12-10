@@ -6,14 +6,15 @@
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
-import type { EarnYield } from "#legacy/domain/earn/yield-schema.ts";
+import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
 import {
   ProviderId,
   ProviderOption,
-} from "#legacy/domain/identity/identifiers.ts";
-import { hostTokenKey, tokenString } from "#legacy/domain/token/token.ts";
-import { disconnectedNormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
+} from "../../../../src/domain/identity/identifiers.ts";
+import {
+  hostTokenKey,
+  tokenString,
+} from "../../../../src/domain/token/token.ts";
 import { earnYieldSelection } from "../../../../src/features/earn/model/earn-page.ts";
 import {
   selectProviderOption,
@@ -21,6 +22,7 @@ import {
   setAmount,
 } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import type { EarnSelectionView } from "../../../../src/features/earn/model/earn-selection/types.ts";
+import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
 import {
   confidentialYieldFixture,
   yieldApiProviderFixture,

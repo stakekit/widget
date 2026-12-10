@@ -4,11 +4,10 @@ import { describe, expect, it } from "vitest";
 import {
   isActivityActionOwnedByScope,
   isContinuableYieldAction,
-} from "#legacy/domain/activity/action-capabilities.ts";
-import { BorrowActivityAction } from "#legacy/domain/borrow/responses.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
-
+} from "../../../../src/domain/activity/action-capabilities.ts";
+import { BorrowActivityAction } from "../../../../src/domain/borrow/responses.ts";
+import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
+import { WalletScopeOwnerKey } from "../../../../src/domain/wallet/wallet-scope.ts";
 import { projectActivityActionListItem } from "../../../../src/features/activity/model/activity-action-list-item.ts";
 import type {
   BorrowActivityItem,

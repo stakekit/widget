@@ -4,9 +4,6 @@ import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
-import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
-import { disconnectedNormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
 import { PositionsPageNoDeps } from "../../../../src/features/portfolio/components/compact/positions-page.ts";
 import { ManagePageNoDeps } from "../../../../src/features/portfolio/components/dashboard/manage-page.ts";
 import {
@@ -16,7 +13,9 @@ import {
 import { ConfidentialBalances } from "../../../../src/features/portfolio/components/reveal-balances.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { ApiRequestError } from "../../../../src/services/api/resource-sources.ts";
 import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
+import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { earnPosition, positionYield } from "./positions-fixtures.ts";

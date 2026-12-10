@@ -1,8 +1,7 @@
 import { Equal, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-
+import { YieldId } from "../../../../src/domain/identity/identifiers.ts";
 import { YieldCatalogKey } from "../../../../src/features/earn/model/earn-selection/keys.ts";
 
 const firstYieldId = Schema.decodeSync(YieldId)("yield-a");

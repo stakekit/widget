@@ -1,9 +1,8 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
-import { BorrowToken } from "#legacy/domain/borrow/token.ts";
-import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
-
+import { BorrowToken } from "../../../../../src/domain/borrow/token.ts";
+import { TokenBalancesResponse } from "../../../../../src/domain/finance/models.ts";
 import {
   deriveBorrowMarketWalletBalances,
   deriveBorrowTokenWalletBalance,

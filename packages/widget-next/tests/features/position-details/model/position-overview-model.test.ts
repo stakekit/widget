@@ -6,17 +6,16 @@ import { describe, expect, it } from "vitest";
 import {
   ConfidentialHandle,
   EarnBalance,
-} from "#legacy/domain/earn/balance.ts";
-import { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
+} from "../../../../src/domain/earn/balance.ts";
+import { YieldCampaign } from "../../../../src/domain/earn/campaign.ts";
 import {
   getPositionRate,
   type PositionRateSources,
-} from "#legacy/domain/earn/position-rate.ts";
-import type { YieldRewardRate } from "#legacy/domain/earn/reward-rate.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { YieldRewardsSummary } from "#legacy/domain/portfolio/models.ts";
-import type { PositionBalancesByType } from "#legacy/domain/portfolio/positions.ts";
-
+} from "../../../../src/domain/earn/position-rate.ts";
+import type { YieldRewardRate } from "../../../../src/domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
+import { YieldRewardsSummary } from "../../../../src/domain/portfolio/models.ts";
+import type { PositionBalancesByType } from "../../../../src/domain/portfolio/positions.ts";
 import {
   getPositionOverviewModel as overviewModel,
   getPositionProviderName,

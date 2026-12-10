@@ -2,16 +2,15 @@ import BigNumber from "bignumber.js";
 import { HashMap, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnBalance } from "#legacy/domain/earn/balance.ts";
+import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
 import {
   ConfidentialTokenBalanceKey,
   type RevealedBalances,
-} from "#legacy/domain/earn/confidential-balance.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { TokenBalance } from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { Token } from "#legacy/domain/token/token.ts";
-
+} from "../../../../src/domain/earn/confidential-balance.ts";
+import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
+import { TokenBalance } from "../../../../src/domain/finance/models.ts";
+import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
+import { Token } from "../../../../src/domain/token/token.ts";
 import {
   emptyPositionEnterForm,
   type PositionEnterForm,

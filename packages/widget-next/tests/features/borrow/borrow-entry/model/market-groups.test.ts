@@ -1,9 +1,8 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
-import { IntegrationId } from "#legacy/domain/borrow/ids.ts";
-import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
-
+import { IntegrationId } from "../../../../../src/domain/borrow/ids.ts";
+import { TokenBalancesResponse } from "../../../../../src/domain/finance/models.ts";
 import {
   type BorrowCollateralOption,
   filterBorrowCollateralOptions,

@@ -10,17 +10,16 @@ import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { initializeTransactionWorkflow } from "#legacy/services/transaction-workflow/internal/model.ts";
-import { BorrowTransactionWorkflowInput } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
 import type { BorrowReview } from "../../../src/domain/borrow-flow/review-intake.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import {
   BorrowCompletePage,
   RefreshSettledPosition,
 } from "../../../src/features/borrow-transaction-flow/components/complete-page.ts";
 import type { BorrowFlowIntake } from "../../../src/features/borrow-transaction-flow/model/session.ts";
 import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
+import { initializeTransactionWorkflow } from "../../../src/services/transaction-workflow/internal/model.ts";
+import { BorrowTransactionWorkflowInput } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,

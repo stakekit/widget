@@ -17,26 +17,10 @@ import {
 } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
-import { Action } from "#legacy/domain/borrow/action.ts";
-import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import type { BorrowOperations } from "#legacy/services/api/operations.ts";
-import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
-import { GeoBlockService } from "#legacy/services/geoblocking.ts";
-import { WalletChainSelection } from "#legacy/services/wallet/wallet-chain-selection.ts";
-import { WalletClipboard } from "#legacy/services/wallet/wallet-clipboard.ts";
-import {
-  type WalletOwnerMismatchError,
-  WalletRequestCancelledError,
-} from "#legacy/services/wallet/wallet-errors.ts";
-import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-import type {
-  WalletBroadcastResult,
-  WalletSignTransactionInput,
-} from "#legacy/services/wallet/wallet-transactions.ts";
-
 import { WidgetInstanceState } from "../../../src/app/widget-instance.ts";
+import { Action } from "../../../src/domain/borrow/action.ts";
+import { TokenBalancesResponse } from "../../../src/domain/finance/models.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { BorrowFlowRoute } from "../../../src/features/borrow-transaction-flow/components/borrow-flow.ts";
 import { BorrowEntry } from "../../../src/features/borrow/borrow-entry/components/borrow-entry.ts";
 import { BorrowPage } from "../../../src/features/borrow/borrow-entry/components/borrow.ts";
@@ -48,8 +32,11 @@ import { BorrowMarkets } from "../../../src/queries/borrow-markets/borrow-market
 import { BorrowPositionData } from "../../../src/queries/borrow-positions/borrow-positions.ts";
 import { GasTokenBalances } from "../../../src/queries/gas-token-balances/gas-token-balances.ts";
 import { TokenBalances } from "../../../src/queries/token-balances/token-balances.ts";
+import type { BorrowOperations } from "../../../src/services/api/operations.ts";
+import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
 import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
 import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
+import { GeoBlockService } from "../../../src/services/geoblocking.ts";
 import {
   HostWindow,
   widgetRouterLayer,
@@ -59,6 +46,18 @@ import {
   standaloneTranslator,
   WidgetTranslation,
 } from "../../../src/services/translation/widget-translation.ts";
+import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-selection.ts";
+import { WalletClipboard } from "../../../src/services/wallet/wallet-clipboard.ts";
+import {
+  type WalletOwnerMismatchError,
+  WalletRequestCancelledError,
+} from "../../../src/services/wallet/wallet-errors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import type { NormalizedWalletState } from "../../../src/services/wallet/wallet-state.ts";
+import type {
+  WalletBroadcastResult,
+  WalletSignTransactionInput,
+} from "../../../src/services/wallet/wallet-transactions.ts";
 import {
   makeBorrowIntegration,
   makeBorrowMarket,

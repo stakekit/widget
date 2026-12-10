@@ -3,21 +3,14 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import { TestQuery } from "effect/ui/testing";
 
-import { BorrowFeatureDisabled } from "#legacy/domain/borrow/availability.ts";
-import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
+import { BorrowFeatureDisabled } from "../../../src/domain/borrow/availability.ts";
+import { ActionId as BorrowActionId } from "../../../src/domain/borrow/ids.ts";
 import {
   BorrowActionsPage,
   BorrowActivityAction as BorrowAction,
-} from "#legacy/domain/borrow/responses.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import {
-  type BorrowResourceSource,
-  MissingBorrowApiConfig,
-  type YieldResourceSource,
-} from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../../src/domain/borrow/responses.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import {
   ActivityAction,
   ActivityCount,
@@ -26,6 +19,12 @@ import {
   BorrowActivityAction,
 } from "../../../src/queries/activity-history/activity-history.ts";
 import { walletScopeOwnerArgs } from "../../../src/queries/conventions.ts";
+import {
+  type BorrowResourceSource,
+  MissingBorrowApiConfig,
+  type YieldResourceSource,
+} from "../../../src/services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import {
   yieldApiActionFixture,
   yieldApiYieldFixture,

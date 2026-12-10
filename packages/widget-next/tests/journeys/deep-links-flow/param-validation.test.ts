@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ActionType } from "#legacy/domain/action/rules.ts";
-import { decodeInitParams } from "#legacy/services/wallet/init-params.ts";
+import type { ActionType } from "../../../src/domain/action/rules.ts";
+import { decodeInitParams } from "../../../src/services/config/init-params.ts";
 
 const decodeHref = (href: string) =>
   decodeInitParams({

@@ -1,8 +1,7 @@
 import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { UtcDateTimeFromString } from "#legacy/domain/finance/scalars.ts";
-
+import { UtcDateTimeFromString } from "../../../../src/domain/finance/scalars.ts";
 import {
   canRenderYieldHistorySeries,
   resolveYieldHistorySeries,

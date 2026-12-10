@@ -3,15 +3,14 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import { TestQuery } from "effect/ui/testing";
 
-import { EarnPosition } from "#legacy/domain/earn/balance.ts";
-import type { YieldBalancesCommand } from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import type { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+import { EarnPosition } from "../../../src/domain/earn/balance.ts";
+import type { YieldBalancesCommand } from "../../../src/domain/finance/models.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../src/queries/conventions.ts";
 import { YieldPositions } from "../../../src/queries/yield-positions/yield-positions.ts";
+import type { YieldResourceSource } from "../../../src/services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import {
   yieldApiYieldFixture,
   yieldBalanceFixture,

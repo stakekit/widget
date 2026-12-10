@@ -1,5 +1,4 @@
-import { widgetStorageKeys } from "#legacy/services/persistence/widget-persistence.ts";
-
+import { widgetStorageKeys } from "../../src/services/persistence/widget-persistence.ts";
 import type { WidgetConfig } from "./support/contract.ts";
 import { type MountedWidget, mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";

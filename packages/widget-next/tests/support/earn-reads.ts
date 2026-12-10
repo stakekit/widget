@@ -2,15 +2,13 @@ import BigNumber from "bignumber.js";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import { EarnPosition } from "#legacy/domain/earn/balance.ts";
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYield } from "#legacy/domain/earn/yield-schema.ts";
-import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
-import { Token } from "#legacy/domain/token/token.ts";
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
+import { EarnPosition } from "../../src/domain/earn/balance.ts";
+import type { YieldCategory } from "../../src/domain/earn/contract.ts";
+import type { EarnValidator } from "../../src/domain/earn/validator.ts";
+import type { EarnYield } from "../../src/domain/earn/yield-schema.ts";
+import { TokenBalancesResponse } from "../../src/domain/finance/models.ts";
+import { Prices } from "../../src/domain/finance/prices.ts";
+import { Token } from "../../src/domain/token/token.ts";
 import {
   type EarnQueryResults,
   resolveEarnFromQueries,
@@ -38,7 +36,8 @@ import {
   checkHostConfiguration,
   type HostInput,
 } from "../../src/services/config/host-configuration.ts";
-import type { WidgetConfig } from "../../src/services/config/widget-config.ts";
+import type { WidgetConfig } from "../../src/services/config/widget-config-model.ts";
+import type { NormalizedWalletState } from "../../src/services/wallet/wallet-state.ts";
 import { yieldBalanceFixture } from "../fixtures/index.ts";
 import { connectedWallet, walletShare } from "./wallet.ts";
 

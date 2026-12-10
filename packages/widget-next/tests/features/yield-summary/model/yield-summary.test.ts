@@ -1,9 +1,8 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import { resolveYieldSummaryView } from "../../../../src/features/yield-summary/model/yield-summary.ts";
 import {
   yieldApiValidatorFixture,

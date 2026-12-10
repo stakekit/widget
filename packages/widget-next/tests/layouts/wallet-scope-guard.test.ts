@@ -1,15 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-
+import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
 import { CompactRoute, DashboardRoute } from "../../src/layouts/routes.ts";
 import {
   compactWalletGuards,
   dashboardWalletGuards,
   guardWalletScope,
 } from "../../src/layouts/wallet-scope-guard.ts";
+import { walletScopeFromState } from "../../src/services/wallet/wallet-scope-adapter.ts";
 import { connectedWallet } from "../support/wallet.ts";
 
 const scopeOf = (wallet: Parameters<typeof walletScopeFromState>[0]) => {

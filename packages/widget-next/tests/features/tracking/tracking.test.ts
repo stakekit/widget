@@ -4,14 +4,13 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { TestHost } from "effect/ui/testing";
 
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
-
 import {
   TrackEvent,
   trackEvent,
   trackPage,
   trackPageOf,
 } from "../../../src/features/tracking/components/tracking.ts";
+import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
 
 type Sent = ReadonlyArray<readonly [string, unknown]>;
 

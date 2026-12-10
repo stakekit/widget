@@ -9,20 +9,17 @@ import BigNumber from "bignumber.js";
 import { Effect, Layer, Schema } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 
-import { EarnPosition } from "#legacy/domain/earn/balance.ts";
+import { EarnPosition } from "../../src/domain/earn/balance.ts";
 import {
   TokenBalancesResponse,
   type TokenBalanceScanCommand,
   type YieldBalancesCommand,
-} from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
+} from "../../src/domain/finance/models.ts";
+import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
 import {
   WalletScopeKey,
   walletScopeOwnerKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-import type { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../src/domain/wallet/wallet-scope.ts";
 import {
   ActivityCount,
   ActivityHistory,
@@ -38,6 +35,8 @@ import {
 import { walletScopeOwnerArgs } from "../../src/queries/conventions.ts";
 import { TokenBalances } from "../../src/queries/token-balances/token-balances.ts";
 import { YieldPositions } from "../../src/queries/yield-positions/yield-positions.ts";
+import type { YieldResourceSource } from "../../src/services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../src/services/resource-invalidation.ts";
 import {
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,

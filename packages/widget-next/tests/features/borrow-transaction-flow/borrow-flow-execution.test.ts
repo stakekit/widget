@@ -10,10 +10,9 @@ import { Router } from "effect/ui";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
-import { Action } from "#legacy/domain/borrow/action.ts";
-import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
-
+import { Action } from "../../../src/domain/borrow/action.ts";
 import { BorrowFlowRoute } from "../../../src/features/borrow-transaction-flow/components/borrow-flow.ts";
+import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
 import {
   borrowAmount,
   cancelled,

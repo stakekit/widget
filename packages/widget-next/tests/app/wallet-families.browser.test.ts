@@ -10,8 +10,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import type { WalletConnectProtocol } from "#legacy/services/wallet/internal/platform/wallet-connect-protocol.ts";
-import type { RunWalletEffect } from "#legacy/services/wallet/internal/runtime/effect-runner.ts";
+import type { WalletConnectProtocol } from "../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
+import type { RunWalletEffect } from "../../src/services/wallet/internal/runtime/effect-runner.ts";
 
 /** Connector factories take these, and call them only once a wallet connects. */
 const runWalletEffect = (() => {
@@ -45,11 +45,11 @@ describe("wallet families without Node polyfills", () => {
     Effect.gen(function* () {
       yield* load(
         () =>
-          import("#legacy/services/wallet/internal/adapters/solana/solana-connector.ts")
+          import("../../src/services/wallet/internal/adapters/solana/solana-connector.ts")
       );
       const { normalizeSolanaTransactionToHex } = yield* load(
         () =>
-          import("#legacy/services/wallet/internal/adapters/solana/transaction.ts")
+          import("../../src/services/wallet/internal/adapters/solana/transaction.ts")
       );
 
       expect(normalizeSolanaTransactionToHex("0x0aff")).toBe("0aff");
@@ -61,11 +61,11 @@ describe("wallet families without Node polyfills", () => {
     Effect.gen(function* () {
       yield* load(
         () =>
-          import("#legacy/services/wallet/internal/adapters/ton/ton-connector.ts")
+          import("../../src/services/wallet/internal/adapters/ton/ton-connector.ts")
       );
       const { tonCellHash } = yield* load(
         () =>
-          import("#legacy/services/wallet/internal/adapters/ton/transaction.ts")
+          import("../../src/services/wallet/internal/adapters/ton/transaction.ts")
       );
 
       expect(yield* tonCellHash(emptyCellBoc)).toBe(emptyCellHash);
@@ -76,11 +76,11 @@ describe("wallet families without Node polyfills", () => {
     Effect.gen(function* () {
       yield* load(
         () =>
-          import("#legacy/services/wallet/internal/adapters/ledger/ledger-connector.ts")
+          import("../../src/services/wallet/internal/adapters/ledger/ledger-connector.ts")
       );
       const { makePrepareLedgerLiveTransaction } = yield* load(
         () =>
-          import("#legacy/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction.ts")
+          import("../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction.ts")
       );
 
       const prepare = yield* makePrepareLedgerLiveTransaction;
@@ -102,7 +102,7 @@ describe("wallet families without Node polyfills", () => {
     Effect.gen(function* () {
       const { getTronConnectors } = yield* load(
         () =>
-          import("#legacy/services/wallet/internal/adapters/tron/tron-connector.ts")
+          import("../../src/services/wallet/internal/adapters/tron/tron-connector.ts")
       );
       const group = getTronConnectors({
         walletConnectProtocol,
@@ -120,7 +120,7 @@ describe("wallet families without Node polyfills", () => {
     Effect.gen(function* () {
       const { getCardanoConnectors } = yield* load(
         () =>
-          import("#legacy/services/wallet/internal/adapters/cardano/cardano-connector.ts")
+          import("../../src/services/wallet/internal/adapters/cardano/cardano-connector.ts")
       );
 
       expect(
@@ -135,11 +135,11 @@ describe("wallet families without Node polyfills", () => {
     Effect.gen(function* () {
       yield* load(
         () =>
-          import("#legacy/services/wallet/internal/adapters/stellar/stellar-connector.ts")
+          import("../../src/services/wallet/internal/adapters/stellar/stellar-connector.ts")
       );
       const { StellarWalletsKitPlatform } = yield* load(
         () =>
-          import("#legacy/services/wallet/internal/platform/stellar-wallets-kit-platform.ts")
+          import("../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts")
       );
 
       const clients = yield* StellarWalletsKitPlatform.use((platform) =>
@@ -157,15 +157,15 @@ describe("wallet families without Node polyfills", () => {
       const [cosmos, substrate, safe] = yield* Effect.all([
         load(
           () =>
-            import("#legacy/services/wallet/internal/adapters/cosmos/cosmos-wallets.ts")
+            import("../../src/services/wallet/internal/adapters/cosmos/cosmos-wallets.ts")
         ),
         load(
           () =>
-            import("#legacy/services/wallet/internal/adapters/substrate/substrate-connector.ts")
+            import("../../src/services/wallet/internal/adapters/substrate/substrate-connector.ts")
         ),
         load(
           () =>
-            import("#legacy/services/wallet/internal/adapters/safe/safe-connector.ts")
+            import("../../src/services/wallet/internal/adapters/safe/safe-connector.ts")
         ),
       ]);
 

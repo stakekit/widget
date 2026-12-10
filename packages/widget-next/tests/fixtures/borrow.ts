@@ -4,9 +4,9 @@ import {
   BorrowAccountSnapshot,
   type DebtBalance,
   type SupplyBalance,
-} from "#legacy/domain/borrow/borrow-account-snapshot.ts";
-import { Integration } from "#legacy/domain/borrow/integration.ts";
-import { Market } from "#legacy/domain/borrow/market.ts";
+} from "../../src/domain/borrow/borrow-account-snapshot.ts";
+import { Integration } from "../../src/domain/borrow/integration.ts";
+import { Market } from "../../src/domain/borrow/market.ts";
 
 /**
  * Borrow API payloads in their encoded shape, defaulting to one Aave V3

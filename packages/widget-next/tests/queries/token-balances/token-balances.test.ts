@@ -3,14 +3,13 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import { TestQuery } from "effect/ui/testing";
 
-import type { TokenBalanceScanCommand } from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import type { LegacyResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+import type { TokenBalanceScanCommand } from "../../../src/domain/finance/models.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../src/queries/conventions.ts";
 import { TokenBalances } from "../../../src/queries/token-balances/token-balances.ts";
+import type { LegacyResourceSource } from "../../../src/services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import {
   advance,
   flush,

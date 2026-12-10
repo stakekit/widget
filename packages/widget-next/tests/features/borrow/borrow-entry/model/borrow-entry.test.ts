@@ -3,13 +3,12 @@ import BigNumber from "bignumber.js";
 import { Cause, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import { deriveBorrowPositions } from "#legacy/domain/borrow/borrow-positions.ts";
-import { decodeTokenId } from "#legacy/domain/borrow/ids.ts";
-import type { Market } from "#legacy/domain/borrow/market.ts";
-import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-
+import { deriveBorrowPositions } from "../../../../../src/domain/borrow/borrow-positions.ts";
+import { decodeTokenId } from "../../../../../src/domain/borrow/ids.ts";
+import type { Market } from "../../../../../src/domain/borrow/market.ts";
+import { TokenBalancesResponse } from "../../../../../src/domain/finance/models.ts";
+import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../../../src/domain/wallet/wallet-scope.ts";
 import {
   applyBorrowFormAction,
   BorrowEntryKey,

@@ -9,9 +9,8 @@
 import { avalanche } from "viem/chains";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { SubstrateChainIds } from "#legacy/domain/wallet/chain-ids.ts";
-import { substrateChainsMap } from "#legacy/services/wallet/internal/adapters/substrate/chains.ts";
-
+import { SubstrateChainIds } from "../../../src/domain/wallet/chain-ids.ts";
+import { substrateChainsMap } from "../../../src/services/wallet/internal/adapters/substrate/chains.ts";
 import { network } from "../../mocks/network.ts";
 import {
   buttonNamed,

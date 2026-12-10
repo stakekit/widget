@@ -4,13 +4,12 @@ import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
 import {
   ProviderId,
   ValidatorAddress,
-} from "#legacy/domain/identity/identifiers.ts";
-
+} from "../../../../src/domain/identity/identifiers.ts";
 import {
   EarnPageEvents,
   EarnPageNoDeps as Page,

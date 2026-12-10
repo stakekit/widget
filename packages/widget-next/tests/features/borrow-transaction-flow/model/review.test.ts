@@ -1,8 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { Action } from "#legacy/domain/borrow/action.ts";
-
+import { Action } from "../../../../src/domain/borrow/action.ts";
 import {
   type BorrowTransactionFlowReview,
   projectBorrowTransactionFlowSummary,

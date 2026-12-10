@@ -1,10 +1,9 @@
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { toPresentable } from "#legacy/shared/effect/async-result.ts";
-
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import { getPricedFiat } from "../../../../src/features/position-details/model/priced-fiat.ts";
+import { toPresentable } from "../../../../src/shared/effect/async-result.ts";
 
 const tenUsd = exactDecimal("10");
 

@@ -1,8 +1,7 @@
 import { Array as EArray } from "effect";
 import { numberToHex } from "viem";
 
-import { formatRoundedPercent } from "#legacy/shared/lib/number-format.ts";
-
+import { formatRoundedPercent } from "../../../src/shared/lib/number-format.ts";
 import { mountWidget } from "../support/mount-widget.ts";
 import { describe, expect, it } from "../support/test-extend.ts";
 import { setup } from "./setup.ts";

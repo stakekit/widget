@@ -8,11 +8,10 @@ import { Effect, Option, Schema } from "effect";
 import { Router } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
-import { TokenBalance } from "#legacy/domain/finance/models.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
-import { Token } from "#legacy/domain/token/token.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-
+import { TokenBalance } from "../../../../src/domain/finance/models.ts";
+import { Prices } from "../../../../src/domain/finance/prices.ts";
+import { Token } from "../../../../src/domain/token/token.ts";
+import { WalletScopeKey } from "../../../../src/domain/wallet/wallet-scope.ts";
 import type { EnterReviewIntake } from "../../../../src/domain/yield-flow/enter-review-intake.ts";
 import {
   EarnPageNoDeps as Page,

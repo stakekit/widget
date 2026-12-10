@@ -1,8 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { Integration } from "#legacy/domain/borrow/integration.ts";
-
+import { Integration } from "../../../../src/domain/borrow/integration.ts";
 import {
   getBorrowCompletionLogos,
   projectBorrowCompletion,

@@ -1,19 +1,18 @@
 import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { EarnInvestmentSchedule } from "#legacy/domain/earn/yield-schema.ts";
-import { createWidgetI18nInstance } from "#legacy/services/translation/widget-translation.ts";
-
+import type { EarnInvestmentSchedule } from "../../../../src/domain/earn/yield-schema.ts";
 import {
   formatDailyBatch,
   formatNextBatchTiming,
 } from "../../../../src/features/yield-presentation/index.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import {
   confidentialYieldFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 
-const t = createWidgetI18nInstance().getFixedT("en");
+const t = standaloneTranslator("en").t;
 
 const now = DateTime.makeUnsafe("2026-10-19T12:00:00Z");
 

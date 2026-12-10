@@ -4,19 +4,18 @@ import { Component, Route, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
-import { EarnPosition } from "#legacy/domain/earn/balance.ts";
-import { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
-import { ConfidentialTokenBalanceKey } from "#legacy/domain/earn/confidential-balance.ts";
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import { TokenBalance } from "#legacy/domain/finance/models.ts";
+import { EarnPosition } from "../../../../src/domain/earn/balance.ts";
+import { YieldCampaign } from "../../../../src/domain/earn/campaign.ts";
+import { ConfidentialTokenBalanceKey } from "../../../../src/domain/earn/confidential-balance.ts";
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import { TokenBalance } from "../../../../src/domain/finance/models.ts";
 import {
   ValidatorAddress,
   WalletAddress,
-} from "#legacy/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-import { Token, tokenString } from "#legacy/domain/token/token.ts";
-import { EvmChainIds } from "#legacy/domain/wallet/chain-ids.ts";
-
+} from "../../../../src/domain/identity/identifiers.ts";
+import { BalanceDataKey } from "../../../../src/domain/portfolio/positions.ts";
+import { Token, tokenString } from "../../../../src/domain/token/token.ts";
+import { EvmChainIds } from "../../../../src/domain/wallet/chain-ids.ts";
 import {
   PositionActions,
   PositionActionsMessage as Msg,

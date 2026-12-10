@@ -1,10 +1,8 @@
 import { DateTime, Schema } from "effect";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { UtcDateTimeFromString } from "#legacy/domain/finance/scalars.ts";
-import { createWidgetI18nInstance } from "#legacy/services/translation/widget-translation.ts";
-
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
+import { UtcDateTimeFromString } from "../../../../src/domain/finance/scalars.ts";
 import {
   toRewardRateHistoryChartPoint,
   toTvlHistoryChartPoint,
@@ -15,9 +13,10 @@ import {
 } from "../../../../src/features/earn/model/history-chart.ts";
 import { toHistoryPoints } from "../../../../src/features/earn/model/yield-history-series.ts";
 import { getYieldFigures } from "../../../../src/features/yield-presentation/model/yield-figures.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
 
-const t = createWidgetI18nInstance().getFixedT("en");
+const t = standaloneTranslator("en").t;
 
 const timestamp = Schema.decodeSync(UtcDateTimeFromString)(
   "2026-06-01T00:00:00.000Z"

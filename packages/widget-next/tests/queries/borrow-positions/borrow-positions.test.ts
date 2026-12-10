@@ -2,16 +2,9 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 
-import type { Market } from "#legacy/domain/borrow/market.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { makeBorrowResourceSource } from "#legacy/services/api/internal/borrow-resource-source.ts";
-import {
-  BorrowResourceSource,
-  type BorrowResourceSource as BorrowResourceSourceTag,
-} from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+import type { Market } from "../../../src/domain/borrow/market.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { BorrowIntegrations } from "../../../src/queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../src/queries/borrow-markets/borrow-markets.ts";
 import {
@@ -21,6 +14,12 @@ import {
 } from "../../../src/queries/borrow-positions/borrow-positions.ts";
 import { MissingBorrowApiConfig } from "../../../src/queries/borrow-resource-error.ts";
 import { walletScopeOwnerArgs } from "../../../src/queries/conventions.ts";
+import { makeBorrowResourceSource } from "../../../src/services/api/internal/borrow-resource-source.ts";
+import {
+  BorrowResourceSource,
+  type BorrowResourceSource as BorrowResourceSourceTag,
+} from "../../../src/services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import {
   borrowWalletAddress,
   makeBorrowAccountSnapshot,

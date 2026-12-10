@@ -4,9 +4,8 @@ import { HttpResponse, http } from "msw";
 import type {
   ActionCommand,
   ManageActionCommand,
-} from "#legacy/domain/earn/action-models.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-
+} from "../../src/domain/earn/action-models.ts";
+import type { Token } from "../../src/domain/token/token.ts";
 import {
   yieldApiActionDtoFixture,
   yieldApiProviderFixture,

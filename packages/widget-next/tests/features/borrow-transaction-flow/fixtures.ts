@@ -4,16 +4,15 @@
  */
 import { Schema } from "effect";
 
-import { ActionCommand } from "#legacy/domain/borrow/action-command.ts";
-import { Action } from "#legacy/domain/borrow/action.ts";
-import { MarketId } from "#legacy/domain/borrow/ids.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-
 import type {
   BorrowEntryFlowDetails,
   BorrowReview,
 } from "../../../src/domain/borrow-flow/review-intake.ts";
+import { ActionCommand } from "../../../src/domain/borrow/action-command.ts";
+import { Action } from "../../../src/domain/borrow/action.ts";
+import { MarketId } from "../../../src/domain/borrow/ids.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import {
   makeBorrowCollateralTokenDto,
   makeBorrowMarket,

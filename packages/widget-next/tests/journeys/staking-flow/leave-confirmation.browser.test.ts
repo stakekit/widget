@@ -1,9 +1,8 @@
 import { avalanche } from "viem/chains";
 import { userEvent } from "vitest/browser";
 
-import { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import { formatAddress } from "#legacy/shared/lib/general.ts";
-
+import { YieldCategory } from "../../../src/domain/earn/contract.ts";
+import { formatAddress } from "../../../src/shared/lib/general.ts";
 import { enableAnimations, mountWidget } from "../support/mount-widget.ts";
 import { describe, expect, it, vi } from "../support/test-extend.ts";
 import { waitForMs } from "../support/wait.ts";

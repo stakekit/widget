@@ -3,14 +3,16 @@ import { Effect, Layer } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import { TestQuery } from "effect/ui/testing";
 
-import type { ActivityActionsPage } from "#legacy/domain/activity/models.ts";
-import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
-import { WalletAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import type { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+import type { ActivityActionsPage } from "../../../src/domain/activity/models.ts";
+import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
+import {
+  WalletAddress,
+  YieldId,
+} from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeOwnerKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { InFlightCancels } from "../../../src/queries/in-flight-cancels/in-flight-cancels.ts";
+import type { YieldResourceSource } from "../../../src/services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import { yieldApiActionFixture } from "../../fixtures/index.ts";
 import {
   advance,

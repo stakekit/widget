@@ -3,18 +3,12 @@ import { Effect, Layer, Schema } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import { TestQuery } from "effect/ui/testing";
 
-import type { EarnValidatorPage } from "#legacy/domain/earn/responses.ts";
+import type { EarnValidatorPage } from "../../../src/domain/earn/responses.ts";
 import {
   EarnValidator,
   EarnValidatorKey,
-} from "#legacy/domain/earn/validator.ts";
-import { ValidatorAddress } from "#legacy/domain/identity/identifiers.ts";
-import type {
-  ValidatorDirectoryRequest,
-  YieldResourceSource,
-} from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../../src/domain/earn/validator.ts";
+import { ValidatorAddress } from "../../../src/domain/identity/identifiers.ts";
 import {
   PreferredValidators,
   Validators,
@@ -22,6 +16,11 @@ import {
   validatorsArgs,
   validatorsAtAddressesArgs,
 } from "../../../src/queries/validator-directory/validator-directory.ts";
+import type {
+  ValidatorDirectoryRequest,
+  YieldResourceSource,
+} from "../../../src/services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import {
   yieldApiValidatorFixture,
   yieldApiYieldFixture,

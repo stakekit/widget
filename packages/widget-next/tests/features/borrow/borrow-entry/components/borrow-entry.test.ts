@@ -2,9 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Story } from "effect/ui/testing";
 
-import { MarketId } from "#legacy/domain/borrow/ids.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-
+import { MarketId } from "../../../../../src/domain/borrow/ids.ts";
+import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import { ChangedBorrowForm } from "../../../../../src/features/borrow/borrow-entry/components/borrow-entry-key.ts";
 import {
   BorrowEntry,

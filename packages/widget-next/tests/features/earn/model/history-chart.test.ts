@@ -1,14 +1,12 @@
 import { type DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { UtcDateTimeFromString } from "#legacy/domain/finance/scalars.ts";
-import type { HistoryPoint } from "#legacy/domain/portfolio/models.ts";
-import { createWidgetI18nInstance } from "#legacy/services/translation/widget-translation.ts";
-
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
+import { UtcDateTimeFromString } from "../../../../src/domain/finance/scalars.ts";
+import type { HistoryPoint } from "../../../../src/domain/portfolio/models.ts";
 import { getRewardRateHistoryChart } from "../../../../src/features/earn/model/history-chart.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 
-const i18n = createWidgetI18nInstance();
 const parseDate = (iso: string): DateTime.Utc =>
   Schema.decodeSync(UtcDateTimeFromString)(iso);
 
@@ -18,7 +16,7 @@ const samplePoints: ReadonlyArray<HistoryPoint> = [
   { timestamp: parseDate("2026-07-01T00:00:00.000Z"), value: 7.19 },
 ];
 
-const chart = (locale = "en", points = samplePoints) =>
+const chart = (locale: "en" | "fr" = "en", points = samplePoints) =>
   getRewardRateHistoryChart({
     locale,
     now: parseDate("2026-07-01T12:00:00.000Z"),
@@ -30,7 +28,7 @@ const chart = (locale = "en", points = samplePoints) =>
       value: "7.10%",
       ratio: exactDecimal("0.071"),
     },
-    t: i18n.getFixedT(locale),
+    t: standaloneTranslator(locale).t,
   });
 
 describe("Reward-rate history chart", () => {

@@ -1,11 +1,10 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { WalletCampaignRewards } from "#legacy/domain/earn/campaign-rewards.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-
+import { WalletCampaignRewards } from "../../../../src/domain/earn/campaign-rewards.ts";
+import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
+import type { YieldId } from "../../../../src/domain/identity/identifiers.ts";
 import type { PositionCampaignRow } from "../../../../src/features/campaigns/index.ts";
 import {
   earnPositionRow,

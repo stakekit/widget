@@ -6,14 +6,11 @@ import {
   ConfidentialHandle,
   type EarnBalance,
   EarnPosition,
-} from "#legacy/domain/earn/balance.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { LegacyResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
-
+} from "../../../src/domain/earn/balance.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
+import { Prices } from "../../../src/domain/finance/prices.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../src/queries/conventions.ts";
 import {
   RevealedHandles,
@@ -28,6 +25,8 @@ import {
 } from "../../../src/queries/token-prices/token-prices.ts";
 import { YieldOpportunity } from "../../../src/queries/yield-opportunity/yield-opportunity.ts";
 import { YieldPositions } from "../../../src/queries/yield-positions/yield-positions.ts";
+import { LegacyResourceSource } from "../../../src/services/api/resource-sources.ts";
+import { RevealedBalances } from "../../../src/services/zama/revealed-balances.ts";
 import {
   yieldApiYieldFixture,
   yieldBalanceFixture,

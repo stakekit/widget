@@ -11,23 +11,14 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
-import { SignedTransactionPayload } from "#legacy/domain/identity/identifiers.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { GeoBlockService } from "#legacy/services/geoblocking.ts";
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
-import { WalletRequestCancelledError } from "#legacy/services/wallet/wallet-errors.ts";
-import type {
-  WalletBroadcastResult,
-  WalletSignedPayloadResult,
-  WalletSignTransactionInput,
-} from "#legacy/services/wallet/wallet-transactions.ts";
-
 import {
   type InstanceSeed,
   WidgetInstanceState,
 } from "../../../src/app/widget-instance.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
+import { Prices } from "../../../src/domain/finance/prices.ts";
+import { SignedTransactionPayload } from "../../../src/domain/identity/identifiers.ts";
+import type { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
 import { WalletKey } from "../../../src/features/wallet/views.ts";
@@ -56,12 +47,20 @@ import { YieldPositions } from "../../../src/queries/yield-positions/yield-posit
 import { YieldProviders } from "../../../src/queries/yield-provider/yield-provider.ts";
 import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
 import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
+import { GeoBlockService } from "../../../src/services/geoblocking.ts";
 import { ExternalNavigation } from "../../../src/services/navigation/external-navigation.ts";
+import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
 import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
 import {
   standaloneTranslator,
   WidgetTranslation,
 } from "../../../src/services/translation/widget-translation.ts";
+import { WalletRequestCancelledError } from "../../../src/services/wallet/wallet-errors.ts";
+import type {
+  WalletBroadcastResult,
+  WalletSignedPayloadResult,
+  WalletSignTransactionInput,
+} from "../../../src/services/wallet/wallet-transactions.ts";
 import { queryTestLayer } from "../../support/queries.ts";
 import {
   makeTransactionWorkflowKit,

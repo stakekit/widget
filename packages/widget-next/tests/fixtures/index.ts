@@ -3,15 +3,14 @@ import { Arbitrary, DateTime, Effect, Random, Schema } from "effect";
 import {
   ActionTransaction,
   YieldAction,
-} from "#legacy/domain/earn/action-models.ts";
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import type { EarnProvider } from "#legacy/domain/earn/provider.ts";
-import { EarnProvider as EarnProviderSchema } from "#legacy/domain/earn/provider.ts";
-import type { YieldRewardRate } from "#legacy/domain/earn/reward-rate.ts";
-import { EarnYield } from "#legacy/domain/earn/yield-schema.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import * as YieldApi from "#legacy/generated/api/yield-schema.ts";
-
+} from "../../src/domain/earn/action-models.ts";
+import type { EarnBalance } from "../../src/domain/earn/balance.ts";
+import type { EarnProvider } from "../../src/domain/earn/provider.ts";
+import { EarnProvider as EarnProviderSchema } from "../../src/domain/earn/provider.ts";
+import type { YieldRewardRate } from "../../src/domain/earn/reward-rate.ts";
+import { EarnYield } from "../../src/domain/earn/yield-schema.ts";
+import { exactDecimal } from "../../src/domain/finance/exact.ts";
+import * as YieldApi from "../../src/generated/api/yield-schema.ts";
 import type {
   ValidatorDto,
   YieldDto as YieldApiYieldDto,

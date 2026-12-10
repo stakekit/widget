@@ -3,8 +3,7 @@ import { Effect, Schema } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { ConfidentialHandle } from "#legacy/domain/earn/balance.ts";
-
+import { ConfidentialHandle } from "../../../../src/domain/earn/balance.ts";
 import { PositionsPageNoDeps } from "../../../../src/features/portfolio/components/compact/positions-page.ts";
 import { ManagePageNoDeps } from "../../../../src/features/portfolio/components/dashboard/manage-page.ts";
 import { ConfidentialBalances } from "../../../../src/features/portfolio/components/reveal-balances.ts";

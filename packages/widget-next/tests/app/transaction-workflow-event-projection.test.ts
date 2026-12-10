@@ -17,41 +17,40 @@ import {
 import * as Reactivity from "effect/reactivity/Reactivity";
 import { TestClock } from "effect/testing";
 
-import { Action } from "#legacy/domain/borrow/action.ts";
-import { Transaction } from "#legacy/domain/borrow/transaction.ts";
+import { transactionWorkflowResourceEventProjection } from "../../src/app/transaction-workflow-event-projection.ts";
+import { Action } from "../../src/domain/borrow/action.ts";
+import { Transaction } from "../../src/domain/borrow/transaction.ts";
 import {
   SignedTransactionPayload,
   TransactionHash,
   WalletAddress,
-} from "#legacy/domain/identity/identifiers.ts";
+} from "../../src/domain/identity/identifiers.ts";
 import {
   WalletScopeKey,
   walletScopeOwnerKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-import type { BorrowOperations } from "#legacy/services/api/operations.ts";
+} from "../../src/domain/wallet/wallet-scope.ts";
+import type { BorrowOperations } from "../../src/services/api/operations.ts";
 import {
   type WidgetDomainEvent,
   WidgetDomainEvents,
-} from "#legacy/services/events/widget-domain-events.ts";
+} from "../../src/services/events/widget-domain-events.ts";
 import {
   ActivityInvalidationKey,
   SingleYieldBalancesInvalidationKey,
   WalletBalancesInvalidationKey,
   YieldPositionsInvalidationKey,
-} from "#legacy/services/resource-invalidation.ts";
+} from "../../src/services/resource-invalidation.ts";
 import {
   BorrowTransactionWorkflowInput,
   type TransactionWorkflowState,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-import { TransactionWorkflowService } from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
+} from "../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import {
   disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
   type NormalizedWalletState,
   type WalletState,
-} from "#legacy/services/wallet/wallet-state.ts";
-
-import { transactionWorkflowResourceEventProjection } from "../../src/app/transaction-workflow-event-projection.ts";
+} from "../../src/services/wallet/wallet-state.ts";
 import {
   makeScriptedWallet,
   makeTransactionWorkflowKit,

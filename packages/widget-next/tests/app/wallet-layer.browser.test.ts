@@ -18,14 +18,13 @@ import { optimism } from "viem/chains";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { connect, disconnect, switchChain } from "wagmi/actions";
 
-import { WalletConnectorSource } from "#legacy/services/wallet/wallet-connector-source.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
 import { instanceLayer, walletLayer } from "../../src/app/instance-layer.ts";
 import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
 import { HostEvents } from "../../src/services/host-events/host-events.ts";
 import { HostWindow } from "../../src/services/navigation/router.ts";
+import { WalletConnectorSource } from "../../src/services/wallet/wallet-connector-source.ts";
+import { WalletService } from "../../src/services/wallet/wallet-service.ts";
+import type { NormalizedWalletState } from "../../src/services/wallet/wallet-state.ts";
 import { mockWalletListFactory } from "../journeys/support/mock-connector.ts";
 import { yieldApiRoute } from "../mocks/api-routes.ts";
 import { network } from "../mocks/network.ts";

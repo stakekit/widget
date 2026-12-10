@@ -5,16 +5,15 @@ import { AsyncResult } from "effect/reactivity";
 import {
   deriveBorrowPositions,
   emptyBorrowPositions,
-} from "#legacy/domain/borrow/borrow-positions.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
-
+} from "../../../../../src/domain/borrow/borrow-positions.ts";
+import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../../../src/domain/wallet/wallet-scope.ts";
 import {
   borrowOwnerOf,
   borrowPositionOf,
   currentBorrowPositions,
 } from "../../../../../src/features/borrow/positions/model/positions.ts";
+import { ApiRequestError } from "../../../../../src/services/api/resource-sources.ts";
 import {
   borrowWalletAddress,
   makeBorrowAccountSnapshot,

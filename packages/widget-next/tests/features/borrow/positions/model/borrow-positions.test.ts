@@ -3,11 +3,10 @@ import * as Schema from "effect/Schema";
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 
-import { BorrowAccountSnapshot } from "#legacy/domain/borrow/borrow-account-snapshot.ts";
-import { deriveBorrowPositions } from "#legacy/domain/borrow/borrow-positions.ts";
-import { decodeTokenId } from "#legacy/domain/borrow/ids.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-
+import { BorrowAccountSnapshot } from "../../../../../src/domain/borrow/borrow-account-snapshot.ts";
+import { deriveBorrowPositions } from "../../../../../src/domain/borrow/borrow-positions.ts";
+import { decodeTokenId } from "../../../../../src/domain/borrow/ids.ts";
+import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import { getBorrowDetailsModel } from "../../../../../src/features/borrow/borrow-entry/model/details.ts";
 import {
   getBorrowPositionActions,

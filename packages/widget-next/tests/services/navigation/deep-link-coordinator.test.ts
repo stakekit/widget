@@ -1,10 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema, Stream } from "effect";
 
-import { WalletAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-
+import {
+  WalletAddress,
+  YieldId,
+} from "../../../src/domain/identity/identifiers.ts";
+import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import {
   DeepLinkCoordinator,
   type DeepLinkObservation,

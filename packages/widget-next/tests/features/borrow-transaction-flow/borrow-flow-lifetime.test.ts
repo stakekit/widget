@@ -9,9 +9,8 @@ import { Effect, Schema } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { Action } from "#legacy/domain/borrow/action.ts";
-import { WalletOwnerMismatchError } from "#legacy/services/wallet/wallet-errors.ts";
-
+import { Action } from "../../../src/domain/borrow/action.ts";
+import { WalletOwnerMismatchError } from "../../../src/services/wallet/wallet-errors.ts";
 import { transaction as transactionDto } from "./fixtures.ts";
 import {
   borrowAmount,

@@ -4,8 +4,6 @@ import { Component } from "effect/ui";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
-import { walletCommandIdentity } from "#legacy/services/wallet/wallet-command-identity.ts";
-
 import {
   AddLedgerAccount,
   ConnectButton,
@@ -14,6 +12,7 @@ import {
 } from "../../../../src/features/wallet/components/connect-button.ts";
 import { WalletKey } from "../../../../src/features/wallet/components/wallet-key.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { walletCommandIdentity } from "../../../../src/services/wallet/wallet-command-identity.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 

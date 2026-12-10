@@ -2,17 +2,19 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { Reactivity } from "effect/reactivity";
 
-import { EarnPosition } from "#legacy/domain/earn/balance.ts";
-import type { EarnYieldBalancesResponse } from "#legacy/domain/earn/responses.ts";
-import { WalletAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
+import { EarnPosition } from "../../../src/domain/earn/balance.ts";
+import type { EarnYieldBalancesResponse } from "../../../src/domain/earn/responses.ts";
+import {
+  WalletAddress,
+  YieldId,
+} from "../../../src/domain/identity/identifiers.ts";
 import {
   WalletScopeKey,
   walletScopeOwnerKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../../src/domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../src/queries/conventions.ts";
 import { SingleYieldBalances } from "../../../src/queries/single-yield-balances/single-yield-balances.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import {
   yieldApiYieldFixture,
   yieldBalanceFixture,

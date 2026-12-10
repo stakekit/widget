@@ -5,9 +5,8 @@ import {
   ValidatorAddress,
   WalletAddress,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-import { tokenString } from "#legacy/domain/token/token.ts";
-
+} from "../../../../src/domain/identity/identifiers.ts";
+import { tokenString } from "../../../../src/domain/token/token.ts";
 import type { EarnEntryState } from "../../../../src/features/earn/model/earn-selection/entry-state.ts";
 import { clearEarnEntryAmounts } from "../../../../src/features/earn/model/earn-selection/entry-state.ts";
 import { makeDefaultEarnIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";

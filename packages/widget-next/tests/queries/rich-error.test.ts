@@ -4,11 +4,6 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Query } from "effect/ui";
 import { TestQuery } from "effect/ui/testing";
 
-import {
-  ApiRequestError,
-  ResponseDecodeError,
-} from "#legacy/services/api/resource-sources.ts";
-
 import { ApiReadError } from "../../src/queries/conventions.ts";
 import {
   onRichError,
@@ -16,6 +11,10 @@ import {
   presentRichError,
   richErrorArgs,
 } from "../../src/queries/rich-error.ts";
+import {
+  ApiRequestError,
+  ResponseDecodeError,
+} from "../../src/services/api/resource-sources.ts";
 import { RichErrorService } from "../../src/services/errors/rich-error-service.ts";
 import {
   flush,

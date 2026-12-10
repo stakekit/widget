@@ -11,8 +11,7 @@ import { Deferred, Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
-import { externalProviderConnectorId } from "#legacy/services/wallet/external-provider-connector-id.ts";
-
+import { externalProviderConnectorId } from "../../../src/services/wallet/external-provider-connector-id.ts";
 import { connectedWallet } from "../../support/wallet.ts";
 import {
   borrowAmount,

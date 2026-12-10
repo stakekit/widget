@@ -2,13 +2,12 @@ import BigNumber from "bignumber.js";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { PendingAction } from "#legacy/domain/earn/action-models.ts";
-import { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { toPositionBalancesByType } from "#legacy/domain/portfolio/positions.ts";
-
+import type { PendingAction } from "../../../../src/domain/earn/action-models.ts";
+import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import { Prices } from "../../../../src/domain/finance/prices.ts";
+import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
+import { toPositionBalancesByType } from "../../../../src/domain/portfolio/positions.ts";
 import {
   enterPendingActionAmount,
   pendingActionDecision,

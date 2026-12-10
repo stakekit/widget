@@ -1,7 +1,6 @@
 import { HttpResponse, http } from "msw";
 
-import { YieldCategory } from "#legacy/domain/earn/contract.ts";
-
+import { YieldCategory } from "../../src/domain/earn/contract.ts";
 import { yieldApiYieldDtoFixture } from "../fixtures/index.ts";
 import { yieldApiRoute } from "../mocks/api-routes.ts";
 import { mockDelay } from "../mocks/delay.ts";

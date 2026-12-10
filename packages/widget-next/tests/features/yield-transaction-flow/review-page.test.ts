@@ -3,10 +3,8 @@ import { Effect } from "effect";
 import { Component } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
-import { makeDirectTransactionLedger } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
+import type { EarnYieldWithProvider } from "../../../src/domain/earn/yield-schema.ts";
+import { Prices } from "../../../src/domain/finance/prices.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
 import { PlanReviewConversion } from "../../../src/features/yield-transaction-flow/components/confidential-handoff.ts";
@@ -17,6 +15,7 @@ import {
   ReviewPage,
 } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import { confidentialPreparationOf } from "../../../src/features/yield-transaction-flow/model/review.ts";
+import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { instanceShare } from "../../support/instance-share.ts";
 import {
   enterFlow,

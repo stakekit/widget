@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { DateTime, Effect, Layer } from "effect";
 
-import { WalletAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
-
+import {
+  WalletAddress,
+  YieldId,
+} from "../../../src/domain/identity/identifiers.ts";
 import {
   YieldKycStatus,
   YieldRewardRateHistory,

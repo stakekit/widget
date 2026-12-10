@@ -1,8 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { MarketId } from "#legacy/domain/borrow/ids.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-
+import { MarketId } from "../../../../../src/domain/borrow/ids.ts";
+import { exactDecimal } from "../../../../../src/domain/finance/exact.ts";
 import { borrowFlowDetailsOf } from "../../../../../src/features/borrow/borrow-entry/model/flow-details.ts";
 import { makeBorrowIntegration } from "../../../../fixtures/borrow.ts";
 import {

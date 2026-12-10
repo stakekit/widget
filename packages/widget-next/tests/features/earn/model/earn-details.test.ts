@@ -1,20 +1,19 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { createWidgetI18nInstance } from "#legacy/services/translation/widget-translation.ts";
-
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
 import {
   canPresentRewardRateHistory,
   getEarnDetailsModel,
 } from "../../../../src/features/earn/model/earn-details.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import {
   yieldApiValidatorFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 
-const t = createWidgetI18nInstance().getFixedT("en");
+const t = standaloneTranslator("en").t;
 const decodeValidator = Schema.decodeSync(EarnValidator);
 
 const makeYield = (

@@ -1,11 +1,10 @@
 import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { BorrowActivityAction } from "#legacy/domain/borrow/responses.ts";
-import type { ActionTransaction } from "#legacy/domain/earn/action-models.ts";
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import { TransactionHash } from "#legacy/domain/identity/identifiers.ts";
-
+import { BorrowActivityAction } from "../../../../src/domain/borrow/responses.ts";
+import type { ActionTransaction } from "../../../../src/domain/earn/action-models.ts";
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import { TransactionHash } from "../../../../src/domain/identity/identifiers.ts";
 import { projectActivityActionDetails } from "../../../../src/features/activity/model/activity-action-details.ts";
 import type {
   BorrowActivityItem,

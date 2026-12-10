@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 
-import { EarnPosition } from "#legacy/domain/earn/balance.ts";
-
+import { EarnPosition } from "../../../../src/domain/earn/balance.ts";
 import {
   yieldApiYieldFixture,
   yieldBalanceFixture,

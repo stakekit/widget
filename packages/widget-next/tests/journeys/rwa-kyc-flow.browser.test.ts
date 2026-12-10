@@ -4,8 +4,7 @@ import { userEvent } from "vitest/browser";
 import { createConfig, createConnector, http as wagmiHttp } from "wagmi";
 import { connect, reconnect } from "wagmi/actions";
 
-import { formatAddress } from "#legacy/shared/lib/general.ts";
-
+import { formatAddress } from "../../src/shared/lib/general.ts";
 import { yieldApiYieldDtoFixture } from "../fixtures/index.ts";
 import { legacyApiRoute, yieldApiRoute } from "../mocks/api-routes.ts";
 import { mockDelay } from "../mocks/delay.ts";

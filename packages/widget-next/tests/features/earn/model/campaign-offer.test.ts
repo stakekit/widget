@@ -1,10 +1,9 @@
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { tokenString } from "#legacy/domain/token/token.ts";
-
+import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
+import { YieldId } from "../../../../src/domain/identity/identifiers.ts";
+import { tokenString } from "../../../../src/domain/token/token.ts";
 import {
   firstCampaignOffer,
   getCampaignOffer,

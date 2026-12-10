@@ -9,7 +9,7 @@ import {
   BorrowResourceSource,
   LegacyResourceSource,
   YieldResourceSource,
-} from "#legacy/services/api/resource-sources.ts";
+} from "../../src/services/api/resource-sources.ts";
 
 /**
  * A few macrotasks: lets every fiber the query cache forked run, and

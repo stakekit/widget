@@ -3,12 +3,11 @@ import { DateTime, Effect, Layer, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { TestQuery } from "effect/ui/testing";
 
-import type { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
 import {
   isUnderMaintenance,
   WidgetHealth,
 } from "../../../src/queries/widget-health/widget-health.ts";
+import type { YieldResourceSource } from "../../../src/services/api/resource-sources.ts";
 import {
   advance,
   flush,

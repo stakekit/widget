@@ -2,4 +2,4 @@ export type {
   ValidatorDto,
   YieldDto,
   YieldRewardsSummaryResponseDto,
-} from "#legacy/generated/api/yield-schema.ts";
+} from "../../src/generated/api/yield-schema.ts";

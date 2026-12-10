@@ -7,9 +7,7 @@ import { Locator, Story } from "effect/ui/testing";
 import {
   ActionId,
   TransactionHash,
-} from "#legacy/domain/identity/identifiers.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-
+} from "../../../../src/domain/identity/identifiers.ts";
 import {
   ActionPageMessage,
   ActivityActionPageNoDeps,
@@ -24,6 +22,7 @@ import {
   YieldFlow,
   YieldFlowRoute,
 } from "../../../../src/features/yield-transaction-flow/views.ts";
+import { walletScopeFromState } from "../../../../src/services/wallet/wallet-scope-adapter.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,

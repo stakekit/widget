@@ -5,12 +5,11 @@ import { expect, vi } from "vitest";
 import type { CreateConnectorFn } from "wagmi";
 import { mock } from "wagmi/connectors";
 
-import { evmChainGroup } from "#legacy/services/wallet/evm-chain-group.ts";
-import type { WalletListFactory } from "#legacy/services/wallet/wallet-connector-source.ts";
-import type { WalletList } from "#legacy/services/wallet/wallet-descriptors.ts";
-import { WalletNotAvailableError } from "#legacy/services/wallet/wallet-errors.ts";
-
 import type { HostInput } from "../../src/services/config/host-configuration.ts";
+import { evmChainGroup } from "../../src/services/wallet/evm-chain-group.ts";
+import type { WalletListFactory } from "../../src/services/wallet/wallet-connector-source.ts";
+import type { WalletList } from "../../src/services/wallet/wallet-descriptors.ts";
+import { WalletNotAvailableError } from "../../src/services/wallet/wallet-errors.ts";
 import { yieldApiRoute } from "../mocks/api-routes.ts";
 import { network } from "../mocks/network.ts";
 import {

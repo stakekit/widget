@@ -5,8 +5,7 @@ import { Html } from "effect/ui/html";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import type { KycGate } from "#legacy/domain/earn/kyc.ts";
-
+import type { KycGate } from "../../../../src/domain/earn/kyc.ts";
 import { KycGateCard } from "../../../../src/features/yield-summary/components/kyc-gate-card.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 

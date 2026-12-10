@@ -2,14 +2,13 @@ import { Cause, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vitest";
 
-import { toPresentable } from "#legacy/shared/effect/async-result.ts";
-
 import {
   derivePositionsPageState,
   type PositionsPageSources,
   toWalletConnection,
   type WalletConnection,
 } from "../../../../src/features/portfolio/model/positions-page.ts";
+import { toPresentable } from "../../../../src/shared/effect/async-result.ts";
 
 const positions = (count: number) =>
   Array.from({ length: count }, (_, index) => index);

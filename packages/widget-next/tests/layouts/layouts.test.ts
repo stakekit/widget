@@ -4,8 +4,6 @@ import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
 
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-
 import {
   completedMountAnimationStep,
   MountAnimationKey,
@@ -25,6 +23,7 @@ import { compactPages } from "../../src/layouts/route-tables.ts";
 import { CompactRoute, DashboardRoute } from "../../src/layouts/routes.ts";
 import type { HostInput } from "../../src/services/config/host-configuration.ts";
 import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
+import { walletScopeFromState } from "../../src/services/wallet/wallet-scope-adapter.ts";
 import { instanceSeed } from "../support/instance-seed.ts";
 import { connectedWallet, walletShare } from "../support/wallet.ts";
 

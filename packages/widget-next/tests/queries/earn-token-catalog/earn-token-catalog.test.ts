@@ -2,15 +2,14 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { Reactivity } from "effect/reactivity";
 
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { Token } from "#legacy/domain/token/token.ts";
+import { YieldId } from "../../../src/domain/identity/identifiers.ts";
+import { Token } from "../../../src/domain/token/token.ts";
+import { EarnTokenCatalog } from "../../../src/queries/earn-token-catalog/earn-token-catalog.ts";
 import type {
   ApiRequestError,
   EarnTokenCatalogRequest,
-} from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
-import { EarnTokenCatalog } from "../../../src/queries/earn-token-catalog/earn-token-catalog.ts";
+} from "../../../src/services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import { yieldApiYieldFixture } from "../../fixtures/index.ts";
 import {
   flush,

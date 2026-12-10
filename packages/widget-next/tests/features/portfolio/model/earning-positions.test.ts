@@ -1,12 +1,14 @@
 import { Schema, Struct } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnBalance, EarnPosition } from "#legacy/domain/earn/balance.ts";
+import {
+  EarnBalance,
+  EarnPosition,
+} from "../../../../src/domain/earn/balance.ts";
 import {
   getEarningPositionBalances,
   toPositionsData,
-} from "#legacy/domain/portfolio/positions.ts";
-
+} from "../../../../src/domain/portfolio/positions.ts";
 import { toPositionItems } from "../../../../src/features/portfolio/model/positions.ts";
 import {
   getPositionsAverageRate,

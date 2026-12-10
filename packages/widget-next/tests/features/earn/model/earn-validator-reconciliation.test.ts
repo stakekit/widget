@@ -1,8 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { resolveValidators } from "../../../../src/features/earn/model/earn-selection/validators.ts";
 import { yieldApiValidatorFixture } from "../../../fixtures/index.ts";
 

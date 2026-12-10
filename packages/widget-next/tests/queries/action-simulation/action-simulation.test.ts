@@ -6,10 +6,9 @@ import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import type { ActionSimulationRequest } from "#legacy/services/api/resource-sources.ts";
-
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 import { ActionSimulation } from "../../../src/queries/action-simulation/action-simulation.ts";
+import type { ActionSimulationRequest } from "../../../src/services/api/resource-sources.ts";
 import { yieldApiYieldFixture } from "../../fixtures/index.ts";
 import {
   advance,

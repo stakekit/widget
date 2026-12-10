@@ -6,13 +6,11 @@ import { describe, expect, it } from "vitest";
 import {
   EarnPosition,
   getEncryptedHandle,
-} from "#legacy/domain/earn/balance.ts";
-import { fillConfidentialPosition } from "#legacy/domain/earn/confidential-balance.ts";
-import { getYieldCategory } from "#legacy/domain/earn/yield.ts";
-import type { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { toPositionsData } from "#legacy/domain/portfolio/positions.ts";
-import type { Presentable } from "#legacy/shared/effect/async-result.ts";
-
+} from "../../../../src/domain/earn/balance.ts";
+import { fillConfidentialPosition } from "../../../../src/domain/earn/confidential-balance.ts";
+import { getYieldCategory } from "../../../../src/domain/earn/yield.ts";
+import type { exactDecimal } from "../../../../src/domain/finance/exact.ts";
+import { toPositionsData } from "../../../../src/domain/portfolio/positions.ts";
 import { positionsListRows } from "../../../../src/features/portfolio/model/positions-list.ts";
 import { toPositionItems } from "../../../../src/features/portfolio/model/positions.ts";
 import {
@@ -23,6 +21,7 @@ import {
   hasHiddenPositions,
   manageSummary,
 } from "../../../../src/features/portfolio/model/summary.ts";
+import type { Presentable } from "../../../../src/shared/effect/async-result.ts";
 import {
   confidentialYieldFixture,
   yieldApiYieldFixture,

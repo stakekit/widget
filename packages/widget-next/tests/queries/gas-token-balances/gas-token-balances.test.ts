@@ -2,18 +2,17 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { Reactivity } from "effect/reactivity";
 
-import type { GasBalancesCommand } from "#legacy/domain/finance/models.ts";
+import type { GasBalancesCommand } from "../../../src/domain/finance/models.ts";
 import {
   TokenAddress,
   WalletAddress,
-} from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import {
   GasTokenBalances,
   walletScopeGasTokenBalancesArgs,
 } from "../../../src/queries/gas-token-balances/gas-token-balances.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import {
   flush,
   legacyResourceSourceLayer,

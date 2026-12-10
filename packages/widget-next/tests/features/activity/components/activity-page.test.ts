@@ -5,9 +5,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { ToggleGroup } from "effect/ui/kit";
 import { Locator, Story } from "effect/ui/testing";
 
-import { ActionId } from "#legacy/domain/identity/identifiers.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-
+import { ActionId } from "../../../../src/domain/identity/identifiers.ts";
 import {
   ActivityPageEvents,
   ActivityPageMessage,
@@ -25,6 +23,7 @@ import {
   WalletKey,
 } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { walletScopeFromState } from "../../../../src/services/wallet/wallet-scope-adapter.ts";
 import {
   confidentialYieldFixture,
   yieldApiActionFixture,

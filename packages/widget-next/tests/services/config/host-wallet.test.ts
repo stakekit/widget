@@ -1,14 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import {
-  ExternalProvider,
-  ExternalProviderError,
-} from "#legacy/services/wallet/external-provider.ts";
-
 import { checkHostConfiguration } from "../../../src/services/config/host-configuration.ts";
 import { hostWalletGuard } from "../../../src/services/config/host-wallet.ts";
 import type { ConfigurationIssue } from "../../../src/services/host-events/host-events.ts";
+import {
+  ExternalProvider,
+  ExternalProviderError,
+} from "../../../src/services/wallet/external-provider.ts";
 import { plainConnect } from "../../support/instance-seed.ts";
 
 const hash =

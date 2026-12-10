@@ -6,12 +6,10 @@ import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { ToggleGroup } from "effect/ui/kit";
 import { Locator, TestHost } from "effect/ui/testing";
 
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { UtcDateTimeFromString } from "#legacy/domain/finance/scalars.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { GeoBlockService } from "#legacy/services/geoblocking.ts";
-
 import { WidgetInstanceState } from "../../../../src/app/widget-instance.ts";
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
+import { UtcDateTimeFromString } from "../../../../src/domain/finance/scalars.ts";
+import type { YieldId } from "../../../../src/domain/identity/identifiers.ts";
 import { EarnDetails } from "../../../../src/features/earn/components/earn-details.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { CampaignDetailsRequest } from "../../../../src/layouts/shell-owners.ts";
@@ -21,6 +19,7 @@ import {
   YieldTvlHistory,
 } from "../../../../src/queries/yield-insights/yield-insights.ts";
 import { WidgetConfigService } from "../../../../src/services/config/widget-config.ts";
+import { GeoBlockService } from "../../../../src/services/geoblocking.ts";
 import {
   standaloneTranslator,
   WidgetTranslation,

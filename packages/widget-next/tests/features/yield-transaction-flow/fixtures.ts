@@ -1,8 +1,7 @@
 import { Schema } from "effect";
 
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { EnterReviewIntake } from "../../../src/domain/yield-flow/enter-review-intake.ts";
 import { ExitReviewIntake } from "../../../src/domain/yield-flow/exit-review-intake.ts";
 import { ManageReviewIntake } from "../../../src/domain/yield-flow/manage-review-intake.ts";

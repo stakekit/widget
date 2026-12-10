@@ -9,18 +9,19 @@ import {
   type DirectTransaction,
   DirectTransactionId,
   makeErc20Approval,
-} from "#legacy/domain/action/direct-transaction.ts";
+} from "../../../../src/domain/action/direct-transaction.ts";
 import {
   TransactionHash,
   TransactionWorkflowId,
   WalletAddress,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+} from "../../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../../src/domain/wallet/wallet-scope.ts";
+import { getYieldTransactionStepsView } from "../../../../src/features/yield-transaction-flow/model/execution.ts";
 import {
   attachPreparedYieldAction,
   initializeTransactionWorkflow,
-} from "#legacy/services/transaction-workflow/internal/model.ts";
+} from "../../../../src/services/transaction-workflow/internal/model.ts";
 import {
   ConfidentialTransactionWorkflowInput,
   makeDirectTransactionLedger,
@@ -28,9 +29,7 @@ import {
   TransactionConfirmationError,
   TransactionPrepareError,
   type TransactionWorkflowState,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
-import { getYieldTransactionStepsView } from "../../../../src/features/yield-transaction-flow/model/execution.ts";
+} from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,

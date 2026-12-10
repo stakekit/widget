@@ -2,14 +2,13 @@ import BigNumber from "bignumber.js";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
+import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
 import {
   TokenAddress,
   WalletAddress,
-} from "#legacy/domain/identity/identifiers.ts";
-import { toPositionBalancesByType } from "#legacy/domain/portfolio/positions.ts";
-
+} from "../../../../src/domain/identity/identifiers.ts";
+import { toPositionBalancesByType } from "../../../../src/domain/portfolio/positions.ts";
 import { resolvePositionDetailsExitReceiveTokenSelection } from "../../../../src/features/position-details/model/exit-receive-token.ts";
 import { resolvePositionDetailsExitSubmission } from "../../../../src/features/position-details/model/flow-actions.ts";
 import {

@@ -2,12 +2,9 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import { ValidatorAddress } from "#legacy/domain/identity/identifiers.ts";
-import type { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-
+import { ActionId as BorrowActionId } from "../../../../src/domain/borrow/ids.ts";
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import { ValidatorAddress } from "../../../../src/domain/identity/identifiers.ts";
 import {
   enrichedFeed,
   enrichmentQueries,
@@ -20,6 +17,8 @@ import {
   ValidatorsAtAddresses,
   validatorsAtAddressesArgs,
 } from "../../../../src/queries/validator-directory/validator-directory.ts";
+import type { YieldResourceSource } from "../../../../src/services/api/resource-sources.ts";
+import { walletScopeFromState } from "../../../../src/services/wallet/wallet-scope-adapter.ts";
 import {
   yieldApiActionFixture,
   yieldApiValidatorFixture,

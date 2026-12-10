@@ -6,18 +6,17 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 
-import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
-import type { ActionPreviewRequest } from "#legacy/services/api/operations.ts";
-import {
-  ApiRequestError,
-  InputValidationError,
-} from "#legacy/services/api/resource-sources.ts";
-
+import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import {
   previewRequestOf,
   type YieldFlowIntake,
 } from "../../../src/features/yield-transaction-flow/model/review.ts";
+import type { ActionPreviewRequest } from "../../../src/services/api/operations.ts";
+import {
+  ApiRequestError,
+  InputValidationError,
+} from "../../../src/services/api/resource-sources.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,

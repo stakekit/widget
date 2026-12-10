@@ -6,24 +6,23 @@ import { TestQuery } from "effect/ui/testing";
 import {
   CampaignPayoutPage,
   WalletCampaignRewardsPage,
-} from "#legacy/domain/earn/campaign-rewards.ts";
+} from "../../../src/domain/earn/campaign-rewards.ts";
 import {
   CampaignId,
   WalletAddress,
-} from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import type {
-  CampaignPayoutsRequest,
-  YieldResourceSource,
-} from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import {
   CampaignPayouts,
   campaignPayouts,
   WalletCampaignRewards,
 } from "../../../src/queries/campaign-rewards/campaign-rewards.ts";
 import { walletScopeOwnerArgs } from "../../../src/queries/conventions.ts";
+import type {
+  CampaignPayoutsRequest,
+  YieldResourceSource,
+} from "../../../src/services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import {
   yieldApiCampaignPayoutDtoFixture,
   yieldApiCampaignRewardsDtoFixture,

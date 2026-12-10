@@ -1,9 +1,8 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { TokenAddress } from "#legacy/domain/identity/identifiers.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-
+import { TokenAddress } from "../../../../src/domain/identity/identifiers.ts";
+import type { Token } from "../../../../src/domain/token/token.ts";
 import {
   buildExitReceiveTokensByAddress,
   equalExitReceiveTokenAddresses,

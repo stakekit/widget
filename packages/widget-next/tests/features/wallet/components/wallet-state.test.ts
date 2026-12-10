@@ -2,12 +2,11 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Story } from "effect/ui/testing";
 
-import { disconnectedLedgerConnectorState } from "#legacy/services/wallet/wallet-state.ts";
-
 import {
   WalletState,
   WalletStateMessage,
 } from "../../../../src/features/wallet/components/wallet-state.ts";
+import { disconnectedLedgerConnectorState } from "../../../../src/services/wallet/wallet-state.ts";
 import { connectedWallet } from "../../../support/wallet.ts";
 
 describe("WalletState", () => {

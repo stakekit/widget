@@ -6,9 +6,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DateTime, Schema } from "effect";
 
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import { BalanceDataKey } from "../../../../src/domain/portfolio/positions.ts";
 import {
   exitUnlockDate,
   positionBalanceIdOf,

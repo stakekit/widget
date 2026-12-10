@@ -3,15 +3,14 @@ import { mainnet } from "viem/chains";
 import { createConfig, http } from "wagmi";
 import { mock } from "wagmi/connectors";
 
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import type { Chain } from "#legacy/services/wallet/wallet-descriptors.ts";
+import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
+import type { WalletShare } from "../../src/features/wallet/index.ts";
+import type { Chain } from "../../src/services/wallet/wallet-descriptors.ts";
 import {
   disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
   type NormalizedWalletState,
-} from "#legacy/services/wallet/wallet-state.ts";
-
-import type { WalletShare } from "../../src/features/wallet/index.ts";
+} from "../../src/services/wallet/wallet-state.ts";
 
 const walletAddress = "0x1111111111111111111111111111111111111111";
 

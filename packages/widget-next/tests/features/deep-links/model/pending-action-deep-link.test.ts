@@ -1,9 +1,8 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-
+import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
+import { BalanceDataKey } from "../../../../src/domain/portfolio/positions.ts";
 import { findPendingActionDeepLinkTarget } from "../../../../src/features/deep-links/model/pending-action-deep-link.ts";
 import {
   yieldApiValidatorFixture,

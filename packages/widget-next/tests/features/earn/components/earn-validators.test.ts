@@ -8,9 +8,8 @@ import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYield } from "#legacy/domain/earn/yield-schema.ts";
-
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
 import {
   selectValidator,
   setAmount,

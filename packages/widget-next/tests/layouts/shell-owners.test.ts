@@ -2,8 +2,10 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Story } from "effect/ui/testing";
 
-import { WalletAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
-
+import {
+  WalletAddress,
+  YieldId,
+} from "../../src/domain/identity/identifiers.ts";
 import { RequestedCampaignDetails } from "../../src/features/campaigns/views.ts";
 import { makeDefaultEarnIntent } from "../../src/features/earn/model/earn-selection/types.ts";
 import {

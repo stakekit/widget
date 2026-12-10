@@ -1,9 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { initializeTransactionWorkflow } from "#legacy/services/transaction-workflow/internal/model.ts";
-import { BorrowTransactionWorkflowInput } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
 import { projectBorrowExecution } from "../../../../src/features/borrow-transaction-flow/model/execution.ts";
+import { initializeTransactionWorkflow } from "../../../../src/services/transaction-workflow/internal/model.ts";
+import { BorrowTransactionWorkflowInput } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { borrowAction, owner, transaction } from "../fixtures.ts";
 
 describe("Borrow execution projection", () => {

@@ -6,8 +6,7 @@
  */
 import { userEvent } from "vitest/browser";
 
-import { formatAddress } from "#legacy/shared/lib/general.ts";
-
+import { formatAddress } from "../../src/shared/lib/general.ts";
 import { setup } from "./staking-flow/setup.ts";
 import { openInLedgerLiveDesktop } from "./support/ledger-live.ts";
 import { type MountedWidget, mountWidget } from "./support/mount-widget.ts";

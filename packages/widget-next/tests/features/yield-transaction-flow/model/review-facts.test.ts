@@ -1,8 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-
+import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import {
   getLockupPeriodFact,
   getNetworkFeeWarning,

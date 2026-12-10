@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import { getMaxSelectedValidators } from "#legacy/domain/earn/validator.ts";
-
+import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import { getMaxSelectedValidators } from "../../../../src/domain/earn/validator.ts";
 import { selectValidator } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import { makeDefaultEarnIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import { toggleValidator } from "../../../../src/features/position-details/model/pending-actions.ts";

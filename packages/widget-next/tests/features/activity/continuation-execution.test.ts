@@ -13,13 +13,11 @@ import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
+import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import {
   ActionId,
   TransactionHash,
-} from "#legacy/domain/identity/identifiers.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-
+} from "../../../src/domain/identity/identifiers.ts";
 import {
   ActivityFilterKey,
   ActivityFilterShare,
@@ -35,6 +33,7 @@ import {
 } from "../../../src/queries/activity-history/activity-history.ts";
 import { BorrowIntegrations } from "../../../src/queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../src/queries/borrow-markets/borrow-markets.ts";
+import { walletScopeFromState } from "../../../src/services/wallet/wallet-scope-adapter.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,

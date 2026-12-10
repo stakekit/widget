@@ -5,17 +5,16 @@ import { describe, expect, it } from "vitest";
 import type {
   ActionCommand,
   ActionSimulation,
-} from "#legacy/domain/earn/action-models.ts";
-import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
-import { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
+} from "../../../../src/domain/earn/action-models.ts";
+import type { WalletCampaignStanding } from "../../../../src/domain/earn/campaign-rewards.ts";
+import { YieldCampaign } from "../../../../src/domain/earn/campaign.ts";
+import { Prices } from "../../../../src/domain/finance/prices.ts";
 import {
   ProviderOption,
   TokenAddress,
   WalletAddress,
-} from "#legacy/domain/identity/identifiers.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-
+} from "../../../../src/domain/identity/identifiers.ts";
+import type { Token } from "../../../../src/domain/token/token.ts";
 import {
   getMaxGasReserve,
   getMaxGasReserveNote,

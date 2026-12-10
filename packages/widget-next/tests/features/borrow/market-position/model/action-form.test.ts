@@ -3,14 +3,13 @@ import { Schema } from "effect";
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 
-import { deriveBorrowPositions } from "#legacy/domain/borrow/borrow-positions.ts";
-import { TokenAddress } from "#legacy/domain/borrow/ids.ts";
+import { deriveBorrowPositions } from "../../../../../src/domain/borrow/borrow-positions.ts";
+import { TokenAddress } from "../../../../../src/domain/borrow/ids.ts";
 import {
   type TokenBalance,
   TokenBalancesResponse,
-} from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-
+} from "../../../../../src/domain/finance/models.ts";
+import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import {
   applyBorrowRepayFormAction,
   applyBorrowWithdrawFormAction,

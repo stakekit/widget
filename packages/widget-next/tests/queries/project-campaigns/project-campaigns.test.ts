@@ -5,15 +5,14 @@ import { AsyncResult } from "effect/reactivity";
 import {
   type YieldCampaign,
   YieldCampaignPage,
-} from "#legacy/domain/earn/campaign.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import type { ProjectCampaignsRequest } from "#legacy/services/api/resource-sources.ts";
-
+} from "../../../src/domain/earn/campaign.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
 import {
   earningCampaigns,
   liveCampaignRate,
   ProjectCampaigns,
 } from "../../../src/queries/project-campaigns/project-campaigns.ts";
+import type { ProjectCampaignsRequest } from "../../../src/services/api/resource-sources.ts";
 import {
   yieldApiCampaignDtoFixture,
   yieldApiYieldFixture,

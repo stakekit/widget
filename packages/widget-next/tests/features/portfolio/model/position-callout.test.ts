@@ -4,8 +4,7 @@ import {
   getPositionCallout,
   type InactiveValidatorStatus,
   type PositionAttention,
-} from "#legacy/domain/portfolio/position-callout.ts";
-
+} from "../../../../src/domain/portfolio/position-callout.ts";
 import { formatPositionCallout } from "../../../../src/features/portfolio/model/position-callout.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 

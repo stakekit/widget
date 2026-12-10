@@ -10,13 +10,10 @@ import { Component, Router } from "effect/ui";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { Story, TestHost } from "effect/ui/testing";
 
-import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { initializeTransactionWorkflow } from "#legacy/services/transaction-workflow/internal/model.ts";
-import { makeDirectTransactionLedger } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
+import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import {
@@ -27,6 +24,8 @@ import {
   YieldFlowRoute,
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
+import { initializeTransactionWorkflow } from "../../../src/services/transaction-workflow/internal/model.ts";
+import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import {
   enterFlow,

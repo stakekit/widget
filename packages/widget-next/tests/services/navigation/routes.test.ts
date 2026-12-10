@@ -2,9 +2,8 @@ import { Option, Schema } from "effect";
 import { Route } from "effect/ui";
 import { describe, expect, it } from "vitest";
 
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-
+import { YieldId } from "../../../src/domain/identity/identifiers.ts";
+import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
 import {
   borrowRoutes,
   yieldRoutes,

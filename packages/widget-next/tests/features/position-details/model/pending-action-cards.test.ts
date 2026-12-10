@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
-import type { YieldBalanceType } from "#legacy/domain/earn/balance.ts";
-
+import type { YieldPendingActionType } from "../../../../src/domain/earn/action-models.ts";
+import type { YieldBalanceType } from "../../../../src/domain/earn/balance.ts";
 import {
   getPendingActionCards,
   type PendingActionCard,

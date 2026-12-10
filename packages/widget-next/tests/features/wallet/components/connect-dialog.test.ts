@@ -4,8 +4,6 @@ import { Component } from "effect/ui";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
-import { evmChainGroup } from "#legacy/services/wallet/evm-chain-group.ts";
-
 import {
   CloseConnectDialog,
   ConnectDialog,
@@ -17,6 +15,7 @@ import type {
   ConnectPickerState,
 } from "../../../../src/features/wallet/model/connect-picker.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { evmChainGroup } from "../../../../src/services/wallet/evm-chain-group.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { mockConnector } from "../../../support/wallet.ts";
 

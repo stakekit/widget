@@ -2,9 +2,8 @@ import { Array as EArray } from "effect";
 import { HttpResponse, http } from "msw";
 import { vitest } from "vitest";
 
-import type { ManageActionCommand } from "#legacy/domain/earn/action-models.ts";
-import { TransactionHash } from "#legacy/domain/identity/identifiers.ts";
-
+import type { ManageActionCommand } from "../../../src/domain/earn/action-models.ts";
+import { TransactionHash } from "../../../src/domain/identity/identifiers.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,

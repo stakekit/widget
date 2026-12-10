@@ -2,8 +2,7 @@
  * What each `mountWidget` adapter implements: `legacy` renders the old
  * package's `SKApp` with React, `next` creates `<yield-widget>` (spec §9).
  */
-import type { WalletListFactory } from "#legacy/services/wallet/wallet-connector-source.ts";
-
+import type { WalletListFactory } from "../../../src/services/wallet/wallet-connector-source.ts";
 import type {
   HelpTopic,
   WidgetConfig,

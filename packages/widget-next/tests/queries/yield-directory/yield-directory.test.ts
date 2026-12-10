@@ -3,19 +3,21 @@ import { Effect, Layer, Option } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import type { Query } from "effect/ui";
 
-import { ProviderId, YieldId } from "#legacy/domain/identity/identifiers.ts";
-import type {
-  YieldDirectoryRequest,
-  YieldResourceSource,
-} from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+import {
+  ProviderId,
+  YieldId,
+} from "../../../src/domain/identity/identifiers.ts";
 import {
   enrichedYieldDirectory,
   YieldDirectory,
   yieldDirectoryArgs,
 } from "../../../src/queries/yield-directory/yield-directory.ts";
 import { YieldProviders } from "../../../src/queries/yield-provider/yield-provider.ts";
+import type {
+  YieldDirectoryRequest,
+  YieldResourceSource,
+} from "../../../src/services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import {
   yieldApiProviderFixture,
   yieldApiYieldFixture,

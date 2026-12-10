@@ -1,14 +1,13 @@
 import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { getConfidentialIncentivesUrl } from "#legacy/domain/earn/confidential-incentives.ts";
+import { getConfidentialIncentivesUrl } from "../../../../src/domain/earn/confidential-incentives.ts";
 import type {
   EarnInvestmentSchedule,
   EarnYieldWithProvider,
-} from "#legacy/domain/earn/yield-schema.ts";
-import { createWidgetI18nInstance } from "#legacy/services/translation/widget-translation.ts";
-
+} from "../../../../src/domain/earn/yield-schema.ts";
 import { getYieldMetaInfo } from "../../../../src/features/yield-summary/model/yield-meta-info.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import {
   confidentialFixture,
   confidentialYieldFixture,
@@ -16,10 +15,10 @@ import {
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 
-const t = createWidgetI18nInstance().getFixedT("en");
+const t = standaloneTranslator("en").t;
 const translations = {
   en: t,
-  fr: createWidgetI18nInstance().getFixedT("fr"),
+  fr: standaloneTranslator("fr").t,
 } as const;
 
 const usdc = {

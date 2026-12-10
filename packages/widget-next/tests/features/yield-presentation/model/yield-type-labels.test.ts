@@ -1,17 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { createWidgetI18nInstance } from "#legacy/services/translation/widget-translation.ts";
-
+import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
 import {
   getRiskRatingTone,
   getYieldRiskSourceLabel,
   getYieldTypeLabels,
 } from "../../../../src/features/yield-presentation/index.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 
-const i18n = createWidgetI18nInstance();
-const en = i18n.getFixedT("en");
-const fr = i18n.getFixedT("fr");
+const en = standaloneTranslator("en").t;
+const fr = standaloneTranslator("fr").t;
 
 const makeYield = (type: string): EarnYieldWithProvider =>
   ({

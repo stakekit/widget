@@ -8,11 +8,8 @@ import { DateTime, Effect, Layer } from "effect";
 import { Router } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
-import { ActionId } from "#legacy/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-import { initializeTransactionWorkflow } from "#legacy/services/transaction-workflow/internal/model.ts";
-import { makeDirectTransactionLedger } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
+import { ActionId } from "../../../src/domain/identity/identifiers.ts";
+import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
 import {
   FinishFlow,
   YieldFlowMessage,
@@ -21,6 +18,8 @@ import {
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import type { YieldFlowIntake } from "../../../src/features/yield-transaction-flow/model/review.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
+import { initializeTransactionWorkflow } from "../../../src/services/transaction-workflow/internal/model.ts";
+import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { outsideComponent } from "../../support/commands.ts";
 import {
   claimFlow,

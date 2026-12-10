@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { TransactionWorkflowId } from "#legacy/domain/identity/identifiers.ts";
+import { TransactionWorkflowId } from "../../../../src/domain/identity/identifiers.ts";
+import {
+  describeTransactionFailure,
+  getTransactionStepState,
+} from "../../../../src/features/transaction-steps/index.ts";
 import {
   makeTransactionSignError,
   TransactionAdvanceError,
@@ -8,18 +12,13 @@ import {
   type TransactionConfirmationOutcome,
   type TransactionSignFailureReason,
   TransactionSubmissionError,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-import { ExternalProviderError } from "#legacy/services/wallet/external-provider.ts";
+} from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
+import { ExternalProviderError } from "../../../../src/services/wallet/external-provider.ts";
 import {
   WalletRequestCancelledError,
   WalletSigningError,
-} from "#legacy/services/wallet/wallet-errors.ts";
-
-import {
-  describeTransactionFailure,
-  getTransactionStepState,
-} from "../../../../src/features/transaction-steps/index.ts";
-import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
+} from "../../../../src/services/wallet/wallet-errors.ts";
 
 const { t } = standaloneTranslator();
 const workflowId = TransactionWorkflowId.make("w");

@@ -1,9 +1,8 @@
 import { HttpResponse, http } from "msw";
 import { vitest } from "vitest";
 
-import type { ActionCommand } from "#legacy/domain/earn/action-models.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-
+import type { ActionCommand } from "../../../src/domain/earn/action-models.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,

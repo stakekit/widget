@@ -8,8 +8,7 @@ import { DateTime, Effect, Schema } from "effect";
 import { Router } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
-import { ActionId } from "#legacy/domain/identity/identifiers.ts";
-
+import { ActionId } from "../../../src/domain/identity/identifiers.ts";
 import { WorkflowStateSchema } from "../../../src/features/yield-transaction-flow/components/execution-schemas.ts";
 import {
   FinishFlow,

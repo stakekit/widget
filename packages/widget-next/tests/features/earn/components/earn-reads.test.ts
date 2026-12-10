@@ -3,11 +3,10 @@ import BigNumber from "bignumber.js";
 import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import type { TokenBalance } from "#legacy/domain/finance/models.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { Token } from "#legacy/domain/token/token.ts";
-
+import type { TokenBalance } from "../../../../src/domain/finance/models.ts";
+import { Prices } from "../../../../src/domain/finance/prices.ts";
+import type { YieldId } from "../../../../src/domain/identity/identifiers.ts";
+import { Token } from "../../../../src/domain/token/token.ts";
 import {
   type EarnQueryResults,
   resolveEarnFromQueries,

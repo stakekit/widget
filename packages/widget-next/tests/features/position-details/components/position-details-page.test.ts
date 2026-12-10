@@ -5,10 +5,11 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Collapsible } from "effect/ui/kit";
 import { Locator, Story } from "effect/ui/testing";
 
-import { EarnBalance, EarnPosition } from "#legacy/domain/earn/balance.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
-
+import {
+  EarnBalance,
+  EarnPosition,
+} from "../../../../src/domain/earn/balance.ts";
+import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
 import { ConfidentialBalances } from "../../../../src/features/portfolio/views.ts";
 import { PositionDetailsPageNoDeps as CompactPage } from "../../../../src/features/position-details/components/compact/position-details-page.ts";
 import { PositionDetailsPageNoDeps as DashboardPage } from "../../../../src/features/position-details/components/dashboard/position-details-page.ts";
@@ -21,6 +22,7 @@ import {
 } from "../../../../src/features/position-details/components/position-details-page.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { ApiRequestError } from "../../../../src/services/api/resource-sources.ts";
 import {
   yieldApiValidatorFixture,
   yieldApiYieldFixture,

@@ -4,9 +4,7 @@ import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
-import { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { TrackEventKey } from "#legacy/services/tracking/types.ts";
-
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import {
   EarnPageEvents,
   EarnPageMessage as Msg,
@@ -23,6 +21,7 @@ import { MountAnimationKey } from "../../../../src/features/mount-animation/inde
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import type { TrackEventKey } from "../../../../src/services/tracking/types.ts";
 import {
   yieldApiValidatorFixture,
   yieldApiYieldDtoFixture,

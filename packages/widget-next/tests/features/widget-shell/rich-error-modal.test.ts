@@ -4,8 +4,6 @@ import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
 
-import type { RichError } from "#legacy/services/errors/rich-error.ts";
-
 import {
   WidgetInstanceKey,
   type WidgetInstanceShare,
@@ -16,6 +14,7 @@ import {
   RichErrorModalNoDeps,
 } from "../../../src/features/widget-shell/components/rich-error-modal.ts";
 import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
+import type { RichError } from "../../../src/services/errors/rich-error.ts";
 import { standaloneTranslator } from "../../../src/services/translation/widget-translation.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 

@@ -2,10 +2,9 @@ import BigNumber from "bignumber.js";
 import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { preparePendingActionCommand } from "#legacy/domain/action/action-command.ts";
-import { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-
+import { preparePendingActionCommand } from "../../../../src/domain/action/action-command.ts";
+import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
+import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
 import { getPendingActionOffers } from "../../../../src/features/position-details/model/pending-action-offers.ts";
 import {
   yieldApiYieldFixture,

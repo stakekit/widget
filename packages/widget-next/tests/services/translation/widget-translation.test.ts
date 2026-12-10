@@ -2,14 +2,13 @@ import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { Deferred, Effect, Layer, Ref, Stream } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
-import translationEN from "#legacy/services/translation/English/translations.json" with { type: "json" };
-import translationFR from "#legacy/services/translation/French/translations.json" with { type: "json" };
-
 import {
   checkHostConfiguration,
   type HostInput,
 } from "../../../src/services/config/host-configuration.ts";
 import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
+import translationEN from "../../../src/services/translation/English/translations.json" with { type: "json" };
+import translationFR from "../../../src/services/translation/French/translations.json" with { type: "json" };
 import {
   standaloneTranslator,
   type Translator,

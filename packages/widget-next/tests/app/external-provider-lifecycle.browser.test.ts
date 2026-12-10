@@ -12,10 +12,6 @@ import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import type { Connector } from "wagmi";
 import { getConnection } from "wagmi/actions";
 
-import { WalletConnectorSource } from "#legacy/services/wallet/wallet-connector-source.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
 import { instanceLayer, walletLayer } from "../../src/app/instance-layer.ts";
 import type { SKExternalProviders } from "../../src/public-api/types.ts";
 import {
@@ -25,6 +21,9 @@ import {
 import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
 import { HostEvents } from "../../src/services/host-events/host-events.ts";
 import { HostWindow } from "../../src/services/navigation/router.ts";
+import { WalletConnectorSource } from "../../src/services/wallet/wallet-connector-source.ts";
+import { WalletService } from "../../src/services/wallet/wallet-service.ts";
+import type { NormalizedWalletState } from "../../src/services/wallet/wallet-state.ts";
 import { yieldApiRoute } from "../mocks/api-routes.ts";
 import { network } from "../mocks/network.ts";
 import { instanceSeed, plainConnect } from "../support/instance-seed.ts";

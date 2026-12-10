@@ -1,7 +1,5 @@
 import { Effect } from "effect";
 
-import type { WalletListFactory } from "#legacy/services/wallet/wallet-connector-source.ts";
-
 /**
  * The `journeys-next` adapter of `mountWidget` (spec §9): creates
  * `<yield-widget>`, writes the Host Configuration as properties in one task,
@@ -20,6 +18,7 @@ import type {
   HostEventDetails,
   HostEventType,
 } from "../../src/services/host-events/host-events.ts";
+import type { WalletListFactory } from "../../src/services/wallet/wallet-connector-source.ts";
 
 const hostEventTypes = [
   "yield-track",

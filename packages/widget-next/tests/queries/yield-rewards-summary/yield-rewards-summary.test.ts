@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 
-import { WalletAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
-import type { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+import {
+  WalletAddress,
+  YieldId,
+} from "../../../src/domain/identity/identifiers.ts";
 import { YieldRewardsSummary } from "../../../src/queries/yield-rewards-summary/yield-rewards-summary.ts";
+import type { YieldResourceSource } from "../../../src/services/api/resource-sources.ts";
 import {
   advance,
   queryTestLayer,

@@ -1,15 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Ref } from "effect";
 
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
-import { walletCommandIdentity } from "#legacy/services/wallet/wallet-command-identity.ts";
-import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-
 import {
   AddLedgerAccount,
   OpenConnectDialog,
 } from "../../../../src/features/wallet/components/connect-button.ts";
+import { TrackingService } from "../../../../src/services/tracking/tracking-service.ts";
+import { walletCommandIdentity } from "../../../../src/services/wallet/wallet-command-identity.ts";
+import { WalletModal } from "../../../../src/services/wallet/wallet-modal.ts";
+import { WalletService } from "../../../../src/services/wallet/wallet-service.ts";
 import { connectedWallet } from "../../../support/wallet.ts";
 
 /** A tracking service recording the events it is asked to report. */

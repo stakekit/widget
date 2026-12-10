@@ -6,26 +6,26 @@
  */
 import { Effect, Layer, PubSub, Ref, Stream, SubscriptionRef } from "effect";
 
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import type { WalletScopeKey } from "../../src/domain/wallet/wallet-scope.ts";
 import {
   BorrowOperations,
   YieldOperations,
-} from "#legacy/services/api/operations.ts";
+} from "../../src/services/api/operations.ts";
 import {
   type WidgetDomainEvent,
   WidgetDomainEvents,
-} from "#legacy/services/events/widget-domain-events.ts";
-import { EvmRpc } from "#legacy/services/evm-rpc/evm-rpc.ts";
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
+} from "../../src/services/events/widget-domain-events.ts";
+import { EvmRpc } from "../../src/services/evm-rpc/evm-rpc.ts";
+import { TrackingService } from "../../src/services/tracking/tracking-service.ts";
 import type {
   AnyTrackEventProperties,
   TrackEventKey,
-} from "#legacy/services/tracking/types.ts";
-import { TransactionWorkflowService } from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-import type { WalletState } from "#legacy/services/wallet/wallet-state.ts";
-import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
-import { ZamaService } from "#legacy/services/zama/zama-service.ts";
+} from "../../src/services/tracking/types.ts";
+import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service.ts";
+import { WalletService } from "../../src/services/wallet/wallet-service.ts";
+import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
+import { RevealedBalances } from "../../src/services/zama/revealed-balances.ts";
+import { ZamaService } from "../../src/services/zama/zama-service.ts";
 
 const unexpected = <A>(method: string): Effect.Effect<A> =>
   Effect.die(`transaction workflow test kit: unexpected call to ${method}`);

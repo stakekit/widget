@@ -5,11 +5,10 @@ import { describe, expect, it } from "vitest";
 import {
   getPendingActionStateKey,
   preparePendingActionCommand,
-} from "#legacy/domain/action/action-command.ts";
-import { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import type { EarnYield } from "#legacy/domain/earn/yield-schema.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-
+} from "../../../../src/domain/action/action-command.ts";
+import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
+import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
+import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
 import { projectYieldEntry } from "../../../../src/features/yield-entry/model/yield-entry.ts";
 import {
   yieldApiYieldDtoFixture,

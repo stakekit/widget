@@ -4,13 +4,11 @@ import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
-import { TokenAddress } from "#legacy/domain/borrow/ids.ts";
-import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
-import { exactZero } from "#legacy/domain/finance/exact.ts";
-import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
-
+import { TokenAddress } from "../../../../../src/domain/borrow/ids.ts";
+import { BorrowPositionActionKey } from "../../../../../src/domain/borrow/position-action-key.ts";
+import { exactZero } from "../../../../../src/domain/finance/exact.ts";
+import { TokenBalancesResponse } from "../../../../../src/domain/finance/models.ts";
+import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import { BorrowFlowRoute } from "../../../../../src/features/borrow-transaction-flow/views.ts";
 import { ChangedBorrowPositionIntent } from "../../../../../src/features/borrow/market-position/components/position-entry-key.ts";
 import { BorrowPositionEntryKey } from "../../../../../src/features/borrow/market-position/components/position-entry-key.ts";
@@ -22,6 +20,7 @@ import {
 import type { BorrowPositionIntent } from "../../../../../src/features/borrow/market-position/model/position-intent.ts";
 import { WalletKey } from "../../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
+import { ApiRequestError } from "../../../../../src/services/api/resource-sources.ts";
 import {
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,

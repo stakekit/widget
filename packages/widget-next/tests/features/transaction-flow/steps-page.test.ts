@@ -13,18 +13,17 @@ import {
   TransactionHash,
   TransactionWorkflowId,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-import {
-  makeTransactionSignError,
-  type TransactionWorkflowError,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-import { ExternalProviderError } from "#legacy/services/wallet/external-provider.ts";
-import { WalletSigningError } from "#legacy/services/wallet/wallet-errors.ts";
-
+} from "../../../src/domain/identity/identifiers.ts";
 import { TransactionFlowStepsPage } from "../../../src/features/transaction-flow/views.ts";
 import { stepsRows } from "../../../src/features/yield-transaction-flow/model/execution-view.ts";
 import type { YieldStepRow } from "../../../src/features/yield-transaction-flow/model/execution.ts";
+import {
+  makeTransactionSignError,
+  type TransactionWorkflowError,
+} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { standaloneTranslator } from "../../../src/services/translation/widget-translation.ts";
+import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
+import { WalletSigningError } from "../../../src/services/wallet/wallet-errors.ts";
 
 const translator = standaloneTranslator();
 

@@ -1,9 +1,8 @@
 import { avalanche, mainnet } from "viem/chains";
 import { describe, expect, it } from "vitest";
 
-import { disconnectedNormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
 import { walletChainState } from "../../../../src/features/wallet/model/chain-state.ts";
+import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
 import { connectedWallet, mockConnector } from "../../../support/wallet.ts";
 
 describe("walletChainState", () => {

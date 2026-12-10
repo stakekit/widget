@@ -8,10 +8,7 @@ import { Effect } from "effect";
 import { Component } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-import { initializeTransactionWorkflow } from "#legacy/services/transaction-workflow/internal/model.ts";
-import { makeDirectTransactionLedger } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
+import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
@@ -20,6 +17,8 @@ import {
   OpenLedgerLiveEarn,
 } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
+import { initializeTransactionWorkflow } from "../../../src/services/transaction-workflow/internal/model.ts";
+import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { instanceShare } from "../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../support/wallet.ts";
 import { enterFlow, owner, previewedAction, subject } from "./fixtures.ts";

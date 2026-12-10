@@ -5,12 +5,6 @@ import { Html } from "effect/ui/html";
 import { HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 
-import { GeoBlockService } from "#legacy/services/geoblocking.ts";
-import {
-  disconnectedLedgerConnectorState,
-  disconnectedNormalizedWalletState,
-} from "#legacy/services/wallet/wallet-state.ts";
-
 import {
   CheckHealth,
   InstanceEvents,
@@ -31,10 +25,15 @@ import {
 } from "../../src/features/widget-instance/index.ts";
 import { checkHostConfiguration } from "../../src/services/config/host-configuration.ts";
 import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
+import { GeoBlockService } from "../../src/services/geoblocking.ts";
 import {
   standaloneTranslator,
   WidgetTranslation,
 } from "../../src/services/translation/widget-translation.ts";
+import {
+  disconnectedLedgerConnectorState,
+  disconnectedNormalizedWalletState,
+} from "../../src/services/wallet/wallet-state.ts";
 import { instanceSeed, plainConnect } from "../support/instance-seed.ts";
 
 const translator = standaloneTranslator();

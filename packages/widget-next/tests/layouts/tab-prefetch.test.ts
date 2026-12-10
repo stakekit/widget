@@ -1,10 +1,8 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import type { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../src/domain/wallet/wallet-scope.ts";
 import {
   shouldWarmTabs,
   tabPrefetchLanding,
@@ -12,6 +10,7 @@ import {
 } from "../../src/layouts/tab-prefetch.ts";
 import { ActivityHistory } from "../../src/queries/activity-history/activity-history.ts";
 import { YieldPositions } from "../../src/queries/yield-positions/yield-positions.ts";
+import type { YieldResourceSource } from "../../src/services/api/resource-sources.ts";
 import {
   borrowResourceSourceLayer,
   flush,

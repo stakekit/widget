@@ -2,9 +2,8 @@ import { Cause, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
-import { toPresentable } from "#legacy/shared/effect/async-result.ts";
-
 import { resolvePositionDetailsPageState } from "../../../../src/features/position-details/model/page-state.ts";
+import { toPresentable } from "../../../../src/shared/effect/async-result.ts";
 
 const yieldValue = { id: "yield-1" };
 const positionValue = { balances: [] };

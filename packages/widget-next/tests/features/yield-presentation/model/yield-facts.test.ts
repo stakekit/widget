@@ -5,13 +5,12 @@ import { describe, expect, it } from "vitest";
 import {
   EarnYield,
   type EarnYieldWithProvider,
-} from "#legacy/domain/earn/yield-schema.ts";
-import { createWidgetI18nInstance } from "#legacy/services/translation/widget-translation.ts";
-
+} from "../../../../src/domain/earn/yield-schema.ts";
 import {
   getYieldContracts,
   getYieldFacts,
 } from "../../../../src/features/yield-presentation/model/yield-facts.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import {
   confidentialYieldFixture,
   yieldApiProviderFixture,
@@ -19,7 +18,7 @@ import {
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 
-const t = createWidgetI18nInstance().getFixedT("en");
+const t = standaloneTranslator("en").t;
 
 const minStakeMechanics = {
   ...yieldApiYieldFixture().mechanics,

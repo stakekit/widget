@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import { toPositionTotalDisplay } from "../../../../src/features/portfolio/model/positions.ts";
 import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
 

@@ -5,11 +5,12 @@ import { HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import { base, mainnet } from "viem/chains";
 
-import { decodeTokenId, MarketId } from "#legacy/domain/borrow/ids.ts";
-import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { disconnectedNormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
+import {
+  decodeTokenId,
+  MarketId,
+} from "../../../../../src/domain/borrow/ids.ts";
+import { TokenBalancesResponse } from "../../../../../src/domain/finance/models.ts";
+import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import { ChangedBorrowForm } from "../../../../../src/features/borrow/borrow-entry/components/borrow-entry-key.ts";
 import { BorrowEntryKey } from "../../../../../src/features/borrow/borrow-entry/components/borrow-entry-key.ts";
 import {
@@ -22,6 +23,7 @@ import type { BorrowFormState } from "../../../../../src/features/borrow/borrow-
 import { TrackEvent } from "../../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
+import { disconnectedNormalizedWalletState } from "../../../../../src/services/wallet/wallet-state.ts";
 import {
   makeBorrowIntegration,
   makeBorrowMarket,

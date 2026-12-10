@@ -1,7 +1,6 @@
 import { page, userEvent } from "vitest/browser";
 
-import { formatAddress } from "#legacy/shared/lib/general.ts";
-
+import { formatAddress } from "../../src/shared/lib/general.ts";
 import { setup } from "./staking-flow/setup.ts";
 import { mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";

@@ -3,13 +3,12 @@ import { Effect } from "effect";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { ActionId } from "#legacy/domain/identity/identifiers.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-
+import { ActionId } from "../../../../src/domain/identity/identifiers.ts";
 import { ActivityActionPage } from "../../../../src/features/activity/components/action-page.ts";
 import { ActivityPage } from "../../../../src/features/activity/components/activity-page.ts";
 import { DashboardActivityPage } from "../../../../src/features/activity/components/dashboard/activity-page.ts";
 import { YieldFlowRoute } from "../../../../src/features/yield-transaction-flow/views.ts";
+import { walletScopeFromState } from "../../../../src/services/wallet/wallet-scope-adapter.ts";
 import { childOf } from "../../../support/child-locator.ts";
 import { connectedWallet } from "../../../support/wallet.ts";
 

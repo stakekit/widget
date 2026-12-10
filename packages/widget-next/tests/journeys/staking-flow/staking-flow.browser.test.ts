@@ -2,10 +2,9 @@ import BigNumber from "bignumber.js";
 import { Array as EArray } from "effect";
 import { userEvent } from "vitest/browser";
 
-import { getYieldRewardTokens } from "#legacy/domain/earn/yield.ts";
-import { formatAddress } from "#legacy/shared/lib/general.ts";
-import { formatTokenAmount } from "#legacy/shared/lib/number-format.ts";
-
+import { getYieldRewardTokens } from "../../../src/domain/earn/yield.ts";
+import { formatAddress } from "../../../src/shared/lib/general.ts";
+import { formatTokenAmount } from "../../../src/shared/lib/number-format.ts";
 import { mountWidget } from "../support/mount-widget.ts";
 import { describe, expect, it } from "../support/test-extend.ts";
 import { setup } from "./setup.ts";

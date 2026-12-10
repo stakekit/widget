@@ -2,12 +2,11 @@ import { HttpResponse, http } from "msw";
 import { avalanche, mainnet, sepolia } from "viem/chains";
 import { page, server, userEvent } from "vitest/browser";
 
-import type { SupportedSKChainIds } from "#legacy/domain/wallet/chain-ids.ts";
+import type { SupportedSKChainIds } from "../../../../src/domain/wallet/chain-ids.ts";
 import {
   solana,
   ton,
-} from "#legacy/services/wallet/internal/adapters/configured-chains.ts";
-
+} from "../../../../src/services/wallet/internal/adapters/configured-chains.ts";
 import { legacyApiRoute, yieldApiRoute } from "../../../mocks/api-routes.ts";
 import type { network } from "../../../mocks/network.ts";
 import { setup } from "../../external-provider/setup.ts";

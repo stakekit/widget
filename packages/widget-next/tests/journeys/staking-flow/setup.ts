@@ -3,11 +3,10 @@ import { HttpResponse, http } from "msw";
 import { avalanche } from "viem/chains";
 import { vitest } from "vitest";
 
-import type { ActionCommand } from "#legacy/domain/earn/action-models.ts";
-import { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { TransactionHash } from "#legacy/domain/identity/identifiers.ts";
-import type { LegacyTransaction } from "#legacy/services/wallet/wallet-transactions.ts";
-
+import type { ActionCommand } from "../../../src/domain/earn/action-models.ts";
+import { EarnYieldWithProvider } from "../../../src/domain/earn/yield-schema.ts";
+import { TransactionHash } from "../../../src/domain/identity/identifiers.ts";
+import type { LegacyTransaction } from "../../../src/services/wallet/wallet-transactions.ts";
 import {
   yieldApiActionDtoFixture,
   yieldApiProviderFixture,

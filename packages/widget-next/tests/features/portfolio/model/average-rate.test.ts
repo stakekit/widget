@@ -1,11 +1,10 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnPosition } from "#legacy/domain/earn/balance.ts";
-import { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { toPositionsData } from "#legacy/domain/portfolio/positions.ts";
-
+import { EarnPosition } from "../../../../src/domain/earn/balance.ts";
+import { YieldCampaign } from "../../../../src/domain/earn/campaign.ts";
+import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
+import { toPositionsData } from "../../../../src/domain/portfolio/positions.ts";
 import {
   type PositionItem,
   toPositionItems,

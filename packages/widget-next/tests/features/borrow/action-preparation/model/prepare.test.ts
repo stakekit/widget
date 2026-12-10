@@ -5,11 +5,13 @@ import { describe, expect, it } from "vitest";
 import {
   deriveBorrowPositions,
   emptyBorrowPositions,
-} from "#legacy/domain/borrow/borrow-positions.ts";
-import { MarketId, TokenAddress } from "#legacy/domain/borrow/ids.ts";
-import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-
+} from "../../../../../src/domain/borrow/borrow-positions.ts";
+import {
+  MarketId,
+  TokenAddress,
+} from "../../../../../src/domain/borrow/ids.ts";
+import { TokenBalancesResponse } from "../../../../../src/domain/finance/models.ts";
+import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import { prepareBorrowAction } from "../../../../../src/features/borrow/action-preparation/model/prepare.ts";
 import {
   borrowWalletAddress,

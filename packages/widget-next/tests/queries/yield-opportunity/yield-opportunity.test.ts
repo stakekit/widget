@@ -2,13 +2,12 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import type { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
 import {
   enrichedYieldOpportunity,
   YieldOpportunity,
 } from "../../../src/queries/yield-opportunity/yield-opportunity.ts";
 import { YieldProviders } from "../../../src/queries/yield-provider/yield-provider.ts";
+import type { YieldResourceSource } from "../../../src/services/api/resource-sources.ts";
 import {
   yieldApiProviderFixture,
   yieldApiYieldFixture,

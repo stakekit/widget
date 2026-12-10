@@ -5,20 +5,19 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
 
-import type { TransactionType } from "#legacy/domain/action/rules.ts";
+import type { TransactionType } from "../../../../src/domain/action/rules.ts";
 import {
   SignedTransactionPayload,
   WalletAddress,
   WalletSignature,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import type { YieldOperations } from "#legacy/services/api/operations.ts";
-import { YieldTransactionWorkflowInput } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-import { TransactionWorkflowService } from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
-import type { YieldActionMeta } from "#legacy/services/wallet/wallet-transactions.ts";
-
+} from "../../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../../src/domain/wallet/wallet-scope.ts";
 import { getYieldTransactionCompletionUrls } from "../../../../src/features/yield-transaction-flow/model/execution.ts";
+import type { YieldOperations } from "../../../../src/services/api/operations.ts";
+import { YieldTransactionWorkflowInput } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import { TransactionWorkflowService } from "../../../../src/services/transaction-workflow/transaction-workflow-service.ts";
+import type { YieldActionMeta } from "../../../../src/services/wallet/wallet-transactions.ts";
 import { yieldApiTransactionFixture } from "../../../fixtures/index.ts";
 import {
   makeTransactionWorkflowKit,

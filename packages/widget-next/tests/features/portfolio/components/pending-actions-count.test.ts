@@ -2,14 +2,13 @@ import { describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Story } from "effect/ui/testing";
 
-import { disconnectedNormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
 import {
   PendingActionsCount,
   PendingActionsCountEvents,
 } from "../../../../src/features/portfolio/components/pending-actions-count.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { earnPosition } from "./positions-fixtures.ts";

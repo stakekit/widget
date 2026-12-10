@@ -2,12 +2,11 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
-import { deriveBorrowPositions } from "#legacy/domain/borrow/borrow-positions.ts";
-import { decodeTokenId } from "#legacy/domain/borrow/ids.ts";
-import type { RiskGateVerdict } from "#legacy/domain/borrow/risk-gate.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-
+import { deriveBorrowPositions } from "../../../src/domain/borrow/borrow-positions.ts";
+import { decodeTokenId } from "../../../src/domain/borrow/ids.ts";
+import type { RiskGateVerdict } from "../../../src/domain/borrow/risk-gate.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { getBorrowReviewRiskBlock } from "../../../src/features/borrow-transaction-flow/model/review.ts";
 import type { BorrowActionPreparation } from "../../../src/features/borrow/action-preparation/index.ts";
 import {

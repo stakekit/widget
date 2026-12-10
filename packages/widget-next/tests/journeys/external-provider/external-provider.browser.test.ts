@@ -4,9 +4,8 @@ import { userEvent } from "vitest/browser";
 import {
   solana,
   ton,
-} from "#legacy/services/wallet/internal/adapters/configured-chains.ts";
-import { formatAddress } from "#legacy/shared/lib/general.ts";
-
+} from "../../../src/services/wallet/internal/adapters/configured-chains.ts";
+import { formatAddress } from "../../../src/shared/lib/general.ts";
 import type { WidgetConfigChanges } from "../support/contract.ts";
 import { legacyKnownBug, mountWidget } from "../support/mount-widget.ts";
 import { describe, expect, it, vi } from "../support/test-extend.ts";

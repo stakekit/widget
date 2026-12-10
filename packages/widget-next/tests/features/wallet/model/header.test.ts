@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { disconnectedNormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
 import { headerWalletControls } from "../../../../src/features/wallet/model/header.ts";
+import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
 import { connectedWallet } from "../../../support/wallet.ts";
 
 const configuration = {

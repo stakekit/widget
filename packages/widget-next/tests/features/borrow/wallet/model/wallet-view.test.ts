@@ -3,16 +3,15 @@ import { base, mainnet, polygon } from "viem/chains";
 import { describe, expect, it } from "vitest";
 import type { Connector } from "wagmi";
 
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import {
-  disconnectedNormalizedWalletState,
-  type NormalizedWalletState,
-} from "#legacy/services/wallet/wallet-state.ts";
-
+import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import {
   type BorrowWalletView,
   projectBorrowWalletView,
 } from "../../../../../src/features/borrow/wallet/model/wallet-view.ts";
+import {
+  disconnectedNormalizedWalletState,
+  type NormalizedWalletState,
+} from "../../../../../src/services/wallet/wallet-state.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"

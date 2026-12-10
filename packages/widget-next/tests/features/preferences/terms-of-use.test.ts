@@ -10,10 +10,6 @@ import {
 } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 
-import { GeoBlockService } from "#legacy/services/geoblocking.ts";
-import { WidgetPersistence } from "#legacy/services/persistence/widget-persistence.ts";
-import type { TrackEventKey } from "#legacy/services/tracking/types.ts";
-
 import { WidgetInstanceState } from "../../../src/app/widget-instance.ts";
 import {
   HelpRequest,
@@ -23,6 +19,9 @@ import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { GlobalModals } from "../../../src/features/widget-shell/pages.ts";
 import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
 import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
+import { GeoBlockService } from "../../../src/services/geoblocking.ts";
+import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence.ts";
+import type { TrackEventKey } from "../../../src/services/tracking/types.ts";
 import {
   standaloneTranslator,
   WidgetTranslation,

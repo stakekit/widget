@@ -1,15 +1,17 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 
-import { type PriceRequest, Prices } from "#legacy/domain/finance/prices.ts";
-import { TokenAddress } from "#legacy/domain/identity/identifiers.ts";
-import type { LegacyResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+import {
+  type PriceRequest,
+  Prices,
+} from "../../../src/domain/finance/prices.ts";
+import { TokenAddress } from "../../../src/domain/identity/identifiers.ts";
 import {
   priceRequestKeys,
   TokenPrices,
   tokenPricesArgs,
 } from "../../../src/queries/token-prices/token-prices.ts";
+import type { LegacyResourceSource } from "../../../src/services/api/resource-sources.ts";
 import { yieldApiYieldFixture } from "../../fixtures/index.ts";
 import {
   advance,
