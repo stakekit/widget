@@ -232,7 +232,14 @@ providers write their records unprefixed (`wc@2:universal_provider:*`,
 `wc@2:ethereum_provider:*`), and a UniversalProvider deletes every
 `wc@2:universal_provider:*` record once its client holds no session; the
 widget's providers get a storage that keeps theirs under the prefix
-(`wc@2:universal_provider:<prefix>:*`) and hides the host's from them. SDKs
+(`wc@2:universal_provider:<prefix>:*`) and hides the host's from them. Every
+WalletConnect client the widget creates is given that storage, never the
+SDK's default (`KeyValueStorage`), whose first load on an origin moves every
+localStorage key naming WalletConnect (`walletconnect`, `wallet_connect`,
+`wc@`, `wc_`) into the database and deletes it, the host's and the widget's
+own `sk-widget@1//wagmi.walletConnect.*` alike; the widget's leaves
+localStorage alone and writes no `wc_storage_version`, so a host's SDK still
+migrates its own keys. SDKs
 that take no namespace share theirs with the page and keep them: AppKit
 (`@appkit/*`), TON Connect UI (`ton-connect-ui_*`) and Stellar Wallets Kit
 (`@StellarWalletsKit/*`).

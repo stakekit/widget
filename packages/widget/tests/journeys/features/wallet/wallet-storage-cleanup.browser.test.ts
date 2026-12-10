@@ -246,9 +246,6 @@ it("keeps the host's WalletConnect provider records when an EVM WalletConnect wa
   await settled(indexedDB.deleteDatabase(walletConnectDatabase));
   await writeDatabase(walletConnectDatabase, walletConnectStore, {
     ...hostProviderRecords,
-    // The origin's storage was migrated already: a first WalletConnect load
-    // moves every localStorage key naming WalletConnect into the database.
-    wc_storage_version: "1",
     ...widgetEvmSession(account),
   });
   // Every chain the session was requested for, so it is not stale.

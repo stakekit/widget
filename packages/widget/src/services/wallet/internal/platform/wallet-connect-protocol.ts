@@ -26,7 +26,10 @@ import {
   type WalletConnectPresentation,
   WalletConnectPresentationPlatform,
 } from "./wallet-connect-presentation.ts";
-import { walletConnectStoragePrefixes } from "./wallet-storage.ts";
+import {
+  walletConnectStorage,
+  walletConnectStoragePrefixes,
+} from "./wallet-storage.ts";
 
 export const WalletConnectNamespaceSchema = Schema.Literals([
   "solana",
@@ -606,6 +609,7 @@ const initSignClient = async (
   const { SignClient } = await import("@walletconnect/sign-client");
   const client = await SignClient.init({
     customStoragePrefix: storagePrefix,
+    storage: walletConnectStorage(storagePrefix),
     metadata: {
       description: `${config.appName} wallet connection`,
       icons: config.appIcon ? [config.appIcon] : [],

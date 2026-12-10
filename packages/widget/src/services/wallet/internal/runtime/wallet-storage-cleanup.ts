@@ -3,9 +3,13 @@ import { Context, Data, Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import {
+  completed,
   ownsWalletConnectKey,
+  settled,
   wagmiStorageKey,
+  walletConnectDatabase,
   walletConnectStoragePrefixes,
+  walletConnectStore,
 } from "../platform/wallet-storage.ts";
 
 export class WalletStorageCleanupError extends Data.TaggedError(
@@ -14,11 +18,9 @@ export class WalletStorageCleanupError extends Data.TaggedError(
   readonly cause: unknown;
 }> {}
 
-// `@walletconnect/keyvaluestorage` keeps every WalletConnect client of the
-// origin in one database and store, the host's included; a client's entries
-// are told apart only by its prefix (`ownsWalletConnectKey`).
-const walletConnectDatabase = "WALLET_CONNECT_V2_INDEXED_DB";
-const walletConnectStore = "keyvaluestorage";
+// Every WalletConnect client of the origin, the host's included, shares one
+// database and store; a client's entries are told apart only by its prefix
+// (`ownsWalletConnectKey`).
 const sessionsKey = (prefix: string) => `wc@2:client:0.3:${prefix}:session`;
 
 /** A stored session list that is absent or empty. */
@@ -33,21 +35,6 @@ const holdsNoSession = (stored: unknown) => {
     return false;
   }
 };
-
-// Plain Promise constructors: `Promise.withResolvers` (Safari 17.4, Chrome
-// 119) is above the browser floor.
-const settled = <T>(request: IDBRequest<T>) =>
-  new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-
-const completed = (tx: IDBTransaction) =>
-  new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
-  });
 
 /**
  * The WalletConnect database, or `undefined` when the origin has none:
