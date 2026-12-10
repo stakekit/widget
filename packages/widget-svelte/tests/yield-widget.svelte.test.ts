@@ -1,4 +1,5 @@
 import {
+  defineYieldWidget,
   type YieldWidgetElement,
   type YieldWidgetEventNames,
   type YieldWidgetProperty,
@@ -43,11 +44,8 @@ const settle = () => {
   return promise;
 };
 
-const setterSpy = (property: YieldWidgetProperty) => {
-  const definition = customElements.get("yield-widget");
-  if (!definition) throw new Error("<yield-widget> is not defined");
-  return vi.spyOn(definition.prototype, property, "set");
-};
+const setterSpy = (property: YieldWidgetProperty) =>
+  vi.spyOn(defineYieldWidget().prototype, property, "set");
 
 const button = (label: string) =>
   createRawSnippet(() => ({
@@ -55,10 +53,6 @@ const button = (label: string) =>
   }));
 
 describe("YieldWidget", () => {
-  it("defines <yield-widget> on import", () => {
-    expect(customElements.get("yield-widget")).toBeDefined();
-  });
-
   it("writes each defined prop as an element property, objects and functions as they are", async () => {
     const appearance = { colorScheme: "dark" } as const;
     const mapWalletFn = () => ({ type: "generic" }) as never;

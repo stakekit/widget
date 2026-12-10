@@ -12,10 +12,6 @@
     type YieldWidgetProps,
   } from "./props.js";
 
-  // Importing the component defines <yield-widget>; on a server, which has no
-  // custom elements, this does nothing and the render writes the bare tag.
-  defineYieldWidget();
-
   const callbacks = Object.entries(yieldWidgetEvents).map(
     ([type, name]) => [type, callbackName(name)] as const
   );
@@ -73,6 +69,14 @@
         node.removeEventListener(type, listener);
       }
     };
+  });
+
+  // Defines <yield-widget> after the effects above set its properties and
+  // listeners (effects run in order). A server-rendered tag upgrades when the
+  // element is defined and checks its configuration then, so defining it on
+  // import would check the bare tag before hydration set anything.
+  $effect(() => {
+    if (element !== undefined) defineYieldWidget();
   });
 
   /** Switches the connected wallet to `chainId`, one of `onchainstate`'s `chainIds`. */

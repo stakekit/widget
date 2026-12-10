@@ -4,7 +4,6 @@
     type SupportedSKChainIds,
     type YieldWidgetEventDetails,
   } from "@stakekit/widget";
-  // Importing the component defines <yield-widget>.
   import { YieldWidget } from "@stakekit/widget-svelte";
 
   import { demoWallet } from "./demo-wallet.ts";

@@ -1,6 +1,7 @@
 /**
  * `<YieldWidget>`: the `<yield-widget>` custom element as a Svelte 5
- * component. Importing it defines the element in the browser.
+ * component. The first one to mount defines the element, once it has set its
+ * properties.
  */
 export { default as YieldWidget } from "./yield-widget.svelte";
 export type {

@@ -1,6 +1,18 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import type { BrowserCommand } from "vitest/node";
+
+/** Imports a module in Node and returns what its `render()` resolves to. */
+const renderOnServer: BrowserCommand<[modulePath: string]> = async (
+  { project },
+  modulePath
+) => {
+  const server = await project.import<{ render: () => Promise<string> }>(
+    modulePath
+  );
+  return server.render();
+};
 
 const serverTestPattern = "tests/**/*.server.test.ts";
 
@@ -22,6 +34,7 @@ export default defineConfig({
             enabled: true,
             headless: true,
             screenshotFailures: false,
+            commands: { renderOnServer },
             provider: playwright({
               launchOptions: {
                 args: [

@@ -631,12 +631,13 @@ property: a prop you leave out is never written, and one that becomes
 `undefined` clears the property. Each event is a callback prop named like a
 DOM event attribute, called with the event's `detail`: `ontrack`,
 `onpageview`, `onmountanimationcomplete`, `onchainstate`, `onconfigerror`,
-`onconfigwarning`, `onerror`. The `chainPicker` and `footer` snippets fill
-the slots. `switchChain` and `openHelp` are exported from the component
+`onconfigwarning`, `onerror`. The `chainPicker` and `footer` snippets fill the
+slots. `switchChain` and `openHelp` are exported from the component
 (`bind:this`), and `bind:element` gives the element. Other attributes
-(`class`, `style`, `id`) go to the element. Importing the component defines
-`<yield-widget>`; a server render (SvelteKit) writes the bare tag and the
-widget starts on hydration.
+(`class`, `style`, `id`) go to the element. The first component to mount
+defines `<yield-widget>`, after setting its properties; a server render
+(SvelteKit) writes the bare tag, and hydration configures it before it
+upgrades.
 
 ```svelte
 <script lang="ts">
@@ -645,7 +646,6 @@ widget starts on hydration.
     type SupportedSKChainIds,
     type YieldWidgetEventDetails,
   } from "@stakekit/widget";
-  // Importing the component defines <yield-widget>.
   import { YieldWidget } from "@stakekit/widget-svelte";
 
   import { demoWallet } from "./demo-wallet.ts";

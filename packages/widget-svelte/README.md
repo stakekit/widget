@@ -44,8 +44,9 @@ pnpm add @stakekit/widget @stakekit/widget-svelte
 - **Methods**: `switchChain(chainId)` and `openHelp(type)` on the component
   (`bind:this`); `bind:element` gives the `<yield-widget>` element.
 
-Importing the component defines `<yield-widget>`. A server render (SvelteKit)
-writes the bare tag; the widget starts in the browser.
+The first `<YieldWidget>` to mount defines `<yield-widget>`, after setting
+its properties. A server render (SvelteKit) writes the bare tag; hydration
+sets the properties before the tag upgrades, and the widget starts.
 
 ## The raw element
 
