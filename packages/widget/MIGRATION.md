@@ -628,10 +628,10 @@ pnpm add @stakekit/widget@^1 @stakekit/widget-svelte
 
 Every Host Configuration field is a typed prop, written to the element as a
 property: a prop you leave out is never written, and one that becomes
-`undefined` clears the property. Each event is a callback prop named like a
-DOM event attribute, called with the event's `detail`: `ontrack`,
-`onpageview`, `onmountanimationcomplete`, `onchainstate`, `onconfigerror`,
-`onconfigwarning`, `onerror`. The `chainPicker` and `footer` snippets fill the
+`undefined` clears the property. Each event is a callback prop, `on` and the
+event's name (as in React), called with the event's `detail`: `onTrack`,
+`onPageView`, `onMountAnimationComplete`, `onChainState`, `onConfigError`,
+`onConfigWarning`, `onError`. The `chainPicker` and `footer` snippets fill the
 slots. `switchChain` and `openHelp` are exported from the component
 (`bind:this`), and `bind:element` gives the element. Other attributes
 (`class`, `style`, `id`) go to the element. The first component to mount
@@ -680,9 +680,9 @@ upgrades.
     layout="dashboard"
     appearance={{ colorScheme: "dark" }}
     externalProviders={wallet}
-    onchainstate={(detail) => (chainState = detail)}
-    ontrack={(detail) => console.log("track", detail)}
-    onpageview={(detail) => console.log("page view", detail)}
+    onChainState={(detail) => (chainState = detail)}
+    onTrack={(detail) => console.log("track", detail)}
+    onPageView={(detail) => console.log("page view", detail)}
   >
     {#snippet footer()}
       <button type="button" onclick={() => widget?.openHelp("getInTouch")}>

@@ -22,10 +22,10 @@
   // @ts-expect-error a property takes its configured type.
   const wrongLayout: Props = { apiKey: "key", layout: "wide" };
   // @ts-expect-error a callback receives the event's detail, not the event.
-  const eventCallback: Props = { apiKey: "key", ontrack: (event: CustomEvent) => event };
-  // @ts-expect-error callbacks are lowercase, like DOM event attributes.
-  const camelCase: Props = { apiKey: "key", onChainState: () => {} };
-  void [withoutApiKey, wrongLayout, eventCallback, camelCase];
+  const eventCallback: Props = { apiKey: "key", onTrack: (event: CustomEvent) => event };
+  // @ts-expect-error callbacks are camelCase, as yieldWidgetEvents names them.
+  const lowercase: Props = { apiKey: "key", onchainstate: () => {} };
+  void [withoutApiKey, wrongLayout, eventCallback, lowercase];
 </script>
 
 <YieldWidget
@@ -35,9 +35,9 @@
   layout="dashboard"
   appearance={{ colorScheme: "dark" }}
   class="widget"
-  onchainstate={(detail) => (chainState = detail)}
-  ontrack={(detail) => console.log(detail.event, detail.properties)}
-  onconfigwarning={({ path, message }) => console.warn(path, message)}
+  onChainState={(detail) => (chainState = detail)}
+  onTrack={(detail) => console.log(detail.event, detail.properties)}
+  onConfigWarning={({ path, message }) => console.warn(path, message)}
 >
   {#snippet chainPicker()}
     <select

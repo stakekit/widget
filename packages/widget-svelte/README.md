@@ -22,8 +22,8 @@ pnpm add @stakekit/widget @stakekit/widget-svelte
   apiKey="YOUR_API_KEY"
   layout="dashboard"
   appearance={{ colorScheme: "dark" }}
-  onchainstate={(detail) => (chainState = detail)}
-  ontrack={(detail) => console.log(detail.event)}
+  onChainState={(detail) => (chainState = detail)}
+  onTrack={(detail) => console.log(detail.event)}
 >
   {#snippet footer()}
     <button type="button" onclick={() => widget?.openHelp("getInTouch")}>
@@ -37,9 +37,9 @@ pnpm add @stakekit/widget @stakekit/widget-svelte
   a property. A prop left out is never written; one that becomes `undefined`
   clears the property. Other attributes (`class`, `style`, `id`) go to the
   element.
-- **Callbacks**: one per event, called with the event's `detail`: `ontrack`,
-  `onpageview`, `onmountanimationcomplete`, `onchainstate`, `onconfigerror`,
-  `onconfigwarning`, `onerror`.
+- **Callbacks**: one per event, called with the event's `detail`: `onTrack`,
+  `onPageView`, `onMountAnimationComplete`, `onChainState`, `onConfigError`,
+  `onConfigWarning`, `onError`.
 - **Snippets**: `chainPicker` and `footer` fill the element's slots.
 - **Methods**: `switchChain(chainId)` and `openHelp(type)` on the component
   (`bind:this`); `bind:element` gives the `<yield-widget>` element.

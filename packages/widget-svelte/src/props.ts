@@ -30,11 +30,11 @@ export type YieldWidgetConfigurationProps = {
 type WrapperEventName = YieldWidgetEventNames[keyof YieldWidgetEventNames];
 
 /**
- * A wrapper event's callback prop: Svelte 5's lowercase `on<event>`, as on DOM
- * elements (`chainState` is `onchainstate`).
+ * A wrapper event's callback prop: `on` and its `yieldWidgetEvents` name
+ * (`chainState` is `onChainState`), as the React wrapper names it.
  */
 export type YieldWidgetCallbackName<Name extends string> =
-  `on${Lowercase<Name>}`;
+  `on${Capitalize<Name>}`;
 
 /** One callback per `yield-*` event, called with the event's `detail`. */
 export type YieldWidgetCallbackProps = {
@@ -73,4 +73,4 @@ export type YieldWidgetProps = YieldWidgetConfigurationProps &
   };
 
 export const callbackName = <Name extends string>(name: Name) =>
-  `on${name.toLowerCase()}` as YieldWidgetCallbackName<Name>;
+  `on${name.charAt(0).toUpperCase()}${name.slice(1)}` as YieldWidgetCallbackName<Name>;

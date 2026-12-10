@@ -79,7 +79,7 @@
     if (element !== undefined) defineYieldWidget();
   });
 
-  /** Switches the connected wallet to `chainId`, one of `onchainstate`'s `chainIds`. */
+  /** Switches the connected wallet to `chainId`, one of `onChainState`'s `chainIds`. */
   export function switchChain(chainId: number): void {
     element?.switchChain(chainId);
   }

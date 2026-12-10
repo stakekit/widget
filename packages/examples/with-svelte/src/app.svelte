@@ -38,9 +38,9 @@
     layout="dashboard"
     appearance={{ colorScheme: "dark" }}
     externalProviders={wallet}
-    onchainstate={(detail) => (chainState = detail)}
-    ontrack={(detail) => console.log("track", detail)}
-    onpageview={(detail) => console.log("page view", detail)}
+    onChainState={(detail) => (chainState = detail)}
+    onTrack={(detail) => console.log("track", detail)}
+    onPageView={(detail) => console.log("page view", detail)}
   >
     {#snippet footer()}
       <button type="button" onclick={() => widget?.openHelp("getInTouch")}>

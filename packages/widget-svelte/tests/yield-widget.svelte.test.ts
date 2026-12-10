@@ -56,13 +56,13 @@ describe("YieldWidget", () => {
   it("writes each defined prop as an element property, objects and functions as they are", async () => {
     const appearance = { colorScheme: "dark" } as const;
     const mapWalletFn = () => ({ type: "generic" }) as never;
-    const onconfigerror = vi.fn();
+    const onConfigError = vi.fn();
     const { element } = render({
       apiKey: "key",
       layout: "dashboard",
       appearance,
       mapWalletFn,
-      onconfigerror,
+      onConfigError,
     });
 
     expect(element).toBeInstanceOf(customElements.get("yield-widget"));
@@ -72,7 +72,7 @@ describe("YieldWidget", () => {
     expect(element.mapWalletFn).toBe(mapWalletFn);
     // Written before the element checked its first Host Configuration.
     await settle();
-    expect(onconfigerror).not.toHaveBeenCalled();
+    expect(onConfigError).not.toHaveBeenCalled();
   });
 
   it("never writes a prop that was left out", () => {
@@ -108,13 +108,13 @@ describe("YieldWidget", () => {
   });
 
   it("calls an event's callback with its detail", async () => {
-    const onconfigwarning = vi.fn();
-    const { component } = render({ apiKey: "key", onconfigwarning });
+    const onConfigWarning = vi.fn();
+    const { component } = render({ apiKey: "key", onConfigWarning });
 
     component.switchChain(999);
     await settle();
 
-    expect(onconfigwarning).toHaveBeenCalledWith({
+    expect(onConfigWarning).toHaveBeenCalledWith({
       path: "switchChain",
       message: "999 is not a chain the widget can switch to",
     });
@@ -123,10 +123,10 @@ describe("YieldWidget", () => {
   it("calls the callback the props hold when the event fires", () => {
     const first = vi.fn();
     const second = vi.fn();
-    const props: YieldWidgetProps = $state({ apiKey: "key", ontrack: first });
+    const props: YieldWidgetProps = $state({ apiKey: "key", onTrack: first });
     const { element } = render(props);
 
-    props.ontrack = second;
+    props.onTrack = second;
     flushSync();
     element.dispatchEvent(new CustomEvent("yield-track", { detail: "t" }));
 
@@ -150,12 +150,12 @@ describe("YieldWidget", () => {
   });
 
   it("reaches the element's methods through the component and bind:element", async () => {
-    const onconfigwarning = vi.fn();
+    const onConfigWarning = vi.fn();
     // What `bind:element` compiles to: a prop with a getter and a setter.
     let bound: YieldWidgetElement | undefined = $state();
     const { component, element } = render({
       apiKey: "key",
-      onconfigwarning,
+      onConfigWarning,
       get element() {
         return bound;
       },
@@ -169,7 +169,7 @@ describe("YieldWidget", () => {
     component.openHelp("unknown" as never);
     await settle();
 
-    expect(onconfigwarning).toHaveBeenCalledWith(
+    expect(onConfigWarning).toHaveBeenCalledWith(
       expect.objectContaining({ path: "openHelp" })
     );
   });
@@ -185,10 +185,10 @@ describe("YieldWidget", () => {
 
     // A second widget on the page would be refused with `yield-error`.
     await settle();
-    const onerror = vi.fn();
-    render({ apiKey: "key", onerror });
+    const onError = vi.fn();
+    render({ apiKey: "key", onError });
     await settle();
-    expect(onerror).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
   });
 });
 
@@ -199,7 +199,7 @@ describe("drift guard", () => {
     >().toEqualTypeOf<YieldWidgetProperty>();
     expectTypeOf<
       keyof YieldWidgetCallbackProps
-    >().toEqualTypeOf<`on${Lowercase<YieldWidgetEventNames[keyof YieldWidgetEventNames]>}`>();
+    >().toEqualTypeOf<`on${Capitalize<YieldWidgetEventNames[keyof YieldWidgetEventNames]>}`>();
   });
 
   it("writes every property in yieldWidgetProperties", () => {
