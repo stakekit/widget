@@ -3,10 +3,7 @@ import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import {
-  type EarnValidator,
-  validatorAddressIdentity,
-} from "#legacy/domain/earn/validator.ts";
+import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import {
   getValidatorPolicyListing,
@@ -29,6 +26,7 @@ import type {
 } from "#legacy/services/api/resource-sources.ts";
 
 import { identityMemo } from "../../../../shared/identity-memo.ts";
+import { inPolicyOrder, uniqueValidators } from "../../../yield-entry/index.ts";
 import { defaultTokenCandidates, isDefaultTokenChoice } from "./token.ts";
 import type {
   EarnEntry,
@@ -289,34 +287,6 @@ const rankedValidators = (
     validatorsConfig,
     yieldId: read.yieldId,
   });
-
-/** Each validator once, where it first appears. */
-const uniqueValidators = (
-  validators: ReadonlyArray<EarnValidator>
-): Array<EarnValidator> => {
-  const seen = new Set<string>();
-  return validators.filter((validator) => {
-    if (seen.has(validator.key)) return false;
-    seen.add(validator.key);
-    return true;
-  });
-};
-
-/**
- * The validators looked up at the policy's addresses, back in the order the
- * policy names them: the lookups answer in batches, in the directory's order.
- */
-const inPolicyOrder = (
-  addresses: ReadonlyArray<string>,
-  validators: ReadonlyArray<EarnValidator>
-) => {
-  const atAddress = Map.groupBy(validators, (validator) =>
-    validatorAddressIdentity(validator.address)
-  );
-  return addresses.flatMap(
-    (address) => atAddress.get(validatorAddressIdentity(address)) ?? []
-  );
-};
 
 /**
  * The validators a yield lists before a search: when the Validator Policy

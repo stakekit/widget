@@ -9,7 +9,10 @@ import { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
 import { ConfidentialTokenBalanceKey } from "#legacy/domain/earn/confidential-balance.ts";
 import { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import { TokenBalance } from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
+import {
+  ValidatorAddress,
+  WalletAddress,
+} from "#legacy/domain/identity/identifiers.ts";
 import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
 import { Token, tokenString } from "#legacy/domain/token/token.ts";
 import { EvmChainIds } from "#legacy/domain/wallet/chain-ids.ts";
@@ -22,6 +25,8 @@ import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { ConfidentialEntryBalance } from "../../../../src/features/yield-entry/views.ts";
+import { validatorsAtAddressesArgs } from "../../../../src/queries/validator-directory/validator-directory.ts";
+import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
 import { yieldRoutes } from "../../../../src/services/navigation/routes.ts";
 import {
   confidentialFixture,
@@ -457,12 +462,13 @@ describe("PositionActions entering further", () => {
 /** The actions as a user sees them, with a connected wallet. */
 const view = (
   input: Component.Props<typeof PositionActions>,
-  integration: typeof stakingYield
+  integration: typeof stakingYield,
+  host: HostInput = { apiKey: "key" }
 ) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PositionActions, input);
     return s
-      .shared(WidgetInstanceKey, yield* instanceShare())
+      .shared(WidgetInstanceKey, yield* instanceShare(host))
       .shared(WalletKey, walletShare(connectedWallet()))
       .loaded("opportunity", integration)
       .loaded("providers", new Map())
@@ -720,5 +726,111 @@ describe("PositionActions Exit Receive Token", () => {
           .expect(Locator.text("You will receive USDC when you withdraw."))
           .toExist();
       })
+  );
+});
+
+describe("PositionActions validators under a Validator Policy", () => {
+  const apiPreferred = Schema.decodeSync(EarnValidator)(
+    yieldApiValidatorFixture({ address: "api-preferred", preferred: true })
+  );
+  const others = Array.from({ length: 150 }, (_, index) =>
+    Schema.decodeSync(EarnValidator)(
+      yieldApiValidatorFixture({ address: `validator-${index}` })
+    )
+  );
+  const named = (addresses: ReadonlyArray<string>) =>
+    validatorsAtAddressesArgs({
+      addresses: addresses.map((address) => ValidatorAddress.make(address)),
+      status: "active",
+      yieldId: validatorYield.id,
+    });
+  /** A deep-linked move of the jailed validator's stake, its sheet open. */
+  const moving = (validators: NonNullable<HostInput["validatorsConfig"]>) =>
+    // Closed to exits, the yield shows one amount form, without tabs.
+    view(
+      { ...jailedProps, selectValidator: "RESTAKE" },
+      { ...validatorYield, status: { enter: true, exit: false } },
+      { apiKey: "key", validatorsConfig: validators }
+    ).pipe(
+      Effect.map((s) =>
+        s
+          .loaded("campaigns", [])
+          .loaded("positions", { items: [jailedPosition] })
+          .keepPending("prices")
+          .keepPending("rewardsSummary")
+          .keepPending("tokenBalances")
+          .keepPending("enterPrices")
+          .keepPending("exitFee")
+      )
+    );
+  const listed = (s: {
+    readonly all: (locator: Locator.Locator) => ReadonlyArray<Locator.Node>;
+  }) =>
+    s
+      .all(HtmlLocator.role("option"))
+      .map((node) => node.attrs?.["data-testid"]);
+  const argsOf = (
+    s: {
+      readonly current: {
+        readonly queryInfo: () => ReadonlyArray<{
+          name: string;
+          args: unknown;
+        }>;
+      };
+    },
+    name: string
+  ) => s.current.queryInfo().find((info) => info.name === name)?.args;
+
+  it.effect(
+    "lists the policy's preferred validators first on the first page and skips them on later ones",
+    () =>
+      Effect.gen(function* () {
+        const preferred = ["validator-120", "validator-3"];
+        const s = yield* moving({
+          ethereum: { preferred, preferredOrder: "listed" },
+        });
+        const [batch] = named(preferred);
+        if (batch === undefined) throw new Error("No lookup batch");
+        assert.include(argsOf(s, "validators"), { status: "active" });
+
+        s.loaded("namedValidators", batch, [others[120]!, others[3]!])
+          .loaded("validators", [
+            {
+              items: [apiPreferred, ...others.slice(0, 100)],
+              next: { list: 100, name: null, address: null },
+            },
+            { items: others.slice(100), next: null },
+          ])
+          .click(button("View all"));
+
+        // The list's window shows its first rows; the second page's
+        // validator-120 lists only once, up front.
+        const keys = listed(s);
+        assert.deepStrictEqual(keys.slice(0, 5), [
+          "validator-120",
+          "validator-3",
+          "api-preferred",
+          "validator-0",
+          "validator-1",
+        ]);
+        assert.strictEqual(
+          keys.filter((key) => key === "validator-120").length,
+          1
+        );
+      })
+  );
+
+  it.effect("lists exactly the allowed validators, in the policy's order", () =>
+    Effect.gen(function* () {
+      const allowed = ["validator-120", "validator-7"];
+      const s = yield* moving({ ethereum: { allowed } });
+      const [batch] = named(allowed);
+      if (batch === undefined) throw new Error("No lookup batch");
+      assert.isUndefined(argsOf(s, "validators"));
+
+      s.loaded("namedValidators", batch, [others[7]!, others[120]!]);
+
+      assert.deepStrictEqual(listed(s), allowed);
+    })
   );
 });

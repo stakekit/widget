@@ -32,8 +32,11 @@ import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
+  getValidatorPolicyListing,
   isDepositYieldType,
   isYieldValidatorSelectionRequired,
+  rankedEligibleValidators,
+  type ValidatorsConfig,
 } from "#legacy/domain/earn/yield.ts";
 import { TokenAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { findNonEarningValidator } from "#legacy/domain/portfolio/position-callout.ts";
@@ -66,8 +69,11 @@ import {
   tokenPricesArgs,
 } from "../../../queries/token-prices/token-prices.ts";
 import {
+  PreferredValidators,
   Validators,
+  ValidatorsAtAddresses,
   validatorsArgs,
+  validatorsAtAddressesArgs,
 } from "../../../queries/validator-directory/validator-directory.ts";
 import { YieldKycStatus } from "../../../queries/yield-insights/yield-insights.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
@@ -95,7 +101,9 @@ import { PageCtaButton, type PageCta } from "../../widget-shell/views.ts";
 import {
   getNetworkFeeEstimate,
   getNetworkFeeNotes,
+  inPolicyOrder,
   isHiddenTokenBalance,
+  uniqueValidators,
 } from "../../yield-entry/index.ts";
 import {
   ConfidentialEntryBalance,
@@ -308,6 +316,7 @@ type Base = Readonly<{
       configuration: Readonly<{
         hideGasFee: boolean;
         externalProviders?: unknown;
+        validatorsConfig: ValidatorsConfig;
       }>;
     }>;
   }>;
@@ -506,6 +515,20 @@ const validatorsYieldOf = (current: Current) => {
     : null;
 };
 
+/** How the Validator Policy shapes the selection's list; null without one. */
+const validatorPolicyOf = (current: Current) => {
+  const integration = validatorsYieldOf(current);
+  if (integration === null) return null;
+  const network = integration.token.network;
+  const { validatorsConfig } = current.reads.instance.configuration;
+  return {
+    network,
+    validatorsConfig,
+    yieldId: integration.id,
+    listing: getValidatorPolicyListing({ network, validatorsConfig }),
+  };
+};
+
 const positionActions = Html.component({
   name: "PositionActions",
   props: PositionActionsProps,
@@ -595,10 +618,34 @@ const positionActions = Html.component({
     validators: {
       query: Validators,
       args: (current) => {
-        const integration = validatorsYieldOf(current as Current);
-        return integration === null
-          ? undefined
-          : validatorsArgs({ yieldId: integration.id });
+        const policy = validatorPolicyOf(current as Current);
+        return policy?.listing.fromDirectory === "all"
+          ? validatorsArgs({ status: "active", yieldId: policy.yieldId })
+          : undefined;
+      },
+    },
+    // The API's preferred validators, when the policy keeps only them.
+    policyPreferred: {
+      query: PreferredValidators,
+      args: (current) => {
+        const policy = validatorPolicyOf(current as Current);
+        return policy?.listing.fromDirectory === "preferred"
+          ? { yieldId: policy.yieldId }
+          : undefined;
+      },
+    },
+    // The validators the policy names, looked up by address.
+    namedValidators: {
+      queryMany: ValidatorsAtAddresses,
+      args: (current) => {
+        const policy = validatorPolicyOf(current as Current);
+        return policy === null
+          ? []
+          : validatorsAtAddressesArgs({
+              addresses: policy.listing.named,
+              status: "active",
+              yieldId: policy.yieldId,
+            });
       },
     },
     // The selection's search, a pause after typing stops.
@@ -612,33 +659,74 @@ const positionActions = Html.component({
           : null;
         return integration === null
           ? undefined
-          : validatorsArgs({ search, yieldId: integration.id });
+          : validatorsArgs({
+              search,
+              status: "active",
+              yieldId: integration.id,
+            });
       },
     },
   },
 });
 
-/** The validators the selection lists, less those it leaves out. */
+/**
+ * The validators the selection lists, less those it leaves out, ranked by
+ * the Validator Policy: a search's matches; the policy's named validators
+ * (with the API's preferred ones if it keeps them) when it bounds the list;
+ * otherwise the directory's pages with the named validators among the
+ * first, each listed once.
+ */
 const listedValidators = (
   current: Current & Readonly<{ queries: ValidatorQueries }>
 ) => {
   const selection = selectionOf(current);
+  const policy = validatorPolicyOf(current);
   const searched = current.model.validatorSearch.trim() !== "";
-  const result = searched
-    ? current.queries.searchedValidators
-    : current.queries.validators;
+  const { queries } = current;
+  const lookups = queries.namedValidators ?? [];
+  const named = inPolicyOrder(
+    policy?.listing.named ?? [],
+    lookups.flatMap(({ result }) => valueOf(result) ?? [])
+  );
+  const fromDirectory = policy?.listing.fromDirectory ?? "all";
+  // The directory's pages are read only while the policy keeps all of it.
+  const result = searched ? queries.searchedValidators : queries.validators;
   const pages = result === undefined ? null : valueOf(result);
+  const listed = (() => {
+    if (searched) return pages?.items ?? [];
+    switch (fromDirectory) {
+      case "none":
+        return named;
+      case "preferred":
+        return [...(valueOf(queries.policyPreferred) ?? []), ...named];
+      case "all":
+        return [...named, ...(pages?.items ?? [])];
+    }
+  })();
+  const ranked = policy
+    ? rankedEligibleValidators({
+        network: policy.network,
+        validators: uniqueValidators(listed),
+        validatorsConfig: policy.validatorsConfig,
+        yieldId: policy.yieldId,
+      })
+    : listed;
   const excluded = new Set(selection?.excluded ?? []);
+  const lookupsLoading =
+    !searched &&
+    lookups.some(({ result }) => AsyncResult.isInitial(result)) &&
+    named.length === 0;
   return {
-    items: (pages?.items ?? []).filter(
+    items: ranked.filter(
       (validator: EarnValidator) => !excluded.has(validator.key)
     ),
     hasMore: pages?.more._tag === "Available",
     loadingMore: pages?.more._tag === "Loading",
     loading:
-      result !== undefined &&
-      (AsyncResult.isInitial(result) || result.waiting) &&
-      (pages?.items.length ?? 0) === 0,
+      lookupsLoading ||
+      (result !== undefined &&
+        (AsyncResult.isInitial(result) || result.waiting) &&
+        (pages?.items.length ?? 0) === 0),
     searched,
   };
 };
@@ -651,6 +739,18 @@ type ValidatorPages = Readonly<{
 type ValidatorQueries = Readonly<{
   validators?: AsyncResult.AsyncResult<ValidatorPages, ApiReadError>;
   searchedValidators?: AsyncResult.AsyncResult<ValidatorPages, ApiReadError>;
+  policyPreferred?: AsyncResult.AsyncResult<
+    ReadonlyArray<EarnValidator>,
+    ApiReadError
+  >;
+  namedValidators?: ReadonlyArray<
+    Readonly<{
+      result: AsyncResult.AsyncResult<
+        ReadonlyArray<EarnValidator>,
+        ApiReadError
+      >;
+    }>
+  >;
 }>;
 
 /** Leaves for a flow's Review with the intake it starts from. */

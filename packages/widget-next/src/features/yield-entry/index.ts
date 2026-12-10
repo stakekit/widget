@@ -19,3 +19,4 @@ export {
 } from "./model/yield-entry.ts";
 export { resolveYieldEntrySubmission } from "./model/yield-entry-submission.ts";
 export { getValidatorMetaInfo } from "./model/validator-meta.ts";
+export { inPolicyOrder, uniqueValidators } from "./model/validator-policy.ts";
