@@ -270,6 +270,7 @@ of 12 flows, and heap snapshots after flows 2 and 12 (widget-next):
   the harness's request routing fills, and layout of the log's rows. The perf
   probe's 30 s condition timers also kept closures alive until the probe
   cleared them on success (fixed in the harness before this run).
+
 ## Run: after the typing fix (amount typing only)
 
 2026-12-10, commit `907d0916d8` on `yw/perf-typing`; Chromium 159.0.8154.6, 4× CPU throttling; median of 10 runs per pass, 2 passes on the same builds; load average 2.6 → 4.5.
