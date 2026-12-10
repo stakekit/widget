@@ -90,6 +90,7 @@
   },
   "files": [
     "dist",
+    "MIGRATION.md",
     "!dist/.vite",
     "!dist/website",
     "!**/.*"
