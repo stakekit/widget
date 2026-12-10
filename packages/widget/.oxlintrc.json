@@ -15,8 +15,6 @@
   ],
   // Each rule scopes itself to the files it governs.
   "rules": {
-    // No React in this package.
-    "react/rules-of-hooks": "off",
     "effect/no-direct-effect-runtime-execution": "error",
     "effect/no-literal-effect-failure": "error",
     "effect/no-native-date": "error",
@@ -56,6 +54,15 @@
     "design-system/sk-attribute-marker": "error"
   },
   "overrides": [
+    {
+      // The React host pages the host-dialog tests mount the Widget in
+      // (ADRs 0015, 0016): the only React in this package.
+      "files": ["tests/journeys/support/react-hosts/**"],
+      "plugins": ["react"],
+      "rules": {
+        "react/rules-of-hooks": "error"
+      }
+    },
     {
       "files": ["src/**"],
       "rules": {

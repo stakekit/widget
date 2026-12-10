@@ -149,8 +149,11 @@ browser command (`tests/support/emulated-media.ts`), never through `cdp()`.
 - A change hosts must act on or will notice goes into the README's Upgrading
   section in the same change (`docs/releases.md`).
 - Treat `.repos/` as read-only reference material and never import from it.
-  React appears only in the test host pages (`tests/journeys/support/react-hosts`)
-  that place the widget inside React dialog libraries.
+  React appears only in the example hosts (`packages/examples/with-vite`,
+  `with-nextjs`) and in the widget's test host pages
+  (`tests/journeys/support/react-hosts`) that place the widget inside React
+  dialog libraries; those pages use `createElement`, so the widget compiles no
+  JSX, and the React lint rules apply only to them and the example hosts.
 
 ## Documentation
 

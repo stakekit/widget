@@ -2,56 +2,74 @@
  * Host pages built with React dialog libraries, for the journeys that place
  * the Widget inside a host's modal dialog. The host's React, not the
  * Widget's: the Widget mounts into the dialog's `[data-widget-mount]` as its
- * own root.
+ * own root. Written with `createElement` so the package compiles no JSX.
  */
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { type PropsWithChildren, useState } from "react";
+import {
+  createElement,
+  type PropsWithChildren,
+  type ReactElement,
+  useState,
+} from "react";
 import { render } from "vitest-browser-react";
 
 const hostDialogName = "Host dialog";
 
+/** The marker the tests find the host's dialog by. */
+const hostDialogMarker: Readonly<Record<`data-${string}`, string>> = {
+  "data-host-dialog": "",
+};
+
 type HostDialog = (
   props: PropsWithChildren<{ readonly onOpenChange: (open: boolean) => void }>
-) => React.ReactElement;
+) => ReactElement;
 
 const RadixHostDialog: HostDialog = ({ children, onOpenChange }) => {
   const [open, setOpen] = useState(true);
-  return (
-    <RadixDialog.Root
-      open={open}
-      onOpenChange={(next) => {
+  return createElement(
+    RadixDialog.Root,
+    {
+      open,
+      onOpenChange: (next: boolean) => {
         onOpenChange(next);
         setOpen(next);
-      }}
-    >
-      <RadixDialog.Portal>
-        <RadixDialog.Content data-host-dialog="" aria-describedby={undefined}>
-          <RadixDialog.Title>{hostDialogName}</RadixDialog.Title>
-          {children}
-        </RadixDialog.Content>
-      </RadixDialog.Portal>
-    </RadixDialog.Root>
+      },
+    },
+    createElement(
+      RadixDialog.Portal,
+      null,
+      createElement(
+        RadixDialog.Content,
+        { ...hostDialogMarker, "aria-describedby": undefined },
+        createElement(RadixDialog.Title, null, hostDialogName),
+        children
+      )
+    )
   );
 };
 
 const BaseUiHostDialog: HostDialog = ({ children, onOpenChange }) => {
   const [open, setOpen] = useState(true);
-  return (
-    <BaseDialog.Root
-      open={open}
-      onOpenChange={(next) => {
+  return createElement(
+    BaseDialog.Root,
+    {
+      open,
+      onOpenChange: (next: boolean) => {
         onOpenChange(next);
         setOpen(next);
-      }}
-    >
-      <BaseDialog.Portal>
-        <BaseDialog.Popup data-host-dialog="">
-          <BaseDialog.Title>{hostDialogName}</BaseDialog.Title>
-          {children}
-        </BaseDialog.Popup>
-      </BaseDialog.Portal>
-    </BaseDialog.Root>
+      },
+    },
+    createElement(
+      BaseDialog.Portal,
+      null,
+      createElement(
+        BaseDialog.Popup,
+        hostDialogMarker,
+        createElement(BaseDialog.Title, null, hostDialogName),
+        children
+      )
+    )
   );
 };
 
@@ -66,9 +84,11 @@ export const renderHostDialog = async (
 ) => {
   const Dialog = library === "Radix" ? RadixHostDialog : BaseUiHostDialog;
   const host = await render(
-    <Dialog onOpenChange={onOpenChange}>
-      <div data-widget-mount="" />
-    </Dialog>
+    createElement(
+      Dialog,
+      { onOpenChange },
+      createElement("div", { "data-widget-mount": "" })
+    )
   );
   return { unmount: () => host.unmount() };
 };

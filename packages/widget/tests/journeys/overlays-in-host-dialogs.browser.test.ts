@@ -17,7 +17,7 @@ import { mountWidget } from "./support/mount-widget.ts";
 import {
   hostDialogLibraries,
   renderHostDialog,
-} from "./support/react-hosts/host-dialogs.tsx";
+} from "./support/react-hosts/host-dialogs.ts";
 import type { TestWorker } from "./support/test-extend.ts";
 import { describe, expect, it, vi } from "./support/test-extend.ts";
 

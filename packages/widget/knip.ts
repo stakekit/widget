@@ -18,7 +18,7 @@ export default {
     "!src/ui/{cases,case-samples}.ts!",
     "playground/**/*.ts",
     "scripts/**/*.{ts,mts}",
-    "tests/**/*.{ts,tsx}",
+    "tests/**/*.ts",
     "vite/**/*.ts!",
   ],
   ignoreIssues: {

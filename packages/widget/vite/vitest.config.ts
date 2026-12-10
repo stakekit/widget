@@ -106,7 +106,6 @@ export default mergeConfig(
               "@base-ui/react/dialog",
               "@radix-ui/react-dialog",
               "react",
-              "react/jsx-dev-runtime",
               "vitest-browser-react",
             ],
           },

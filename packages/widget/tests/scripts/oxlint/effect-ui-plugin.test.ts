@@ -58,7 +58,7 @@ tester.run(
     valid: [
       {
         code: 'import { createRoot } from "react-dom/client"',
-        filename: `${root}tests/journeys/support/react-hosts/host-dialogs.tsx`,
+        filename: `${root}tests/journeys/support/react-hosts/host-dialogs.ts`,
       },
     ],
     invalid: [],

@@ -16,7 +16,7 @@ import { TooltipCases } from "../../../src/ui/components/tooltip.cases.ts";
 import {
   hostDialogLibraries,
   renderHostDialog,
-} from "../../journeys/support/react-hosts/host-dialogs.tsx";
+} from "../../journeys/support/react-hosts/host-dialogs.ts";
 import {
   focusedElement,
   mountOverlayCase,
