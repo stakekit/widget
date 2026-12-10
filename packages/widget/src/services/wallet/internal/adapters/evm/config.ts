@@ -22,6 +22,7 @@ const queryFn = async ({
   walletCatalogue,
   walletConnectPresentation,
   runWalletEffect,
+  walletConnectProvider,
 }: {
   enabledNetworks: ReadonlySet<Network>;
   institutionalWallets: boolean;
@@ -44,6 +45,7 @@ const queryFn = async ({
   const wallets = createEvmWallets({
     walletConnectPresentation,
     runWalletEffect,
+    walletConnectProvider,
   });
 
   const portoWallet: WalletList[number]["wallets"][number] = (args) => ({

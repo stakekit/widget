@@ -19,6 +19,7 @@ import { UserRejectedRequestError } from "viem";
 
 import { config } from "../../../../shared/config/widget-defaults.ts";
 import { WalletIntegrationError } from "../../wallet-errors.ts";
+import { memoizeForPage } from "./wallet-connect-page-clients.ts";
 import {
   makeWalletConnectConnection,
   type WalletConnectConnection,
@@ -589,20 +590,10 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
 export const sharedSignClients = (
   init: (storagePrefix: string) => Promise<WalletConnectSignClient>
 ) => {
-  const clients = new Map<string, Promise<WalletConnectSignClient>>();
+  const load = memoizeForPage((storagePrefix: string) => storagePrefix, init);
   return (storagePrefix: string) =>
     Effect.tryPromise({
-      try: () => {
-        const existing = clients.get(storagePrefix);
-        if (existing) return existing;
-        const loading = init(storagePrefix);
-        clients.set(storagePrefix, loading);
-        loading.catch(() => {
-          if (clients.get(storagePrefix) === loading)
-            clients.delete(storagePrefix);
-        });
-        return loading;
-      },
+      try: () => load(storagePrefix),
       catch: (cause) => protocolError("wallet-connect-load", cause),
     });
 };

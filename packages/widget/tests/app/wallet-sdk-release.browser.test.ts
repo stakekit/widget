@@ -6,29 +6,22 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { mainnet } from "viem/chains";
+import { vi } from "vitest";
 import { cdp } from "vitest/browser";
 import { type CreateConnectorFn, createConfig, http } from "wagmi";
 import { getConnectors } from "wagmi/actions";
 import { mock } from "wagmi/connectors";
 
 import { releaseWalletSdks } from "../../src/app/wallet-sdk-release.ts";
+import { createEvmWallets } from "../../src/services/wallet/internal/adapters/evm/wallets.ts";
+import { connectorsForWallets } from "../../src/services/wallet/wallet-descriptors.ts";
+import { runWalletEffect } from "../support/run-wallet-effect.ts";
+import {
+  type FakeEvmProvider,
+  makeFakeEvmProvider,
+} from "../support/wallet-connect-evm-provider.ts";
 
 const account = "0x1111111111111111111111111111111111111111";
-
-/**
- * A provider with its own emitter, as WalletConnect's EthereumProvider is:
- * the events it has listeners for.
- */
-const emitterProvider = () => {
-  const listened = new Set<string>();
-  return {
-    listened,
-    events: {
-      on: (event: string) => listened.add(event),
-      removeAllListeners: () => listened.clear(),
-    },
-  };
-};
 
 /** wagmi's mock connector with `type` and the provider `getProvider` gives. */
 const connectorOf =
@@ -39,6 +32,48 @@ const connectorOf =
     type,
     getProvider,
   });
+
+/** One Widget Instance's EVM WalletConnect wallets over the page's provider. */
+const walletsOf = (provider: FakeEvmProvider) => {
+  const wallets = createEvmWallets({
+    walletConnectPresentation: {
+      connect: ({ connection }) => connection.effect,
+    },
+    runWalletEffect,
+    walletConnectProvider: async () => provider,
+  });
+  return configOf(
+    connectorsForWallets(
+      [
+        {
+          groupName: "Ethereum",
+          wallets: [
+            wallets.metaMaskWallet,
+            wallets.walletConnectWallet,
+            wallets.ledgerWallet,
+          ],
+        },
+      ],
+      { appName: "StakeKit", projectId: "project-id" }
+    )
+  );
+};
+
+/** The listeners an instance's setup added to `provider` beyond `before`. */
+const listenersAfterSetup = (
+  provider: FakeEvmProvider,
+  before: ReadonlyArray<unknown>
+) =>
+  Effect.promise(() =>
+    vi.waitFor(() => {
+      const added = provider
+        .listeners()
+        .filter((listener) => !before.includes(listener));
+      // wagmi's setup listens for `connect` and `session_delete`.
+      expect(added).toHaveLength(2);
+      return added;
+    })
+  );
 
 const configOf = (connectors: Array<CreateConnectorFn>) =>
   createConfig({
@@ -64,30 +99,26 @@ const collectGarbage = async () => {
 };
 
 describe("releaseWalletSdks", () => {
-  it.effect(
-    "drops every listener of each WalletConnect provider and only theirs",
-    () =>
-      Effect.gen(function* () {
-        const walletConnect = emitterProvider();
-        const injected = emitterProvider();
-        for (const provider of [walletConnect, injected]) {
-          provider.events.on("connect");
-          provider.events.on("session_delete");
-        }
-        const config = configOf([
-          connectorOf("walletConnect", async () => walletConnect),
-          connectorOf("injected", async () => injected),
-          // A provider that never started is nothing to release.
-          connectorOf("walletConnect", () =>
-            Promise.reject(new Error("offline"))
-          ),
-        ]);
+  it.live("drops only this instance's listeners", () =>
+    Effect.gen(function* () {
+      // The page's provider, shared by two instances mounted one after
+      // the other.
+      const provider = makeFakeEvmProvider({ accounts: [account] });
+      const first = walletsOf(provider);
+      const firstListeners = yield* listenersAfterSetup(provider, []);
+      const second = walletsOf(provider);
+      const secondListeners = yield* listenersAfterSetup(
+        provider,
+        firstListeners
+      );
 
-        yield* releaseWalletSdks(config);
+      yield* releaseWalletSdks(first);
 
-        expect([...walletConnect.listened]).toEqual([]);
-        expect([...injected.listened]).toEqual(["connect", "session_delete"]);
-      })
+      expect(provider.listeners()).toEqual(secondListeners);
+      expect(secondListeners).not.toEqual([]);
+      yield* releaseWalletSdks(second);
+      expect(provider.listeners()).toEqual([]);
+    })
   );
 
   // Live: the collection waits for real macrotasks.
@@ -96,9 +127,7 @@ describe("releaseWalletSdks", () => {
       // A closed instance's config, read through `getConnectors` as the
       // wallet services read it; the test keeps only a weak reference.
       const connector = yield* Effect.suspend(() => {
-        const config = configOf([
-          connectorOf("injected", async () => emitterProvider()),
-        ]);
+        const config = configOf([connectorOf("injected", async () => ({}))]);
         const returned = new WeakRef(getConnectors(config)[0]!);
         return releaseWalletSdks(config).pipe(Effect.as(returned));
       });

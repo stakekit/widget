@@ -13,6 +13,7 @@ import {
 import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { makeFakeEvmProvider } from "../../support/wallet-connect-evm-provider.ts";
 
 const makeCatalogue = Effect.gen(function* () {
   const platform = yield* WalletConnectPresentationPlatform;
@@ -23,6 +24,7 @@ const makeCatalogue = Effect.gen(function* () {
     walletCatalogue: "default",
     walletConnectPresentation,
     runWalletEffect,
+    walletConnectProvider: async () => makeFakeEvmProvider({ accounts: [] }),
   });
   if (!catalogue.connector) return yield* Effect.die("EVM catalogue missing");
 

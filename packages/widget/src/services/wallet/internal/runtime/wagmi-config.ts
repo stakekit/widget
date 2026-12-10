@@ -38,6 +38,7 @@ import { getConfig as getLedgerLiveConfig } from "../adapters/ledger/config.ts";
 import { getConfig as getSafeConnector } from "../adapters/safe/config.ts";
 import { getConfig as getSubstrateConfig } from "../adapters/substrate/config.ts";
 import type { StellarWalletsKitPlatformService } from "../platform/stellar-wallets-kit-platform.ts";
+import { walletConnectPageClients } from "../platform/wallet-connect-page-clients.ts";
 import type { WalletConnectPresentationPlatform } from "../platform/wallet-connect-presentation.ts";
 import type { WalletConnectProtocolPlatform } from "../platform/wallet-connect-protocol.ts";
 import { buildsEcosystemConnectors } from "./connector-mode.ts";
@@ -181,6 +182,7 @@ export const buildWagmiConfig = (
             walletCatalogue: opts.walletCatalogue,
             walletConnectPresentation,
             runWalletEffect,
+            walletConnectProvider: walletConnectPageClients.evmProvider,
           }),
           recoverEcosystemAdapter(
             "cosmos",

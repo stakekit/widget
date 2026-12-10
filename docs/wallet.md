@@ -50,7 +50,7 @@ flowchart TB
   end
 
   subgraph Adapters["services/wallet/internal/adapters (one per chain family)"]
-    EVM["evm<br/>extensions, MetaMask, Coinbase, Ledger,<br/>wagmi walletConnect (clientTwo)"]
+    EVM["evm<br/>extensions, MetaMask, Coinbase, Ledger,<br/>WalletConnect connector (clientTwo)"]
     Cosmos["cosmos<br/>Keplr, Leap + WC"]
     Sub["substrate<br/>Talisman, SubWallet + WC"]
     Tron["tron<br/>TronLink, Bitget, Ledger + WC"]
@@ -116,7 +116,8 @@ flowchart TB
 | `WagmiPlatform`, `SolanaPlatform`, `StellarWalletsKitPlatform` | Library integrations owned behind Effect services.                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `WalletConnectProtocol`                                        | One `SignClient` per page (shared by every widget mount) for every non-EVM family: propose (and resume a pending proposal, or adopt a session approved after the QR was closed), restore sessions, request with Schema-decoded responses, disconnect one topic, report remote session ends per topic. A session is returned only for the namespace the widget proposed it for. Loads the SDK only when a session was approved before or a wallet is chosen. |
 | `WalletConnectPresentation`                                    | Shows a pairing link through AppKit (`manualWCControl`, its own inert provider). Cancels when the user closes it; opens wallet deep links.                                                                                                                                                                                                                                                                                                                  |
-| Family adapters                                                | Turn each chain family into wagmi connectors. Extension wallets use their libraries; WalletConnect wallets use the shared protocol (EVM keeps wagmi's own).                                                                                                                                                                                                                                                                                                 |
+| `walletConnectPageClients`                                     | The page's WalletConnect clients, shared by every widget mount and kept for the page's life (none can be destroyed): one EVM `EthereumProvider` per configuration (storage prefix, project, metadata, chains with their RPC URLs) and AppKit. A failed init is retried by the next caller. A closed mount removes only the listeners its connectors added and disconnects no session.                                                                       |
+| Family adapters                                                | Turn each chain family into wagmi connectors. Extension wallets use their libraries; WalletConnect wallets use the shared protocol (EVM keeps wagmi's connector, over the page's provider).                                                                                                                                                                                                                                                                 |
 
 ## Main flows
 
@@ -217,7 +218,7 @@ desktop; a late result only changes the row's action.
 | ------------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `wc@2:*:stakekit-walletconnect`                  | WalletConnectProtocol       | Non-EVM WalletConnect sessions and pairings                                                                                                                                    |
 | `wc@2:*:stakekit-appkit-presentation`            | WalletConnectPresentation   | AppKit's inert provider; never holds a session                                                                                                                                 |
-| `wc@2:*:clientTwo`                               | wagmi `walletConnect`       | EVM WalletConnect sessions                                                                                                                                                     |
+| `wc@2:*:clientTwo`                               | EVM WalletConnect connector | EVM WalletConnect sessions                                                                                                                                                     |
 | `sk-widget@1//walletConnectSessions`             | WalletConnectProtocol       | Whether to load the SDK on the next page load                                                                                                                                  |
 | `sk-widget@1//walletConnectSessionOwner/<topic>` | WalletConnectProtocol       | Namespace the topic was proposed for (one key per topic, so tabs never overwrite each other); unowned sessions are never restored. Removed on disconnect, remote end or expiry |
 | `wagmi.*`                                        | wagmi and family connectors | Recent connector, per-family connection and disconnect markers                                                                                                                 |
@@ -226,6 +227,8 @@ desktop; a late result only changes the row's action.
 
 - `tests/support/wallet-connect.ts`: the real protocol and presentation over a
   fake `SignClient` and fake AppKit; share a store to model a reload.
+- `tests/support/wallet-connect-evm-provider.ts`: the page's EVM WalletConnect
+  provider without a relay, for the EVM connectors.
 - `tests/support/connect-picker.ts`: the real picker and runtime with fake
   connectors and injected providers.
 - Per family: `tests/services/wallet/*-wallet-connect.test.ts` and

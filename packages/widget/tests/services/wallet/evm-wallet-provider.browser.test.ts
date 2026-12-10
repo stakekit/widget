@@ -4,7 +4,6 @@ import { afterEach, vi } from "vitest";
 import { createConfig, http } from "wagmi";
 import { connect, getAccount } from "wagmi/actions";
 import { mainnet } from "wagmi/chains";
-import type * as WagmiConnectors from "wagmi/connectors";
 
 import { createEvmWallets } from "../../../src/services/wallet/internal/adapters/evm/wallets.ts";
 import {
@@ -17,112 +16,55 @@ import { connectorsForWallets } from "../../../src/services/wallet/wallet-descri
 import { WalletIntegrationError } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { makeFakeEvmProvider } from "../../support/wallet-connect-evm-provider.ts";
 
 const nativeAddress = "0x0000000000000000000000000000000000000001";
 const metaMaskAddress = "0x0000000000000000000000000000000000000002";
 const otherAddress = "0x0000000000000000000000000000000000000003";
 const uri = "wc:proposal@2?relay-protocol=irn&symKey=0123456789abcdef";
 
+const nativeSession: {
+  approval: Promise<void> | undefined;
+  providerReady?: Promise<void> | undefined;
+  onProvider?: (() => void) | undefined;
+  onConnected?: (() => void) | undefined;
+  requests: number;
+  changeAccounts: ((accounts: string[]) => void) | undefined;
+  disconnect: (() => void) | undefined;
+} = {
+  approval: undefined,
+  requests: 0,
+  changeAccounts: undefined,
+  disconnect: undefined,
+};
+
 /**
- * The WalletConnect provider's event emitter, as much of Node's
- * `EventEmitter` as the connector and the widget use.
+ * The page's WalletConnect provider for one instance's wallets: every
+ * connect shows `uri`, then waits for `nativeSession.approval`.
  */
-class EventEmitter<Events extends Record<string, ReadonlyArray<unknown>>> {
-  readonly #listeners = new Map<
-    keyof Events,
-    Set<(...args: ReadonlyArray<unknown>) => void>
-  >();
-
-  on<Event extends keyof Events>(
-    event: Event,
-    listener: (...args: Events[Event]) => void
-  ) {
-    const listeners = this.#listeners.get(event) ?? new Set();
-    listeners.add(listener as (...args: ReadonlyArray<unknown>) => void);
-    this.#listeners.set(event, listeners);
-    return this;
-  }
-
-  removeListener<Event extends keyof Events>(
-    event: Event,
-    listener: (...args: Events[Event]) => void
-  ) {
-    this.#listeners
-      .get(event)
-      ?.delete(listener as (...args: ReadonlyArray<unknown>) => void);
-    return this;
-  }
-
-  emit<Event extends keyof Events>(event: Event, ...args: Events[Event]) {
-    for (const listener of this.#listeners.get(event) ?? []) listener(...args);
-    return true;
-  }
-}
-
-const nativeSession = vi.hoisted(() => {
-  const state: {
-    approval: Promise<void> | undefined;
-    providerReady?: Promise<void> | undefined;
-    onProvider?: (() => void) | undefined;
-    onConnected?: (() => void) | undefined;
-    requests: number;
-    changeAccounts: ((accounts: string[]) => void) | undefined;
-    disconnect: (() => void) | undefined;
-  } = {
-    approval: undefined,
-    requests: 0,
-    changeAccounts: undefined,
-    disconnect: undefined,
-  };
-  return state;
-});
-
-vi.mock("wagmi/connectors", async (importOriginal) => {
-  const connectors = await importOriginal<typeof WagmiConnectors>();
-  return {
-    ...connectors,
-    walletConnect: () => {
-      const factory = connectors.mock({
-        accounts: ["0x0000000000000000000000000000000000000001"],
-      });
-      const nativeProvider = new EventEmitter<{
-        display_uri: [uri: string];
-        accountsChanged: [accounts: string[]];
-        disconnect: [];
-      }>();
-      nativeSession.changeAccounts = (accounts) =>
-        nativeProvider.emit("accountsChanged", accounts);
-      nativeSession.disconnect = () => nativeProvider.emit("disconnect");
-      return (config: Parameters<typeof factory>[0]) => {
-        const connector = factory(config);
-        return {
-          ...connector,
-          async connect(parameters: Parameters<typeof connector.connect>[0]) {
-            nativeSession.requests += 1;
-            nativeProvider.emit("display_uri", uri);
-            await nativeSession.approval;
-            const result = await connector.connect(parameters);
-            nativeProvider.on(
-              "accountsChanged",
-              connector.onAccountsChanged.bind(connector)
-            );
-            nativeProvider.on(
-              "disconnect",
-              connector.onDisconnect.bind(connector)
-            );
-            nativeSession.onConnected?.();
-            return result;
-          },
-          getProvider: async () => {
-            nativeSession.onProvider?.();
-            await nativeSession.providerReady;
-            return nativeProvider;
-          },
-        };
-      };
+const nativeProvider = () => {
+  const native = makeFakeEvmProvider({
+    accounts: [nativeAddress],
+    approve: async (provider) => {
+      nativeSession.requests += 1;
+      provider.emit("display_uri", uri);
+      await nativeSession.approval;
     },
+    onListen: (event) => {
+      // The connector's last listener once a connect succeeds.
+      if (event === "disconnect") nativeSession.onConnected?.();
+    },
+  });
+  nativeSession.changeAccounts = (accounts) =>
+    native.emit("accountsChanged", accounts);
+  nativeSession.disconnect = () =>
+    native.emit("disconnect", new Error("Session ended"));
+  return async () => {
+    nativeSession.onProvider?.();
+    await nativeSession.providerReady;
+    return native;
   };
-});
+};
 
 const provider = (address: string, flags: Record<string, unknown>) => ({
   ...flags,
@@ -143,6 +85,7 @@ const makeMetaMaskConfig = (discover = false) => {
       connect: ({ connection }) => connection.effect,
     },
     runWalletEffect,
+    walletConnectProvider: nativeProvider(),
   });
   return createConfig({
     chains: [mainnet],
@@ -276,6 +219,7 @@ describe("named EVM native handoff", () => {
         const wallets = createEvmWallets({
           walletConnectPresentation,
           runWalletEffect,
+          walletConnectProvider: nativeProvider(),
         });
         const config = createConfig({
           chains: [mainnet],
@@ -369,6 +313,7 @@ describe("cross-ecosystem WalletConnect handoff", () => {
           const wallets = createEvmWallets({
             walletConnectPresentation: presentation,
             runWalletEffect,
+            walletConnectProvider: nativeProvider(),
           });
           const config = createConfig({
             chains: [mainnet],
@@ -514,6 +459,7 @@ describe("cross-ecosystem WalletConnect handoff", () => {
         const wallets = createEvmWallets({
           walletConnectPresentation: presentation,
           runWalletEffect,
+          walletConnectProvider: nativeProvider(),
         });
         const config = createConfig({
           chains: [mainnet],

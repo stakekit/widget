@@ -28,6 +28,7 @@ import {
   scopedMipdSubscription,
 } from "../../../src/services/wallet/internal/runtime/wagmi-config.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { makeFakeEvmProvider } from "../../support/wallet-connect-evm-provider.ts";
 import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
 import { stubWalletModal } from "../../support/wallet-modal.ts";
 
@@ -211,6 +212,8 @@ describe("wallet Effect Atom boundaries", () => {
           walletCatalogue: "default",
           walletConnectPresentation: unusedWalletConnectPresentation,
           runWalletEffect,
+          walletConnectProvider: async () =>
+            makeFakeEvmProvider({ accounts: [] }),
         });
 
         expect(config.evmChains).toHaveLength(2);

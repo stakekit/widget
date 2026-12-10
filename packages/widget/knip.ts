@@ -30,8 +30,5 @@ export default {
     "@effect/language-service",
     // `gen:api` runs the generator's `openapigen` binary.
     "@effect/openapi-generator",
-    // wagmi's `walletConnect` connector imports it as an optional peer;
-    // `optionalPeerDependenciesPlugin` fails the build without it.
-    "@walletconnect/ethereum-provider",
   ],
 } satisfies KnipConfig;

@@ -1,7 +1,8 @@
-import { type Effect, Struct } from "effect";
+import { type Effect, Predicate, Struct } from "effect";
 import type { Chain as ViemChain } from "viem";
 import type { Connector, CreateConnectorFn } from "wagmi";
-import type { WalletConnectParameters } from "wagmi/connectors";
+
+import type { WalletConnectMetadata } from "./internal/platform/wallet-connect-page-clients.ts";
 
 export type Chain = ViemChain & {
   readonly iconBackground?: string;
@@ -58,7 +59,9 @@ export type CreateWalletOptions = {
   readonly appIcon?: string;
   readonly appName: string;
   readonly projectId: string;
-  readonly walletConnectParameters?: StakeKitWalletConnectParameters;
+  readonly walletConnectParameters?: {
+    readonly metadata: WalletConnectMetadata;
+  };
 };
 
 export type CreateWalletDescriptor = (
@@ -70,10 +73,23 @@ export type WalletList = ReadonlyArray<{
   readonly wallets: ReadonlyArray<CreateWalletDescriptor>;
 }>;
 
-type StakeKitWalletConnectParameters = Omit<
-  WalletConnectParameters,
-  "projectId" | "showQrModal"
->;
+/**
+ * A connector listening on a provider the page shares across Widget
+ * Instances (WalletConnect's): `releaseListeners` removes the listeners this
+ * instance's connectors added and keeps them from adding more.
+ */
+export type ReleasableListeners = {
+  readonly releaseListeners: () => void;
+};
+
+/** Lets go of the shared provider's listeners a closed instance added. */
+export const releaseConnectorListeners = (connector: Connector): void => {
+  if (
+    Predicate.hasProperty(connector, "releaseListeners") &&
+    Predicate.isFunction(connector.releaseListeners)
+  )
+    connector.releaseListeners();
+};
 
 export type ConnectorWithWalletDetails = Connector & {
   readonly walletDetails?: WalletConnectorDetails;

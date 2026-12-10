@@ -6,7 +6,7 @@
  */
 import { page } from "vitest/browser";
 
-import { mountWidget } from "./support/mount-widget.ts";
+import { type MountedWidget, mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
 import { serveWalletConnectOffline } from "./support/wallet-connect-relay.ts";
 
@@ -14,28 +14,51 @@ import { serveWalletConnectOffline } from "./support/wallet-connect-relay.ts";
 const appKitOpen = () =>
   document.querySelector("w3m-modal")?.classList.contains("open") ?? false;
 
+/**
+ * Opens AppKit from the Widget's wallet picker for a WalletConnect pairing,
+ * closes it, and checks the picker steps aside meanwhile.
+ */
+const pairThroughAppKit = async (
+  app: MountedWidget,
+  relay: ReturnType<typeof serveWalletConnectOffline>
+) => {
+  await app.getByRole("button", { name: "Connect wallet" }).first().click();
+  const picker = app.getByTestId("wallet-connect-dialog");
+  await expect.element(picker).toBeVisible();
+  const proposals = relay.relayMethods.filter(
+    (method) => method === "wc_proposeSession"
+  ).length;
+
+  await app.getByTestId("connect-wallet-evm-walletConnect").click();
+
+  // AppKit shows the pairing proposed to the relay.
+  await expect.poll(appKitOpen, { timeout: 10_000 }).toBe(true);
+  expect(
+    relay.relayMethods.filter((method) => method === "wc_proposeSession")
+  ).toHaveLength(proposals + 1);
+  await expect.element(page.getByTestId("wui-qr-code")).toBeVisible();
+  await expect.element(picker).not.toBeInTheDocument();
+
+  await page.getByTestId("w3m-header-close").click();
+
+  await expect.poll(appKitOpen).toBe(false);
+  await expect.element(picker).toBeVisible();
+};
+
 describe("Wallet SDK modal", () => {
-  it("closes the wallet picker while AppKit is open and reopens it after", async ({
+  // A Widget mounted after another is removed presents through the same
+  // AppKit and WalletConnect provider: the page's (issue 34). One test, so
+  // the page's clients reach the relay this test serves.
+  it("closes the wallet picker while AppKit is open and reopens it after, across a remount", async ({
     worker,
   }) => {
     const relay = serveWalletConnectOffline(worker);
-    const app = await mountWidget();
+    const first = await mountWidget();
+    await pairThroughAppKit(first, relay);
+    await first.unmount();
 
-    await app.getByRole("button", { name: "Connect wallet" }).first().click();
-    const picker = app.getByTestId("wallet-connect-dialog");
-    await expect.element(picker).toBeVisible();
+    const second = await mountWidget();
 
-    await app.getByTestId("connect-wallet-evm-walletConnect").click();
-
-    // AppKit shows the pairing proposed to the relay.
-    await expect.poll(appKitOpen, { timeout: 10_000 }).toBe(true);
-    expect(relay.relayMethods).toContain("wc_proposeSession");
-    await expect.element(page.getByTestId("wui-qr-code")).toBeVisible();
-    await expect.element(picker).not.toBeInTheDocument();
-
-    await page.getByTestId("w3m-header-close").click();
-
-    await expect.poll(appKitOpen).toBe(false);
-    await expect.element(picker).toBeVisible();
+    await pairThroughAppKit(second, relay);
   });
 });
