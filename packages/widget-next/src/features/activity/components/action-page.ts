@@ -1,0 +1,416 @@
+/**
+ * An action's details (spec §4, §5): its receipt, read from the feed when
+ * the feed holds it, else on its own. A Yield action that waits for its
+ * next transaction continues from here: the Yield flow, mounted under one
+ * key across the action's details, Steps and Complete, takes the action as
+ * its intake and adds its call to continue under the receipt.
+ */
+import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import {
+  Command,
+  Component,
+  type Query,
+  Route,
+  Router,
+  Subscription,
+  UiSchema,
+} from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { isContinuableYieldAction } from "#legacy/domain/activity/action-capabilities.ts";
+import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
+import { isEthenaUsdeStaking } from "#legacy/domain/earn/yield.ts";
+import { ActionId } from "#legacy/domain/identity/identifiers.ts";
+
+import {
+  ActivityAction,
+  BorrowActivityAction,
+} from "../../../queries/activity-history/activity-history.ts";
+import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
+import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
+import { yieldRoutes } from "../../../services/navigation/routes.ts";
+import {
+  EmptyState,
+  ErrorState,
+  Notice,
+  Skeleton,
+  Stack,
+} from "../../../ui/index.ts";
+import { trackEvent, trackPage } from "../../tracking/views.ts";
+import { WalletKey } from "../../wallet/views.ts";
+import { WidgetInstanceKey } from "../../widget-instance/index.ts";
+import { PageContainer } from "../../widget-shell/views.ts";
+import type { ContinuationIntake } from "../../yield-transaction-flow/index.ts";
+import {
+  YieldFlow,
+  YieldFlowRoute,
+} from "../../yield-transaction-flow/views.ts";
+import { projectActivityActionDetails } from "../model/activity-action-details.ts";
+import type { ActivityHistoryEntry } from "../model/activity-action.ts";
+import type { ActivityFilter } from "../model/filters.ts";
+import { resolveActivityPageFilter } from "../model/page-view.ts";
+import { ActivityFilterKey } from "./activity-filter-key.ts";
+import { ReloadActivity } from "./activity-page.ts";
+import {
+  enrichedEntry,
+  enrichmentQueries,
+  type FeedQueryResults,
+  type FeedResult,
+  feedEntries,
+  feedQueries,
+  feedQuery,
+  filterOptionsOf,
+  type SourceReads,
+  walletScope,
+} from "./activity-source.ts";
+import { Receipt } from "./receipt.ts";
+
+/** The action a page shows, by the API that owns it. */
+export const ActivityTarget = Schema.Union([
+  Schema.TaggedStruct("yield", { actionId: ActionId }),
+  Schema.TaggedStruct("borrow", { actionId: BorrowActionId }),
+]);
+export type ActivityTarget = typeof ActivityTarget.Type;
+
+/** Where an action with nothing to show leaves for. */
+const ActivityListRoute = Route.union({ Activity: yieldRoutes.Activity });
+
+/** Opens a transaction on its block explorer, in a tab of its own. */
+export class OpenExplorer extends Command.Service<OpenExplorer>()(
+  "@stakekit/widget-next/features/activity/OpenExplorer",
+  { args: { url: Schema.String } }
+) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      ExternalNavigation,
+      (navigation) =>
+        ({ url }) =>
+          navigation.openTab(url)
+    )
+  );
+}
+
+export const ActionPageMessage = UiSchema.TaggedEnum({
+  Ticked: { now: Schema.DateTimeUtc },
+  ToggledErrorDetails: { id: Schema.String, open: Schema.Boolean },
+  PressedExplorer: { url: Schema.String },
+  PressedRetry: {},
+  LostAction: {},
+  Continued: {},
+});
+const Msg = ActionPageMessage;
+
+/** What Review an action's details are reported as, by its intent. */
+const reviewPageByIntent = {
+  enter: "stakeReview",
+  exit: "unstakeReview",
+  manage: "pendingActionReview",
+} as const;
+
+/** How often the presentation clock ticks: a wait to continue runs out. */
+const clockInterval = "1 minute";
+
+type ResultOf<Q> = AsyncResult.AsyncResult<Query.Success<Q>, Query.Error<Q>>;
+
+type ActionQueries = FeedQueryResults &
+  Readonly<{
+    yieldAction: ResultOf<typeof ActivityAction>;
+    borrowAction: ResultOf<typeof BorrowActivityAction>;
+  }>;
+
+type ActionInput = SourceReads &
+  Readonly<{
+    props: Readonly<{ target: ActivityTarget }>;
+    reads: Readonly<{ filter: ActivityFilter }>;
+  }>;
+
+/** The action's feed row, when the feed shown on Activity holds it. */
+const feedRowOf = (target: ActivityTarget, feed: FeedResult) =>
+  feedEntries(feed).find(
+    (entry) => entry._tag === target._tag && entry.action.id === target.actionId
+  ) ?? null;
+
+/**
+ * The action as its page reads it: its feed row, else what reading it on
+ * its own found. Null while it loads, or when the wallet has no such action.
+ */
+const entryOf = (
+  target: ActivityTarget,
+  queries: ActionQueries
+): ActivityHistoryEntry | null => {
+  const row = feedRowOf(target, queries.feed);
+  if (row !== null) return row;
+  if (target._tag === "yield") {
+    const action = Option.getOrNull(AsyncResult.value(queries.yieldAction));
+    return action === null ? null : { _tag: "yield", action };
+  }
+  return Option.getOrNull(AsyncResult.value(queries.borrowAction));
+};
+
+/** The owner whose action is read on its own: only when the feed doesn't hold it. */
+const ownReadOwner = ({
+  props,
+  reads,
+  queries,
+}: ActionInput & Readonly<{ queries: FeedQueryResults }>) => {
+  const scope = walletScope(reads.wallet);
+  return scope === null || feedRowOf(props.target, queries.feed) !== null
+    ? null
+    : walletScopeOwnerArgs(scope);
+};
+
+/** The page's continuation routes: its details, Steps and Complete. */
+type ContinuationRoute = Extract<
+  YieldFlowRoute,
+  { _tag: "ActivityAction" | "ActivityActionSteps" | "ActivityActionComplete" }
+>;
+
+export const ActivityActionPageNoDeps = Html.component({
+  name: "ActivityActionPage",
+  props: Schema.Struct({
+    target: ActivityTarget,
+    /** A Yield action's route, which its continuation runs through. */
+    route: Schema.NullOr(YieldFlowRoute),
+  }),
+  model: Schema.Struct({
+    /** The presentation clock; null until it first ticked. */
+    now: Schema.NullOr(Schema.DateTimeUtc),
+    /**
+     * The action was continued from here: its flow stays mounted, as its
+     * Steps and Complete come back through these details.
+     */
+    continued: Schema.Boolean,
+    /** The transactions whose raw error shows. */
+    openErrors: Schema.Array(Schema.String),
+  }),
+  message: ActionPageMessage,
+  reads: {
+    wallet: WalletKey,
+    instance: WidgetInstanceKey,
+    filter: ActivityFilterKey,
+  },
+  queries: {
+    ...feedQueries,
+    // The feed Activity shows, from the cache when the page opened from it.
+    feed: feedQuery(
+      (
+        input: ActionInput &
+          Readonly<{
+            queries: Pick<FeedQueryResults, "allCount" | "categoryCounts">;
+          }>
+      ) =>
+        resolveActivityPageFilter({
+          filterOptionsResult: filterOptionsOf(input.queries),
+          selectedFilter: input.reads.filter,
+        })
+    ),
+    yieldAction: {
+      query: ActivityAction,
+      args: (input: ActionInput & Readonly<{ queries: FeedQueryResults }>) => {
+        const owner = ownReadOwner(input);
+        const { target } = input.props;
+        return owner === null || target._tag !== "yield"
+          ? undefined
+          : { owner, actionId: target.actionId };
+      },
+      // An explicit action the wallet doesn't hold leaves for Activity.
+      onChange: (result: ResultOf<typeof ActivityAction>) =>
+        AsyncResult.isSuccess(result) && result.value === null
+          ? Msg.LostAction()
+          : undefined,
+    },
+    borrowAction: {
+      query: BorrowActivityAction,
+      args: (input: ActionInput & Readonly<{ queries: FeedQueryResults }>) => {
+        const owner = ownReadOwner(input);
+        const { target } = input.props;
+        return owner === null || target._tag !== "borrow"
+          ? undefined
+          : { owner, actionId: target.actionId };
+      },
+      onChange: (result: ResultOf<typeof BorrowActivityAction>) =>
+        AsyncResult.isSuccess(result) && result.value === null
+          ? Msg.LostAction()
+          : undefined,
+    },
+    ...enrichmentQueries(
+      ({
+        props,
+        queries,
+      }: Readonly<{
+        props: Readonly<{ target: ActivityTarget }>;
+        queries: ActionQueries;
+      }>) => {
+        const entry = entryOf(props.target, queries);
+        return entry === null ? [] : [entry];
+      }
+    ),
+  },
+}).make({
+  init: ($) => ({
+    now: null,
+    continued: $.props.route?._tag === "ActivityActionSteps",
+    openErrors: [],
+  }),
+  onPropsChange: (props, previous) =>
+    props.route?._tag === "ActivityActionSteps" &&
+    previous.route?._tag !== "ActivityActionSteps"
+      ? Msg.Continued()
+      : undefined,
+  update: {
+    Ticked: ($, { now }) => $.evolve({ now }),
+    ToggledErrorDetails: ($, { id, open }) =>
+      $.evolve({
+        openErrors: open
+          ? [...$.model.openErrors.filter((shown) => shown !== id), id]
+          : $.model.openErrors.filter((shown) => shown !== id),
+      }),
+    PressedExplorer: ($, { url }) =>
+      $.run(OpenExplorer.make({ url }).pipe(Command.asNoop)).run(
+        trackEvent("viewTxClicked")
+      ),
+    PressedRetry: ($) => {
+      const scope = walletScope($.reads.wallet);
+      return scope === null
+        ? $.model
+        : $.run(
+            ReloadActivity.make({ owner: walletScopeOwnerArgs(scope) }).pipe(
+              Command.asNoop
+            )
+          );
+    },
+    LostAction: ($) =>
+      $.run(
+        Router.replace(ActivityListRoute, ActivityListRoute.Activity()).pipe(
+          Command.asNoop
+        )
+      ),
+    Continued: ($) => $.evolve({ continued: true }),
+  },
+  subscriptions: ({ props, queries }) => {
+    const entry = entryOf(props.target, queries);
+    return [
+      Subscription.make("clock", clockInterval, (interval) =>
+        Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
+          Stream.map((now) => Msg.Ticked({ now }))
+        )
+      ),
+      // A Yield action's details are its continuation's Review; Borrow
+      // receipts are no Review, so they report no page view.
+      props.route?._tag === "ActivityAction" &&
+        entry?._tag === "yield" &&
+        trackPage(reviewPageByIntent[entry.action.intent]),
+    ];
+  },
+  view: (h, model) => {
+    const { configuration, translator } = h.reads.instance;
+    const { t, language: locale } = translator;
+    const { route, target } = h.props;
+    const scope = walletScope(h.reads.wallet);
+    const flow = (
+      flowRoute: ContinuationRoute,
+      continuation: ContinuationIntake | null
+    ) =>
+      YieldFlow(h, {
+        key: "continuation",
+        props: { route: flowRoute, owner: scope, continuation },
+      });
+
+    // Steps and Complete are the continuation's alone.
+    if (
+      route?._tag === "ActivityActionSteps" ||
+      route?._tag === "ActivityActionComplete"
+    ) {
+      return flow(route, null);
+    }
+
+    const entry = entryOf(target, h.queries);
+    const item =
+      entry === null || scope === null
+        ? null
+        : enrichedEntry(entry, scope, h.queries);
+    const content = (() => {
+      if (scope === null) {
+        return EmptyState(h, {
+          fill: true,
+          testId: "activity-details-unavailable",
+          icon: "InfoIcon",
+          title: t("activity.details.unavailable_title"),
+          body: t("activity.details.unavailable_description"),
+        });
+      }
+      const failed =
+        target._tag === "yield"
+          ? AsyncResult.isFailure(h.queries.yieldAction)
+          : AsyncResult.isFailure(h.queries.borrowAction);
+      if (entry === null && failed) {
+        return ErrorState(h, {
+          fill: true,
+          title: t("shared.something_went_wrong"),
+          body: t("shared.load_failed_description"),
+          action: { label: t("shared.retry"), onPress: Msg.PressedRetry() },
+        });
+      }
+      if (item === null || model.now === null) {
+        return Stack(h, { gap: 12 })
+          .attr("aria-busy", "true")
+          .children(
+            Skeleton(h, { shape: "rect", height: "lg" }).key("1"),
+            Skeleton(h, { shape: "rect", height: "lg" }).key("2"),
+            Skeleton(h, { shape: "rect", height: "lg" }).key("3")
+          );
+      }
+      const view = projectActivityActionDetails({
+        item,
+        locale,
+        presentationTime: {
+          now: model.now,
+          timeZone: DateTime.zoneMakeLocal(),
+        },
+      });
+      const continuation =
+        item._tag === "yield" &&
+        item.yieldData !== null &&
+        isContinuableYieldAction(item.actionData, model.now)
+          ? {
+              action: item.actionData,
+              yieldDto: item.yieldData,
+              validators: item.validatorsData,
+              owner: item.walletScope,
+            }
+          : null;
+      return Receipt(h, {
+        actions: {
+          onOpen: (url) => Msg.PressedExplorer({ url }),
+          onErrorDetails: (id, open) => Msg.ToggledErrorDetails({ id, open }),
+        },
+        configuration,
+        openErrors: model.openErrors,
+        t,
+        typeContext:
+          item._tag === "yield" && isEthenaUsdeStaking(item.actionData.yieldId)
+            ? "ETHENA_USDE"
+            : undefined,
+        view,
+        children: Stack(h, { gap: 12 }).children(
+          view.continuationUnavailable &&
+            Notice(h, {
+              tone: "neutral",
+              body: t("activity.details.continuation_unavailable"),
+            }),
+          route?._tag === "ActivityAction" &&
+            (continuation !== null || model.continued) &&
+            flow(route, continuation)
+        ),
+      });
+    })();
+    return PageContainer(h, { testId: "activity-details" }).children(content);
+  },
+});
+
+/** An action's details, with the Commands they run. */
+export const ActivityActionPage = Component.provide(ActivityActionPageNoDeps, [
+  OpenExplorer.layer,
+  ReloadActivity.layer,
+]);

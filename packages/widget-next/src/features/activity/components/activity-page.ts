@@ -1,0 +1,559 @@
+/**
+ * The Activity tab (spec §4): the wallet's actions, newest first under a
+ * header per day, a page at a time, filtered by category with the chips the
+ * shell keeps the choice of. Opening an action shows its details.
+ */
+import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
+import { AsyncResult, Reactivity } from "effect/reactivity";
+import {
+  Command,
+  Component,
+  Query,
+  Route,
+  Router,
+  Subscription,
+  UiSchema,
+} from "effect/ui";
+import { Html } from "effect/ui/html";
+import type { TFunction } from "i18next";
+
+import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
+import { getConfidentialSettlement } from "#legacy/domain/earn/confidential.ts";
+import { ActionId } from "#legacy/domain/identity/identifiers.ts";
+import { WalletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
+
+import { ActivityHistory } from "../../../queries/activity-history/activity-history.ts";
+import {
+  WalletScopeOwnerArgs,
+  walletScopeOwnerArgs,
+} from "../../../queries/conventions.ts";
+import { enrichedYieldOpportunity } from "../../../queries/yield-opportunity/yield-opportunity.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import { yieldRoutes } from "../../../services/navigation/routes.ts";
+import {
+  ChipGroup,
+  EmptyState,
+  ErrorState,
+  ListSkeleton,
+  Stack,
+  Text,
+  VirtualList,
+} from "../../../ui/index.ts";
+import { trackPage } from "../../tracking/views.ts";
+import type { WalletShare } from "../../wallet/index.ts";
+import { ConnectWalletState, WalletKey } from "../../wallet/views.ts";
+import { WidgetInstanceKey } from "../../widget-instance/index.ts";
+import {
+  type ActivityActionItem,
+  getActivitySelectionTarget,
+} from "../model/activity-action.ts";
+import {
+  type ActivityDayLabel,
+  groupActivityActionsByDay,
+} from "../model/activity-days.ts";
+import {
+  type ActivityFilter,
+  getActivityFeedFilter,
+} from "../model/filters.ts";
+import {
+  needsNextOtherPage,
+  type ActivityPageView,
+  projectActivityPageView,
+  resolveActivityPageFilter,
+  resolveActivityPageWalletStatus,
+} from "../model/page-view.ts";
+import { ActionRow } from "./action-row.ts";
+import {
+  ActivityFilterKey,
+  ActivityFilterShare,
+  SelectedActivityFilter,
+} from "./activity-filter-key.ts";
+import {
+  enrichedFeed,
+  type EnrichmentResults,
+  enrichmentQueries,
+  type FeedQueryResults,
+  type FeedResult,
+  feedArgs,
+  feedEntries,
+  feedQueries,
+  feedQuery,
+  filterOptionsOf,
+  type SourceReads,
+  walletScope,
+} from "./activity-source.ts";
+
+/** The routes the Activity list leads to. */
+const ActivityRoute = Route.union({
+  Earn: yieldRoutes.Earn,
+  ActivityAction: yieldRoutes.ActivityAction,
+  ActivityBorrowAction: yieldRoutes.ActivityBorrowAction,
+});
+const navigation = Router.navigable(ActivityRoute);
+
+/**
+ * Loads the wallet's Activity again: its feeds, their counts and its
+ * actions, from their first pages.
+ */
+export class ReloadActivity extends Command.Service<ReloadActivity>()(
+  "@stakekit/widget-next/features/activity/ReloadActivity",
+  { args: { owner: WalletScopeOwnerArgs } }
+) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Reactivity.Reactivity,
+      (reactivity) =>
+        ({ owner }) =>
+          reactivity.invalidate(
+            resourceInvalidationKeys.activity(new WalletScopeOwnerKey(owner))
+          )
+    )
+  );
+}
+
+const FeedArgs = Schema.declare(
+  (value: unknown): value is Query.Args<typeof ActivityHistory> =>
+    typeof value === "object" && value !== null && "owner" in value
+);
+
+/**
+ * Reads the feeds of the filter chips ahead, so choosing one paints from
+ * the cache.
+ */
+export class PrefetchFeeds extends Command.Service<PrefetchFeeds>()(
+  "@stakekit/widget-next/features/activity/PrefetchFeeds",
+  { args: { feeds: Schema.Array(FeedArgs) } }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      // The Widget Instance's query cache, where the feeds are read into.
+      const cache = yield* Effect.context<Query.Cache | ActivityHistory>();
+      return ({ feeds }) =>
+        Effect.forEach(feeds, (args) => ActivityHistory.prefetch(args), {
+          discard: true,
+        }).pipe(Effect.provide(cache));
+    })
+  );
+}
+
+export const ActivityPageMessage = UiSchema.TaggedEnum({
+  Ticked: { now: Schema.DateTimeUtc },
+  SelectedFilter: { filter: ActivityFilterShare },
+  ChangedFeed: {},
+  ChangedCounts: {},
+  PressedYieldAction: { actionId: ActionId },
+  PressedBorrowAction: { actionId: BorrowActionId },
+  PressedLoadMore: {},
+  PressedRetry: {},
+  PressedStartEarning: {},
+  AwaitedSettlement: {},
+});
+const Msg = ActivityPageMessage;
+
+/** How often the presentation clock ticks: rows age, waits expire. */
+const clockInterval = "1 minute";
+
+/**
+ * The API records a batch's settlement on the provider's schedule. The feed
+ * the page shows polls while a confidential request on its first page still
+ * awaits one; a refresh reloads from the first page, so polling stops once
+ * the user has loaded older pages.
+ */
+const settlementInterval = "1 minute";
+
+const changedFeed = () => Msg.ChangedFeed();
+
+export const ActivityPageNoDeps = Html.component({
+  name: "ActivityPage",
+  model: Schema.Struct({
+    /** The presentation clock; null until it first ticked. */
+    now: Schema.NullOr(Schema.DateTimeUtc),
+  }),
+  message: ActivityPageMessage,
+  reads: {
+    wallet: WalletKey,
+    instance: WidgetInstanceKey,
+    filter: { provider: ActivityFilterKey, onChange: changedFeed },
+  },
+  queries: {
+    ...feedQueries,
+    categoryCounts: {
+      ...feedQueries.categoryCounts,
+      onChange: () => Msg.ChangedCounts(),
+    },
+    feed: {
+      ...feedQuery(
+        ({
+          reads,
+          queries,
+        }: SourceReads &
+          Readonly<{
+            reads: Readonly<{ filter: ActivityFilter }>;
+            queries: Pick<FeedQueryResults, "allCount" | "categoryCounts">;
+          }>) =>
+          resolveActivityPageFilter({
+            filterOptionsResult: filterOptionsOf(queries),
+            selectedFilter: reads.filter,
+          })
+      ),
+      onChange: changedFeed,
+    },
+    ...enrichmentQueries(
+      ({ queries }: Readonly<{ queries: Readonly<{ feed: FeedResult }> }>) =>
+        feedEntries(queries.feed),
+      changedFeed
+    ),
+  },
+}).make({
+  init: () => ({ now: null }),
+  update: {
+    Ticked: ($, { now }) => $.evolve({ now }),
+    SelectedFilter: ($, { filter }) =>
+      $.send(ActivityFilterKey, SelectedActivityFilter.make({ filter })),
+    // Other finds its actions in the All feed, which the API can't filter
+    // for them, so it reads the feed's next page until it found them all.
+    ChangedFeed: ($) =>
+      needsNextOtherPage({
+        actionsResult: enrichedFeed(
+          $.queries.feed,
+          walletScope($.reads.wallet),
+          $.queries
+        ),
+        filterOptionsResult: filterOptionsOf($.queries),
+        selectedFilter: shownFilter($),
+      })
+        ? $.loadMore("feed")
+        : $.model,
+    ChangedCounts: ($) => {
+      const scope = walletScope($.reads.wallet);
+      const { borrowEnabled } = $.reads.instance.configuration;
+      const options = AsyncResult.getOrElse(
+        filterOptionsOf($.queries),
+        () => []
+      );
+      const feeds = options.flatMap(({ filter }) => {
+        const args = feedArgs(
+          scope,
+          getActivityFeedFilter(filter),
+          borrowEnabled
+        );
+        return args === undefined ? [] : [args];
+      });
+      return feeds.length === 0
+        ? $.model
+        : $.run(PrefetchFeeds.make({ feeds }).pipe(Command.asNoop));
+    },
+    PressedYieldAction: ($, { actionId }) =>
+      $.run(
+        navigation.ActivityAction.push({ params: { actionId } }).pipe(
+          Command.asNoop
+        )
+      ),
+    PressedBorrowAction: ($, { actionId }) =>
+      $.run(
+        navigation.ActivityBorrowAction.push({ params: { actionId } }).pipe(
+          Command.asNoop
+        )
+      ),
+    PressedLoadMore: ($) => {
+      const view = pageView($);
+      return view.status === "ready" &&
+        (view.pagination.status === "idle" ||
+          view.pagination.status === "load-more-failed")
+        ? $.loadMore("feed")
+        : $.model;
+    },
+    PressedRetry: ($) => {
+      const reload = reloadOf($.reads.wallet);
+      return reload === null ? $.model : $.run(reload);
+    },
+    AwaitedSettlement: ($) => {
+      const reload = reloadOf($.reads.wallet);
+      return reload === null ? $.model : $.run(reload);
+    },
+    PressedStartEarning: ($) =>
+      $.run(navigation.Earn.push().pipe(Command.asNoop)),
+  },
+  subscriptions: ({ queries }) => [
+    trackPage("activity"),
+    Subscription.make("clock", clockInterval, (interval) =>
+      Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
+        Stream.map((now) => Msg.Ticked({ now }))
+      )
+    ),
+    awaitsSettlement(queries) &&
+      Subscription.make("settlement", settlementInterval, (interval) =>
+        Stream.fromSchedule(Schedule.spaced(interval)).pipe(
+          Stream.map(() => Msg.AwaitedSettlement())
+        )
+      ),
+  ],
+  view: (h, model) => {
+    const { configuration, translator } = h.reads.instance;
+    const { t, language: locale } = translator;
+    const view = pageView(h);
+    const content = (() => {
+      switch (view.status) {
+        case "connect-wallet":
+          return ConnectWalletState(h, {
+            key: "connect-wallet",
+            props: {
+              title: t("activity.connect_wallet"),
+              testId: "activity-connect-wallet",
+            },
+          });
+        case "connecting":
+        case "loading":
+          return ListSkeleton(h, {
+            testId: "activity-page-skeleton",
+            label: t("activity.loading"),
+          });
+        case "failed":
+          return Stack(h, { align: "stretch", justify: "center", grow: true })
+            .attr("data-testid", "activity-page-error")
+            .children(
+              ErrorState(h, {
+                fill: true,
+                title: t("activity.load_failed_title"),
+                body: t("shared.load_failed_description"),
+                action: {
+                  label: t("shared.retry"),
+                  onPress: Msg.PressedRetry(),
+                },
+              })
+            );
+        case "empty":
+          // No activity at all: it leads to Earn, where activity starts.
+          return EmptyState(h, {
+            fill: true,
+            testId: "activity-empty",
+            icon: "HistoryIcon",
+            title: t("activity.empty_title"),
+            body: t("activity.empty_description"),
+            action: {
+              label: t("shared.start_earning"),
+              onPress: Msg.PressedStartEarning(),
+            },
+          });
+        case "ready":
+          return readyPage(h, view, {
+            configuration,
+            locale,
+            now: model.now,
+            t,
+          });
+      }
+    })();
+    return Stack(h, { grow: true }).children(content);
+  },
+});
+
+type PageInput = SourceReads &
+  Readonly<{
+    reads: Readonly<{ filter: ActivityFilter }>;
+    queries: FeedQueryResults & EnrichmentResults;
+  }>;
+
+/** The filter the page shows: the shell's, while its chip shows. */
+const shownFilter = ({ reads, queries }: PageInput) =>
+  resolveActivityPageFilter({
+    filterOptionsResult: filterOptionsOf(queries),
+    selectedFilter: reads.filter,
+  });
+
+/** What the page shows, from its reads and queries. */
+const pageView = (input: PageInput): ActivityPageView => {
+  const { wallet } = input.reads;
+  return projectActivityPageView({
+    actionsResult: enrichedFeed(
+      input.queries.feed,
+      walletScope(wallet),
+      input.queries
+    ),
+    filterOptionsResult: filterOptionsOf(input.queries),
+    selectedFilter: shownFilter(input),
+    walletStatus: resolveActivityPageWalletStatus({
+      connectionStatus: wallet.connection.status,
+      ready: wallet.ready,
+    }),
+  });
+};
+
+/** Reloads the wallet's Activity; null without a wallet. */
+const reloadOf = (wallet: WalletShare) => {
+  const scope = walletScope(wallet);
+  return scope === null
+    ? null
+    : ReloadActivity.make({ owner: walletScopeOwnerArgs(scope) }).pipe(
+        Command.asNoop
+      );
+};
+
+/**
+ * Whether the feed's first and only page holds a confidential request
+ * still awaiting its batch.
+ */
+const awaitsSettlement = (
+  queries: Readonly<{ feed: FeedResult }> & EnrichmentResults
+) => {
+  const data = AsyncResult.value(queries.feed);
+  if (Option.isNone(data) || queries.feed.waiting) return false;
+  const [first, ...others] = data.value.pages;
+  if (first === undefined || others.length > 0) return false;
+  return first.actions.some((entry) => {
+    if (entry._tag !== "yield") return false;
+    const yieldDto = Option.getOrNull(
+      Option.flatMap(
+        Option.fromUndefinedOr(
+          queries.yields.find(
+            ({ args }) => args.yieldId === entry.action.yieldId
+          )
+        ),
+        ({ result }) =>
+          AsyncResult.value(enrichedYieldOpportunity(result, queries.providers))
+      )
+    );
+    return (
+      yieldDto !== null &&
+      getConfidentialSettlement(yieldDto, entry.action)?._tag === "Awaiting"
+    );
+  });
+};
+
+type Presentation = Readonly<{
+  configuration: WidgetConfig;
+  locale: string;
+  now: DateTime.Utc | null;
+  t: TFunction;
+}>;
+
+/**
+ * The chips, the count of rows shown while more remain, and the list under
+ * a sticky header per day. Each filter's list starts at its top: it is a
+ * new list, not a scrolled one.
+ */
+const readyPage = (
+  h: Html.H<typeof Msg.Type>,
+  view: Extract<ActivityPageView, { status: "ready" }>,
+  { configuration, locale, now, t }: Presentation
+) => {
+  // Once every action is on screen the count says nothing the list does not.
+  const showsCount =
+    view.pagination.status !== "complete" && view.showingCount < view.total;
+  const presentationTime =
+    now === null ? null : { now, timeZone: DateTime.zoneMakeLocal() };
+  const row = (item: ActivityActionItem) => {
+    const target = getActivitySelectionTarget(item);
+    return ActionRow(h, {
+      action: item,
+      configuration,
+      locale,
+      presentationTime,
+      selected: false,
+      t,
+      onPress:
+        target.source === "yield"
+          ? Msg.PressedYieldAction({ actionId: target.actionId })
+          : Msg.PressedBorrowAction({ actionId: target.actionId }),
+    });
+  };
+  const list = {
+    key: view.selectedFilter,
+    label: t("activity.list_label"),
+    getKey: (item: ActivityActionItem) => `${item._tag}:${item.actionData.id}`,
+    hasMore:
+      view.pagination.status === "idle" ||
+      view.pagination.status === "loading-more",
+    loadingMore: view.pagination.status === "loading-more",
+    loadingMoreLabel: t("activity.loading_more"),
+    onEndReached: Msg.PressedLoadMore(),
+    estimateSize: 72,
+    maxHeight: "lg",
+    grow: true,
+    renderItem: row,
+  } as const;
+  const dayLabel = (day: ActivityDayLabel) => {
+    switch (day._tag) {
+      case "today":
+        return t("activity.groups.today");
+      case "yesterday":
+        return t("activity.groups.yesterday");
+      case "date":
+        return day.label;
+    }
+  };
+  // Days need the presentation zone; until it is known the feed is one run.
+  const rows =
+    presentationTime === null
+      ? VirtualList(h, { ...list, items: view.actions })
+      : VirtualList(h, {
+          ...list,
+          groups: groupActivityActionsByDay({
+            actions: view.actions,
+            locale,
+            presentationTime,
+          }).map(({ day, items, key }) => ({
+            items,
+            key,
+            label: dayLabel(day),
+          })),
+          stickyHeaders: true,
+        });
+  return Stack(h, { grow: true, gap: 12 }).children(
+    view.filterOptions.length > 0 &&
+      ChipGroup(h, {
+        label: t("activity.filters.label"),
+        options: view.filterOptions.map(({ filter, count }) => ({
+          value: filter,
+          label: t(`activity.filters.${filter}`),
+          count: String(count),
+        })),
+        value: [view.selectedFilter],
+        // One filter is always on: choosing a chip switches to it.
+        onChange: (next) =>
+          Msg.SelectedFilter({
+            filter:
+              next.find((filter) => filter !== view.selectedFilter) ??
+              view.selectedFilter,
+          }),
+      }),
+    view.actions.length > 0
+      ? Stack(h, { grow: true, gap: 8 }).children(
+          showsCount &&
+            Stack(h, { direction: "row", justify: "end" }).children(
+              Text(h, { variant: "caption", tone: "muted" }).children(
+                t("activity.showing_count", {
+                  showing: view.showingCount,
+                  total: view.total,
+                })
+              )
+            ),
+          rows,
+          view.pagination.status === "load-more-failed" &&
+            Stack(h, { align: "stretch", justify: "center" })
+              .attr("data-testid", "activity-load-more-error")
+              .children(
+                ErrorState(h, {
+                  title: t("activity.load_failed_title"),
+                  body: t("shared.load_failed_description"),
+                  action: {
+                    label: t("shared.retry"),
+                    onPress: Msg.PressedLoadMore(),
+                  },
+                })
+              )
+        )
+      : EmptyState(h, {
+          testId: "activity-filter-empty",
+          icon: "HistoryIcon",
+          title: t("activity.filter_empty_title"),
+        })
+  );
+};
+
+/** The Activity tab, with the Commands it runs. */
+export const ActivityPage = Component.provide(ActivityPageNoDeps, [
+  ReloadActivity.layer,
+  PrefetchFeeds.layer,
+]);

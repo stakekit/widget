@@ -7,6 +7,10 @@ import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-k
 import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
 
+import {
+  ActivityActionPage,
+  ActivityPage,
+} from "../features/activity/pages.ts";
 import { BorrowPage, BorrowPositionPage } from "../features/borrow/pages.ts";
 import { CompactEarnPage } from "../features/earn/pages.ts";
 import {
@@ -289,6 +293,38 @@ const yieldFlowPage = <M>(
 };
 
 /**
+ * An action's details, keyed by the action: a Yield action's through its
+ * continuation's Steps and Complete, a Borrow action's receipt alone.
+ */
+const activityActionPage = <M>(
+  h: Html.H<M>,
+  route: CompactRoute | DashboardRoute
+) => {
+  switch (route._tag) {
+    case "ActivityAction":
+    case "ActivityActionSteps":
+    case "ActivityActionComplete":
+      return ActivityActionPage(h, {
+        key: `activity:${route.params.actionId}`,
+        props: {
+          target: { _tag: "yield", actionId: route.params.actionId },
+          route,
+        },
+      });
+    case "ActivityBorrowAction":
+      return ActivityActionPage(h, {
+        key: `activity-borrow:${route.params.actionId}`,
+        props: {
+          target: { _tag: "borrow", actionId: route.params.actionId },
+          route: null,
+        },
+      });
+    default:
+      return null;
+  }
+};
+
+/**
  * The Compact Layout's shell (spec §3): it holds the current route, follows
  * its own Router and shows the route's page in the frame, the tab pages
  * under the tabs. Off the tab pages the header offers Back. It sends the
@@ -451,7 +487,8 @@ export const CompactLayoutNoDeps = Html.component({
             : null,
           selected === "positions"
             ? CompactPositionsPage(h, { key: "positions" })
-            : null
+            : null,
+          selected === "activity" ? ActivityPage(h, { key: "activity" }) : null
         );
     };
     const tabsPage = tab !== null && [
@@ -483,6 +520,7 @@ export const CompactLayoutNoDeps = Html.component({
       route,
       h.props.walletScope
     );
+    const actionPage = activityActionPage(h, route);
     return layoutFrame(h, h.props, {
       width: "narrow",
       layout: "Compact",
@@ -507,7 +545,12 @@ export const CompactLayoutNoDeps = Html.component({
       ): View.Input<
         typeof CompactMessage.Type,
         View.Requirements<
-          readonly [typeof tabsPage, typeof positionPage, typeof flowPage]
+          readonly [
+            typeof tabsPage,
+            typeof positionPage,
+            typeof flowPage,
+            typeof actionPage,
+          ]
         >
       > => {
         switch (page) {
@@ -520,6 +563,9 @@ export const CompactLayoutNoDeps = Html.component({
           case "flow:PositionExit":
           case "flow:PositionManage":
             return flowPage;
+          case "flow:YieldActionContinuation":
+          case "activity-borrow-action":
+            return actionPage;
           default:
             return null;
         }

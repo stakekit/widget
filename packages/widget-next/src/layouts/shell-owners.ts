@@ -2,6 +2,11 @@ import { Schema } from "effect";
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import {
+  ActivityFilterKey,
+  ActivityFilterShare,
+  SelectedActivityFilter,
+} from "../features/activity/views.ts";
 import { BorrowEntry, BorrowPositionEntry } from "../features/borrow/pages.ts";
 import {
   CampaignDetailsRequestKey,
@@ -23,10 +28,6 @@ import {
 } from "../features/earn/views.ts";
 import { WalletKey } from "../features/wallet/views.ts";
 import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
-import {
-  ActivityFilterKey,
-  ShellOwnerShare,
-} from "../features/widget-shell/index.ts";
 
 const ChangedWallet = Schema.TaggedStruct("ChangedWallet", {});
 
@@ -76,17 +77,24 @@ export const EarnEntry = Html.component({
   subscriptions: () => [earnWorkflowStarts],
 });
 
-/** The Activity filter (24), kept across Activity's pages. */
+/**
+ * The Activity filter, kept across Activity's pages: opening an action and
+ * coming back shows the same filter. It starts on All.
+ */
 const ActivityFilter = Html.component({
   name: "ActivityFilter",
-  model: Schema.Null,
-  message: Schema.Never,
+  model: ActivityFilterShare,
+  message: SelectedActivityFilter,
   shares: {
     key: ActivityFilterKey,
-    schema: ShellOwnerShare,
-    value: () => null,
+    schema: ActivityFilterShare,
+    value: ({ model }) => model,
+    receives: ["SelectedActivityFilter"],
   },
-}).make({ init: () => null, update: ($) => $.model });
+}).make({
+  init: () => "all" as const,
+  update: ($, { filter }) => $.set(filter),
+});
 
 /**
  * The campaign details a strip last asked to show, numbered so asking again

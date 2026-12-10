@@ -357,7 +357,7 @@ export type ReviewAttribution = Readonly<{
  * Who runs the action: the validators it names, else the provider the user
  * chose, else the yield's. Null when none is named.
  */
-const reviewAttribution = ({
+export const reviewAttribution = ({
   provider,
   validators,
   yieldDto,

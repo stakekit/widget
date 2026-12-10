@@ -7,10 +7,9 @@
 import { Effect, Stream } from "effect";
 import { type Query, Subscription } from "effect/ui";
 
-import { ActionStatus } from "#legacy/domain/action/rules.ts";
-import { getActivityActionCapabilities } from "#legacy/domain/activity/action-capabilities.ts";
 import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 
+import { feedStatuses } from "../features/activity/index.ts";
 import {
   ActivityHistory,
   activityHistoryArgs,
@@ -68,11 +67,6 @@ export const shouldWarmTabs = ({
       return false;
   }
 };
-
-/** The statuses the Activity feed shows. */
-const feedStatuses = Object.values(ActionStatus).filter(
-  (status) => getActivityActionCapabilities(status).visibleInFeed
-);
 
 /**
  * Prefetches the Wallet Scope's Manage positions and its Activity "All"

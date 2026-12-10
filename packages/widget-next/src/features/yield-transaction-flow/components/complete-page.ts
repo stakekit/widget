@@ -26,8 +26,8 @@ import { WalletKey } from "../../wallet/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
 import { positionBalanceIdOf } from "../model/completion.ts";
+import { FlowIntake, trackedTag } from "../model/continuation.ts";
 import { completeView, trackedPages } from "../model/execution-view.ts";
-import { YieldFlowIntake } from "../model/review.ts";
 import {
   ExecutionSubjectSchema,
   WalletScopeSchema,
@@ -70,7 +70,7 @@ const clockInterval = "1 minute";
 export const CompletePage = Html.component({
   name: "YieldCompletePage",
   props: Schema.Struct({
-    flow: YieldFlowIntake,
+    flow: FlowIntake,
     subject: ExecutionSubjectSchema,
     state: WorkflowStateSchema,
     /** When the workflow completed; null while unknown. */
@@ -107,7 +107,7 @@ export const CompletePage = Html.component({
     OpenedTransaction: ($) => $.run(trackEvent("viewTxClicked")),
   },
   subscriptions: ({ props }) => [
-    trackPage(trackedPages.Complete[props.flow._tag]),
+    trackPage(trackedPages.Complete[trackedTag(props.flow)]),
     Subscription.make("clock", clockInterval, (interval) =>
       Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
         Stream.map((now) => CompleteMessage.Ticked({ now }))
@@ -153,7 +153,11 @@ export const CompletePage = Html.component({
     const done = {
       disabled: false,
       loading: false,
-      label: t("complete.continue", ledgerLive ? { context: "ledger" } : {}),
+      // A continued action goes back to Activity, where it was continued.
+      label:
+        flow._tag === "Continue"
+          ? t("activity.complete.continue")
+          : t("complete.continue", ledgerLive ? { context: "ledger" } : {}),
       onPress: CompleteMessage.PressedDone(),
     };
     // Once the portfolio holds the position the flow acted on, it leads

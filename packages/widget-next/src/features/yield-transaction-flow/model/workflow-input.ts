@@ -19,8 +19,8 @@ import {
   type YieldTransactionWorkflowProviderDetail,
 } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
 
+import { continuationInputToken, type FlowIntake } from "./continuation.ts";
 import type { PlannedStepType } from "./execution.ts";
-import type { YieldFlowIntake } from "./review.ts";
 
 /**
  * What an Execution runs: Review's previewed action, or, for a confidential
@@ -50,8 +50,10 @@ export const plannedStepsOf = (
   source._tag === "Prepare" ? source.plannedStepTypes : [];
 
 /** The token the action spends or moves. */
-const inputTokenOf = (flow: YieldFlowIntake): Token => {
+const inputTokenOf = (flow: FlowIntake): Token => {
   switch (flow._tag) {
+    case "Continue":
+      return continuationInputToken(flow.intake);
     case "Enter":
       return flow.intake.selectedToken;
     case "Exit":
@@ -86,7 +88,7 @@ export const workflowInputOf = ({
   ledger,
   owner,
 }: Readonly<{
-  flow: YieldFlowIntake;
+  flow: FlowIntake;
   source: ExecutionSource;
   /** The validators the action names that Review loaded. */
   validators: ReadonlyArray<EarnValidator>;

@@ -1,0 +1,254 @@
+import { assert, describe, it } from "@effect/vitest";
+import { DateTime, Effect, Schema } from "effect";
+import { Component, Router } from "effect/ui";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
+
+import {
+  ActionId,
+  TransactionHash,
+} from "#legacy/domain/identity/identifiers.ts";
+import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
+
+import {
+  ActionPageMessage,
+  ActivityActionPageNoDeps,
+  OpenExplorer,
+} from "../../../../src/features/activity/components/action-page.ts";
+import { ReloadActivity } from "../../../../src/features/activity/components/activity-page.ts";
+import { ActivityFilterKey } from "../../../../src/features/activity/views.ts";
+import { TrackEvent } from "../../../../src/features/tracking/views.ts";
+import { WalletKey } from "../../../../src/features/wallet/views.ts";
+import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import {
+  YieldFlow,
+  YieldFlowRoute,
+} from "../../../../src/features/yield-transaction-flow/views.ts";
+import {
+  yieldApiActionFixture,
+  yieldApiTransactionFixture,
+} from "../../../fixtures/index.ts";
+import { childOf } from "../../../support/child-locator.ts";
+import { instanceShare } from "../../../support/instance-share.ts";
+import { unreachable } from "../../../support/queries.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+import { stake } from "../../yield-transaction-flow/fixtures.ts";
+
+const wallet = connectedWallet();
+const scope = walletScopeFromState(wallet)!;
+const now = DateTime.makeUnsafe("2026-01-02T10:00:00Z");
+const actionId = ActionId.make("a1");
+const params = { actionId };
+const details = YieldFlowRoute.ActivityAction({ params });
+
+const action = (status: "SUCCESS" | "WAITING_FOR_NEXT" = "SUCCESS") =>
+  yieldApiActionFixture({
+    id: actionId,
+    yieldId: stake.id,
+    status,
+    amount: "1.25",
+    createdAt: DateTime.makeUnsafe("2026-01-02T09:00:00Z"),
+    transactions: [
+      yieldApiTransactionFixture({
+        id: "t1",
+        type: "STAKE",
+        status: "CONFIRMED",
+        hash: Schema.decodeSync(TransactionHash)(
+          "0x03fa9b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7ee314"
+        ),
+        explorerUrl: "https://explorer.test/stake",
+      }),
+    ],
+  });
+
+const feedOf = (actions: ReadonlyArray<ReturnType<typeof action>>) => [
+  {
+    actions: actions.map((found) => ({
+      _tag: "yield" as const,
+      action: found,
+    })),
+    total: actions.length,
+    next: null,
+  },
+];
+
+const props = { target: { _tag: "yield" as const, actionId }, route: details };
+const pageView = 'track-page:"stakeReview","null"';
+const receipt = Locator.testId("activity-details-receipt");
+
+/** An action's details for a connected wallet whose feed loaded. */
+const actionPage = (
+  feed: ReadonlyArray<ReturnType<typeof action>>,
+  route: YieldFlowRoute = details,
+  at: DateTime.Utc = now
+) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(ActivityActionPageNoDeps, {
+      ...props,
+      route,
+    });
+    s.shared(WidgetInstanceKey, yield* instanceShare())
+      .shared(WalletKey, walletShare(wallet))
+      .shared(ActivityFilterKey, "all")
+      .given((model) => ({ ...model, now: at }))
+      .loaded("providers", new Map())
+      .loaded("allCount", feed.length);
+    if (feed.length > 0) s.keepPending("categoryCounts");
+    return s.loaded("feed", feedOf(feed));
+  });
+
+describe("Activity action page", () => {
+  it.effect(
+    "shows the action's receipt from the feed, once its yield loads",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* actionPage([action()]);
+        s.loaded("yields", { yieldId: stake.id }, stake)
+          .expect(HtmlLocator.role("heading", { name: "Deposited ETH" }))
+          .toExist()
+          .expect(receipt)
+          .toHaveText(/\+1\.25 ETH/)
+          .expect(Locator.text("0x03fa…e314", { exact: true }))
+          .toExist();
+        // A Yield action's details are its continuation's Review.
+        assert.include(s.subscriptions, pageView);
+      })
+  );
+
+  it.effect("reads the action on its own when the feed doesn't hold it", () =>
+    Effect.gen(function* () {
+      const s = yield* actionPage([]);
+      s.loaded("yieldAction", action())
+        .loaded("yields", { yieldId: stake.id }, stake)
+        .expect(receipt)
+        .toExist();
+    })
+  );
+
+  it.effect("leaves for Activity when the wallet holds no such action", () =>
+    Effect.gen(function* () {
+      const s = yield* actionPage([]);
+      s.loaded("yieldAction", null).expectExact(Router.Replace);
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        route: { _tag: "Activity", params: {}, search: {} },
+      });
+      s.resolve(Router.Replace, "navigated");
+    })
+  );
+
+  it.effect("loads an action that failed to load again", () =>
+    Effect.gen(function* () {
+      const s = yield* actionPage([]);
+      s.loadFailed("yieldAction", unreachable("action"))
+        .click(HtmlLocator.role("button", { name: "Try again" }))
+        .expectExact(ReloadActivity)
+        .resolve(ReloadActivity, Component.noop);
+    })
+  );
+
+  it.effect("opens a transaction on its explorer", () =>
+    Effect.gen(function* () {
+      const s = yield* actionPage([action()]);
+      s.loaded("yields", { yieldId: stake.id }, stake)
+        .click(HtmlLocator.role("button", { name: "View on explorer" }))
+        .expectExact(OpenExplorer, TrackEvent);
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        url: "https://explorer.test/stake",
+      });
+      s.resolve(OpenExplorer, Component.noop).resolve(
+        TrackEvent,
+        Component.noop
+      );
+    })
+  );
+
+  it.effect("continues a waiting action under its receipt", () =>
+    Effect.gen(function* () {
+      const waiting = action("WAITING_FOR_NEXT");
+      const s = yield* actionPage([waiting]);
+      s.loaded("yields", { yieldId: stake.id }, stake)
+        .expect(childOf(YieldFlow, "continuation"))
+        .toExist();
+      const flow = s.get(childOf(YieldFlow, "continuation")) as unknown as {
+        readonly props: { readonly continuation: unknown };
+      };
+      assert.deepInclude(flow.props.continuation, {
+        action: waiting,
+        yieldDto: stake,
+        owner: scope,
+      });
+    })
+  );
+
+  it.effect("offers no continuation once the action can't continue", () =>
+    Effect.gen(function* () {
+      // A week after the action was created, its wait has run out.
+      const s = yield* actionPage(
+        [action("WAITING_FOR_NEXT")],
+        details,
+        DateTime.makeUnsafe("2026-01-10T10:00:00Z")
+      );
+      s.loaded("yields", { yieldId: stake.id }, stake)
+        .expect(receipt)
+        .toExist()
+        .expect(childOf(YieldFlow))
+        .toBeAbsent();
+    })
+  );
+
+  it.effect("shows only the continuation on its Steps", () =>
+    Effect.gen(function* () {
+      const s = yield* actionPage(
+        [action("WAITING_FOR_NEXT")],
+        YieldFlowRoute.ActivityActionSteps({ params })
+      );
+      s.keepPending("yields")
+        .expect(childOf(YieldFlow, "continuation"))
+        .toExist()
+        .expect(receipt)
+        .toBeAbsent();
+      assert.notInclude(s.subscriptions, pageView);
+    })
+  );
+});
+
+describe("Activity action page logic", () => {
+  it.effect("keeps a continued action's flow once it ran its Steps", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ActivityActionPageNoDeps, props);
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(wallet))
+        .shared(ActivityFilterKey, "all")
+        .keepPending("providers")
+        .keepPending("allCount")
+        .keepPending("feed")
+        .keepPending("yieldAction");
+      assert.isFalse(s.model.continued);
+
+      s.props({
+        ...props,
+        route: YieldFlowRoute.ActivityActionSteps({ params }),
+      });
+      assert.isTrue(s.model.continued);
+    })
+  );
+
+  it.effect("shows and hides a transaction's raw error", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ActivityActionPageNoDeps, props);
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(wallet))
+        .shared(ActivityFilterKey, "all")
+        .keepPending("providers")
+        .keepPending("allCount")
+        .keepPending("feed")
+        .keepPending("yieldAction")
+        .send(ActionPageMessage.ToggledErrorDetails({ id: "t1", open: true }))
+        .send(ActionPageMessage.ToggledErrorDetails({ id: "t2", open: true }));
+      assert.deepStrictEqual(s.model.openErrors, ["t1", "t2"]);
+
+      s.send(ActionPageMessage.ToggledErrorDetails({ id: "t1", open: false }));
+      assert.deepStrictEqual(s.model.openErrors, ["t2"]);
+    })
+  );
+});

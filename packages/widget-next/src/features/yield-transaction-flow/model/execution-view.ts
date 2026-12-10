@@ -47,6 +47,15 @@ import {
 import { resolveYieldSummaryView } from "../../yield-summary/index.ts";
 import { exitCompletion, exitUnlockDate } from "./completion.ts";
 import {
+  type ContinueFlow,
+  continuationCompletion,
+  continuationSubject,
+  continuationTitle,
+  continuedPendingAction,
+  type FlowIntake,
+  flowIntent,
+} from "./continuation.ts";
+import {
   formatTransactionTypeLabel,
   getYieldTransactionCompletionUrls,
   type YieldStepRow,
@@ -58,6 +67,7 @@ import {
   campaignStandingOf,
   requestAmount,
   type ReviewAttribution,
+  reviewAttribution,
   reviewGasAmount,
   rewardsTokenSymbol,
   type YieldFlowIntake,
@@ -91,8 +101,10 @@ type StepsSubject = Readonly<{
   token: Token;
 }>;
 
-const stepsSubjectOf = (flow: YieldFlowIntake): StepsSubject => {
+const stepsSubjectOf = (flow: FlowIntake): StepsSubject => {
   switch (flow._tag) {
+    case "Continue":
+      return continuationSubject(flow.intake);
     case "Enter":
       return { amount: requestAmount(flow), token: flow.intake.selectedToken };
     case "Exit":
@@ -113,15 +125,17 @@ const stepsSubjectOf = (flow: YieldFlowIntake): StepsSubject => {
 };
 
 const attributionOfSubject = (
-  flow: YieldFlowIntake,
+  flow: FlowIntake,
   subject: ExecutionSubject
 ): ReviewAttribution | null =>
-  attributionOf({
-    flow,
-    provider: subject.provider,
-    validators: subject.validators,
-    yieldDto: subject.yieldDto,
-  });
+  flow._tag === "Continue"
+    ? reviewAttribution(subject)
+    : attributionOf({
+        flow,
+        provider: subject.provider,
+        validators: subject.validators,
+        yieldDto: subject.yieldDto,
+      });
 
 /** Who ran the action, as the summaries' detail line and its logo name it. */
 const attributionLine = (t: TFunction, attribution: ReviewAttribution | null) =>
@@ -149,7 +163,7 @@ export const stepsSummary = ({
   tokenLogo,
 }: Presentation &
   Readonly<{
-    flow: YieldFlowIntake;
+    flow: FlowIntake;
     subject: ExecutionSubject;
     tokenLogo: TokenLogoOf;
   }>) => {
@@ -161,7 +175,10 @@ export const stepsSummary = ({
   })();
   return {
     title: t("steps.summary", {
-      action: actionTitle({ flow, t, yieldDto: subject.yieldDto }),
+      action:
+        flow._tag === "Continue"
+          ? continuationTitle(t, flow.intake)
+          : actionTitle({ flow, t, yieldDto: subject.yieldDto }),
       amount: shownAmount,
     }),
     ...attributionLine(t, attributionOfSubject(flow, subject)),
@@ -182,7 +199,7 @@ export const stepsDetails = ({
   locale,
 }: Presentation &
   Readonly<{
-    flow: YieldFlowIntake;
+    flow: FlowIntake;
     subject: ExecutionSubject;
     source: ExecutionSource;
   }>) => {
@@ -327,7 +344,7 @@ type CompletedPosition = Readonly<{
 /** What Complete reads besides the Session. */
 type CompleteInput = Presentation &
   Readonly<{
-    flow: YieldFlowIntake;
+    flow: FlowIntake;
     subject: ExecutionSubject;
     state: TransactionWorkflowState;
     /** When the workflow completed; null while unknown. */
@@ -341,10 +358,11 @@ type CompleteInput = Presentation &
   }>;
 
 /** The success title's key, by what the flow did. */
-const successKey = (flow: YieldFlowIntake, batchSide: string | null) => {
+const successKey = (flow: FlowIntake, batchSide: string | null) => {
   if (batchSide === "redemption") return "complete.withdrawal_submitted";
-  if (flow._tag === "Exit") return "complete.successfully_unstaked";
-  if (flow._tag === "Manage") return "complete.successfully_pending_action";
+  const intent = flowIntent(flow);
+  if (intent === "exit") return "complete.successfully_unstaked";
+  if (intent === "manage") return "complete.successfully_pending_action";
   if (batchSide !== null) return "complete.deposit_submitted";
   return "complete.successfully_staked";
 };
@@ -408,11 +426,75 @@ const formatUnlock = (
           : {}),
       });
 
+/**
+ * What a continued action adds to Complete: its amount in the token it put
+ * in or moved and, for an exit, its payout and when its funds unlock.
+ */
+const continuationVariant = (
+  input: CompleteInput,
+  intake: ContinueFlow["intake"]
+) => {
+  const { locale, t, subject } = input;
+  const completion = continuationCompletion(intake);
+  const amount = formatTokenAmount(completion.amount, locale, "down");
+  const exit = intake.action.intent === "exit";
+  const pendingType = continuedPendingAction(intake.action);
+  const unlockDate =
+    exit && input.completedAt !== null
+      ? exitUnlockDate({
+          balances: input.position?.balances ?? [],
+          batched: completion.batchSide === "redemption",
+          completedAt: input.completedAt,
+          yieldDto: subject.yieldDto,
+        })
+      : null;
+  const unlocksAt = unlockDate && formatUnlock(input, unlockDate);
+  const symbol = completion.inputToken.symbol;
+  const receiveSymbol = completion.receiveToken?.symbol ?? null;
+  const ethena = isEthenaUsdeStaking(subject.yieldDto.id)
+    ? { context: "ethena_usde" }
+    : {};
+  return {
+    amount,
+    symbol,
+    markToken: (completion.receiveToken ??
+      completion.inputToken) as Token | null,
+    batchSide: completion.batchSide as string | null,
+    rows: receiveSymbol
+      ? [
+          {
+            label:
+              unlockDate || completion.batchSide === "redemption"
+                ? t("complete.you_will_receive")
+                : t("complete.you_received"),
+            testId: "complete-received",
+            value: `${amount} ${receiveSymbol}`,
+          },
+        ]
+      : [],
+    note: unlocksAt
+      ? t("complete.unlock_reminder", { amount, date: unlocksAt, symbol })
+      : null,
+    earnings: undefined,
+    pendingAction:
+      pendingType === null
+        ? {}
+        : {
+            pendingAction: t(
+              `complete.pending_action.${toLowerCase(pendingType)}` as const,
+              ethena
+            ),
+          },
+  };
+};
+
 /** What only the flow's own kind adds to Complete. */
 const completeVariant = (input: CompleteInput) => {
   const { flow, subject, locale, t } = input;
   const { yieldDto } = subject;
   switch (flow._tag) {
+    case "Continue":
+      return continuationVariant(input, flow.intake);
     case "Enter": {
       const amount = requestAmount(flow);
       const batched = isConfidentialYield(yieldDto);
@@ -534,7 +616,7 @@ export const completeView = (input: CompleteInput) => {
   const translationOptions = ethena ? { context: "ethena_usde" } : {};
   const yieldType = getExtendedYieldType(yieldDto);
   const action =
-    flow._tag === "Exit"
+    flowIntent(flow) === "exit"
       ? t(`complete.unstake.${yieldType}`, translationOptions)
       : t(`complete.stake.${yieldType}`, translationOptions);
   const nextBatch =
