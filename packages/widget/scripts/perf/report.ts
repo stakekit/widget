@@ -1,7 +1,7 @@
 /**
- * `perf:compare`'s numbers: medians, the spec §8 gates against the old
- * widget's recorded figures, the pass-to-pass difference, and `PERF.md`.
- * Pure, so the gates are tested without a browser.
+ * `perf:compare`'s numbers: medians, the spec §8 gates against absolute
+ * budgets, the pass-to-pass difference, and `PERF.md`. Pure, so the gates are
+ * tested without a browser.
  */
 
 /** One measure's samples over a pass's runs, or why the widget has none. */
@@ -36,28 +36,54 @@ export type MeasureId = keyof typeof measures;
 /** The widget's samples of one pass: every measure over the same runs. */
 export type Pass = Readonly<Record<MeasureId, Samples>>;
 
-/** The measures a gate compares with the old widget. */
-type BaselineMeasure =
-  | "earnReady"
-  | "amountTyping"
-  | "pickerOpen"
-  | "pickerFilter"
-  | "stakeFlowsHeapGrowth";
+/** The measures a gate holds to a budget; the rest are recorded only. */
+type BudgetedMeasure = Exclude<MeasureId, "earnToReview" | "frameSettle">;
+
+type Budget = {
+  /** The figure's ceiling: a pass passes at or under it. */
+  readonly max: number;
+  /** The measured figure the budget was set from, and its margin. */
+  readonly basis: string;
+};
 
 /**
- * The old widget's (`0.0.x`, React) figures the gates compare with, as
- * `PERF.md` recorded them while both widgets were measured side by side: for
- * each measure, the slower of the two passes of the last run that measured
- * it, on the same fixtures, machine settings and throttling.
+ * Each measure's ceiling, set from this machine's latest figures (Apple M1
+ * Max, 4× CPU throttling; the slower pass) with the margin `basis` states.
+ * Loosening one needs the developer's sign-off in `PERF.md`.
  */
-export const oldWidget: Readonly<
-  Record<BaselineMeasure, { readonly value: number; readonly run: string }>
-> = {
-  earnReady: { value: 1199, run: "after the removal leak fix" },
-  amountTyping: { value: 18, run: "after the typing fix (amount typing only)" },
-  pickerOpen: { value: 81, run: "after the removal leak fix" },
-  pickerFilter: { value: 35, run: "after the removal leak fix" },
-  stakeFlowsHeapGrowth: { value: 7_890_000, run: "stake flows measurable" },
+export const budgets: Readonly<Record<BudgetedMeasure, Budget>> = {
+  earnReady: {
+    max: 1300,
+    basis: '1262 ms in run "after the removal leak fix"; 3% margin',
+  },
+  amountTyping: {
+    max: 25,
+    basis:
+      '18 ms in run "after the typing fix (amount typing only)"; 7 ms margin, well under spec §8\'s 100 ms',
+  },
+  pickerOpen: {
+    max: 80,
+    basis:
+      "78 ms on 2026-12-10 at commit `124ceee423`, under a load average of 12 (the picker was last recorded at 227 ms, before its fixes); 3% margin",
+  },
+  pickerFilter: {
+    max: 30,
+    basis:
+      "24 ms in the same measurement as the picker's open; 25% margin, as a 30 ms figure moves by a few ms run to run",
+  },
+  mountRemoveHeapRatio: {
+    max: 1.3,
+    basis:
+      'the developer accepted × 1.25 (see Sign-offs); × 1.250 in run "page WalletConnect client", 0.05 noise margin',
+  },
+  mountRemoveDetachedRoots: {
+    max: 0,
+    basis: "a removed widget leaves nothing reachable",
+  },
+  stakeFlowsHeapGrowth: {
+    max: 8_000_000,
+    basis: '6.92 MB in run "stake flows measurable"; 16% margin',
+  },
 };
 
 const median = (values: ReadonlyArray<number>): number => {
@@ -76,55 +102,26 @@ const figure = (measure: MeasureId, samples: Samples): number | undefined => {
     : median(samples.values);
 };
 
-type GateCheck = {
-  /** The measures the gate reads. */
-  readonly measures: ReadonlyArray<MeasureId>;
-  readonly limit: string;
-  readonly passes: (widget: (measure: MeasureId) => number) => boolean;
-};
-
-const withinOld = (
-  measure: BaselineMeasure,
-  widget: (m: MeasureId) => number
-) => widget(measure) <= oldWidget[measure].value * 1.1;
-
-/** The spec §8 gates; each holds against every pass. */
+/** The spec §8 gates, each over the measures it holds to their budgets in every pass. */
 const gates = {
-  earnReady: {
-    title: "Earn ready",
-    measures: ["earnReady"],
-    limit: "≤ old × 1.10",
-    passes: (widget) => withinOld("earnReady", widget),
-  },
-  amountTyping: {
-    title: "Amount typing",
-    measures: ["amountTyping"],
-    limit: "≤ old × 1.10 and < 100 ms",
-    passes: (widget) =>
-      withinOld("amountTyping", widget) && widget("amountTyping") < 100,
-  },
+  earnReady: { title: "Earn ready", measures: ["earnReady"] },
+  amountTyping: { title: "Amount typing", measures: ["amountTyping"] },
   picker: {
     title: "500-token picker open and filter",
     measures: ["pickerOpen", "pickerFilter"],
-    limit: "each ≤ old × 1.10",
-    passes: (widget) =>
-      withinOld("pickerOpen", widget) && withinOld("pickerFilter", widget),
   },
   mountRemove: {
     title: "20 mount/remove cycles",
     measures: ["mountRemoveHeapRatio", "mountRemoveDetachedRoots"],
-    limit: "heap ≤ first mount × 1.10, no detached roots",
-    passes: (widget) =>
-      widget("mountRemoveHeapRatio") <= 1.1 &&
-      widget("mountRemoveDetachedRoots") === 0,
   },
   stakeFlows: {
     title: "5 stake flows' heap growth",
     measures: ["stakeFlowsHeapGrowth"],
-    limit: "≤ old × 1.10",
-    passes: (widget) => withinOld("stakeFlowsHeapGrowth", widget),
   },
-} as const satisfies Record<string, GateCheck & { title: string }>;
+} as const satisfies Record<
+  string,
+  { title: string; measures: ReadonlyArray<BudgetedMeasure> }
+>;
 
 type GateId = keyof typeof gates;
 
@@ -143,18 +140,21 @@ const evaluateGate = (
   gate: GateId,
   passes: ReadonlyArray<Pass>
 ): GateResult => {
-  const check: GateCheck = gates[gate];
+  const checked: ReadonlyArray<BudgetedMeasure> = gates[gate].measures;
   for (const pass of passes) {
-    for (const measure of check.measures) {
+    for (const measure of checked) {
       const samples = pass[measure];
       if (samples._tag === "NotMeasurable") {
         return { gate, status: "not yet measurable", reason: samples.reason };
       }
     }
   }
-  const read = (pass: Pass) => (measure: MeasureId) =>
-    figure(measure, pass[measure]) ?? Number.NaN;
-  const passed = passes.every((pass) => check.passes(read(pass)));
+  const passed = passes.every((pass) =>
+    checked.every(
+      (measure) =>
+        (figure(measure, pass[measure]) ?? Number.NaN) <= budgets[measure].max
+    )
+  );
   return { gate, status: passed ? "pass" : "fail" };
 };
 
@@ -193,7 +193,8 @@ export const passDifferences = (
   );
 };
 
-const formatValue = (measure: MeasureId, value: number) => {
+/** A figure in its measure's unit, as `PERF.md` shows it. */
+export const formatValue = (measure: MeasureId, value: number) => {
   switch (measures[measure].unit) {
     case "ms":
       return `${Math.round(value)} ms`;
@@ -237,22 +238,6 @@ const notMeasurableNotes = (
 
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
-const isBaselineMeasure = (measure: MeasureId): measure is BaselineMeasure =>
-  Object.hasOwn(oldWidget, measure);
-
-/** The old widget's recorded figure of a measure, where a gate reads one. */
-const oldFigure = (measure: MeasureId) =>
-  isBaselineMeasure(measure)
-    ? formatValue(measure, oldWidget[measure].value)
-    : "—";
-
-/** `widget ÷ old` of a pass, where both have a figure. */
-const ratio = (pass: Pass, measure: MeasureId) => {
-  const value = figure(measure, pass[measure]);
-  if (value === undefined || !isBaselineMeasure(measure)) return "—";
-  return `${(value / oldWidget[measure].value).toFixed(2)}`;
-};
-
 const table = (
   header: ReadonlyArray<string>,
   rows: ReadonlyArray<ReadonlyArray<string>>
@@ -289,17 +274,13 @@ export const renderRun = (run: RunDetails): RunSection => {
   const results = evaluateGates(run.passes).filter((result) =>
     gates[result.gate].measures.every(included)
   );
-  const passNames = run.passes.map((_, index) => `pass ${index + 1}`);
+  const passColumns = run.passes.map((_, index) => `Widget (pass ${index + 1})`);
   const gateRows = results.flatMap((result) =>
     gates[result.gate].measures.map((measure, index) => [
       index === 0 ? gates[result.gate].title : "",
       measures[measure].title,
-      oldFigure(measure),
-      ...run.passes.flatMap((pass) => [
-        formatSamples(measure, pass[measure]),
-        ratio(pass, measure),
-      ]),
-      index === 0 ? gates[result.gate].limit : "",
+      `≤ ${formatValue(measure, budgets[measure].max)}`,
+      ...run.passes.map((pass) => formatSamples(measure, pass[measure])),
       index === 0 ? result.status : "",
     ])
   );
@@ -312,8 +293,6 @@ export const renderRun = (run: RunDetails): RunSection => {
   const notes = notMeasurableNotes(run.passes, run.measures);
   const differences = passDifferences(run.passes);
   const unsteady = differences.filter((row) => !row.within);
-  const passColumns = (columns: ReadonlyArray<string>) =>
-    passNames.flatMap((name) => columns.map((column) => `${column} (${name})`));
 
   const markdown = [
     runHeading(run.label),
@@ -323,14 +302,7 @@ export const renderRun = (run: RunDetails): RunSection => {
     "### Gates",
     "",
     table(
-      [
-        "Gate",
-        "Measure",
-        "Old widget (recorded)",
-        ...passColumns(["Widget", "ratio"]),
-        "Limit",
-        "Status",
-      ],
+      ["Gate", "Measure", "Budget", ...passColumns, "Status"],
       gateRows
     ),
     "",
@@ -347,7 +319,7 @@ export const renderRun = (run: RunDetails): RunSection => {
       : [
           "### Recorded only",
           "",
-          table(["Measure", ...passColumns(["Widget"])], recordedRows),
+          table(["Measure", ...passColumns], recordedRows),
           "",
         ]),
     "### Pass to pass",

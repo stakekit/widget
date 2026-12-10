@@ -174,10 +174,10 @@ depends = [
   "test:widget-vue",
 ]
 
-# The widget in Chromium against the old widget's figures recorded in
-# `packages/widget/PERF.md` (spec §8): builds the package and writes a run
-# into PERF.md. Uncached and outside `check`: it reads the clock. Name the run:
-# `mise run perf:compare -- --label "1.0.0"`.
+# The widget in Chromium against the performance budgets in
+# `packages/widget/scripts/perf/report.ts` (spec §8): builds the package and
+# writes a run into PERF.md. Uncached and outside `check`: it reads the
+# clock. Name the run: `mise run perf:compare -- --label "1.0.0"`.
 [tasks."perf:compare"]
 description = "Measure the widget against the performance gates into PERF.md"
 depends = ["build:widget"]

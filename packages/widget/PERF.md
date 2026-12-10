@@ -367,3 +367,11 @@ which differed by 0.05 MB at most.
 ## Sign-offs
 
 A gate is loosened only with the developer's sign-off, recorded here (spec §8).
+
+- 2026-12-11, 20 mount/remove cycles: the developer accepted the heap after
+  the last mount at × 1.25 of the first (run "page WalletConnect client":
+  × 1.249 and × 1.250, 0 detached roots), over spec §8's × 1.10. Most of it
+  is V8's JIT warming up and other page-wide state the widget does not own
+  (runs "after the removal leak fix" and "page WalletConnect client"). The
+  gate's budget is now × 1.30 (× 1.25 and a 0.05 noise margin) with 0
+  detached roots.

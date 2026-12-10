@@ -107,11 +107,12 @@ Run pnpm through the version pinned by mise: `mise exec -- pnpm ...`. Root
 - `mise run perf:compare -- --label "<run>"` — builds the package and times
   the widget in Chromium with 4× CPU throttling (Earn ready, amount typing,
   the 500-token picker, mount/remove cycles, stake flows' heap), checking the
-  spec §8 gates against the old widget's figures recorded in
-  `packages/widget/PERF.md` and writing the run there. `-- --measure <group>`
-  (`earnReady`, `typing`, `picker`, `stakeFlows`, `mountRemove`; repeatable)
-  runs and records only those groups, `--runs`/`--passes` lower the
-  precision and `--dry-run` only logs the samples. Not part of `check` or CI.
+  spec §8 gates against absolute budgets (`scripts/perf/report.ts`, set
+  on an Apple M1 Max) and writing the run to `packages/widget/PERF.md`.
+  `-- --measure <group>` (`earnReady`, `typing`, `picker`, `stakeFlows`,
+  `mountRemove`; repeatable) runs and records only those groups,
+  `--runs`/`--passes` lower the precision and `--dry-run` only logs the
+  samples. Not part of `check` or CI (no fixed self-hosted runner).
 
 mise caches `lint:widget`, `lint:workflows`, `check-hygiene`, `test:unit`,
 `test:browser`, `test:dist`, `test:journeys`, `test:smoke` and

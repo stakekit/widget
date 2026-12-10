@@ -1,9 +1,9 @@
 /**
  * `mise run perf:compare` (spec §8): the widget on the journeys' MSW fixtures
  * (`scenario.ts`), in Chromium with 4× CPU throttling, each measure over 10
- * runs, in two passes on the same build; checks the gates against the old
- * widget's figures `PERF.md` recorded (`oldWidget` in `report.ts`) and writes
- * the run to `PERF.md`. The task builds the package first (`build:widget`);
+ * runs, in two passes on the same build; checks the gates against their
+ * absolute budgets (`budgets` in `report.ts`) and writes the run to
+ * `PERF.md`. The task builds the package first (`build:widget`);
  * this script serves its `dist`.
  *
  * Earn, the amount field, the picker and the stake flows run in the
@@ -40,9 +40,10 @@ import { runnerImport } from "vite";
 import { packageRoot } from "../paths.ts";
 import { type Condition, installPageProbe } from "./page-probe.ts";
 import {
+  budgets,
+  formatValue,
   type MeasureId,
   measures,
-  oldWidget,
   renderRun,
   type Samples,
   updatePerfReport,
@@ -672,11 +673,6 @@ const everyMeasure = (
 const gitOutput = (...args: ReadonlyArray<string>) =>
   execFileSync("git", args, { cwd: packageRoot, encoding: "utf8" }).trim();
 
-const formatBaseline = (id: keyof typeof oldWidget) =>
-  measures[id].unit === "bytes"
-    ? `${(oldWidget[id].value / 1_000_000).toFixed(2)} MB`
-    : `${oldWidget[id].value} ms`;
-
 const intro = `# Performance
 
 \`mise run perf:compare -- --label "<run>"\` writes this file (spec §8,
@@ -711,17 +707,28 @@ a warm-up run, then rounds that run each pass once, so both passes share the
 machine's load as it changes; the two passes show how steady each median is
 (under 5% is steady).
 
-The gates compare with the old widget (\`0.0.x\`), measured on the same
-fixtures and settings while both packages lived side by side: the slower pass
-of the last run below that measured each figure (\`oldWidget\` in
-\`scripts/perf/report.ts\`). Runs from before \`1.0.0\` show both widgets.
+Each gate holds its measures to absolute budgets in every pass (\`budgets\`
+in \`scripts/perf/report.ts\`), set from this machine's latest figures with
+the margin each states. They assume an Apple M1 Max (10 cores, 32 GB) on
+macOS, headless Chromium, ${cpuThrottling}× CPU throttling and no other heavy
+load; on other hardware, or under load, read the figures against a fresh run
+here rather than the budgets. Earn → Review and the frame's mount are
+recorded only.
 
-${(Object.keys(oldWidget) as ReadonlyArray<keyof typeof oldWidget>)
+${(Object.keys(budgets) as ReadonlyArray<keyof typeof budgets>)
   .map(
     (id) =>
-      `- ${measures[id].title}: ${formatBaseline(id)} (run "${oldWidget[id].run}")`
+      `- ${measures[id].title}: ≤ ${formatValue(id, budgets[id].max)} (${budgets[id].basis}).`
   )
   .join("\n")}
+
+Runs up to "page WalletConnect client" compared with the old widget
+(\`0.0.x\`), measured on the same fixtures and settings while both packages
+lived side by side; their tables are kept as history. The old widget's
+figures the gates read then (the slower pass of the last run that measured
+each): Earn ready 1199 ms, amount typing 18 ms, picker open 81 ms, picker
+filter 35 ms, 5 stake flows' heap growth 7.89 MB, each ≤ old × 1.10; and
+mount/remove heap ≤ first mount × 1.10.
 `;
 
 const main = async () => {

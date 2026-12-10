@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   evaluateGates,
   type MeasureId,
-  oldWidget,
   type Pass,
   passDifferences,
   renderRun,
@@ -21,24 +20,24 @@ const notMeasurable: Samples = {
   reason: "no Earn page",
 };
 
-/** Samples around `value`, with `value` as their median. */
-const around = (value: number) => measured(value * 0.98, value, value * 1.01);
+/** Samples with `value` as their median, spread around it. */
+const around = (value: number) => measured(value * 0.9, value, value * 1.1);
 
-/** A pass at the old widget's recorded figures, every test's start. */
-const atOldFigures: Pass = {
-  earnReady: around(oldWidget.earnReady.value),
-  amountTyping: around(oldWidget.amountTyping.value),
-  pickerOpen: around(oldWidget.pickerOpen.value),
-  pickerFilter: around(oldWidget.pickerFilter.value),
-  mountRemoveHeapRatio: measured(1.01, 1.02, 1.03),
+/** A pass at this machine's latest figures, every test's start. */
+const latest: Pass = {
+  earnReady: around(1262),
+  amountTyping: around(18),
+  pickerOpen: around(78),
+  pickerFilter: around(24),
+  mountRemoveHeapRatio: around(1.25),
   mountRemoveDetachedRoots: measured(0, 0, 0),
-  stakeFlowsHeapGrowth: around(oldWidget.stakeFlowsHeapGrowth.value),
-  earnToReview: measured(300, 320, 310),
-  frameSettle: measured(600, 610, 590),
+  stakeFlowsHeapGrowth: around(6_920_000),
+  earnToReview: around(325),
+  frameSettle: around(2150),
 };
 
 const pass = (changes: Partial<Record<MeasureId, Samples>>): Pass => ({
-  ...atOldFigures,
+  ...latest,
   ...changes,
 });
 
@@ -46,49 +45,46 @@ const statusOf = (passes: ReadonlyArray<Pass>, gate: string) =>
   evaluateGates(passes).find((result) => result.gate === gate)?.status;
 
 describe("evaluateGates", () => {
-  it("passes a gate within 10% of the old widget's recorded figure and fails one above it", () => {
-    const old = oldWidget.earnReady.value;
+  it("passes every gate at this machine's latest figures", () => {
     expect(
-      statusOf([pass({ earnReady: around(old * 1.09) })], "earnReady")
-    ).toBe("pass");
-    expect(
-      statusOf([pass({ earnReady: around(old * 1.11) })], "earnReady")
-    ).toBe("fail");
+      evaluateGates([latest, latest]).map((result) => result.status)
+    ).toStrictEqual(["pass", "pass", "pass", "pass", "pass"]);
   });
 
-  it("fails amount typing at 100 ms", () => {
-    expect(
-      statusOf(
-        [pass({ amountTyping: measured(100, 101, 102) })],
-        "amountTyping"
-      )
-    ).toBe("fail");
-  });
+  it.each([
+    ["earnReady", "earnReady", 1300, 1301],
+    ["amountTyping", "amountTyping", 25, 26],
+    ["picker", "pickerOpen", 80, 81],
+    ["picker", "pickerFilter", 30, 31],
+    ["mountRemove", "mountRemoveHeapRatio", 1.3, 1.31],
+    ["stakeFlows", "stakeFlowsHeapGrowth", 8_000_000, 8_100_000],
+  ] as const)(
+    "holds %s's %s to its budget: %d passes, %d fails",
+    (gate, measure, atBudget, overBudget) => {
+      expect(statusOf([pass({ [measure]: around(atBudget) })], gate)).toBe(
+        "pass"
+      );
+      expect(statusOf([pass({ [measure]: around(overBudget) })], gate)).toBe(
+        "fail"
+      );
+    }
+  );
 
-  it("fails the picker gate when either opening or filtering is too slow", () => {
-    expect(
-      statusOf(
-        [pass({ pickerFilter: around(oldWidget.pickerFilter.value * 1.5) })],
-        "picker"
-      )
-    ).toBe("fail");
-    expect(statusOf([pass({})], "picker")).toBe("pass");
-  });
-
-  it("fails mount/remove when any run leaves a detached root, or the heap grows past 10%", () => {
+  it("fails mount/remove when any run leaves a detached root", () => {
     expect(
       statusOf(
         [pass({ mountRemoveDetachedRoots: measured(0, 1, 0) })],
         "mountRemove"
       )
     ).toBe("fail");
+  });
+
+  it("leaves Earn → Review and the frame's mount ungated", () => {
     expect(
-      statusOf(
-        [pass({ mountRemoveHeapRatio: measured(1.2, 1.15, 1.12) })],
-        "mountRemove"
-      )
-    ).toBe("fail");
-    expect(statusOf([pass({})], "mountRemove")).toBe("pass");
+      evaluateGates([
+        pass({ earnToReview: around(5000), frameSettle: around(9000) }),
+      ]).every((result) => result.status === "pass")
+    ).toBe(true);
   });
 
   it("reports a gate the widget cannot run as not yet measurable", () => {
@@ -100,14 +96,7 @@ describe("evaluateGates", () => {
   it("passes a gate only when every pass passes it", () => {
     expect(
       statusOf(
-        [
-          pass({}),
-          pass({
-            stakeFlowsHeapGrowth: around(
-              oldWidget.stakeFlowsHeapGrowth.value * 2
-            ),
-          }),
-        ],
+        [pass({}), pass({ stakeFlowsHeapGrowth: around(9_000_000) })],
         "stakeFlows"
       )
     ).toBe("fail");
@@ -142,7 +131,7 @@ describe("renderRun", () => {
   it("shows only the gates and recorded measures the run took", () => {
     const notRun: Samples = { _tag: "NotMeasurable", reason: "not run" };
     const onlyStakeFlows: Pass = {
-      ...atOldFigures,
+      ...latest,
       earnReady: notRun,
       frameSettle: notRun,
     };
@@ -164,6 +153,7 @@ describe("renderRun", () => {
     expect(markdown).not.toContain("Earn ready");
     expect(markdown).not.toContain("Frame height");
     expect(markdown).not.toContain("not run");
+    expect(markdown).toContain("≤ 8.00 MB");
   });
 });
 
