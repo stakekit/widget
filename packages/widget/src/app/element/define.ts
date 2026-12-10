@@ -14,6 +14,9 @@ const versionOf = (definition: CustomElementConstructor) => {
  * load, that definition stays, with a warning when its version differs.
  */
 export const defineYieldWidget = (): CustomElementConstructor => {
+  // Server rendering imports this in Node, which has no registry: the
+  // browser defines the element when the same module loads there.
+  if (typeof customElements === "undefined") return YieldWidgetElement;
   const existing = customElements.get(tagName);
   if (existing === undefined) {
     customElements.define(tagName, YieldWidgetElement);

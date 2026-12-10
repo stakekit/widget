@@ -160,9 +160,14 @@ const publishedRootExports = [
   "YieldWidgetConfigurationIssue",
   "YieldWidgetElement",
   "YieldWidgetElementConstructor",
+  "YieldWidgetEventDetails",
   "YieldWidgetEventMap",
+  "YieldWidgetEventNames",
   "YieldWidgetHelpType",
+  "YieldWidgetProperty",
   "defineYieldWidget",
+  "yieldWidgetEvents",
+  "yieldWidgetProperties",
 ];
 
 /** The names `src/index.ts` exports, and whether any is a wildcard. */

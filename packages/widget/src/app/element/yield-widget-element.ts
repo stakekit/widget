@@ -175,6 +175,15 @@ const logIssues = (
 ): void => Effect.runSync(log.pipe(Effect.annotateLogs({ event, issues })));
 
 /**
+ * Node has no DOM, yet server rendering (Next.js, Nuxt, SvelteKit) evaluates
+ * this module through the package root and the framework wrappers. There the
+ * class extends a stand-in it never instantiates: only a browser defines it.
+ */
+const ElementBase: typeof HTMLElement =
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node only: never constructed
+  globalThis.HTMLElement ?? (class {} as unknown as typeof HTMLElement);
+
+/**
  * `<yield-widget>` (spec §2, ADR 0016): the widget's own element over
  * `BrowserHost.mountEffect`, rendering into an open shadow root without focus
  * delegation.
@@ -188,7 +197,7 @@ const logIssues = (
  * - A second connected element in a document renders a notice and
  *   dispatches `yield-error`.
  */
-export class YieldWidgetElement extends HTMLElement {
+export class YieldWidgetElement extends ElementBase {
   static readonly version: string = version;
   static readonly observedAttributes: ReadonlyArray<string> =
     Object.keys(attributes);
