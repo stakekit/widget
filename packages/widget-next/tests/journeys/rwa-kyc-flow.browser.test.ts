@@ -132,7 +132,7 @@ const mockKycStatus = ({ status }: { status: string }) => {
   };
 };
 
-const mockKycRequiredDefaultYield = () => {
+const mockKycRequiredDefaultYield = ({ iframeAllowed = false } = {}) => {
   const baseYield = yieldApiYieldDtoFixture();
   const kycRequiredYield = yieldApiYieldDtoFixture({
     ...baseYield,
@@ -142,7 +142,7 @@ const mockKycRequiredDefaultYield = () => {
         kycRequired: true,
         kyc: {
           kycMode: "oauth_redirect",
-          iframeAllowed: false,
+          iframeAllowed,
           authorizeUrl: "https://issuer.example/verify",
           eligibility: {
             defaultPolicy: "allow",
@@ -282,6 +282,46 @@ describe("RWA KYC flow", () => {
       .toBe(0);
 
     openSpy.mockRestore();
+    await app.unmount();
+  });
+
+  it("opens verification in a dialog when the provider allows it, and checks the status as it closes", async ({
+    worker,
+  }) => {
+    const kycStatus = mockKycStatus({ status: "not_started" });
+
+    worker.use(
+      ...mockKycRequiredDefaultYield({ iframeAllowed: true }),
+      kycStatus.handler
+    );
+
+    const app = await mountWidget(config);
+
+    await expect
+      .element(app.getByTestId("kyc-gate-card-start_kyc"))
+      .toBeInTheDocument();
+    const statusReads = kycStatus.getCalls();
+
+    await userEvent.click(app.getByTestId("kyc-gate-verify"));
+
+    await expect
+      .element(app.getByTestId("kyc-verification-modal"))
+      .toBeVisible();
+    await expect
+      .element(app.getByTestId("kyc-verification-iframe"))
+      .toHaveAttribute("src", "https://issuer.example/verify");
+
+    kycStatus.setStatus("approved");
+    await userEvent.click(app.getByTestId("kyc-verification-close"));
+
+    await expect
+      .poll(() => app.getByTestId("kyc-verification-modal").elements().length)
+      .toBe(0);
+    await expect.poll(kycStatus.getCalls).toBeGreaterThan(statusReads);
+    await expect
+      .poll(() => app.getByTestId(/^kyc-gate-card/).elements().length)
+      .toBe(0);
+
     await app.unmount();
   });
 

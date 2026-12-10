@@ -36,6 +36,13 @@ export type MountOptions = {
   readonly wallets?: WalletListFactory;
   /** Where the host places the Widget; `document.body` by default. */
   readonly container?: HTMLElement;
+  /**
+   * Harness only: called as the Widget enters the page, before the adapter
+   * waits for its first render, with a finder for its frame (as
+   * `WidgetInstance.frame`). For a measure that must start at the first
+   * painted frame, however long load makes the adapter's wait.
+   */
+  readonly onInserted?: (frame: () => HTMLElement | null) => void;
 };
 
 export type WidgetInstance = {
@@ -66,6 +73,9 @@ export type WidgetAdapter = {
     config: WidgetConfig,
     options: MountOptions
   ) => Promise<WidgetInstance>;
-  /** Runs the Widget's animations; tests skip them by default. */
-  readonly setAnimations: (enabled: boolean) => void;
+  /**
+   * Runs the Widget's animations; tests skip them by default. Resolves once
+   * the page applies the switch.
+   */
+  readonly setAnimations: (enabled: boolean) => Promise<void>;
 };

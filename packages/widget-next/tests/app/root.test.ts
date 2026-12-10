@@ -170,7 +170,9 @@ describe("Root view", () => {
       });
 
       s.childFailure(WidgetInstance, "instance", Cause.die("no services"))
-        .emitted(RootEvents.Failed({ message: "The widget failed unexpectedly" }))
+        .emitted(
+          RootEvents.Failed({ message: "The widget failed unexpectedly" })
+        )
         .expect(notice("widget-unavailable"))
         .toExist();
     })

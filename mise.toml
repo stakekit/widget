@@ -156,7 +156,7 @@ run = "pnpm exec oxfmt ."
 run = "pnpm --recursive run clean"
 
 [tasks.test]
-description = "Widget unit, jsdom, Chromium and Storybook tests; widget-next unit, browser, dist, legacy journey and smoke tests"
+description = "Widget unit, jsdom, Chromium and Storybook tests; widget-next unit, browser, dist, journey (legacy and next) and smoke tests"
 depends = [
   "test:unit",
   "test:dom",
@@ -166,6 +166,7 @@ depends = [
   "test:browser:widget-next",
   "test:dist:widget-next",
   "test:journeys:legacy",
+  "test:journeys:next",
   "test:smoke:widget-next",
 ]
 

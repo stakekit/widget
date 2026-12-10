@@ -67,6 +67,11 @@ describe("compact mount geometry", () => {
         variant === "zerion"
           ? { language: "fr" as const, variant }
           : { variant };
+      // The frame's height in every frame painted since it first drew, from
+      // its insertion: sampling only once `mountWidget` returns starts late
+      // when load delays that return past the reveal.
+      const containerHeights: Array<number> = [];
+      const sampling = { on: true };
       const app = await mountWidget(
         { ...variantConfig, disableInitLayoutAnimation: false },
         {
@@ -74,6 +79,16 @@ describe("compact mount geometry", () => {
             "yield-mount-animation-complete": () => {
               mountAnimationComplete = true;
             },
+          },
+          onInserted: (frame) => {
+            const sample = () => {
+              if (!sampling.on) return;
+              const drawn = frame();
+              if (drawn)
+                containerHeights.push(drawn.getBoundingClientRect().height);
+              requestAnimationFrame(sample);
+            };
+            requestAnimationFrame(sample);
           },
         }
       );
@@ -94,9 +109,6 @@ describe("compact mount geometry", () => {
       );
 
       const startedAt = performance.now();
-      const containerHeights = [
-        widgetContainer?.getBoundingClientRect().height ?? 0,
-      ];
       const skeletonHeights = [skeleton?.getBoundingClientRect().height ?? 0];
       let responseArrivedBeforeCompletion = false;
 
@@ -106,9 +118,6 @@ describe("compact mount geometry", () => {
       ) {
         await nextAnimationFrame();
 
-        containerHeights.push(
-          widgetContainer?.getBoundingClientRect().height ?? 0
-        );
         const currentSkeleton = app.root.querySelector<HTMLElement>(
           "[data-testid='earn-mount-skeleton']"
         );
@@ -129,6 +138,7 @@ describe("compact mount geometry", () => {
             getComputedStyle(livePresentation).visibility === "hidden";
         }
       }
+      sampling.on = false;
 
       expect(mountAnimationComplete).toBe(true);
       expect(responseArrivedBeforeCompletion).toBe(true);

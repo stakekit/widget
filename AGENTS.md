@@ -111,7 +111,8 @@ mise caches `lint:widget`, `lint:examples`, `lint:workflows`, `check-hygiene`,
 `test:unit`, `test:dom`, `test:browser`, `test:storybook`, `build:widget`,
 `build`, and the `packages/widget-next` tasks `lint:widget-next`,
 `check-hygiene:widget-next`, `test:unit:widget-next`,
-`test:browser:widget-next`, `test:journeys:legacy`, `build:widget-next` (the
+`test:browser:widget-next`, `test:journeys:legacy`, `test:journeys:next`,
+`build:widget-next` (the
 package build and its checks), `test:dist:widget-next` (Chromium and WebKit
 against that build) and `test:smoke:widget-next` (the example hosts against
 the packed build)

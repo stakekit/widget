@@ -1,25 +1,25 @@
 /**
- * The page's emulated CSS media features. Chromium's
- * `Emulation.setEmulatedMedia` replaces every emulated feature on each call,
- * so journeys and adapters set one feature through here and keep the others.
+ * The page's emulated CSS media features, through the `emulateMedia` command
+ * (`vite/journey-commands.ts`): each call sets every emulated feature, so
+ * journeys and adapters set one feature through here and keep the others.
  */
-import { cdp } from "vitest/browser";
+import { commands } from "vitest/browser";
 
-type MediaFeature = "prefers-color-scheme" | "prefers-reduced-motion";
+import type { EmulatedMedia } from "../../../vite/journey-commands.ts";
 
-const features = new Map<MediaFeature, string>();
+declare module "vitest/browser" {
+  interface BrowserCommands {
+    emulateMedia: (media: EmulatedMedia) => Promise<void>;
+  }
+}
+
+let features: EmulatedMedia = {};
 
 /** Emulates `name` as `value`; `""` drops the emulation. */
-export const emulateMediaFeature = async (
-  name: MediaFeature,
-  value: string
+export const emulateMediaFeature = async <Name extends keyof EmulatedMedia>(
+  name: Name,
+  value: NonNullable<EmulatedMedia[Name]> | ""
 ): Promise<void> => {
-  if (value === "") features.delete(name);
-  else features.set(name, value);
-  await cdp().send("Emulation.setEmulatedMedia", {
-    features: [...features].map(([feature, featureValue]) => ({
-      name: feature,
-      value: featureValue,
-    })),
-  });
+  features = { ...features, [name]: value === "" ? undefined : value };
+  await commands.emulateMedia(features);
 };

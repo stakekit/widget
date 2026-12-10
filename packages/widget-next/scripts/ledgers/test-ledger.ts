@@ -6,6 +6,9 @@
  * - `ported → <file>`
  * - `replaced by → <files>`
  * - `dropped: <reason>`
+ * - `moves at cutover → \`#legacy/<module>\``: tests an old module that
+ *   widget-next's `src` reads unchanged through `#legacy/*` (directly or
+ *   through another such module); it moves with that module at cutover
  *
  * and, for a journey (ported into `tests/journeys`), whether it passes on
  * `journeys-next`: `pending` or `passes`. A second table lists the journeys
@@ -19,7 +22,9 @@ const tableHeader =
   /^\|\s*Old test file\s*\|\s*Status\s*\|\s*journeys-next\s*\|\s*$/u;
 const separatorRow = /^\|\s*-+\s*\|\s*-+\s*\|\s*-+\s*\|\s*$/u;
 const row = /^\|\s*`([^`]+)`\s*\|\s*(.*?)\s*\|\s*(.*?)\s*\|\s*$/u;
-const status = /^(?:pending|ported → \S.*|replaced by → \S.*|dropped: \S.*)$/u;
+const status =
+  /^(?:pending|ported → \S.*|replaced by → \S.*|dropped: \S.*|moves at cutover → `#legacy\/[^`]+`)$/u;
+const movesAtCutover = /^moves at cutover → `#legacy\/([^`]+)`$/u;
 const journey = /^ported → `tests\/journeys\//u;
 const portedJourney = /^ported → `(tests\/journeys\/[^`]+)`/u;
 const journeyState = /^(?:pending|passes)$/u;
@@ -61,11 +66,17 @@ export const findTestLedgerProblems = ({
   ledger,
   testFiles,
   journeyFiles,
+  legacyModules = new Set(),
 }: Readonly<{
   ledger: string;
   testFiles: ReadonlyArray<string>;
   /** `widget-next`'s journey files (`tests/journeys/**`). */
   journeyFiles: ReadonlyArray<string>;
+  /**
+   * The old modules widget-next's `src` reads through `#legacy/*`, directly
+   * or through one another, relative to the old package's `src`.
+   */
+  legacyModules?: ReadonlySet<string>;
 }>): ReadonlyArray<string> => {
   const rows = parseTable(ledger, tableHeader, separatorRow, row)?.map(
     ([file = "", status = "", next = ""]): LedgerRow => ({ file, status, next })
@@ -86,8 +97,13 @@ export const findTestLedgerProblems = ({
     seen.add(file);
     if (!existing.has(file))
       problems.push(`${file}: row names no old test file`);
+    const moved = movesAtCutover.exec(value)?.[1];
     if (!status.test(value)) {
       problems.push(`${file}: unknown status \`${value}\``);
+    } else if (moved !== undefined && !legacyModules.has(moved)) {
+      problems.push(
+        `${file}: widget-next's src does not read \`${moved}\` through #legacy`
+      );
     } else if (journey.test(value) && !journeyState.test(next)) {
       problems.push(
         `${file}: a journey needs its journeys-next state (\`pending\` or \`passes\`)`

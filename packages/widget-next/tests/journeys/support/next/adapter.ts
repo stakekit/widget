@@ -30,10 +30,10 @@ export const adapter: WidgetAdapter = {
     // `externalNavigations` reads the element's `ExternalNavigation` fake.
     return mountYieldWidget(config as HostInput, options);
   },
-  // `mount` applies the switch before it renders; a switch while mounted
-  // applies at the page's next CDP round trip.
+  // `mount` applies the switch before it renders, whether or not the
+  // caller awaits it.
   setAnimations: (enabled) => {
     animations = enabled;
-    void applyMotion();
+    return applyMotion();
   },
 };

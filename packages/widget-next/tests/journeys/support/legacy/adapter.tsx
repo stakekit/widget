@@ -108,6 +108,9 @@ const mount = async (
     element.addEventListener(name, listener as EventListener);
   }
   (options.container ?? document.body).append(element);
+  const frame = () =>
+    element.querySelector<HTMLElement>('[data-rk="widget-container"]');
+  options.onInserted?.(frame);
   const root = createRoot(element);
 
   const dispatch = <Name extends WidgetEventName>(
@@ -221,8 +224,7 @@ const mount = async (
   return {
     element,
     root: element,
-    frame: () =>
-      element.querySelector<HTMLElement>('[data-rk="widget-container"]'),
+    frame,
     hook,
     update: async (changes) => {
       config = { ...config, ...changes } as WidgetConfig;
@@ -256,7 +258,7 @@ const mount = async (
 export const adapter: WidgetAdapter = {
   name: "legacy",
   mount,
-  setAnimations: (enabled) => {
+  setAnimations: async (enabled) => {
     MotionGlobalConfig.skipAnimations = !enabled;
   },
 };

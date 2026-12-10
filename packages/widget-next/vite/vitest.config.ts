@@ -4,6 +4,7 @@ import { playwright } from "@vitest/browser-playwright";
 import { defineConfig, mergeConfig } from "vitest/config";
 
 import { getConfig as getLegacyViteConfig } from "../../widget/vite/vite.config.base.ts";
+import { emulateMedia } from "./journey-commands.ts";
 import { stylexPlugin } from "./stylex.ts";
 import {
   baseConfig,
@@ -57,7 +58,11 @@ const journeyTest = (adapter: "legacy" | "next") => ({
   include: ["**/*.browser.test.ts"],
   maxWorkers: 2,
   testTimeout: 20_000,
-  browser: { ...browser, instances: [{ browser: "chromium" as const }] },
+  browser: {
+    ...browser,
+    instances: [{ browser: "chromium" as const }],
+    commands: { emulateMedia },
+  },
 });
 
 /** `mountWidget`'s adapter for a journey project (`tests/journeys/support`). */

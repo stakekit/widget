@@ -119,6 +119,19 @@ sources = [
 ]
 outputs = []
 
+# The same journeys against `<yield-widget>` (spec §9), after the legacy run:
+# one Chromium suite at a time.
+["test:journeys:next"]
+wait_for = [
+  "test:browser",
+  "test:storybook",
+  "test:browser:widget-next",
+  "test:journeys:legacy",
+]
+run = "pnpm --filter @stakekit/widget-next test:journeys:next"
+sources = ["@group:widget-next"]
+outputs = []
+
 # Builds the example hosts (`packages/examples-next`) against the packed
 # `dist` and loads them in Chromium.
 ["test:smoke:widget-next"]
@@ -127,6 +140,7 @@ wait_for = [
   "test:browser:widget-next",
   "test:dist:widget-next",
   "test:journeys:legacy",
+  "test:journeys:next",
 ]
 run = "pnpm --filter @stakekit/widget-next test:smoke"
 sources = ["@group:widget-next", "@group:examples-next"]

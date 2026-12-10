@@ -61,6 +61,8 @@ export type MountYieldWidgetOptions = {
   readonly container?: HTMLElement;
   /** Runs before the element connects: attributes, early method calls. */
   readonly setup?: (element: YieldWidgetElement) => void;
+  /** Runs as the element enters the page, before the first render's wait. */
+  readonly onInserted?: (frame: () => HTMLElement | null) => void;
 };
 
 export type MountedYieldWidget = {
@@ -150,6 +152,10 @@ export const mountYieldWidget = async (
   }
   options.setup?.(element as YieldWidgetElement);
   (options.container ?? document.body).append(element);
+  options.onInserted?.(
+    () =>
+      element.shadowRoot?.querySelector<HTMLElement>('[part~="frame"]') ?? null
+  );
   await settle();
   const root = element.shadowRoot;
   if (root === null) throw new Error("<yield-widget> has no shadow root");

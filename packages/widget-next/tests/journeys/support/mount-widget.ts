@@ -47,9 +47,13 @@ afterEach(async () => {
   mounted.clear();
 });
 
-/** Runs the Widget's animations until the test ends. */
+/**
+ * Runs the Widget's animations until the test ends. The test waits for them
+ * to stop: the page's emulated media outlives the test file, and a switch
+ * still in flight as the next file starts would land in that file's mount.
+ */
 export const enableAnimations = () => {
-  adapter.setAnimations(true);
+  void adapter.setAnimations(true);
   onTestFinished(() => adapter.setAnimations(false));
 };
 

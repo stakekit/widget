@@ -189,4 +189,43 @@ describe("findTestLedgerProblems", () => {
       "tests/journeys/a.browser.test.ts: journey has no row (ported or new)",
     ]);
   });
+
+  it("lets a test of a module widget-next reads through #legacy move at cutover", () => {
+    expect(
+      findTestLedgerProblems({
+        ledger: ledger([
+          "| `tests/a.test.ts` | moves at cutover → `#legacy/domain/a.ts` | |",
+          "| `tests/b.test.ts` | moves at cutover → `#legacy/domain/b.ts` | |",
+          "| `tests/c.test.ts` | moves at cutover → `domain/a.ts` | |",
+          "| `tests/d.test.ts` | moves at cutover → `#legacy/domain/a.ts` | passes |",
+        ]),
+        testFiles: [
+          "tests/a.test.ts",
+          "tests/b.test.ts",
+          "tests/c.test.ts",
+          "tests/d.test.ts",
+        ],
+        journeyFiles: [],
+        legacyModules: new Set(["domain/a.ts"]),
+      })
+    ).toEqual([
+      "tests/b.test.ts: widget-next's src does not read `domain/b.ts` through #legacy",
+      "tests/c.test.ts: unknown status `moves at cutover → `domain/a.ts``",
+      "tests/d.test.ts: only a journey (ported → `tests/journeys/…`) has a journeys-next state",
+    ]);
+  });
+
+  it("reads no module through #legacy unless told", () => {
+    expect(
+      findTestLedgerProblems({
+        ledger: ledger([
+          "| `tests/a.test.ts` | moves at cutover → `#legacy/domain/a.ts` | |",
+        ]),
+        testFiles: ["tests/a.test.ts"],
+        journeyFiles: [],
+      })
+    ).toEqual([
+      "tests/a.test.ts: widget-next's src does not read `domain/a.ts` through #legacy",
+    ]);
+  });
 });
