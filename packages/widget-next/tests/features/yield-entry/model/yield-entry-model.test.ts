@@ -10,6 +10,7 @@ import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-reward
 import { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
 import { Prices } from "#legacy/domain/finance/prices.ts";
 import {
+  ProviderOption,
   TokenAddress,
   WalletAddress,
 } from "#legacy/domain/identity/identifiers.ts";
@@ -680,5 +681,251 @@ describe("Campaign Minimum notice", () => {
 
   it("says nothing for a token other than the one the Campaign Minimum counts", () => {
     expect(notice({ amount: "4", token: usdc })).toBeNull();
+  });
+});
+
+describe("Yield Entry call to action", () => {
+  /** One ETH entered against a balance of ten. */
+  const valid = entryInput({ amount: "1", availableAmount: new BigNumber(10) });
+  const disconnected = entryInput({ amount: "1", connected: false });
+  const empty = entryInput({ availableAmount: new BigNumber(10) });
+  const submit = (blocker: string | null, disabled = true, loading = false) =>
+    ({ _tag: "Submit", blocker, disabled, loading }) as const;
+
+  it.each([
+    {
+      name: "connected with no yields",
+      input: { ...valid, hasNoYields: true },
+      expected: { _tag: "Hidden" },
+    },
+    {
+      name: "disconnected with no yields",
+      input: { ...disconnected, hasNoYields: true },
+      expected: { _tag: "ConnectWallet", disabled: false, loading: false },
+    },
+    {
+      name: "external provider owns connection",
+      input: { ...disconnected, externalProviders: true },
+      expected: { _tag: "Hidden" },
+    },
+    {
+      name: "wallet is connecting",
+      input: { ...disconnected, readiness: { _tag: "Loading" } },
+      expected: { _tag: "ConnectWallet", disabled: true, loading: true },
+    },
+    {
+      name: "Ledger account is a placeholder",
+      input: { ...valid, isLedgerAccountPlaceholder: true },
+      expected: { _tag: "AddLedgerAccount", disabled: false, loading: false },
+    },
+    {
+      name: "entry is blocked",
+      input: { ...valid, readiness: { _tag: "Blocked" } },
+      expected: submit(null),
+    },
+    {
+      name: "KYC blocks submission",
+      input: { ...valid, isKycBlocking: true },
+      expected: submit("VerifyIdentity"),
+    },
+    {
+      name: "balance falls short of the entry",
+      input: entryInput({ amount: "20", availableAmount: new BigNumber(10) }),
+      expected: submit("InsufficientBalance"),
+    },
+    {
+      name: "blocked entry names its blocker",
+      input: { ...empty, readiness: { _tag: "Blocked" } },
+      expected: submit("EnterAmount"),
+    },
+    {
+      name: "refreshing entry does not name a blocker yet",
+      input: { ...empty, readiness: { _tag: "Refreshing" } },
+      expected: submit(null, true, true),
+    },
+    {
+      name: "connected entry is valid",
+      input: valid,
+      expected: submit(null, false),
+    },
+  ] as const)("resolves the $name branch", ({ expected, input }) => {
+    expect(projectYieldEntry({ input, submitted: false }).cta).toEqual(
+      expected
+    );
+  });
+
+  describe("an Earn entry's blocker", () => {
+    const limitedYield = yieldWithEnterLimits({ minimum: "2", maximum: "5" });
+    /** The CTA of `amount` entered, as Earn's selection reports it blocked. */
+    const ctaOf = (
+      amount: string,
+      {
+        availableAmount = new BigNumber(10),
+        yieldDto = limitedYield,
+      }: {
+        readonly availableAmount?: BigNumber | null;
+        readonly yieldDto?: typeof limitedYield;
+      } = {}
+    ) =>
+      projectYieldEntry({
+        input: {
+          ...entryInput({ amount, availableAmount, yieldDto }),
+          readiness: { _tag: "Blocked" },
+        },
+        submitted: false,
+      }).cta;
+
+    it.each([
+      { amount: "0", blocker: "EnterAmount", name: "no amount yet" },
+      {
+        amount: "20",
+        blocker: "InsufficientBalance",
+        name: "an amount above the balance",
+      },
+      {
+        amount: "1",
+        blocker: "BelowMinimum",
+        name: "an amount below the minimum",
+      },
+      {
+        amount: "8",
+        blocker: "AboveMaximum",
+        name: "an amount above the maximum",
+      },
+    ])("names $name", ({ amount, blocker }) => {
+      expect(ctaOf(amount)).toEqual(submit(blocker));
+    });
+
+    it("names the minimum of a hidden confidential balance", () => {
+      expect(ctaOf("1", { availableAmount: null })).toEqual(
+        submit("BelowMinimum")
+      );
+    });
+
+    it("names a yield closed to deposits, whatever the amount", () => {
+      const closed = { ...limitedYield, status: { enter: false, exit: true } };
+      expect(ctaOf("0", { yieldDto: closed })).toEqual(submit("YieldClosed"));
+      expect(
+        projectYieldEntry({
+          input: entryInput({ amount: "3", yieldDto: closed }),
+          submitted: false,
+        }).preparation
+      ).toBeNull();
+    });
+
+    it("names a validator the yield requires and the entry lacks", () => {
+      const base = yieldApiYieldDtoFixture();
+      const validatorYield = yieldApiYieldFixture({
+        mechanics: {
+          ...base.mechanics,
+          arguments: {
+            ...base.mechanics.arguments,
+            enter: {
+              fields: [
+                { label: "Amount", name: "amount", type: "string" },
+                {
+                  label: "Validator",
+                  name: "validatorAddress",
+                  required: true,
+                  type: "string",
+                },
+              ],
+            },
+          },
+        },
+      });
+      expect(ctaOf("3", { yieldDto: validatorYield })).toEqual(
+        submit("SelectValidator")
+      );
+    });
+  });
+});
+
+describe("Yield Entry projection", () => {
+  it("prepares the entered amount and estimates its rewards at its providers' average rate", () => {
+    const entry = projectYieldEntry({
+      input: {
+        ...entryInput({ amount: "1", availableAmount: new BigNumber(10) }),
+        providers: [{ rewardRate: 0.04 }, { rewardRate: 0.06 }],
+      },
+      submitted: false,
+    });
+
+    expect(entry.preparation?.command.arguments?.amount).toBe("1");
+    expect(entry.validation.hasErrors).toBe(false);
+    expect(entry.estimatedRewards?.rewardRateAverage.toFixed()).toBe("0.05");
+  });
+
+  it.each([
+    { expected: "0", policy: "PreserveIntent" },
+    { expected: "2", policy: "DefaultToMinimum" },
+  ] as const)(
+    "$policy decides whether no amount stands for the minimum",
+    ({ expected, policy }) => {
+      const entry = projectYieldEntry({
+        input: {
+          ...entryInput({ yieldDto: yieldWithEnterLimits({ minimum: "2" }) }),
+          amountInitialization: policy,
+        },
+        submitted: false,
+      });
+
+      expect(entry.amount.toFixed()).toBe(expected);
+      expect(entry.preparation?.command.arguments?.amount).toBe(expected);
+    }
+  );
+
+  it("validates the amount only once one is entered, and marks a submitted entry", () => {
+    const limited = yieldWithEnterLimits({ minimum: "2" });
+    expect(
+      projectYieldEntry({
+        input: entryInput({ yieldDto: limited }),
+        submitted: true,
+      }).validation
+    ).toMatchObject({ hasErrors: false, submitted: false });
+
+    const typed = projectYieldEntry({
+      input: entryInput({ amount: "1", yieldDto: limited }),
+      submitted: true,
+    }).validation;
+    expect(typed.errors.stakeAmountLessThanMin).toBe(true);
+    expect(typed.submitted).toBe(true);
+  });
+
+  it("submits the chosen provider option exactly as the yield advertises it", () => {
+    const base = yieldApiYieldDtoFixture();
+    const providerYield = yieldApiYieldFixture({
+      mechanics: {
+        ...base.mechanics,
+        arguments: {
+          ...base.mechanics.arguments,
+          enter: {
+            fields: [
+              {
+                label: "Provider",
+                name: "providerId",
+                options: ["P2P"],
+                required: true,
+                type: "string",
+              },
+            ],
+          },
+        },
+      },
+    });
+    const input = entryInput({ amount: "1", yieldDto: providerYield });
+
+    const entry = projectYieldEntry({
+      input: {
+        ...input,
+        entry: {
+          ...input.entry,
+          selectedProviderOption: ProviderOption.make("P2P"),
+        },
+      },
+      submitted: false,
+    });
+
+    expect(entry.preparation?.command.arguments?.providerId).toBe("P2P");
   });
 });

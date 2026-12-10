@@ -53,6 +53,11 @@ describe("Yield Entry submission", () => {
       name: "disconnected wallet",
     },
     {
+      expected: "ConnectWallet",
+      input: { ...eligibleSubmission, walletScopeAvailable: false },
+      name: "connected wallet whose scope is unavailable",
+    },
+    {
       expected: "Invalid",
       input: { ...eligibleSubmission, validationHasErrors: true },
       name: "invalid entry",

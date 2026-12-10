@@ -16,6 +16,7 @@ import { disconnectedNormalizedWalletState } from "#legacy/services/wallet/walle
 
 import {
   earnTokenSelection,
+  earnValidationKey,
   earnYieldSelection,
 } from "../../../../src/features/earn/model/earn-page.ts";
 import type { EarnSelectionView } from "../../../../src/features/earn/model/earn-selection/types.ts";
@@ -236,5 +237,32 @@ describe("Earn token sheet balances", () => {
       { symbol: "FND", fundedAmount: "0.002", fundedUsd: "5" },
       { symbol: "PDU", fundedAmount: null, fundedUsd: null },
     ]);
+  });
+});
+
+describe("Earn validation key", () => {
+  it("starts a submitted validation over for another yield, token or category", () => {
+    const token = {
+      token: eth,
+      availableYields: [ethStaking.id],
+      amount: null,
+      funded: false,
+      source: "default",
+    } as const;
+    const selection = {
+      category: null,
+      token,
+      yield: ethStaking,
+      validators: [],
+    } as const;
+    const lending = yieldApiYieldFixture({ id: "ethereum-eth-lending" });
+
+    for (const other of [
+      { ...selection, yield: lending },
+      { ...selection, token: { ...token, token: tokenAt("WETH", "0xaaa") } },
+      { ...selection, category: "defi" as const },
+    ]) {
+      expect(earnValidationKey(other)).not.toBe(earnValidationKey(selection));
+    }
   });
 });
