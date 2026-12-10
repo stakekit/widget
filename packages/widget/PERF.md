@@ -41,7 +41,7 @@ here rather than the budgets. Earn → Review and the frame's mount are
 recorded only.
 
 - Earn ready: ≤ 1300 ms (1262 ms in run "after the removal leak fix"; 3% margin).
-- Amount typing, worst of 10 keystrokes: ≤ 25 ms (18 ms in run "after the typing fix (amount typing only)"; 7 ms margin, well under spec §8's 100 ms).
+- Amount typing, worst of 10 keystrokes: ≤ 20 ms (the old widget's 18–19 ms × 1.10, the gate before budgets; 18 ms in run "after the typing fix (amount typing only)"; well under spec §8's 100 ms).
 - 500-token picker: open: ≤ 80 ms (78 ms on 2026-12-10 at commit `124ceee423`, under a load average of 12 (the picker was last recorded at 227 ms, before its fixes); 3% margin).
 - 500-token picker: filter: ≤ 30 ms (24 ms in the same measurement as the picker's open; 25% margin, as a 30 ms figure moves by a few ms run to run).
 - 20 mount/remove cycles: heap after the last mount ÷ after the first: ≤ × 1.300 (the developer accepted × 1.25 (see Sign-offs); × 1.250 in run "page WalletConnect client", 0.05 noise margin).

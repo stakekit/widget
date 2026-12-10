@@ -53,7 +53,7 @@ describe("evaluateGates", () => {
 
   it.each([
     ["earnReady", "earnReady", 1300, 1301],
-    ["amountTyping", "amountTyping", 25, 26],
+    ["amountTyping", "amountTyping", 20, 21],
     ["picker", "pickerOpen", 80, 81],
     ["picker", "pickerFilter", 30, 31],
     ["mountRemove", "mountRemoveHeapRatio", 1.3, 1.31],

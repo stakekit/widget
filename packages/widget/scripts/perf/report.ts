@@ -57,9 +57,9 @@ export const budgets: Readonly<Record<BudgetedMeasure, Budget>> = {
     basis: '1262 ms in run "after the removal leak fix"; 3% margin',
   },
   amountTyping: {
-    max: 25,
+    max: 20,
     basis:
-      '18 ms in run "after the typing fix (amount typing only)"; 7 ms margin, well under spec §8\'s 100 ms',
+      'the old widget\'s 18–19 ms (run "after the removal leak fix") × 1.10, the gate before budgets; 18 ms in run "after the typing fix (amount typing only)"',
   },
   pickerOpen: {
     max: 80,
