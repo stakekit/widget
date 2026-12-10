@@ -250,8 +250,6 @@ export class YieldWidgetElement extends HTMLElement {
   readonly #overlays = makeOverlayStack();
   /** Warnings already dispatched by this Widget Instance, by path and message. */
   #reported = new Set<string>();
-  /** The chain state last dispatched, to dispatch only changes. */
-  #chainState: string | undefined;
   /**
    * The document the element was last connected in: its window holds the
    * Escape guard, and it may hold the element's claim (ADR draft 0001).
@@ -446,9 +444,10 @@ export class YieldWidgetElement extends HTMLElement {
       configuration: check.configuration,
     });
     // The root has no props-change hook, so the element reports the chain
-    // state a flush changed.
+    // state after each flush, changed or not, as `chainModal` rendered again
+    // with each props change (spec §2).
     const chainState = this.#currentChainState();
-    if (chainState) this.#dispatchChainState(chainState);
+    if (chainState) this.#dispatch("yield-chain-state", chainState);
   }
 
   /** Becomes the document's Widget Instance, unless another element is. */
@@ -488,7 +487,10 @@ export class YieldWidgetElement extends HTMLElement {
         onEmit: (event) => {
           switch (event._tag) {
             case "ChangedChainState":
-              return this.#dispatchChainState(event);
+              return this.#dispatch("yield-chain-state", {
+                selectedChainId: event.selectedChainId,
+                chainIds: event.chainIds,
+              });
             case "Failed":
               return this.#dispatch("yield-error", { message: event.message });
             case "CompletedMountAnimation":
@@ -512,13 +514,6 @@ export class YieldWidgetElement extends HTMLElement {
     return this.#state && model && chainStateOf(this.#state, model);
   }
 
-  #dispatchChainState({ selectedChainId, chainIds }: ChainState) {
-    const key = `${String(selectedChainId)}:${chainIds.join(",")}`;
-    if (key === this.#chainState) return;
-    this.#chainState = key;
-    this.#dispatch("yield-chain-state", { selectedChainId, chainIds });
-  }
-
   readonly #guardEscape = escapeGuard(this, this.#overlays);
 
   #unmount() {
@@ -529,7 +524,6 @@ export class YieldWidgetElement extends HTMLElement {
     this.#connect = undefined;
     this.#seed = undefined;
     this.#reported = new Set();
-    this.#chainState = undefined;
     if (mounted) Effect.runFork(Scope.close(mounted.scope, Exit.void));
   }
 }

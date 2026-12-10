@@ -86,6 +86,13 @@ const chainStates = (events: ReadonlyArray<RecordedEvent>) =>
     event.type === "yield-chain-state" ? [event.detail] : []
   );
 
+/** The chain states in order, each repeat after a flush dropped. */
+const changes = (events: ReadonlyArray<RecordedEvent>) =>
+  chainStates(events).filter(
+    (state, index, states) =>
+      index === 0 || JSON.stringify(state) !== JSON.stringify(states[index - 1])
+  );
+
 /** Waits for the wallet to report `selectedChainId`. */
 const onChain = (
   widget: Readonly<{ events: ReadonlyArray<RecordedEvent> }>,
@@ -116,7 +123,7 @@ describe("yield-chain-state and switchChain", () => {
     });
 
     await expect
-      .poll(() => chainStates(widget.events))
+      .poll(() => changes(widget.events))
       .toEqual([
         { selectedChainId: 1, chainIds: [1, 10, 42161] },
         { selectedChainId: 10, chainIds: [1, 10, 42161] },
@@ -161,17 +168,14 @@ describe("yield-chain-state and switchChain", () => {
     await onChain(widget, 10);
 
     await widget.unmount();
+    const before = chainStates(widget.events).length;
     document.body.append(widget.element);
     await settle();
 
     // The new instance's wallet reports again where the host wallet is.
     await expect
-      .poll(() => chainStates(widget.events))
-      .toEqual([
-        { selectedChainId: 1, chainIds: [1, 10, 42161] },
-        { selectedChainId: 10, chainIds: [1, 10, 42161] },
-        { selectedChainId: 10, chainIds: [1, 10, 42161] },
-      ]);
+      .poll(() => chainStates(widget.events).slice(before))
+      .toEqual([{ selectedChainId: 10, chainIds: [1, 10, 42161] }]);
   });
 
   it("keeps the first widget working after refusing a second", async () => {
@@ -182,6 +186,22 @@ describe("yield-chain-state and switchChain", () => {
     await first.switchChain(10);
 
     await onChain(first, 10);
+  });
+
+  it("dispatches the chain state after each flush, changed or not", async () => {
+    const widget = await mountWithHostWallet();
+    await onChain(widget, 1);
+    const before = chainStates(widget.events).length;
+
+    // The host's picker re-reads the state after each of its writes, as
+    // `chainModal` was rendered again with each props change.
+    await widget.update({ hideGasFee: true });
+    await widget.update({ hideGasFee: false });
+
+    expect(chainStates(widget.events).slice(before)).toEqual([
+      { selectedChainId: 1, chainIds: [1, 10, 42161] },
+      { selectedChainId: 1, chainIds: [1, 10, 42161] },
+    ]);
   });
 });
 
