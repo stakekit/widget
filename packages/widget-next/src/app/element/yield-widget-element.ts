@@ -252,6 +252,11 @@ export class YieldWidgetElement extends HTMLElement {
   #reported = new Set<string>();
   /** The chain state last dispatched, to dispatch only changes. */
   #chainState: string | undefined;
+  /**
+   * The document the element was last connected in: its window holds the
+   * Escape guard, and it may hold the element's claim (ADR draft 0001).
+   */
+  #document: Document | undefined;
 
   constructor() {
     super();
@@ -262,12 +267,21 @@ export class YieldWidgetElement extends HTMLElement {
   }
 
   connectedCallback(): void {
-    installPageCss(this.ownerDocument);
-    this.ownerDocument.defaultView?.addEventListener(
-      "keydown",
-      this.#guardEscape,
-      { capture: true }
-    );
+    const document = this.ownerDocument;
+    if (this.#document !== undefined && this.#document !== document) {
+      // Moved into another document: the Widget Instance read the one it
+      // left (its window, its stylesheets), so this document starts a fresh
+      // one, unless it has its own already.
+      this.#unmount();
+      if (this.shadowRoot) {
+        this.shadowRoot.adoptedStyleSheets = [shadowSheet(document)];
+      }
+    }
+    this.#document = document;
+    installPageCss(document);
+    document.defaultView?.addEventListener("keydown", this.#guardEscape, {
+      capture: true,
+    });
     // A property a host set before the element was defined is an own
     // property shadowing its accessor: apply it through the accessor.
     for (const field of hostConfigurationFields) {
@@ -277,24 +291,29 @@ export class YieldWidgetElement extends HTMLElement {
         Reflect.set(this, field, value);
       }
     }
-    // Back from a synchronous move: still the document's Widget Instance.
-    if (this.#state !== undefined && this.#state._tag !== "Refused") {
-      instances.set(this.ownerDocument, this);
+    // Back from a synchronous move: still the document's Widget Instance,
+    // unless an element connected meanwhile claimed it.
+    if (
+      this.#state !== undefined &&
+      this.#state._tag !== "Refused" &&
+      !this.#claim()
+    ) {
+      this.#unmount();
     }
     // The first mount waits for the writes of this task.
     this.#schedule();
   }
 
   disconnectedCallback(): void {
-    this.ownerDocument.defaultView?.removeEventListener(
-      "keydown",
-      this.#guardEscape,
-      { capture: true }
-    );
+    // The document it left: on a move into another document, the element
+    // has been adopted by the new one before this runs.
+    const document = this.#document;
+    if (document === undefined) return;
+    document.defaultView?.removeEventListener("keydown", this.#guardEscape, {
+      capture: true,
+    });
     // Released at once, so an element connected in the same task can mount.
-    if (instances.get(this.ownerDocument) === this) {
-      instances.delete(this.ownerDocument);
-    }
+    if (instances.get(document) === this) instances.delete(document);
     // A synchronous move reconnects before this runs, keeping the root.
     queueMicrotask(() => {
       if (!this.isConnected) this.#unmount();

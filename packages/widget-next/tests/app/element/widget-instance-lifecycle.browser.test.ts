@@ -79,6 +79,53 @@ describe("Widget Instance lifecycle", () => {
     expect(main.frame()).not.toBeNull();
   });
 
+  it("refuses a widget moved into a document that has one", async () => {
+    const moved = await mountYieldWidget({ apiKey: "moved-api-key" });
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const other = frame.contentDocument;
+    if (other === null) throw new Error("the iframe has no document");
+    const resident = await mountYieldWidget(
+      { apiKey: "resident-api-key" },
+      { container: other.body }
+    );
+
+    other.body.append(moved.element);
+    await settle();
+
+    expect(
+      moved.root.querySelector('[data-testid="widget-refused"]')
+    ).not.toBeNull();
+    expect(withoutMountAnimation(moved.events).map(({ type }) => type)).toEqual(
+      ["yield-error"]
+    );
+    expect(resident.frame()).not.toBeNull();
+    // The document it left takes a new widget.
+    const next = await mountYieldWidget({ apiKey: "next-api-key" });
+    expect(withoutMountAnimation(next.events)).toEqual([]);
+    expect(next.frame()).not.toBeNull();
+  });
+
+  it("starts a fresh Widget Instance in a document without one", async () => {
+    const moved = await mountYieldWidget({ apiKey: "moved-api-key" });
+    const root = widgetRootOf(moved.element);
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const other = frame.contentDocument;
+    if (other === null) throw new Error("the iframe has no document");
+
+    other.body.append(moved.element);
+    await settle();
+
+    expect(withoutMountAnimation(moved.events)).toEqual([]);
+    expect(moved.frame()).not.toBeNull();
+    expect(widgetRootOf(moved.element)).not.toBe(root);
+    // It holds the new document now: a second widget there is refused.
+    const second = await mountYieldWidget(
+      { apiKey: "second-api-key" },
+      { container: other.body }
+    );
+    expect(second.events.map(({ type }) => type)).toEqual(["yield-error"]);
+  });
+
   it("applies a later update and the latest write before the first mount", async () => {
     const widget = await mountYieldWidget(
       { apiKey: "api-key", layout: "dashboard" },
