@@ -566,7 +566,10 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
 
       const searchField =
         search !== undefined &&
-        h.div.pipe(sx(styles.field)).children(
+        // Beside an action the field takes the row's width; alone, in the
+        // body's column, it keeps its height, so a short list starts right
+        // under it.
+        h.div.pipe(sx(search.action !== undefined && styles.field)).children(
           SearchInput(h, {
             value: search.value,
             onChange: search.onChange,

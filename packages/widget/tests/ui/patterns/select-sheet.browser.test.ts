@@ -1075,6 +1075,40 @@ describe("SelectSheet", () => {
     })
   );
 
+  for (const [width, kind] of [
+    [800, "dialog"],
+    [400, "sheet"],
+  ] as const) {
+    it.live(
+      `as a ${kind}, starts a short list right under its search field`,
+      () =>
+        Effect.gen(function* () {
+          yield* step(() => page.viewport(width, 900));
+          const { shadow } = yield* mountOverlayCase(SelectSheetCases.tokens);
+          const sheet = yield* openSheet(shadow);
+          const search = searchField(shadow);
+          yield* step(() => userEvent.type(search, "usdt-4"));
+          yield* step(() => expect.poll(() => options(sheet).length).toBe(1));
+          const [row] = options(sheet);
+          const listArea = byRole(sheet, "listbox", "Tokens").parentElement
+            ?.parentElement;
+          // The search control, inside what holds it in the body.
+          const field = [...(listArea?.parentElement?.children ?? [])].find(
+            (child) => child.contains(search)
+          )?.firstElementChild;
+          if (row === undefined || field == null)
+            throw new Error("No row or search field");
+          // Apart by the body's gap alone: nothing grows between them.
+          expect(
+            Math.round(
+              row.getBoundingClientRect().top -
+                field.getBoundingClientRect().bottom
+            )
+          ).toBe(12);
+        })
+    );
+  }
+
   it.live(
     "scrolled, draws only the rows coming into view and leaves the sheet as it is",
     () =>
