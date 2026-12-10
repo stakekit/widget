@@ -27,7 +27,11 @@ export const getWagmiChain = (chain: CosmosChain): Chain => {
     ...(iconUrl === undefined ? {} : { iconUrl }),
 
     name: chain.pickerName,
-    // TODO: change this
+    // wagmi's Chain requires a native currency, but nothing reads it for a
+    // Cosmos chain: no viem client runs on one, and its tokens, balances and
+    // fees come from the Yield API and the Keplr chain description
+    // (`generated/keplr-chain-infos.ts`). Filling it from that description
+    // would load it, a lazy chunk, with the wallet topology.
     nativeCurrency: mainnet.nativeCurrency,
     rpcUrls: {
       default: { http: rpcUrls },
