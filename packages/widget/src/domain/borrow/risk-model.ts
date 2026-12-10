@@ -1,6 +1,7 @@
-import BigNumber from "bignumber.js";
+import type BigNumber from "bignumber.js";
 import { Schema } from "effect";
 
+import { Decimal } from "../finance/scalars.ts";
 import { MarketId, TokenId } from "./ids.ts";
 
 export type RiskUnavailableReason =
@@ -38,7 +39,7 @@ export type RiskProjection =
   | AvailableRiskProjection
   | UnavailableRiskProjection;
 
-const NonNegativeDecimal = Schema.instanceOf(BigNumber).check(
+const NonNegativeDecimal = Decimal.check(
   Schema.makeFilter((amount) =>
     amount.isFinite() && amount.isGreaterThanOrEqualTo(0)
       ? true

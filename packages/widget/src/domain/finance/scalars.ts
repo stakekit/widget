@@ -16,9 +16,26 @@ export const ExactDecimalInput = Schema.Union([
   Schema.Finite,
 ]);
 
+/**
+ * A `BigNumber` as a Schema. Its JSON form is the exact decimal string, so a
+ * decoded value (`Schema.toType`), as query results hold, still serializes:
+ * Effect UI's DevTools encode query results and messages to JSON.
+ */
+export const Decimal = Schema.instanceOf(BigNumber, {
+  expected: "BigNumber",
+  toCodecJson: () =>
+    Schema.link<BigNumber>()(
+      Schema.String,
+      SchemaTransformation.transform({
+        decode: (value) => new BigNumber(value),
+        encode: (value) => value.toFixed(),
+      })
+    ),
+});
+
 export const ExactDecimal = ExactDecimalInput.pipe(
   Schema.decodeTo(
-    Schema.instanceOf(BigNumber).check(
+    Decimal.check(
       Schema.makeFilter((value) =>
         value.isFinite() ? true : "expected a finite decimal"
       )
