@@ -35,7 +35,7 @@ export { Skeleton } from "./components/skeleton.ts";
 export { Spinner } from "./components/spinner.ts";
 export { Steps } from "./components/steps.ts";
 export { Switch } from "./components/switch.ts";
-export { Tabs } from "./components/tabs.ts";
+export { type TabOption, Tabs } from "./components/tabs.ts";
 export type { FixedIconName } from "./icons/glyphs.ts";
 export { Box } from "./primitives/box.ts";
 export { Grid } from "./primitives/grid.ts";

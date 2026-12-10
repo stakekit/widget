@@ -66,12 +66,12 @@ import {
 } from "../services/navigation/router.ts";
 import { YieldCategorySchema } from "../services/navigation/routes.ts";
 import type { Translator } from "../services/translation/widget-translation.ts";
-import type { TabOption } from "../ui/components/tabs.ts";
 import {
   Box,
   PageTransition,
   SplitView,
   Stack,
+  type TabOption,
   Tabs,
   WidgetFrame,
 } from "../ui/index.ts";
