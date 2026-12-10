@@ -1,0 +1,394 @@
+import BigNumber from "bignumber.js";
+import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+
+import { EarnPosition } from "#legacy/domain/earn/balance.ts";
+import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
+import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
+import type { EarnYield } from "#legacy/domain/earn/yield-schema.ts";
+import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
+import { Prices } from "#legacy/domain/finance/prices.ts";
+import { Token } from "#legacy/domain/token/token.ts";
+import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
+
+import {
+  type EarnQueryResults,
+  resolveEarnFromQueries,
+  type SettledSelection,
+} from "../../src/features/earn/components/earn-reads.ts";
+import { earnEntry } from "../../src/features/earn/model/earn-page.ts";
+import type {
+  CatalogToken,
+  EarnReads,
+} from "../../src/features/earn/model/earn-selection/resolution.ts";
+import type {
+  EarnEntryIntent,
+  EarnSelectionView,
+} from "../../src/features/earn/model/earn-selection/types.ts";
+import {
+  reconcileEarnEntry,
+  withEarnIntent,
+} from "../../src/features/earn/model/entry-owner.ts";
+import type {
+  ApiInputReadError,
+  ApiReadError,
+} from "../../src/queries/conventions.ts";
+import { validatorsAtAddressesArgs } from "../../src/queries/validator-directory/validator-directory.ts";
+import {
+  checkHostConfiguration,
+  type HostInput,
+} from "../../src/services/config/host-configuration.ts";
+import type { WidgetConfig } from "../../src/services/config/widget-config.ts";
+import { yieldBalanceFixture } from "../fixtures/index.ts";
+import { connectedWallet, walletShare } from "./wallet.ts";
+
+type Result<A, E = ApiInputReadError> = AsyncResult.AsyncResult<A, E>;
+
+/** What the fake API answers a read with: the value it serves, or a result as it stands. */
+type Answer<A, E = ApiInputReadError> = A | Result<A, E>;
+
+const answered = <A, E = ApiInputReadError>(
+  answer: Answer<A, E>
+): Result<A, E> =>
+  AsyncResult.isAsyncResult(answer)
+    ? (answer as Result<A, E>)
+    : AsyncResult.success(answer as A);
+
+/** A read still loading. */
+export const loading = <A>(): Result<A, never> => AsyncResult.initial(true);
+
+/** The validator directory as the fake API serves Earn's validator reads. */
+export type FakeValidators = Readonly<{
+  /** The API's preferred validators of the yield. */
+  preferred?: Answer<ReadonlyArray<EarnValidator>> | undefined;
+  /** The directory's first pages. */
+  directory?: Answer<ReadonlyArray<EarnValidator>> | undefined;
+  /** The directory lists more past `directory`. */
+  more?: boolean | undefined;
+  /**
+   * The validators at a batch of addresses; by default the preferred and
+   * directory ones there, matched in any case.
+   */
+  atAddresses?:
+    | ((
+        addresses: ReadonlyArray<string>
+      ) => Answer<ReadonlyArray<EarnValidator>>)
+    | undefined;
+  /** What a search for a name or an address finds; nothing by default. */
+  search?:
+    | ((query: string) => Answer<ReadonlyArray<EarnValidator>>)
+    | undefined;
+}>;
+
+/** A balance the wallet's scan reports. */
+export type BalanceInput = Readonly<{
+  token: Token;
+  amount: string;
+  availableYields?: ReadonlyArray<string> | undefined;
+}>;
+
+/**
+ * What the Earn page's queries answer, as a fake API serving their args. A
+ * catalog or the yields left out load; the wallet holds no balance and no
+ * position, and the providers and campaigns are empty unless given.
+ */
+export type FakeEarnApi = Readonly<{
+  /** The Earn token catalog of a flat Earn. */
+  catalog?: Answer<ReadonlyArray<CatalogToken>> | undefined;
+  /** Each Yield Category's token catalog, while Earn groups by category. */
+  categoryCatalogs?:
+    | Partial<Record<YieldCategory, Answer<ReadonlyArray<CatalogToken>>>>
+    | undefined;
+  balances?: Answer<ReadonlyArray<BalanceInput>> | undefined;
+  /** USD prices by token symbol. */
+  prices?: Readonly<Record<string, number>> | undefined;
+  positions?: ReadonlyArray<typeof EarnPosition.Type> | undefined;
+  /** Every yield the directory knows, served by id. */
+  yields?: Answer<ReadonlyArray<EarnYield>, ApiReadError> | undefined;
+  providers?: EarnQueryResults["providers"] | undefined;
+  validators?: FakeValidators | undefined;
+}>;
+
+const encodeToken = Schema.encodeSync(Token);
+const decodeBalances = Schema.decodeUnknownSync(TokenBalancesResponse);
+
+/** The scan's balances, as the API sends and the query decodes them. */
+const scanOf = (balances: ReadonlyArray<BalanceInput>) =>
+  decodeBalances(
+    balances.map(({ amount, availableYields = [], token }) => ({
+      amount,
+      availableYields,
+      token: encodeToken(token),
+    }))
+  );
+
+/** The tokens `yields` earn in, each listing its yields, in first-seen order. */
+export const catalogOf = (
+  yields: ReadonlyArray<EarnYield>
+): ReadonlyArray<CatalogToken> =>
+  yields.reduce<ReadonlyArray<CatalogToken>>((catalog, item) => {
+    const index = catalog.findIndex(
+      ({ token }) =>
+        token.network === item.token.network &&
+        token.symbol === item.token.symbol &&
+        token.address === item.token.address
+    );
+    const listed = catalog[index];
+    return listed
+      ? catalog.with(index, {
+          ...listed,
+          availableYields: [...listed.availableYields, item.id],
+        })
+      : [...catalog, { token: item.token, availableYields: [item.id] }];
+  }, []);
+
+/** The wallet's position in `yieldId`, holding `amount` of `token`. */
+export const positionIn = (yieldId: string, token: Token, amount: string) =>
+  Schema.decodeSync(EarnPosition)({
+    balances: [yieldBalanceFixture({ amount, token: encodeToken(token) })],
+    outputTokenBalance: null,
+    yieldId,
+  });
+
+/** The USD prices `bySymbol` gives `tokens`, as the prices API answers. */
+export const pricesOf = (
+  bySymbol: Readonly<Record<string, number>>,
+  tokens: ReadonlyArray<Token>
+) =>
+  new Prices(
+    new Map(
+      tokens.flatMap((token) => {
+        const price = bySymbol[token.symbol];
+        return price === undefined
+          ? []
+          : [
+              [
+                `${token.network}-${token.address?.toLowerCase() ?? ""}`,
+                { price: new BigNumber(price), price24H: undefined },
+              ] as const,
+            ];
+      })
+    )
+  );
+
+const sameAddress = (left: string, right: string) =>
+  left.toLowerCase() === right.toLowerCase();
+
+const validatorPages = (
+  items: Answer<ReadonlyArray<EarnValidator>>,
+  more = false
+) =>
+  AsyncResult.map(answered(items), (list) => ({
+    items: list,
+    more: { _tag: more ? "Available" : "End" },
+  }));
+
+/**
+ * What the page's queries hold once each has answered the args `reads`
+ * gives it; a query `reads` disables is left out.
+ */
+const answersTo = (
+  api: FakeEarnApi,
+  reads: EarnReads,
+  categories: ReadonlyArray<YieldCategory> | null
+): Partial<EarnQueryResults> => {
+  const catalogOfCategory = (category: YieldCategory) =>
+    answered<ReadonlyArray<CatalogToken>>(
+      api.categoryCatalogs?.[category] ?? loading()
+    );
+  const directory = (read: NonNullable<EarnReads["tokenYields"]>) =>
+    AsyncResult.map(
+      answered<ReadonlyArray<EarnYield>, ApiReadError>(api.yields ?? loading()),
+      (yields) => ({
+        items: yields.filter((item) => read.yieldIds.includes(item.id)),
+        missingYieldIds: read.yieldIds.filter(
+          (id) => !yields.some((item) => item.id === id)
+        ),
+      })
+    );
+  const validators = api.validators ?? {};
+  const listedValidators = [
+    ...AsyncResult.getOrElse(answered(validators.preferred ?? []), () => []),
+    ...AsyncResult.getOrElse(answered(validators.directory ?? []), () => []),
+  ];
+  const atAddresses =
+    validators.atAddresses ??
+    ((addresses: ReadonlyArray<string>) =>
+      listedValidators.filter((validator) =>
+        addresses.some((address) => sameAddress(address, validator.address))
+      ));
+  const { tokenCatalog, balancePrices, validators: read } = reads;
+  return {
+    positions: AsyncResult.success({ items: api.positions ?? [] }),
+    balances: AsyncResult.map(answered(api.balances ?? []), scanOf),
+    categoryCatalogs: (categories ?? []).map((category) => ({
+      args: { category },
+      result: catalogOfCategory(category),
+    })),
+    providers: api.providers ?? AsyncResult.success(new Map()),
+    campaigns: AsyncResult.success([]),
+    // While Earn groups by category the catalog it reads is its category's.
+    ...(tokenCatalog && {
+      tokenCatalog:
+        tokenCatalog.category === null
+          ? answered<ReadonlyArray<CatalogToken>>(api.catalog ?? loading())
+          : catalogOfCategory(tokenCatalog.category),
+    }),
+    ...(balancePrices && {
+      balancePrices: AsyncResult.success(
+        pricesOf(api.prices ?? {}, balancePrices)
+      ),
+    }),
+    ...(reads.tokenYields && { tokenYields: directory(reads.tokenYields) }),
+    ...(reads.reachableYields && {
+      reachableYields: directory(reads.reachableYields),
+    }),
+    ...(reads.movedTokenYields && {
+      movedTokenYields: directory(reads.movedTokenYields),
+    }),
+    ...(read && {
+      namedValidators: validatorsAtAddressesArgs({
+        addresses: read.named,
+        status: "active",
+        yieldId: read.yieldId,
+      }).map(({ addresses }) => ({ result: answered(atAddresses(addresses)) })),
+    }),
+    ...(read &&
+      read.fromDirectory !== "none" && {
+        preferredValidators: answered(validators.preferred ?? []),
+      }),
+    ...(read?.fromDirectory === "all" && {
+      directoryValidators: validatorPages(
+        validators.directory ?? [],
+        validators.more
+      ),
+    }),
+    ...(read?.requested && {
+      requestedValidators: validatorPages(
+        validators.search?.(read.requested) ?? []
+      ),
+    }),
+  };
+};
+
+/** Earn's selection resolved as the page resolves it, step by step. */
+export type EarnResolver = Readonly<{
+  configuration: WidgetConfig;
+  /**
+   * Resolves until every read Earn asks for has its answer, as the page
+   * does while its queries load.
+   */
+  resolve: (
+    api: FakeEarnApi
+  ) => Readonly<{ view: EarnSelectionView; reads: EarnReads }>;
+  /** The user changes the entry's intent, as the page asks its owner to. */
+  change: (to: (intent: EarnEntryIntent) => EarnEntryIntent) => void;
+  /** The page mounts again: the entry owner keeps its state. */
+  remount: () => void;
+}>;
+
+/**
+ * The entry the Earn page shows for `view` with `prices` of its tokens, a
+ * connected `wallet` by default, without campaign, KYC or estimates.
+ */
+export const shownEntry = (
+  view: EarnSelectionView,
+  {
+    prices = null,
+    wallet = connectedWallet(),
+  }: Readonly<{ prices?: Prices | null; wallet?: NormalizedWalletState }> = {}
+) =>
+  earnEntry({
+    externalProviders: false,
+    fee: { pending: false, simulation: null },
+    gates: {
+      campaign: null,
+      campaignStanding: { _tag: "Unknown" },
+      kyc: { blocking: false, loading: false },
+      revealed: null,
+    },
+    hideGasFee: false,
+    prices,
+    reserve: { pending: false, simulation: null },
+    submittedValidationKey: null,
+    view,
+    wallet: {
+      ready: true,
+      connected: wallet.status === "connected",
+      connecting: false,
+      isLedgerLive: false,
+      isLedgerLiveAccountPlaceholder: false,
+      address: wallet.status === "connected" ? wallet.address : null,
+      additionalAddresses: null,
+    },
+  });
+
+/**
+ * Earn's selection as the Earn page resolves it for `host`, with the wallet
+ * connected unless `wallet` says otherwise and the init params of `href`:
+ * the entry owner's state, held across resolutions as the owner holds it,
+ * and the page's settled selection, which a remount forgets.
+ */
+export const earnReads = ({
+  host = {},
+  href = "https://host.test/",
+  wallet = connectedWallet(),
+}: Readonly<{
+  host?: Omit<HostInput, "apiKey">;
+  href?: string;
+  wallet?: NormalizedWalletState;
+}> = {}): EarnResolver => {
+  const check = checkHostConfiguration({ apiKey: "key", ...host }, undefined, {
+    href,
+    isLedgerLive: false,
+  });
+  if (check._tag !== "Accepted") throw new Error("Rejected configuration");
+  const { configuration, initParams } = check;
+  const share = walletShare(wallet);
+  let state = reconcileEarnEntry(null, share, {
+    categoryGrouping: configuration.earnCategoryGrouping,
+    initParams,
+  });
+  let previous: SettledSelection | null = null;
+  // What the page last read: its queries keep their results across a
+  // change of intent and a remount, as the instance's cache does.
+  let asked: EarnReads | null = null;
+  const resolveWith = (queries: Partial<EarnQueryResults>) => {
+    const resolution = resolveEarnFromQueries({
+      configuration,
+      initParams,
+      wallet: share,
+      state,
+      previous,
+      now: null,
+      queries,
+    });
+    // Each answer settles the page on the selection it resolves.
+    previous = { owner: state.owner, view: resolution.view };
+    return resolution;
+  };
+  return {
+    configuration,
+    resolve: (api) => {
+      const categories = configuration.earnCategoryGrouping
+        ? configuration.yieldCategoryOrder
+        : null;
+      const answers = (reads: EarnReads | null) =>
+        reads === null ? {} : answersTo(api, reads, categories);
+      for (let pass = 0; pass < 10; pass++) {
+        const resolution = resolveWith(answers(asked));
+        const settled =
+          JSON.stringify(resolution.reads) === JSON.stringify(asked);
+        asked = resolution.reads;
+        if (settled) return resolution;
+      }
+      throw new Error("Earn's reads never settled");
+    },
+    change: (to) => {
+      state = withEarnIntent(state, to(state.intent));
+    },
+    remount: () => {
+      previous = null;
+    },
+  };
+};
