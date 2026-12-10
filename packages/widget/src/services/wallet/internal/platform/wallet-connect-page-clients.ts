@@ -4,7 +4,10 @@ import { mainnet } from "viem/chains";
 
 import { getProtocolChainIdentity } from "../../../../domain/wallet/network.ts";
 import { config } from "../../../../shared/config/widget-defaults.ts";
-import { walletConnectStoragePrefixes } from "./wallet-storage.ts";
+import {
+  namespacedWalletConnectStorage,
+  walletConnectStoragePrefixes,
+} from "./wallet-storage.ts";
 
 /**
  * WalletConnect clients for the page, shared by every Widget Instance it
@@ -101,9 +104,18 @@ const initEthereumProvider = async ({
   if (chain === undefined)
     throw new Error("A WalletConnect provider needs a chain");
   // The SDK loads only when a WalletConnect wallet is set up.
-  const { EthereumProvider } = await import("@walletconnect/ethereum-provider");
+  const [{ EthereumProvider }, { KeyValueStorage }] = await Promise.all([
+    import("@walletconnect/ethereum-provider"),
+    import("@walletconnect/keyvaluestorage"),
+  ]);
   const provider = await EthereumProvider.init({
     customStoragePrefix: storagePrefix,
+    // Its provider records apart from a host's: the UniversalProvider deletes
+    // every unprefixed one when its own client holds no session.
+    storage: namespacedWalletConnectStorage(
+      storagePrefix,
+      new KeyValueStorage()
+    ),
     disableProviderPing: true,
     ...(metadata && { metadata: { ...metadata, icons: [...metadata.icons] } }),
     optionalChains: [chain, ...otherChains],
@@ -143,10 +155,12 @@ const tronNetwork = {
  * state subscriptions.
  */
 const createPageAppKit = async (): Promise<AppKit> => {
-  const [{ createAppKit }, { UniversalProvider }] = await Promise.all([
-    import("@reown/appkit/core"),
-    import("@walletconnect/universal-provider"),
-  ]);
+  const [{ createAppKit }, { UniversalProvider }, { KeyValueStorage }] =
+    await Promise.all([
+      import("@reown/appkit/core"),
+      import("@walletconnect/universal-provider"),
+      import("@walletconnect/keyvaluestorage"),
+    ]);
   const cosmosChainId = getProtocolChainIdentity("cosmos").chainId;
   const polkadotChainId = getProtocolChainIdentity(
     "polkadot"
@@ -179,7 +193,10 @@ const createPageAppKit = async (): Promise<AppKit> => {
   // Nothing connects through this provider.
   const universalProvider = await UniversalProvider.init({
     customStoragePrefix: walletConnectStoragePrefixes.presentation,
-    metadata,
+    storage: namespacedWalletConnectStorage(
+      walletConnectStoragePrefixes.presentation,
+      new KeyValueStorage()
+    ),
     projectId: config.walletConnectV2.projectId,
   });
   return createAppKit({

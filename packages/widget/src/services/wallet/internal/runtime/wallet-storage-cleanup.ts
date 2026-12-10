@@ -3,6 +3,7 @@ import { Context, Data, Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import {
+  ownsWalletConnectKey,
   wagmiStorageKey,
   walletConnectStoragePrefixes,
 } from "../platform/wallet-storage.ts";
@@ -14,16 +15,10 @@ export class WalletStorageCleanupError extends Data.TaggedError(
 }> {}
 
 // `@walletconnect/keyvaluestorage` keeps every WalletConnect client of the
-// origin in one database and store, the host's included. It writes a client's
-// key as `wc@2:<module>:<version>:<customStoragePrefix>:<name>` (its storage
-// turns each `/` into `:`), so a client's entries are told apart only by the
-// prefix segment.
+// origin in one database and store, the host's included; a client's entries
+// are told apart only by its prefix (`ownsWalletConnectKey`).
 const walletConnectDatabase = "WALLET_CONNECT_V2_INDEXED_DB";
 const walletConnectStore = "keyvaluestorage";
-const ownsKey = (prefix: string) => (key: IDBValidKey) =>
-  typeof key === "string" &&
-  key.startsWith("wc@2:") &&
-  key.split(":")[3] === prefix;
 const sessionsKey = (prefix: string) => `wc@2:client:0.3:${prefix}:session`;
 
 /** A stored session list that is absent or empty. */
@@ -95,7 +90,8 @@ const clearIdleWalletConnectClients = async (factory: IDBFactory) => {
         if (!holdsNoSession(await settled(store.get(sessionsKey(prefix))))) {
           continue;
         }
-        for (const key of keys.filter(ownsKey(prefix))) store.delete(key);
+        for (const key of keys.filter(ownsWalletConnectKey(prefix)))
+          store.delete(key);
       }
     };
     // A failed request aborts the transaction: both outcomes are awaited.
@@ -125,10 +121,8 @@ export class WalletStorageCleanup extends Context.Service<
    *
    * The SDKs that cannot be given a namespace (AppKit's `@appkit/*`, TON
    * Connect UI's `ton-connect-ui_*`, Stellar Wallets Kit's
-   * `@StellarWalletsKit/*`, WalletConnect's unprefixed
-   * `wc@2:universal_provider:*`) share their keys with every dapp on the
-   * origin, so cleanup leaves them to the SDKs, which clear them on
-   * disconnect.
+   * `@StellarWalletsKit/*`) share their keys with every dapp on the origin,
+   * so cleanup leaves them to the SDKs, which clear them on disconnect.
    */
   static readonly layer = Layer.effect(
     WalletStorageCleanup,

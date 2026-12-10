@@ -107,6 +107,9 @@ catalog:
   # @wagmi/connectors' `walletConnect` connector imports it as an optional peer. Kept equal to
   # @walletconnect/universal-provider so both share one SignClient.
   "@walletconnect/ethereum-provider": 2.23.7
+  # The storage the EVM provider is given (wallet-connect-page-clients.ts); kept equal to the version
+  # @walletconnect/core depends on, so the widget writes the same database as the SDK.
+  "@walletconnect/keyvaluestorage": 1.1.1
   "@walletconnect/sign-client": 2.26.1
   # Must equal the exact version @reown/appkit depends on: createAppKit types its universalProvider option against it.
   "@walletconnect/universal-provider": 2.23.7

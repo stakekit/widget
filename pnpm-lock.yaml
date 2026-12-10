@@ -171,6 +171,9 @@ catalogs:
     '@walletconnect/ethereum-provider':
       specifier: 2.23.7
       version: 2.23.7
+    '@walletconnect/keyvaluestorage':
+      specifier: 1.1.1
+      version: 1.1.1
     '@walletconnect/sign-client':
       specifier: 2.26.1
       version: 2.26.1
@@ -643,6 +646,9 @@ importers:
       '@walletconnect/ethereum-provider':
         specifier: 'catalog:'
         version: 2.23.7(@types/react@19.3.3)(bufferutil@4.1.0)(debug@4.4.3(supports-color@7.2.0))(react@19.3.1)(supports-color@7.2.0)(typescript@6.0.3)(use-sync-external-store@1.7.0(react@19.3.1))(zod@4.6.7)
+      '@walletconnect/keyvaluestorage':
+        specifier: 'catalog:'
+        version: 1.1.1
       '@walletconnect/sign-client':
         specifier: 'catalog:'
         version: 2.26.1(bufferutil@4.1.0)(typescript@6.0.3)(zod@4.6.7)
@@ -6016,6 +6022,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:

@@ -136,6 +136,7 @@
     "@wallet-standard/app": "catalog:",
     "@wallet-standard/base": "catalog:",
     "@walletconnect/ethereum-provider": "catalog:",
+    "@walletconnect/keyvaluestorage": "catalog:",
     "@walletconnect/sign-client": "catalog:",
     "@walletconnect/universal-provider": "catalog:",
     "@zama-fhe/sdk": "catalog:",

@@ -227,11 +227,15 @@ The `wc@2:*:<prefix>` entries live in WalletConnect's IndexedDB database
 (`WALLET_CONNECT_V2_INDEXED_DB`), which every WalletConnect client on the
 origin shares; the others are in localStorage. Each key or prefix is the
 widget's own (`platform/wallet-storage.ts`), so a host's wagmi,
-WalletConnect or TonConnect integration keeps its state apart. SDKs that take
-no namespace share theirs with the page and keep them: AppKit (`@appkit/*`),
-TON Connect UI (`ton-connect-ui_*`), Stellar Wallets Kit
-(`@StellarWalletsKit/*`), and WalletConnect's provider records
-(`wc@2:universal_provider:*`).
+WalletConnect or TonConnect integration keeps its state apart. WalletConnect's
+providers write their records unprefixed (`wc@2:universal_provider:*`,
+`wc@2:ethereum_provider:*`), and a UniversalProvider deletes every
+`wc@2:universal_provider:*` record once its client holds no session; the
+widget's providers get a storage that keeps theirs under the prefix
+(`wc@2:universal_provider:<prefix>:*`) and hides the host's from them. SDKs
+that take no namespace share theirs with the page and keep them: AppKit
+(`@appkit/*`), TON Connect UI (`ton-connect-ui_*`) and Stellar Wallets Kit
+(`@StellarWalletsKit/*`).
 
 Logout runs `WalletStorageCleanup` once the wallet is disconnected, to its end
 even when the disconnect unmounts the view that asked for it. It deletes the
