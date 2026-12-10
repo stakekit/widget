@@ -30,6 +30,7 @@
     "effect-ui/no-react-or-atom-import": "error",
     "effect-ui/no-unsupported-kit-part": "error",
     "effect-ui/schema-json-form": "error",
+    "widget/no-api-above-browser-floor": "error",
     "widget/no-barrel-file": "error",
     "widget/no-blanket-disable": "error",
     "widget/no-direct-bignumber-construction": "error",

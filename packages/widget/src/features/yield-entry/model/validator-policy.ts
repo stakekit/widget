@@ -2,6 +2,7 @@ import {
   type EarnValidator,
   validatorAddressIdentity,
 } from "../../../domain/earn/validator.ts";
+import { groupBy } from "../../../shared/lib/general.ts";
 
 /** Each validator once, where it first appears. */
 export const uniqueValidators = (
@@ -23,7 +24,7 @@ export const inPolicyOrder = (
   addresses: ReadonlyArray<string>,
   validators: ReadonlyArray<EarnValidator>
 ) => {
-  const atAddress = Map.groupBy(validators, (validator) =>
+  const atAddress = groupBy(validators, (validator) =>
     validatorAddressIdentity(validator.address)
   );
   return addresses.flatMap(

@@ -322,9 +322,50 @@ const noModuleMockInSharedTest: Rule = nodeRule(
   })
 );
 
+// Built-ins newer than the browser floor (README: Safari 17, Chrome 114,
+// Firefox 125), with the first release of each that has them. The Set
+// methods are matched by name; `union`, `intersection` and `difference` are
+// left out, as Effect modules (`HashSet`, `Record`, `Route`) share those.
+const staticsAboveFloor: Record<string, true> = {
+  "Promise.withResolvers": true, // Safari 17.4, Chrome 119
+  "Promise.try": true, // Safari 18.2, Chrome 128
+  "Map.groupBy": true, // Safari 17.4, Chrome 117
+  "Object.groupBy": true, // Safari 17.4, Chrome 117
+  "Array.fromAsync": true, // Chrome 121
+  "URL.canParse": true, // Safari 17, Chrome 120
+  "URL.parse": true, // Safari 18, Chrome 126
+  "AbortSignal.any": true, // Safari 17.4, Chrome 116
+  "Iterator.from": true, // Safari 18.4, Chrome 122, Firefox 131
+  "RegExp.escape": true, // Safari 18.2, Chrome 136, Firefox 134
+};
+const setMethodsAboveFloor: Record<string, true> = {
+  // Chrome 122, Firefox 127
+  isSubsetOf: true,
+  isSupersetOf: true,
+  isDisjointFrom: true,
+  symmetricDifference: true,
+};
+
+/** `src` runs in the host's browser, down to the floor the README states. */
+const noApiAboveBrowserFloor: Rule = nodeRule(
+  sourceFiles,
+  "This API is newer than the browser floor (README: Safari 17, Chrome 114, Firefox 125); use an older equivalent.",
+  (report) => ({
+    MemberExpression(node) {
+      if (
+        isMemberPath(node, staticsAboveFloor) ||
+        setMethodsAboveFloor[memberName(node) ?? ""] === true
+      ) {
+        report(node);
+      }
+    },
+  })
+);
+
 export default {
   meta: { name: "widget" },
   rules: {
+    "no-api-above-browser-floor": noApiAboveBrowserFloor,
     "no-barrel-file": noBarrelFile,
     "no-blanket-disable": noBlanketDisable,
     "no-direct-bignumber-construction": noDirectBignumberConstruction,

@@ -60,6 +60,7 @@ import {
   type Presentable,
   toPresentable,
 } from "../../../shared/effect/async-result.ts";
+import { groupBy } from "../../../shared/lib/general.ts";
 import {
   type PositionCampaignRow,
   positionCampaignRow,
@@ -281,7 +282,7 @@ export const positionsSources = ({
       configuration.hostProfile.earnPresentation.zerion
     )
   );
-  const campaignsByYield = Map.groupBy(
+  const campaignsByYield = groupBy(
     Option.getOrElse(AsyncResult.value(queries.campaigns), () => []),
     (campaign) => campaign.yieldId
   );

@@ -317,3 +317,35 @@ run("no-module-mock-in-shared-test", {
     source,
   ],
 });
+
+run("no-api-above-browser-floor", {
+  filename: source,
+  message:
+    "This API is newer than the browser floor (README: Safari 17, Chrome 114, Firefox 125); use an older equivalent.",
+  valid: [
+    "const sorted = values.toSorted()",
+    "const last = values.at(-1)",
+    "const owned = Object.hasOwn(record, key)",
+    "const clone = structuredClone(value)",
+    "const both = HashSet.union(left, right)",
+    "const route = Route.union(routes)",
+    "const pending = new Promise((resolve) => resolve())",
+  ],
+  invalid: [
+    "const { promise, resolve } = Promise.withResolvers()",
+    "const result = Promise.try(run)",
+    "const byKey = Map.groupBy(items, key)",
+    "const byKey = Object.groupBy(items, key)",
+    "const items = await Array.fromAsync(source)",
+    "const valid = URL.canParse(input)",
+    "const url = URL.parse(input)",
+    "const signal = AbortSignal.any(signals)",
+    "const iterator = Iterator.from(source)",
+    "const pattern = RegExp.escape(input)",
+    "const subset = left.isSubsetOf(right)",
+    "const superset = left.isSupersetOf(right)",
+    "const disjoint = left.isDisjointFrom(right)",
+    "const either = left.symmetricDifference(right)",
+  ],
+  outOfScope: [testFile, generated],
+});

@@ -13,6 +13,7 @@ import {
   YieldResourceSource,
 } from "../../services/api/resource-sources.ts";
 import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
+import { groupBy } from "../../shared/lib/general.ts";
 import { API_MAX_PAGE_SIZE, loadAllPages } from "../../shared/pagination.ts";
 import { ApiReadError } from "../conventions.ts";
 import type { LiveCampaignRate } from "../yield-provider/yield-provider.ts";
@@ -69,7 +70,7 @@ export class ProjectCampaigns extends Query.Service<ProjectCampaigns>()(
 export const loadedCampaignsByYield = (
   campaigns: AsyncResult.AsyncResult<ReadonlyArray<YieldCampaign>, ApiReadError>
 ): ReadonlyMap<YieldId, ReadonlyArray<YieldCampaign>> =>
-  Map.groupBy(
+  groupBy(
     Option.getOrElse(
       AsyncResult.value(campaigns),
       (): ReadonlyArray<YieldCampaign> => []
