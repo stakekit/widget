@@ -1,0 +1,35 @@
+import { describe, expect, it } from "@effect/vitest";
+
+import { initializeTransactionWorkflow } from "#legacy/services/transaction-workflow/internal/model.ts";
+import { BorrowTransactionWorkflowInput } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
+
+import { projectBorrowExecution } from "../../../../src/features/borrow-transaction-flow/model/execution.ts";
+import { borrowAction, owner, transaction } from "../fixtures.ts";
+
+describe("Borrow execution projection", () => {
+  const project = (status: string) =>
+    projectBorrowExecution(
+      initializeTransactionWorkflow(
+        new BorrowTransactionWorkflowInput({
+          action: borrowAction({
+            transactions: [transaction({ status: status as never })],
+          }),
+          walletScope: owner,
+        })
+      ),
+      "borrow"
+    );
+
+  it("offers Cancel while nothing went to the network", () => {
+    expect(project("WAITING_FOR_SIGNATURE").sent).toBe(false);
+  });
+
+  it("treats a transaction the API reports broadcast without a local hash as sent", () => {
+    const view = project("BROADCASTED");
+
+    expect(view.steps.map(({ hash, sent }) => [hash, sent])).toEqual([
+      [null, true],
+    ]);
+    expect(view.sent).toBe(true);
+  });
+});

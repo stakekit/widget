@@ -15,7 +15,7 @@ import { formatLtv } from "../../borrow-presentation/index.ts";
 export type RiskValueTone = "default" | "warning" | "danger";
 
 /** The text tone of an LTV or health factor in its band. */
-export const riskBandValueTone = {
+const riskBandValueTone = {
   safe: "default",
   caution: "warning",
   danger: "danger",

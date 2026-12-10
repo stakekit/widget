@@ -31,10 +31,6 @@ export default {
     // The campaign copy models copied unchanged (18) hold the Dashboard
     // Earn's metric caption and status badge (28); drop this entry then.
     "src/features/campaigns/model/*.ts!",
-    // The Borrow models the Borrow Transaction Flow (27) reads; drop these
-    // entries then.
-    "src/features/borrow-transaction-flow/index.ts!",
-    "src/features/borrow-transaction-flow/model/review.ts!",
     // Portfolio's pages until the Dashboard Layout (28) mounts the Manage
     // page, and Position Details' pages until it mounts the dashboard
     // position page; drop these entries then.

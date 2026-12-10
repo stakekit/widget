@@ -41,7 +41,7 @@ type DetailsSections<M> = Readonly<{
 }>;
 
 /** Describes one market: rates, stats and protocol facts. */
-const borrowMarketDetails = <M>(
+export const borrowMarketDetails = <M>(
   h: Html.H<M>,
   options: Readonly<{
     configuration: WidgetConfig;

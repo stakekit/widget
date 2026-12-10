@@ -3,7 +3,8 @@ import type { CompactRoute, DashboardRoute } from "./routes.ts";
 /**
  * Which page shows a route. Routes with the same page key keep one page
  * mounted across them: the tabs share one, and a Transaction Flow's Review,
- * Steps and Complete share their flow's (spec §5).
+ * Steps and Complete share their flow's (spec §5). A Borrow flow shares the
+ * page it began on, which draws it beside what it acts on.
  */
 type PageKey =
   | "tabs"
@@ -16,9 +17,7 @@ type PageKey =
       | "PositionStake"
       | "PositionExit"
       | "PositionManage"
-      | "YieldActionContinuation"
-      | "BorrowEntry"
-      | "MarketPosition"}`;
+      | "YieldActionContinuation"}`;
 
 const sharedPages = {
   Earn: "tabs",
@@ -65,12 +64,12 @@ export const dashboardPages: Readonly<Record<DashboardRoute["_tag"], PageKey>> =
     PositionManageSteps: "position-details",
     PositionManageComplete: "position-details",
     Borrow: "borrow",
-    BorrowReview: "flow:BorrowEntry",
-    BorrowSteps: "flow:BorrowEntry",
-    BorrowComplete: "flow:BorrowEntry",
+    BorrowReview: "borrow",
+    BorrowSteps: "borrow",
+    BorrowComplete: "borrow",
     BorrowPosition: "borrow-position",
-    BorrowPositionReview: "flow:MarketPosition",
-    BorrowPositionSteps: "flow:MarketPosition",
-    BorrowPositionComplete: "flow:MarketPosition",
+    BorrowPositionReview: "borrow-position",
+    BorrowPositionSteps: "borrow-position",
+    BorrowPositionComplete: "borrow-position",
     BorrowPositionAction: "borrow-position",
   };

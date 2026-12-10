@@ -36,6 +36,11 @@ import {
   Tabs,
   Text,
 } from "../../../../ui/index.ts";
+import type { BorrowTransactionFlowReview } from "../../../borrow-transaction-flow/index.ts";
+import {
+  BorrowFlow,
+  BorrowFlowRoute,
+} from "../../../borrow-transaction-flow/views.ts";
 import { PositionPageHeader } from "../../../portfolio/views.ts";
 import { trackPage } from "../../../tracking/views.ts";
 import type { WalletShare } from "../../../wallet/index.ts";
@@ -90,6 +95,7 @@ const PositionPageRoute = Route.union({
   Positions: yieldRoutes.Positions,
   Borrow: borrowRoutes.Borrow,
   BorrowPosition: borrowRoutes.BorrowPosition,
+  BorrowPositionAction: borrowRoutes.BorrowPositionAction,
 });
 
 export const BorrowPositionPageMessage = UiSchema.TaggedEnum({
@@ -294,7 +300,8 @@ const BorrowPositionPageModel = Schema.Struct({
  * its summary, a risk alert and the details with the collateral. The forms'
  * intent belongs to the market position entry's owner, which the page sends
  * each change; the chosen action is the page's. A link to an action chooses
- * it whenever the link changes.
+ * it whenever the link changes. A flow's Review, Steps or Complete runs in
+ * the left column while the right keeps the position.
  */
 export const BorrowPositionPageNoDeps = Html.component({
   name: "BorrowPositionPage",
@@ -302,6 +309,8 @@ export const BorrowPositionPageNoDeps = Html.component({
     marketId: MarketId,
     /** The action a link chose, from the route. */
     actionId: Schema.NullOr(BorrowPositionActionKey),
+    /** The route of the position's Borrow flow; null off a flow. */
+    flow: Schema.NullOr(BorrowFlowRoute),
   }),
   model: BorrowPositionPageModel,
   message: BorrowPositionPageMessage,
@@ -360,6 +369,17 @@ export const BorrowPositionPageNoDeps = Html.component({
       );
       return action === undefined ? null : { current, action };
     };
+    // Review of a prepared action, in the left column, beside the position.
+    const review = (intake: BorrowTransactionFlowReview) =>
+      $.run(
+        Router.push(
+          BorrowFlowRoute,
+          BorrowFlowRoute.BorrowPositionReview({
+            params: { marketId },
+            search: { intake },
+          })
+        ).pipe(Command.asNoop)
+      );
     const sendIntent = (intent: BorrowPositionIntent) =>
       $.send(
         BorrowPositionEntryKey,
@@ -408,14 +428,24 @@ export const BorrowPositionPageNoDeps = Html.component({
               (action) => action.type === "repay"
             )
           : undefined;
-        return repay === undefined
-          ? $.model
-          : $.evolve({
-              selection: {
-                actionId: repay.id,
-                focusRequest: $.model.selection.focusRequest + 1,
-              },
-            });
+        if (repay === undefined) return $.model;
+        // From a flow, it opens the position on Repay.
+        if ($.props.flow !== null) {
+          return $.run(
+            Router.push(
+              PositionPageRoute,
+              PositionPageRoute.BorrowPositionAction({
+                params: { marketId, actionId: repay.id },
+              })
+            ).pipe(Command.asNoop)
+          );
+        }
+        return $.evolve({
+          selection: {
+            actionId: repay.id,
+            focusRequest: $.model.selection.focusRequest + 1,
+          },
+        });
       }
       case "ChangedRepayAmount":
         return changeRepay({ type: "amount/set", amount: message.amount });
@@ -457,10 +487,39 @@ export const BorrowPositionPageNoDeps = Html.component({
               })
             );
       }
-      case "PressedReview":
-      case "PressedCollateralToggle":
-        // The Borrow Transaction Flow (27) takes the action's Review from here.
-        return $.model;
+      case "PressedReview": {
+        const form = selected();
+        if (form === null) return $.model;
+        const view =
+          form.action.type === "repay"
+            ? repayFormOf(
+                form.current,
+                form.action,
+                $.reads,
+                $.queries,
+                marketId
+              )
+            : withdrawFormOf(form.current, form.action, $.reads, marketId);
+        return view?.canSubmit === true && view.preparation._tag === "Ready"
+          ? review(view.preparation.review)
+          : $.model;
+      }
+      case "PressedCollateralToggle": {
+        const current = held();
+        const action =
+          current === null
+            ? undefined
+            : getBorrowPositionActionDescriptors(current.position).find(
+                (candidate) => candidate.id === message.actionId
+              );
+        const view =
+          current === null || action === undefined
+            ? null
+            : toggleFormOf(current, action);
+        return view?.canSubmit === true && view.preparation._tag === "Ready"
+          ? review(view.preparation.review)
+          : $.model;
+      }
       case "ToggledDetails":
         return $.evolve({ detailsOpen: message.open });
       case "PressedRetry": {
@@ -474,8 +533,10 @@ export const BorrowPositionPageNoDeps = Html.component({
         if (shown._tag !== "Ready" || shown.refreshing) {
           return $.model;
         }
-        // A closed position (e.g. after a full repay) has nothing to manage.
+        // A closed position (e.g. after a full repay) has nothing to manage;
+        // a flow stays, so Complete can show the settled result.
         if (shown.value === null) {
+          if ($.props.flow !== null) return $.model;
           return leave(PositionPageRoute.Positions());
         }
         // A collateral switch has no form, so its link lands on the position.
@@ -542,8 +603,27 @@ export const BorrowPositionPageNoDeps = Html.component({
       },
     });
 
-    // A position that failed to load has no actions to offer: one error,
-    // with its retry, takes the whole page under the trail.
+    // A flow heads its pages itself, in place of the trail and the actions.
+    const flowPage =
+      h.props.flow !== null &&
+      BorrowFlow(h, {
+        key: "flow:MarketPosition",
+        props: {
+          route: h.props.flow,
+          owner: walletScopeFromState(h.reads.wallet.connection),
+        },
+      });
+
+    // A position that failed to load with no flow running has no actions
+    // to offer: one error, with its retry, takes the whole page under the
+    // trail.
+    if (shown._tag === "Failed" && h.props.flow !== null) {
+      return SplitView(h, {
+        secondaryLabel: t("split_view.details"),
+        primary: Stack(h, { gap: 16 }).children(flowPage),
+        secondary: Stack(h, { grow: true, gap: 16 }).children(loadFailed),
+      });
+    }
     if (shown._tag === "Failed") {
       return SplitView(h, {
         secondaryLabel: t("split_view.details"),
@@ -606,7 +686,10 @@ export const BorrowPositionPageNoDeps = Html.component({
 
     return SplitView(h, {
       secondaryLabel: t("split_view.details"),
-      primary: Stack(h, { gap: 16 }).children(header, actions),
+      primary:
+        h.props.flow === null
+          ? Stack(h, { gap: 16 }).children(header, actions)
+          : Stack(h, { gap: 16 }).children(flowPage),
       secondary: Stack(h, { gap: 24 }).children(info),
     });
   },

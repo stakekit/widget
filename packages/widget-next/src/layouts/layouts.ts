@@ -12,6 +12,7 @@ import {
   ActivityActionPage,
   ActivityPage,
 } from "../features/activity/pages.ts";
+import { BorrowFlowRoute } from "../features/borrow-transaction-flow/views.ts";
 import { BorrowPage, BorrowPositionPage } from "../features/borrow/pages.ts";
 import { CompactEarnPage } from "../features/earn/pages.ts";
 import {
@@ -661,6 +662,8 @@ const dashboardPositionPage = (
 const BorrowPositionParams = Schema.Struct({
   marketId: MarketId,
   actionId: Schema.NullOr(BorrowPositionActionKey),
+  /** The route of the position's Borrow flow, which its page draws. */
+  flow: Schema.NullOr(BorrowFlowRoute),
 });
 
 /** A market position route's params; `null` for any other route. */
@@ -669,9 +672,25 @@ const borrowPositionParamsOf = (
 ): typeof BorrowPositionParams.Type | null => {
   switch (route._tag) {
     case "BorrowPosition":
-      return { marketId: route.params.marketId, actionId: null };
+      return { marketId: route.params.marketId, actionId: null, flow: null };
     case "BorrowPositionAction":
-      return route.params;
+      return { ...route.params, flow: null };
+    case "BorrowPositionReview":
+    case "BorrowPositionSteps":
+    case "BorrowPositionComplete":
+      return { marketId: route.params.marketId, actionId: null, flow: route };
+    default:
+      return null;
+  }
+};
+
+/** A Borrow entry flow's route, which the Borrow page draws; null on any other. */
+const borrowEntryFlowOf = (route: DashboardRoute): BorrowFlowRoute | null => {
+  switch (route._tag) {
+    case "BorrowReview":
+    case "BorrowSteps":
+    case "BorrowComplete":
+      return route;
     default:
       return null;
   }
@@ -812,7 +831,7 @@ export const DashboardLayoutNoDeps = Html.component({
       onRevealed: DashboardMessage.RevealedFrame(),
       onExitComplete: DashboardMessage.ExitedPages(),
       drawPage: (page): DashboardPage => {
-        if (page === "borrow") return BorrowPage(h);
+        if (page === "borrow") return BorrowPage(h, borrowEntryFlowOf(route));
         if (page === "position-details") {
           return dashboardPositionPage(h, route, h.props.walletScope);
         }

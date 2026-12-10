@@ -6,10 +6,12 @@ import { Locator, Story } from "effect/ui/testing";
 
 import { TokenAddress } from "#legacy/domain/borrow/ids.ts";
 import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
+import { exactZero } from "#legacy/domain/finance/exact.ts";
 import { TokenBalancesResponse } from "#legacy/domain/finance/models.ts";
 import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
 import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
 
+import { BorrowFlowRoute } from "../../../../../src/features/borrow-transaction-flow/views.ts";
 import { ChangedBorrowPositionIntent } from "../../../../../src/features/borrow/market-position/components/position-entry-key.ts";
 import { BorrowPositionEntryKey } from "../../../../../src/features/borrow/market-position/components/position-entry-key.ts";
 import {
@@ -111,11 +113,31 @@ const page = (
     const s = yield* Story.make(BorrowPositionPageNoDeps, {
       marketId: market.id,
       actionId,
+      flow: null,
     });
     return s
       .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
       .shared(WalletKey, walletShare(connectedWallet()))
       .shared(BorrowPositionEntryKey, { intent })
+      .loaded("positionData", [{ integration, position: account }])
+      .loaded("positionMarkets", [market])
+      .loaded("tokenBalances", balances);
+  });
+
+/** The position's page while its flow's Steps shows in the left column. */
+const flowPage = () =>
+  Effect.gen(function* () {
+    const s = yield* Story.make(BorrowPositionPageNoDeps, {
+      marketId: market.id,
+      actionId: null,
+      flow: BorrowFlowRoute.BorrowPositionSteps({
+        params: { marketId: market.id },
+      }),
+    });
+    return s
+      .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+      .shared(WalletKey, walletShare(connectedWallet()))
+      .shared(BorrowPositionEntryKey, { intent: null })
       .loaded("positionData", [{ integration, position: account }])
       .loaded("positionMarkets", [market])
       .loaded("tokenBalances", balances);
@@ -253,16 +275,106 @@ describe("BorrowPositionPage", () => {
     })
   );
 
-  it.effect("starts nothing on Review until the Borrow flow takes it", () =>
+  it.effect("opens Review of the repayment typed, beside the position", () =>
+    Effect.gen(function* () {
+      const s = yield* page(
+        intentOf(repayId, { _tag: "Repay", amount: "25", repayAll: false })
+      );
+      s.send(BorrowPositionPageMessage.PressedReview())
+        .expectExact(Router.Push)
+        .check(({ pending }) => {
+          const push = pending.at(0);
+          assert.isDefined(push);
+          const { route } = push.command.args as {
+            route: { _tag: string; search: { intake?: { command: unknown } } };
+          };
+          assert.strictEqual(route._tag, "BorrowPositionReview");
+          assert.deepInclude(route.search.intake?.command, {
+            action: "repay",
+            address: owner.address,
+          });
+        })
+        .resolve(Router.Push, "navigated");
+    })
+  );
+
+  it.effect("opens no Review before an amount is typed", () =>
     Effect.gen(function* () {
       const s = yield* page();
-      s.send(BorrowPositionPageMessage.PressedReview())
+      s.send(BorrowPositionPageMessage.PressedReview()).expectNone();
+    })
+  );
+
+  it.effect("opens no Review of a switch the Risk Gate blocks", () =>
+    Effect.gen(function* () {
+      // Its only collateral backs the debt: disabling it is blocked.
+      const s = yield* page();
+      s.send(
+        BorrowPositionPageMessage.PressedCollateralToggle({
+          actionId: disableId,
+        })
+      ).expectNone();
+    })
+  );
+
+  it.effect("opens Review of a collateral switch", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      // Without debt, the collateral backs nothing.
+      s.loaded("positionData", [
+        {
+          integration,
+          position: {
+            ...account,
+            debtBalances: [],
+            totalBorrowedUsd: exactZero(),
+          },
+        },
+      ])
         .send(
           BorrowPositionPageMessage.PressedCollateralToggle({
             actionId: disableId,
           })
         )
-        .expectNone();
+        .expectExact(Router.Push)
+        .check(({ pending }) => {
+          const push = pending.at(0);
+          assert.isDefined(push);
+          const { route } = push.command.args as {
+            route: { search: { intake?: { command: { action: string } } } };
+          };
+          assert.strictEqual(
+            route.search.intake?.command.action,
+            "disableCollateral"
+          );
+        })
+        .resolve(Router.Push, "navigated");
+    })
+  );
+
+  it.effect(
+    "opens the position on Repay from the risk alert while a flow shows",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* flowPage();
+        s.send(BorrowPositionPageMessage.PressedRiskRepay())
+          .expectExact(
+            Router.Push.make({
+              route: {
+                _tag: "BorrowPositionAction",
+                params: { marketId: market.id, actionId: repayId },
+                search: {},
+              },
+            } as never)
+          )
+          .resolve(Router.Push, "navigated");
+      })
+  );
+
+  it.effect("keeps a flow's Complete on a position the action closed", () =>
+    Effect.gen(function* () {
+      const s = yield* flowPage();
+      s.loaded("positionData", []).expectNone();
     })
   );
 
@@ -294,6 +406,7 @@ describe("BorrowPositionPage", () => {
       const s = yield* Story.make(BorrowPositionPageNoDeps, {
         marketId: market.id,
         actionId: disableId,
+        flow: null,
       });
       s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
         .shared(WalletKey, walletShare(connectedWallet()))
@@ -337,6 +450,7 @@ describe("BorrowPositionPage view", () => {
     const s = yield* HtmlScene.make(BorrowPositionPageNoDeps, {
       marketId: market.id,
       actionId: null,
+      flow: null,
     });
     return s
       .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))

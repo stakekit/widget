@@ -1,49 +1,16 @@
-import type { ActionCommand } from "#legacy/domain/borrow/action-command.ts";
 import type { ActionMetadata } from "#legacy/domain/borrow/action.ts";
-import type { BorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import type {
-  RiskGateBlockReason,
-  RiskGateVerdict,
-  RiskGateWarning,
-} from "#legacy/domain/borrow/risk-gate.ts";
+import type { RiskGateBlockReason } from "#legacy/domain/borrow/risk-gate.ts";
 import { exactDecimal } from "#legacy/domain/finance/exact.ts";
 
+import type {
+  BorrowReview,
+  BorrowReviewSummary,
+} from "../../../domain/borrow-flow/review-intake.ts";
+
+type BorrowTransactionFlowSummary = typeof BorrowReviewSummary.Type;
+
 export type BorrowConstraintWarning =
-  | "AmountExceedsAvailableLiquidity"
-  | "AmountExceedsPositionBalance"
-  | "AmountExceedsWalletBalance"
-  | "ProjectedDebtBelowMarketMinimum"
-  | "RemainingDebtBelowMarketMinimum"
-  | RiskGateWarning;
-
-type BorrowReviewCommon = {
-  readonly marketLabel: string;
-  readonly network: BorrowNetwork;
-  readonly providerName: string;
-  readonly warnings: ReadonlyArray<BorrowConstraintWarning>;
-};
-
-type AvailableBorrowReviewRisk = {
-  readonly currentHealthFactor?: string;
-  readonly currentLtv?: string;
-  readonly maxLtv?: string;
-  readonly projectedHealthFactor?: string;
-  readonly projectedLtv: string;
-  readonly riskStatus: "available";
-};
-
-type UnavailableBorrowReviewRisk = {
-  readonly riskStatus: "unavailable";
-};
-
-type BorrowReviewRisk = AvailableBorrowReviewRisk | UnavailableBorrowReviewRisk;
-
-type OpenPositionReviewFinancials = {
-  readonly existingCollateralUsd: string;
-  readonly existingDebtUsd: string;
-  readonly projectedCollateralUsd: string;
-  readonly projectedDebtUsd: string;
-};
+  BorrowTransactionFlowSummary["warnings"][number];
 
 /** The requested borrow is net; debt opens at the gross principal. */
 type BorrowReviewOrigination = {
@@ -52,59 +19,11 @@ type BorrowReviewOrigination = {
   readonly originationFeeAmount: string;
 };
 
-type BorrowTransactionFlowSummary = BorrowReviewCommon &
-  BorrowReviewRisk &
-  (
-    | (OpenPositionReviewFinancials &
-        BorrowReviewOrigination & {
-          readonly action: "borrow";
-          readonly borrowAmount: string;
-          readonly loanTokenSymbol: string;
-        })
-    | (OpenPositionReviewFinancials &
-        BorrowReviewOrigination & {
-          readonly action: "borrowAndSupply";
-          readonly borrowAmount: string;
-          readonly collateralAmount: string;
-          readonly collateralFeeAmount: string;
-          readonly collateralTokenSymbol: string;
-          readonly effectiveCollateralAmount: string;
-          readonly loanTokenSymbol: string;
-        })
-    | (OpenPositionReviewFinancials & {
-        readonly action: "supply";
-        readonly collateralAmount: string;
-        readonly collateralFeeAmount: string;
-        readonly collateralTokenSymbol: string;
-        readonly effectiveCollateralAmount: string;
-      })
-    | {
-        readonly action: "repay";
-        readonly borrowAmount: string;
-        readonly existingDebtUsd: string;
-        readonly loanTokenSymbol: string;
-        readonly projectedDebtUsd: string;
-      }
-    | {
-        readonly action: "withdraw";
-        readonly collateralAmount: string;
-        readonly collateralTokenSymbol: string;
-        readonly existingCollateralUsd: string;
-        readonly projectedCollateralUsd: string;
-      }
-    | {
-        readonly action: "disableCollateral" | "enableCollateral";
-        readonly collateralTokenSymbol: string;
-        readonly existingCollateralUsd: string;
-      }
-  );
-
-export type BorrowTransactionFlowReview = {
-  readonly command: ActionCommand;
-  /** The Risk Gate's verdict at preparation; Review never re-derives it. */
-  readonly riskVerdict: RiskGateVerdict;
-  readonly summary: BorrowTransactionFlowSummary;
-};
+/**
+ * A prepared action as Review shows and confirms it; its Risk Gate verdict
+ * is the one at preparation, which Review never re-derives.
+ */
+export type BorrowTransactionFlowReview = BorrowReview;
 
 export const getBorrowTransactionFlowAmountLabelKey = (
   action: BorrowTransactionFlowSummary["action"]

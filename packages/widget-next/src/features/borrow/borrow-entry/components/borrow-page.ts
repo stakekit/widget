@@ -1,9 +1,10 @@
 import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { decodeTokenId, MarketId, TokenId } from "#legacy/domain/borrow/ids.ts";
+import { exactDecimal } from "#legacy/domain/finance/exact.ts";
 import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
 import {
@@ -11,6 +12,7 @@ import {
   formatTokenAmount,
 } from "#legacy/shared/lib/number-format.ts";
 
+import { BorrowEntryReviewIntake } from "../../../../domain/borrow-flow/review-intake.ts";
 import { BorrowIntegrations } from "../../../../queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../../queries/borrow-markets/borrow-markets.ts";
 import {
@@ -22,6 +24,12 @@ import { TokenBalances } from "../../../../queries/token-balances/token-balances
 import type { WidgetConfig } from "../../../../services/config/widget-config.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import { EmptyState, Notice, SplitView, Stack } from "../../../../ui/index.ts";
+import { getBorrowReviewTrackingProperties } from "../../../borrow-transaction-flow/index.ts";
+import {
+  BorrowFlow,
+  BorrowFlowRoute,
+  borrowEntryReviewIntakeOf,
+} from "../../../borrow-transaction-flow/views.ts";
 import { trackEvent, trackPage } from "../../../tracking/views.ts";
 import type { WalletShare } from "../../../wallet/index.ts";
 import { WalletKey } from "../../../wallet/views.ts";
@@ -45,9 +53,10 @@ import {
   borrowFormOf,
   changedBorrowForm,
 } from "../model/borrow-form.ts";
+import { borrowFlowDetailsOf } from "../model/flow-details.ts";
 import { BorrowEntryKey, ChangedBorrowForm } from "./borrow-entry-key.ts";
 import { collateralSelect } from "./collateral-select.ts";
-import { borrowEntryDetails } from "./details-panel.ts";
+import { borrowEntryDetails, borrowMarketDetails } from "./details-panel.ts";
 import { borrowFormDetails } from "./form-details.ts";
 import { marketSelect } from "./market-select.ts";
 import { BorrowNetworkRecovery, borrowConnectCta } from "./network-recovery.ts";
@@ -69,6 +78,7 @@ export const BorrowPageMessage = UiSchema.TaggedEnum({
   PressedRetryCatalog: {},
   SettledMarkets: {},
   PressedReview: {},
+  ShowedReview: { intake: Schema.toType(BorrowEntryReviewIntake) },
 });
 type BorrowPageMessage = typeof BorrowPageMessage.Type;
 
@@ -158,6 +168,11 @@ const BorrowPageModel = Schema.Struct({
   /** Whether the collateral balance shows at full precision. */
   balanceExpanded: Schema.Boolean,
   closedSections: Schema.Array(DetailsSectionSchema),
+  /**
+   * What the flow's Review started from: the market its details describe
+   * while the flow shows, never the form's current selection.
+   */
+  flowIntake: Schema.NullOr(Schema.toType(BorrowEntryReviewIntake)),
 });
 
 /** Loads the entry's markets and integrations again after they failed. */
@@ -175,10 +190,15 @@ export class RetryBorrowCatalog extends Command.Service<RetryBorrowCatalog>()(
  * The Borrow page (spec §4): the entry form beside the details of its
  * market, once a wallet is on a Borrow network; otherwise what gets it
  * there. The form's state is the Borrow entry owner's, which the page sends
- * each change.
+ * each change. On a Borrow flow's route the flow takes the form's place,
+ * beside the market it started on.
  */
 export const BorrowEntryPageNoDeps = Html.component({
   name: "BorrowEntryPage",
+  props: Schema.Struct({
+    /** The Borrow flow's route; null on the form's. */
+    flow: Schema.NullOr(BorrowFlowRoute),
+  }),
   model: BorrowPageModel,
   message: BorrowPageMessage,
   reads: {
@@ -229,12 +249,21 @@ export const BorrowEntryPageNoDeps = Html.component({
     },
   },
 }).make({
-  init: () => ({
+  init: ($) => ({
     sheet: null,
     query: "",
     balanceExpanded: false,
     closedSections: [],
+    flowIntake:
+      $.props.flow === null ? null : borrowEntryReviewIntakeOf($.props.flow),
   }),
+  onPropsChange: (props) => {
+    const intake =
+      props.flow === null ? null : borrowEntryReviewIntakeOf(props.flow);
+    return intake === null
+      ? undefined
+      : BorrowPageMessage.ShowedReview({ intake });
+  },
   update: ($, message) => {
     const borrowScope = borrowScopeOf(
       $.reads.instance.configuration,
@@ -359,12 +388,47 @@ export const BorrowEntryPageNoDeps = Html.component({
           ? $.model
           : $.send(BorrowEntryKey, ChangedBorrowForm.make({ form }));
       }
-      case "PressedReview":
-        // The Borrow Transaction Flow (27) takes the form's intake from here.
-        return $.model;
+      case "PressedReview": {
+        const current = view();
+        const preparation = current?.preparation;
+        if (
+          current === null ||
+          !current.isActionReady ||
+          preparation?._tag !== "Ready" ||
+          current.selectedMarket === null
+        ) {
+          return $.model;
+        }
+        // The flow checks on arrival that this wallet still owns the intake.
+        return $.run(
+          Router.push(
+            BorrowFlowRoute,
+            BorrowFlowRoute.BorrowReview({
+              search: {
+                intake: {
+                  review: preparation.review,
+                  details: {
+                    collateralToken: current.selectedCollateralToken,
+                    integration: current.selectedIntegration,
+                    market: current.selectedMarket,
+                  },
+                },
+              },
+            })
+          ).pipe(Command.asNoop)
+        ).run(
+          trackEvent(
+            "borrowReviewClicked",
+            getBorrowReviewTrackingProperties(preparation.review)
+          )
+        );
+      }
+      case "ShowedReview":
+        return $.evolve({ flowIntake: message.intake });
     }
   },
-  subscriptions: () => [trackPage("borrow")],
+  // The form's page view; a flow reports its own pages.
+  subscriptions: ({ props }) => [props.flow === null && trackPage("borrow")],
   view: (h, model) => {
     const { instance, wallet } = h.reads;
     const { configuration, translator } = instance;
@@ -374,6 +438,32 @@ export const BorrowEntryPageNoDeps = Html.component({
       configuration.initialChain
     );
     const borrowScope = borrowScopeOf(configuration, wallet);
+    const { flow } = h.props;
+    if (flow !== null) {
+      return SplitView(h, {
+        secondaryLabel: t("split_view.details"),
+        primary: Stack(h, { gap: 8, grow: true }).children(
+          BorrowFlow(h, {
+            key: "flow:BorrowEntry",
+            props: {
+              route: flow,
+              owner: walletScopeFromState(wallet.connection),
+            },
+          })
+        ),
+        secondary: flowDetails(h, {
+          configuration,
+          translator,
+          intake: model.flowIntake,
+          queries: h.queries,
+          sections: {
+            closed: model.closedSections,
+            onToggle: (section, open) =>
+              BorrowPageMessage.ToggledDetails({ section, open }),
+          },
+        }),
+      });
+    }
     const view =
       walletView.status === "ready" && borrowScope !== undefined
         ? entryView(borrowScope, h.reads, h.queries)
@@ -430,6 +520,50 @@ export const BorrowEntryPageNoDeps = Html.component({
     });
   },
 });
+
+/**
+ * The details beside a Borrow flow: the market it started on, as the live
+ * catalog has it, with the max LTV the flow projected so they read the same
+ * limit as Review's LTV meter.
+ */
+const flowDetails = (
+  h: Html.H<BorrowPageMessage>,
+  {
+    configuration,
+    translator,
+    intake,
+    queries,
+    sections,
+  }: Readonly<{
+    configuration: WidgetConfig;
+    translator: Translator;
+    intake: BorrowEntryReviewIntake | null;
+    queries: Pick<Results, "markets" | "integrations">;
+    sections: Parameters<
+      typeof borrowMarketDetails<BorrowPageMessage>
+    >[1]["sections"];
+  }>
+) => {
+  if (intake === null) return null;
+  const { summary } = intake.review;
+  const details = borrowFlowDetailsOf(
+    intake.details,
+    AsyncResult.isSuccess(queries.markets) ? queries.markets.value : null,
+    AsyncResult.isSuccess(queries.integrations)
+      ? queries.integrations.value
+      : null
+  );
+  return borrowMarketDetails(h, {
+    configuration,
+    translator,
+    ...details,
+    projectedMaxLtv:
+      summary.riskStatus === "available" && summary.maxLtv !== undefined
+        ? exactDecimal(summary.maxLtv)
+        : undefined,
+    sections,
+  });
+};
 
 /** The entry form, once its wallet is on a Borrow network. */
 const borrowForm = (

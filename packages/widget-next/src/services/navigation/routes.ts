@@ -10,6 +10,10 @@ import { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
 import { ActionId, YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
 
+import {
+  BorrowEntryReviewIntakeSearch,
+  BorrowPositionReviewIntakeSearch,
+} from "../../domain/borrow-flow/review-intake.ts";
 import { EnterReviewIntakeSearch } from "../../domain/yield-flow/enter-review-intake.ts";
 import { ExitReviewIntakeSearch } from "../../domain/yield-flow/exit-review-intake.ts";
 import { ManageReviewIntakeSearch } from "../../domain/yield-flow/manage-review-intake.ts";
@@ -96,14 +100,19 @@ export const yieldRoutes = {
 /** Borrow's routes, for Layouts wide enough for Borrow. */
 export const borrowRoutes = {
   Borrow: Route.make("/borrow"),
-  BorrowReview: Route.make("/borrow/review"),
+  /** The Borrow entry's Review; `intake` is what the form submitted. */
+  BorrowReview: Route.make("/borrow/review", {
+    search: { intake: Schema.optional(BorrowEntryReviewIntakeSearch) },
+  }),
   BorrowSteps: Route.make("/borrow/steps"),
   BorrowComplete: Route.make("/borrow/complete"),
   BorrowPosition: Route.make("/positions/borrow/:marketId", {
     params: borrowPosition,
   }),
+  /** A market position action's Review; `intake` is what its form submitted. */
   BorrowPositionReview: Route.make("/positions/borrow/:marketId/review", {
     params: borrowPosition,
+    search: { intake: Schema.optional(BorrowPositionReviewIntakeSearch) },
   }),
   BorrowPositionSteps: Route.make("/positions/borrow/:marketId/steps", {
     params: borrowPosition,

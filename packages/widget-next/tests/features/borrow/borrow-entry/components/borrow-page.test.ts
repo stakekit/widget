@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { Component } from "effect/ui";
+import { Component, Router } from "effect/ui";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import { base, mainnet } from "viem/chains";
@@ -80,7 +80,7 @@ const connected = walletShare(connectedWallet());
 /** The page for a wallet on Ethereum with Borrow on, its reads loaded. */
 const page = (form: BorrowFormState | null = null) =>
   Effect.gen(function* () {
-    const s = yield* Story.make(BorrowEntryPageNoDeps, {});
+    const s = yield* Story.make(BorrowEntryPageNoDeps, { flow: null });
     return s
       .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
       .shared(WalletKey, connected)
@@ -196,10 +196,65 @@ describe("BorrowEntryPage", () => {
   );
 });
 
+describe("BorrowEntryPage Review", () => {
+  const ready = formWith({
+    borrowAmount: "25",
+    collateralAmount: "1",
+    selectedCollateralTokenId: weth,
+    selectedMarketId: market.id,
+  });
+
+  it.effect(
+    "opens Review of the form's borrow with its market, and tracks it",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(ready);
+        s.send(BorrowPageMessage.PressedReview())
+          .expectExact(Router.Push, TrackEvent)
+          .check(({ pending }) => {
+            const push = pending.find(
+              (entry) => entry.command.name === Router.Push.key
+            );
+            assert.isDefined(push);
+            const { route } = push.command.args as {
+              route: {
+                _tag: string;
+                search: {
+                  intake?: {
+                    review: { command: { action: string } };
+                    details: { market: { id: string } };
+                  };
+                };
+              };
+            };
+            assert.strictEqual(route._tag, "BorrowReview");
+            // The API's borrow supplies the collateral with it.
+            assert.strictEqual(
+              route.search.intake?.review.command.action,
+              "borrow"
+            );
+            assert.strictEqual(
+              route.search.intake?.details.market.id,
+              market.id
+            );
+          })
+          .resolve(Router.Push, "navigated")
+          .resolve(TrackEvent, Component.noop);
+      })
+  );
+
+  it.effect("opens no Review before the form is ready", () =>
+    Effect.gen(function* () {
+      const s = yield* page();
+      s.send(BorrowPageMessage.PressedReview()).expectNone();
+    })
+  );
+});
+
 describe("BorrowEntryPage view", () => {
   it.effect("shows the form beside its market's details", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, {});
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
       s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
         .shared(WalletKey, connected)
         .shared(BorrowEntryKey, {
@@ -226,7 +281,7 @@ describe("BorrowEntryPage view", () => {
 
   it.effect("asks for a wallet while none is connected", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, {});
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
       s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
         .shared(WalletKey, walletShare(disconnectedNormalizedWalletState))
         .shared(BorrowEntryKey, { form: null })
@@ -237,7 +292,7 @@ describe("BorrowEntryPage view", () => {
 
   it.effect("offers the way back to a Borrow network", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, {});
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
       s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
         .shared(
           WalletKey,

@@ -92,6 +92,9 @@ const hookTestIds: Readonly<Record<string, string>> = {
   "chain-modal-container": "wallet-chain-trigger",
   "account-modal-container": "wallet-account-trigger",
   header: "header",
+  "borrow-steps-page": "borrow-steps",
+  "borrow-steps-retry": "borrow-steps-retry",
+  "borrow-complete-page": "borrow-complete",
 };
 
 const nextFrame = () => {

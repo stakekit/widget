@@ -6,7 +6,7 @@ export {
   type LtvMeter,
   type RiskValueTone,
   riskBandMeterTone,
-  riskBandValueTone,
   riskValueTone,
   toLtvMeter,
 } from "./model/risk-display.ts";
+export { getBorrowReviewTrackingProperties } from "./model/session.ts";

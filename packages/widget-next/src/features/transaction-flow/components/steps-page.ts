@@ -57,8 +57,13 @@ export const TransactionFlowStepsPage = <M, R = never>(
   h: Html.H<M>,
   {
     translator,
+    testId = "yield-steps",
+    retryTestId,
+    header,
     title,
+    caption,
     notice,
+    status,
     rows,
     numbered,
     error,
@@ -72,10 +77,20 @@ export const TransactionFlowStepsPage = <M, R = never>(
     leave,
   }: Readonly<{
     translator: Translator;
+    /** The page's `data-testid`. */
+    testId?: string | undefined;
+    /** The Retry button's `data-testid`. */
+    retryTestId?: string | undefined;
+    /** Above the heading, such as the flow's breadcrumb with its back button. */
+    header?: View.Input<M, R>;
     /** The flow's heading. */
     title: string;
+    /** Under the heading, such as where the action runs. */
+    caption?: string | undefined;
     /** What the flow adds over the steps, such as a notice its host asks for. */
     notice?: View.Input<M, R>;
+    /** Under the steps, such as what the flow prepares between them. */
+    status?: View.Input<M, R>;
     rows: ReadonlyArray<TransactionFlowStepsRow>;
     /** Unnumbered steps show no index. */
     numbered: boolean;
@@ -128,9 +143,15 @@ export const TransactionFlowStepsPage = <M, R = never>(
       })),
   }));
 
-  return PageContainer(h, { testId: "yield-steps" }).children(
+  return PageContainer(h, { testId }).children(
     Stack(h, { gap: 16 }).children(
-      Text(h, { variant: "title", as: "h1" }).children(title),
+      header,
+      caption === undefined
+        ? Text(h, { variant: "title", as: "h1" }).children(title)
+        : Stack(h, { gap: 4 }).children(
+            Text(h, { variant: "title", as: "h1" }).children(title),
+            Text(h, { as: "p", tone: "muted" }).children(caption)
+          ),
       notice,
       steps.length > 0 &&
         TransactionSteps(h, {
@@ -139,7 +160,8 @@ export const TransactionFlowStepsPage = <M, R = never>(
           wallet,
           summary,
           details,
-        })
+        }),
+      status
     ),
     Stack(h, { gap: 12 }).children(
       onRetry !== null &&
@@ -148,6 +170,7 @@ export const TransactionFlowStepsPage = <M, R = never>(
           variant: "primary",
           size: "cta",
           onPress: onRetry,
+          testId: retryTestId,
         }),
       PageCtaButton(h, {
         cta:
