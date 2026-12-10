@@ -1,25 +1,35 @@
-import { Cause, Option, Schema } from "effect";
+import { describe, expect, it, vi } from "@effect/vitest";
+import { Cause, Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { describe, expect, it } from "vitest";
 
 import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
 import { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import { ValidatorAddress } from "#legacy/domain/identity/identifiers.ts";
+import type { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
 import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
 
 import {
   enrichedFeed,
+  enrichmentQueries,
   type EnrichmentResults,
   feedArgs,
   filterOptionsOf,
 } from "../../../../src/features/activity/components/activity-source.ts";
 import type { ActivityHistoryEntry } from "../../../../src/features/activity/model/activity-action.ts";
 import {
+  ValidatorsAtAddresses,
+  validatorsAtAddressesArgs,
+} from "../../../../src/queries/validator-directory/validator-directory.ts";
+import {
   yieldApiActionFixture,
   yieldApiValidatorFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
-import { unreachable } from "../../../support/queries.ts";
+import {
+  queryTestLayer,
+  unreachable,
+  yieldResourceSourceLayer,
+} from "../../../support/queries.ts";
 import { connectedWallet } from "../../../support/wallet.ts";
 
 const scope = walletScopeFromState(connectedWallet())!;
@@ -126,7 +136,7 @@ describe("Activity feed rows", () => {
         rawArguments: { validatorAddress: address },
       }),
     };
-    const args = { address, status: null, yieldId: staking.id };
+    const args = { addresses: [address], status: null, yieldId: staking.id };
     const pending = enrichedFeed(
       feed([pageOf([staked], false)]),
       scope,
@@ -243,3 +253,55 @@ describe("Activity filter chips", () => {
     ).toBe(true);
   });
 });
+
+describe("Activity's validator lookups", () => {
+  it.effect(
+    "ask the directory once for a validator Review looks up as well",
+    () => {
+      const address = ValidatorAddress.make("0xvalidator");
+      const staked: ActivityHistoryEntry = {
+        _tag: "yield",
+        action: yieldApiActionFixture({
+          id: "a1",
+          yieldId: staking.id,
+          rawArguments: { validatorAddress: address },
+        }),
+      };
+      const listValidators = vi.fn<ListValidators>((request) =>
+        Effect.succeed({
+          items: [],
+          limit: request.limit,
+          offset: request.offset,
+          total: 0,
+        })
+      );
+      const { validators } = enrichmentQueries(
+        (entries: ReadonlyArray<ActivityHistoryEntry>) => entries
+      );
+      return Effect.gen(function* () {
+        for (const args of validators.args([staked])) {
+          yield* validators.queryMany.get(args);
+        }
+        // Review's batch of the same address, as its page reads it.
+        for (const batch of validatorsAtAddressesArgs({
+          addresses: [address],
+          status: null,
+          yieldId: staking.id,
+        })) {
+          yield* ValidatorsAtAddresses.get(batch);
+        }
+        expect(listValidators).toHaveBeenCalledOnce();
+      }).pipe(
+        Effect.provide(
+          queryTestLayer(
+            ValidatorsAtAddresses.layer.pipe(
+              Layer.provide(yieldResourceSourceLayer({ listValidators }))
+            )
+          )
+        )
+      );
+    }
+  );
+});
+
+type ListValidators = YieldResourceSource["Service"]["listValidators"];

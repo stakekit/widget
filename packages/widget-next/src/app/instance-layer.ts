@@ -58,7 +58,6 @@ import { TokenPrices } from "../queries/token-prices/token-prices.ts";
 import {
   PreferredValidators,
   Validators,
-  ValidatorsAtAddress,
   ValidatorsAtAddresses,
 } from "../queries/validator-directory/validator-directory.ts";
 import { WidgetHealth } from "../queries/widget-health/widget-health.ts";
@@ -124,7 +123,6 @@ export const instanceLayer = (() => {
     TokenBalances.layer,
     TokenPrices.layer,
     Validators.layer,
-    ValidatorsAtAddress.layer,
     ValidatorsAtAddresses.layer,
     WidgetHealth.layer,
     YieldDirectory.layer,

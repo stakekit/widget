@@ -18,7 +18,6 @@ import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation
 import {
   PreferredValidators,
   Validators,
-  ValidatorsAtAddress,
   ValidatorsAtAddresses,
   validatorsArgs,
   validatorsAtAddressesArgs,
@@ -70,7 +69,6 @@ const provideValidators = (listValidators: ListValidators) =>
       Layer.mergeAll(
         Validators.layer,
         PreferredValidators.layer,
-        ValidatorsAtAddress.layer,
         ValidatorsAtAddresses.layer
       ).pipe(Layer.provide(yieldResourceSourceLayer({ listValidators })))
     )
@@ -237,14 +235,14 @@ describe("PreferredValidators", () => {
   });
 });
 
-describe("ValidatorsAtAddress", () => {
+describe("ValidatorsAtAddresses at one address", () => {
   const resolve = (
     listValidators: ListValidators,
     address: string,
     status: "active" | null
   ) =>
-    ValidatorsAtAddress.get({
-      address: ValidatorAddress.make(address),
+    ValidatorsAtAddresses.get({
+      addresses: [ValidatorAddress.make(address)],
       status,
       yieldId,
     }).pipe(

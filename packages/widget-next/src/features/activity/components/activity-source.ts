@@ -26,7 +26,10 @@ import {
 } from "../../../queries/activity-history/activity-history.ts";
 import { BorrowIntegrations } from "../../../queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../queries/borrow-markets/borrow-markets.ts";
-import { ValidatorsAtAddress } from "../../../queries/validator-directory/validator-directory.ts";
+import {
+  ValidatorsAtAddresses,
+  validatorsAtAddressesArgs,
+} from "../../../queries/validator-directory/validator-directory.ts";
 import {
   enrichedYieldOpportunity,
   YieldOpportunity,
@@ -226,17 +229,24 @@ const yieldIdsOf = (entries: ReadonlyArray<ActivityHistoryEntry>) => [
   ),
 ];
 
+/**
+ * One lookup per validator an action names, so each row's fact settles on
+ * its own: the one-address batch a Review of that validator reads too.
+ */
 const validatorArgsOf = (entries: ReadonlyArray<ActivityHistoryEntry>) => {
-  const args = new Map<
-    string,
-    Query.Args<typeof ValidatorsAtAddress> & { status: null }
-  >();
+  const args = new Map<string, Query.Args<typeof ValidatorsAtAddresses>>();
   for (const entry of entries) {
     if (entry._tag !== "yield") continue;
+    const { yieldId } = entry.action;
     for (const address of getActionValidatorAddresses(entry.action) ?? []) {
       // A past action can name a validator that is no longer active.
-      const key = { address, status: null, yieldId: entry.action.yieldId };
-      args.set(validatorFactKey(key), key);
+      for (const batch of validatorsAtAddressesArgs({
+        addresses: [address],
+        status: null,
+        yieldId,
+      })) {
+        args.set(validatorFactKey({ address, yieldId }), batch);
+      }
     }
   }
   return [...args.values()];
@@ -265,7 +275,7 @@ export const enrichmentQueries = <I, M = never>(
     onChange,
   },
   validators: {
-    queryMany: ValidatorsAtAddress,
+    queryMany: ValidatorsAtAddresses,
     args: (input: I) => validatorArgsOf(entriesOf(input)),
     onChange,
   },
@@ -288,7 +298,7 @@ export const enrichmentQueries = <I, M = never>(
 export type EnrichmentResults = Readonly<{
   providers: ResultOf<typeof YieldProviders>;
   yields: Many<typeof YieldOpportunity>;
-  validators: Many<typeof ValidatorsAtAddress>;
+  validators: Many<typeof ValidatorsAtAddresses>;
   borrowMarkets: Many<typeof BorrowMarkets>;
   borrowIntegrations: ResultOf<typeof BorrowIntegrations>;
 }>;
@@ -318,8 +328,9 @@ const enrichmentFacts = (results: EnrichmentResults) => {
   const knownValidators = new Set<string>();
   for (const { args, result } of results.validators) {
     const known = settled(result);
-    if (Option.isNone(known)) continue;
-    const key = validatorFactKey(args);
+    const [address] = args.addresses;
+    if (Option.isNone(known) || address === undefined) continue;
+    const key = validatorFactKey({ address, yieldId: args.yieldId });
     knownValidators.add(key);
     // An action names an address; its first listing stands for it.
     const first = known.value?.[0];

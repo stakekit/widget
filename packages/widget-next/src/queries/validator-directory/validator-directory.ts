@@ -214,41 +214,6 @@ const listedAt = (
   );
 };
 
-/**
- * The validators at exactly this address on the directory's first page, one
- * per subnet where the network has subnets; none when it lists none there.
- */
-export class ValidatorsAtAddress extends Query.Service<ValidatorsAtAddress>()(
-  "@stakekit/widget-next/queries/ValidatorsAtAddress",
-  {
-    args: {
-      address: ValidatorAddress,
-      status: ValidatorStatus,
-      yieldId: YieldId,
-    },
-    success: Schema.Array(Validator),
-    error: ApiReadError,
-    staleTime,
-    reactivityKeys,
-  }
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const source = yield* YieldResourceSource;
-      return ({ address, status, yieldId }) =>
-        source
-          .listValidators({
-            addresses: [address],
-            limit: API_MAX_PAGE_SIZE,
-            offset: 0,
-            yieldId,
-            ...(status ? { status } : {}),
-          })
-          .pipe(Effect.map((page) => listedAt([address], page.items ?? [])));
-    })
-  );
-}
-
 const ValidatorsAtAddressesArgs = Schema.Struct({
   addresses: Schema.Array(ValidatorAddress),
   status: ValidatorStatus,
@@ -273,7 +238,8 @@ export const validatorsAtAddressesArgs = ({
 /**
  * Every page of the validators at exactly a batch's addresses, one per
  * subnet where the network has subnets, in the directory's order. Make the
- * batches with `validatorsAtAddressesArgs`.
+ * batches with `validatorsAtAddressesArgs`: one address alone (an Activity
+ * row's validator) is a batch of one, the same entry any batch of it is.
  */
 export class ValidatorsAtAddresses extends Query.Service<ValidatorsAtAddresses>()(
   "@stakekit/widget-next/queries/ValidatorsAtAddresses",

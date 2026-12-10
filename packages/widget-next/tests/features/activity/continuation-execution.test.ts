@@ -35,7 +35,6 @@ import {
 } from "../../../src/queries/activity-history/activity-history.ts";
 import { BorrowIntegrations } from "../../../src/queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../src/queries/borrow-markets/borrow-markets.ts";
-import { ValidatorsAtAddress } from "../../../src/queries/validator-directory/validator-directory.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
@@ -115,7 +114,6 @@ const activityQueries = Layer.mergeAll(
   ),
   ActivityAction.toLayer(unread("ActivityAction")),
   BorrowActivityAction.toLayer(unread("BorrowActivityAction")),
-  ValidatorsAtAddress.toLayer(unread("ValidatorsAtAddress")),
   BorrowMarkets.toLayer(unread("BorrowMarkets")),
   BorrowIntegrations.toLayer(unread("BorrowIntegrations"))
 );
