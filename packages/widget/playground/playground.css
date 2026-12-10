@@ -213,6 +213,30 @@ body[data-theme="light"] .pg-chain-picker {
   color: #333333;
 }
 
+/* The host's own footer action: a quiet outlined button in the page's text
+ * color, as a host would style it (the Widget does not style slotted content). */
+.pg-footer button {
+  appearance: none;
+  padding: 8px 14px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font:
+    600 14px / 1 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+
+.pg-footer button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.pg-footer button:focus-visible {
+  outline: 2px solid color-mix(in srgb, currentColor 60%, transparent);
+  outline-offset: 2px;
+}
+
 .pg-log {
   box-sizing: border-box;
   max-width: 960px;
