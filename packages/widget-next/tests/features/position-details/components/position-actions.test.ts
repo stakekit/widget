@@ -1,11 +1,18 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, HashMap, Schema } from "effect";
 import { Component, Route, Router } from "effect/ui";
-import { Story } from "effect/ui/testing";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
 
 import { EarnPosition } from "#legacy/domain/earn/balance.ts";
+import { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
+import { ConfidentialTokenBalanceKey } from "#legacy/domain/earn/confidential-balance.ts";
 import { EarnValidator } from "#legacy/domain/earn/validator.ts";
+import { TokenBalance } from "#legacy/domain/finance/models.ts";
+import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
 import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
+import { Token, tokenString } from "#legacy/domain/token/token.ts";
+import { EvmChainIds } from "#legacy/domain/wallet/chain-ids.ts";
 
 import {
   PositionActions,
@@ -14,8 +21,12 @@ import {
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { ConfidentialEntryBalance } from "../../../../src/features/yield-entry/views.ts";
 import { yieldRoutes } from "../../../../src/services/navigation/routes.ts";
 import {
+  confidentialFixture,
+  confidentialYieldFixture,
+  yieldApiCampaignDtoFixture,
   yieldApiValidatorFixture,
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
@@ -67,6 +78,26 @@ const everstake = Schema.decodeSync(EarnValidator)(
 );
 
 const token = stakingYield.token;
+
+/** A confidential vault entered with USDC or its confidential wrapper. */
+const vault = confidentialYieldFixture({
+  inputTokens: [confidentialFixture.usdc, confidentialFixture.cUsdc],
+});
+const cUsdc = Schema.decodeSync(Token)(confidentialFixture.cUsdc);
+const owner = Schema.decodeSync(WalletAddress)(connectedWallet().address);
+/** One USDC deposited in the vault, its shares in the clear. */
+const vaultPosition = Schema.decodeSync(EarnPosition)({
+  balances: [
+    yieldBalanceFixture({
+      amount: "1",
+      amountUsd: "1",
+      token: confidentialFixture.usdc,
+      type: "active",
+    }),
+  ],
+  outputTokenBalance: null,
+  yieldId: vault.id,
+});
 
 /** Two ETH staked, with rewards to claim. */
 const claimablePosition = Schema.decodeSync(EarnPosition)({
@@ -136,7 +167,8 @@ const jailedProps: Component.Props<typeof PositionActions> = {
 const actions = (
   input: Component.Props<typeof PositionActions>,
   integration: typeof stakingYield,
-  position: typeof claimablePosition
+  position: typeof claimablePosition,
+  campaigns: ReadonlyArray<YieldCampaign> = []
 ) =>
   Effect.gen(function* () {
     const s = yield* Story.make(PositionActions, input);
@@ -145,7 +177,7 @@ const actions = (
       .shared(WalletKey, walletShare(connectedWallet()))
       .loaded("opportunity", integration)
       .loaded("providers", new Map())
-      .loaded("campaigns", [])
+      .loaded("campaigns", campaigns)
       .loaded("handles", new Map())
       .loaded("positions", { items: [position] })
       .keepPending("prices")
@@ -159,6 +191,7 @@ const isReviewRoute = Schema.is(
   Route.union({
     PositionManageReview: yieldRoutes.PositionManageReview,
     PositionExitReview: yieldRoutes.PositionExitReview,
+    PositionStakeReview: yieldRoutes.PositionStakeReview,
   })
 );
 
@@ -301,5 +334,365 @@ describe("PositionActions", () => {
       const s = yield* actions(props, stakingYield, claimablePosition);
       s.send(Msg.PressedReveal()).emitted({ _tag: "PressedReveal" });
     })
+  );
+});
+
+/** A campaign running on the staking yield at `campaignNow`. */
+const campaign = Schema.decodeUnknownSync(YieldCampaign)(
+  yieldApiCampaignDtoFixture({ yieldId: stakingYield.id })
+);
+const campaignNow = DateTime.makeUnsafe("2026-12-14T00:00:00.000Z");
+
+/** The wallet's scan: ten of the yield's token. */
+const tenOfYieldToken = Schema.decodeUnknownSync(Schema.Array(TokenBalance))([
+  {
+    amount: "10",
+    availableYields: [stakingYield.id],
+    token: Schema.encodeSync(Token)(token),
+  },
+]);
+
+/** The Stake intake the last pending push hands its Review. */
+const stakeIntake = (s: Parameters<typeof pushed>[0]) => {
+  const route = pushed(s);
+  return route?._tag === "PositionStakeReview"
+    ? route.search.intake
+    : undefined;
+};
+
+describe("PositionActions entering further", () => {
+  it.effect(
+    "hands Review what the wallet holds toward the yield's campaign, unknown while its rewards load",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* actions(
+          { ...props, now: campaignNow },
+          stakingYield,
+          claimablePosition,
+          [campaign]
+        );
+        s.keepPending("campaignRewards")
+          .loaded("tokenBalances", tenOfYieldToken)
+          .keepPending("enterReserve")
+          .send(Msg.SelectedAction({ action: "enter" }))
+          .send(Msg.ChangedEnterAmount({ value: "1" }))
+          .keepPending("enterFee")
+          .send(Msg.PressedEnter());
+        assert.deepStrictEqual(stakeIntake(s)?.campaignStanding, {
+          _tag: "Unknown",
+        });
+        // The rewards list no campaign balance yet: the live balance counts.
+        s.expectExact(Router.Push)
+          .resolve(Router.Push, "navigated")
+          .loaded("campaignRewards", { items: [] })
+          .send(Msg.PressedEnter());
+        assert.deepStrictEqual(stakeIntake(s)?.campaignStanding, {
+          _tag: "Counted",
+          held: "2",
+        });
+        s.expectExact(Router.Push).resolve(Router.Push, "navigated");
+      })
+  );
+
+  it.effect(
+    "reveals a confidential entry token's balance, says when it failed, and hides it again",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* actions(
+          { ...props, integrationId: vault.id },
+          vault,
+          vaultPosition
+        );
+        s.send(Msg.SelectedEnterToken({ id: tokenString(cUsdc) }))
+          .keepPending("revealed")
+          .send(Msg.PressedRevealTokenBalance())
+          .expectExact(ConfidentialEntryBalance);
+        assert.deepStrictEqual(s.pending.at(-1)?.command.args, {
+          owner,
+          token: cUsdc,
+          chainId: EvmChainIds.EthereumSepolia,
+        });
+        assert.strictEqual(s.model.tokenReveal, "revealing");
+        s.resolve(ConfidentialEntryBalance, false);
+        assert.strictEqual(s.model.tokenReveal, "failed");
+        s.send(Msg.PressedRevealTokenBalance())
+          .expectExact(ConfidentialEntryBalance)
+          .resolve(ConfidentialEntryBalance, true)
+          .send(Msg.PressedHideTokenBalance())
+          .expectExact(ConfidentialEntryBalance);
+        assert.deepInclude(s.pending.at(-1)?.command.args, { chainId: null });
+        assert.strictEqual(s.model.tokenReveal, "idle");
+        s.resolve(ConfidentialEntryBalance, false);
+        assert.strictEqual(s.model.tokenReveal, "idle");
+      })
+  );
+});
+
+/** The actions as a user sees them, with a connected wallet. */
+const view = (
+  input: Component.Props<typeof PositionActions>,
+  integration: typeof stakingYield
+) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(PositionActions, input);
+    return s
+      .shared(WidgetInstanceKey, yield* instanceShare())
+      .shared(WalletKey, walletShare(connectedWallet()))
+      .loaded("opportunity", integration)
+      .loaded("providers", new Map())
+      .loaded("handles", new Map());
+  });
+
+/** A vault deposit whose shares are encrypted until their owner reveals them. */
+const encryptedPosition = Schema.decodeSync(EarnPosition)({
+  balances: [
+    yieldBalanceFixture({
+      amount: "0",
+      amountRaw: "0",
+      isEncrypted: true,
+      shareAmount: "0",
+      shareAmountRaw: `0x${"ab".repeat(32)}`,
+      shareToken: confidentialFixture.cShare,
+      token: confidentialFixture.cUsdc,
+      type: "active",
+    }),
+  ],
+  outputTokenBalance: null,
+  yieldId: vault.id,
+});
+
+/** A vault whose own token is its confidential wrapper. */
+const wrapperVault = confidentialYieldFixture({
+  status: { enter: true, exit: false },
+  token: confidentialFixture.cUsdc,
+  tokens: [confidentialFixture.cUsdc],
+});
+
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+
+describe("PositionActions view", () => {
+  it.effect("holds the actions' place while the position loads", () =>
+    Effect.gen(function* () {
+      const s = yield* view(props, stakingYield);
+      s.loaded("campaigns", [])
+        .keepPending("positions")
+        .keepPending("rewardsSummary")
+        .keepPending("tokenBalances")
+        .keepPending("enterPrices")
+        .expect(Locator.testId("position-details-skeleton"))
+        .toExist();
+    })
+  );
+
+  it.effect("says when the position offers nothing to do", () =>
+    Effect.gen(function* () {
+      const closed = {
+        ...stakingYield,
+        status: { ...stakingYield.status, enter: false, exit: false },
+      };
+      const s = yield* view(props, closed);
+      s.loaded("campaigns", [])
+        .loaded("positions", {
+          items: [
+            Schema.decodeSync(EarnPosition)({
+              balances: [yieldBalanceFixture({ token, type: "active" })],
+              outputTokenBalance: null,
+              yieldId: closed.id,
+            }),
+          ],
+        })
+        .keepPending("prices")
+        .keepPending("rewardsSummary")
+        .expect(Locator.text("No actions available"))
+        .toExist();
+    })
+  );
+
+  it.effect(
+    "leads with the rewards to claim, then sets the exit apart, disabled until an amount is typed",
+    () =>
+      Effect.gen(function* () {
+        const exitOnly = {
+          ...stakingYield,
+          status: { ...stakingYield.status, enter: false },
+        };
+        const s = yield* view(props, exitOnly);
+        s.loaded("campaigns", [])
+          .loaded("positions", { items: [claimablePosition] })
+          .keepPending("prices")
+          .keepPending("rewardsSummary")
+          .expect(button("Claim"))
+          .toExist()
+          .expect(Locator.text("Manage position"))
+          .toExist()
+          .expect(button("Enter an amount"))
+          .toBeDisabled()
+          .click(button("Claim"))
+          .expectExact(TrackEvent, Router.Push)
+          .resolve(TrackEvent, Component.noop)
+          .resolve(Router.Push, "navigated");
+      })
+  );
+
+  it.effect(
+    "asks to decrypt an encrypted position before withdrawing, and says a reveal failed",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* view(
+          { ...props, integrationId: vault.id, revealFailed: true },
+          { ...vault, status: { ...vault.status, enter: false } }
+        );
+        s.loaded("campaigns", [])
+          .loaded("positions", { items: [encryptedPosition] })
+          .keepPending("prices")
+          .keepPending("rewardsSummary")
+          .expect(
+            Locator.text("Your balance is encrypted. Decrypt it to withdraw.")
+          )
+          .toExist()
+          .expect(Locator.text("Could not reveal the balance. Try again."))
+          .toExist()
+          .click(button("Decrypt"))
+          .emitted({ _tag: "PressedReveal" });
+      })
+  );
+
+  it.effect(
+    "masks a confidential entry token's balance until its owner reveals it, then offers to hide it",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* view(
+          { ...props, integrationId: wrapperVault.id },
+          wrapperVault
+        );
+        s.loaded("campaigns", [])
+          .loaded("positions", { items: [vaultPosition] })
+          .keepPending("prices")
+          .keepPending("rewardsSummary")
+          .loaded("tokenBalances", [])
+          .keepPending("enterPrices")
+          .keepPending("revealed")
+          .expect(Locator.text("•••• cUSDC"))
+          .toExist()
+          .expect(button("Max"))
+          .toBeAbsent()
+          .click(button("Reveal"))
+          .expectExact(ConfidentialEntryBalance)
+          .expect(button("Revealing…"))
+          .toBeDisabled()
+          .resolve(ConfidentialEntryBalance, true)
+          .loaded("revealed", {
+            handles: new Map(),
+            tokenBalances: HashMap.make([
+              new ConfidentialTokenBalanceKey({ owner, token: cUsdc }),
+              5_000_000n,
+            ]),
+          })
+          .expect(Locator.text("5 cUSDC available"))
+          .toExist()
+          .expect(button("Max"))
+          .toExist()
+          .expect(button("Hide"))
+          .toExist();
+      })
+  );
+
+  it.effect("notes the yield's campaign among the entry's notes", () =>
+    Effect.gen(function* () {
+      const entryOnly = {
+        ...stakingYield,
+        status: { ...stakingYield.status, exit: false },
+      };
+      const s = yield* view({ ...props, now: campaignNow }, entryOnly);
+      s.loaded("campaigns", [campaign])
+        .loaded("positions", { items: [claimablePosition] })
+        .keepPending("prices")
+        .keepPending("rewardsSummary")
+        .keepPending("campaignRewards")
+        .loaded("tokenBalances", tenOfYieldToken)
+        .keepPending("enterPrices")
+        .keepPending("enterReserve")
+        .expect(Locator.text("Extra campaign rewards"))
+        .toExist();
+    })
+  );
+});
+
+describe("PositionActions Exit Receive Token", () => {
+  const usds = {
+    ...stakingYield.token,
+    address: "0xdC035D45d973E3EC169d2276DDab16f1e407384F",
+    name: "USDS",
+    symbol: "USDS",
+  };
+  const usdc = {
+    ...stakingYield.token,
+    address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    name: "USD Coin",
+    symbol: "USDC",
+  };
+  /** A savings vault paying its exit out in USDS or USDC. */
+  const savings = yieldApiYieldFixture({
+    id: "ethereum-usds-sky-savings",
+    inputTokens: [usds, usdc],
+    outputToken: {
+      ...stakingYield.token,
+      address: "0x3333333333333333333333333333333333333333",
+      name: "Savings USDS",
+      symbol: "sUSDS",
+    },
+    providerId: "sky",
+    token: usds,
+    tokens: [usds],
+    status: { enter: false, exit: true },
+    mechanics: {
+      ...yieldApiYieldDtoFixture().mechanics,
+      arguments: {
+        enter: { fields: [] },
+        exit: {
+          fields: [
+            { label: "Amount", name: "amount", required: true, type: "string" },
+            {
+              label: "Output Token",
+              name: "outputToken",
+              options: [usds.address, usdc.address],
+              required: false,
+              type: "string",
+            },
+          ],
+        },
+      },
+    },
+  });
+  const savingsPosition = Schema.decodeSync(EarnPosition)({
+    balances: [yieldBalanceFixture({ token: usds, type: "active" })],
+    outputTokenBalance: null,
+    yieldId: savings.id,
+  });
+
+  it.effect(
+    "chooses the token the exit pays out in from a sheet, and says what it pays",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* view({ ...props, integrationId: savings.id }, savings);
+        s.loaded("campaigns", [])
+          .loaded("positions", { items: [savingsPosition] })
+          .keepPending("prices")
+          .keepPending("rewardsSummary")
+          .expect(Locator.testId("position-details-exit-receive-token"))
+          .toHaveText(/USDS/)
+          .expect(Locator.testId("position-details-exit-receive-token-note"))
+          .toBeAbsent()
+          .click(Locator.testId("position-details-exit-receive-token"))
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop)
+          .expect(Locator.text("0xa0b8\u2026eb48"))
+          .toExist()
+          .click(HtmlLocator.role("option", { name: /USDC/ }))
+          .expect(Locator.testId("position-details-exit-receive-token"))
+          .toHaveText(/USDC/)
+          .expect(Locator.text("You will receive USDC when you withdraw."))
+          .toExist();
+      })
   );
 });

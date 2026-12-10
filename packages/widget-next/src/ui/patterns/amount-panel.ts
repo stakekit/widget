@@ -35,7 +35,7 @@ export type AmountPanelNote = Readonly<{
 type Fill<M> = Readonly<{ label: string; onPress: NoInfer<M> }>;
 
 /** The balance the amount draws on, at the foot beside the chips. */
-type Balance<M> = Readonly<{
+export type AmountPanelBalance<M> = Readonly<{
   /** The formatted balance, such as "12.5 ETH available". */
   short: string;
   /**
@@ -96,7 +96,7 @@ export type AmountPanelOptions<M> = Readonly<{
    * placeholder holds its place while the rest of the panel shows.
    */
   fiatValueLoading?: boolean;
-  balance?: Balance<M> | undefined;
+  balance?: AmountPanelBalance<M> | undefined;
   /**
    * The amount's minimum, such as "Min 0.01 ETH", leading the limits at the
    * end of the line under the amount. With `fill`, the minimum is a button
@@ -333,7 +333,7 @@ export const AmountPanel = <M>(
 /** The balance's figure: filling it in, toggling its precision, or as is. */
 const balanceAmount = <M>(
   h: Html.H<M>,
-  balance: Balance<M>,
+  balance: AmountPanelBalance<M>,
   disabled: boolean
 ): View.Input<M> => {
   if (balance.fill !== undefined) {

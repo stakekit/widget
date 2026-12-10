@@ -20,7 +20,11 @@ import { getPendingActionLabelContext } from "#legacy/domain/action/pending-acti
 import { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
 import { isCampaignRewardsBalance } from "#legacy/domain/earn/campaign-rewards.ts";
 import { isEncryptedBalance } from "#legacy/domain/earn/confidential-vault.ts";
-import { isConfidentialYield } from "#legacy/domain/earn/confidential.ts";
+import {
+  getConfidentialAssetToken,
+  getConfidentialChainId,
+  isConfidentialYield,
+} from "#legacy/domain/earn/confidential.ts";
 import { getPendingActionReturn } from "#legacy/domain/earn/denomination.ts";
 import { getKycProviderName } from "#legacy/domain/earn/kyc.ts";
 import { TronResource } from "#legacy/domain/earn/tron-resource.ts";
@@ -33,7 +37,10 @@ import {
 } from "#legacy/domain/earn/yield.ts";
 import { TokenAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { findNonEarningValidator } from "#legacy/domain/portfolio/position-callout.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
+import {
+  BalanceDataKey,
+  getBalanceValidators,
+} from "#legacy/domain/portfolio/positions.ts";
 import { Token, tokenString } from "#legacy/domain/token/token.ts";
 import { config } from "#legacy/shared/config/widget-defaults.ts";
 import { toPresentable } from "#legacy/shared/effect/async-result.ts";
@@ -51,6 +58,8 @@ import {
   type ApiReadError,
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
+import { loadedCampaignsByYield } from "../../../queries/project-campaigns/project-campaigns.ts";
+import { RevealedValues } from "../../../queries/revealed-balances/revealed-balances.ts";
 import { TokenBalances } from "../../../queries/token-balances/token-balances.ts";
 import {
   TokenPrices,
@@ -77,6 +86,8 @@ import {
   Text,
   TextStrong,
 } from "../../../ui/index.ts";
+import { yieldCampaignView } from "../../campaigns/index.ts";
+import { campaignFooterNote } from "../../campaigns/views.ts";
 import { trackEvent } from "../../tracking/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
@@ -84,8 +95,12 @@ import { PageCtaButton, type PageCta } from "../../widget-shell/views.ts";
 import {
   getNetworkFeeEstimate,
   getNetworkFeeNotes,
+  isHiddenTokenBalance,
 } from "../../yield-entry/index.ts";
 import {
+  ConfidentialEntryBalance,
+  confidentialEntryBalance,
+  EntryBalanceReveal,
   SelectValidator,
   TronResourceSelection,
 } from "../../yield-entry/views.ts";
@@ -100,8 +115,14 @@ import {
   KycGateCard,
   kycVerification,
   KycVerificationModal,
+  MetaInfo,
   OpenKycVerification,
 } from "../../yield-summary/views.ts";
+import {
+  intakeCampaignStanding,
+  positionCampaignStanding,
+} from "../model/campaign-standing.ts";
+import { resolvePositionEnterToken } from "../model/enter-token.ts";
 import {
   buildExitReceiveTokensByAddress,
   equalExitReceiveTokenAddresses,
@@ -177,6 +198,10 @@ export const PositionActionsMessage = UiSchema.TaggedEnum({
   ChangedTronOpen: { open: Schema.Boolean },
   SelectedTronResource: { value: TronResource },
   PressedEnter: {},
+  PressedRevealTokenBalance: {},
+  PressedHideTokenBalance: {},
+  EndedTokenReveal: { revealed: Schema.Boolean },
+  ToggledBalancePrecision: {},
   // Identity
   PressedKycVerify: {},
   PressedKycCheckStatus: {},
@@ -229,6 +254,10 @@ const PositionActionsModel = Schema.Struct({
   enter: EnterFormSchema,
   enterTokensOpen: Schema.Boolean,
   tronOpen: Schema.Boolean,
+  /** Where revealing a confidential entry token's balance stands. */
+  tokenReveal: EntryBalanceReveal,
+  /** The entry token's balance shows at full precision. */
+  balanceExpanded: Schema.Boolean,
   kycVerificationOpen: Schema.Boolean,
   /** Amounts entered for pending actions. */
   pendingAmounts: Schema.Array(PendingActionAmount),
@@ -310,6 +339,10 @@ type Results = Parameters<typeof positionDetailsSources>[0]["queries"] &
       typeof ActionSimulation.success.Type,
       ApiInputReadError
     >;
+    revealed?: AsyncResult.AsyncResult<
+      typeof RevealedValues.success.Type,
+      never
+    >;
   }>;
 
 type Current = Base & Readonly<{ queries: Results }>;
@@ -373,6 +406,31 @@ const offersOf = (current: Current): ReadonlyArray<PositionPendingAction> => {
       });
 };
 
+/** The campaign the yield shows at the presentation clock's time. */
+const campaignOf = (current: Current) =>
+  current.model.now === null
+    ? null
+    : yieldCampaignView(
+        loadedCampaignsByYield(current.queries.campaigns),
+        current.props.integrationId,
+        current.model.now
+      );
+
+/** What the wallet holds toward that campaign before entering further. */
+const standingOf = (current: Current, integration: EarnYieldWithProvider) => {
+  const rewards = valueOf(current.queries.campaignRewards);
+  return positionCampaignStanding({
+    campaign: campaignOf(current)?.campaign ?? null,
+    connected: connectedWallet(current) !== null,
+    rewards: rewards?.items ?? null,
+    yieldBalances:
+      valueOf(current.queries.positions)?.items.find(
+        (position) => position.yieldId === integration.id
+      )?.balances ?? [],
+    yieldDto: integration,
+  });
+};
+
 const enterInputOf = (current: Current): PositionEnterInput | null => {
   const { integration, balancesByType } = sourcesOf(current);
   if (integration === null) return null;
@@ -383,6 +441,7 @@ const enterInputOf = (current: Current): PositionEnterInput | null => {
     balances: [...(balancesByType?.values() ?? [])].flat(),
     form: current.model.enter,
     tokenBalances: valueOf(current.queries.tokenBalances),
+    revealed: valueOf(current.queries.revealed),
     wallet: {
       ready,
       connected: connection.status === "connected",
@@ -395,6 +454,8 @@ const enterInputOf = (current: Current): PositionEnterInput | null => {
     externalProviders:
       current.reads.instance.configuration.externalProviders !== undefined,
     kyc: { blocking: kyc.blocking, loading: kyc.loading },
+    campaign: campaignOf(current),
+    campaignStanding: standingOf(current, integration),
   };
 };
 
@@ -483,6 +544,20 @@ const positionActions = Html.component({
         const { integration } = sourcesOf(current as Current);
         return scope !== null && integration?.status.enter === true
           ? walletScopeOwnerArgs(scope)
+          : undefined;
+      },
+    },
+    // What the owner revealed of a confidential entry token's balance.
+    revealed: {
+      query: RevealedValues,
+      args: (current) => {
+        const { integration } = sourcesOf(current as Current);
+        return integration !== null &&
+          isHiddenTokenBalance(
+            integration,
+            resolvePositionEnterToken(integration, current.model.enter.token)
+          )
+          ? {}
           : undefined;
       },
     },
@@ -596,6 +671,8 @@ const initialModel = (props: Props): PositionActionsModel => ({
   enter: emptyPositionEnterForm,
   enterTokensOpen: false,
   tronOpen: false,
+  tokenReveal: "idle",
+  balanceExpanded: false,
   kycVerificationOpen: false,
   pendingAmounts: [],
   openedOffer: null,
@@ -855,13 +932,39 @@ const positionActionsUpdate = positionActions.update(($, message) => {
                 network,
                 selectedProviderOption:
                   enter.preparation.selectedProviderOption,
-                campaignStanding: { _tag: "Unknown" },
+                campaignStanding: intakeCampaignStanding(
+                  enter.campaignStanding
+                ),
               },
             },
           })
         )
       );
     }
+    case "PressedRevealTokenBalance":
+    case "PressedHideTokenBalance": {
+      const { integration } = sourcesOf(current);
+      const owner = $.reads.wallet.connection.address;
+      const token = integration && getConfidentialAssetToken(integration);
+      const hide = message._tag === "PressedHideTokenBalance";
+      const chainId =
+        hide || integration === null
+          ? null
+          : getConfidentialChainId(integration);
+      if (!owner || !token || (!hide && chainId === null)) return $.model;
+      return $.evolve({ tokenReveal: hide ? "idle" : "revealing" }).run(
+        ConfidentialEntryBalance.make({ owner, token, chainId }).pipe(
+          Command.map((revealed) => Msg.EndedTokenReveal({ revealed }))
+        )
+      );
+    }
+    case "EndedTokenReveal":
+      // A hide that interrupted it ends the reveal too.
+      return $.model.tokenReveal === "revealing"
+        ? $.evolve({ tokenReveal: message.revealed ? "idle" : "failed" })
+        : $.model;
+    case "ToggledBalancePrecision":
+      return $.evolve({ balanceExpanded: !$.model.balanceExpanded });
     case "PressedKycVerify": {
       const verification = kycVerification(kycOf(current).gate);
       if (verification === null) return $.model;
@@ -1552,6 +1655,7 @@ const enterView = (
     return null;
   })();
   const available = enter.availableAmount;
+  const campaign = campaignOf(current);
   const { name: _, ...logo } = tokenLogo(configuration, enter.token);
   const tokenTrigger = enter.tokenSelectable
     ? Stack(h).children(
@@ -1634,11 +1738,26 @@ const enterView = (
         minimum: "position-details-enter-min-button",
       },
       balance:
-        available === null
-          ? undefined
-          : {
-              short: `${formatTokenAmount(available, locale, "down")} ${symbol} ${t("shared.available")}`,
-            },
+        confidentialEntryBalance<PositionActionsMessage>({
+          hidden: enter.hiddenTokenBalance,
+          revealed: enter.revealedTokenBalance,
+          reveal: current.model.tokenReveal,
+          onReveal: Msg.PressedRevealTokenBalance(),
+          onHide: Msg.PressedHideTokenBalance(),
+          shown:
+            available === null
+              ? null
+              : {
+                  short: `${formatTokenAmount(available, locale, "down")} ${symbol} ${t("shared.available")}`,
+                  full: {
+                    text: `${formatNumber(available, locale)} ${symbol} ${t("shared.available")}`,
+                    expanded: current.model.balanceExpanded,
+                    onToggle: Msg.ToggledBalancePrecision(),
+                  },
+                },
+          symbol,
+          translator,
+        }) ?? undefined,
       minimum:
         enter.stakeMinAmount === null
           ? undefined
@@ -1669,6 +1788,23 @@ const enterView = (
         maxGasReserve: enter.maxGasReserveNote,
         t,
       }),
+    }),
+    MetaInfo(h, {
+      notes:
+        campaign === null ? [] : [campaignFooterNote(campaign, translator)],
+      loading:
+        current.queries.tokenBalances !== undefined &&
+        valueOf(current.queries.tokenBalances) === null,
+      now: current.model.now,
+      selectedStake: integration,
+      selectedToken: enter.token,
+      selectedValidators: isYieldValidatorSelectionRequired(integration)
+        ? [...(sourcesOf(current).balancesByType?.values() ?? [])]
+            .flat()
+            .flatMap(getBalanceValidators)
+        : [],
+      textSize: "small",
+      translator,
     }),
     ...kycView(h, current, integration),
     TronResourceSelection(h, {
@@ -1811,5 +1947,9 @@ export const PositionActions = Component.provide(
         model,
       }),
   }),
-  [CheckKycStatus.layer, OpenKycVerification.layer] as const
+  [
+    CheckKycStatus.layer,
+    OpenKycVerification.layer,
+    ConfidentialEntryBalance.layer,
+  ] as const
 );

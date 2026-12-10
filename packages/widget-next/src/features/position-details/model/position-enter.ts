@@ -3,6 +3,8 @@ import { Array as EArray, Option } from "effect";
 
 import type { ActionSimulation } from "#legacy/domain/earn/action-models.ts";
 import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
+import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
+import type { RevealedBalances } from "#legacy/domain/earn/confidential-balance.ts";
 import type { TronResource } from "#legacy/domain/earn/tron-resource.ts";
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
 import {
@@ -86,9 +88,14 @@ export type PositionEnterInput = Readonly<{
   form: PositionEnterForm;
   /** The wallet's token balances; null until scanned. */
   tokenBalances: ReadonlyArray<TokenBalance> | null;
+  /** What the owner revealed of confidential balances; null until read. */
+  revealed: RevealedBalances | null;
   wallet: PositionEnterWallet;
   externalProviders: boolean;
   kyc: Readonly<{ blocking: boolean; loading: boolean }>;
+  /** The campaign the yield shows, and what the wallet holds toward it. */
+  campaign: YieldEntryProjectionInput["campaign"];
+  campaignStanding: WalletCampaignStanding;
 }>;
 
 /** The tron resource an entry requires, when there is one to default to. */
@@ -112,31 +119,50 @@ const heldAmount = (
   return balance ? exactDecimal(balance.amount) : exactZero();
 };
 
+/** The selected token's balance: hidden while a confidential one is masked. */
+const selectedTokenBalance = ({
+  integration,
+  form,
+  revealed,
+  tokenBalances,
+  wallet,
+}: PositionEnterInput) => {
+  const token = resolvePositionEnterToken(integration, form.token);
+  return {
+    token,
+    ...resolveYieldEntryTokenBalance({
+      owner: wallet.address,
+      publicAmount: isHiddenTokenBalance(integration, token)
+        ? null
+        : heldAmount(tokenBalances, token),
+      token,
+      values: revealed,
+      yield: integration,
+    }),
+  };
+};
+
 /**
  * The entry's input to the Yield Entry projection: staking more targets the
  * validators already holding the position, the amount defaults to the
  * yield's minimum, and the selected token is the chosen one while the yield
  * accepts it.
  */
-const projectionInput = ({
-  balances,
-  externalProviders,
-  form,
-  integration,
-  kyc,
-  tokenBalances,
-  wallet,
-}: PositionEnterInput): YieldEntryProjectionInput => {
-  const token = resolvePositionEnterToken(integration, form.token);
-  const balance = resolveYieldEntryTokenBalance({
-    owner: wallet.address,
-    publicAmount: isHiddenTokenBalance(integration, token)
-      ? null
-      : heldAmount(tokenBalances, token),
-    token,
-    values: null,
-    yield: integration,
-  });
+const projectionInput = (
+  input: PositionEnterInput
+): YieldEntryProjectionInput => {
+  const {
+    balances,
+    campaign,
+    campaignStanding,
+    externalProviders,
+    form,
+    integration,
+    kyc,
+    tokenBalances,
+    wallet,
+  } = input;
+  const { token, availableAmount } = selectedTokenBalance(input);
   const validators = isYieldValidatorSelectionRequired(integration)
     ? balances.flatMap(getBalanceValidators)
     : [];
@@ -149,9 +175,9 @@ const projectionInput = ({
   return {
     amountInitialization:
       form.amount === null ? "DefaultToMinimum" : "PreserveIntent",
-    availableAmount: balance.availableAmount,
-    campaign: null,
-    campaignStanding: { _tag: "Unknown" },
+    availableAmount,
+    campaign,
+    campaignStanding,
     connected: wallet.connected,
     entry: {
       amount: fromAmountValue(form.amount ?? ""),
@@ -237,7 +263,9 @@ export const positionEnter = ({
     !errors.stakeAmountGreaterThanAvailableAmount &&
     !errors.stakeAmountGreaterThanMax &&
     !errors.stakeAmountLessThanMin;
-  const hiddenTokenBalance = isHiddenTokenBalance(integration, token);
+  // A masked confidential balance is unknown, so Max would clamp to zero.
+  const { hiddenTokenBalance, revealedTokenBalance } =
+    selectedTokenBalance(input);
   const priceToken = getYieldEntryPriceToken(integration, token);
   const tokenOptions = getPositionEnterTokens(integration).map(
     (option): PositionEnterTokenOption => {
@@ -256,6 +284,12 @@ export const positionEnter = ({
     amountValue: form.amount ?? projection.amount.toFixed(),
     availableAmount: projected.availableAmount,
     canFillMax: !hiddenTokenBalance && projection.maxAmount !== null,
+    /** The confidential balance is masked until its owner reveals it. */
+    hiddenTokenBalance,
+    /** The owner revealed the confidential balance, and may hide it again. */
+    revealedTokenBalance,
+    /** What the wallet held toward the yield's campaign before the entry. */
+    campaignStanding: projected.campaignStanding,
     maxFillsNothing: projection.maxAmount?.isZero() ?? false,
     maxAmount: projection.maxAmount,
     canFillMin: projection.canFillMin,
