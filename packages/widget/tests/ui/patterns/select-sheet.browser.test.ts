@@ -132,26 +132,26 @@ afterEach(() => page.viewport(800, 900));
 
 describe("SelectSheet", () => {
   // The Case check runs as a Case mounts, before a sheet has measured its
-  // viewport and opened; this checks each sheet once it shows.
-  for (const [name, title] of [
-    ["tokens", "Select a token"],
-    ["multiple", "Select validators"],
-    ["groups", "Select a validator"],
-    ["condensed", "Switch networks"],
-    ["loadError", "Select a token"],
-    ["loadingMore", "Select a token"],
-    ["groupHeaderWithLogo", "Select a market"],
-    ["copyDetail", "Select a validator"],
-    ["sortedYields", "Select a yield"],
+  // viewport and opened; this checks each sheet once it shows. A sheet that
+  // starts closed opens from its opener; one that starts open takes no key,
+  // as an Enter pressed into it would reach its focused close button.
+  for (const [name, title, startsOpen] of [
+    ["tokens", "Select a token", false],
+    ["multiple", "Select validators", false],
+    ["groups", "Select a validator", false],
+    ["condensed", "Switch networks", true],
+    ["loadError", "Select a token", true],
+    ["loadingMore", "Select a token", true],
+    ["groupHeaderWithLogo", "Select a market", true],
+    ["copyDetail", "Select a validator", true],
+    ["sortedYields", "Select a yield", true],
   ] as const) {
     it.live(`${name} has no accessibility violation once open`, () =>
       Effect.gen(function* () {
         const { host, shadow } = yield* mountOverlayCase(
           SelectSheetCases[name]
         );
-        if (shadow.querySelector('[data-testid="opener"]') !== null) {
-          yield* openSheet(shadow, title);
-        }
+        if (!startsOpen) yield* openSheet(shadow, title);
         yield* step(() => expect.poll(() => shows(shadow, title)).toBe(true));
         // Checked once it has faded in, so its colors are its own.
         yield* Effect.sleep("50 millis");
@@ -276,7 +276,8 @@ describe("SelectSheet", () => {
         const box = searchField(shadow).parentElement;
         const icon = box?.querySelector("svg");
         if (box == null || icon == null) throw new Error("No field box");
-        expect(box.getBoundingClientRect().height).toBe(40);
+        // Its laid-out height, which the sheet's entering scale leaves be.
+        expect(getComputedStyle(box).height).toBe("40px");
         const field = box.getBoundingClientRect();
         const glyph = icon.getBoundingClientRect();
         expect(glyph.left).toBeGreaterThanOrEqual(field.left);
@@ -409,7 +410,9 @@ describe("SelectSheet", () => {
               expect.poll(() => options(sheet).length).toBe(shown)
             );
           });
-        const rowHeight = option(/^eETH/).getBoundingClientRect().height;
+        // Its laid-out height, which the sheet's entering scale leaves be.
+        const heightOf = (row: HTMLElement) => getComputedStyle(row).height;
+        const rowHeight = heightOf(option(/^eETH/));
 
         // Case-insensitive, in the title and the subtitle, each occurrence.
         yield* searchFor("eth", 1);
@@ -418,7 +421,7 @@ describe("SelectSheet", () => {
             .poll(() => marksIn(option(/^eETH/)))
             .toEqual(["ETH", "Eth", "ETH"])
         );
-        expect(option(/^eETH/).getBoundingClientRect().height).toBe(rowHeight);
+        expect(heightOf(option(/^eETH/))).toBe(rowHeight);
 
         // Several terms, surrounding and repeated spaces aside.
         yield* searchFor("  usd   coin ", 1);
