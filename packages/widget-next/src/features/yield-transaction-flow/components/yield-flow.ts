@@ -319,10 +319,11 @@ export class RetryExecution extends Command.Service<RetryExecution>()(
 }
 
 /**
- * Finishes the flow on the page it started from: back through the entries
- * it pushed (Review, then Steps, which Complete replaced) in one move, so
- * Back from there never returns to Review or Steps. A flow with fewer
- * entries behind it replaces its own with `finish`.
+ * Finishes the flow on `finish`: back through the entries it pushed
+ * (Review, then Steps, which Complete replaced) in one move, so Back from
+ * there never returns to Review or Steps, then `finish` in place of the page
+ * it started from (a deep link may have started it from another page). A
+ * flow with fewer entries behind it replaces its own with `finish`.
  */
 export class FinishFlow extends Command.Service<FinishFlow>()(
   "@stakekit/widget-next/features/yield-transaction-flow/FinishFlow",
@@ -334,9 +335,20 @@ export class FinishFlow extends Command.Service<FinishFlow>()(
   static readonly layer = this.toLayer(
     Effect.map(Router.Router, (router) => ({ finish, depth }) => {
       const { index } = router.location();
-      return index >= depth
-        ? router.retry({ _tag: "Go", index: index - depth })
-        : router.replace(finish);
+      if (index < depth) return router.replace(finish);
+      // One move: leaving the flow's routes ends the flow, which must not
+      // interrupt the replace.
+      return Effect.uninterruptible(
+        router
+          .retry({ _tag: "Go", index: index - depth })
+          .pipe(
+            Effect.flatMap((outcome) =>
+              outcome === "navigated"
+                ? router.replace(finish)
+                : Effect.succeed(outcome)
+            )
+          )
+      );
     })
   );
 }
@@ -623,6 +635,7 @@ export const YieldFlowNoDeps = Html.component({
             );
       // Ending the Execution and retrying the navigation in one update: the
       // block and the Execution's Subscription go before the Router retries.
+      // A sent Execution's Leave finishes the flow, as it would have unasked.
       case "ConfirmedLeave": {
         const { leaving, exit } = $.model;
         if (leaving === null) return $.model;
@@ -631,7 +644,14 @@ export const YieldFlowNoDeps = Html.component({
           ...endExecution($.model),
           leaving: null,
           exit: null,
-        }).run(Router.Retry.make({ attempt: leaving }).pipe(Command.asNoop));
+        }).run(
+          exit === "Leave"
+            ? FinishFlow.make({
+                finish: finishOf($.model.route),
+                depth: 2,
+              }).pipe(Command.asNoop)
+            : Router.Retry.make({ attempt: leaving }).pipe(Command.asNoop)
+        );
         return exit === "Cancel"
           ? left.run(trackEvent("actionStepsCancelled"))
           : left;

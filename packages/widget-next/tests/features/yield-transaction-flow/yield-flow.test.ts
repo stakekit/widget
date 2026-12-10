@@ -315,6 +315,36 @@ describe("Steps", () => {
     })
   );
 
+  it.effect(
+    "finishes where the flow started once the user confirms leaving a sent Execution",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* onSteps;
+        const [first, second] = action.transactions;
+        s.send(
+          YieldFlowMessage.ChangedWorkflow({
+            state: workflowState("Signing", {
+              ...action,
+              transactions: [{ ...first!, status: "CONFIRMED" }, second!],
+            }),
+            at,
+          })
+        );
+        s.send(YieldFlowMessage.PressedExit());
+        s.resolve(FinishFlow, "blocked");
+        s.send(YieldFlowMessage.RequestedLeave({ attempt: leaving }));
+
+        // Retrying the stopped move back alone would skip the finish page.
+        s.send(YieldFlowMessage.ConfirmedLeave()).expectExact(FinishFlow);
+        assert.deepStrictEqual(s.pending[0]?.command.args, {
+          finish: YieldFlowRoute.Earn(),
+          depth: 2,
+        });
+        assert.isNull(s.model.handoff);
+        s.resolve(FinishFlow, "navigated");
+      })
+  );
+
   it.effect("leaves for Earn when the Execution could not start", () =>
     Effect.gen(function* () {
       const s = yield* onSteps;
