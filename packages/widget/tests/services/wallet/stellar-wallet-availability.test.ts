@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
 import { vi } from "vitest";
-import type { Connector } from "wagmi";
 
 import { getStellarConnectors } from "../../../src/services/wallet/internal/adapters/stellar/stellar-connector.ts";
 import {

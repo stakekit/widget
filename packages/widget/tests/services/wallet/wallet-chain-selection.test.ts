@@ -1,4 +1,6 @@
 import { expect, it } from "@effect/vitest";
+import { mock } from "@wagmi/connectors";
+import { createConfig, http } from "@wagmi/core";
 import {
   Deferred,
   Effect,
@@ -9,9 +11,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { createConfig, http } from "wagmi";
-import { avalanche, mainnet } from "wagmi/chains";
-import { mock } from "wagmi/connectors";
+import { avalanche, mainnet } from "viem/chains";
 
 import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-selection.ts";

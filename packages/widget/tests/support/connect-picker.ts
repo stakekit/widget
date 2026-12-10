@@ -1,9 +1,9 @@
+import { mock } from "@wagmi/connectors";
+import type { CreateConnectorFn } from "@wagmi/core";
 import { Effect, Latch, Stream } from "effect";
 import { HttpResponse, http } from "msw";
 import { type Address, type Chain, UserRejectedRequestError } from "viem";
 import { expect, vi } from "vitest";
-import type { CreateConnectorFn } from "wagmi";
-import { mock } from "wagmi/connectors";
 
 import type { HostInput } from "../../src/services/config/host-configuration.ts";
 import { evmChainGroup } from "../../src/services/wallet/evm-chain-group.ts";

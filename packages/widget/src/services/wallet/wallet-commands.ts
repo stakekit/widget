@@ -1,6 +1,6 @@
 import type { Account } from "@ledgerhq/wallet-api-client";
+import type { Connector } from "@wagmi/core";
 import type { Address, Hex } from "viem";
-import type { Connector } from "wagmi";
 
 import type { WalletScopeOwner } from "../../domain/wallet/wallet-scope.ts";
 import type { BorrowTransactionMeta } from "./wallet-transactions.ts";

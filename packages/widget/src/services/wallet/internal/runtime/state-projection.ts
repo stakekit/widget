@@ -1,7 +1,7 @@
+import type { Connector } from "@wagmi/core";
 import { Effect, Schema, Stream } from "effect";
 import { Base64 } from "effect/encoding";
 import type { Chain } from "viem";
-import type { Connector } from "wagmi";
 
 import {
   WalletAddress,

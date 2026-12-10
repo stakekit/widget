@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
 import { vi } from "vitest";
-import type { Connector } from "wagmi";
 
 import { getTonConnectors } from "../../../src/services/wallet/internal/adapters/ton/ton-connector.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";

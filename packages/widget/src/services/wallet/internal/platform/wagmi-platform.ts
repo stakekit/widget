@@ -1,4 +1,10 @@
 import {
+  getConnection,
+  getConnectors,
+  watchConnection,
+  watchConnectors,
+} from "@wagmi/core/actions";
+import {
   Context,
   Effect,
   Layer,
@@ -8,12 +14,6 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import {
-  getConnection,
-  getConnectors,
-  watchConnection,
-  watchConnectors,
-} from "wagmi/actions";
 
 import type { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
 import { WalletModal } from "../../wallet-modal.ts";

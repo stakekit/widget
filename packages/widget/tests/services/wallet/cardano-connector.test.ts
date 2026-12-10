@@ -7,8 +7,8 @@ import {
   it,
   vi,
 } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Effect, Result } from "effect";
-import type { Connector } from "wagmi";
 
 import { getCardanoConnectors } from "../../../src/services/wallet/internal/adapters/cardano/cardano-connector.ts";
 import {

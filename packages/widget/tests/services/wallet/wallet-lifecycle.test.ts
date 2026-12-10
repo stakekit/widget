@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Effect, Layer, Schema } from "effect";
 import { mainnet } from "viem/chains";
-import type { Connector } from "wagmi";
 
 import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";

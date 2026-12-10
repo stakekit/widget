@@ -1,9 +1,9 @@
+import type { MockParameters } from "@wagmi/connectors";
+import { mock as mockConnector } from "@wagmi/connectors";
+import type { CreateConnectorFn } from "@wagmi/core";
+import { ChainNotConfiguredError, custom } from "@wagmi/core";
 import { type EIP1193Provider, numberToHex, SwitchChainError } from "viem";
-import type { CreateConnectorFn } from "wagmi";
-import { ChainNotConfiguredError, custom } from "wagmi";
-import type { Chain } from "wagmi/chains";
-import type { MockParameters } from "wagmi/connectors";
-import { mock as mockConnector } from "wagmi/connectors";
+import type { Chain } from "viem/chains";
 
 import type { WalletList } from "../../../src/services/wallet/wallet-descriptors.ts";
 

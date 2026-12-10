@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import type { Account } from "@ledgerhq/wallet-api-client";
 import type { RawTransaction } from "@ledgerhq/wallet-api-core";
+import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
-import type { Connector } from "wagmi";
 
 import { makeLedgerWalletDriver } from "../../../src/services/wallet/internal/adapters/ledger/driver.ts";
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Deferred, Effect, Stream } from "effect";
 import { mainnet } from "viem/chains";
-import type { Connector } from "wagmi";
 
 import type {
   SKExternalProviders,

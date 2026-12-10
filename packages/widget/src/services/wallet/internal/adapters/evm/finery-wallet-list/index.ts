@@ -1,5 +1,5 @@
+import { injected } from "@wagmi/core";
 import { createStore } from "mipd";
-import { injected } from "wagmi";
 
 import { evmChainGroup } from "../../../../../../services/wallet/evm-chain-group.ts";
 import type { Chain, WalletList } from "../../../../wallet-descriptors.ts";

@@ -1,8 +1,12 @@
 import { SafeAppProvider } from "@safe-global/safe-apps-provider";
 import SafeSDK, { TransactionStatus } from "@safe-global/safe-apps-sdk";
+import {
+  type Connector,
+  createConnector,
+  ProviderNotFoundError,
+} from "@wagmi/core";
 import { Effect } from "effect";
 import { getAddress, withTimeout } from "viem";
-import { type Connector, createConnector, ProviderNotFoundError } from "wagmi";
 
 import { isWalletIframe } from "../../../browser-environment.ts";
 import type { Chain, WalletList } from "../../../wallet-descriptors.ts";

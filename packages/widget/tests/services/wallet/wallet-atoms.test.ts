@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector, createConfig } from "@wagmi/core";
 import { Cause, Effect, Exit, Schema } from "effect";
-import type { Connector, createConfig } from "wagmi";
 
 import { EnabledWalletNetworksResponse } from "../../../src/domain/wallet/models.ts";
 import { InitParams } from "../../../src/services/config/init-params.ts";

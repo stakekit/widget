@@ -1,6 +1,6 @@
+import type { Connector } from "@wagmi/core";
 import { Effect, Schema } from "effect";
 import type { Address, Hex } from "viem";
-import type { Connector } from "wagmi";
 
 import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
 import type { Transaction as BorrowTransaction } from "../../domain/borrow/transaction.ts";

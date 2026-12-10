@@ -1,5 +1,5 @@
+import type { Connector } from "@wagmi/core";
 import { Effect, Schema } from "effect";
-import type { Connector } from "wagmi";
 
 import { WalletDecodeError } from "../../../wallet-errors.ts";
 import {

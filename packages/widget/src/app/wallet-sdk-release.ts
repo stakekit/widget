@@ -1,6 +1,6 @@
+import type { Config } from "@wagmi/core";
+import { getConnectors } from "@wagmi/core/actions";
 import { Effect, Layer } from "effect";
-import type { Config } from "wagmi";
-import { getConnectors } from "wagmi/actions";
 
 import { releaseConnectorListeners } from "../services/wallet/wallet-descriptors.ts";
 import { WalletService } from "../services/wallet/wallet-service.ts";

@@ -5,8 +5,8 @@ import {
 } from "@tronweb3/tronwallet-abstract-adapter";
 import { BitKeepAdapter } from "@tronweb3/tronwallet-adapter-bitkeep";
 import { TronLinkAdapter } from "@tronweb3/tronwallet-adapter-tronlink";
+import { createConnector } from "@wagmi/core";
 import { Effect, Schema, Stream } from "effect";
-import { createConnector } from "wagmi";
 
 import type {
   Chain,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import {
   Deferred,
   Effect,
@@ -10,7 +11,6 @@ import {
 } from "effect";
 import type { Chain } from "viem";
 import { mainnet, optimism } from "viem/chains";
-import type { Connector } from "wagmi";
 
 import { makeDefaultConfig } from "../../../src/services/wallet/default-wagmi-config.ts";
 import { makeWalletStateRuntime } from "../../../src/services/wallet/internal/runtime/state.ts";

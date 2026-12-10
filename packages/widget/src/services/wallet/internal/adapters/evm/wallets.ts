@@ -1,10 +1,10 @@
-import { Effect, Exit, Option, Schema } from "effect";
-import type { Address } from "viem";
-import type { Connector, CreateConnectorFn } from "wagmi";
 import {
   coinbaseWallet as createCoinbaseConnector,
   injected,
-} from "wagmi/connectors";
+} from "@wagmi/connectors";
+import type { Connector, CreateConnectorFn } from "@wagmi/core";
+import { Effect, Exit, Option, Schema } from "effect";
+import type { Address } from "viem";
 
 import { evmChainGroup } from "../../../../../services/wallet/evm-chain-group.ts";
 import { isMobileWalletEnvironment } from "../../../browser-environment.ts";

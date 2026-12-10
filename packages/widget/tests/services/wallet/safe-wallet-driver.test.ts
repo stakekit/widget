@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Effect, Schedule } from "effect";
 import { zeroAddress } from "viem";
-import type { Connector } from "wagmi";
 
 import { makeSafeWalletDriver } from "../../../src/services/wallet/internal/adapters/safe/driver.ts";
 

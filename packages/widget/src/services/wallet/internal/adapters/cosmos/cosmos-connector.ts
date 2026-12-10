@@ -1,3 +1,5 @@
+import type { CreateConnectorFn } from "@wagmi/core";
+import { createConnector } from "@wagmi/core";
 import { SignDoc, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import {
   Array as EArray,
@@ -9,8 +11,6 @@ import {
 } from "effect";
 import { Base64, Hex } from "effect/encoding";
 import type { Chain } from "viem";
-import type { CreateConnectorFn } from "wagmi";
-import { createConnector } from "wagmi";
 
 import {
   WalletAddress,

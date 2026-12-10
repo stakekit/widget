@@ -1,6 +1,6 @@
+import type { Connector, CreateConnectorFn } from "@wagmi/core";
 import { type Effect, Predicate, Struct } from "effect";
 import type { Chain as ViemChain } from "viem";
-import type { Connector, CreateConnectorFn } from "wagmi";
 
 import type { WalletConnectMetadata } from "./internal/platform/wallet-connect-page-clients.ts";
 

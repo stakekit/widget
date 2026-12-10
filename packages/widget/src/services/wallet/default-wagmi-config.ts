@@ -1,6 +1,6 @@
+import { createConfig, http } from "@wagmi/core";
 import { createClient } from "viem";
-import { createConfig, http } from "wagmi";
-import { mainnet } from "wagmi/chains";
+import { mainnet } from "viem/chains";
 
 import type { Chain as WalletChain } from "./wallet-descriptors.ts";
 

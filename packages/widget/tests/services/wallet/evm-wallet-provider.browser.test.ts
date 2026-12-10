@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
+import { createConfig, http } from "@wagmi/core";
+import { connect, getAccount } from "@wagmi/core/actions";
 import { Effect, Exit, Fiber, Queue, Stream, Struct } from "effect";
+import { mainnet } from "viem/chains";
 import { afterEach, vi } from "vitest";
-import { createConfig, http } from "wagmi";
-import { connect, getAccount } from "wagmi/actions";
-import { mainnet } from "wagmi/chains";
 
 import { createEvmWallets } from "../../../src/services/wallet/internal/adapters/evm/wallets.ts";
 import {

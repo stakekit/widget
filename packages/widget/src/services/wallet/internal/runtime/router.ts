@@ -1,5 +1,5 @@
+import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
-import type { Connector } from "wagmi";
 
 import { isEvmWalletNetwork } from "../../../../domain/wallet/network.ts";
 import type {

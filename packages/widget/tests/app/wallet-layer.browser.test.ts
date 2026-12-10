@@ -4,6 +4,7 @@
  * the API is mocked; the wallet is wagmi's mock connector.
  */
 import { describe, expect, it } from "@effect/vitest";
+import { connect, disconnect, switchChain } from "@wagmi/core/actions";
 import {
   Array as EArray,
   Context,
@@ -16,7 +17,6 @@ import {
 import { HttpResponse, http } from "msw";
 import { optimism } from "viem/chains";
 import { afterAll, afterEach, beforeAll } from "vitest";
-import { connect, disconnect, switchChain } from "wagmi/actions";
 
 import { instanceLayer, walletLayer } from "../../src/app/instance-layer.ts";
 import { WidgetConfigService } from "../../src/services/config/widget-config.ts";

@@ -1,5 +1,5 @@
+import type { Config } from "@wagmi/core";
 import { Effect } from "effect";
-import type { Config } from "wagmi";
 
 import type {
   WalletConnectInput,

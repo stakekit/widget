@@ -1,9 +1,9 @@
 import type { Connection } from "@solana/web3.js";
+import { type Connector, createConfig, http } from "@wagmi/core";
 import { Array as EArray, Effect, FiberSet, Struct } from "effect";
 import { createStore, type Store as MipdStore } from "mipd";
 import { createClient } from "viem";
-import { type Connector, createConfig, http } from "wagmi";
-import { type Chain, mainnet } from "wagmi/chains";
+import { type Chain, mainnet } from "viem/chains";
 
 import type { Network } from "../../../../domain/network/network.ts";
 import type { EnabledWalletNetworks } from "../../../../domain/wallet/models.ts";

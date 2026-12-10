@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Effect, Fiber, FiberSet, Queue } from "effect";
-import type { Connector } from "wagmi";
 
 import { makeTronWalletDriver } from "../../../src/services/wallet/internal/adapters/tron/driver.ts";
 import { getTronConnectors } from "../../../src/services/wallet/internal/adapters/tron/tron-connector.ts";

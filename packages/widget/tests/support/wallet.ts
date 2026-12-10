@@ -1,7 +1,7 @@
+import { mock } from "@wagmi/connectors";
+import { createConfig, http } from "@wagmi/core";
 import { Schema } from "effect";
 import { mainnet } from "viem/chains";
-import { createConfig, http } from "wagmi";
-import { mock } from "wagmi/connectors";
 
 import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
 import type { WalletShare } from "../../src/features/wallet/index.ts";

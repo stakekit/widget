@@ -1,4 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
+import { getConnection } from "@wagmi/core/actions";
 /**
  * The host's External Provider through the Widget Instance's wallet services
  * (`walletLayer` over `instanceLayer`), built as the Widget Instance builds
@@ -9,8 +11,6 @@ import { Context, Effect, Exit, Layer, Scope, Stream, Struct } from "effect";
 import { HttpResponse, http } from "msw";
 import { avalanche, base, mainnet, optimism } from "viem/chains";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
-import type { Connector } from "wagmi";
-import { getConnection } from "wagmi/actions";
 
 import { instanceLayer, walletLayer } from "../../src/app/instance-layer.ts";
 import type { SKExternalProviders } from "../../src/public-api/types.ts";

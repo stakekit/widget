@@ -1,8 +1,8 @@
 import type { SignerPayloadJSON } from "@polkadot/types/types";
+import { createConnector } from "@wagmi/core";
 import { Array as EArray, Effect, Option, Stream } from "effect";
 import { Hex } from "effect/encoding";
-import { createConnector } from "wagmi";
-import type { Chain } from "wagmi/chains";
+import type { Chain } from "viem/chains";
 
 import type {
   WalletDetailsParams,

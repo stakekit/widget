@@ -1,5 +1,5 @@
+import type { Connector, createConfig } from "@wagmi/core";
 import { Effect, Schema } from "effect";
-import type { Connector, createConfig } from "wagmi";
 
 import { configMeta as safeConfigMeta } from "../adapters/safe/safe-connector-meta.ts";
 import { WagmiOperations } from "../platform/wagmi-operations.ts";

@@ -1,5 +1,5 @@
+import type { Connector } from "@wagmi/core";
 import { Effect, Option, Stream } from "effect";
-import type { Connector } from "wagmi";
 
 import { EvmChainIds } from "../../../domain/wallet/chain-ids.ts";
 import { evmChainGroup } from "../../../services/wallet/evm-chain-group.ts";

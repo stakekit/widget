@@ -1,3 +1,10 @@
+import {
+  ChainNotConfiguredError,
+  type Connector,
+  type CreateConnectorFn,
+  createConnector,
+  ProviderNotFoundError,
+} from "@wagmi/core";
 import { Predicate } from "effect";
 import {
   type AddEthereumChainParameter,
@@ -11,13 +18,6 @@ import {
   type Transport,
   UserRejectedRequestError,
 } from "viem";
-import {
-  ChainNotConfiguredError,
-  type Connector,
-  type CreateConnectorFn,
-  createConnector,
-  ProviderNotFoundError,
-} from "wagmi";
 
 import type { ReleasableListeners } from "../../../wallet-descriptors.ts";
 import type {

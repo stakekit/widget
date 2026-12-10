@@ -1,6 +1,6 @@
 import type { SignerPayloadJSON } from "@polkadot/types/types";
+import type { Connector } from "@wagmi/core";
 import type { Effect } from "effect";
-import type { Connector } from "wagmi";
 
 import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
 import { WalletIntegrationError } from "../../../wallet-errors.ts";

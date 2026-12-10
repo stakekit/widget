@@ -1,5 +1,5 @@
+import type { Config, Connector, CreateConnectorFn } from "@wagmi/core";
 import { Effect, Ref, type Scope, Semaphore, Stream } from "effect";
-import type { Config, Connector, CreateConnectorFn } from "wagmi";
 
 import { WalletIntegrationError } from "../../wallet-errors.ts";
 import {

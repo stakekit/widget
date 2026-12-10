@@ -1,6 +1,6 @@
+import { type CreateConnectorFn, ProviderNotFoundError } from "@wagmi/core";
 import { Effect } from "effect";
 import type { Store } from "mipd";
-import { type CreateConnectorFn, ProviderNotFoundError } from "wagmi";
 
 import type { WalletAvailability } from "../../../wallet-descriptors.ts";
 import { WalletNotAvailableError } from "../../../wallet-errors.ts";

@@ -1,5 +1,5 @@
 import type { Adapter } from "@solana/wallet-adapter-base";
-import type { Connector } from "wagmi";
+import type { Connector } from "@wagmi/core";
 
 import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
 import type { SolanaWalletDescriptor } from "../../runtime/solana-runtime.ts";

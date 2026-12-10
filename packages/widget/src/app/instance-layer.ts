@@ -1,8 +1,8 @@
+import { createConfig, http } from "@wagmi/core";
 import { Effect, Layer, Option, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { createClient } from "viem";
 import { mainnet } from "viem/chains";
-import { createConfig, http } from "wagmi";
 
 import { TrackEvent } from "../features/tracking/views.ts";
 import { ActionSimulation } from "../queries/action-simulation/action-simulation.ts";

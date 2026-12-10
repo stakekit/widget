@@ -4,13 +4,13 @@
  * still holds the connectors is seen through a forced garbage collection.
  */
 import { describe, expect, it } from "@effect/vitest";
+import { mock } from "@wagmi/connectors";
+import { type CreateConnectorFn, createConfig, http } from "@wagmi/core";
+import { getConnectors } from "@wagmi/core/actions";
 import { Effect } from "effect";
 import { mainnet } from "viem/chains";
 import { vi } from "vitest";
 import { cdp } from "vitest/browser";
-import { type CreateConnectorFn, createConfig, http } from "wagmi";
-import { getConnectors } from "wagmi/actions";
-import { mock } from "wagmi/connectors";
 
 import { releaseWalletSdks } from "../../src/app/wallet-sdk-release.ts";
 import { createEvmWallets } from "../../src/services/wallet/internal/adapters/evm/wallets.ts";

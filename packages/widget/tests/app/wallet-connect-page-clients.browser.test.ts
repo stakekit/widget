@@ -4,10 +4,10 @@
  * of each starting a SignClient that the page keeps forever.
  */
 import { describe, expect, it } from "@effect/vitest";
+import { createConfig, http } from "@wagmi/core";
 import { Effect } from "effect";
 import type { Chain } from "viem";
 import { mainnet, polygon } from "viem/chains";
-import { createConfig, http } from "wagmi";
 
 import { releaseWalletSdks } from "../../src/app/wallet-sdk-release.ts";
 import { createEvmWallets } from "../../src/services/wallet/internal/adapters/evm/wallets.ts";

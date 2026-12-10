@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import { createConfig, http } from "@wagmi/core";
 import { Effect } from "effect";
 import { type Hash, type Hex, zeroAddress } from "viem";
-import { createConfig, http } from "wagmi";
-import { mainnet } from "wagmi/chains";
+import { mainnet } from "viem/chains";
 
 import {
   WagmiOperations,

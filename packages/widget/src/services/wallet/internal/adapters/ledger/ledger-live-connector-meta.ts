@@ -3,9 +3,9 @@ import type {
   deserializeTransaction,
   WalletAPIClient,
 } from "@ledgerhq/wallet-api-client";
+import type { Connector } from "@wagmi/core";
 import type { Effect, Stream } from "effect";
 import type { Address } from "viem";
-import type { Connector } from "wagmi";
 
 import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
 import type { Chain } from "../../../wallet-descriptors.ts";

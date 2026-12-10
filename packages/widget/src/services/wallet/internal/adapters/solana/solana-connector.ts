@@ -7,8 +7,8 @@ import {
   Transaction,
   VersionedTransaction,
 } from "@solana/web3.js";
+import { createConnector } from "@wagmi/core";
 import { Effect, Stream } from "effect";
-import { createConnector } from "wagmi";
 
 import portoIcon from "../../../../../shared/assets/porto.svg";
 import type { HostProfile } from "../../../../config/host-profile.ts";

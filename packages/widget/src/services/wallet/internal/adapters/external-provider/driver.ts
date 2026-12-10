@@ -1,5 +1,5 @@
+import type { Connector } from "@wagmi/core";
 import { Effect, Result, Schema } from "effect";
-import type { Connector } from "wagmi";
 
 import type { WalletSignature } from "../../../../../domain/identity/identifiers.ts";
 import type { Network } from "../../../../../domain/network/network.ts";

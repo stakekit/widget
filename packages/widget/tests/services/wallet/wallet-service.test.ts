@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Config, Connector } from "@wagmi/core";
+import { getConnection, getConnectors } from "@wagmi/core/actions";
 import {
   Deferred,
   Effect,
@@ -12,8 +14,6 @@ import {
 import { TestClock } from "effect/testing";
 import { BaseError, UserRejectedRequestError, zeroAddress } from "viem";
 import { mainnet, optimism } from "viem/chains";
-import type { Config, Connector } from "wagmi";
-import { getConnection, getConnectors } from "wagmi/actions";
 
 import type { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 import type { WalletNetwork } from "../../../src/domain/wallet/network.ts";

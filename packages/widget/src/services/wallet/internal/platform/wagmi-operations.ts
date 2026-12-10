@@ -1,11 +1,9 @@
-import { Context, Array as EArray, Effect, Layer, Schema } from "effect";
-import type { Address, Hash, Hex } from "viem";
 import {
   type Config,
   type Connection,
   type Connector,
   ConnectorAlreadyConnectedError,
-} from "wagmi";
+} from "@wagmi/core";
 import {
   disconnect,
   reconnect,
@@ -13,7 +11,9 @@ import {
   signMessage,
   signTypedData,
   switchChain,
-} from "wagmi/actions";
+} from "@wagmi/core/actions";
+import { Context, Array as EArray, Effect, Layer, Schema } from "effect";
+import type { Address, Hash, Hex } from "viem";
 
 import type {
   WalletConnectInput,

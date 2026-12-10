@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
+import { createConfig, http } from "@wagmi/core";
 import { Effect, Layer, type Scope } from "effect";
+import { mainnet } from "viem/chains";
 import { vi } from "vitest";
-import { createConfig, http } from "wagmi";
-import { mainnet } from "wagmi/chains";
 
 import { getConfig } from "../../../src/services/wallet/internal/adapters/evm/config.ts";
 import { WalletConnectPresentationPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";

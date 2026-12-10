@@ -1,7 +1,7 @@
+import type { Connector, CreateConnectorFn } from "@wagmi/core";
+import { createConnector } from "@wagmi/core";
 import { Array as EArray, Option } from "effect";
-import type { Connector, CreateConnectorFn } from "wagmi";
-import { createConnector } from "wagmi";
-import type { Chain } from "wagmi/chains";
+import type { Chain } from "viem/chains";
 
 import { config } from "../../../../../shared/config/widget-defaults.ts";
 import type { ExternalProviderSnapshot } from "../../../../config/external-provider-snapshot.ts";

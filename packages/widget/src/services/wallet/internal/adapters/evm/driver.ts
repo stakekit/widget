@@ -1,6 +1,6 @@
+import type { Connector } from "@wagmi/core";
 import { Effect, Struct } from "effect";
 import type { Address } from "viem";
-import type { Connector } from "wagmi";
 
 import { WalletDecodeError } from "../../../wallet-errors.ts";
 import type { WalletEvmTransactionInput } from "../../../wallet-transactions.ts";

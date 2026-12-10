@@ -1,8 +1,8 @@
+import { createConfig, createConnector, http as wagmiHttp } from "@wagmi/core";
+import { connect, reconnect } from "@wagmi/core/actions";
 import { HttpResponse, http } from "msw";
 import { mainnet } from "viem/chains";
 import { userEvent } from "vitest/browser";
-import { createConfig, createConnector, http as wagmiHttp } from "wagmi";
-import { connect, reconnect } from "wagmi/actions";
 
 import { formatAddress } from "../../src/shared/lib/general.ts";
 import { yieldApiYieldDtoFixture } from "../fixtures/index.ts";

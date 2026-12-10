@@ -1,15 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Option, Stream } from "effect";
-import { type Chain, createClient } from "viem";
-import { arbitrum, mainnet, polygon } from "viem/chains";
-import { createConfig, http } from "wagmi";
+import { createConfig, http } from "@wagmi/core";
 import {
   connect,
   disconnect,
   getConnection,
   reconnect,
   watchConnection,
-} from "wagmi/actions";
+} from "@wagmi/core/actions";
+import { Effect, Option, Stream } from "effect";
+import { type Chain, createClient } from "viem";
+import { arbitrum, mainnet, polygon } from "viem/chains";
 
 import type { SKExternalProviders } from "../../../src/public-api/types.ts";
 import type { ExternalProviderSnapshot } from "../../../src/services/config/external-provider-snapshot.ts";

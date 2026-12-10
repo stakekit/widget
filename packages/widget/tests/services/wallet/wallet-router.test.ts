@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Effect, Schema } from "effect";
 import { type Chain, zeroAddress } from "viem";
-import type { Connector } from "wagmi";
 
 import {
   TransactionHash,

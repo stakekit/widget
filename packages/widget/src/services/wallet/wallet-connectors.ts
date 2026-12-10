@@ -1,6 +1,6 @@
+import type { Connector } from "@wagmi/core";
 import { Stream } from "effect";
 import type { Chain } from "viem";
-import type { Connector } from "wagmi";
 
 export type ConnectorWithFilteredChains = {
   $filteredChains: Stream.Stream<Chain[]>;

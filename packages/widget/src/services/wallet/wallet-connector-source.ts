@@ -1,5 +1,5 @@
 import { Context, Layer } from "effect";
-import type { Chain } from "wagmi/chains";
+import type { Chain } from "viem/chains";
 
 import type { WalletList } from "./wallet-descriptors.ts";
 

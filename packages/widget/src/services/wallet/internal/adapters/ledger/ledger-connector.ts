@@ -4,9 +4,9 @@ import {
   WalletAPIClient,
   WindowMessageTransport,
 } from "@ledgerhq/wallet-api-client";
+import type { CreateConnectorFn } from "@wagmi/core";
+import { createConnector } from "@wagmi/core";
 import { Effect, Result, Stream } from "effect";
-import type { CreateConnectorFn } from "wagmi";
-import { createConnector } from "wagmi";
 
 import type { InitParams } from "../../../../config/init-params.ts";
 import type {

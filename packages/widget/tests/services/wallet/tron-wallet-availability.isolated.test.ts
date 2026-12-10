@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { EventEmitter } from "@tronweb3/tronwallet-abstract-adapter";
 import { WalletReadyState } from "@tronweb3/tronwallet-abstract-adapter";
+import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
 import { afterEach, vi } from "vitest";
-import type { Connector } from "wagmi";
 
 import { getTronConnectors } from "../../../src/services/wallet/internal/adapters/tron/tron-connector.ts";
 import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";

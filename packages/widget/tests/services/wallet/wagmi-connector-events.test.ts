@@ -1,5 +1,5 @@
+import type { Connector } from "@wagmi/core";
 import { describe, expect, it, vi } from "vitest";
-import type { Connector } from "wagmi";
 
 import { makeWagmiConnectorEvents } from "../../../src/services/wallet/internal/adapters/wagmi-connector-events.ts";
 import { parseWalletRoutingId } from "../../../src/services/wallet/internal/wagmi-seam.ts";

@@ -105,6 +105,8 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitest/browser-playwright": "catalog:",
+    "@wagmi/connectors": "catalog:",
+    "@wagmi/core": "catalog:",
     "@wallet-standard/app": "catalog:",
     "@wallet-standard/base": "catalog:",
     "@walletconnect/ethereum-provider": "catalog:",
@@ -138,7 +140,6 @@
     "vite-plugin-node-polyfills": "catalog:",
     "vitest": "catalog:",
     "vitest-browser-react": "catalog:",
-    "wagmi": "catalog:",
     "yaml": "catalog:"
   }
 }

@@ -6,9 +6,9 @@ import {
   internal,
   storeMessageRelaxed,
 } from "@ton/core";
+import type { Connector } from "@wagmi/core";
 import { Effect, Schema } from "effect";
 import { zeroAddress } from "viem";
-import type { Connector } from "wagmi";
 
 import {
   ActionId as BorrowActionId,

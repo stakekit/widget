@@ -1,7 +1,7 @@
 import type { Account } from "@ledgerhq/wallet-api-client";
+import type { Connector } from "@wagmi/core";
 import { mainnet, optimism } from "viem/chains";
 import { describe, expect, it } from "vitest";
-import type { Connector } from "wagmi";
 
 import { evmChainsMap } from "../../../src/services/wallet/internal/adapters/evm/chains.ts";
 import {

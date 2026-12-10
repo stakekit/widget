@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Clock, Effect, Exit, Fiber, FiberSet, Queue, Scope } from "effect";
-import type { Connector } from "wagmi";
 
 import { getStellarConnectors } from "../../../src/services/wallet/internal/adapters/stellar/stellar-connector.ts";
 import {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
-import type { Connector } from "wagmi";
 
 import { makeCosmosWalletDriver } from "../../../src/services/wallet/internal/adapters/cosmos/driver.ts";
 import { makeStellarWalletDriver } from "../../../src/services/wallet/internal/adapters/stellar/driver.ts";
