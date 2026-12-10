@@ -274,7 +274,9 @@ export const renderRun = (run: RunDetails): RunSection => {
   const results = evaluateGates(run.passes).filter((result) =>
     gates[result.gate].measures.every(included)
   );
-  const passColumns = run.passes.map((_, index) => `Widget (pass ${index + 1})`);
+  const passColumns = run.passes.map(
+    (_, index) => `Widget (pass ${index + 1})`
+  );
   const gateRows = results.flatMap((result) =>
     gates[result.gate].measures.map((measure, index) => [
       index === 0 ? gates[result.gate].title : "",
@@ -301,10 +303,7 @@ export const renderRun = (run: RunDetails): RunSection => {
     "",
     "### Gates",
     "",
-    table(
-      ["Gate", "Measure", "Budget", ...passColumns, "Status"],
-      gateRows
-    ),
+    table(["Gate", "Measure", "Budget", ...passColumns, "Status"], gateRows),
     "",
     ...(notes.length === 0
       ? []
