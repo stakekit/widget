@@ -1,8 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { cdp, userEvent } from "vitest/browser";
+import { userEvent } from "vitest/browser";
 
 import { AnimatedNumberCases } from "../../../src/ui/components/animated-number.cases.ts";
+import { emulateMediaFeature } from "../../support/emulated-media.ts";
 import { byRole, mountCase } from "../../support/mount-view.ts";
 
 const nextFrame = Effect.promise(() => {
@@ -19,11 +20,7 @@ const figureOf = (root: Element) => {
 };
 
 const emulateReducedMotion = (value: "reduce" | "") =>
-  Effect.promise(() =>
-    cdp().send("Emulation.setEmulatedMedia", {
-      features: [{ name: "prefers-reduced-motion", value }],
-    })
-  );
+  Effect.promise(() => emulateMediaFeature("prefers-reduced-motion", value));
 
 /** The figures painted over `frames` frames after choosing the next yield. */
 const countAfterNextYield = (frames: number) =>

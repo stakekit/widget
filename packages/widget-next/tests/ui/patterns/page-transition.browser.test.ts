@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { cdp, userEvent } from "vitest/browser";
+import { userEvent } from "vitest/browser";
 
 import { PageTransitionCases } from "../../../src/ui/patterns/page-transition.cases.ts";
+import { emulateMediaFeature } from "../../support/emulated-media.ts";
 import { byRole, mountCase } from "../../support/mount-view.ts";
 
 const step = <A>(f: () => Promise<A>) => Effect.promise(f);
@@ -14,9 +15,7 @@ const nextFrames = step(() => {
 });
 
 const emulateReducedMotion = (value: "reduce" | "") =>
-  cdp().send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-reduced-motion", value }],
-  });
+  emulateMediaFeature("prefers-reduced-motion", value);
 
 /** The pages present, by their headings, in document order. */
 const pagesOf = (root: Element) =>

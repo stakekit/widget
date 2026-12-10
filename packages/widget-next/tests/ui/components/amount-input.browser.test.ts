@@ -1,8 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { cdp, userEvent } from "vitest/browser";
+import { userEvent } from "vitest/browser";
 
 import { AmountInputCases } from "../../../src/ui/components/amount-input.cases.ts";
+import { emulateMediaFeature } from "../../support/emulated-media.ts";
 import { byRole, byTestId, mountCase } from "../../support/mount-view.ts";
 
 type AmountCase = keyof typeof AmountInputCases;
@@ -100,9 +101,7 @@ describe("AmountInput", () => {
       );
       const emulate = (value: "reduce" | "") =>
         Effect.promise(() =>
-          cdp().send("Emulation.setEmulatedMedia", {
-            features: [{ name: "prefers-reduced-motion", value }],
-          })
+          emulateMediaFeature("prefers-reduced-motion", value)
         );
 
       const animated = yield* shake;

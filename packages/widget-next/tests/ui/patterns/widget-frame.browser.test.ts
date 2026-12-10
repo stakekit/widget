@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { cdp, page, userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import {
   WidgetFrameCases,
   WidgetFrameMotionCases,
 } from "../../../src/ui/patterns/widget-frame.cases.ts";
+import { emulateMediaFeature } from "../../support/emulated-media.ts";
 import { byRole, mountCase } from "../../support/mount-view.ts";
 
 const step = <A>(f: () => Promise<A>) => Effect.promise(f);
@@ -17,9 +18,7 @@ const twoFrames = step(() => {
 });
 
 const emulateReducedMotion = (value: "reduce" | "") =>
-  cdp().send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-reduced-motion", value }],
-  });
+  emulateMediaFeature("prefers-reduced-motion", value);
 
 const frameOf = (root: Element) => {
   const frame = root.querySelector<HTMLElement>('[part="frame"]');

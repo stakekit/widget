@@ -73,6 +73,7 @@ const withBack: PopupSample = (h, { open }) =>
       closeLabel: "Close",
       back: { label: "Back", testId: "modal-back" },
       size: "picker",
+      bodyTestId: "modal-body",
     },
     onEmit,
     slots: { body: Text(h, { as: "p" }).children("Validators") },

@@ -4,7 +4,7 @@ import { playwright } from "@vitest/browser-playwright";
 import { defineConfig, mergeConfig } from "vitest/config";
 
 import { getConfig as getLegacyViteConfig } from "../../widget/vite/vite.config.base.ts";
-import { emulateMedia } from "./journey-commands.ts";
+import { emulateMedia, serveImages } from "./browser-commands.ts";
 import { stylexPlugin } from "./stylex.ts";
 import {
   baseConfig,
@@ -44,6 +44,7 @@ const browser = {
   headless: true,
   viewport: { width: 800, height: 900 },
   provider: chromium,
+  commands: { emulateMedia, serveImages },
 } as const;
 
 /**
@@ -61,7 +62,6 @@ const journeyTest = (adapter: "legacy" | "next") => ({
   browser: {
     ...browser,
     instances: [{ browser: "chromium" as const }],
-    commands: { emulateMedia },
   },
 });
 

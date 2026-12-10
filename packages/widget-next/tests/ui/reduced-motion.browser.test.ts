@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import { Effect, type Scope } from "effect";
-import { cdp } from "vitest/browser";
 
 import { ModalCases } from "../../src/ui/components/modal.cases.ts";
 import { StepsCases } from "../../src/ui/components/steps.cases.ts";
@@ -10,6 +9,7 @@ import {
   motionEasingCss,
 } from "../../src/ui/tokens/motion-timing.ts";
 import { motion } from "../../src/ui/tokens/motion.stylex.ts";
+import { emulateMediaFeature } from "../support/emulated-media.ts";
 import { mountCase, mountView } from "../support/mount-view.ts";
 import { mountOverlayCase, step } from "../support/overlay-stage.ts";
 
@@ -19,9 +19,7 @@ import { mountOverlayCase, step } from "../support/overlay-stage.ts";
  * `tests/ui/patterns`: `WidgetFrame`, `PageTransition`, `Entrance`).
  */
 const emulateReducedMotion = (value: "reduce" | "") =>
-  cdp().send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-reduced-motion", value }],
-  });
+  emulateMediaFeature("prefers-reduced-motion", value);
 
 /** Runs `measure` with motion, then under reduced motion. */
 const withAndWithoutMotion = <A>(

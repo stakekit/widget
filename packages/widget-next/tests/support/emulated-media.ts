@@ -1,11 +1,11 @@
 /**
  * The page's emulated CSS media features, through the `emulateMedia` command
- * (`vite/journey-commands.ts`): each call sets every emulated feature, so
- * journeys and adapters set one feature through here and keep the others.
+ * (`vite/browser-commands.ts`): each call sets every emulated feature, so
+ * tests and adapters set one feature through here and keep the others.
  */
 import { commands } from "vitest/browser";
 
-import type { EmulatedMedia } from "../../../vite/journey-commands.ts";
+import type { EmulatedMedia } from "../../vite/browser-commands.ts";
 
 declare module "vitest/browser" {
   interface BrowserCommands {

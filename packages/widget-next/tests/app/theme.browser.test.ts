@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cdp } from "vitest/browser";
 
 import { resolveColorRoles } from "../../src/ui/composition.ts";
 import { color } from "../../src/ui/tokens/color.stylex.ts";
@@ -8,15 +7,14 @@ import {
   gutter,
 } from "../../src/ui/tokens/presentation.stylex.ts";
 import { radius } from "../../src/ui/tokens/radius.stylex.ts";
+import { emulateMediaFeature } from "../support/emulated-media.ts";
 import {
   type MountedYieldWidget,
   mountYieldWidget,
 } from "../support/mount-yield-widget.ts";
 
 const emulateColorScheme = (value: "light" | "dark" | "") =>
-  cdp().send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-color-scheme", value }],
-  });
+  emulateMediaFeature("prefers-color-scheme", value);
 
 const themeRoot = (widget: MountedYieldWidget) => {
   const root = widget.root.querySelector("[data-sk-root]");

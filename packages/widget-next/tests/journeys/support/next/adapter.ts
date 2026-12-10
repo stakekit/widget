@@ -7,7 +7,7 @@ import {
   mountYieldWidget,
 } from "../../../support/mount-yield-widget.ts";
 import type { WidgetAdapter } from "../adapter.ts";
-import { emulateMediaFeature } from "../emulated-media.ts";
+import { emulateMediaFeature } from "../../../support/emulated-media.ts";
 
 /**
  * Tests skip the Widget's animations, as the legacy adapter's

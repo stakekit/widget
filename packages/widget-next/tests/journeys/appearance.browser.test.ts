@@ -1,6 +1,6 @@
 import { afterEach } from "vitest";
 
-import { emulateMediaFeature } from "./support/emulated-media.ts";
+import { emulateMediaFeature } from "../support/emulated-media.ts";
 import { type MountedWidget, mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
 

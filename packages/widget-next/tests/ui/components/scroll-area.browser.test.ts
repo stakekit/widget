@@ -42,4 +42,32 @@ describe("ScrollArea", () => {
       expect(summary.scrollHeight).toBe(summary.clientHeight);
     })
   );
+
+  it.live("scrolls its own content, not the page, on PageDown", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(ScrollAreaCases.overflows);
+      // The page is taller than the viewport: a key that reached it would
+      // scroll the window.
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const tall = document.createElement("div");
+          tall.style.height = "300vh";
+          document.body.append(tall);
+          return tall;
+        }),
+        (tall) => Effect.sync(() => tall.remove())
+      );
+      const terms = region(root, "Terms");
+      yield* step(() =>
+        expect.poll(() => terms.getAttribute("tabindex")).toBe("0")
+      );
+
+      yield* step(() => userEvent.tab());
+      expect(focusedElement()).toBe(terms);
+      yield* step(() => userEvent.keyboard("{PageDown}"));
+
+      yield* step(() => expect.poll(() => terms.scrollTop).toBeGreaterThan(0));
+      expect(window.scrollY).toBe(0);
+    })
+  );
 });

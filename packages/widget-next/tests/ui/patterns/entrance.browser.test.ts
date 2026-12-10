@@ -1,16 +1,14 @@
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { cdp } from "vitest/browser";
 
 import { EntranceCases } from "../../../src/ui/patterns/entrance.cases.ts";
+import { emulateMediaFeature } from "../../support/emulated-media.ts";
 import { mountCase } from "../../support/mount-view.ts";
 
 const step = <A>(f: () => Promise<A>) => Effect.promise(f);
 
 const emulateReducedMotion = (value: "reduce" | "") =>
-  cdp().send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-reduced-motion", value }],
-  });
+  emulateMediaFeature("prefers-reduced-motion", value);
 
 /** The entering content's opacity, after mounting. */
 const opacityOf = (root: Element) => {

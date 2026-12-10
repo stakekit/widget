@@ -195,6 +195,38 @@ describe("Modal", () => {
       );
       expect(body.getAttribute("role")).toBe("region");
       expect(focusedElement()).toBe(dialog(shadow));
+
+      // Keyboard scrolling is the browser's default action for a trusted
+      // key, so these press through Playwright.
+      yield* step(() => userEvent.tab());
+      yield* step(() => userEvent.tab());
+      expect(focusedElement()).toBe(body);
+      expect(body.scrollTop).toBe(0);
+      yield* step(() => userEvent.keyboard("{PageDown}"));
+      yield* step(() => expect.poll(() => body.scrollTop).toBeGreaterThan(0));
+      const afterPageDown = body.scrollTop;
+      yield* step(() => userEvent.keyboard("{ArrowDown}"));
+      yield* step(() =>
+        expect.poll(() => body.scrollTop).toBeGreaterThan(afterPageDown)
+      );
+    })
+  );
+
+  it.live("takes no Tab stop for a text-only body that fits", () =>
+    Effect.gen(function* () {
+      const { shadow } = yield* mountOverlayCase(ModalCases.back);
+      yield* step(() => expect.poll(() => shows(shadow)).toBe(true));
+      const body = byTestId(shadow, "modal-body");
+
+      // Past the frames in which an overflowing body becomes a Tab stop.
+      yield* step(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+          )
+      );
+      expect(body.scrollHeight).toBe(body.clientHeight);
+      expect(body.hasAttribute("tabindex")).toBe(false);
     })
   );
 });
