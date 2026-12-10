@@ -10,14 +10,20 @@ import type {
   DefineYieldWidget,
   YieldWidgetElement as PublicYieldWidgetElement,
   YieldWidgetElementConstructor,
+  YieldWidgetEventNames,
+  YieldWidgetProperty,
 } from "./public-api/element.js";
+import { hostConfigurationFields } from "./services/config/host-configuration.ts";
 
 export type {
   DefineYieldWidget,
   YieldWidgetConfigurationIssue,
   YieldWidgetElementConstructor,
+  YieldWidgetEventDetails,
   YieldWidgetEventMap,
+  YieldWidgetEventNames,
   YieldWidgetHelpType,
+  YieldWidgetProperty,
 } from "./public-api/element.js";
 export type {
   ActionMeta,
@@ -77,3 +83,21 @@ export const YieldWidgetElement: YieldWidgetElementConstructor =
   ElementImplementation;
 
 export const defineYieldWidget: DefineYieldWidget = defineImplementation;
+
+/**
+ * Every Host Configuration field, one `<yield-widget>` property each. The
+ * framework wrappers declare their inputs from it.
+ */
+export const yieldWidgetProperties: ReadonlyArray<YieldWidgetProperty> =
+  hostConfigurationFields;
+
+/** Each `yield-*` event and its name in the framework wrappers. */
+export const yieldWidgetEvents: YieldWidgetEventNames = {
+  "yield-track": "track",
+  "yield-page-view": "pageView",
+  "yield-mount-animation-complete": "mountAnimationComplete",
+  "yield-chain-state": "chainState",
+  "yield-config-error": "configError",
+  "yield-config-warning": "configWarning",
+  "yield-error": "error",
+};

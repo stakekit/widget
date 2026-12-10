@@ -113,6 +113,31 @@ export interface YieldWidgetElementConstructor {
  */
 export type DefineYieldWidget = () => CustomElementConstructor;
 
+/** A Host Configuration field: one `<yield-widget>` property each. */
+export type YieldWidgetProperty = keyof YieldWidgetConfiguration;
+
+/**
+ * Each `yield-*` event's name in the framework wrappers: camelCase without the
+ * `yield-` prefix (`yield-chain-state` is `chainState`, so `onChainState` in
+ * React, `@chain-state` in Vue, `(chainState)` in Angular).
+ */
+export interface YieldWidgetEventNames {
+  readonly "yield-track": "track";
+  readonly "yield-page-view": "pageView";
+  readonly "yield-mount-animation-complete": "mountAnimationComplete";
+  readonly "yield-chain-state": "chainState";
+  readonly "yield-config-error": "configError";
+  readonly "yield-config-warning": "configWarning";
+  readonly "yield-error": "error";
+}
+
+/** The `detail` of each wrapper event, by its wrapper name. */
+export type YieldWidgetEventDetails = {
+  readonly [
+    Type in keyof YieldWidgetEventMap as YieldWidgetEventNames[Type]
+  ]: YieldWidgetEventMap[Type]["detail"];
+};
+
 declare global {
   interface HTMLElementTagNameMap {
     "yield-widget": YieldWidgetElement;
