@@ -32,16 +32,29 @@ a warm-up run, then rounds that run each pass once, so both passes share the
 machine's load as it changes; the two passes show how steady each median is
 (under 5% is steady).
 
-The gates compare with the old widget (`0.0.x`), measured on the same
-fixtures and settings while both packages lived side by side: the slower pass
-of the last run below that measured each figure (`oldWidget` in
-`scripts/perf/report.ts`). Runs from before `1.0.0` show both widgets.
+Each gate holds its measures to absolute budgets in every pass (`budgets`
+in `scripts/perf/report.ts`), set from this machine's latest figures with
+the margin each states. They assume an Apple M1 Max (10 cores, 32 GB) on
+macOS, headless Chromium, 4× CPU throttling and no other heavy
+load; on other hardware, or under load, read the figures against a fresh run
+here rather than the budgets. Earn → Review and the frame's mount are
+recorded only.
 
-- Earn ready: 1199 ms (run "after the removal leak fix")
-- Amount typing, worst of 10 keystrokes: 18 ms (run "after the typing fix (amount typing only)")
-- 500-token picker: open: 81 ms (run "after the removal leak fix")
-- 500-token picker: filter: 35 ms (run "after the removal leak fix")
-- 5 stake flows: heap growth: 7.89 MB (run "stake flows measurable")
+- Earn ready: ≤ 1300 ms (1262 ms in run "after the removal leak fix"; 3% margin).
+- Amount typing, worst of 10 keystrokes: ≤ 25 ms (18 ms in run "after the typing fix (amount typing only)"; 7 ms margin, well under spec §8's 100 ms).
+- 500-token picker: open: ≤ 80 ms (78 ms on 2026-12-10 at commit `124ceee423`, under a load average of 12 (the picker was last recorded at 227 ms, before its fixes); 3% margin).
+- 500-token picker: filter: ≤ 30 ms (24 ms in the same measurement as the picker's open; 25% margin, as a 30 ms figure moves by a few ms run to run).
+- 20 mount/remove cycles: heap after the last mount ÷ after the first: ≤ × 1.300 (the developer accepted × 1.25 (see Sign-offs); × 1.250 in run "page WalletConnect client", 0.05 noise margin).
+- 20 mount/remove cycles: detached widget roots (worst run): ≤ 0 (a removed widget leaves nothing reachable).
+- 5 stake flows: heap growth: ≤ 8.00 MB (6.92 MB in run "stake flows measurable"; 16% margin).
+
+Runs up to "page WalletConnect client" compared with the old widget
+(`0.0.x`), measured on the same fixtures and settings while both packages
+lived side by side; their tables are kept as history. The old widget's
+figures the gates read then (the slower pass of the last run that measured
+each): Earn ready 1199 ms, amount typing 18 ms, picker open 81 ms, picker
+filter 35 ms, 5 stake flows' heap growth 7.89 MB, each ≤ old × 1.10; and
+mount/remove heap ≤ first mount × 1.10.
 
 ## Run: after the Design System
 
@@ -363,6 +376,45 @@ which differed by 0.05 MB at most.
   rest (0.044 MB per cycle from 10 to 20, 0.033 MB from 20 to 30, slowing)
   is not WalletConnect's and is not broken down here. Most of the × 1.25 is
   still the first cycles' JIT warm-up described there.
+
+## Run: absolute budgets
+
+2026-12-10, commit `875258c1b8` on `chore/perf-budgets-regions`; Chromium 159.0.8154.6, 4× CPU throttling; median of 10 runs per pass, 2 passes on the same builds; load average 20.7 → 12.3.
+
+### Gates
+
+| Gate                             | Measure                                                             | Budget    | Widget (pass 1) | Widget (pass 2) | Status |
+| -------------------------------- | ------------------------------------------------------------------- | --------- | --------------- | --------------- | ------ |
+| Earn ready                       | Earn ready                                                          | ≤ 1300 ms | 1349 ms         | 1365 ms         | fail   |
+| Amount typing                    | Amount typing, worst of 10 keystrokes                               | ≤ 25 ms   | 20 ms           | 18 ms           | pass   |
+| 500-token picker open and filter | 500-token picker: open                                              | ≤ 80 ms   | 75 ms           | 68 ms           | pass   |
+|                                  | 500-token picker: filter                                            | ≤ 30 ms   | 19 ms           | 20 ms           |        |
+| 20 mount/remove cycles           | 20 mount/remove cycles: heap after the last mount ÷ after the first | ≤ × 1.300 | × 1.248         | × 1.256         | pass   |
+|                                  | 20 mount/remove cycles: detached widget roots (worst run)           | ≤ 0       | 0               | 0               |        |
+| 5 stake flows' heap growth       | 5 stake flows: heap growth                                          | ≤ 8.00 MB | 6.23 MB         | 6.38 MB         | pass   |
+
+### Recorded only
+
+| Measure                           | Widget (pass 1) | Widget (pass 2) |
+| --------------------------------- | --------------- | --------------- |
+| Page transition: Earn → Review    | 464 ms          | 467 ms          |
+| Frame height: mount until settled | 2152 ms         | 2148 ms         |
+
+### Pass to pass
+
+Moved by 5% or more: Amount typing, worst of 10 keystrokes; 500-token picker: open.
+
+| Measure                                                             | Pass 1  | Pass 2  | Difference |
+| ------------------------------------------------------------------- | ------- | ------- | ---------- |
+| Earn ready                                                          | 1349 ms | 1365 ms | 1.1%       |
+| Amount typing, worst of 10 keystrokes                               | 20 ms   | 18 ms   | 6.4%       |
+| 500-token picker: open                                              | 75 ms   | 68 ms   | 9.0%       |
+| 500-token picker: filter                                            | 19 ms   | 20 ms   | 4.2%       |
+| 20 mount/remove cycles: heap after the last mount ÷ after the first | × 1.248 | × 1.256 | 0.7%       |
+| 20 mount/remove cycles: detached widget roots (worst run)           | 0       | 0       | 0.0%       |
+| 5 stake flows: heap growth                                          | 6.23 MB | 6.38 MB | 2.4%       |
+| Page transition: Earn → Review                                      | 464 ms  | 467 ms  | 0.6%       |
+| Frame height: mount until settled                                   | 2152 ms | 2148 ms | 0.2%       |
 
 ## Sign-offs
 
