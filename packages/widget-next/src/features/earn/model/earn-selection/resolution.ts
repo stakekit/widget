@@ -56,14 +56,14 @@ export type CatalogToken = Readonly<{
 }>;
 
 /** The read of a yield catalog: a token's yields, or the yields by id. */
-export type YieldCatalogRead = Readonly<{
+type YieldCatalogRead = Readonly<{
   network: Network;
   token: string | null;
   yieldIds: ReadonlyArray<YieldId>;
 }>;
 
 /** The validator lists a yield that needs validators reads. */
-export type ValidatorsRead = Readonly<{
+type ValidatorsRead = Readonly<{
   yieldId: YieldId;
   network: Network;
   /**
@@ -288,7 +288,7 @@ const rankedValidators = (
   });
 
 /** Each validator once, where it first appears. */
-export const uniqueValidators = (
+const uniqueValidators = (
   validators: ReadonlyArray<EarnValidator>
 ): Array<EarnValidator> => {
   const seen = new Set<string>();

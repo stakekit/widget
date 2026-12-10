@@ -45,5 +45,4 @@ export {
   networkLogo,
   type ResolvedTokenLogo,
   tokenLogo,
-  type TokenLogoOptions,
 } from "./model/token-logo.ts";

@@ -63,9 +63,7 @@ type YieldEntryRewardProvider = Readonly<{
   readonly rewardRate?: BigNumber | number | null | undefined;
 }>;
 
-export type YieldEntryAmountInitialization =
-  | "PreserveIntent"
-  | "DefaultToMinimum";
+type YieldEntryAmountInitialization = "PreserveIntent" | "DefaultToMinimum";
 
 export type YieldEntryReadiness =
   | Readonly<{ readonly _tag: "Loading" }>
@@ -237,7 +235,7 @@ export type YieldEntryCtaBlocker =
   | "VerifyIdentity"
   | YieldEntrySelectionBlocker;
 
-export const getYieldEntryCta = ({
+const getYieldEntryCta = ({
   balanceShort,
   blocker,
   connected,

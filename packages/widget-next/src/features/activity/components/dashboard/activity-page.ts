@@ -18,12 +18,12 @@ import { ActivityActionPage, ContinuationRoute } from "../action-page.ts";
 import { ActivityPage } from "../activity-page.ts";
 
 /** The action a route names, with the route its continuation runs on. */
-export const ActivityRouteAction = Schema.Struct({
+const ActivityRouteAction = Schema.Struct({
   target: ActivityTarget,
   /** A Yield action's route; none for a Borrow action's. */
   route: Schema.NullOr(ContinuationRoute),
 });
-export type ActivityRouteAction = typeof ActivityRouteAction.Type;
+type ActivityRouteAction = typeof ActivityRouteAction.Type;
 
 const Msg = UiSchema.TaggedEnum({
   Listed: { newest: Schema.NullOr(ActivityTarget) },

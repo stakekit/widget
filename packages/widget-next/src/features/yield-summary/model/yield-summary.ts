@@ -83,7 +83,7 @@ const getYieldSummaryProviders = ({
   return values.map(getValidatorProvider);
 };
 
-export const getYieldSummaryRewardToken = (
+const getYieldSummaryRewardToken = (
   selectedYield: EarnYieldWithProvider | null
 ): YieldSummaryRewardToken | null => {
   const provider = selectedYield?.provider;

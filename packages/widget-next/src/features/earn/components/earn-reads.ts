@@ -158,7 +158,7 @@ const positionsData = identityMemo(
  * campaign rates at `now`, and validator lists with whether they are whole.
  * A read the caller leaves out (the query asking for its own args) loads.
  */
-export const earnObserved = ({
+const earnObserved = ({
   configuration,
   now,
   queries,
@@ -317,7 +317,7 @@ export const earnEntryStateOf = ({
 const noYieldProviderOrder = {};
 
 /** What Earn's selection takes from the configuration and the wallet. */
-export const earnEntryOf = (
+const earnEntryOf = (
   configuration: WidgetConfig,
   wallet: WalletShare,
   state: EarnEntryState

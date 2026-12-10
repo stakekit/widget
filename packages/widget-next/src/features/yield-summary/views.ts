@@ -1,13 +1,7 @@
 export { EstimatedRewardAmounts } from "./components/estimated-reward-amounts.ts";
 export { MetaInfo, type MetaInfoNote } from "./components/meta-info.ts";
-export {
-  RewardRateBreakdown,
-  type RewardRateCampaignRow,
-} from "./components/reward-rate-breakdown.ts";
-export {
-  YieldRiskRatingActions,
-  YieldRiskRatingSummary,
-} from "./components/yield-risk.ts";
+export { RewardRateBreakdown } from "./components/reward-rate-breakdown.ts";
+export { YieldRiskRatingSummary } from "./components/yield-risk.ts";
 export {
   isMorphoProvider,
   RewardTokenSymbols,

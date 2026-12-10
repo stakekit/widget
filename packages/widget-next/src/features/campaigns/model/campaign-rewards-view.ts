@@ -21,11 +21,6 @@ export type ReadyCampaignRewardsView = {
   readonly timeZone: DateTime.TimeZone;
 };
 
-export type PositionCampaignRewardsView =
-  | { readonly _tag: "Loading" }
-  | { readonly _tag: "Unavailable" }
-  | ReadyCampaignRewardsView;
-
 /** A yield's Campaign on a positions row, as far as it is known. */
 export type PositionCampaignRow = {
   /** Where the yield's catalogue campaign stands, if it runs one. */

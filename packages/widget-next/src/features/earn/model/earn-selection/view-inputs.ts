@@ -11,7 +11,7 @@ import type { EarnCatalogError, EarnTokenOption } from "./types.ts";
 
 export type EarnResourceResult<A> = AsyncResult<A, EarnCatalogError>;
 
-export type InitialViewObservations = {
+type InitialViewObservations = {
   readonly network: Network | null;
   readonly positions: EarnResourceResult<PositionsData>;
 };

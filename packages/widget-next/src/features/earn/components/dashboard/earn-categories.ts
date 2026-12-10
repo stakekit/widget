@@ -12,7 +12,7 @@ import { resolveEarnFromQueries } from "../earn-reads.ts";
 
 const EarnCategoriesMessage = UiSchema.TaggedEnum({ Changed: {} });
 
-export const EarnCategoriesEvents = UiSchema.TaggedEnum({
+const EarnCategoriesEvents = UiSchema.TaggedEnum({
   /** The categories with something to earn, and the one Earn selects. */
   Resolved: {
     available: Schema.Array(YieldCategorySchema),

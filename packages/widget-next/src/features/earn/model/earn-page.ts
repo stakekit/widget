@@ -124,12 +124,6 @@ export const earnTokenSelection = ({
   } as const;
 };
 
-/** The tokens to price for the token sheet: every positive balance. */
-export const positiveBalanceTokens = (view: EarnSelectionView) =>
-  view.resources.tokenOptions.items.flatMap((option) =>
-    positiveAmount(option) === null ? [] : [option.token]
-  );
-
 /**
  * The yields a search and category leave, in the chosen order; the same
  * for the same yields, search, category, order and campaign yields.
@@ -253,14 +247,6 @@ export type EarnEntryGates = Readonly<{
   kyc: Readonly<{ blocking: boolean; loading: boolean }>;
   revealed: RevealedBalances | null;
 }>;
-
-/** No campaign, no KYC, nothing revealed. */
-export const noEarnEntryGates: EarnEntryGates = {
-  campaign: null,
-  campaignStanding: { _tag: "Unknown" },
-  kyc: { blocking: false, loading: false },
-  revealed: null,
-};
 
 /** What the entry needs besides the selection, before its estimates. */
 const entryProjectionInput = ({
