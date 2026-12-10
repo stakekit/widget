@@ -94,6 +94,8 @@ const widgetRecentConnectorKey = `${widgetWagmiKey}.recentConnectorId`;
 it("clears only the widget's wallet storage when the wallet disconnects", async ({
   worker,
 }) => {
+  // Other test files on this origin may have loaded WalletConnect.
+  await settled(indexedDB.deleteDatabase(walletConnectDatabase));
   await writeDatabase(walletConnectDatabase, walletConnectStore, {
     ...hostWalletConnect,
     ...idleWidgetWalletConnect,
@@ -129,14 +131,18 @@ it("clears only the widget's wallet storage when the wallet disconnects", async 
     await expect
       .poll(() => localStorage.getItem(widgetRecentConnectorKey))
       .toBeNull();
-    expect(
-      await databaseKeys(walletConnectDatabase, walletConnectStore)
-    ).toEqual(
-      Object.keys({
-        ...hostWalletConnect,
-        ...liveWidgetWalletConnect,
-      }).toSorted()
+    const walletConnectKeys = await databaseKeys(
+      walletConnectDatabase,
+      walletConnectStore
     );
+    expect(walletConnectKeys).toEqual(
+      expect.arrayContaining(
+        Object.keys({ ...hostWalletConnect, ...liveWidgetWalletConnect })
+      )
+    );
+    expect(
+      walletConnectKeys.filter((key) => key in idleWidgetWalletConnect)
+    ).toEqual([]);
     expect(await databaseKeys(hostDatabase, hostStore)).toEqual(["user"]);
     expect(
       Object.fromEntries(

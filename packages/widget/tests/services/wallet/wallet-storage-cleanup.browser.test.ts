@@ -5,6 +5,11 @@ import { WalletStorageCleanup } from "../../../src/services/wallet/internal/runt
 
 it.effect("creates no WalletConnect database on an origin that has none", () =>
   Effect.gen(function* () {
+    // Other test files on this origin may have loaded WalletConnect.
+    const deleted = indexedDB.deleteDatabase("WALLET_CONNECT_V2_INDEXED_DB");
+    yield* Effect.callback<void>((resume) => {
+      deleted.onsuccess = () => resume(Effect.void);
+    });
     yield* WalletStorageCleanup.use((cleanup) => cleanup.clearOwnedStorage);
 
     const databases = yield* Effect.promise(() => indexedDB.databases());
