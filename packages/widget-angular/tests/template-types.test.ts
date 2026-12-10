@@ -30,11 +30,12 @@ describe("template type checking", () => {
 
   it("rejects each wrong binding", () => {
     const errors = compile("invalid.ts");
-    expect(errors).toHaveLength(5);
+    expect(errors).toHaveLength(6);
     expect(errors).toEqual(
       expect.arrayContaining([
         "Type '\"sidebar\"' is not assignable to type 'SKLayout | undefined'.",
         "Type 'number' is not assignable to type 'string'.",
+        "Required input 'apiKey' from directive YieldWidgetDirective must be specified.",
         expect.stringMatching(/^Can't bind to 'notAField'/),
         expect.stringMatching(
           /^Argument of type '\{ readonly selectedChainId: number;.*' is not assignable to parameter of type 'string'\.$/

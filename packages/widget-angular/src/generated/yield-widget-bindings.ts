@@ -14,9 +14,9 @@ import type {
 /** The inputs and outputs of `YieldWidgetDirective`. */
 @Directive()
 export abstract class YieldWidgetBindings {
-  /** The `apiKey` field of the Host Configuration. */
-  readonly apiKey: InputSignal<YieldWidgetConfiguration["apiKey"] | undefined> =
-    input<YieldWidgetConfiguration["apiKey"]>();
+  /** The `apiKey` field of the Host Configuration (required). */
+  readonly apiKey: InputSignal<YieldWidgetConfiguration["apiKey"]> =
+    input.required<YieldWidgetConfiguration["apiKey"]>();
 
   /** The `appearance` field of the Host Configuration. */
   readonly appearance: InputSignal<

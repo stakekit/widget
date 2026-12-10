@@ -44,8 +44,9 @@ export class Earn {
 ```
 
 - **Inputs**: one per Host Configuration field (`YieldWidgetConfiguration`),
-  set as the element property of the same name. An input you don't bind
-  leaves its property alone; binding `undefined` clears it.
+  set as the element property of the same name, and required where the
+  field is (`apiKey`). An input you don't bind leaves its property alone;
+  binding `undefined` clears it.
 - **Outputs**: one per `yield-*` event, emitting its `detail`: `(track)`,
   `(pageView)`, `(mountAnimationComplete)`, `(chainState)`, `(configError)`,
   `(configWarning)`, `(error)`.

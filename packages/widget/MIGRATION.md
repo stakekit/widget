@@ -437,11 +437,11 @@ the API key.
 Install `@stakekit/widget-angular` (Angular 17.3 or newer) and import
 `YieldWidgetDirective` where you render `<yield-widget>`. The directive
 defines the element once it has set its first inputs (so a server-rendered tag
-upgrades configured), declares every configuration field as a typed input and
-every `yield-*` event as an output emitting its `detail` (`(chainState)`,
-`(track)`, `(pageView)`, …), and exports `switchChain` and `openHelp` as
-`yieldWidget`. Strict templates check each binding; no
-`CUSTOM_ELEMENTS_SCHEMA` and no `/define` import.
+upgrades configured), declares every configuration field as a typed input
+(required where the field is, as `apiKey`) and every `yield-*` event as an
+output emitting its `detail` (`(chainState)`, `(track)`, `(pageView)`, …), and
+exports `switchChain` and `openHelp` as `yieldWidget`. Strict templates check
+each binding; no `CUSTOM_ELEMENTS_SCHEMA` and no `/define` import.
 
 ```ts
 import { Component, computed, signal } from "@angular/core";

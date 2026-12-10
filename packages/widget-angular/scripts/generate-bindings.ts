@@ -1,6 +1,7 @@
 /**
- * Writes `src/generated/yield-widget-bindings.ts`: one signal `input()` per
- * Host Configuration field (`yieldWidgetProperties`) and one `output()` per
+ * Writes `src/generated/yield-widget-bindings.ts`: one signal input per Host
+ * Configuration field (`yieldWidgetProperties`), `input.required()` where
+ * `YieldWidgetConfiguration` requires the field, and one `output()` per
  * `yield-*` event under its wrapper name (`yieldWidgetEvents`). Angular reads
  * inputs and outputs from class fields at compile time, so they are written
  * out rather than declared in a loop, each with its type spelled out for the
@@ -12,16 +13,68 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { yieldWidgetEvents, yieldWidgetProperties } from "@stakekit/widget";
+import ts from "typescript";
 
 const target = fileURLToPath(
   new URL("../src/generated/yield-widget-bindings.ts", import.meta.url)
 );
 
-const inputs = yieldWidgetProperties.map(
-  (property) =>
-    `  /** The \`${property}\` field of the Host Configuration. */\n` +
-    `  readonly ${property}: InputSignal<YieldWidgetConfiguration["${property}"] | undefined> =\n` +
-    `    input<YieldWidgetConfiguration["${property}"]>();`
+/**
+ * The fields `YieldWidgetConfiguration` requires, read from the type the
+ * built `@stakekit/widget` declares: a probe module that imports it is type
+ * checked, and each non-optional property is required.
+ */
+const requiredFields = (): ReadonlySet<string> => {
+  const probe = fileURLToPath(
+    new URL("configuration-probe.ts", import.meta.url)
+  );
+  const options: ts.CompilerOptions = {
+    module: ts.ModuleKind.Preserve,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    strict: true,
+    noEmit: true,
+    types: [],
+  };
+  const host = ts.createCompilerHost(options);
+  const getSourceFile = host.getSourceFile.bind(host);
+  host.getSourceFile = (fileName, version, ...rest) =>
+    fileName === probe
+      ? ts.createSourceFile(
+          fileName,
+          `import type { YieldWidgetConfiguration } from "@stakekit/widget";\n` +
+            `export type Configuration = YieldWidgetConfiguration;\n`,
+          version
+        )
+      : getSourceFile(fileName, version, ...rest);
+  const program = ts.createProgram([probe], options, host);
+  const file = program.getSourceFile(probe);
+  const diagnostics = file ? program.getSemanticDiagnostics(file) : [];
+  if (file === undefined || diagnostics.length > 0) {
+    throw new Error(
+      `Cannot read YieldWidgetConfiguration: ${ts.formatDiagnostics(diagnostics, host)}`
+    );
+  }
+  const checker = program.getTypeChecker();
+  const module = checker.getSymbolAtLocation(file);
+  const alias = module && checker.getExportsOfModule(module)[0];
+  if (alias === undefined) throw new Error("The probe exports no type");
+  const fields = checker
+    .getPropertiesOfType(checker.getDeclaredTypeOfSymbol(alias))
+    .filter((field) => (field.flags & ts.SymbolFlags.Optional) === 0)
+    .map((field) => field.name);
+  return new Set(fields);
+};
+
+const required = requiredFields();
+
+const inputs = yieldWidgetProperties.map((property) =>
+  required.has(property)
+    ? `  /** The \`${property}\` field of the Host Configuration (required). */\n` +
+      `  readonly ${property}: InputSignal<YieldWidgetConfiguration["${property}"]> =\n` +
+      `    input.required<YieldWidgetConfiguration["${property}"]>();`
+    : `  /** The \`${property}\` field of the Host Configuration. */\n` +
+      `  readonly ${property}: InputSignal<YieldWidgetConfiguration["${property}"] | undefined> =\n` +
+      `    input<YieldWidgetConfiguration["${property}"]>();`
 );
 
 const outputs = Object.entries(yieldWidgetEvents).map(

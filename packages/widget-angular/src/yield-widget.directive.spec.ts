@@ -55,7 +55,7 @@ type Received = {
 class Host {
   readonly shown = signal(true);
   readonly widget = viewChild.required(YieldWidgetDirective);
-  readonly apiKey = signal<string | undefined>("test-key");
+  readonly apiKey = signal("test-key");
   readonly layout = signal<SKLayout | undefined>(undefined);
   readonly appearance = signal<SKAppearance | undefined>({
     colorScheme: "dark",
@@ -109,9 +109,13 @@ describe("YieldWidgetDirective", () => {
     expect(element.layout).toBe("dashboard");
     expect(element.apiKey).toBe("other-key");
 
-    host.apiKey.set(undefined);
+    host.layout.set("compact");
     await fixture.whenStable();
-    expect(element.apiKey).toBeUndefined();
+    expect(element.layout).toBe("compact");
+
+    host.layout.set(undefined);
+    await fixture.whenStable();
+    expect(element.layout).toBeUndefined();
   });
 
   it("emits each yield-* event's detail from its output", async () => {
