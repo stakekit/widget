@@ -1,19 +1,28 @@
 /**
- * A Widget-like world for Plays of the Yield flow (spec §5): Earn's Stake
- * button and the flow under one key on its routes, a memory Router, the
- * reads a Review makes answered at once, and Executions that never report
- * unless a scenario provides its own.
+ * A Widget-like world for Plays of the Yield flow (spec §5): a host drawing
+ * a page per route (Earn's Stake button and the flow under one key on its
+ * routes, by default), a memory Router, the reads a Review makes answered
+ * at once, and Executions that never report unless a scenario provides its
+ * own, such as `scriptedWorkflows`'.
  */
-import { Effect, Layer, Schema, Stream } from "effect";
-import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Effect, Layer, Ref, Schema, Stream } from "effect";
+import { Command, Component, Router, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
 import { exactDecimal } from "#legacy/domain/finance/exact.ts";
 import { Prices } from "#legacy/domain/finance/prices.ts";
+import { SignedTransactionPayload } from "#legacy/domain/identity/identifiers.ts";
+import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 import { GeoBlockService } from "#legacy/services/geoblocking.ts";
 import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
+import { WalletRequestCancelledError } from "#legacy/services/wallet/wallet-errors.ts";
+import type {
+  WalletBroadcastResult,
+  WalletSignedPayloadResult,
+  WalletSignTransactionInput,
+} from "#legacy/services/wallet/wallet-transactions.ts";
 
 import {
   type InstanceSeed,
@@ -54,6 +63,10 @@ import {
   WidgetTranslation,
 } from "../../../src/services/translation/widget-translation.ts";
 import { queryTestLayer } from "../../support/queries.ts";
+import {
+  makeTransactionWorkflowKit,
+  ownerWalletState,
+} from "../../support/transaction-workflow.ts";
 import { connectedWallet, walletShare } from "../../support/wallet.ts";
 import { enterIntake, owner, stake } from "./fixtures.ts";
 
@@ -64,8 +77,16 @@ export const review = YieldFlowRoute.EarnReview({
 
 const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: YieldFlowRoute },
-  PressedStake: {},
+  Pressed: { to: YieldFlowRoute },
 });
+type AppMessage = typeof AppMessage.Type;
+
+/** A button that goes to `to`, as a tab or a list row would. */
+export const link = (
+  h: Html.H<AppMessage>,
+  label: string,
+  to: YieldFlowRoute
+) => h.button.on("click", AppMessage.Pressed({ to })).children(label);
 
 /** Shares a connected wallet with the flow. */
 const TestWallet = Component.define({
@@ -81,6 +102,53 @@ const TestWallet = Component.define({
   init: () => walletShare(connectedWallet()),
   update: ($) => $.model,
 });
+
+/**
+ * A Widget-like host for `seed` with a connected wallet, drawing `page` for
+ * the Router's route.
+ */
+export const routedApp = <R>(
+  seed: InstanceSeed,
+  page: (
+    h: Html.H<AppMessage>,
+    route: YieldFlowRoute
+  ) => View.Content<AppMessage, R>
+) => {
+  const App = Html.component({
+    name: "App",
+    props: Schema.Struct({ route: YieldFlowRoute }),
+    model: Schema.Struct({ route: YieldFlowRoute }),
+    message: AppMessage,
+  }).make({
+    init: ($) => ({ route: $.props.route }),
+    update: {
+      ChangedRoute: (_, { route }) => ({ route }),
+      Pressed: ($, { to }) =>
+        $.run(Router.push(YieldFlowRoute, to).pipe(Command.asNoop)),
+    },
+    subscriptions: ({ model }) => [
+      Router.subscription(YieldFlowRoute, model.route, (route) =>
+        AppMessage.ChangedRoute({ route })
+      ),
+    ],
+    view: (h, { route }) => page(h, route),
+  });
+  const translator = standaloneTranslator();
+  return Component.provide(
+    Component.provide(App, [
+      { provider: WidgetInstanceState, props: () => ({ seed, translator }) },
+      TestWallet,
+    ]),
+    Layer.mergeAll(
+      Layer.succeed(WidgetConfigService, seed.service),
+      Layer.succeed(
+        WidgetTranslation,
+        WidgetTranslation.of({ translators: Stream.make(translator) })
+      ),
+      GeoBlockService.layer
+    )
+  );
+};
 
 /**
  * Earn's Stake button, and the flow under one key on its routes, previewing
@@ -103,42 +171,10 @@ export const app = (
       Effect.succeed(() => Effect.die("no confidential handoff"))
     ),
   ]);
-  const App = Html.component({
-    name: "App",
-    props: Schema.Struct({ route: YieldFlowRoute }),
-    model: Schema.Struct({ route: YieldFlowRoute }),
-    message: AppMessage,
-  }).make({
-    init: ($) => ({ route: $.props.route }),
-    update: {
-      ChangedRoute: (_, { route }) => ({ route }),
-      PressedStake: ($) =>
-        $.run(Router.push(YieldFlowRoute, review).pipe(Command.asNoop)),
-    },
-    subscriptions: ({ model }) => [
-      Router.subscription(YieldFlowRoute, model.route, (route) =>
-        AppMessage.ChangedRoute({ route })
-      ),
-    ],
-    view: (h, { route }) =>
-      route._tag === "Earn"
-        ? h.button.on("click", AppMessage.PressedStake()).children("Stake")
-        : Flow(h, { key: "flow", props: { route, owner } }),
-  });
-  const translator = standaloneTranslator();
-  return Component.provide(
-    Component.provide(App, [
-      { provider: WidgetInstanceState, props: () => ({ seed, translator }) },
-      TestWallet,
-    ]),
-    Layer.mergeAll(
-      Layer.succeed(WidgetConfigService, seed.service),
-      Layer.succeed(
-        WidgetTranslation,
-        WidgetTranslation.of({ translators: Stream.make(translator) })
-      ),
-      GeoBlockService.layer
-    )
+  return routedApp(seed, (h, route) =>
+    route._tag === "Earn"
+      ? link(h, "Stake", review)
+      : Flow(h, { key: "flow", props: { route, owner } })
   );
 };
 
@@ -151,67 +187,165 @@ const pendingExecutions = Layer.succeed(
   })
 );
 
-const answering = <A>(value: A) => Effect.succeed(() => Effect.succeed(value));
+/** A query fetcher answering `value` for any args. */
+export const answering = <A>(value: A) =>
+  Effect.succeed(() => Effect.succeed(value));
 
 /** The reads a Review and Complete make, answered at once. */
-const queries = queryTestLayer(
-  Layer.mergeAll(
-    YieldOpportunity.toLayer(answering(stake)),
-    YieldProviders.toLayer(answering(new Map())),
-    ProjectCampaigns.toLayer(answering([])),
-    ValidatorsAtAddresses.toLayer(answering([])),
-    YieldKycStatus.toLayer(Effect.succeed(() => Effect.die("no KYC read"))),
-    GasTokenBalances.toLayer(
-      answering([
-        { token: stake.token, amount: exactDecimal("10"), availableYields: [] },
-      ])
-    ),
-    TokenPrices.toLayer(answering(new Prices(new Map()))),
-    YieldPositions.toLayer(answering({ items: [] }))
-  )
+const flowQueries = Layer.mergeAll(
+  YieldOpportunity.toLayer(answering(stake)),
+  YieldProviders.toLayer(answering(new Map())),
+  ProjectCampaigns.toLayer(answering([])),
+  ValidatorsAtAddresses.toLayer(answering([])),
+  YieldKycStatus.toLayer(Effect.succeed(() => Effect.die("no KYC read"))),
+  GasTokenBalances.toLayer(
+    answering([
+      { token: stake.token, amount: exactDecimal("10"), availableYields: [] },
+    ])
+  ),
+  TokenPrices.toLayer(answering(new Prices(new Map()))),
+  YieldPositions.toLayer(answering({ items: [] }))
 );
 
 /** The memory history a scenario moves through, as the back button would. */
 export type TestHistory = Router.History & {
   readonly entries: () => ReadonlyArray<string>;
+  readonly index: () => number;
 };
 
 /**
- * Runs `body` in a Widget-like world: memory history, the flow's services
- * and the test host. Executions never report unless `body` provides its own
- * `TransactionExecutions`.
+ * Runs a scenario's body in a Widget-like world: memory history, the flow's
+ * services and the test host, with `pageQueries` answering the reads of the
+ * pages a scenario draws besides the flow's (the query cache reads its
+ * fetchers from here). Executions never report unless the body provides its
+ * own `TransactionExecutions`.
  */
-export const scenario = <A, E, R>(
-  body: (history: TestHistory) => Effect.Effect<A, E, R>
-) => {
-  const history = Router.memoryHistory("/");
-  return body(history).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Router.memory({ routes: YieldFlowRoute, history, restore: false }),
-        queries,
-        pendingExecutions,
-        RichErrorService.layer,
-        Layer.succeed(
-          ExternalNavigation,
-          ExternalNavigation.of({
-            assign: () => Effect.void,
-            openTab: () => Effect.void,
-          })
+export const scenarioOver =
+  <Q>(pageQueries: Layer.Layer<Q>) =>
+  <A, E, R>(body: (history: TestHistory) => Effect.Effect<A, E, R>) => {
+    const history = Router.memoryHistory("/");
+    return body(history).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Router.memory({ routes: YieldFlowRoute, history, restore: false }),
+          queryTestLayer(Layer.merge(flowQueries, pageQueries)),
+          pendingExecutions,
+          RichErrorService.layer,
+          Layer.succeed(
+            ExternalNavigation,
+            ExternalNavigation.of({
+              assign: () => Effect.void,
+              openTab: () => Effect.void,
+            })
+          ),
+          Layer.succeed(
+            TrackingService,
+            TrackingService.of({
+              trackEvent: () => Effect.void,
+              trackPageView: () => Effect.void,
+            })
+          ),
+          TrackEvent.toLayer(Effect.succeed(() => Effect.void))
+        ).pipe(Layer.provideMerge(TestHost.layer()))
+      ),
+      Effect.scoped
+    );
+  };
+
+/** A scenario drawing only Earn's Stake button and the flow. */
+export const scenario = scenarioOver(Layer.empty);
+
+/** How the wallet answers a signature request. */
+export type WalletAnswer = Effect.Effect<
+  WalletBroadcastResult | WalletSignedPayloadResult,
+  WalletRequestCancelledError
+>;
+
+const signed: WalletAnswer = Effect.succeed({
+  broadcasted: false,
+  signedTx: SignedTransactionPayload.make("0xsigned"),
+});
+
+/** The user turns the request down in the wallet. */
+export const cancelled: WalletAnswer = Effect.fail(
+  new WalletRequestCancelledError({ operation: "transaction" })
+);
+
+/**
+ * Executions over the real Transaction Workflow service for `scope`'s
+ * wallet, with the Yield API operations Review and Steps call: the wallet
+ * answers each request with the next of `answers` (signing once they run
+ * out), and the API confirms every transaction. Records the wallet's
+ * requests, the previews asked for (none are answered), the workflows
+ * started and ended, and the Held Hashes registered.
+ */
+export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
+  answers: ReadonlyArray<WalletAnswer>,
+  scope: WalletScopeKey = owner
+) {
+  const queued = yield* Ref.make(answers);
+  const requests = yield* Ref.make<ReadonlyArray<string>>([]);
+  const heldHashes = yield* Ref.make<ReadonlyArray<string>>([]);
+  const previews = yield* Ref.make(0);
+  const kit = yield* makeTransactionWorkflowKit({
+    wallet: ownerWalletState(scope),
+    signing: {
+      signTransaction: (input: WalletSignTransactionInput) =>
+        Ref.update(requests, (ids) => [...ids, input.txMeta.txId]).pipe(
+          Effect.andThen(
+            Ref.modify(queued, ([next, ...rest]) => [next ?? signed, rest])
+          ),
+          Effect.flatten
         ),
-        Layer.succeed(
-          TrackingService,
-          TrackingService.of({
-            trackEvent: () => Effect.void,
-            trackPageView: () => Effect.void,
-          })
+    },
+    yieldOperations: {
+      previewAction: () =>
+        Ref.update(previews, (count) => count + 1).pipe(
+          Effect.andThen(Effect.die("scriptedWorkflows: no preview"))
         ),
-        TrackEvent.toLayer(Effect.succeed(() => Effect.void))
-      ).pipe(Layer.provideMerge(TestHost.layer()))
+      submitSignedTransaction: () =>
+        Effect.succeed({
+          explorerUrl: null,
+          hash: null,
+          status: "BROADCASTED",
+        } as never),
+      submitTransactionHash: () =>
+        Effect.succeed({
+          explorerUrl: null,
+          hash: null,
+          status: "BROADCASTED",
+        } as never),
+      submitTransactionHashInBackground: ({ payload }) =>
+        Ref.update(heldHashes, (hashes) => [...hashes, payload.hash]).pipe(
+          Effect.as({
+            explorerUrl: null,
+            hash: payload.hash,
+            status: "BROADCASTED",
+          } as never)
+        ),
+      getTransactionStatus: () =>
+        Effect.succeed({ explorerUrl: null, status: "CONFIRMED" } as never),
+    },
+  });
+  const workflows = (
+    tag: "TransactionWorkflowStarted" | "TransactionWorkflowEnded"
+  ) =>
+    Effect.map(
+      kit.published,
+      (events) => events.filter((event) => event._tag === tag).length
+    );
+  return {
+    /** `TransactionExecutions` and the operations the flow's Commands call. */
+    services: yield* Layer.build(
+      TransactionExecutions.layer.pipe(Layer.provideMerge(kit.layer))
     ),
-    Effect.scoped
-  );
-};
+    requests: Ref.get(requests),
+    heldHashes: Ref.get(heldHashes),
+    previews: Ref.get(previews),
+    started: workflows("TransactionWorkflowStarted"),
+    ended: workflows("TransactionWorkflowEnded"),
+  } as const;
+});
 
 export const confirm = HtmlLocator.role("button", { name: "Confirm" });
 export const stakeButton = HtmlLocator.role("button", { name: "Stake" });

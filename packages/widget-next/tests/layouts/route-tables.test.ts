@@ -91,6 +91,17 @@ describe.each([
       new Set([pages.EarnReview, pages.EarnSteps, pages.EarnComplete])
     ).toEqual(new Set(["flow:Earn"]));
   });
+
+  it("keeps one page across a continuation's details, Steps and Complete", () => {
+    expect(
+      new Set([
+        pages.ActivityAction,
+        pages.ActivityActionSteps,
+        pages.ActivityActionComplete,
+      ])
+    ).toEqual(new Set(["flow:YieldActionContinuation"]));
+    expect(pages.Activity).not.toBe("flow:YieldActionContinuation");
+  });
 });
 
 describe("Compact Layout", () => {

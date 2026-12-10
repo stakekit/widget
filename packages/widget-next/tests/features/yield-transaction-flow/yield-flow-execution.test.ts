@@ -5,121 +5,47 @@
  * and a wallet whose answers each scenario scripts.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Layer, Ref } from "effect";
+import { Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
 import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
-import {
-  SignedTransactionPayload,
-  TransactionHash,
-} from "#legacy/domain/identity/identifiers.ts";
-import { WalletRequestCancelledError } from "#legacy/services/wallet/wallet-errors.ts";
-import type {
-  WalletBroadcastResult,
-  WalletSignedPayloadResult,
-  WalletSignTransactionInput,
-} from "#legacy/services/wallet/wallet-transactions.ts";
+import { TransactionHash } from "#legacy/domain/identity/identifiers.ts";
 
 import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import { YieldFlowRoute } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
-import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
-import {
-  makeTransactionWorkflowKit,
-  ownerWalletState,
-} from "../../support/transaction-workflow.ts";
-import { owner, previewedAction } from "./fixtures.ts";
+import { previewedAction } from "./fixtures.ts";
 import {
   app,
+  cancelled,
   complete,
   confirm,
   review,
   scenario,
+  scriptedWorkflows,
   stakeButton,
   steps,
+  type WalletAnswer,
 } from "./flow-harness.ts";
-
-type WalletAnswer = Effect.Effect<
-  WalletBroadcastResult | WalletSignedPayloadResult,
-  WalletRequestCancelledError
->;
-
-const signed: WalletAnswer = Effect.succeed({
-  broadcasted: false,
-  signedTx: SignedTransactionPayload.make("0xsigned"),
-});
-
-const cancelled: WalletAnswer = Effect.fail(
-  new WalletRequestCancelledError({ operation: "transaction" })
-);
 
 /** A wallet's broadcast of the transaction it signed, under `hash`. */
 const broadcast = (hash: string): WalletAnswer =>
   Effect.succeed({ broadcasted: true, signedTx: TransactionHash.make(hash) });
 
 /**
- * The flow over the real Transaction Workflow service: the wallet answers
- * each request with the next of `answers` (signing once they run out), and
- * the API confirms every transaction. Records the wallet's requests, the
- * workflows started and ended, and the Held Hashes registered.
+ * The flow over the real Transaction Workflow service, the wallet answering
+ * with `answers` (`scriptedWorkflows`).
  */
 const withWorkflows = Effect.fn("withWorkflows")(function* (
   answers: ReadonlyArray<WalletAnswer>,
   action: YieldAction = previewedAction()
 ) {
-  const queued = yield* Ref.make(answers);
-  const requests = yield* Ref.make<ReadonlyArray<string>>([]);
-  const heldHashes = yield* Ref.make<ReadonlyArray<string>>([]);
-  const kit = yield* makeTransactionWorkflowKit({
-    wallet: ownerWalletState(owner),
-    signing: {
-      signTransaction: (input: WalletSignTransactionInput) =>
-        Ref.update(requests, (ids) => [...ids, input.txMeta.txId]).pipe(
-          Effect.andThen(
-            Ref.modify(queued, ([next, ...rest]) => [next ?? signed, rest])
-          ),
-          Effect.flatten
-        ),
-    },
-    yieldOperations: {
-      submitSignedTransaction: () =>
-        Effect.succeed({
-          explorerUrl: null,
-          hash: null,
-          status: "BROADCASTED",
-        } as never),
-      submitTransactionHash: () =>
-        Effect.succeed({
-          explorerUrl: null,
-          hash: null,
-          status: "BROADCASTED",
-        } as never),
-      submitTransactionHashInBackground: ({ payload }) =>
-        Ref.update(heldHashes, (hashes) => [...hashes, payload.hash]).pipe(
-          Effect.as({
-            explorerUrl: null,
-            hash: payload.hash,
-            status: "BROADCASTED",
-          } as never)
-        ),
-      getTransactionStatus: () =>
-        Effect.succeed({ explorerUrl: null, status: "CONFIRMED" } as never),
-    },
-  });
-  const services = yield* Layer.build(
-    TransactionExecutions.layer.pipe(Layer.provide(kit.layer))
-  );
-  const workflows = (
-    tag: "TransactionWorkflowStarted" | "TransactionWorkflowEnded"
-  ) =>
-    Effect.map(
-      kit.published,
-      (events) => events.filter((event) => event._tag === tag).length
-    );
+  const workflows = yield* scriptedWorkflows(answers);
   return {
+    ...workflows,
     /**
      * The flow, previewing `action` at once: Earn → Stake → Review →
      * Confirm.
@@ -139,11 +65,7 @@ const withWorkflows = Effect.fn("withWorkflows")(function* (
       yield* play.expect(confirm).toBeDisabled(false);
       yield* play.click(confirm);
       return play;
-    }).pipe(Effect.provide(services)),
-    requests: Ref.get(requests),
-    heldHashes: Ref.get(heldHashes),
-    started: workflows("TransactionWorkflowStarted"),
-    ended: workflows("TransactionWorkflowEnded"),
+    }).pipe(Effect.provide(workflows.services)),
   } as const;
 });
 
