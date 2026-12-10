@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Queue, Schema, Stream } from "effect";
 import { Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { VirtualList as KitVirtualList, VirtualListProps } from "effect/ui/kit";
@@ -95,56 +95,80 @@ type ListOrListbox<M, T> =
 export const rowActionAnchor = "data-row-action-anchor";
 
 /**
- * Keeps each control of the action layer over its anchor in its option, as
- * rows render, leave or resize and as the list resizes; a control without
- * an anchor in view hides. The layer scrolls with the rows, so a scroll
- * moves nothing, and a change is placed before it paints. It reports
- * nothing, for as long as the layer shows.
+ * Where each control of the action layer draws, from the layer's start,
+ * by its `rowActionKey`. A list: a record in a component's parts loses
+ * the view's requirements type.
+ */
+const RowActionPlaces = Schema.Array(
+  Schema.Struct({ key: Schema.String, x: Schema.Number, y: Schema.Number })
+);
+type RowActionPlaces = typeof RowActionPlaces.Type;
+
+/** The key of a row's control in `RowActionPlaces`. */
+const rowActionKey = (rowKey: string, action: string) => `${rowKey}:${action}`;
+
+/**
+ * Measures where each anchor in view sits from the action layer, as rows
+ * render, leave or resize and as the list resizes. The layer scrolls with
+ * the rows, so a scroll moves nothing. Places are in the layer's own
+ * pixels, which a scaled ancestor shrinks or grows on screen: its scale
+ * is taken out, so a control lands on its anchor however it is drawn.
  */
 const PlaceRowActions = Mount.makeStream(
   "PlaceRowActions",
   {},
   (layer: HTMLElement) =>
-    Stream.callback<never>(() =>
+    Stream.callback<RowActionPlaces>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
+          const region = layer.parentElement ?? layer;
           const list =
-            layer.parentElement?.querySelector<HTMLElement>(
-              '[role="listbox"]'
-            ) ?? layer;
+            region.querySelector<HTMLElement>('[role="listbox"]') ?? layer;
+          let last = "";
           const place = () => {
             const origin = layer.getBoundingClientRect();
-            for (const control of layer.children) {
-              if (!(control instanceof HTMLElement)) continue;
-              const { rowKey = "", rowAction = "" } = control.dataset;
-              const anchor = list.querySelector(
-                `[data-key="${CSS.escape(rowKey)}"] [${rowActionAnchor}="${rowAction}"]`
-              );
-              if (anchor === null) {
-                control.style.visibility = "hidden";
-                continue;
+            // The region's size on screen over its own: an ancestor's scale.
+            const drawn = region.getBoundingClientRect();
+            const scaleX =
+              region.offsetWidth === 0 ? 1 : drawn.width / region.offsetWidth;
+            const scaleY =
+              region.offsetHeight === 0
+                ? 1
+                : drawn.height / region.offsetHeight;
+            const places = Array.from(
+              list.querySelectorAll<HTMLElement>(
+                `[data-key] [${rowActionAnchor}]`
+              ),
+              (anchor) => {
+                const box = anchor.getBoundingClientRect();
+                return {
+                  key: rowActionKey(
+                    anchor.closest<HTMLElement>("[data-key]")?.dataset["key"] ??
+                      "",
+                    anchor.getAttribute(rowActionAnchor) ?? ""
+                  ),
+                  x: (box.left - origin.left) / scaleX,
+                  y: (box.top - origin.top) / scaleY,
+                };
               }
-              const box = anchor.getBoundingClientRect();
-              control.style.transform = `translate(${box.left - origin.left}px, ${box.top - origin.top}px)`;
-              control.style.visibility = "visible";
-            }
+            );
+            const next = JSON.stringify(places);
+            if (next === last) return;
+            last = next;
+            Queue.offerUnsafe(queue, places);
           };
           const resizes = new ResizeObserver(place);
           resizes.observe(list);
-          if (layer.parentElement !== null)
-            resizes.observe(layer.parentElement);
-          // The rows' own changes and the list's padding as rows come and go;
-          // the controls' styles are left out, as placing writes them.
+          resizes.observe(region);
+          // The rows' own changes and the list's padding as rows come and go.
           const rows = new MutationObserver(place);
           rows.observe(list, {
             attributeFilter: ["style"],
             childList: true,
             subtree: true,
           });
-          const controls = new MutationObserver(place);
-          controls.observe(layer, { childList: true });
           place();
-          return [resizes, rows, controls] as const;
+          return [resizes, rows] as const;
         }),
         (observers) =>
           Effect.sync(() => {
@@ -275,13 +299,15 @@ const PositionMessage = UiSchema.TaggedEnum({
     last: Schema.Number,
     scrolling: Schema.Boolean,
   },
+  PlacedActions: { places: RowActionPlaces },
 });
 
 const PositionEvents = UiSchema.TaggedEnum({ EndReached: {} });
 
 /**
  * The kit list with the first row in view, whose group's title is pinned
- * over the rows. Headless: `VirtualList` draws it.
+ * over the rows, and where each row's actions draw. Headless:
+ * `VirtualList` draws it.
  */
 const VirtualListPosition = Html.component({
   name: "VirtualListPosition",
@@ -292,19 +318,25 @@ const VirtualListPosition = Html.component({
     /** Whether the last row coming into view asks for more. */
     endable: Schema.Boolean,
   }),
-  model: Schema.Struct({ first: Schema.NullOr(Schema.Number) }),
+  model: Schema.Struct({
+    first: Schema.NullOr(Schema.Number),
+    actionPlaces: RowActionPlaces,
+  }),
   message: PositionMessage,
   events: PositionEvents,
 }).make({
-  init: () => ({ first: null }),
-  update: ($, { first, last, scrolling }) =>
-    // Once a scroll to the end comes to rest, so one scroll asks once.
-    $.props.endable &&
-    !scrolling &&
-    $.props.rows > 0 &&
-    last >= $.props.rows - 1
-      ? $.set({ first }).emit(PositionEvents.EndReached())
-      : $.set({ first }),
+  init: () => ({ first: null, actionPlaces: [] }),
+  update: {
+    Scrolled: ($, { first, last, scrolling }) =>
+      // Once a scroll to the end comes to rest, so one scroll asks once.
+      $.props.endable &&
+      !scrolling &&
+      $.props.rows > 0 &&
+      last >= $.props.rows - 1
+        ? $.evolve({ first }).emit(PositionEvents.EndReached())
+        : $.evolve({ first }),
+    PlacedActions: ($, { places }) => $.evolve({ actionPlaces: places }),
+  },
   parts: (p, model) =>
     p.child(KitVirtualList, {
       props: p.props.list,
@@ -315,8 +347,16 @@ const VirtualListPosition = Html.component({
       parts: (list) => ({
         ...list,
         first: model.first,
+        /** Where each row's control draws. */
+        actionPlaces: model.actionPlaces,
         /** The action layer, whose controls it keeps over their anchors. */
-        actionLayer: p.part("div", (b) => b.onMount(PlaceRowActions())),
+        actionLayer: p.part("div", (b) =>
+          b.onMount(
+            PlaceRowActions().pipe(
+              Mount.map((places) => PositionMessage.PlacedActions({ places }))
+            )
+          )
+        ),
       }),
     }),
 });
@@ -484,6 +524,9 @@ export const VirtualList = <M, T>(
                   .children(groupHeader(h, pinnedRow.group, "pinned"))
               )
           : null;
+      const placed = new Map(
+        list.actionPlaces.map((place) => [place.key, place] as const)
+      );
       // Outside the listbox, which holds options only, and over the rows.
       const actionLayer =
         renderActions === undefined
@@ -493,15 +536,21 @@ export const VirtualList = <M, T>(
                 const row = rows[rowIndex];
                 if (row?.kind !== "item") return [];
                 return renderActions(row.item, row.index).map(
-                  (control, place) =>
-                    h.div
-                      .key(`${row.key}:${place}`)
-                      .attrs({
-                        "data-row-key": row.key,
-                        "data-row-action": String(place),
-                      })
-                      .pipe(sx(styles.rowAction))
-                      .children(control)
+                  (control, place) => {
+                    const key = rowActionKey(row.key, String(place));
+                    const at = placed.get(key);
+                    return h.div
+                      .key(key)
+                      .attrs({ "data-row-key": row.key })
+                      .pipe(
+                        sx([
+                          styles.rowAction,
+                          at !== undefined &&
+                            dynamicStyles.rowAction(at.x, at.y),
+                        ])
+                      )
+                      .children(control);
+                  }
                 );
               })
             );
@@ -599,5 +648,10 @@ const dynamicStyles = stylex.create({
   fade: (start: number, end: number) => ({
     [scrollFadeVars.start]: `${start}px`,
     [scrollFadeVars.end]: `${end}px`,
+  }),
+  // Over its anchor, measured from the action layer (`PlaceRowActions`).
+  rowAction: (x: number, y: number) => ({
+    transform: `translate(${x}px, ${y}px)`,
+    visibility: "visible",
   }),
 });

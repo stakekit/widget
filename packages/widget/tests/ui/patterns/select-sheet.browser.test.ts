@@ -863,6 +863,54 @@ describe("SelectSheet", () => {
   );
 
   it.live(
+    "draws each option's copy button over its room while the sheet is scaled",
+    () =>
+      Effect.gen(function* () {
+        const { shadow } = yield* mountOverlayCase(
+          SelectSheetCases.copyInListbox
+        );
+        yield* step(() =>
+          expect.poll(() => shows(shadow, "Select a validator")).toBe(true)
+        );
+        const sheet = dialog(shadow, "Select a validator");
+        if (sheet === null) throw new Error("No sheet");
+        // The sheet draws in the top layer, apart from any scale on the host
+        // page; scaled itself, as by a host's zoom or its entering motion,
+        // it lays out the same and draws smaller.
+        sheet.style.scale = "0.8";
+        // Searching moves P2P to the top, so its button is placed anew.
+        yield* step(() => userEvent.type(searchField(shadow), "P2P"));
+        yield* step(() => expect.poll(() => options(sheet).length).toBe(1));
+        const listbox = byRole(sheet, "listbox", "Validators");
+        // Whether each copy button's center lies in the room its option
+        // keeps for it.
+        const centered = () =>
+          [
+            ...sheet.querySelectorAll<HTMLElement>(
+              'button[aria-label="Copy address"]'
+            ),
+          ].map((button) => {
+            const control = button.closest<HTMLElement>("[data-row-key]");
+            const room = listbox.querySelector(
+              `[data-key="${control?.dataset["rowKey"] ?? ""}"] [data-row-action-anchor]`
+            );
+            if (room === null) return false;
+            const box = button.getBoundingClientRect();
+            const kept = room.getBoundingClientRect();
+            const x = box.left + box.width / 2;
+            const y = box.top + box.height / 2;
+            return (
+              x >= kept.left &&
+              x <= kept.right &&
+              y >= kept.top &&
+              y <= kept.bottom
+            );
+          });
+        yield* step(() => expect.poll(centered).toEqual([true]));
+      })
+  );
+
+  it.live(
     "shows a badge's hint over it on hover, and while the keys reach its option",
     () =>
       Effect.gen(function* () {
