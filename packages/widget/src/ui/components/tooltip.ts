@@ -41,11 +41,21 @@ export type TooltipOptions<
   open: boolean;
   /** Asks to show (`true`) or hide (`false`) the hint. */
   onOpenChange: (open: boolean) => M;
-  /** The control it describes, such as a `Button`'s builder. */
+  /**
+   * The control it describes, such as a `Button`'s builder; or, for a hint
+   * on what is no control, such as a badge in a listbox option, an `h.a`
+   * without `href`: neither a link nor a tab stop, it opens on hover alone.
+   */
   trigger: B;
   side?: "top" | "right" | "bottom" | "left";
   /** Inside a `TooltipGroup`: opens sooner, and at once after another. */
   grouped?: boolean;
+  /**
+   * The hint repeats text read with what it describes, such as a badge's
+   * hint read with its row: assistive technology skips the hint, and a
+   * press on the trigger is left to what holds it, such as the row.
+   */
+  decorative?: boolean;
 }>;
 
 /**
@@ -62,6 +72,7 @@ export const Tooltip = <M, B extends View.PartTarget<"button" | "a">>(
     trigger,
     side = "top",
     grouped = false,
+    decorative = false,
   }: TooltipOptions<M, B>
 ) =>
   KitTooltip(h, {
@@ -71,6 +82,7 @@ export const Tooltip = <M, B extends View.PartTarget<"button" | "a">>(
       side,
       sideOffset: Number.parseFloat(popupOffset.hint),
       delay: grouped ? groupOpenDelay : openDelay,
+      ...(decorative ? { closeOnClick: false } : {}),
     },
     onEmit: (event) => onOpenChange(event._tag === "RequestedOpen"),
     view: (tooltip) =>
@@ -78,7 +90,9 @@ export const Tooltip = <M, B extends View.PartTarget<"button" | "a">>(
         tooltip.trigger(trigger),
         tooltip
           .positioner(
-            h.div.pipe(sx([popupStyles.positioner, styles.positioner]))
+            h.div
+              .attr("aria-hidden", decorative ? "true" : undefined)
+              .pipe(sx([popupStyles.positioner, styles.positioner]))
           )
           .children(
             tooltip

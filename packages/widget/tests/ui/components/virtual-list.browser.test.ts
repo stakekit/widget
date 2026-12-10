@@ -144,6 +144,55 @@ describe("VirtualList", () => {
   );
 
   it.live(
+    "as a listbox draws each option's actions over it from outside, as it scrolls",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(VirtualListCases.listboxActions);
+        const listbox = root.querySelector<HTMLElement>('[role="listbox"]');
+        const scroller = listbox?.parentElement;
+        if (listbox == null || scroller == null) throw new Error("No list");
+        const options = () => [
+          ...listbox.querySelectorAll<HTMLElement>('[role="option"]'),
+        ];
+        const buttons = () => [
+          ...root.querySelectorAll<HTMLElement>(
+            'button[aria-label="Copy address"]'
+          ),
+        ];
+        // The options whose copy button is not drawn over the room the
+        // option keeps for it, by its address.
+        const misplaced = () =>
+          options().flatMap((option) => {
+            const room = option.querySelector("[aria-hidden]:has(svg)");
+            const button = buttons().find((candidate) =>
+              candidate.closest(`[data-row-key="${option.dataset["key"]}"]`)
+            );
+            if (room === null || button === undefined) return [option.id];
+            const [at, kept] = [button, room].map((element) =>
+              element.getBoundingClientRect()
+            );
+            const off =
+              Math.abs((at?.left ?? 0) - (kept?.left ?? 1)) +
+              Math.abs((at?.top ?? 0) - (kept?.top ?? 1));
+            return off < 1 ? [] : [option.id];
+          });
+        yield* step(() =>
+          expect.poll(() => options().length).toBeGreaterThan(3)
+        );
+        yield* step(() => expect.poll(misplaced).toEqual([]));
+        expect(listbox.querySelectorAll("button")).toHaveLength(0);
+        expect(buttons()).toHaveLength(options().length);
+
+        scroller.scrollTop = 1500;
+        yield* step(() => frames(3));
+        yield* step(() => settles(scroller));
+        expect(options()[0]?.textContent).not.toMatch(/^Validator 1Address/);
+        yield* step(() => expect.poll(misplaced).toEqual([]));
+        expect(buttons()).toHaveLength(options().length);
+      })
+  );
+
+  it.live(
     "as a listbox keeps its group titles out of the options, which name their group",
     () =>
       Effect.gen(function* () {

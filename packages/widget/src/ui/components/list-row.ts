@@ -26,6 +26,7 @@ import { interactiveStyles } from "./interactive-styles.ts";
 import { SearchHighlight } from "./search-highlight.ts";
 import { Spinner } from "./spinner.ts";
 import { toneTextStyles } from "./tone-styles.ts";
+import { rowActionAnchor } from "./virtual-list.ts";
 
 /**
  * `condensed` is a shorter row, for a compact choice such as a network, an
@@ -133,8 +134,10 @@ type CommonOptions<M> = Readonly<{
    * Label-value rows under the row's main line, such as a validator's
    * commission and staked balance. A detail with `copy` copies its value
    * without pressing the row: a copy button follows the row, outside its own
-   * control. An option's details show no copy control: a listbox holds
-   * options only.
+   * control. An option, as a listbox holds options only, keeps the button's
+   * room after the value instead, marked with `rowActionAnchor` (the n-th
+   * copy's anchor numbered n from 0), for its list to draw the button over
+   * it (`VirtualList`'s `renderActions`).
    */
   details?: ReadonlyArray<ListRowDetail> | undefined;
   /**
@@ -371,8 +374,8 @@ const drawRow = <M>(
     trailingColumn,
     busy && Spinner(h, { size: "sm", tone: "muted" }),
   ];
-  // A listbox holds options only, so an option shows no copy control; other
-  // rows' copy buttons follow them.
+  // A listbox holds options only, so an option's copy buttons draw over its
+  // anchors from outside it; other rows' copy buttons follow them.
   const copies =
     option === undefined
       ? (details ?? []).flatMap((detail) =>
@@ -388,19 +391,40 @@ const drawRow = <M>(
             h.span.pipe(sx(styles.main)).children(...main),
             hasDetails &&
               Stack(h, { as: "span", gap: 4 }).children(
-                ...details.map((detail) =>
+                ...details.map((detail, detailIndex) =>
                   Stack(h, {
                     as: "span",
                     direction: "row",
                     justify: "between",
+                    align: "center",
                     gap: 16,
                   }).children(
                     Text(h, { variant: "caption", tone: "muted" }).children(
                       detail.label
                     ),
-                    Text(h, { variant: "caption", numeric: true }).children(
-                      detail.value
-                    )
+                    option !== undefined && detail.copy !== undefined
+                      ? h.span.pipe(sx(styles.copyable)).children(
+                          Text(h, {
+                            variant: "caption",
+                            numeric: true,
+                          }).children(detail.value),
+                          // The copy button's room, which it draws over.
+                          h.span
+                            .attrs({
+                              "aria-hidden": "true",
+                              [rowActionAnchor]: String(
+                                details
+                                  .slice(0, detailIndex)
+                                  .filter((before) => before.copy !== undefined)
+                                  .length
+                              ),
+                            })
+                            .pipe(sx(styles.copyAnchor))
+                            .children(Icon(h, { name: "CopyIcon", size: "sm" }))
+                        )
+                      : Text(h, { variant: "caption", numeric: true }).children(
+                          detail.value
+                        )
                   )
                 )
               ),
@@ -811,6 +835,20 @@ const styles = stylex.create({
     minWidth: 0,
   },
   copiesRow: { flexGrow: 1, minWidth: 0 },
+  copyable: {
+    gap: space[4],
+    alignItems: "center",
+    display: "inline-flex",
+    minWidth: 0,
+  },
+  // As an `xs` copy button: its icon in its padding. Its list draws the
+  // button over it.
+  copyAnchor: {
+    padding: space[4],
+    display: "inline-flex",
+    flexShrink: 0,
+    visibility: "hidden",
+  },
   // The focus ring marks the option the owner's keys reached, as focus would.
   active: {
     backgroundColor: color.surfaceHover,

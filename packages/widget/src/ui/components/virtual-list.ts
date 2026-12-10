@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
-import { Schema } from "effect";
-import { UiSchema, type View } from "effect/ui";
+import { Effect, Schema } from "effect";
+import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { VirtualList as KitVirtualList, VirtualListProps } from "effect/ui/kit";
 
@@ -75,7 +75,80 @@ type ListOrListbox<M, T> =
       renderItem?: never;
       /** Whether the listbox takes several choices. */
       multiselectable?: boolean;
+      /**
+       * Controls for an option, such as a copy button, which the option may
+       * not hold: a listbox holds options only. They draw in a layer after
+       * the listbox, each over its anchor in the option, the element marked
+       * with `rowActionAnchor` and the control's place in this array, and
+       * scroll with it. Their own tab stops are the caller's to keep.
+       */
+      renderActions?:
+        | ((item: T, index: number) => ReadonlyArray<View.Input<M>>)
+        | undefined;
     }>;
+
+/**
+ * The attribute marking where in an option its control from `renderActions`
+ * draws: its value is the control's place in that array. The anchor holds
+ * the room the control takes, so the option lays out around it.
+ */
+export const rowActionAnchor = "data-row-action-anchor";
+
+/**
+ * Keeps each control of the action layer over its anchor in its option, as
+ * rows render, leave or resize and as the list resizes; a control without
+ * an anchor in view hides. The layer scrolls with the rows, so a scroll
+ * moves nothing, and a change is placed before it paints.
+ */
+const PlaceRowActions = Mount.make(
+  "PlaceRowActions",
+  {},
+  (layer: HTMLElement) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const list =
+          layer.parentElement?.querySelector<HTMLElement>('[role="listbox"]') ??
+          layer;
+        const place = () => {
+          const origin = layer.getBoundingClientRect();
+          for (const control of layer.children) {
+            if (!(control instanceof HTMLElement)) continue;
+            const { rowKey = "", rowAction = "" } = control.dataset;
+            const anchor = list.querySelector(
+              `[data-key="${CSS.escape(rowKey)}"] [${rowActionAnchor}="${rowAction}"]`
+            );
+            if (anchor === null) {
+              control.style.visibility = "hidden";
+              continue;
+            }
+            const box = anchor.getBoundingClientRect();
+            control.style.transform = `translate(${box.left - origin.left}px, ${box.top - origin.top}px)`;
+            control.style.visibility = "visible";
+          }
+        };
+        const resizes = new ResizeObserver(place);
+        resizes.observe(list);
+        if (layer.parentElement !== null) resizes.observe(layer.parentElement);
+        // The rows' own changes and the list's padding as rows come and go;
+        // the controls' styles are left out, as placing writes them.
+        const rows = new MutationObserver(place);
+        rows.observe(list, {
+          attributeFilter: ["style"],
+          childList: true,
+          subtree: true,
+        });
+        const controls = new MutationObserver(place);
+        controls.observe(layer, { childList: true });
+        place();
+        return [resizes, rows, controls] as const;
+      }),
+      () => Effect.never,
+      (observers) =>
+        Effect.sync(() => {
+          for (const observer of observers) observer.disconnect();
+        })
+    ).pipe(Effect.as(Component.noop))
+);
 
 export type VirtualListOptions<M, T> = ItemsOrGroups<M, T> &
   ListOrListbox<M, T> &
@@ -268,6 +341,8 @@ export const VirtualList = <M, T>(
   } = options;
   const rows = toRows(options, getKey);
   const listbox = options.listRole === "listbox";
+  const renderActions =
+    options.listRole === "listbox" ? options.renderActions : undefined;
   const sticky = options.stickyHeaders === true;
   const headers = rows.flatMap((row, index) =>
     row.kind === "header" ? [index] : []
@@ -317,6 +392,7 @@ export const VirtualList = <M, T>(
         maxHeight && scrollPaneMaxHeightStyles[maxHeight],
         maxHeight && grow && styles.grow,
         maxHeight && grow && growBasisStyles[maxHeight],
+        renderActions !== undefined && styles.withActions,
       ]);
       const listElement = list
         .list(
@@ -399,6 +475,30 @@ export const VirtualList = <M, T>(
                   .children(groupHeader(h, pinnedRow.group, "pinned"))
               )
           : null;
+      // Outside the listbox, which holds options only, and over the rows.
+      const actionLayer =
+        renderActions === undefined
+          ? null
+          : h.div
+              .pipe(sx(styles.actionLayer))
+              .onMount(PlaceRowActions())
+              .children(
+                list.items.flatMap((rowIndex) => {
+                  const row = rows[rowIndex];
+                  if (row?.kind !== "item") return [];
+                  return renderActions(row.item, row.index).map(
+                    (control, place) =>
+                      h.div
+                        .key(`${row.key}:${place}`)
+                        .attrs({
+                          "data-row-key": row.key,
+                          "data-row-action": String(place),
+                        })
+                        .pipe(sx(styles.rowAction))
+                        .children(control)
+                  );
+                })
+              );
       // As a listbox the owner keeps the keyboard, so the region is neither
       // a tab stop, where the arrow keys would scroll but not select, nor a
       // second named landmark.
@@ -406,7 +506,7 @@ export const VirtualList = <M, T>(
         ? h.div
             .attr("tabindex", "-1")
             .pipe(regionStyles)
-            .children(pinnedTitle, listElement, loadingRow)
+            .children(pinnedTitle, listElement, actionLayer, loadingRow)
         : list
             .viewport(h.div.attrs({ role: "region", "aria-label": label }))
             // Always a tab stop, so the keyboard reaches it before it is
@@ -419,6 +519,24 @@ export const VirtualList = <M, T>(
 };
 
 const styles = stylex.create({
+  // The action layer's controls are placed from the region's top.
+  withActions: { position: "relative" },
+  // No box: each control sits where its anchor is, measured from here.
+  actionLayer: {
+    position: "absolute",
+    height: 0,
+    left: 0,
+    top: 0,
+    width: 0,
+  },
+  // Hidden until placed over its anchor.
+  rowAction: {
+    display: "flex",
+    position: "absolute",
+    visibility: "hidden",
+    left: 0,
+    top: 0,
+  },
   root: {
     containerType: "inline-size",
     flexGrow: 1,

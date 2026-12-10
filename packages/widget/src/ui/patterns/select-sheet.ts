@@ -6,10 +6,12 @@ import { Html, HtmlSubscription } from "effect/ui/html";
 import { TokenAvatar } from "../components/avatar.ts";
 import { Badge } from "../components/badge.ts";
 import { Button } from "../components/button.ts";
+import { CopyButton } from "../components/copy-button.ts";
 import { ListRow, type ListRowOptions } from "../components/list-row.ts";
 import { Modal } from "../components/modal.ts";
 import { SearchInput } from "../components/search-input.ts";
 import { Spinner } from "../components/spinner.ts";
+import { Tooltip, TooltipGroup } from "../components/tooltip.ts";
 import { VirtualList } from "../components/virtual-list.ts";
 import { Stack } from "../primitives/stack.ts";
 import { VisuallyHidden } from "../primitives/visually-hidden.ts";
@@ -25,7 +27,11 @@ type SelectSheetBadge = Readonly<{
   tone?: Tone;
   /** Announces the badge as it appears, such as a pending state. */
   announce?: boolean;
-  /** Says more about the badge, such as who issued a rating: read with the row. */
+  /**
+   * Says more about the badge, such as who issued a rating: read with the
+   * row, and shown as a tooltip over the badge while the pointer rests on it
+   * or the keys reach its option.
+   */
   hint?: string;
 }>;
 
@@ -48,8 +54,10 @@ export type SelectSheetOption<M> = Readonly<{
   badges?: ReadonlyArray<SelectSheetBadge> | undefined;
   /**
    * Label-value rows under the option, such as a validator's commission,
-   * already formatted. Without a search field a detail with `copy` shows a
-   * copy button after the row; a listbox's options hold no controls.
+   * already formatted. A detail with `copy` shows a copy button beside its
+   * value that copies without choosing the option. In a listbox, which
+   * holds options only, the button draws over the option from outside it,
+   * and the keys' active option's buttons are the list's one tab stop.
    */
   details?: ListRowOptions<M>["details"];
   disabled?: boolean;
@@ -331,18 +339,94 @@ const SelectSheetKeys = Html.component({
   }),
 });
 
-/** An option's badges; a hint is read with its row. */
+const BadgeHintMessage = UiSchema.TaggedEnum({
+  ChangedOpen: { open: Schema.Boolean },
+  ChangedShown: {},
+});
+
+/**
+ * A badge with a hint shown over it while the pointer rests on it (as a
+ * group's tooltip) or while `shown`, such as while the keys reach its
+ * option. Escape or a press elsewhere hides a shown hint until `shown`
+ * changes. The hint is read with the row, so the tooltip is not.
+ */
+const BadgeHint = Html.component({
+  name: "BadgeHint",
+  props: Schema.Struct({
+    label: Schema.String,
+    tone: Schema.Literals([
+      "neutral",
+      "accent",
+      "success",
+      "warning",
+      "danger",
+      "info",
+    ]),
+    hint: Schema.String,
+    shown: Schema.Boolean,
+  }),
+  model: Schema.Struct({
+    /** The pointer opened it. */
+    hovered: Schema.Boolean,
+    /** Closed while `shown`, until `shown` changes. */
+    dismissed: Schema.Boolean,
+  }),
+  message: BadgeHintMessage,
+}).make({
+  init: () => ({ hovered: false, dismissed: false }),
+  onPropsChange: (props, previous) =>
+    props.shown === previous.shown
+      ? undefined
+      : BadgeHintMessage.ChangedShown(),
+  update: {
+    ChangedOpen: ($, { open }) =>
+      open
+        ? $.evolve({ hovered: true, dismissed: false })
+        : $.evolve({ hovered: false, dismissed: $.props.shown }),
+    ChangedShown: ($) => $.evolve({ dismissed: false }),
+  },
+  view: (h, { hovered, dismissed }) =>
+    Tooltip(h, {
+      label: h.props.hint,
+      open: !dismissed && (hovered || h.props.shown),
+      onOpenChange: (open) => BadgeHintMessage.ChangedOpen({ open }),
+      grouped: true,
+      decorative: true,
+      // Inside an option, which may hold no control: an anchor without
+      // `href` is neither a link nor a tab stop.
+      trigger: h.a
+        .pipe(sx(styles.hintTrigger))
+        .children(Badge(h, { label: h.props.label, tone: h.props.tone })),
+    }),
+});
+
+/**
+ * An option's badges; a hint is read with its row and shows over its badge
+ * on hover, or while `hintShown`.
+ */
 const badgesOf = <M>(
   h: Html.H<M>,
-  badges: ReadonlyArray<SelectSheetBadge> | undefined
+  optionKey: string,
+  badges: ReadonlyArray<SelectSheetBadge> | undefined,
+  hintShown: boolean
 ) =>
   badges?.map((badge) =>
     h.span.children(
-      Badge(h, {
-        label: badge.label,
-        tone: badge.tone ?? "neutral",
-        ...(badge.announce === true ? { role: "status" as const } : {}),
-      }),
+      badge.hint === undefined
+        ? Badge(h, {
+            label: badge.label,
+            tone: badge.tone ?? "neutral",
+            ...(badge.announce === true ? { role: "status" as const } : {}),
+          })
+        : BadgeHint(h, {
+            key: `${optionKey}:hint:${badge.label}`,
+            props: {
+              label: badge.label,
+              tone: badge.tone ?? "neutral",
+              hint: badge.hint,
+              shown: hintShown,
+            },
+          }),
       badge.hint !== undefined && VisuallyHidden(h).children(` ${badge.hint}`)
     )
   );
@@ -419,6 +503,9 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
   const showsEmpty = !loading && error === undefined && flat.length === 0;
   const replacing = loading && showsOptions;
   const condensed = density === "condensed";
+  const copyable = flat.some((option) =>
+    option.details?.some((detail) => detail.copy !== undefined)
+  );
 
   return SelectSheetKeys(h, {
     key,
@@ -435,7 +522,7 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
     },
     view: (selectSheet) => {
       const active = flat[selectSheet.active];
-      const rowOf = (option: SelectSheetOption<M>) => ({
+      const rowOf = (option: SelectSheetOption<M>, hintShown: boolean) => ({
         title: option.title,
         subtitle: option.subtitle,
         // Each row marks the query's terms in its title and subtitle.
@@ -456,7 +543,7 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
                 key: `${key}:${option.id}`,
                 decorative: true,
               })),
-        badges: badgesOf(h, option.badges),
+        badges: badgesOf(h, `${key}:${option.id}`, option.badges, hintShown),
       });
       const listOptions = {
         key: `${key}:list`,
@@ -504,7 +591,7 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
               ...items,
               renderItem: (option: SelectSheetOption<M>) =>
                 ListRow(h, {
-                  ...rowOf(option),
+                  ...rowOf(option, false),
                   onPress: onSelect(option.id),
                   selected: selectedIds.includes(option.id),
                   check: multiple,
@@ -516,22 +603,45 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
               ...items,
               listRole: "listbox",
               multiselectable: multiple,
-              renderOption: (option: SelectSheetOption<M>, index) =>
-                ListRow(h, {
-                  ...rowOf(option),
+              renderOption: (option: SelectSheetOption<M>, index) => {
+                // The focus ring follows the keys: on open the current
+                // choice reads by its selection ring alone, so the search
+                // field's is the only focus ring.
+                const reached =
+                  index === selectSheet.active && selectSheet.moved;
+                return ListRow(h, {
+                  ...rowOf(option, reached),
                   option: {
                     id: optionId(option),
                     selected: selectedIds.includes(option.id),
                     check: multiple,
-                    // The focus ring follows the keys: on open the current
-                    // choice reads by its selection ring alone, so the
-                    // search field's is the only focus ring.
-                    active: index === selectSheet.active && selectSheet.moved,
+                    active: reached,
                     onSelect: onSelect(option.id),
                     disabled: option.disabled === true,
                     groupLabel: groupLabels[index],
                   },
-                }),
+                });
+              },
+              renderActions: copyable
+                ? (option: SelectSheetOption<M>, index) =>
+                    (option.details ?? []).flatMap((detail) =>
+                      detail.copy === undefined
+                        ? []
+                        : [
+                            CopyButton(h, {
+                              key: `${key}:${option.id}:copy:${detail.label}`,
+                              props: {
+                                ...detail.copy,
+                                // One tab stop: the active option's (the
+                                // current choice until the keys move), else
+                                // the first option's.
+                                tabbable:
+                                  index === Math.max(selectSheet.active, 0),
+                              },
+                            }),
+                          ]
+                    )
+                : undefined,
             });
 
       const spinner =
@@ -561,7 +671,8 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
                 EmptyState(h, { title: empty.title, body: empty.body })
               );
         }
-        return h.div.pipe(sx(styles.list)).children(list);
+        // The options' badge hints open as a group, sooner than a lone one.
+        return h.div.pipe(sx(styles.list)).children(TooltipGroup(h, list));
       };
 
       const searchField =
@@ -648,6 +759,8 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
 
 const styles = stylex.create({
   field: { flexGrow: 1, minWidth: 0 },
+  // Lays its badge out as the badge alone would be.
+  hintTrigger: { display: "flex" },
   list: {
     display: "flex",
     flexDirection: "column",

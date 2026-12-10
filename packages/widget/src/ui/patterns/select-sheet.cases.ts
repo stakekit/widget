@@ -387,6 +387,49 @@ const copyDetail = (h: H, state: SheetCaseState) =>
     ],
   });
 
+const addressDetail = (address: string) => ({
+  label: "Address",
+  value: `${address.slice(0, 8)}…${address.slice(-8)}`,
+  copy: { value: address, label: "Copy address", copiedLabel: "Copied" },
+});
+
+/**
+ * With a search field the options are a listbox's, which hold no control:
+ * each address's copy button draws over its option from outside the list.
+ */
+const copyInListbox = (h: H, state: SheetCaseState) =>
+  SelectSheet(h, {
+    ...shared(state),
+    title: "Select a validator",
+    listLabel: "Validators",
+    selectedId: state.selected[0],
+    onSelect: chose,
+    search: search(state, "Search validators"),
+    options: matching(
+      [
+        {
+          id: "figment",
+          title: "Figment",
+          value: "5.10%",
+          details: [
+            { label: "Commission", value: "5%" },
+            addressDetail(validatorAddress),
+          ],
+        },
+        {
+          id: "p2p",
+          title: "P2P",
+          value: "4.80%",
+          details: [
+            { label: "Commission", value: "8%" },
+            addressDetail("cosmosvaloper1p2porg000000000000000000000000000000"),
+          ],
+        },
+      ],
+      state.query
+    ),
+  });
+
 const markets = (h: H, state: SheetCaseState) =>
   SelectSheet(h, {
     ...shared(state),
@@ -638,6 +681,7 @@ export const SelectSheetCases = sheetCases({
       ),
   },
   copyDetail: { open: true, selected: ["p2p"], view: copyDetail },
+  copyInListbox: { open: true, view: copyInListbox },
   groupHeaderWithLogo: { open: true, view: markets },
   condensed: { open: true, selected: ["Ethereum"], view: networks },
   suspended: { open: true, view: suspendable },

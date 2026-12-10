@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it } from "@effect/vitest";
 import axe from "axe-core";
 import { Effect } from "effect";
 import { MessageLog } from "effect/ui";
-import { vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { SelectSheetCases } from "../../../src/ui/patterns/select-sheet.cases.ts";
+import { stubClipboard } from "../../support/clipboard.ts";
 import { frames, settles } from "../../support/list-rows.ts";
 import {
   focusedElement,
@@ -130,6 +130,14 @@ const sortTrigger = (shadow: ShadowRoot) => {
   return trigger;
 };
 
+/** The hint a tooltip shows, if one shows: an open popover but the sheet. */
+const shownHint = (shadow: ShadowRoot) =>
+  [...shadow.querySelectorAll<HTMLElement>("[popover]")].find(
+    (element) =>
+      element.matches(":popover-open") &&
+      element.querySelector('[role="dialog"]') === null
+  );
+
 afterEach(() => page.viewport(800, 900));
 
 describe("SelectSheet", () => {
@@ -146,6 +154,7 @@ describe("SelectSheet", () => {
     ["loadingMore", "Select a token", true],
     ["groupHeaderWithLogo", "Select a market", true],
     ["copyDetail", "Select a validator", true],
+    ["copyInListbox", "Select a validator", true],
     ["sortedYields", "Select a yield", true],
   ] as const) {
     it.live(`${name} has no accessibility violation once open`, () =>
@@ -750,23 +759,7 @@ describe("SelectSheet", () => {
     "copies a detail's full value from the button after its row, choosing nothing",
     () =>
       Effect.gen(function* () {
-        const writeText = vi.fn(async (_text: string) => {});
-        const clipboard = navigator.clipboard;
-        yield* Effect.acquireRelease(
-          Effect.sync(() =>
-            Object.defineProperty(navigator, "clipboard", {
-              configurable: true,
-              value: { writeText },
-            })
-          ),
-          () =>
-            Effect.sync(() =>
-              Object.defineProperty(navigator, "clipboard", {
-                configurable: true,
-                value: clipboard,
-              })
-            )
-        );
+        const writeText = yield* stubClipboard;
         const { shadow } = yield* mountOverlayCase(SelectSheetCases.copyDetail);
         yield* step(() =>
           expect.poll(() => shows(shadow, "Select a validator")).toBe(true)
@@ -783,6 +776,138 @@ describe("SelectSheet", () => {
           button.textContent?.startsWith("Figment")
         );
         expect(figment?.getAttribute("aria-pressed")).toBe("false");
+      })
+  );
+
+  it.live(
+    "copies an option's detail from beside it, by a pointer or the keys, choosing nothing",
+    () =>
+      Effect.gen(function* () {
+        const writeText = yield* stubClipboard;
+        const { shadow } = yield* mountOverlayCase(
+          SelectSheetCases.copyInListbox
+        );
+        yield* step(() =>
+          expect.poll(() => shows(shadow, "Select a validator")).toBe(true)
+        );
+        const sheet = dialog(shadow, "Select a validator");
+        if (sheet === null) throw new Error("No sheet");
+        const listbox = byRole(sheet, "listbox", "Validators");
+        const copies = () => [
+          ...sheet.querySelectorAll<HTMLElement>(
+            'button[aria-label="Copy address"]'
+          ),
+        ];
+        yield* step(() => expect.poll(() => copies().length).toBe(2));
+        // The listbox holds its options alone.
+        expect(listbox.querySelectorAll("button")).toHaveLength(0);
+        const [figmentCopy, p2pCopy] = copies();
+        const p2p = byRole(listbox, "option", /^P2P/);
+        if (figmentCopy === undefined || p2pCopy === undefined)
+          throw new Error("No copy buttons");
+        // Each draws where its option keeps the room for it, by the address.
+        const room = p2p.querySelector("[aria-hidden]:has(svg)");
+        if (room === null) throw new Error("No room for the copy button");
+        yield* step(() =>
+          expect
+            .poll(() => {
+              const [button, kept] = [p2pCopy, room].map((element) =>
+                element.getBoundingClientRect()
+              );
+              return (
+                Math.abs((button?.left ?? 0) - (kept?.left ?? 1)) +
+                Math.abs((button?.top ?? 0) - (kept?.top ?? 1))
+              );
+            })
+            .toBeLessThan(1)
+        );
+
+        yield* step(() => userEvent.click(p2pCopy));
+        yield* step(() =>
+          expect
+            .poll(() => writeText.mock.calls.at(-1)?.[0])
+            .toBe("cosmosvaloper1p2porg000000000000000000000000000000")
+        );
+        yield* step(() =>
+          expect
+            .poll(() =>
+              [...sheet.querySelectorAll('[role="status"]')].some(
+                (status) => status.textContent === "Copied"
+              )
+            )
+            .toBe(true)
+        );
+        expect(picked(shadow)).toBe("");
+        expect(p2p.getAttribute("aria-selected")).toBe("false");
+
+        // The keys' active option's copy button is the list's one tab stop.
+        const search = searchField(shadow);
+        search.focus();
+        yield* step(() => userEvent.keyboard("{ArrowDown}{ArrowDown}"));
+        expect(activeOption(shadow)).toBe(p2p);
+        yield* step(() => userEvent.tab());
+        expect(focusedElement()).toBe(p2pCopy);
+        yield* step(() => userEvent.tab({ shift: true }));
+        expect(focusedElement()).toBe(search);
+        yield* step(() => userEvent.keyboard("{ArrowUp}"));
+        yield* step(() => userEvent.tab());
+        expect(focusedElement()).toBe(figmentCopy);
+        yield* step(() => userEvent.keyboard("{Enter}"));
+        yield* step(() =>
+          expect
+            .poll(() => writeText.mock.calls.at(-1)?.[0])
+            .toBe("cosmosvaloper1abcdefghijklmnopqrstuvwxyz0123456789")
+        );
+        expect(picked(shadow)).toBe("");
+      })
+  );
+
+  it.live(
+    "shows a badge's hint over it on hover, and while the keys reach its option",
+    () =>
+      Effect.gen(function* () {
+        const { shadow } = yield* mountOverlayCase(
+          SelectSheetCases.sortedYields
+        );
+        yield* step(() =>
+          expect.poll(() => shows(shadow, "Select a yield")).toBe(true)
+        );
+        const sheet = dialog(shadow, "Select a yield");
+        if (sheet === null) throw new Error("No sheet");
+        const badge = textElement(byRole(sheet, "option", /^Morpho/), "Risk A");
+        expect(shownHint(shadow)).toBeUndefined();
+
+        yield* step(() => userEvent.hover(badge));
+        yield* step(() =>
+          expect
+            .poll(() => shownHint(shadow)?.textContent)
+            .toBe("Rated by Credora")
+        );
+        // Read with the row already, so not again from the tooltip.
+        expect(
+          shownHint(shadow)?.closest('[aria-hidden="true"]')
+        ).not.toBeNull();
+        yield* step(() => userEvent.unhover(badge));
+        yield* step(() => expect.poll(() => shownHint(shadow)).toBeUndefined());
+
+        yield* step(() =>
+          expect.poll(() => focusedElement()).toBe(searchField(shadow))
+        );
+        yield* step(() => userEvent.keyboard("{ArrowDown}"));
+        expect(activeOption(shadow)?.textContent).toMatch(/^Aave/);
+        expect(shownHint(shadow)).toBeUndefined();
+        yield* step(() => userEvent.keyboard("{ArrowDown}"));
+        yield* step(() =>
+          expect
+            .poll(() => shownHint(shadow)?.textContent)
+            .toBe("Rated by Credora")
+        );
+        yield* step(() => userEvent.keyboard("{ArrowUp}"));
+        yield* step(() => expect.poll(() => shownHint(shadow)).toBeUndefined());
+
+        // A press on the badge is a press on its option.
+        yield* step(() => userEvent.click(badge));
+        expect(picked(shadow)).toBe("morpho");
       })
   );
 

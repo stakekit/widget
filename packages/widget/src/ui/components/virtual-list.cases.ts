@@ -1,4 +1,4 @@
-import { Box, ListRow, Text, VirtualList } from "../index.ts";
+import { Box, CopyButton, ListRow, Text, VirtualList } from "../index.ts";
 import { PopupCaseMessage, popupCases } from "../overlays/popup-cases.ts";
 
 type Validator = Readonly<{ id: string; name: string }>;
@@ -80,6 +80,50 @@ export const VirtualListCases = popupCases("VirtualList", {
             },
           }),
         estimateSize: 44,
+        maxHeight: "md",
+      }),
+  },
+  listboxActions: {
+    view: (h, { value }) =>
+      VirtualList(h, {
+        label: "Validators",
+        listRole: "listbox",
+        items: validators(60),
+        getKey: ({ id }) => id,
+        renderOption: ({ id, name }, index) =>
+          ListRow(h, {
+            title: name,
+            details: [
+              {
+                label: "Address",
+                value: `${id}-address`,
+                copy: {
+                  value: `${id}-address`,
+                  label: "Copy address",
+                  copiedLabel: "Copied",
+                },
+              },
+            ],
+            option: {
+              id: `validator-${id}`,
+              selected: id === value,
+              active: index === 0,
+              onSelect: PopupCaseMessage.Picked({ value: id }),
+            },
+          }),
+        // Over each option's address, outside the listbox.
+        renderActions: ({ id }, index) => [
+          CopyButton(h, {
+            key: `copy:${id}`,
+            props: {
+              value: `${id}-address`,
+              label: "Copy address",
+              copiedLabel: "Copied",
+              tabbable: index === 0,
+            },
+          }),
+        ],
+        estimateSize: 80,
         maxHeight: "md",
       }),
   },

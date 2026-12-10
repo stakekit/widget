@@ -52,6 +52,11 @@ export const CopyButton = Html.component({
     /** Announced once copied, such as "Copied". */
     copiedLabel: Schema.String,
     size: Schema.optional(Schema.Literals(["xs", "sm"])),
+    /**
+     * Unset, a tab stop. `false` leaves it to the pointer and to focus moved
+     * there, as in a list whose rows' buttons are one tab stop.
+     */
+    tabbable: Schema.optional(Schema.Boolean),
   }),
   model: Schema.Struct({
     /** Successful copies so far. */
@@ -75,7 +80,7 @@ export const CopyButton = Html.component({
       shown === $.model.shown ? $.evolve({ shown: 0 }) : $.model,
   },
   view: (h, { shown }) => {
-    const { value: _, label, copiedLabel, size = "xs" } = h.props;
+    const { value: _, label, copiedLabel, size = "xs", tabbable } = h.props;
     // A repeated copy alternates a trailing no-break space, so the status
     // text changes and assistive technology announces it again.
     const announcement =
@@ -86,7 +91,7 @@ export const CopyButton = Html.component({
         label,
         size,
         onPress: CopyMessage.Pressed(),
-      }),
+      }).attr("tabindex", tabbable === false ? "-1" : undefined),
       VisuallyHidden(h, { role: "status" }).children(announcement)
     );
   },
