@@ -105,7 +105,10 @@ Run pnpm through the version pinned by mise: `mise exec -- pnpm ...`. Root
   typing, the 500-token picker, mount/remove cycles, stake flows' heap),
   writing the spec §8 gates to `packages/widget-next/PERF.md`; takes about
   half an hour. Run it at the spec's checkpoints with
-  `-- --label "<checkpoint>"`; not part of `check` or CI.
+  `-- --label "<checkpoint>"`; `-- --measure <group>` (`earnReady`, `typing`,
+  `picker`, `stakeFlows`, `mountRemove`; repeatable) runs and records only
+  those groups, `--runs`/`--passes` lower the precision and `--dry-run` only
+  logs the samples. Not part of `check` or CI.
 
 mise caches `lint:widget`, `lint:examples`, `lint:workflows`, `check-hygiene`,
 `test:unit`, `test:dom`, `test:browser`, `test:storybook`, `build:widget`,

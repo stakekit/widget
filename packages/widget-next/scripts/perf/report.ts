@@ -214,11 +214,14 @@ const formatSamples = (measure: MeasureId, samples: Samples) => {
 };
 
 /** Why each widget could not run its measures, once per widget and reason. */
-const notMeasurableNotes = (passes: ReadonlyArray<Pass>) => {
+const notMeasurableNotes = (
+  passes: ReadonlyArray<Pass>,
+  included: ReadonlyArray<MeasureId>
+) => {
   const notes = new Map<string, Array<string>>();
   for (const pass of passes) {
     for (const widget of ["legacy", "next"] as const) {
-      for (const measure of Object.keys(measures) as ReadonlyArray<MeasureId>) {
+      for (const measure of included) {
         const samples = pass[widget][measure];
         if (samples._tag === "Measured") continue;
         const key = `${widgetNames[widget]}: ${samples.reason}`;
@@ -264,6 +267,8 @@ export type RunDetails = {
   readonly cpuThrottling: number;
   /** The machine's 1-minute load average when the run started and ended. */
   readonly load: string;
+  /** The measures the run took; its section shows only their gates and rows. */
+  readonly measures: ReadonlyArray<MeasureId>;
   readonly passes: ReadonlyArray<Pass>;
 };
 
@@ -273,7 +278,10 @@ const runHeading = (label: string) => `## Run: ${label}`;
 
 /** A run's `PERF.md` section: gates, recorded measures, pass-to-pass difference. */
 export const renderRun = (run: RunDetails): RunSection => {
-  const results = evaluateGates(run.passes);
+  const included = (measure: MeasureId) => run.measures.includes(measure);
+  const results = evaluateGates(run.passes).filter((result) =>
+    gates[result.gate].measures.every(included)
+  );
   const passNames = run.passes.map((_, index) => `pass ${index + 1}`);
   const gateRows = results.flatMap((result) =>
     gates[result.gate].measures.map((measure, index) => [
@@ -288,16 +296,16 @@ export const renderRun = (run: RunDetails): RunSection => {
       index === 0 ? result.status : "",
     ])
   );
-  const recordedRows = (["earnToReview", "frameSettle"] as const).map(
-    (measure) => [
+  const recordedRows = (["earnToReview", "frameSettle"] as const)
+    .filter(included)
+    .map((measure) => [
       measures[measure].title,
       ...run.passes.flatMap((pass) => [
         formatSamples(measure, pass.legacy[measure]),
         formatSamples(measure, pass.next[measure]),
       ]),
-    ]
-  );
-  const notes = notMeasurableNotes(run.passes);
+    ]);
+  const notes = notMeasurableNotes(run.passes, run.measures);
   const differences = passDifferences(run.passes);
   const unsteady = differences.filter((row) => !row.within);
   const passColumns = (columns: ReadonlyArray<string>) =>
@@ -329,13 +337,17 @@ export const renderRun = (run: RunDetails): RunSection => {
           ...notes,
           "",
         ]),
-    "### Recorded only",
-    "",
-    table(
-      ["Measure", ...passColumns([widgetNames.legacy, widgetNames.next])],
-      recordedRows
-    ),
-    "",
+    ...(recordedRows.length === 0
+      ? []
+      : [
+          "### Recorded only",
+          "",
+          table(
+            ["Measure", ...passColumns([widgetNames.legacy, widgetNames.next])],
+            recordedRows
+          ),
+          "",
+        ]),
     "### Pass to pass",
     "",
     unsteady.length === 0

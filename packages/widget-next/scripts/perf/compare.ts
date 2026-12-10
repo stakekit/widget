@@ -14,7 +14,10 @@
  * yet (no Earn page) is reported as not yet measurable.
  *
  * Options: `--label <checkpoint>` (default "after the Design System"),
- * `--runs <n>` (default 10), `--passes <n>` (default 2).
+ * `--runs <n>` (default 10), `--passes <n>` (default 2), `--measure <group>`
+ * (repeatable: `earnReady`, `typing`, `picker`, `stakeFlows`, `mountRemove`;
+ * default all; the run's section then holds only those groups' rows) and
+ * `--dry-run` (logs the samples, leaves `PERF.md` alone).
  */
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
@@ -573,7 +576,15 @@ const stakeFlow: Measurement = {
       const before = await heapAfterGc(cdp);
       const transitions: Array<number> = [];
       for (let flow = 1; flow <= stakeFlows; flow += 1) {
+        // The amount and its USD value first, so the call-to-action is
+        // pressed with the amount Earn applied.
+        await arm(page, `amount-${flow}`, {
+          _tag: "Amount",
+          digits: "1",
+          usd: scenario.usdOfEth("1"),
+        });
         await page.getByTestId("number-input").fill("1");
+        await settled(page, `amount-${flow}`);
         await arm(page, `stake-${flow}`, { _tag: "Button", label: "Stake" });
         await settled(page, `stake-${flow}`);
         await arm(page, `review-${flow}`, { _tag: "Button", label: "Confirm" });
@@ -647,13 +658,19 @@ const mountRemove: Measurement = {
   },
 };
 
-const measurements: ReadonlyArray<Measurement> = [
+/** The measure groups, by the name `--measure` selects them with. */
+const measurements = {
   earnReady,
-  amountTyping,
+  typing: amountTyping,
   picker,
-  stakeFlow,
+  stakeFlows: stakeFlow,
   mountRemove,
-];
+} as const satisfies Record<string, Measurement>;
+
+type MeasurementName = keyof typeof measurements;
+
+const isMeasurementName = (name: string): name is MeasurementName =>
+  Object.hasOwn(measurements, name);
 
 type MeasureSamples = Record<MeasureId, Samples>;
 
@@ -814,10 +831,22 @@ const main = async () => {
       label: { type: "string", default: "after the Design System" },
       runs: { type: "string", default: "10" },
       passes: { type: "string", default: "2" },
+      measure: { type: "string", multiple: true },
+      "dry-run": { type: "boolean", default: false },
     },
   });
   const runs = Number(values.runs);
   const passCount = Number(values.passes);
+  const names = values.measure ?? Object.keys(measurements);
+  const unknown = names.filter((name) => !isMeasurementName(name));
+  if (unknown.length > 0) {
+    throw new Error(
+      `Unknown --measure ${unknown.join(", ")}; choose from ${Object.keys(measurements).join(", ")}`
+    );
+  }
+  const selected = names
+    .filter(isMeasurementName)
+    .map((name) => measurements[name]);
   for (const widget of widgets) await assertBuilt(widget);
   const scenario = await loadScenario();
   const browser = await chromium.launch();
@@ -832,7 +861,7 @@ const main = async () => {
   );
   const load = { start: loadavg(), end: loadavg() };
   try {
-    for (const measurement of measurements) {
+    for (const measurement of selected) {
       const measured = await measure(browser, scenario, targets, measurement, {
         runs,
         passes: passCount,
@@ -850,6 +879,7 @@ const main = async () => {
     await Promise.all(servers.map((server) => server.stop()));
     await browser.close();
   }
+  if (values["dry-run"]) return;
   const section = renderRun({
     label: values.label,
     date: new Date().toISOString().slice(0, 10),
@@ -859,6 +889,7 @@ const main = async () => {
     runs,
     cpuThrottling,
     load: `${load.start[0]?.toFixed(1)} → ${load.end[0]?.toFixed(1)}`,
+    measures: selected.flatMap((measurement) => measurement.measures),
     passes: samples.map((pass) => ({
       legacy: everyMeasure(pass.legacy),
       next: everyMeasure(pass.next),

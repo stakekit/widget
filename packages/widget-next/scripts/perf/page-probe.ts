@@ -188,14 +188,19 @@ export const installPageProbe = (
       }
       if (entry.at !== undefined) return Promise.resolve(entry.at);
       const { promise, resolve, reject } = Promise.withResolvers<number>();
-      entry.waiters.push(resolve);
-      setTimeout(() => {
+      // Cleared once the condition holds: a pending timer would keep its
+      // closures alive into the heap the stake flows measure.
+      const timer = setTimeout(() => {
         reject(
           new Error(
             `${entry.condition._tag} never held within ${timeoutMs / 1000} s`
           )
         );
       }, timeoutMs);
+      entry.waiters.push((at) => {
+        clearTimeout(timer);
+        resolve(at);
+      });
       return promise;
     },
     lastInput: () => lastInput,

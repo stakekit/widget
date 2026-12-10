@@ -5,6 +5,7 @@ import {
   type MeasureId,
   type Pass,
   passDifferences,
+  renderRun,
   type Samples,
   updatePerfReport,
 } from "../../scripts/perf/report.ts";
@@ -127,6 +128,37 @@ describe("passDifferences", () => {
         (row) => row.widget === "next" && row.measure === "earnReady"
       )
     ).toBe(false);
+  });
+});
+
+describe("renderRun", () => {
+  it("shows only the gates and recorded measures the run took", () => {
+    const notRun: Samples = { _tag: "NotMeasurable", reason: "not run" };
+    const onlyStakeFlows = (samples: Readonly<Record<MeasureId, Samples>>) => ({
+      ...samples,
+      earnReady: notRun,
+      frameSettle: notRun,
+    });
+    const { markdown } = renderRun({
+      label: "stake flows",
+      date: "2026-12-10",
+      commit: "abc",
+      branch: "branch",
+      browser: "Chromium",
+      runs: 3,
+      cpuThrottling: 4,
+      load: "1.0 → 1.0",
+      measures: ["stakeFlowsHeapGrowth", "earnToReview"],
+      passes: [
+        { legacy: onlyStakeFlows(legacy), next: onlyStakeFlows(legacy) },
+      ],
+    });
+
+    expect(markdown).toContain("5 stake flows' heap growth");
+    expect(markdown).toContain("Page transition: Earn → Review");
+    expect(markdown).not.toContain("Earn ready");
+    expect(markdown).not.toContain("Frame height");
+    expect(markdown).not.toContain("not run");
   });
 });
 
