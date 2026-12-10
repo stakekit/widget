@@ -2014,7 +2014,7 @@ export const EarnPageNoDeps = Html.component({
       }).children(t("details.earn"));
       return Stack(h, { gap: 12 }).children(
         Stack(h, { gap: 8 }).children(
-          !inside && title,
+          earnPresentation.yieldTitle === "above" && title,
           Card(h, { padding: 16 }).children(
             Stack(h, { gap: 6 }).children(
               inside && title,
