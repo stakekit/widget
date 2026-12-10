@@ -4,11 +4,10 @@ import {
   getRateComposition,
   type RateComposition,
   type YieldRewardRate,
-} from "#legacy/domain/earn/reward-rate.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { formatRewardRatePercent } from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { formatRewardRatePercent } from "../../../shared/lib/number-format.ts";
 import {
   Badge,
   Button,

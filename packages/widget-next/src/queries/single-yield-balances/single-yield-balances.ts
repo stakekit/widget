@@ -1,12 +1,11 @@
 import { Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
-import { EarnYieldBalancesResponse } from "#legacy/domain/earn/responses.ts";
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+import { EarnYieldBalancesResponse } from "../../domain/earn/responses.ts";
+import { YieldId } from "../../domain/identity/identifiers.ts";
+import { WalletScopeOwnerKey } from "../../domain/wallet/wallet-scope.ts";
+import { YieldResourceSource } from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { ApiReadError, WalletScopeOwnerArgs } from "../conventions.ts";
 
 /**

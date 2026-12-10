@@ -5,9 +5,8 @@ import type { Html } from "effect/ui/html";
  */
 import type { TFunction } from "i18next";
 
-import type { Token } from "#legacy/domain/token/token.ts";
-
-import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import {
   Box,
   type FixedIconName,

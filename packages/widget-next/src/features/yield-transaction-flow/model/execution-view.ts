@@ -10,34 +10,33 @@ import { DateTime, Duration } from "effect";
 import { capitalize, toLowerCase } from "effect/String";
 import type { TFunction } from "i18next";
 
-import { getPendingActionLabelContext } from "#legacy/domain/action/pending-action.ts";
-import { findYieldToken } from "#legacy/domain/action/rules.ts";
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import { getConfidentialPreparationStep } from "#legacy/domain/earn/confidential-vault.ts";
-import { isConfidentialYield } from "#legacy/domain/earn/confidential.ts";
-import type { EarnProvider } from "#legacy/domain/earn/provider.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import { getPendingActionLabelContext } from "../../../domain/action/pending-action.ts";
+import { findYieldToken } from "../../../domain/action/rules.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import { getConfidentialPreparationStep } from "../../../domain/earn/confidential-vault.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import type { EarnProvider } from "../../../domain/earn/provider.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   getYieldOutputAmount,
   isEthenaUsdeStaking,
-} from "#legacy/domain/earn/yield.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { getTokenPriceInUSD } from "#legacy/domain/finance/price.ts";
-import type { Prices } from "#legacy/domain/finance/prices.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { getPositionValueTotal } from "#legacy/domain/portfolio/positions.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import type { TransactionWorkflowState } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-import { formatDateTime } from "#legacy/shared/lib/date.ts";
-import { formatTokenAmountInUSD } from "#legacy/shared/lib/formatters.ts";
-import { formatTransactionHash } from "#legacy/shared/lib/general.ts";
+} from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
+import type { Prices } from "../../../domain/finance/prices.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
+import { getPositionValueTotal } from "../../../domain/portfolio/positions.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import type { TransactionWorkflowState } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import { formatDateTime } from "../../../shared/lib/date.ts";
+import { formatTokenAmountInUSD } from "../../../shared/lib/formatters.ts";
+import { formatTransactionHash } from "../../../shared/lib/general.ts";
 import {
   formatTokenAmount,
   formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import type { YieldCampaignView } from "../../campaigns/index.ts";
 import type { TransactionFlowStepsRow } from "../../transaction-flow/views.ts";
 import {

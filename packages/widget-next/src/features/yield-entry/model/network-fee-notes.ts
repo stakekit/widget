@@ -3,8 +3,7 @@ import type { TFunction } from "i18next";
 import {
   formatTokenAmount,
   formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import type { AmountPanelNote } from "../../../ui/index.ts";
 import type { MaxGasReserveNote, NetworkFeeNote } from "./network-fee.ts";
 

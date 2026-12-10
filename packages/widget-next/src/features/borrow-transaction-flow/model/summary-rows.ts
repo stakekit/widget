@@ -1,14 +1,13 @@
 import type { TFunction } from "i18next";
 
-import { classifyRiskBand } from "#legacy/domain/borrow/risk-band.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
+import { classifyRiskBand } from "../../../domain/borrow/risk-band.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
 import {
   formatFigureChange,
   formatTokenAmount,
   formatUsd,
   unavailableFigure,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import {
   formatHealthFactor,
   formatLtv,

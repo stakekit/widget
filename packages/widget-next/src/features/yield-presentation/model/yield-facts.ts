@@ -1,9 +1,9 @@
 import type { DateTime } from "effect";
 import type { TFunction } from "i18next";
 
-import { isConfidentialYield } from "#legacy/domain/earn/confidential.ts";
-import type { SelectedValidators } from "#legacy/domain/earn/reward-rate.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import type { SelectedValidators } from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getYieldCooldownPeriod,
   getYieldLockupPeriod,
@@ -11,17 +11,16 @@ import {
   getYieldWarmupPeriod,
   isMakinaYield,
   type YieldRiskDisplay,
-} from "#legacy/domain/earn/yield.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
+} from "../../../domain/earn/yield.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   formatNetworkName,
   humanizeEnumValue,
-} from "#legacy/shared/lib/formatters.ts";
+} from "../../../shared/lib/formatters.ts";
 import {
   formatRoundedPercent,
   formatTokenAmountWithSymbol,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import {
   formatDailyBatch,
   formatNextBatchLabel,

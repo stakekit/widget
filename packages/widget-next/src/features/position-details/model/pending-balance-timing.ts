@@ -1,13 +1,12 @@
 import { DateTime } from "effect";
 import type { TFunction } from "i18next";
 
-import { isConfidentialYield } from "#legacy/domain/earn/confidential.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { isMakinaYield } from "#legacy/domain/earn/yield.ts";
-import type { PositionBalanceRow } from "#legacy/domain/portfolio/positions.ts";
-import type { PresentationTime } from "#legacy/shared/effect/presentation-clock.ts";
-import { formatDateTime } from "#legacy/shared/lib/date.ts";
-
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { isMakinaYield } from "../../../domain/earn/yield.ts";
+import type { PositionBalanceRow } from "../../../domain/portfolio/positions.ts";
+import type { PresentationTime } from "../../../shared/effect/presentation-clock.ts";
+import { formatDateTime } from "../../../shared/lib/date.ts";
 import {
   formatDurationUntil,
   formatNextBatchLabel,

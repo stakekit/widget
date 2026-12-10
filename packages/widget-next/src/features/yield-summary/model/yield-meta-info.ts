@@ -1,10 +1,10 @@
 import type { DateTime } from "effect";
 import type { TFunction } from "i18next";
 
-import { getConfidentialIncentivesUrl } from "#legacy/domain/earn/confidential-incentives.ts";
-import { isConfidentialYield } from "#legacy/domain/earn/confidential.ts";
-import type { ValidatorInput } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import { getConfidentialIncentivesUrl } from "../../../domain/earn/confidential-incentives.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import type { ValidatorInput } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   getYieldCooldownPeriod,
@@ -13,9 +13,8 @@ import {
   getYieldWarmupPeriod,
   hasYieldFeeConfigurationEnabled,
   isEthenaUsdeStaking,
-} from "#legacy/domain/earn/yield.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-
+} from "../../../domain/earn/yield.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   formatNextBatchTiming,
   getNextBatchCopyOptions,

@@ -3,10 +3,9 @@ import { AsyncResult } from "effect/reactivity";
 import { Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import { isYieldValidatorSelectionRequired } from "#legacy/domain/earn/yield.ts";
-import { ProviderId } from "#legacy/domain/identity/identifiers.ts";
-
+import type { EarnValidator } from "../../../../domain/earn/validator.ts";
+import { isYieldValidatorSelectionRequired } from "../../../../domain/earn/yield.ts";
+import { ProviderId } from "../../../../domain/identity/identifiers.ts";
 import { EnterReviewIntake } from "../../../../domain/yield-flow/enter-review-intake.ts";
 import {
   earningCampaigns,

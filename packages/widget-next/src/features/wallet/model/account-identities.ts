@@ -1,7 +1,7 @@
 import {
   isEvmWalletNetwork,
   type WalletNetwork,
-} from "#legacy/domain/wallet/network.ts";
+} from "../../../domain/wallet/network.ts";
 
 type AccountIdentity = { readonly address: string };
 

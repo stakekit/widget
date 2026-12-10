@@ -1,16 +1,16 @@
 import type BigNumber from "bignumber.js";
 import type { TFunction } from "i18next";
 
-import type { getEffectiveYieldRewardRateDetails } from "#legacy/domain/earn/reward-rate.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { getEffectiveYieldRewardRateDetails } from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getYieldActionArg,
   getYieldCategory,
   hasYieldBearingOutputToken,
   isNonZeroRewardRateYield,
-} from "#legacy/domain/earn/yield.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { getRewardTypeFormatted } from "#legacy/shared/lib/formatters.ts";
+} from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import { getRewardTypeFormatted } from "../../../shared/lib/formatters.ts";
 import {
   formatCompactNumber,
   formatPercent,
@@ -19,7 +19,7 @@ import {
   formatTokenAmount,
   formatUsd,
   unavailableFigure,
-} from "#legacy/shared/lib/number-format.ts";
+} from "../../../shared/lib/number-format.ts";
 
 export const formatDisplayTokenSymbol = (yieldDto: EarnYieldWithProvider) =>
   yieldDto.outputToken?.symbol ?? yieldDto.token.symbol;

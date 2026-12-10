@@ -1,7 +1,7 @@
 import type {
   LedgerConnectorState,
   NormalizedWalletState,
-} from "#legacy/services/wallet/wallet-state.ts";
+} from "../../../services/wallet/wallet-state.ts";
 
 /**
  * The wallet as the Widget Instance's components read it (spec §4): the

@@ -6,8 +6,7 @@ import {
   formatUsd,
   unavailableFigure,
   withFigureUnit,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import { getEstimatedRewardsUsd } from "../../yield-presentation/index.ts";
 
 /**

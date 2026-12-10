@@ -1,22 +1,21 @@
-import type { ExitReceiveToken } from "#legacy/domain/action/rules.ts";
+import type { ExitReceiveToken } from "../../../domain/action/rules.ts";
 import type {
   ActionCommand,
   ManageActionCommand,
-} from "#legacy/domain/earn/action-models.ts";
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
+} from "../../../domain/earn/action-models.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
 import {
   getPendingActionDecryptHandle,
   isEncryptedBalance,
-} from "#legacy/domain/earn/confidential-vault.ts";
+} from "../../../domain/earn/confidential-vault.ts";
 import {
   getPendingActionReturn,
   type TokenAmount,
-} from "#legacy/domain/earn/denomination.ts";
-import type { ValidatorAddress } from "#legacy/domain/identity/identifiers.ts";
-import { getBalanceValidators } from "#legacy/domain/portfolio/positions.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import type { WalletNetwork } from "#legacy/domain/wallet/network.ts";
-
+} from "../../../domain/earn/denomination.ts";
+import type { ValidatorAddress } from "../../../domain/identity/identifiers.ts";
+import { getBalanceValidators } from "../../../domain/portfolio/positions.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import type { WalletNetwork } from "../../../domain/wallet/network.ts";
 import type { ExitReviewIntake } from "../../../domain/yield-flow/exit-review-intake.ts";
 import type { ManageReviewIntake } from "../../../domain/yield-flow/manage-review-intake.ts";
 

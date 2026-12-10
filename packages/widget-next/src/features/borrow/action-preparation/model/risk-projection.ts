@@ -1,5 +1,4 @@
-import type { RiskPosition } from "#legacy/domain/borrow/risk-position.ts";
-
+import type { RiskPosition } from "../../../../domain/borrow/risk-position.ts";
 import type { BorrowRiskProjection } from "./types.ts";
 
 type DomainRiskProjection = ReturnType<RiskPosition["assess"]>["projection"];

@@ -4,13 +4,12 @@ import { Query } from "effect/ui";
 import {
   GasBalancesCommand,
   TokenBalance,
-} from "#legacy/domain/finance/models.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import { isWalletNetwork } from "#legacy/domain/wallet/network.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { LegacyResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../domain/finance/models.ts";
+import type { Token } from "../../domain/token/token.ts";
+import { isWalletNetwork } from "../../domain/wallet/network.ts";
+import { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
+import { LegacyResourceSource } from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { ApiReadError } from "../conventions.ts";
 
 type GasTokenBalancesArgs = { readonly command: GasBalancesCommand };

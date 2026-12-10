@@ -1,9 +1,8 @@
 import { Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
-import { Integration } from "#legacy/domain/borrow/integration.ts";
-import { BorrowResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+import { Integration } from "../../domain/borrow/integration.ts";
+import { BorrowResourceSource } from "../../services/api/resource-sources.ts";
 import { BorrowReadError, borrowRead } from "../borrow-resource-error.ts";
 
 /** Every Borrow integration; none when Borrow is off. */

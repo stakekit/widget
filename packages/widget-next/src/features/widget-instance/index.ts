@@ -1,10 +1,9 @@
 import { Schema, type Stream } from "effect";
 import { Component } from "effect/ui";
 
-import type { GeoBlockService } from "#legacy/services/geoblocking.ts";
-import type { InitParams } from "#legacy/services/wallet/init-params.ts";
-
-import type { WidgetConfig } from "../../services/config/widget-config.ts";
+import type { InitParams } from "../../services/config/init-params.ts";
+import type { WidgetConfig } from "../../services/config/widget-config-model.ts";
+import type { GeoBlockService } from "../../services/geoblocking.ts";
 import type { Translator } from "../../services/translation/widget-translation.ts";
 
 /** Whether the API refused this region, and where the user is. */

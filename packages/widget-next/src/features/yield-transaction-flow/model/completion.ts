@@ -6,15 +6,14 @@
 import type BigNumber from "bignumber.js";
 import { DateTime } from "effect";
 
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import { getConfidentialActionKind } from "#legacy/domain/earn/confidential.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getYieldCooldownDuration } from "#legacy/domain/earn/yield.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import type { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import { getConfidentialActionKind } from "../../../domain/earn/confidential.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldCooldownDuration } from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import type { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import type { YieldFlowIntake } from "./review.ts";
 
 type ExitFlow = Extract<YieldFlowIntake, { _tag: "Exit" }>;

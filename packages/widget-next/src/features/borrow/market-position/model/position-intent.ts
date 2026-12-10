@@ -1,14 +1,13 @@
 import { Schema } from "effect";
 
-import { MarketId, TokenAddress } from "#legacy/domain/borrow/ids.ts";
-import { BorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
+import { MarketId, TokenAddress } from "../../../../domain/borrow/ids.ts";
+import { BorrowNetwork } from "../../../../domain/borrow/network.ts";
+import { BorrowPositionActionKey } from "../../../../domain/borrow/position-action-key.ts";
+import { WalletAddress } from "../../../../domain/identity/identifiers.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-
+} from "../../../../domain/wallet/wallet-scope.ts";
 import {
   applyBorrowRepayFormAction,
   applyBorrowWithdrawFormAction,

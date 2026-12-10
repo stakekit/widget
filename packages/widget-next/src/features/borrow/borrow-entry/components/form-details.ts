@@ -1,9 +1,8 @@
 import type BigNumber from "bignumber.js";
 import type { Html } from "effect/ui/html";
 
-import type { Market } from "#legacy/domain/borrow/market.ts";
-import type { RiskGateBlockReason } from "#legacy/domain/borrow/risk-gate.ts";
-
+import type { Market } from "../../../../domain/borrow/market.ts";
+import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import {
   Card,

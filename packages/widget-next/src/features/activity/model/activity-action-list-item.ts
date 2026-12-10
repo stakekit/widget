@@ -5,29 +5,28 @@ import {
   type ActionType,
   findYieldToken,
   getActionInputToken,
-} from "#legacy/domain/action/rules.ts";
-import { isContinuableYieldAction } from "#legacy/domain/activity/action-capabilities.ts";
-import { toBorrowNetworkToken } from "#legacy/domain/borrow/token.ts";
+} from "../../../domain/action/rules.ts";
+import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities.ts";
+import { toBorrowNetworkToken } from "../../../domain/borrow/token.ts";
 import {
   type ConfidentialActionKind,
   type ConfidentialSettlement,
   getConfidentialActionKind,
   getConfidentialSettlement,
-} from "#legacy/domain/earn/confidential.ts";
-import { getExitAmountToken } from "#legacy/domain/earn/denomination.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { fromBaseUnits } from "#legacy/domain/finance/base-units.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
+} from "../../../domain/earn/confidential.ts";
+import { getExitAmountToken } from "../../../domain/earn/denomination.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   formatDateTime,
   getActivityRelativeTime,
-} from "#legacy/shared/lib/date.ts";
-import { sentenceCaseEnumValue } from "#legacy/shared/lib/formatters.ts";
+} from "../../../shared/lib/date.ts";
+import { sentenceCaseEnumValue } from "../../../shared/lib/formatters.ts";
 import {
   formatTokenAmount,
   formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import type {
   ActivityActionItem,
   BorrowActivityItem,

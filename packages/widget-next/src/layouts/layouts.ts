@@ -2,13 +2,10 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { Command, Component, Router, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { MarketId } from "#legacy/domain/borrow/ids.ts";
-import { isBorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import type { InitParams } from "#legacy/services/wallet/init-params.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-
+import { MarketId } from "../domain/borrow/ids.ts";
+import { isBorrowNetwork } from "../domain/borrow/network.ts";
+import { BorrowPositionActionKey } from "../domain/borrow/position-action-key.ts";
+import type { WalletScopeKey } from "../domain/wallet/wallet-scope.ts";
 import { EnterReviewIntake } from "../domain/yield-flow/enter-review-intake.ts";
 import {
   ActivityActionPage,
@@ -60,12 +57,14 @@ import {
   YieldFlow,
   type YieldFlowRoute,
 } from "../features/yield-transaction-flow/pages.ts";
+import type { InitParams } from "../services/config/init-params.ts";
 import {
   HostWindow,
   widgetRouterLayer,
 } from "../services/navigation/router.ts";
 import { YieldCategorySchema } from "../services/navigation/routes.ts";
 import type { Translator } from "../services/translation/widget-translation.ts";
+import { walletScopeFromState } from "../services/wallet/wallet-scope-adapter.ts";
 import {
   Box,
   PageTransition,

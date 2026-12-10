@@ -3,16 +3,13 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Route, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { MarketId, TokenAddress } from "#legacy/domain/borrow/ids.ts";
-import type { MarketPosition } from "#legacy/domain/borrow/market-position.ts";
-import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
+import { MarketId, TokenAddress } from "../../../../domain/borrow/ids.ts";
+import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
+import { BorrowPositionActionKey } from "../../../../domain/borrow/position-action-key.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-import { toPresentable } from "#legacy/shared/effect/async-result.ts";
-
+} from "../../../../domain/wallet/wallet-scope.ts";
 import { BorrowIntegrations } from "../../../../queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../../queries/borrow-markets/borrow-markets.ts";
 import {
@@ -22,12 +19,14 @@ import {
 } from "../../../../queries/borrow-positions/borrow-positions.ts";
 import { WalletScopeOwnerArgs } from "../../../../queries/conventions.ts";
 import { TokenBalances } from "../../../../queries/token-balances/token-balances.ts";
-import type { WidgetConfig } from "../../../../services/config/widget-config.ts";
+import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
 import {
   borrowRoutes,
   yieldRoutes,
 } from "../../../../services/navigation/routes.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
+import { walletScopeFromState } from "../../../../services/wallet/wallet-scope-adapter.ts";
+import { toPresentable } from "../../../../shared/effect/async-result.ts";
 import {
   EmptyState,
   ErrorState,

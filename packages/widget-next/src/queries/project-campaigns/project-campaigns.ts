@@ -5,15 +5,14 @@ import { Query } from "effect/ui";
 import {
   getEarningCampaign,
   YieldCampaign,
-} from "#legacy/domain/earn/campaign.ts";
-import { withCampaignRate } from "#legacy/domain/earn/reward-rate.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
+} from "../../domain/earn/campaign.ts";
+import { withCampaignRate } from "../../domain/earn/reward-rate.ts";
+import type { YieldId } from "../../domain/identity/identifiers.ts";
 import {
   type ProjectCampaignsRequest,
   YieldResourceSource,
-} from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { API_MAX_PAGE_SIZE, loadAllPages } from "../../shared/pagination.ts";
 import { ApiReadError } from "../conventions.ts";
 import type { LiveCampaignRate } from "../yield-provider/yield-provider.ts";

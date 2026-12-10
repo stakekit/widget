@@ -2,29 +2,28 @@ import type BigNumber from "bignumber.js";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import type { EarnValidator } from "../../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import {
   getValidatorPolicyListing,
   isYieldValidatorSelectionRequired,
   rankedEligibleValidators,
   type ValidatorPolicyListing,
   type ValidatorsConfig,
-} from "#legacy/domain/earn/yield.ts";
-import { exactZero } from "#legacy/domain/finance/exact.ts";
-import { isFundedBalance } from "#legacy/domain/finance/funded-balance.ts";
-import type { Prices } from "#legacy/domain/finance/prices.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import type { Network } from "#legacy/domain/network/network.ts";
-import type { PositionsData } from "#legacy/domain/portfolio/positions.ts";
-import { type Token, tokenString } from "#legacy/domain/token/token.ts";
+} from "../../../../domain/earn/yield.ts";
+import { exactZero } from "../../../../domain/finance/exact.ts";
+import { isFundedBalance } from "../../../../domain/finance/funded-balance.ts";
+import type { Prices } from "../../../../domain/finance/prices.ts";
+import type { YieldId } from "../../../../domain/identity/identifiers.ts";
+import type { Network } from "../../../../domain/network/network.ts";
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
+import { type Token, tokenString } from "../../../../domain/token/token.ts";
 import type {
   ApiRequestError,
   InputValidationError,
   ResponseDecodeError,
-} from "#legacy/services/api/resource-sources.ts";
-
+} from "../../../../services/api/resource-sources.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
 import { inPolicyOrder, uniqueValidators } from "../../../yield-entry/index.ts";
 import { defaultTokenCandidates, isDefaultTokenChoice } from "./token.ts";

@@ -2,9 +2,8 @@ import { Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { RichError } from "#legacy/services/errors/rich-error.ts";
-
 import { RichErrorService } from "../../../services/errors/rich-error-service.ts";
+import type { RichError } from "../../../services/errors/rich-error.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { Button, Modal, Notice, Stack } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";

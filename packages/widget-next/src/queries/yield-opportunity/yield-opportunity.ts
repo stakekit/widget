@@ -5,10 +5,9 @@ import { Query } from "effect/ui";
 import {
   EarnYield,
   type EarnYieldWithProvider,
-} from "#legacy/domain/earn/yield-schema.ts";
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+} from "../../domain/earn/yield-schema.ts";
+import { YieldId } from "../../domain/identity/identifiers.ts";
+import { YieldResourceSource } from "../../services/api/resource-sources.ts";
 import { ApiReadError } from "../conventions.ts";
 import {
   type LiveCampaignRate,

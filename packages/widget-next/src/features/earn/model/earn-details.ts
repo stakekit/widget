@@ -1,14 +1,13 @@
 import type { TFunction } from "i18next";
 
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { SelectedValidators } from "#legacy/domain/earn/reward-rate.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { YieldCategory } from "../../../domain/earn/contract.ts";
+import type { SelectedValidators } from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   getYieldCategory,
   isYieldValidatorSelectionRequired,
-} from "#legacy/domain/earn/yield.ts";
-
+} from "../../../domain/earn/yield.ts";
 import {
   getYieldFacts,
   getYieldFigures,

@@ -3,9 +3,8 @@ import { DateTime } from "effect";
 import {
   getDisplayedCampaign,
   type YieldCampaign,
-} from "#legacy/domain/earn/campaign.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-
+} from "../../../domain/earn/campaign.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import type { YieldCampaignView } from "./yield-campaign-view.ts";
 
 /**

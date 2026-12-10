@@ -1,7 +1,7 @@
 import type BigNumber from "bignumber.js";
 
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { equalTokens, type Token } from "#legacy/domain/token/token.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { equalTokens, type Token } from "../../../domain/token/token.ts";
 
 export type PositionEnterTokenOption = Readonly<{
   /** Balance the API reports; null when unknown or confidential. */

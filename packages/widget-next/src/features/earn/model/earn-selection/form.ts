@@ -1,17 +1,16 @@
 import type BigNumber from "bignumber.js";
 
-import { getEnterAmountConstraint } from "#legacy/domain/earn/stake.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import { getEnterAmountConstraint } from "../../../../domain/earn/stake.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import {
   getYieldActionArg,
   resolveYieldProviderOption,
-} from "#legacy/domain/earn/yield.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
+} from "../../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../../domain/finance/exact.ts";
 import {
   hasActivePositionForYield,
   type PositionsData,
-} from "#legacy/domain/portfolio/positions.ts";
-
+} from "../../../../domain/portfolio/positions.ts";
 import type { EarnEntryIntent, EarnSelectionForm } from "./types.ts";
 
 export const canSubmitEarnForm = ({

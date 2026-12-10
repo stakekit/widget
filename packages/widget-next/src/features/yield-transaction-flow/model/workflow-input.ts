@@ -4,21 +4,20 @@
  * Transaction Workflow's input. Rewritten from the old package's
  * `workflow-input.ts` over the Review intakes.
  */
-import type { DirectTransaction } from "#legacy/domain/action/direct-transaction.ts";
-import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
-import type { ConfidentialPreparation } from "#legacy/domain/earn/confidential-vault.ts";
-import { getConfidentialChainId } from "#legacy/domain/earn/confidential.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
+import type { ConfidentialPreparation } from "../../../domain/earn/confidential-vault.ts";
+import { getConfidentialChainId } from "../../../domain/earn/confidential.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
   ConfidentialTransactionWorkflowInput,
   type DirectTransactionLedger,
   makeYieldTransactionWorkflowInput,
   type TransactionWorkflowInput,
   type YieldTransactionWorkflowProviderDetail,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
+} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import { continuationInputToken, type FlowIntake } from "./continuation.ts";
 import type { PlannedStepType } from "./execution.ts";
 

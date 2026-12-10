@@ -3,10 +3,9 @@ import type { Html } from "effect/ui/html";
 import type {
   RateComposition,
   RatePart,
-} from "#legacy/domain/earn/reward-rate.ts";
-import { formatRewardRatePercent } from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../domain/earn/reward-rate.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { formatRewardRatePercent } from "../../../shared/lib/number-format.ts";
 import { DetailList, DetailRow, Stack, Text } from "../../../ui/index.ts";
 import { formatRatePartLabel } from "../../yield-presentation/index.ts";
 

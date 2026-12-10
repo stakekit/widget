@@ -1,31 +1,30 @@
 import type BigNumber from "bignumber.js";
 import { Array as EArray, Option } from "effect";
 
-import type { ActionSimulation } from "#legacy/domain/earn/action-models.ts";
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
-import type { RevealedBalances } from "#legacy/domain/earn/confidential-balance.ts";
-import type { TronResource } from "#legacy/domain/earn/tron-resource.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { ActionSimulation } from "../../../domain/earn/action-models.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards.ts";
+import type { RevealedBalances } from "../../../domain/earn/confidential-balance.ts";
+import type { TronResource } from "../../../domain/earn/tron-resource.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getYieldActionArg,
   isYieldValidatorSelectionRequired,
   resolveYieldProviderOption,
-} from "#legacy/domain/earn/yield.ts";
-import { exactDecimal, exactZero } from "#legacy/domain/finance/exact.ts";
-import type { TokenBalance } from "#legacy/domain/finance/models.ts";
-import { getTokenPriceInUSD } from "#legacy/domain/finance/price.ts";
-import type { Prices } from "#legacy/domain/finance/prices.ts";
-import type { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { getBalanceValidators } from "#legacy/domain/portfolio/positions.ts";
+} from "../../../domain/earn/yield.ts";
+import { exactDecimal, exactZero } from "../../../domain/finance/exact.ts";
+import type { TokenBalance } from "../../../domain/finance/models.ts";
+import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
+import type { Prices } from "../../../domain/finance/prices.ts";
+import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import { getBalanceValidators } from "../../../domain/portfolio/positions.ts";
 import {
   equalTokens,
   sameTokenContract,
   type Token,
-} from "#legacy/domain/token/token.ts";
-import type { AdditionalAddresses } from "#legacy/domain/wallet/address.ts";
-import { fromAmountValue } from "#legacy/shared/lib/amount-value.ts";
-
+} from "../../../domain/token/token.ts";
+import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
+import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
 import {
   getMaxGasReserve,
   getMaxGasReserveNote,

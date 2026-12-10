@@ -11,29 +11,28 @@ import type { TFunction } from "i18next";
 import {
   findYieldToken,
   getActionInputToken,
-} from "#legacy/domain/action/rules.ts";
+} from "../../../domain/action/rules.ts";
 import {
   type YieldAction,
   YieldPendingActionType,
-} from "#legacy/domain/earn/action-models.ts";
+} from "../../../domain/earn/action-models.ts";
 import {
   getConfidentialActionBatchSide,
   getConfidentialActionKind,
-} from "#legacy/domain/earn/confidential.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+} from "../../../domain/earn/confidential.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   isUnstakeYieldType,
-} from "#legacy/domain/earn/yield.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { equalTokens, type Token } from "#legacy/domain/token/token.ts";
+} from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import { equalTokens, type Token } from "../../../domain/token/token.ts";
 import type {
   WalletScopeKey,
   WalletScopeOwner,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-import { sentenceCaseEnumValue } from "#legacy/shared/lib/formatters.ts";
-
+} from "../../../domain/wallet/wallet-scope.ts";
+import { sentenceCaseEnumValue } from "../../../shared/lib/formatters.ts";
 import { getYieldTypeLabels } from "../../yield-presentation/index.ts";
 import { intakeOwner, YieldFlowIntake } from "./review.ts";
 

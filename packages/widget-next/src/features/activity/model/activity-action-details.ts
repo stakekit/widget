@@ -1,20 +1,19 @@
 import type BigNumber from "bignumber.js";
 import { DateTime } from "effect";
 
-import { isContinuableYieldAction } from "#legacy/domain/activity/action-capabilities.ts";
-import { getBorrowMarketPairLabel } from "#legacy/domain/borrow/market.ts";
-import type { BorrowActivityAction } from "#legacy/domain/borrow/responses.ts";
-import type { BorrowToken } from "#legacy/domain/borrow/token.ts";
-import type { ActionTransaction } from "#legacy/domain/earn/action-models.ts";
-import type { ConfidentialSettlement } from "#legacy/domain/earn/confidential.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import { formatDateTime } from "#legacy/shared/lib/date.ts";
-import { formatAddress } from "#legacy/shared/lib/general.ts";
+import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities.ts";
+import { getBorrowMarketPairLabel } from "../../../domain/borrow/market.ts";
+import type { BorrowActivityAction } from "../../../domain/borrow/responses.ts";
+import type { BorrowToken } from "../../../domain/borrow/token.ts";
+import type { ActionTransaction } from "../../../domain/earn/action-models.ts";
+import type { ConfidentialSettlement } from "../../../domain/earn/confidential.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import { formatDateTime } from "../../../shared/lib/date.ts";
+import { formatAddress } from "../../../shared/lib/general.ts";
 import {
   formatFigureChange,
   formatTokenAmount,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import {
   formatBorrowProviderName,
   formatHealthFactor,

@@ -1,19 +1,18 @@
 import { DateTime, Duration } from "effect";
 import type { TFunction } from "i18next";
 
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
 import type {
   HistoryPeriod,
   HistoryPoint,
-} from "#legacy/domain/portfolio/models.ts";
-import { formatDateTime, formatTimeAxis } from "#legacy/shared/lib/date.ts";
+} from "../../../domain/portfolio/models.ts";
+import { formatDateTime, formatTimeAxis } from "../../../shared/lib/date.ts";
 import {
   formatAmountAxis,
   formatPercentAxis,
   formatRoundedPercent,
   getValueAxisTicks,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import {
   formatTvlAmount,
   type YieldRateFigure,

@@ -1,24 +1,23 @@
 import type BigNumber from "bignumber.js";
 import { AsyncResult } from "effect/reactivity";
 
-import type { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
+import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
 import {
   hasEncryptedBalance,
   isEncryptedBalance,
-} from "#legacy/domain/earn/confidential-vault.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { exactZero } from "#legacy/domain/finance/exact.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
+} from "../../../domain/earn/confidential-vault.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { exactZero } from "../../../domain/finance/exact.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   getEarningPositionBalances,
   getPositionValueTotal,
   getTokenSumsUsd,
-} from "#legacy/domain/portfolio/positions.ts";
+} from "../../../domain/portfolio/positions.ts";
 import {
   type Presentable,
   toPresentable,
-} from "#legacy/shared/effect/async-result.ts";
-
+} from "../../../shared/effect/async-result.ts";
 import { getPositionItemRate, type PositionItem } from "./positions.ts";
 
 /** A position still showing an encrypted balance, whose amount is unknown. */

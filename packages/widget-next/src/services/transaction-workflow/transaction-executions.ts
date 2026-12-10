@@ -4,11 +4,11 @@ import type {
   TransactionWorkflowInput,
   TransactionWorkflowInputError,
   TransactionWorkflowState,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
+} from "./transaction-workflow-model.ts";
 import {
   type TransactionWorkflowHandle,
   TransactionWorkflowService,
-} from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
+} from "./transaction-workflow-service.ts";
 
 /**
  * The Transaction Workflow seam a Transaction Flow runs its Execution

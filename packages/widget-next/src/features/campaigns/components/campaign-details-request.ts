@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Component } from "effect/ui";
 
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
+import { YieldId } from "../../../domain/identity/identifiers.ts";
 
 /**
  * The latest ask to show a yield's campaign details, numbered so asking

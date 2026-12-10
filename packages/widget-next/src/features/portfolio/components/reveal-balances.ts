@@ -8,15 +8,14 @@ import {
   type ConfidentialRevealPosition,
   isRevealedConfidentialBalance,
   isUserRevealableBalance,
-} from "#legacy/domain/earn/confidential-balance.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+} from "../../../domain/earn/confidential-balance.ts";
+import { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
   hideConfidentialPositions,
   revealConfidentialPositions,
-} from "#legacy/services/zama/confidential-positions.ts";
-import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
-import { ZamaService } from "#legacy/services/zama/zama-service.ts";
-
+} from "../../../services/zama/confidential-positions.ts";
+import { RevealedBalances } from "../../../services/zama/revealed-balances.ts";
+import { ZamaService } from "../../../services/zama/zama-service.ts";
 import { Box, Button, Stack, Text } from "../../../ui/index.ts";
 import type { PositionsSources } from "./positions-source.ts";
 

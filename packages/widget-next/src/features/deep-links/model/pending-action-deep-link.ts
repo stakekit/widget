@@ -1,10 +1,10 @@
-import type { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import type { ValidatorAddress } from "#legacy/domain/identity/identifiers.ts";
+import type { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import type { ValidatorAddress } from "../../../domain/identity/identifiers.ts";
 import {
   type BalanceDataKey,
   getPositionBalanceDataKey,
-} from "#legacy/domain/portfolio/positions.ts";
+} from "../../../domain/portfolio/positions.ts";
 
 /**
  * A deep link with `balanceId` targets only balances under that position key;

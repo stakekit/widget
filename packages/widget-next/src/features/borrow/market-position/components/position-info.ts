@@ -1,13 +1,12 @@
 import type { Html } from "effect/ui/html";
 
-import type { MarketPosition } from "#legacy/domain/borrow/market-position.ts";
-import type { RiskGateBlockReason } from "#legacy/domain/borrow/risk-gate.ts";
-import { toRepresentationNumber } from "#legacy/domain/finance/exact.ts";
-import { formatAddress } from "#legacy/shared/lib/general.ts";
-import { formatPercent } from "#legacy/shared/lib/number-format.ts";
-
-import type { WidgetConfig } from "../../../../services/config/widget-config.ts";
+import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
+import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
+import { toRepresentationNumber } from "../../../../domain/finance/exact.ts";
+import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
+import { formatAddress } from "../../../../shared/lib/general.ts";
+import { formatPercent } from "../../../../shared/lib/number-format.ts";
 import {
   AssetHeader,
   Button,

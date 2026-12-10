@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { Action } from "#legacy/domain/borrow/action.ts";
+import { Action } from "../../../domain/borrow/action.ts";
 
 /**
  * What confirming Review came to: the action the API created, or why it

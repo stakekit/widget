@@ -1,26 +1,25 @@
-import { getActionValidatorAddresses } from "#legacy/domain/action/rules.ts";
+import { getActionValidatorAddresses } from "../../../domain/action/rules.ts";
 import type {
   IntegrationId,
   MarketId,
   TokenAddress,
-} from "#legacy/domain/borrow/ids.ts";
-import type { Integration } from "#legacy/domain/borrow/integration.ts";
-import type { Market } from "#legacy/domain/borrow/market.ts";
-import type { BorrowActivityAction } from "#legacy/domain/borrow/responses.ts";
-import type { BorrowToken } from "#legacy/domain/borrow/token.ts";
-import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
+} from "../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../domain/borrow/integration.ts";
+import type { Market } from "../../../domain/borrow/market.ts";
+import type { BorrowActivityAction } from "../../../domain/borrow/responses.ts";
+import type { BorrowToken } from "../../../domain/borrow/token.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import {
   addressOnlyValidator,
   type EarnValidator,
-} from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+} from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import type {
   ValidatorAddress,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { compositeKey } from "#legacy/shared/lib/composite-key.ts";
-
+} from "../../../domain/identity/identifiers.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+import { compositeKey } from "../../../shared/lib/composite-key.ts";
 import type {
   ActivityActionItem,
   ActivityHistoryEntry,

@@ -3,8 +3,7 @@ import { Schema } from "effect";
 import {
   sameWalletScopeOwner,
   WalletScopeKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-
+} from "../domain/wallet/wallet-scope.ts";
 import { CompactRoute, DashboardRoute } from "./routes.ts";
 
 export const WalletScopeSchema = Schema.declare(

@@ -3,11 +3,6 @@ import type { Renderer } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
 
 import {
-  WalletConnectorSource,
-  type WalletListFactory,
-} from "#legacy/services/wallet/wallet-connector-source.ts";
-
-import {
   checkHostConfiguration,
   type HostConfiguration,
   type HostConfigurationField,
@@ -31,6 +26,10 @@ import {
 import { ExternalNavigation } from "../../services/navigation/external-navigation.ts";
 import { HostWindow } from "../../services/navigation/router.ts";
 import { standaloneTranslator } from "../../services/translation/widget-translation.ts";
+import {
+  WalletConnectorSource,
+  type WalletListFactory,
+} from "../../services/wallet/wallet-connector-source.ts";
 import { makeOverlayStack, OverlayStack } from "../../ui/composition.ts";
 import {
   chainStateOf,

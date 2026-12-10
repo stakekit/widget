@@ -1,5 +1,5 @@
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import { validatorAddressIdentity } from "#legacy/domain/earn/validator.ts";
+import type { EarnValidator } from "../../../../domain/earn/validator.ts";
+import { validatorAddressIdentity } from "../../../../domain/earn/validator.ts";
 
 const sameValidator = (first: EarnValidator, second: EarnValidator) =>
   validatorAddressIdentity(first.address) ===

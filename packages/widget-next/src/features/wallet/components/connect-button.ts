@@ -2,16 +2,15 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
+import { TrackingService } from "../../../services/tracking/tracking-service.ts";
+import type { Translator } from "../../../services/translation/widget-translation.ts";
 import {
   type WalletCommandIdentity,
   walletCommandIdentity,
-} from "#legacy/services/wallet/wallet-command-identity.ts";
-import type { Chain } from "#legacy/services/wallet/wallet-descriptors.ts";
-import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-
-import type { Translator } from "../../../services/translation/widget-translation.ts";
+} from "../../../services/wallet/wallet-command-identity.ts";
+import type { Chain } from "../../../services/wallet/wallet-descriptors.ts";
+import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
+import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import { Button, EmptyState } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import type { WalletShare } from "../model/wallet-share.ts";

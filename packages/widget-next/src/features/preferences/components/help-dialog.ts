@@ -2,9 +2,8 @@ import { Effect, Schema, Stream } from "effect";
 import { Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { formatCountryCode } from "#legacy/shared/lib/formatters.ts";
-
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { formatCountryCode } from "../../../shared/lib/formatters.ts";
 import {
   Button,
   ExternalLink,

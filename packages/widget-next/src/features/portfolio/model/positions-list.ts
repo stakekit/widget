@@ -1,9 +1,8 @@
-import type { MarketPosition } from "#legacy/domain/borrow/market-position.ts";
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getYieldCategory } from "#legacy/domain/earn/yield.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-
+import type { MarketPosition } from "../../../domain/borrow/market-position.ts";
+import type { YieldCategory } from "../../../domain/earn/contract.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldCategory } from "../../../domain/earn/yield.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   isBorrowPositionAtRisk,
   type PositionItem,

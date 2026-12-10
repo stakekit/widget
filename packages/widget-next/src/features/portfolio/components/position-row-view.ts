@@ -1,11 +1,10 @@
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { getRewardTypeFormatted } from "#legacy/shared/lib/formatters.ts";
-
-import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
+import { getRewardTypeFormatted } from "../../../shared/lib/formatters.ts";
 import {
   earnPositionRow,
   type PositionRowPresentation,

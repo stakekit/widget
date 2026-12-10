@@ -1,31 +1,30 @@
-import type { ActionSimulation } from "#legacy/domain/earn/action-models.ts";
-import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
-import { pinCampaignYields } from "#legacy/domain/earn/campaign.ts";
-import type { RevealedBalances } from "#legacy/domain/earn/confidential-balance.ts";
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { sortYields, type YieldSort } from "#legacy/domain/earn/yield-sort.ts";
+import type { ActionSimulation } from "../../../domain/earn/action-models.ts";
+import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards.ts";
+import { pinCampaignYields } from "../../../domain/earn/campaign.ts";
+import type { RevealedBalances } from "../../../domain/earn/confidential-balance.ts";
+import type { YieldCategory } from "../../../domain/earn/contract.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { sortYields, type YieldSort } from "../../../domain/earn/yield-sort.ts";
 import {
   getExtendedYieldType,
   getTokensPricesRequest,
   getYieldCategory,
   getYieldRewardTokens,
   isBittensorStaking,
-} from "#legacy/domain/earn/yield.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { getTokenPriceInUSD } from "#legacy/domain/finance/price.ts";
-import type { Prices } from "#legacy/domain/finance/prices.ts";
+} from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
+import type { Prices } from "../../../domain/finance/prices.ts";
 import type {
   WalletAddress,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-import { hasActivePositionForYield } from "#legacy/domain/portfolio/positions.ts";
-import { tokenString } from "#legacy/domain/token/token.ts";
-import type { AdditionalAddresses } from "#legacy/domain/wallet/address.ts";
-import { fromAmountValue } from "#legacy/shared/lib/amount-value.ts";
-import { compositeKey } from "#legacy/shared/lib/composite-key.ts";
-
+} from "../../../domain/identity/identifiers.ts";
+import { hasActivePositionForYield } from "../../../domain/portfolio/positions.ts";
+import { tokenString } from "../../../domain/token/token.ts";
+import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
+import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
+import { compositeKey } from "../../../shared/lib/composite-key.ts";
 import type { YieldCampaignView } from "../../campaigns/index.ts";
 import {
   getMaxGasReserve,

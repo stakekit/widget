@@ -1,14 +1,13 @@
 import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 
-import { ConfidentialTokenBalanceKey } from "#legacy/domain/earn/confidential-balance.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { Token } from "#legacy/domain/token/token.ts";
-import { EvmChainIds } from "#legacy/domain/wallet/chain-ids.ts";
-import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
-import { ZamaService } from "#legacy/services/zama/zama-service.ts";
-
+import { ConfidentialTokenBalanceKey } from "../../../domain/earn/confidential-balance.ts";
+import { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import { Token } from "../../../domain/token/token.ts";
+import { EvmChainIds } from "../../../domain/wallet/chain-ids.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { RevealedBalances } from "../../../services/zama/revealed-balances.ts";
+import { ZamaService } from "../../../services/zama/zama-service.ts";
 import type { AmountPanelBalance } from "../../../ui/index.ts";
 
 /**

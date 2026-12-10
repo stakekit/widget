@@ -1,5 +1,4 @@
-import { toRepresentationNumber } from "#legacy/domain/finance/exact.ts";
-
+import { toRepresentationNumber } from "../../../domain/finance/exact.ts";
 import type { YieldRateFigure } from "../../yield-presentation/index.ts";
 
 /**

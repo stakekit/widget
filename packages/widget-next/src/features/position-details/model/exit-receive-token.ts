@@ -1,22 +1,22 @@
 import { Array as Arr, Struct } from "effect";
 
-import type { ExitReceiveToken } from "#legacy/domain/action/rules.ts";
+import type { ExitReceiveToken } from "../../../domain/action/rules.ts";
 import {
   getConfidentialAssetToken,
   isConfidentialYield,
-} from "#legacy/domain/earn/confidential.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getYieldActionArg } from "#legacy/domain/earn/yield.ts";
+} from "../../../domain/earn/confidential.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldActionArg } from "../../../domain/earn/yield.ts";
 import {
   addressIdentity,
   type TokenAddress,
-} from "#legacy/domain/identity/identifiers.ts";
+} from "../../../domain/identity/identifiers.ts";
 import {
   getTokenArgumentAddress,
   NATIVE_TOKEN_ADDRESS,
   type Token,
-} from "#legacy/domain/token/token.ts";
-import { formatAddress } from "#legacy/shared/lib/general.ts";
+} from "../../../domain/token/token.ts";
+import { formatAddress } from "../../../shared/lib/general.ts";
 
 export type PositionDetailsExitReceiveTokenSelection = Readonly<{
   confidentialExit: "batched" | "instant" | null;

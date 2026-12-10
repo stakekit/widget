@@ -2,11 +2,10 @@ import { Route } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
-import type { MarketPosition } from "#legacy/domain/borrow/market-position.ts";
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-
-import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import type { MarketPosition } from "../../../domain/borrow/market-position.ts";
+import type { YieldCategory } from "../../../domain/earn/contract.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import {
   borrowRoutes,
   yieldRoutes,

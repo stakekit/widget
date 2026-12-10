@@ -1,7 +1,7 @@
 import {
   type EarnValidator,
   validatorAddressIdentity,
-} from "#legacy/domain/earn/validator.ts";
+} from "../../../domain/earn/validator.ts";
 
 /** Each validator once, where it first appears. */
 export const uniqueValidators = (

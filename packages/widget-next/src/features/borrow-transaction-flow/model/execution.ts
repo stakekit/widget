@@ -1,5 +1,5 @@
-import type { Transaction } from "#legacy/domain/borrow/transaction.ts";
-import type { TransactionHash } from "#legacy/domain/identity/identifiers.ts";
+import type { Transaction } from "../../../domain/borrow/transaction.ts";
+import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import {
   getCurrentTransactionWorkflowBatch,
   getCurrentTransactionWorkflowTransaction,
@@ -8,8 +8,7 @@ import {
   type TransactionStepProgress,
   type TransactionWorkflowError,
   type TransactionWorkflowState,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
+} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import type { BorrowTransactionFlowReview } from "./review.ts";
 
 type BorrowExecutionStep = {

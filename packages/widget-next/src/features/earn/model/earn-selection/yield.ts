@@ -1,24 +1,23 @@
 import type BigNumber from "bignumber.js";
 import { Option, Schema } from "effect";
 
-import { getMinStakeAmount } from "#legacy/domain/earn/stake.ts";
+import { getMinStakeAmount } from "../../../../domain/earn/stake.ts";
 import {
   getRankedDefaultYield,
   type YieldProviderOrder,
-} from "#legacy/domain/earn/yield-provider-order.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+} from "../../../../domain/earn/yield-provider-order.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import {
   isNonZeroRewardRateYield,
   isYieldVisible,
-} from "#legacy/domain/earn/yield.ts";
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
+} from "../../../../domain/earn/yield.ts";
+import { YieldId } from "../../../../domain/identity/identifiers.ts";
 import {
   hasActivePositionForYield,
   type PositionsData,
-} from "#legacy/domain/portfolio/positions.ts";
-import { hostTokenKey } from "#legacy/domain/token/token.ts";
-import { isWalletNetwork } from "#legacy/domain/wallet/network.ts";
-
+} from "../../../../domain/portfolio/positions.ts";
+import { hostTokenKey } from "../../../../domain/token/token.ts";
+import { isWalletNetwork } from "../../../../domain/wallet/network.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
 import type { EarnEntry, EarnTokenOption } from "./types.ts";
 

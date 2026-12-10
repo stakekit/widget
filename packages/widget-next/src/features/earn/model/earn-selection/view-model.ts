@@ -1,7 +1,6 @@
 import { Option } from "effect";
 
-import type { PositionsData } from "#legacy/domain/portfolio/positions.ts";
-
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
 import type {
   EarnEntryIntent,
   EarnSelectionForm,

@@ -1,22 +1,21 @@
 import type { Html } from "effect/ui/html";
 
-import type { MarketId } from "#legacy/domain/borrow/ids.ts";
-import type { Integration } from "#legacy/domain/borrow/integration.ts";
+import type { MarketId } from "../../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../../domain/borrow/integration.ts";
 import {
   getBorrowMarketPairLabel,
   getListedCollateralTokens,
   getMarketAvailableLiquidityUsd,
   type Market,
-} from "#legacy/domain/borrow/market.ts";
-import { getBorrowOriginationFeeBps } from "#legacy/domain/borrow/origination-fee.ts";
-import { toBorrowNetworkToken } from "#legacy/domain/borrow/token.ts";
+} from "../../../../domain/borrow/market.ts";
+import { getBorrowOriginationFeeBps } from "../../../../domain/borrow/origination-fee.ts";
+import { toBorrowNetworkToken } from "../../../../domain/borrow/token.ts";
+import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
+import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import {
   formatRoundedPercent,
   formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
-import type { WidgetConfig } from "../../../../services/config/widget-config.ts";
-import type { Translator } from "../../../../services/translation/widget-translation.ts";
+} from "../../../../shared/lib/number-format.ts";
 import { PickerTrigger, SelectSheet } from "../../../../ui/index.ts";
 import { formatBorrowProviderName } from "../../../borrow-presentation/index.ts";
 import {

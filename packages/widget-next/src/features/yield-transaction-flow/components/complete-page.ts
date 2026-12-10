@@ -14,12 +14,11 @@ import {
   BalanceDataKey,
   getPositionData,
   toPositionsData,
-} from "#legacy/domain/portfolio/positions.ts";
-import { isMobile } from "#legacy/shared/lib/general.ts";
-
+} from "../../../domain/portfolio/positions.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
+import { isMobile } from "../../../shared/lib/general.ts";
 import { CompleteSummary } from "../../../ui/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import { WalletKey } from "../../wallet/views.ts";

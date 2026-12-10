@@ -1,7 +1,6 @@
 import { DateTime } from "effect";
 
-import { formatDateTime } from "#legacy/shared/lib/date.ts";
-
+import { formatDateTime } from "../../../shared/lib/date.ts";
 import type { ActivityActionItem } from "./activity-action.ts";
 
 /** The calendar day a time falls on in the presentation zone: `YYYY-MM-DD`. */

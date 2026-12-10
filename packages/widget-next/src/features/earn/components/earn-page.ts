@@ -11,20 +11,20 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
+import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards.ts";
 import {
   getConfidentialAssetToken,
   getConfidentialChainId,
-} from "#legacy/domain/earn/confidential.ts";
-import { getKycProviderName } from "#legacy/domain/earn/kyc.ts";
-import { getEffectiveYieldRewardRateDetails } from "#legacy/domain/earn/reward-rate.ts";
-import { TronResource } from "#legacy/domain/earn/tron-resource.ts";
+} from "../../../domain/earn/confidential.ts";
+import { getKycProviderName } from "../../../domain/earn/kyc.ts";
+import { getEffectiveYieldRewardRateDetails } from "../../../domain/earn/reward-rate.ts";
+import { TronResource } from "../../../domain/earn/tron-resource.ts";
 import {
   type EarnValidator,
   getMaxSelectedValidators,
-} from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { type YieldSort, yieldSorts } from "#legacy/domain/earn/yield-sort.ts";
+} from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { type YieldSort, yieldSorts } from "../../../domain/earn/yield-sort.ts";
 import {
   getYieldOutputToken,
   getYieldProviderOptions,
@@ -34,24 +34,9 @@ import {
   isYieldValidatorSelectionRequired,
   rankedByRewardRate,
   rankedEligibleValidators,
-} from "#legacy/domain/earn/yield.ts";
-import { ProviderId, YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { Token, tokenString } from "#legacy/domain/token/token.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-import { config } from "#legacy/shared/config/widget-defaults.ts";
-import { amountSeparators } from "#legacy/shared/lib/amount-value.ts";
-import { capitalizeFirstLetters } from "#legacy/shared/lib/formatters.ts";
-import {
-  formatCompactNumber,
-  formatNumber,
-  formatRequiredTokenAmount,
-  formatRoundedPercent,
-  formatTokenAmount,
-  formatUsd,
-  getRoundedPercentParts,
-  unavailableFigure,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../domain/earn/yield.ts";
+import { ProviderId, YieldId } from "../../../domain/identity/identifiers.ts";
+import { Token, tokenString } from "../../../domain/token/token.ts";
 import type { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
 import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
@@ -94,7 +79,21 @@ import {
   YieldCategorySchema,
   yieldRoutes,
 } from "../../../services/navigation/routes.ts";
+import { resourceInvalidationKeys } from "../../../services/resource-invalidation.ts";
+import { config } from "../../../shared/config/widget-defaults.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
+import { amountSeparators } from "../../../shared/lib/amount-value.ts";
+import { capitalizeFirstLetters } from "../../../shared/lib/formatters.ts";
+import {
+  formatCompactNumber,
+  formatNumber,
+  formatRequiredTokenAmount,
+  formatRoundedPercent,
+  formatTokenAmount,
+  formatUsd,
+  getRoundedPercentParts,
+  unavailableFigure,
+} from "../../../shared/lib/number-format.ts";
 import {
   AmountPanel,
   AnimatedNumber,

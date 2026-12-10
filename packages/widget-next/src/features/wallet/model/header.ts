@@ -1,5 +1,5 @@
-import { shouldShowDisconnect } from "#legacy/services/wallet/wallet-connectors.ts";
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
+import { shouldShowDisconnect } from "../../../services/wallet/wallet-connectors.ts";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 
 /** Which wallet controls a Layout's header shows. */
 export type HeaderWalletControls = Readonly<{

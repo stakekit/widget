@@ -3,18 +3,17 @@ import { AsyncResult } from "effect/reactivity";
 import {
   type BorrowPositions,
   emptyBorrowPositions,
-} from "#legacy/domain/borrow/borrow-positions.ts";
-import type { MarketId } from "#legacy/domain/borrow/ids.ts";
-import type { MarketPosition } from "#legacy/domain/borrow/market-position.ts";
+} from "../../../../domain/borrow/borrow-positions.ts";
+import type { MarketId } from "../../../../domain/borrow/ids.ts";
+import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
 import {
   type BorrowNetwork,
   isBorrowNetwork,
-} from "#legacy/domain/borrow/network.ts";
+} from "../../../../domain/borrow/network.ts";
 import {
   type WalletScopeKey,
   walletScopeOwnerKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-
+} from "../../../../domain/wallet/wallet-scope.ts";
 import type { BorrowReadError } from "../../../../queries/borrow-resource-error.ts";
 
 /** A Wallet Scope Owner on a Borrow network, as Borrow's query args. */

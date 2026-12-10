@@ -1,10 +1,9 @@
 import { Effect, Option, Schema } from "effect";
 import { Query } from "effect/ui";
 
-import { WalletAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { YieldRewardsSummary as Summary } from "#legacy/domain/portfolio/models.ts";
-import { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+import { WalletAddress, YieldId } from "../../domain/identity/identifiers.ts";
+import { YieldRewardsSummary as Summary } from "../../domain/portfolio/models.ts";
+import { YieldResourceSource } from "../../services/api/resource-sources.ts";
 import { ApiReadError } from "../conventions.ts";
 
 /**

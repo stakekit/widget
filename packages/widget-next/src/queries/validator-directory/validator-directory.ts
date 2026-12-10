@@ -5,17 +5,16 @@ import {
   EarnValidator,
   validatorAddressIdentities,
   validatorAddressIdentity,
-} from "#legacy/domain/earn/validator.ts";
+} from "../../domain/earn/validator.ts";
 import {
   ValidatorAddress,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
+} from "../../domain/identity/identifiers.ts";
 import {
   type ValidatorDirectoryRequest,
   YieldResourceSource,
-} from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import {
   API_MAX_PAGE_SIZE,
   getNextPageOffset,

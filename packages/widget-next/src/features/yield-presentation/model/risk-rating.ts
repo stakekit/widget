@@ -1,7 +1,6 @@
 import type { TFunction } from "i18next";
 
-import type { YieldRiskDisplay } from "#legacy/domain/earn/yield.ts";
-
+import type { YieldRiskDisplay } from "../../../domain/earn/yield.ts";
 import type { Tone } from "../../../ui/index.ts";
 
 /**

@@ -1,16 +1,16 @@
 import type BigNumber from "bignumber.js";
 import type { TFunction } from "i18next";
 
-import type { CollateralToken } from "#legacy/domain/borrow/collateral-token.ts";
-import type { Integration } from "#legacy/domain/borrow/integration.ts";
-import { deriveMarketRiskLimits } from "#legacy/domain/borrow/market-risk.ts";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
+import type { Integration } from "../../../../domain/borrow/integration.ts";
+import { deriveMarketRiskLimits } from "../../../../domain/borrow/market-risk.ts";
 import {
   getBorrowMarketPairLabel,
   type Market,
-} from "#legacy/domain/borrow/market.ts";
-import { classifyRiskBand } from "#legacy/domain/borrow/risk-band.ts";
-import { exactDecimal, exactZero } from "#legacy/domain/finance/exact.ts";
-import { formatNetworkName } from "#legacy/shared/lib/formatters.ts";
+} from "../../../../domain/borrow/market.ts";
+import { classifyRiskBand } from "../../../../domain/borrow/risk-band.ts";
+import { exactDecimal, exactZero } from "../../../../domain/finance/exact.ts";
+import { formatNetworkName } from "../../../../shared/lib/formatters.ts";
 import {
   formatFigureChange,
   formatPercent,
@@ -18,8 +18,7 @@ import {
   formatTokenAmount,
   formatUsd,
   unavailableFigure,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../../shared/lib/number-format.ts";
 import {
   formatBorrowProviderName,
   formatHealthFactor,

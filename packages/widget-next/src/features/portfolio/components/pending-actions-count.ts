@@ -3,8 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { toPositionsData } from "#legacy/domain/portfolio/positions.ts";
-
+import { toPositionsData } from "../../../domain/portfolio/positions.ts";
 import { borrowPositionsOf } from "../../../queries/borrow-positions/borrow-positions.ts";
 import { Box } from "../../../ui/index.ts";
 import { WalletKey } from "../../wallet/views.ts";

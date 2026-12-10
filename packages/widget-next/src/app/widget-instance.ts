@@ -2,12 +2,6 @@ import { Effect, Equal, Layer, Schema, Stream } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { GeoBlockService } from "#legacy/services/geoblocking.ts";
-import type { InitParams } from "#legacy/services/wallet/init-params.ts";
-import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-
 import { walletChainState } from "../features/wallet/index.ts";
 import { ConnectDialog, WalletState } from "../features/wallet/pages.ts";
 import { WalletChainPicker, WalletKey } from "../features/wallet/views.ts";
@@ -23,14 +17,17 @@ import {
   isUnderMaintenance,
   WidgetHealth,
 } from "../queries/widget-health/widget-health.ts";
-import {
-  type WidgetConfig,
-  WidgetConfigService,
-} from "../services/config/widget-config.ts";
+import type { InitParams } from "../services/config/init-params.ts";
+import type { WidgetConfig } from "../services/config/widget-config-model.ts";
+import { WidgetConfigService } from "../services/config/widget-config.ts";
+import { GeoBlockService } from "../services/geoblocking.ts";
 import {
   type Translator,
   WidgetTranslation,
 } from "../services/translation/widget-translation.ts";
+import { WalletModal } from "../services/wallet/wallet-modal.ts";
+import { walletScopeFromState } from "../services/wallet/wallet-scope-adapter.ts";
+import { WalletService } from "../services/wallet/wallet-service.ts";
 import { WalletModalKey } from "../ui/composition.ts";
 import { Box } from "../ui/index.ts";
 import { instanceLayer, walletLayer } from "./instance-layer.ts";

@@ -15,18 +15,18 @@ import type { Query } from "effect/ui";
 import {
   type ConfidentialHandle,
   getVisibleShares,
-} from "#legacy/domain/earn/balance.ts";
-import { getYieldCampaignRewards } from "#legacy/domain/earn/campaign-rewards.ts";
-import { getDisplayedCampaign } from "#legacy/domain/earn/campaign.ts";
-import { getConfidentialRevealState } from "#legacy/domain/earn/confidential-vault.ts";
-import { isConfidentialYield } from "#legacy/domain/earn/confidential.ts";
+} from "../../../domain/earn/balance.ts";
+import { getYieldCampaignRewards } from "../../../domain/earn/campaign-rewards.ts";
+import { getDisplayedCampaign } from "../../../domain/earn/campaign.ts";
+import { getConfidentialRevealState } from "../../../domain/earn/confidential-vault.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
 import {
   getPositionRate,
   type PositionRate,
-} from "#legacy/domain/earn/position-rate.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import type { YieldRewardsSummary as Summary } from "#legacy/domain/portfolio/models.ts";
+} from "../../../domain/earn/position-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
+import type { YieldRewardsSummary as Summary } from "../../../domain/portfolio/models.ts";
 import {
   type BalanceDataKey,
   getHeldValidators,
@@ -35,16 +35,9 @@ import {
   type PositionBalancesByType,
   toPositionBalancesByType,
   toPositionsData,
-} from "#legacy/domain/portfolio/positions.ts";
-import { type TokenString, tokenString } from "#legacy/domain/token/token.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-import {
-  type Presentable,
-  presentedValue,
-  toPresentable,
-} from "#legacy/shared/effect/async-result.ts";
-
+} from "../../../domain/portfolio/positions.ts";
+import { type TokenString, tokenString } from "../../../domain/token/token.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { InFlightCancels } from "../../../queries/in-flight-cancels/in-flight-cancels.ts";
@@ -69,6 +62,12 @@ import {
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
 import { YieldRewardsSummary } from "../../../queries/yield-rewards-summary/yield-rewards-summary.ts";
+import { walletScopeFromState } from "../../../services/wallet/wallet-scope-adapter.ts";
+import {
+  type Presentable,
+  presentedValue,
+  toPresentable,
+} from "../../../shared/effect/async-result.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import {
   resolveYieldSummaryView,

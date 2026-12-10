@@ -1,18 +1,18 @@
 import { Cause, Effect, Match, Schedule, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
 
-import { isBorrowNetwork } from "#legacy/domain/borrow/network.ts";
+import { isBorrowNetwork } from "../domain/borrow/network.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwnerKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
+} from "../domain/wallet/wallet-scope.ts";
 import {
   type WidgetDomainEvent,
   WidgetDomainEvents,
-} from "#legacy/services/events/widget-domain-events.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-import type { WalletState } from "#legacy/services/wallet/wallet-state.ts";
+} from "../services/events/widget-domain-events.ts";
+import { resourceInvalidationKeys } from "../services/resource-invalidation.ts";
+import { WalletService } from "../services/wallet/wallet-service.ts";
+import type { WalletState } from "../services/wallet/wallet-state.ts";
 
 /**
  * Workflow facts after which wallet-owned resources may differ on-chain:

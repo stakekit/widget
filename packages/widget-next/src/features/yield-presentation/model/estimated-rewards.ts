@@ -1,19 +1,19 @@
 import type BigNumber from "bignumber.js";
 import { Array as EArray, Option } from "effect";
 
-import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
+import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards.ts";
 import {
   type CampaignAtTime,
   getCampaignRewardsEstimate,
-} from "#legacy/domain/earn/campaign.ts";
-import { getRateComposition } from "#legacy/domain/earn/reward-rate.ts";
+} from "../../../domain/earn/campaign.ts";
+import { getRateComposition } from "../../../domain/earn/reward-rate.ts";
 import type {
   EarnValidator,
   EarnValidatorKey,
-} from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { isBittensorStaking } from "#legacy/domain/earn/yield.ts";
-import { exactDecimal, exactZero } from "#legacy/domain/finance/exact.ts";
+} from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { isBittensorStaking } from "../../../domain/earn/yield.ts";
+import { exactDecimal, exactZero } from "../../../domain/finance/exact.ts";
 
 type YieldRewardProvider = Readonly<{
   readonly rewardRate?: BigNumber | number | null | undefined;

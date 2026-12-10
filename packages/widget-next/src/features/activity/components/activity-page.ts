@@ -17,20 +17,19 @@ import {
 import { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
-import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
-import { getConfidentialSettlement } from "#legacy/domain/earn/confidential.ts";
-import { ActionId } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+import { ActionId as BorrowActionId } from "../../../domain/borrow/ids.ts";
+import { getConfidentialSettlement } from "../../../domain/earn/confidential.ts";
+import { ActionId } from "../../../domain/identity/identifiers.ts";
+import { WalletScopeOwnerKey } from "../../../domain/wallet/wallet-scope.ts";
 import { ActivityHistory } from "../../../queries/activity-history/activity-history.ts";
 import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
 import { enrichedYieldOpportunity } from "../../../queries/yield-opportunity/yield-opportunity.ts";
-import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
+import { resourceInvalidationKeys } from "../../../services/resource-invalidation.ts";
 import {
   ChipGroup,
   EmptyState,

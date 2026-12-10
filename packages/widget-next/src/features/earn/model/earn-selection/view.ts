@@ -1,20 +1,22 @@
 import { Option, Schema } from "effect";
 
-import { getConfidentialAssetToken } from "#legacy/domain/earn/confidential.ts";
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
+import { getConfidentialAssetToken } from "../../../../domain/earn/confidential.ts";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
 import {
   orderYieldsByProvider,
   type YieldProviderOrder,
-} from "#legacy/domain/earn/yield-provider-order.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { filterValidators } from "#legacy/domain/earn/yield.ts";
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { hostTokenKey, sameTokenContract } from "#legacy/domain/token/token.ts";
+} from "../../../../domain/earn/yield-provider-order.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import { filterValidators } from "../../../../domain/earn/yield.ts";
+import { YieldId } from "../../../../domain/identity/identifiers.ts";
+import {
+  hostTokenKey,
+  sameTokenContract,
+} from "../../../../domain/token/token.ts";
 import {
   type Presentable,
   toPresentable,
-} from "#legacy/shared/effect/async-result.ts";
-
+} from "../../../../shared/effect/async-result.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
 import { canSubmitEarnForm, resolveForm } from "./form.ts";
 import { findReachableDefaultToken, resolveToken } from "./token.ts";

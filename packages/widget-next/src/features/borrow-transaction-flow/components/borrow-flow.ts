@@ -19,34 +19,33 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { ActionCommand } from "#legacy/domain/borrow/action-command.ts";
+import { ActionCommand } from "../../../domain/borrow/action-command.ts";
 import {
   Action,
   isTerminalBorrowActionStatus,
-} from "#legacy/domain/borrow/action.ts";
+} from "../../../domain/borrow/action.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
+} from "../../../domain/wallet/wallet-scope.ts";
 import {
   BorrowOperations,
   getApiRejectionReason,
-} from "#legacy/services/api/operations.ts";
+} from "../../../services/api/operations.ts";
+import { borrowRoutes } from "../../../services/navigation/routes.ts";
+import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
 import {
   BorrowTransactionWorkflowInput,
   isTransactionWorkflowLeaveGuarded,
   type TransactionWorkflowState,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-import { isHostExternalProvider } from "#legacy/services/wallet/external-provider-connector-id.ts";
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
+} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 import {
   formatTokenAmount,
   formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
-import { borrowRoutes } from "../../../services/navigation/routes.ts";
-import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
-import type { Translator } from "../../../services/translation/widget-translation.ts";
+} from "../../../shared/lib/number-format.ts";
 import {
   ErrorState,
   InlineIcon,

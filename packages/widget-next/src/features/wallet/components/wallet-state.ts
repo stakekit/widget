@@ -1,13 +1,12 @@
 import { Schema, Stream } from "effect";
 import { Component, Subscription, UiSchema } from "effect/ui";
 
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
+import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import {
   disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
   type WalletState as WalletServiceState,
-} from "#legacy/services/wallet/wallet-state.ts";
-
+} from "../../../services/wallet/wallet-state.ts";
 import { WalletKey, WalletShareSchema } from "./wallet-key.ts";
 
 const WalletServiceStateSchema = Schema.declare(

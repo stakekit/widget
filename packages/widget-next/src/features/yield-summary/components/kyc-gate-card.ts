@@ -2,9 +2,11 @@ import { Effect, Schema } from "effect";
 import { Command, type Query } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { KycGate } from "#legacy/domain/earn/kyc.ts";
-import { WalletAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
-
+import type { KycGate } from "../../../domain/earn/kyc.ts";
+import {
+  WalletAddress,
+  YieldId,
+} from "../../../domain/identity/identifiers.ts";
 import { YieldKycStatus } from "../../../queries/yield-insights/yield-insights.ts";
 import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";

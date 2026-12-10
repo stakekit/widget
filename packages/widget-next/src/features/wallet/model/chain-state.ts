@@ -1,6 +1,5 @@
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
 import type { ChainState } from "../../../services/host-events/host-events.ts";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 
 /**
  * The chain state the host's `chain-picker` reads (`yield-chain-state`,

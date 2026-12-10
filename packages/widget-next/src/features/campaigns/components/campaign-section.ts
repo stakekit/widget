@@ -2,11 +2,10 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
-import { getCampaignProgress } from "#legacy/domain/earn/campaign.ts";
-import { getRateComposition } from "#legacy/domain/earn/reward-rate.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { formatPercent } from "#legacy/shared/lib/number-format.ts";
-
+import { getCampaignProgress } from "../../../domain/earn/campaign.ts";
+import { getRateComposition } from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { formatPercent } from "../../../shared/lib/number-format.ts";
 import {
   DetailList,
   DetailRow,

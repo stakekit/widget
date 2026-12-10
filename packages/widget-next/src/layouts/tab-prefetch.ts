@@ -7,8 +7,7 @@
 import { Effect, Stream } from "effect";
 import { type Query, Subscription } from "effect/ui";
 
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-
+import type { WalletScopeKey } from "../domain/wallet/wallet-scope.ts";
 import { feedStatuses } from "../features/activity/index.ts";
 import {
   ActivityHistory,

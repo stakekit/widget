@@ -3,8 +3,7 @@ import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { ParseKeys } from "i18next";
 
-import { WidgetPersistence } from "#legacy/services/persistence/widget-persistence.ts";
-
+import { WidgetPersistence } from "../../../services/persistence/widget-persistence.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { Button, Checkbox, Modal, Stack, Text } from "../../../ui/index.ts";
 import { trackEvent } from "../../tracking/views.ts";

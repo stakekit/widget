@@ -1,8 +1,7 @@
 import { Route } from "effect/ui";
 
-import type { WidgetLayout } from "#legacy/services/config/widget-config-model.ts";
-import type { InitTab } from "#legacy/services/wallet/init-params.ts";
-
+import type { InitTab } from "../services/config/init-params.ts";
+import type { WidgetLayout } from "../services/config/widget-config-model.ts";
 import {
   borrowRedirects,
   borrowRoutes,

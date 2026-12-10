@@ -8,31 +8,31 @@ import {
   SchemaIssue,
 } from "effect";
 
-import { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { YieldProviderOrder } from "#legacy/domain/earn/yield-provider-order.ts";
-import type { PreferredTokenYieldsPerNetwork } from "#legacy/domain/earn/yield.ts";
-import { ProviderId, YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { Network } from "#legacy/domain/network/network.ts";
-import { HostTokenKey } from "#legacy/domain/token/token.ts";
+import type { SKAppearance } from "../../domain/configuration/contract.ts";
+import { YieldCategory } from "../../domain/earn/contract.ts";
+import type { YieldProviderOrder } from "../../domain/earn/yield-provider-order.ts";
+import type { PreferredTokenYieldsPerNetwork } from "../../domain/earn/yield.ts";
+import { ProviderId, YieldId } from "../../domain/identity/identifiers.ts";
+import { Network } from "../../domain/network/network.ts";
+import { HostTokenKey } from "../../domain/token/token.ts";
 import {
   EvmChainIds,
   MiscChainIds,
   SubstrateChainIds,
   type SupportedSKChainIds,
-} from "#legacy/domain/wallet/chain-ids.ts";
+} from "../../domain/wallet/chain-ids.ts";
 import {
   type AppearanceDecodeWarning,
   decodeAppearance,
-} from "#legacy/services/config/appearance-decoder.ts";
-import { exhaustiveLiterals } from "#legacy/services/config/exhaustive-literals.ts";
-import type { ExternalProviderSnapshot } from "#legacy/services/config/external-provider-snapshot.ts";
-import { variantHostProfiles } from "#legacy/services/config/host-profile.ts";
-import { resolveWidgetAppearance } from "#legacy/services/config/legacy-theme-mapping.ts";
+} from "./appearance-decoder.ts";
+import { exhaustiveLiterals } from "./exhaustive-literals.ts";
+import type { ExternalProviderSnapshot } from "./external-provider-snapshot.ts";
+import { variantHostProfiles } from "./host-profile.ts";
 import type {
   WidgetConfig as LegacyWidgetConfig,
   WidgetAppearance,
   WidgetLayout,
-} from "#legacy/services/config/widget-config-model.ts";
+} from "./widget-config-model.ts";
 
 /**
  * The Host Configuration decode (spec §2), copied from the old package's
@@ -430,6 +430,21 @@ const keepProviderIds = (
   return { order: kept, warnings };
 };
 
+/** The host's `appearance` over the light scheme with no values. */
+const resolveWidgetAppearance = (
+  host: SKAppearance | undefined
+): WidgetAppearance => ({
+  colorScheme: host?.colorScheme ?? "light",
+  colors: {
+    light: { ...host?.colors?.light },
+    dark: { ...host?.colors?.dark },
+  },
+  radius: { ...host?.radius },
+  controlHeight: { ...host?.controlHeight },
+  font: { ...host?.font },
+  fontWeight: { ...host?.fontWeight },
+});
+
 /** The Widget's Appearance; an invalid value is dropped with a warning. */
 const decodeWidgetAppearance = (input: unknown) => {
   const decoded =
@@ -437,7 +452,7 @@ const decodeWidgetAppearance = (input: unknown) => {
       ? { appearance: undefined, warnings: [] }
       : decodeAppearance(input);
   return {
-    appearance: resolveWidgetAppearance(undefined, decoded.appearance),
+    appearance: resolveWidgetAppearance(decoded.appearance),
     warnings: decoded.warnings.map((warning): HostConfigurationWarning => ({
       _tag: "Appearance",
       ...warning,

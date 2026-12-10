@@ -1,10 +1,9 @@
 import type { Html } from "effect/ui/html";
 
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getYieldCategory } from "#legacy/domain/earn/yield.ts";
-import { formatNetworkName } from "#legacy/shared/lib/formatters.ts";
-
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldCategory } from "../../../domain/earn/yield.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { formatNetworkName } from "../../../shared/lib/formatters.ts";
 import { AssetHeader } from "../../../ui/index.ts";
 import {
   tokenLogo,

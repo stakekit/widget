@@ -6,14 +6,13 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { formatNetworkName } from "#legacy/shared/lib/formatters.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { formatNetworkName } from "../../../shared/lib/formatters.ts";
 import {
   formatTokenAmount,
   formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
-import type { Translator } from "../../../services/translation/widget-translation.ts";
+} from "../../../shared/lib/number-format.ts";
 import {
   InfoTip,
   Notice,

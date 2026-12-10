@@ -1,9 +1,8 @@
 import type { Html } from "effect/ui/html";
 
-import type { TransactionHash } from "#legacy/domain/identity/identifiers.ts";
-import { formatTransactionHash } from "#legacy/shared/lib/general.ts";
-
+import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { formatTransactionHash } from "../../../shared/lib/general.ts";
 import { FlowSteps } from "../../../ui/index.ts";
 
 type FlowStepsOptions<M> = Parameters<typeof FlowSteps<M>>[1];

@@ -1,17 +1,17 @@
 import { Context, Effect, Layer, Ref, Stream } from "effect";
 
-import type { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
+import type { YieldPendingActionType } from "../../domain/earn/action-models.ts";
 import type {
   ValidatorAddress,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-import type { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
+} from "../../domain/identity/identifiers.ts";
+import type { BalanceDataKey } from "../../domain/portfolio/positions.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeKey,
   walletScopeOwnerKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-import { compositeKey } from "#legacy/shared/lib/composite-key.ts";
+} from "../../domain/wallet/wallet-scope.ts";
+import { compositeKey } from "../../shared/lib/composite-key.ts";
 
 /** What a pending-action deep link asks for, for its Wallet Scope Owner. */
 type PendingActionIntent = Readonly<{

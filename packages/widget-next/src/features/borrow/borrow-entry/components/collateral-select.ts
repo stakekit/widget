@@ -1,18 +1,17 @@
 import type { Html } from "effect/ui/html";
 
-import type { CollateralToken } from "#legacy/domain/borrow/collateral-token.ts";
-import { decodeTokenId, type TokenId } from "#legacy/domain/borrow/ids.ts";
-import type { BorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import { toBorrowNetworkToken } from "#legacy/domain/borrow/token.ts";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
+import { decodeTokenId, type TokenId } from "../../../../domain/borrow/ids.ts";
+import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
+import { toBorrowNetworkToken } from "../../../../domain/borrow/token.ts";
+import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
+import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import {
   formatPercent,
   formatRoundedPercent,
   formatTokenAmount,
   formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
-import type { WidgetConfig } from "../../../../services/config/widget-config.ts";
-import type { Translator } from "../../../../services/translation/widget-translation.ts";
+} from "../../../../shared/lib/number-format.ts";
 import { PickerTrigger, SelectSheet, type Tone } from "../../../../ui/index.ts";
 import { tokenLogo } from "../../../widget-instance/index.ts";
 import {

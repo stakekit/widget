@@ -9,13 +9,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Query, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { isBorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import { formatTransactionHash } from "#legacy/shared/lib/general.ts";
-import {
-  formatTokenAmount,
-  formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
+import { isBorrowNetwork } from "../../../domain/borrow/network.ts";
 import { BorrowMarkets } from "../../../queries/borrow-markets/borrow-markets.ts";
 import {
   BorrowPositionData,
@@ -26,6 +20,11 @@ import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
+import { formatTransactionHash } from "../../../shared/lib/general.ts";
+import {
+  formatTokenAmount,
+  formatUsd,
+} from "../../../shared/lib/number-format.ts";
 import { CompleteSummary } from "../../../ui/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";

@@ -1,7 +1,7 @@
 import { Stream } from "effect";
 import { Subscription } from "effect/ui";
 
-import { TransactionWorkflowService } from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
+import { TransactionWorkflowService } from "../../../services/transaction-workflow/transaction-workflow-service.ts";
 
 /**
  * Whether ending a Transaction Flow's Execution now would abandon work under

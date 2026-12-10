@@ -2,11 +2,10 @@ import { Cause, Effect, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
-import { EarnProvider } from "#legacy/domain/earn/provider.ts";
-import type { EarnYield } from "#legacy/domain/earn/yield-schema.ts";
-import { ProviderId } from "#legacy/domain/identity/identifiers.ts";
-import { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+import { EarnProvider } from "../../domain/earn/provider.ts";
+import type { EarnYield } from "../../domain/earn/yield-schema.ts";
+import { ProviderId } from "../../domain/identity/identifiers.ts";
+import { YieldResourceSource } from "../../services/api/resource-sources.ts";
 import { API_MAX_PAGE_SIZE, loadAllPages } from "../../shared/pagination.ts";
 import { ApiReadError } from "../conventions.ts";
 

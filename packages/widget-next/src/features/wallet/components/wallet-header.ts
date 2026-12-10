@@ -2,9 +2,8 @@ import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-
+import { TrackingService } from "../../../services/tracking/tracking-service.ts";
+import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import { IconButton, Stack } from "../../../ui/index.ts";
 import {
   LeaveConfirmationDialog,

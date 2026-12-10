@@ -1,13 +1,12 @@
 import { Schema } from "effect";
 
-import type { YieldMetadata } from "#legacy/domain/earn/yield.ts";
-import { Network } from "#legacy/domain/network/network.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import { isWalletNetwork } from "#legacy/domain/wallet/network.ts";
-import { networkLogoUrl } from "#legacy/shared/assets/network-logo.ts";
-import { config } from "#legacy/shared/config/widget-defaults.ts";
-
-import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import type { YieldMetadata } from "../../../domain/earn/yield.ts";
+import { Network } from "../../../domain/network/network.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import { isWalletNetwork } from "../../../domain/wallet/network.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
+import { networkLogoUrl } from "../../../shared/assets/network-logo.ts";
+import { config } from "../../../shared/config/widget-defaults.ts";
 
 /** The configuration fields a logo reads: the host's icon preferences. */
 type LogoConfiguration = Pick<

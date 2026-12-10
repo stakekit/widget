@@ -1,10 +1,9 @@
 import { AsyncResult } from "effect/reactivity";
 
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getYieldCategory } from "#legacy/domain/earn/yield.ts";
-import { tokenString } from "#legacy/domain/token/token.ts";
-
+import type { YieldCategory } from "../../../domain/earn/contract.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldCategory } from "../../../domain/earn/yield.ts";
+import { tokenString } from "../../../domain/token/token.ts";
 import type {
   CatalogYieldTarget,
   EarnTokenOption,

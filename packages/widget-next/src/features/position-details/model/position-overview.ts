@@ -5,25 +5,25 @@ import type { TFunction } from "i18next";
 import type {
   ConfidentialHandle,
   YieldBalanceType,
-} from "#legacy/domain/earn/balance.ts";
-import { isCampaignRewardsBalance } from "#legacy/domain/earn/campaign-rewards.ts";
-import { isCancellingBalance } from "#legacy/domain/earn/confidential-balance.ts";
+} from "../../../domain/earn/balance.ts";
+import { isCampaignRewardsBalance } from "../../../domain/earn/campaign-rewards.ts";
+import { isCancellingBalance } from "../../../domain/earn/confidential-balance.ts";
 import {
   hasEncryptedBalance,
   isEncryptedBalance,
-} from "#legacy/domain/earn/confidential-vault.ts";
+} from "../../../domain/earn/confidential-vault.ts";
 import {
   getPositionShares,
   type TokenAmount,
-} from "#legacy/domain/earn/denomination.ts";
-import type { PositionRate } from "#legacy/domain/earn/position-rate.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+} from "../../../domain/earn/denomination.ts";
+import type { PositionRate } from "../../../domain/earn/position-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   isDepositYieldType,
-} from "#legacy/domain/earn/yield.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import type { YieldRewardsSummary } from "#legacy/domain/portfolio/models.ts";
+} from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import type { YieldRewardsSummary } from "../../../domain/portfolio/models.ts";
 import {
   getEarningPositionBalances,
   getPositionValueTotal,
@@ -32,15 +32,14 @@ import {
   type PositionBalanceRow,
   type PositionBalancesByType,
   sortBalancesByPriority,
-} from "#legacy/domain/portfolio/positions.ts";
-import type { Presentable } from "#legacy/shared/effect/async-result.ts";
-import type { PresentationTime } from "#legacy/shared/effect/presentation-clock.ts";
+} from "../../../domain/portfolio/positions.ts";
+import type { Presentable } from "../../../shared/effect/async-result.ts";
+import type { PresentationTime } from "../../../shared/effect/presentation-clock.ts";
 import {
   formatRoundedPercent,
   formatTokenAmountWithSymbol,
   formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import {
   formatRateTypeLabel,
   getEstimatedRewardsUsd,

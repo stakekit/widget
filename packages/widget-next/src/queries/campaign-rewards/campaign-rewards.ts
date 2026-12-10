@@ -5,12 +5,11 @@ import {
   type CampaignPayout,
   CampaignPayoutPage,
   WalletCampaignRewardsPage,
-} from "#legacy/domain/earn/campaign-rewards.ts";
-import { CampaignId } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../domain/earn/campaign-rewards.ts";
+import { CampaignId } from "../../domain/identity/identifiers.ts";
+import { WalletScopeOwnerKey } from "../../domain/wallet/wallet-scope.ts";
+import { YieldResourceSource } from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { getNextPageOffset } from "../../shared/pagination.ts";
 import { ApiReadError, WalletScopeOwnerArgs } from "../conventions.ts";
 

@@ -18,11 +18,9 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
-
+import { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
+import { YieldId } from "../../../domain/identity/identifiers.ts";
+import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
 import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
@@ -35,6 +33,7 @@ import {
 import { TokenPrices } from "../../../queries/token-prices/token-prices.ts";
 import { YieldOpportunity } from "../../../queries/yield-opportunity/yield-opportunity.ts";
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
+import { ApiRequestError } from "../../../services/api/resource-sources.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import {
   ConfidentialBalances,

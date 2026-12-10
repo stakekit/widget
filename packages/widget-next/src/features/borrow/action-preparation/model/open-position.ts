@@ -1,12 +1,11 @@
-import { decodeTokenId } from "#legacy/domain/borrow/ids.ts";
-import { isDebtBelowMarketMinimum } from "#legacy/domain/borrow/minimum-debt.ts";
-import { resolveBorrowOrigination } from "#legacy/domain/borrow/origination-fee.ts";
-import { assessRiskGate } from "#legacy/domain/borrow/risk-gate.ts";
+import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
+import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt.ts";
+import { resolveBorrowOrigination } from "../../../../domain/borrow/origination-fee.ts";
+import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
-} from "#legacy/domain/finance/exact.ts";
-
+} from "../../../../domain/finance/exact.ts";
 import {
   makeOpenPositionFacts,
   toBorrowTransactionFlowReview,

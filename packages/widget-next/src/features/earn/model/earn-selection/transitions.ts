@@ -1,14 +1,13 @@
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { TronResource } from "#legacy/domain/earn/tron-resource.ts";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import type { TronResource } from "../../../../domain/earn/tron-resource.ts";
 import type {
   EarnValidator,
   EarnValidatorKey,
-} from "#legacy/domain/earn/validator.ts";
+} from "../../../../domain/earn/validator.ts";
 import type {
   ProviderOption,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-
+} from "../../../../domain/identity/identifiers.ts";
 import type {
   CatalogYieldTarget,
   EarnEntryIntent,

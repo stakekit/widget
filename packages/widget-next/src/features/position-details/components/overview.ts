@@ -7,9 +7,8 @@ import { DateTime } from "effect";
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
-import { formatTokenAmount } from "#legacy/shared/lib/number-format.ts";
-
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { formatTokenAmount } from "../../../shared/lib/number-format.ts";
 import {
   Button,
   DetailList,

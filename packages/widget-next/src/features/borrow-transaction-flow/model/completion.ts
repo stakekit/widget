@@ -1,12 +1,11 @@
 import type BigNumber from "bignumber.js";
 
-import type { ActionMetadata } from "#legacy/domain/borrow/action.ts";
-import type { BorrowPositions } from "#legacy/domain/borrow/borrow-positions.ts";
-import type { MarketId } from "#legacy/domain/borrow/ids.ts";
-import type { Market } from "#legacy/domain/borrow/market.ts";
-import { exactDecimal, exactZero } from "#legacy/domain/finance/exact.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-
+import type { ActionMetadata } from "../../../domain/borrow/action.ts";
+import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
+import type { MarketId } from "../../../domain/borrow/ids.ts";
+import type { Market } from "../../../domain/borrow/market.ts";
+import { exactDecimal, exactZero } from "../../../domain/finance/exact.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   type BorrowTransactionFlowReview,
   type ProjectedBorrowTransactionFlowSummary as ProjectedSummary,

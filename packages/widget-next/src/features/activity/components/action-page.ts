@@ -20,10 +20,9 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { isContinuableYieldAction } from "#legacy/domain/activity/action-capabilities.ts";
-import { isEthenaUsdeStaking } from "#legacy/domain/earn/yield.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-
+import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities.ts";
+import { isEthenaUsdeStaking } from "../../../domain/earn/yield.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
   ActivityAction,
   BorrowActivityAction,

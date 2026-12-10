@@ -4,30 +4,6 @@ import { createClient } from "viem";
 import { mainnet } from "viem/chains";
 import { createConfig, http } from "wagmi";
 
-import { apiLayer } from "#legacy/services/api/runtime.ts";
-import { WidgetDomainEvents } from "#legacy/services/events/widget-domain-events.ts";
-import { EvmRpc } from "#legacy/services/evm-rpc/evm-rpc.ts";
-import { GeoBlockService } from "#legacy/services/geoblocking.ts";
-import { WidgetPersistence } from "#legacy/services/persistence/widget-persistence.ts";
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
-import { TransactionWorkflowService } from "#legacy/services/transaction-workflow/transaction-workflow-service.ts";
-import { omitEnsUniversalResolver } from "#legacy/services/wallet/default-wagmi-config.ts";
-import { WalletChainSelection } from "#legacy/services/wallet/wallet-chain-selection.ts";
-import { WalletClipboard } from "#legacy/services/wallet/wallet-clipboard.ts";
-import type { Chain } from "#legacy/services/wallet/wallet-descriptors.ts";
-import {
-  WalletOwnerMismatchError,
-  WalletSwitchError,
-} from "#legacy/services/wallet/wallet-errors.ts";
-import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-import {
-  disconnectedLedgerConnectorState,
-  disconnectedNormalizedWalletState,
-} from "#legacy/services/wallet/wallet-state.ts";
-import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
-import { ZamaService } from "#legacy/services/zama/zama-service.ts";
-
 import { TrackEvent } from "../features/tracking/views.ts";
 import { ActionSimulation } from "../queries/action-simulation/action-simulation.ts";
 import {
@@ -71,11 +47,33 @@ import { YieldOpportunity } from "../queries/yield-opportunity/yield-opportunity
 import { YieldPositions } from "../queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../queries/yield-provider/yield-provider.ts";
 import { YieldRewardsSummary } from "../queries/yield-rewards-summary/yield-rewards-summary.ts";
-import { WidgetConfigService } from "../services/config/widget-config.ts";
+import { apiLayer } from "../services/api/runtime.ts";
 import { RichErrorService } from "../services/errors/rich-error-service.ts";
+import { WidgetDomainEvents } from "../services/events/widget-domain-events.ts";
+import { EvmRpc } from "../services/evm-rpc/evm-rpc.ts";
+import { GeoBlockService } from "../services/geoblocking.ts";
 import { DeepLinkCoordinator } from "../services/navigation/deep-link-coordinator.ts";
+import { WidgetPersistence } from "../services/persistence/widget-persistence.ts";
+import { TrackingService } from "../services/tracking/tracking-service.ts";
 import { TransactionExecutions } from "../services/transaction-workflow/transaction-executions.ts";
+import { TransactionWorkflowService } from "../services/transaction-workflow/transaction-workflow-service.ts";
 import { WidgetTranslation } from "../services/translation/widget-translation.ts";
+import { omitEnsUniversalResolver } from "../services/wallet/default-wagmi-config.ts";
+import { WalletChainSelection } from "../services/wallet/wallet-chain-selection.ts";
+import { WalletClipboard } from "../services/wallet/wallet-clipboard.ts";
+import type { Chain } from "../services/wallet/wallet-descriptors.ts";
+import {
+  WalletOwnerMismatchError,
+  WalletSwitchError,
+} from "../services/wallet/wallet-errors.ts";
+import { WalletModal } from "../services/wallet/wallet-modal.ts";
+import { WalletService } from "../services/wallet/wallet-service.ts";
+import {
+  disconnectedLedgerConnectorState,
+  disconnectedNormalizedWalletState,
+} from "../services/wallet/wallet-state.ts";
+import { RevealedBalances } from "../services/zama/revealed-balances.ts";
+import { ZamaService } from "../services/zama/zama-service.ts";
 import { walletSdkReleaseLayer } from "./wallet-sdk-release.ts";
 
 /**
@@ -83,24 +81,13 @@ import { walletSdkReleaseLayer } from "./wallet-sdk-release.ts";
  * configuration, query cache over the instance's Reactivity, persistence,
  * tracking (its host sink is `HostEvents`), translation, rich error,
  * geo-blocking, the API and the queries' fetchers. The element provides
- * the host-facing ones (`HostEvents`, `ExternalNavigation`). The old
- * package's services come through `#legacy/services`, over the
- * configuration and rich error this package reshaped.
+ * the host-facing ones (`HostEvents`, `ExternalNavigation`).
  */
 export const instanceLayer = (() => {
-  const legacyConfig = WidgetConfigService.legacyLayer;
-  const richErrors = RichErrorService.legacyLayer.pipe(
-    Layer.provideMerge(RichErrorService.layer)
-  );
+  const richErrors = RichErrorService.layer;
   const api = apiLayer.pipe(
-    Layer.provide([
-      legacyConfig,
-      richErrors,
-      GeoBlockService.layer,
-      RevealedBalances.layer,
-    ])
+    Layer.provide([richErrors, GeoBlockService.layer, RevealedBalances.layer])
   );
-  const tracking = TrackingService.layer.pipe(Layer.provide(legacyConfig));
   const queries = Layer.mergeAll(
     ActionSimulation.layer,
     ActivityAction.layer,
@@ -136,7 +123,6 @@ export const instanceLayer = (() => {
     YieldTvlHistory.layer
   ).pipe(Layer.provide([api, RevealedBalances.layer]));
   return Layer.mergeAll(
-    legacyConfig,
     richErrors,
     api,
     queries,
@@ -144,7 +130,7 @@ export const instanceLayer = (() => {
     RevealedBalances.layer,
     WidgetPersistence.layer,
     DeepLinkCoordinator.layer,
-    TrackEvent.layer.pipe(Layer.provideMerge(tracking)),
+    TrackEvent.layer.pipe(Layer.provideMerge(TrackingService.layer)),
     WidgetTranslation.layer,
     WidgetDomainEvents.layer,
     WalletClipboard.layer,

@@ -14,21 +14,16 @@ import {
   ActionCommand,
   ManageActionCommand,
   YieldAction,
-} from "#legacy/domain/earn/action-models.ts";
-import type { ConfidentialPreparation } from "#legacy/domain/earn/confidential-vault.ts";
-import type { EarnProvider } from "#legacy/domain/earn/provider.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getTokensPricesRequest } from "#legacy/domain/earn/yield.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import type { Prices } from "#legacy/domain/finance/prices.ts";
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { YieldOperations } from "#legacy/services/api/operations.ts";
-import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
-import { prepareConfidentialCommand } from "#legacy/services/zama/confidential-preparation.ts";
-import { ZamaService } from "#legacy/services/zama/zama-service.ts";
-
+} from "../../../domain/earn/action-models.ts";
+import type { ConfidentialPreparation } from "../../../domain/earn/confidential-vault.ts";
+import type { EarnProvider } from "../../../domain/earn/provider.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getTokensPricesRequest } from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import type { Prices } from "../../../domain/finance/prices.ts";
+import { YieldId } from "../../../domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
   GasTokenBalances,
   walletScopeGasTokenBalancesArgs,
@@ -58,6 +53,10 @@ import {
   YieldOpportunity,
 } from "../../../queries/yield-opportunity/yield-opportunity.ts";
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
+import { YieldOperations } from "../../../services/api/operations.ts";
+import { ApiRequestError } from "../../../services/api/resource-sources.ts";
+import { prepareConfidentialCommand } from "../../../services/zama/confidential-preparation.ts";
+import { ZamaService } from "../../../services/zama/zama-service.ts";
 import {
   ErrorState,
   InfoTip,

@@ -1,9 +1,9 @@
-import { toRepresentationNumber } from "#legacy/domain/finance/exact.ts";
+import { toRepresentationNumber } from "../../../domain/finance/exact.ts";
 import type {
   HistoryPoint,
   RewardRateHistoryItem,
   TvlHistoryItem,
-} from "#legacy/domain/portfolio/models.ts";
+} from "../../../domain/portfolio/models.ts";
 
 export const toRewardRateHistoryChartPoint = (
   item: RewardRateHistoryItem

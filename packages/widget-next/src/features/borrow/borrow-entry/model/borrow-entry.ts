@@ -6,31 +6,30 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   type BorrowPositions,
   emptyBorrowPositions,
-} from "#legacy/domain/borrow/borrow-positions.ts";
-import type { CollateralToken } from "#legacy/domain/borrow/collateral-token.ts";
+} from "../../../../domain/borrow/borrow-positions.ts";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
 import {
   decodeTokenId,
   type MarketId,
   type TokenId,
-} from "#legacy/domain/borrow/ids.ts";
-import type { Integration } from "#legacy/domain/borrow/integration.ts";
-import type { MarketPosition } from "#legacy/domain/borrow/market-position.ts";
+} from "../../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../../domain/borrow/integration.ts";
+import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
 import {
   getListedCollateralTokens,
   isListedBorrowMarket,
   type Market,
-} from "#legacy/domain/borrow/market.ts";
-import type { BorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import type { RiskGateBlockReason } from "#legacy/domain/borrow/risk-gate.ts";
-import { exactDecimal, exactZero } from "#legacy/domain/finance/exact.ts";
-import type { TokenBalance } from "#legacy/domain/finance/models.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+} from "../../../../domain/borrow/market.ts";
+import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
+import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
+import { exactDecimal, exactZero } from "../../../../domain/finance/exact.ts";
+import type { TokenBalance } from "../../../../domain/finance/models.ts";
+import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
+import type { BorrowReadError } from "../../../../queries/borrow-resource-error.ts";
 import {
   type Presentable,
   toPresentable,
-} from "#legacy/shared/effect/async-result.ts";
-
-import type { BorrowReadError } from "../../../../queries/borrow-resource-error.ts";
+} from "../../../../shared/effect/async-result.ts";
 import {
   type BorrowActionPreparation,
   type BorrowConstraintWarning,

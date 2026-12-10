@@ -1,15 +1,14 @@
 import { Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
-import { KycStatus } from "#legacy/domain/earn/kyc.ts";
-import { WalletAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
+import { KycStatus } from "../../domain/earn/kyc.ts";
+import { WalletAddress, YieldId } from "../../domain/identity/identifiers.ts";
 import {
   HistoryPeriod,
   RewardRateHistoryResponse,
   TvlHistoryResponse,
-} from "#legacy/domain/portfolio/models.ts";
-import { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+} from "../../domain/portfolio/models.ts";
+import { YieldResourceSource } from "../../services/api/resource-sources.ts";
 import { ApiReadError } from "../conventions.ts";
 
 /** How long a Yield's KYC status and histories stay fresh. */

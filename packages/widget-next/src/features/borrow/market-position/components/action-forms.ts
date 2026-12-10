@@ -2,18 +2,17 @@ import type BigNumber from "bignumber.js";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { TokenAddress } from "#legacy/domain/borrow/ids.ts";
-import { toBorrowNetworkToken } from "#legacy/domain/borrow/token.ts";
+import type { TokenAddress } from "../../../../domain/borrow/ids.ts";
+import { toBorrowNetworkToken } from "../../../../domain/borrow/token.ts";
+import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
+import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import {
   formatFigureChange,
   formatTokenAmount,
   formatUsd,
   unavailableFigure,
   withFigureUnit,
-} from "#legacy/shared/lib/number-format.ts";
-
-import type { WidgetConfig } from "../../../../services/config/widget-config.ts";
-import type { Translator } from "../../../../services/translation/widget-translation.ts";
+} from "../../../../shared/lib/number-format.ts";
 import {
   Card,
   Checkbox,

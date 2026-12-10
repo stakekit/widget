@@ -1,9 +1,8 @@
 import type BigNumber from "bignumber.js";
 
-import type { CollateralToken } from "#legacy/domain/borrow/collateral-token.ts";
-import type { TokenAddress } from "#legacy/domain/borrow/ids.ts";
-import type { Market } from "#legacy/domain/borrow/market.ts";
-
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
+import type { TokenAddress } from "../../../../domain/borrow/ids.ts";
+import type { Market } from "../../../../domain/borrow/market.ts";
 import type { BorrowTransactionFlowReview } from "../../../borrow-transaction-flow/index.ts";
 import type {
   BorrowRiskProjection,

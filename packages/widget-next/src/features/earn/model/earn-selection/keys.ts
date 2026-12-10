@@ -1,8 +1,8 @@
 import { Data } from "effect";
 
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import type { Network } from "#legacy/domain/network/network.ts";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import type { YieldId } from "../../../../domain/identity/identifiers.ts";
+import type { Network } from "../../../../domain/network/network.ts";
 
 export class YieldCatalogKey extends Data.TaggedClass("YieldCatalogKey")<{
   category: YieldCategory | null;

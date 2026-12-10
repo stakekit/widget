@@ -1,18 +1,17 @@
 import { Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
-import { YieldCategory } from "#legacy/domain/earn/contract.ts";
+import { YieldCategory } from "../../domain/earn/contract.ts";
 import {
   getApiYieldTypesForYieldCategory,
   getDisplayOnlyYieldTypes,
   withDisplayOnlyYields,
-} from "#legacy/domain/earn/yield.ts";
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { Network } from "#legacy/domain/network/network.ts";
-import { Token } from "#legacy/domain/token/token.ts";
-import { LegacyResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../domain/earn/yield.ts";
+import { YieldId } from "../../domain/identity/identifiers.ts";
+import { Network } from "../../domain/network/network.ts";
+import { Token } from "../../domain/token/token.ts";
+import { LegacyResourceSource } from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { ApiReadError } from "../conventions.ts";
 
 const EarnTokenOption = Schema.Struct({

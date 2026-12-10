@@ -4,14 +4,13 @@ import type { TFunction } from "i18next";
 import {
   getRateComposition,
   type RateComposition,
-} from "#legacy/domain/earn/reward-rate.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { formatDateTime } from "#legacy/shared/lib/date.ts";
+} from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { formatDateTime } from "../../../shared/lib/date.ts";
 import {
   formatRewardRatePercent,
   unavailableFigure,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import { formatRewardRateLabel } from "../../yield-presentation/index.ts";
 import type { YieldCampaignView } from "./yield-campaign-view.ts";
 

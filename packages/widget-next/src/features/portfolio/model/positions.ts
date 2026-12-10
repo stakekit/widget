@@ -1,23 +1,23 @@
 import type BigNumber from "bignumber.js";
 
-import type { MarketPosition } from "#legacy/domain/borrow/market-position.ts";
+import type { MarketPosition } from "../../../domain/borrow/market-position.ts";
 import {
   classifyRiskBand,
   type RiskBand,
-} from "#legacy/domain/borrow/risk-band.ts";
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import { isCampaignRewardsBalance } from "#legacy/domain/earn/campaign-rewards.ts";
-import type { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
-import { isEncryptedBalance } from "#legacy/domain/earn/confidential-vault.ts";
-import type { TokenAmount } from "#legacy/domain/earn/denomination.ts";
-import { getPositionHeadlineRate } from "#legacy/domain/earn/position-rate.ts";
-import type { YieldRewardRate } from "#legacy/domain/earn/reward-rate.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
+} from "../../../domain/borrow/risk-band.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import { isCampaignRewardsBalance } from "../../../domain/earn/campaign-rewards.ts";
+import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
+import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
+import type { TokenAmount } from "../../../domain/earn/denomination.ts";
+import { getPositionHeadlineRate } from "../../../domain/earn/position-rate.ts";
+import type { YieldRewardRate } from "../../../domain/earn/reward-rate.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   getPositionAttention,
   type PositionAttention,
-} from "#legacy/domain/portfolio/position-callout.ts";
+} from "../../../domain/portfolio/position-callout.ts";
 import {
   type BalanceDataKey,
   getEarningPositionBalances,
@@ -27,7 +27,7 @@ import {
   type PositionData,
   type PositionTokenSum,
   type PositionValidators,
-} from "#legacy/domain/portfolio/positions.ts";
+} from "../../../domain/portfolio/positions.ts";
 
 /**
  * One balance group of an Earn position, with what it asks of the user

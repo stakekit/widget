@@ -2,14 +2,13 @@ import type BigNumber from "bignumber.js";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import {
   amountSeparators,
   fromAmountValue,
   toAmountValue,
-} from "#legacy/shared/lib/amount-value.ts";
-import { formatUsd } from "#legacy/shared/lib/number-format.ts";
-
-import type { Translator } from "../../../../services/translation/widget-translation.ts";
+} from "../../../../shared/lib/amount-value.ts";
+import { formatUsd } from "../../../../shared/lib/number-format.ts";
 import { AmountPanel } from "../../../../ui/index.ts";
 
 /**

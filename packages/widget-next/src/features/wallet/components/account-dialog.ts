@@ -3,27 +3,26 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { explorerAddressUrl } from "#legacy/services/evm-rpc/evm-rpc.ts";
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
-import { isHostExternalProvider } from "#legacy/services/wallet/external-provider-connector-id.ts";
-import { walletChainIcon } from "#legacy/services/wallet/wallet-chain-icons.ts";
-import { WalletClipboard } from "#legacy/services/wallet/wallet-clipboard.ts";
-import {
-  sameWalletCommandIdentity,
-  type WalletCommandIdentity,
-  walletCommandIdentity,
-} from "#legacy/services/wallet/wallet-command-identity.ts";
-import type { WalletSwitchAccountInput } from "#legacy/services/wallet/wallet-commands.ts";
-import { shouldShowDisconnect } from "#legacy/services/wallet/wallet-connectors.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-import { formatAddress } from "#legacy/shared/lib/general.ts";
-import { formatTokenAmountWithSymbol } from "#legacy/shared/lib/number-format.ts";
-
 import {
   GasTokenBalances,
   walletScopeGasTokenBalancesArgs,
 } from "../../../queries/gas-token-balances/gas-token-balances.ts";
+import { explorerAddressUrl } from "../../../services/evm-rpc/evm-rpc.ts";
+import { TrackingService } from "../../../services/tracking/tracking-service.ts";
+import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
+import { walletChainIcon } from "../../../services/wallet/wallet-chain-icons.ts";
+import { WalletClipboard } from "../../../services/wallet/wallet-clipboard.ts";
+import {
+  sameWalletCommandIdentity,
+  type WalletCommandIdentity,
+  walletCommandIdentity,
+} from "../../../services/wallet/wallet-command-identity.ts";
+import type { WalletSwitchAccountInput } from "../../../services/wallet/wallet-commands.ts";
+import { shouldShowDisconnect } from "../../../services/wallet/wallet-connectors.ts";
+import { WalletService } from "../../../services/wallet/wallet-service.ts";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
+import { formatAddress } from "../../../shared/lib/general.ts";
+import { formatTokenAmountWithSymbol } from "../../../shared/lib/number-format.ts";
 import {
   Button,
   Card,

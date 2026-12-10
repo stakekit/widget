@@ -3,15 +3,15 @@ import type BigNumber from "bignumber.js";
 import type {
   DebtBalance,
   SupplyBalance,
-} from "#legacy/domain/borrow/borrow-account-snapshot.ts";
-import type { CollateralToken } from "#legacy/domain/borrow/collateral-token.ts";
-import type { MarketPosition } from "#legacy/domain/borrow/market-position.ts";
+} from "../../../../domain/borrow/borrow-account-snapshot.ts";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
+import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
 import type {
   DisableCollateralPendingAction,
   EnableCollateralPendingAction,
   RepayPendingAction,
   WithdrawPendingAction,
-} from "#legacy/domain/borrow/pending-action.ts";
+} from "../../../../domain/borrow/pending-action.ts";
 
 export type BorrowWithdrawTokenOption = {
   readonly action: WithdrawPendingAction;

@@ -3,16 +3,14 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { decodeTokenId, MarketId, TokenId } from "#legacy/domain/borrow/ids.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-import {
-  formatNumber,
-  formatTokenAmount,
-} from "#legacy/shared/lib/number-format.ts";
-
 import { BorrowEntryReviewIntake } from "../../../../domain/borrow-flow/review-intake.ts";
+import {
+  decodeTokenId,
+  MarketId,
+  TokenId,
+} from "../../../../domain/borrow/ids.ts";
+import { exactDecimal } from "../../../../domain/finance/exact.ts";
+import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
 import { BorrowIntegrations } from "../../../../queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../../queries/borrow-markets/borrow-markets.ts";
 import {
@@ -21,8 +19,13 @@ import {
   positionMarketsArgs,
 } from "../../../../queries/borrow-positions/borrow-positions.ts";
 import { TokenBalances } from "../../../../queries/token-balances/token-balances.ts";
-import type { WidgetConfig } from "../../../../services/config/widget-config.ts";
+import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
+import { walletScopeFromState } from "../../../../services/wallet/wallet-scope-adapter.ts";
+import {
+  formatNumber,
+  formatTokenAmount,
+} from "../../../../shared/lib/number-format.ts";
 import { EmptyState, Notice, SplitView, Stack } from "../../../../ui/index.ts";
 import { getBorrowReviewTrackingProperties } from "../../../borrow-transaction-flow/index.ts";
 import {

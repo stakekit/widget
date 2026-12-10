@@ -7,23 +7,22 @@ import type BigNumber from "bignumber.js";
 import { Duration } from "effect";
 import type { TFunction } from "i18next";
 
-import type { DirectTransaction } from "#legacy/domain/action/direct-transaction.ts";
-import type { TransactionType } from "#legacy/domain/action/rules.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
+import type { TransactionType } from "../../../domain/action/rules.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getYieldCooldownDuration,
   getYieldLockupDuration,
-} from "#legacy/domain/earn/yield.ts";
-import { getTokenPriceInUSD } from "#legacy/domain/finance/price.ts";
-import { Prices } from "#legacy/domain/finance/prices.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import { sentenceCaseEnumValue } from "#legacy/shared/lib/formatters.ts";
+} from "../../../domain/earn/yield.ts";
+import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
+import { Prices } from "../../../domain/finance/prices.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import { sentenceCaseEnumValue } from "../../../shared/lib/formatters.ts";
 import {
   formatRoundedPercent,
   formatTokenAmount,
   formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import {
   formatCooldownDays,
   formatDailyBatch,

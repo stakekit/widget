@@ -20,14 +20,13 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
+import { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
 import {
   ValidatorAddress,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-
+} from "../../../domain/identity/identifiers.ts";
+import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
+import { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { SingleYieldBalances } from "../../../queries/single-yield-balances/single-yield-balances.ts";
 import {

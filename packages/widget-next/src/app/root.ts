@@ -2,11 +2,10 @@ import { Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { HostProfile } from "#legacy/services/config/host-profile.ts";
-import type { WidgetLayout } from "#legacy/services/config/widget-config-model.ts";
-
 import { HelpRequest, HelpRequestKey } from "../features/preferences/index.ts";
-import type { WidgetConfig } from "../services/config/widget-config.ts";
+import type { HostProfile } from "../services/config/host-profile.ts";
+import type { WidgetLayout } from "../services/config/widget-config-model.ts";
+import type { WidgetConfig } from "../services/config/widget-config-model.ts";
 import type { ChainState } from "../services/host-events/host-events.ts";
 import {
   standaloneTranslator,

@@ -1,12 +1,11 @@
-import { ActionStatus } from "#legacy/domain/action/rules.ts";
-import { getActivityActionCapabilities } from "#legacy/domain/activity/action-capabilities.ts";
-import type { ActivityActionsQuery } from "#legacy/domain/activity/query.ts";
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
+import { ActionStatus } from "../../../domain/action/rules.ts";
+import { getActivityActionCapabilities } from "../../../domain/activity/action-capabilities.ts";
+import type { ActivityActionsQuery } from "../../../domain/activity/query.ts";
+import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import {
   getApiYieldTypesForYieldCategory,
   getYieldCategory,
-} from "#legacy/domain/earn/yield.ts";
-
+} from "../../../domain/earn/yield.ts";
 import type { ActivityActionItem } from "./activity-action.ts";
 
 /** The statuses the Activity feed shows. */

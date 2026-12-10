@@ -3,7 +3,7 @@ import { DateTime } from "effect";
 import type {
   HistoryPeriod,
   HistoryPoint,
-} from "#legacy/domain/portfolio/models.ts";
+} from "../../../domain/portfolio/models.ts";
 
 const minimumRenderablePoints = 2;
 

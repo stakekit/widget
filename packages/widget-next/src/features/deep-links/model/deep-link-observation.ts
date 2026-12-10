@@ -1,16 +1,16 @@
 import { Result } from "effect";
 
-import { preparePendingActionCommand } from "#legacy/domain/action/action-command.ts";
-import type { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
+import { preparePendingActionCommand } from "../../../domain/action/action-command.ts";
+import type { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   type BalanceDataKey,
   getPositionBalanceDataKey,
-} from "#legacy/domain/portfolio/positions.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import type { InitParams } from "#legacy/services/wallet/init-params.ts";
+} from "../../../domain/portfolio/positions.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+import type { InitParams } from "../../../services/config/init-params.ts";
 
 /** The init params a deep link is made of. */
 type LinkParams = Pick<

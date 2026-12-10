@@ -1,20 +1,19 @@
 import BigNumber from "bignumber.js";
 
-import type { CollateralToken } from "#legacy/domain/borrow/collateral-token.ts";
-import { decodeTokenId } from "#legacy/domain/borrow/ids.ts";
-import type { Integration } from "#legacy/domain/borrow/integration.ts";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
+import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../../domain/borrow/integration.ts";
 import {
   getBorrowMarketPairLabel,
   getListedCollateralTokens,
   getMarketAvailableLiquidityUsd,
   isListedBorrowMarket,
   type Market,
-} from "#legacy/domain/borrow/market.ts";
-import type { BorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import type { BorrowToken } from "#legacy/domain/borrow/token.ts";
-import { exactZero, sumExact } from "#legacy/domain/finance/exact.ts";
-import type { TokenBalance } from "#legacy/domain/finance/models.ts";
-
+} from "../../../../domain/borrow/market.ts";
+import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
+import type { BorrowToken } from "../../../../domain/borrow/token.ts";
+import { exactZero, sumExact } from "../../../../domain/finance/exact.ts";
+import type { TokenBalance } from "../../../../domain/finance/models.ts";
 import { deriveBorrowMarketWalletBalances } from "../../action-preparation/index.ts";
 
 export type BorrowCollateralOption = {

@@ -1,11 +1,10 @@
 import type { Html } from "effect/ui/html";
 
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getYieldRiskDisplay,
   type YieldRiskDisplay,
-} from "#legacy/domain/earn/yield.ts";
-
+} from "../../../domain/earn/yield.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import {
   Badge,

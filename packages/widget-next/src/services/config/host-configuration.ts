@@ -1,11 +1,6 @@
 import { Equal, Result } from "effect";
 
-import type { decodeHostConfiguration as decodeLegacyHostConfiguration } from "#legacy/services/config/widget-config-boundary.ts";
-import {
-  decodeInitParams,
-  type InitParams,
-} from "#legacy/services/wallet/init-params.ts";
-
+import type { YieldWidgetConfiguration } from "../../domain/configuration/contract.ts";
 import type { ConfigurationIssue } from "../host-events/host-events.ts";
 import {
   decodeHostConfiguration,
@@ -13,16 +8,9 @@ import {
   type InvalidHostConfiguration,
   type InvalidHostConfigurationIssue,
 } from "./host-decode.ts";
-import {
-  type ConnectContext,
-  normalizeWidgetConfig,
-  type WidgetConfig,
-} from "./widget-config.ts";
-
-/** The old package's Host Configuration, whose value types carry over. */
-type LegacyHostConfiguration = Parameters<
-  typeof decodeLegacyHostConfiguration
->[0];
+import { decodeInitParams, type InitParams } from "./init-params.ts";
+import type { WidgetConfig } from "./widget-config-model.ts";
+import { type ConnectContext, normalizeWidgetConfig } from "./widget-config.ts";
 
 /**
  * The Host Configuration fields of `<yield-widget>`, one property each (spec
@@ -63,40 +51,14 @@ export const hostConfigurationFields = [
   "yieldGrouping",
   "yieldProviderOrder",
   "yieldsApiUrl",
-] as const satisfies ReadonlyArray<keyof LegacyHostConfiguration>;
+] as const satisfies ReadonlyArray<keyof YieldWidgetConfiguration>;
 
 export type HostConfigurationField = (typeof hostConfigurationFields)[number];
-
-type LegacyExternalProviders = NonNullable<
-  LegacyHostConfiguration["externalProviders"]
->;
-
-/**
- * A host wallet without the bare-string results this major removes (spec
- * §2): `sendTransaction` and `signMessage` resolve to tagged results only.
- */
-type HostWallet<Wallet> = Wallet extends {
-  readonly sendTransaction: (...args: infer Args) => Promise<infer Sent>;
-  readonly signMessage: (message: string) => Promise<infer Signed>;
-}
-  ? Omit<Wallet, "sendTransaction" | "signMessage"> & {
-      sendTransaction(...args: Args): Promise<Exclude<Sent, string>>;
-      signMessage: (message: string) => Promise<Exclude<Signed, string>>;
-    }
-  : never;
-
-type HostExternalProviders<Providers> = Providers extends {
-  readonly provider: infer Wallet;
-}
-  ? Omit<Providers, "provider"> & { readonly provider: HostWallet<Wallet> }
-  : never;
 
 /** What a host has set, field by field; an unset field is `undefined`. */
 export type HostConfiguration = {
   readonly [Key in HostConfigurationField]?:
-    | (Key extends "externalProviders"
-        ? HostExternalProviders<LegacyExternalProviders>
-        : LegacyHostConfiguration[Key])
+    | YieldWidgetConfiguration[Key]
     | undefined;
 };
 

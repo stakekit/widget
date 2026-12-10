@@ -1,14 +1,14 @@
 import { Effect, Schema, Stream } from "effect";
 import { Command, Subscription } from "effect/ui";
 
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
+import { TrackingService } from "../../../services/tracking/tracking-service.ts";
 import type {
   AnyTrackEventProperties,
   TrackEventArgs,
   TrackEventKey,
   TrackPageArgs,
   TrackPageKey,
-} from "#legacy/services/tracking/types.ts";
+} from "../../../services/tracking/types.ts";
 
 const TrackEventKeySchema = Schema.declare(
   (value: unknown): value is TrackEventKey => typeof value === "string"

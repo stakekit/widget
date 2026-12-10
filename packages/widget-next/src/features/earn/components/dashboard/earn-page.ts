@@ -1,7 +1,6 @@
 import type { Html } from "effect/ui/html";
 
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
 import { EarnPage } from "../earn-page.ts";
 
 /**

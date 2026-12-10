@@ -1,18 +1,18 @@
 import type BigNumber from "bignumber.js";
 import type { TFunction } from "i18next";
 
-import type { ValidatorInput as ValidatorDto } from "#legacy/domain/earn/validator.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import { getRewardTypeFormatted } from "#legacy/shared/lib/formatters.ts";
-import { formatAddress } from "#legacy/shared/lib/general.ts";
+import type { ValidatorInput as ValidatorDto } from "../../../domain/earn/validator.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import { getRewardTypeFormatted } from "../../../shared/lib/formatters.ts";
+import { formatAddress } from "../../../shared/lib/general.ts";
 import {
   formatCompactNumber,
   formatNumber,
   formatRewardRatePercent,
   formatRoundedPercent,
   unavailableFigure,
-} from "#legacy/shared/lib/number-format.ts";
+} from "../../../shared/lib/number-format.ts";
 
 type ValidatorSubnet = NonNullable<ValidatorDto["subnet"]>;
 

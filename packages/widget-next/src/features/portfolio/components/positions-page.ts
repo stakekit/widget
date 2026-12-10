@@ -9,10 +9,9 @@ import { DateTime, Effect, Schedule, Schema, Stream } from "effect";
 import { Command, Query, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { MarketId } from "#legacy/domain/borrow/ids.ts";
-import { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-
+import { MarketId } from "../../../domain/borrow/ids.ts";
+import { YieldId } from "../../../domain/identity/identifiers.ts";
+import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
 import { BorrowIntegrations } from "../../../queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowPositionData } from "../../../queries/borrow-positions/borrow-positions.ts";
 import {

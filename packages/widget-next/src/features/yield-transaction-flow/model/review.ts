@@ -8,53 +8,52 @@ import { Result, Schema } from "effect";
 import { toLowerCase } from "effect/String";
 import type { TFunction } from "i18next";
 
-import type { DirectTransaction } from "#legacy/domain/action/direct-transaction.ts";
-import { getPendingActionLabelContext } from "#legacy/domain/action/pending-action.ts";
+import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
+import { getPendingActionLabelContext } from "../../../domain/action/pending-action.ts";
 import {
   findYieldToken,
   getTransactionGasEstimate,
   getValidStakeSessionTx,
   type TransactionType,
-} from "#legacy/domain/action/rules.ts";
+} from "../../../domain/action/rules.ts";
 import type {
   ActionCommand,
   ManageActionCommand,
   YieldAction,
-} from "#legacy/domain/earn/action-models.ts";
-import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
+} from "../../../domain/earn/action-models.ts";
+import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards.ts";
 import {
   type ConfidentialPreparation,
   getConfidentialPreparation,
-} from "#legacy/domain/earn/confidential-vault.ts";
-import { isConfidentialYield } from "#legacy/domain/earn/confidential.ts";
-import { getKycProviderName } from "#legacy/domain/earn/kyc.ts";
-import type { EarnProvider } from "#legacy/domain/earn/provider.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+} from "../../../domain/earn/confidential-vault.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import { getKycProviderName } from "../../../domain/earn/kyc.ts";
+import type { EarnProvider } from "../../../domain/earn/provider.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   getYieldOutputAmount,
   isBittensorStaking,
   isUnstakeYieldType,
-} from "#legacy/domain/earn/yield.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { checkGasAmount } from "#legacy/domain/finance/gas.ts";
-import type { TokenBalance } from "#legacy/domain/finance/models.ts";
-import type { Prices } from "#legacy/domain/finance/prices.ts";
-import type { ProviderOption } from "#legacy/domain/identity/identifiers.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import type { WalletScopeOwner } from "#legacy/domain/wallet/wallet-scope.ts";
-import { formatTokenAmountInUSD } from "#legacy/shared/lib/formatters.ts";
+} from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import { checkGasAmount } from "../../../domain/finance/gas.ts";
+import type { TokenBalance } from "../../../domain/finance/models.ts";
+import type { Prices } from "../../../domain/finance/prices.ts";
+import type { ProviderOption } from "../../../domain/identity/identifiers.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
+import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
+import { ExitReviewIntake } from "../../../domain/yield-flow/exit-review-intake.ts";
+import { ManageReviewIntake } from "../../../domain/yield-flow/manage-review-intake.ts";
+import { formatTokenAmountInUSD } from "../../../shared/lib/formatters.ts";
 import {
   formatRewardRatePercent,
   formatTokenAmount,
   formatUsd,
   withFigureUnit,
-} from "#legacy/shared/lib/number-format.ts";
-
-import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
-import { ExitReviewIntake } from "../../../domain/yield-flow/exit-review-intake.ts";
-import { ManageReviewIntake } from "../../../domain/yield-flow/manage-review-intake.ts";
+} from "../../../shared/lib/number-format.ts";
 import type { YieldCampaignView } from "../../campaigns/index.ts";
 import {
   formatRewardRateLabel,

@@ -1,7 +1,6 @@
 import type { Html } from "effect/ui/html";
 
-import type { WidgetLayout } from "#legacy/services/config/widget-config-model.ts";
-
+import type { WidgetLayout } from "../services/config/widget-config-model.ts";
 import type { Translator } from "../services/translation/widget-translation.ts";
 import {
   EmptyState,

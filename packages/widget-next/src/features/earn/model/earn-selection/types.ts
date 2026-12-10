@@ -1,22 +1,21 @@
 import type BigNumber from "bignumber.js";
 import { Data } from "effect";
 
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { EarnProvider } from "#legacy/domain/earn/provider.ts";
-import type { TronResource } from "#legacy/domain/earn/tron-resource.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { YieldProviderOrder } from "#legacy/domain/earn/yield-provider-order.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import type { PreferredTokenYieldsPerNetwork } from "#legacy/domain/earn/yield.ts";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import type { EarnProvider } from "../../../../domain/earn/provider.ts";
+import type { TronResource } from "../../../../domain/earn/tron-resource.ts";
+import type { EarnValidator } from "../../../../domain/earn/validator.ts";
+import type { YieldProviderOrder } from "../../../../domain/earn/yield-provider-order.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import type { PreferredTokenYieldsPerNetwork } from "../../../../domain/earn/yield.ts";
 import type {
   ProviderOption,
   YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-import type { PositionsData } from "#legacy/domain/portfolio/positions.ts";
-import type { Token, TokenString } from "#legacy/domain/token/token.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import type { InitParams } from "#legacy/services/wallet/init-params.ts";
-
+} from "../../../../domain/identity/identifiers.ts";
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
+import type { Token, TokenString } from "../../../../domain/token/token.ts";
+import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
+import type { InitParams } from "../../../../services/config/init-params.ts";
 import type { YieldValidatorsKey } from "./keys.ts";
 
 export type EarnTokenOption = {

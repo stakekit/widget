@@ -1,15 +1,14 @@
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
 import {
   getLiveCampaignBalance,
   getWalletCampaignStanding,
   type WalletCampaignRewards,
   type WalletCampaignStanding,
-} from "#legacy/domain/earn/campaign-rewards.ts";
-import type { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { exactZero } from "#legacy/domain/finance/exact.ts";
-import { tokenString } from "#legacy/domain/token/token.ts";
-
+} from "../../../domain/earn/campaign-rewards.ts";
+import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { exactZero } from "../../../domain/finance/exact.ts";
+import { tokenString } from "../../../domain/token/token.ts";
 import type { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
 
 /**

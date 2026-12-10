@@ -3,21 +3,21 @@ import type { TFunction } from "i18next";
 import {
   deriveMarketPositionOverview,
   type MarketPosition,
-} from "#legacy/domain/borrow/market-position.ts";
+} from "../../../domain/borrow/market-position.ts";
 import {
   type BorrowNetworkToken,
   toBorrowNetworkToken,
-} from "#legacy/domain/borrow/token.ts";
-import type { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
-import { hasEncryptedBalance } from "#legacy/domain/earn/confidential-vault.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+} from "../../../domain/borrow/token.ts";
+import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
+import { hasEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getPositionCallout,
   type InactiveValidatorStatus,
   type PositionCallout,
   toInactiveValidatorStatus,
-} from "#legacy/domain/portfolio/position-callout.ts";
+} from "../../../domain/portfolio/position-callout.ts";
 import {
   formatPercent,
   formatRewardRatePercent,
@@ -26,8 +26,7 @@ import {
   formatUsd,
   unavailableFigure,
   withFigureUnit,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import {
   type CampaignRowBadgeTone,
   getCampaignRowModel,

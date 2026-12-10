@@ -1,16 +1,16 @@
 import { Schema } from "effect";
 
-import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
-import type { Integration } from "#legacy/domain/borrow/integration.ts";
-import type { Market } from "#legacy/domain/borrow/market.ts";
-import type { BorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import type { BorrowActivityAction } from "#legacy/domain/borrow/responses.ts";
-import type { BorrowToken } from "#legacy/domain/borrow/token.ts";
-import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { ActionId } from "#legacy/domain/identity/identifiers.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import { ActionId as BorrowActionId } from "../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../domain/borrow/integration.ts";
+import type { Market } from "../../../domain/borrow/market.ts";
+import type { BorrowNetwork } from "../../../domain/borrow/network.ts";
+import type { BorrowActivityAction } from "../../../domain/borrow/responses.ts";
+import type { BorrowToken } from "../../../domain/borrow/token.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { ActionId } from "../../../domain/identity/identifiers.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 
 /** A row of the Activity feed as the API reads it, by the API that owns it. */
 export type ActivityHistoryEntry =

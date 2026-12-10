@@ -9,16 +9,14 @@ import { Cause, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type { Component, Query } from "effect/ui";
 
-import { getActionValidatorAddresses } from "#legacy/domain/action/rules.ts";
-import type { IntegrationId, MarketId } from "#legacy/domain/borrow/ids.ts";
-import type { Integration } from "#legacy/domain/borrow/integration.ts";
-import type { Market } from "#legacy/domain/borrow/market.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-
+import { getActionValidatorAddresses } from "../../../domain/action/rules.ts";
+import type { IntegrationId, MarketId } from "../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../domain/borrow/integration.ts";
+import type { Market } from "../../../domain/borrow/market.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
   ActivityCount,
   ActivityHistory,
@@ -35,7 +33,8 @@ import {
   YieldOpportunity,
 } from "../../../queries/yield-opportunity/yield-opportunity.ts";
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
-import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
+import { walletScopeFromState } from "../../../services/wallet/wallet-scope-adapter.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import type {
   ActivityActionItem,

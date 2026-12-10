@@ -1,15 +1,14 @@
 import type BigNumber from "bignumber.js";
 
-import type { TokenAddress } from "#legacy/domain/borrow/ids.ts";
+import type { TokenAddress } from "../../../../domain/borrow/ids.ts";
 import {
   classifyRiskBand,
   type RiskBand,
-} from "#legacy/domain/borrow/risk-band.ts";
-import type { RiskGateBlockReason } from "#legacy/domain/borrow/risk-gate.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import type { TokenBalance } from "#legacy/domain/finance/models.ts";
-import type { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-
+} from "../../../../domain/borrow/risk-band.ts";
+import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
+import { exactDecimal } from "../../../../domain/finance/exact.ts";
+import type { TokenBalance } from "../../../../domain/finance/models.ts";
+import type { WalletAddress } from "../../../../domain/identity/identifiers.ts";
 import type {
   BorrowCollateralToggleActionContext,
   BorrowRepayActionContext,

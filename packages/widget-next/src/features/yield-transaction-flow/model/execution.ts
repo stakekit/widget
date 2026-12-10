@@ -6,21 +6,21 @@
  */
 import type { TFunction } from "i18next";
 
-import type { TransactionType } from "#legacy/domain/action/rules.ts";
-import type { TransactionHash } from "#legacy/domain/identity/identifiers.ts";
+import type { TransactionType } from "../../../domain/action/rules.ts";
+import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import type {
   TransactionPhaseProgress,
   TransactionWorkflowContext,
   TransactionWorkflowState,
   YieldTransactionWorkflowInput,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
+} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import {
   flattenTransactionWorkflowTransactions,
   getTransactionWorkflowTransactionReference,
   isTransactionWorkflowSent,
   projectTransactionWorkflowTransactions,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-import { sentenceCaseEnumValue } from "#legacy/shared/lib/formatters.ts";
+} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import { sentenceCaseEnumValue } from "../../../shared/lib/formatters.ts";
 
 export type YieldTransactionCompletionUrl = {
   readonly type: TransactionType;

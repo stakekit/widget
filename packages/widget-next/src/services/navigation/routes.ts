@@ -2,19 +2,18 @@ import { Schema } from "effect";
 import { Route } from "effect/ui";
 
 import {
-  ActionId as BorrowActionId,
-  MarketId,
-} from "#legacy/domain/borrow/ids.ts";
-import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
-import { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
-import { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import { ActionId, YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
-
-import {
   BorrowEntryReviewIntakeSearch,
   BorrowPositionReviewIntakeSearch,
 } from "../../domain/borrow-flow/review-intake.ts";
+import {
+  ActionId as BorrowActionId,
+  MarketId,
+} from "../../domain/borrow/ids.ts";
+import { BorrowPositionActionKey } from "../../domain/borrow/position-action-key.ts";
+import { YieldPendingActionType } from "../../domain/earn/action-models.ts";
+import { YieldCategory } from "../../domain/earn/contract.ts";
+import { ActionId, YieldId } from "../../domain/identity/identifiers.ts";
+import { BalanceDataKey } from "../../domain/portfolio/positions.ts";
 import { EnterReviewIntakeSearch } from "../../domain/yield-flow/enter-review-intake.ts";
 import { ExitReviewIntakeSearch } from "../../domain/yield-flow/exit-review-intake.ts";
 import { ManageReviewIntakeSearch } from "../../domain/yield-flow/manage-review-intake.ts";

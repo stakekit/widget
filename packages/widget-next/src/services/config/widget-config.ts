@@ -2,43 +2,23 @@ import {
   Context,
   Effect,
   Equal,
-  Layer,
   Stream,
   Struct,
   SubscriptionRef,
 } from "effect";
 
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import { validatorAddressIdentities } from "#legacy/domain/earn/validator.ts";
+import type { YieldCategory } from "../../domain/earn/contract.ts";
+import { validatorAddressIdentities } from "../../domain/earn/validator.ts";
 import {
   type ValidatorsConfig,
   yieldCategories,
-} from "#legacy/domain/earn/yield.ts";
-import { Network } from "#legacy/domain/network/network.ts";
-import {
-  type HostProfile,
-  variantHostProfiles,
-} from "#legacy/services/config/host-profile.ts";
-import type {
-  WidgetConfig as LegacyWidgetConfig,
-  WidgetLayout,
-} from "#legacy/services/config/widget-config-model.ts";
-import { WidgetConfigService as LegacyWidgetConfigService } from "#legacy/services/config/widget-config.ts";
-import type { InitParams } from "#legacy/services/wallet/init-params.ts";
-import { config } from "#legacy/shared/config/widget-defaults.ts";
-
-import { HostEvents, isSentTrackEvent } from "../host-events/host-events.ts";
+} from "../../domain/earn/yield.ts";
+import { Network } from "../../domain/network/network.ts";
+import { config } from "../../shared/config/widget-defaults.ts";
 import { type DecodedHostConfiguration, hostLayout } from "./host-decode.ts";
-
-/**
- * The checked Widget Configuration (spec §4): the old package's model
- * without the fields this major removes (`tracking`,
- * `onMountAnimationComplete`, `portalContainer`, `chainModal`).
- */
-export type WidgetConfig = Omit<
-  LegacyWidgetConfig,
-  "chainModal" | "onMountAnimationComplete" | "portalContainer" | "tracking"
->;
+import { type HostProfile, variantHostProfiles } from "./host-profile.ts";
+import type { InitParams } from "./init-params.ts";
+import type { WidgetConfig, WidgetLayout } from "./widget-config-model.ts";
 
 /** What a Widget Instance reads once, when the element connects. */
 export type ConnectContext = Readonly<{
@@ -187,40 +167,4 @@ export class WidgetConfigService extends Context.Service<
       initParams,
     });
   });
-
-  /**
-   * The old package's configuration service over this one, for the services
-   * read through `#legacy/services`. Tracking reaches the host as
-   * `yield-track` and `yield-page-view` (spec §7).
-   */
-  static readonly legacyLayer = Layer.effect(
-    LegacyWidgetConfigService,
-    Effect.gen(function* () {
-      const configuration = yield* WidgetConfigService;
-      const hostEvents = yield* HostEvents;
-      const tracking: LegacyWidgetConfig["tracking"] = {
-        trackEvent: (event, properties = {}) => {
-          if (isSentTrackEvent(event)) {
-            hostEvents.dispatchUnsafe("yield-track", { event, properties });
-          }
-        },
-        trackPageView: (page, properties = {}) =>
-          hostEvents.dispatchUnsafe("yield-page-view", { page, properties }),
-      };
-      const toLegacy = (current: WidgetConfig): LegacyWidgetConfig => ({
-        ...current,
-        tracking,
-      });
-      return LegacyWidgetConfigService.of({
-        current: Effect.map(configuration.current, toLegacy),
-        values: Stream.map(configuration.values, toLegacy),
-        // Only the element applies Host Configuration updates
-        // (`WidgetConfigService.apply`); no `#legacy` service calls this.
-        update: () =>
-          Effect.die(
-            new Error("Host Configuration updates go through the element")
-          ),
-      });
-    })
-  );
 }

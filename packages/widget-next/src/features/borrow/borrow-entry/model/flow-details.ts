@@ -1,8 +1,7 @@
-import { decodeTokenId } from "#legacy/domain/borrow/ids.ts";
-import type { Integration } from "#legacy/domain/borrow/integration.ts";
-import type { Market } from "#legacy/domain/borrow/market.ts";
-
 import type { BorrowEntryFlowDetails } from "../../../../domain/borrow-flow/review-intake.ts";
+import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../../domain/borrow/integration.ts";
+import type { Market } from "../../../../domain/borrow/market.ts";
 
 /**
  * The details beside a Borrow entry's flow: the live catalog entry of the

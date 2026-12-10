@@ -5,12 +5,11 @@
  */
 import { Schema } from "effect";
 
-import { MarketId } from "#legacy/domain/borrow/ids.ts";
-
 import {
   BorrowEntryFlowDetails,
   BorrowReview,
 } from "../../../domain/borrow-flow/review-intake.ts";
+import { MarketId } from "../../../domain/borrow/ids.ts";
 
 /**
  * Where the flow began: the Borrow entry, with what its details described

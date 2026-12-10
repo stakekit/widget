@@ -2,22 +2,19 @@ import type BigNumber from "bignumber.js";
 import { type DateTime, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import type { ActionSimulation } from "#legacy/domain/earn/action-models.ts";
-import type { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { EarnPositionsResponse } from "#legacy/domain/earn/responses.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { TokenBalance } from "#legacy/domain/finance/models.ts";
-import type { Prices } from "#legacy/domain/finance/prices.ts";
-import { toPositionsData } from "#legacy/domain/portfolio/positions.ts";
-import { tokenString } from "#legacy/domain/token/token.ts";
+import type { ActionSimulation } from "../../../domain/earn/action-models.ts";
+import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
+import type { YieldCategory } from "../../../domain/earn/contract.ts";
+import type { EarnPositionsResponse } from "../../../domain/earn/responses.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { TokenBalance } from "../../../domain/finance/models.ts";
+import type { Prices } from "../../../domain/finance/prices.ts";
+import { toPositionsData } from "../../../domain/portfolio/positions.ts";
+import { tokenString } from "../../../domain/token/token.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwnerKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-import type { InitParams } from "#legacy/services/wallet/init-params.ts";
-import { mapAsyncResultError } from "#legacy/shared/effect/async-result.ts";
-
+} from "../../../domain/wallet/wallet-scope.ts";
 import type {
   ApiInputReadError,
   ApiReadError,
@@ -28,7 +25,9 @@ import {
 } from "../../../queries/project-campaigns/project-campaigns.ts";
 import { enrichedYieldDirectory } from "../../../queries/yield-directory/yield-directory.ts";
 import type { ProvidersById } from "../../../queries/yield-provider/yield-provider.ts";
-import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import type { InitParams } from "../../../services/config/init-params.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
+import { mapAsyncResultError } from "../../../shared/effect/async-result.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import type { EarnEntryWallet } from "../model/earn-page.ts";

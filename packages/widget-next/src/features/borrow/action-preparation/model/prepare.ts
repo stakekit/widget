@@ -1,5 +1,4 @@
-import type { RiskGateBlockReason } from "#legacy/domain/borrow/risk-gate.ts";
-
+import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
 import { prepareCollateralToggleAction } from "./collateral-toggle.ts";
 import { prepareOpenPositionAction } from "./open-position.ts";
 import { prepareRepayAction } from "./repay.ts";

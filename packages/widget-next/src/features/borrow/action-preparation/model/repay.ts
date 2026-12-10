@@ -1,13 +1,12 @@
 import BigNumber from "bignumber.js";
 
-import { getBorrowMarketPairLabel } from "#legacy/domain/borrow/market.ts";
-import { isDebtBelowMarketMinimum } from "#legacy/domain/borrow/minimum-debt.ts";
-import { assessRiskGate } from "#legacy/domain/borrow/risk-gate.ts";
+import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market.ts";
+import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt.ts";
+import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
-} from "#legacy/domain/finance/exact.ts";
-
+} from "../../../../domain/finance/exact.ts";
 import { toBorrowTransactionFlowReview } from "./review.ts";
 import { toBorrowRiskProjection } from "./risk-projection.ts";
 import type {

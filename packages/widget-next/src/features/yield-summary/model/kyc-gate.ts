@@ -6,8 +6,8 @@ import {
   type KycGate,
   type KycStatus,
   mapKycStatusToGate,
-} from "#legacy/domain/earn/kyc.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+} from "../../../domain/earn/kyc.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 
 /** The KYC gate of a yield, as an entry or a Review shows it. */
 export type YieldKycGate = Readonly<{

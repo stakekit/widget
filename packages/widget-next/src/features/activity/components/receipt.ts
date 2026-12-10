@@ -7,10 +7,9 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
-import { capitalizeFirstLetters } from "#legacy/shared/lib/formatters.ts";
-import { formatTransactionHash } from "#legacy/shared/lib/general.ts";
-
-import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
+import { capitalizeFirstLetters } from "../../../shared/lib/formatters.ts";
+import { formatTransactionHash } from "../../../shared/lib/general.ts";
 import {
   Badge,
   Box,

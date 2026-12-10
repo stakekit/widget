@@ -1,7 +1,6 @@
-import { decodeTokenId } from "#legacy/domain/borrow/ids.ts";
-import { getBorrowMarketPairLabel } from "#legacy/domain/borrow/market.ts";
-import { assessRiskGate } from "#legacy/domain/borrow/risk-gate.ts";
-
+import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
+import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market.ts";
+import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import { toBorrowTransactionFlowReview } from "./review.ts";
 import { toBorrowRiskProjection } from "./risk-projection.ts";
 import type {

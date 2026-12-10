@@ -5,15 +5,11 @@ import { Query } from "effect/ui";
 import {
   EarnYield,
   type EarnYieldWithProvider,
-} from "#legacy/domain/earn/yield-schema.ts";
-import {
-  type ProviderId,
-  YieldId,
-} from "#legacy/domain/identity/identifiers.ts";
-import { Network } from "#legacy/domain/network/network.ts";
-import { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../domain/earn/yield-schema.ts";
+import { type ProviderId, YieldId } from "../../domain/identity/identifiers.ts";
+import { Network } from "../../domain/network/network.ts";
+import { YieldResourceSource } from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import {
   API_MAX_PAGE_SIZE,
   loadAllPages,

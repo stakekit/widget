@@ -2,8 +2,7 @@ import { Layer } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 
-import { toPresentable } from "#legacy/shared/effect/async-result.ts";
-
+import { toPresentable } from "../../../../shared/effect/async-result.ts";
 import { Stack, Text, VirtualList } from "../../../../ui/index.ts";
 import { ChainPickerSlot } from "../../../wallet/views.ts";
 import {

@@ -2,12 +2,11 @@ import { Effect, Layer, Schema, Stream } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { isMobileWalletEnvironment } from "#legacy/services/wallet/browser-environment.ts";
-import type { ConnectorWithWalletDetails } from "#legacy/services/wallet/wallet-descriptors.ts";
-import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { isMobileWalletEnvironment } from "../../../services/wallet/browser-environment.ts";
+import type { ConnectorWithWalletDetails } from "../../../services/wallet/wallet-descriptors.ts";
+import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
+import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import {
   Badge,
   Box,

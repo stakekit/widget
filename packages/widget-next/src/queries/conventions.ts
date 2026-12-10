@@ -7,7 +7,7 @@
  * - a scheduled refresh is a `refetchInterval`, which the cache pauses while
  *   the page is hidden and runs once when it is shown, if it came due;
  * - invalidation keys are `reactivityKeys` from
- *   `#legacy/services/resource-invalidation.ts`, published by the service
+ *   `services/resource-invalidation.ts`, published by the service
  *   writers on the instance's one Reactivity service;
  * - a paged read that appends pages is a `Query.InfiniteService`;
  * - its error is the API read's own typed failure, so a component can
@@ -16,17 +16,17 @@
 import { Schema } from "effect";
 import { Query } from "effect/ui";
 
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletNetwork } from "#legacy/domain/wallet/network.ts";
+import { WalletAddress } from "../domain/identity/identifiers.ts";
+import { WalletNetwork } from "../domain/wallet/network.ts";
 import {
   type WalletScopeKey,
   walletScopeOwnerKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
+} from "../domain/wallet/wallet-scope.ts";
 import {
   ApiRequestError,
   InputValidationError,
   ResponseDecodeError,
-} from "#legacy/services/api/resource-sources.ts";
+} from "../services/api/resource-sources.ts";
 
 /** How long an entry nothing watches stays in the cache. */
 const idleTimeToLive = "5 minutes";

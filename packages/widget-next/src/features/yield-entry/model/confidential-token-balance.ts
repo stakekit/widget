@@ -4,12 +4,12 @@ import { HashMap, Option } from "effect";
 import {
   ConfidentialTokenBalanceKey,
   type RevealedBalances,
-} from "#legacy/domain/earn/confidential-balance.ts";
-import { getConfidentialAssetToken } from "#legacy/domain/earn/confidential.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { fromBaseUnits } from "#legacy/domain/finance/base-units.ts";
-import type { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { sameTokenContract, type Token } from "#legacy/domain/token/token.ts";
+} from "../../../domain/earn/confidential-balance.ts";
+import { getConfidentialAssetToken } from "../../../domain/earn/confidential.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
+import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import { sameTokenContract, type Token } from "../../../domain/token/token.ts";
 
 /** The API cannot read a confidential asset's balance; the owner reveals it. */
 export const isHiddenTokenBalance = (

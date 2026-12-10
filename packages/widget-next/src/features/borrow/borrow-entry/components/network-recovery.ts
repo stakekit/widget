@@ -2,8 +2,7 @@ import { Schema, Stream } from "effect";
 import { Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { WalletChainSelection } from "#legacy/services/wallet/wallet-chain-selection.ts";
-
+import { WalletChainSelection } from "../../../../services/wallet/wallet-chain-selection.ts";
 import { Notice, Stack } from "../../../../ui/index.ts";
 import {
   ConnectButton,

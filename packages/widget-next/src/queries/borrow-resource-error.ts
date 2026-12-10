@@ -6,13 +6,12 @@
  */
 import { Effect, Schema } from "effect";
 
-import type { BorrowFeatureDisabled } from "#legacy/domain/borrow/availability.ts";
+import type { BorrowFeatureDisabled } from "../domain/borrow/availability.ts";
 import {
   ApiRequestError,
   type MissingBorrowApiConfig as UnconfiguredBorrowApi,
   ResponseDecodeError,
-} from "#legacy/services/api/resource-sources.ts";
-
+} from "../services/api/resource-sources.ts";
 import type { ApiReadError } from "./conventions.ts";
 
 /** The Borrow API has no URL in the Widget Configuration. */

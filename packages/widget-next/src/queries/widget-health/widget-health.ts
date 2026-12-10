@@ -2,9 +2,8 @@ import { Effect, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
-import { HealthStatus } from "#legacy/domain/health/models.ts";
-import { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+import { HealthStatus } from "../../domain/health/models.ts";
+import { YieldResourceSource } from "../../services/api/resource-sources.ts";
 import { ApiReadError } from "../conventions.ts";
 
 /**

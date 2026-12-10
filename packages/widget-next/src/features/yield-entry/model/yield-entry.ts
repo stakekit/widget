@@ -1,46 +1,45 @@
 import type BigNumber from "bignumber.js";
 import { Array as EArray, Option } from "effect";
 
-import { ActionCommand } from "#legacy/domain/earn/action-models.ts";
-import type { WalletCampaignStanding } from "#legacy/domain/earn/campaign-rewards.ts";
+import { ActionCommand } from "../../../domain/earn/action-models.ts";
+import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards.ts";
 import {
   type CampaignAtTime,
   getCampaignLifecycle,
   getCampaignMinimum,
   getCampaignMinimumShortfall,
   isCampaignEarning,
-} from "#legacy/domain/earn/campaign.ts";
-import { isConfidentialYield } from "#legacy/domain/earn/confidential.ts";
+} from "../../../domain/earn/campaign.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
 import {
   getMaxAmount,
   getMinStakeAmount,
   getMinUnstakeAmount,
   isForceMaxAmount,
   stakeTokenSameAsGasToken,
-} from "#legacy/domain/earn/stake.ts";
-import type { TronResource } from "#legacy/domain/earn/tron-resource.ts";
+} from "../../../domain/earn/stake.ts";
+import type { TronResource } from "../../../domain/earn/tron-resource.ts";
 import type {
   EarnValidator,
   EarnValidatorKey,
-} from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getYieldActionArg } from "#legacy/domain/earn/yield.ts";
+} from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldActionArg } from "../../../domain/earn/yield.ts";
 import {
   exactZero,
   roundUpToTokenDecimals,
   truncateToTokenDecimals,
-} from "#legacy/domain/finance/exact.ts";
+} from "../../../domain/finance/exact.ts";
 import type {
   ProviderOption,
   WalletAddress,
-} from "#legacy/domain/identity/identifiers.ts";
+} from "../../../domain/identity/identifiers.ts";
 import {
   equalTokens,
   getTokenArgumentAddress,
   type Token,
-} from "#legacy/domain/token/token.ts";
-import type { AdditionalAddresses } from "#legacy/domain/wallet/address.ts";
-
+} from "../../../domain/token/token.ts";
+import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
 import { getYieldEstimatedRewards } from "../../yield-presentation/index.ts";
 
 type YieldEntryInput = Readonly<{

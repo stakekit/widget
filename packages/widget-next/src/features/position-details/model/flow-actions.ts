@@ -4,25 +4,25 @@ import { Array as EArray, Option } from "effect";
 import {
   isPendingActionValidatorAddressesRequired,
   isPendingActionValidatorAddressRequired,
-} from "#legacy/domain/action/pending-action.ts";
-import type { ExitReceiveToken } from "#legacy/domain/action/rules.ts";
+} from "../../../domain/action/pending-action.ts";
+import type { ExitReceiveToken } from "../../../domain/action/rules.ts";
 import {
   ActionCommand,
   type PendingAction,
-} from "#legacy/domain/earn/action-models.ts";
+} from "../../../domain/earn/action-models.ts";
 import {
   type EarnBalance,
   getVisibleShares,
-} from "#legacy/domain/earn/balance.ts";
-import { isEncryptedBalance } from "#legacy/domain/earn/confidential-vault.ts";
-import { getExitUnit } from "#legacy/domain/earn/denomination.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getYieldActionArg } from "#legacy/domain/earn/yield.ts";
-import { toBaseUnits } from "#legacy/domain/finance/base-units.ts";
-import { truncateToTokenDecimals } from "#legacy/domain/finance/exact.ts";
-import type { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import type { AdditionalAddresses } from "#legacy/domain/wallet/address.ts";
+} from "../../../domain/earn/balance.ts";
+import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
+import { getExitUnit } from "../../../domain/earn/denomination.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldActionArg } from "../../../domain/earn/yield.ts";
+import { toBaseUnits } from "../../../domain/finance/base-units.ts";
+import { truncateToTokenDecimals } from "../../../domain/finance/exact.ts";
+import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
 
 /** A pending action that runs only once its validators are chosen. */
 export const pendingActionNeedsValidatorSelection = (

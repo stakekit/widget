@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import type { ConfigurationIssue } from "../host-events/host-events.ts";
-import type { WidgetConfig } from "./widget-config.ts";
+import type { WidgetConfig } from "./widget-config-model.ts";
 
 type HostWallets = NonNullable<WidgetConfig["externalProviders"]>;
 

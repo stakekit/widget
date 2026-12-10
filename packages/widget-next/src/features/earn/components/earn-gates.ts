@@ -7,15 +7,14 @@ import {
   getWalletCampaignStanding,
   type WalletCampaignRewardsPage,
   type WalletCampaignStanding,
-} from "#legacy/domain/earn/campaign-rewards.ts";
-import type { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
-import type { RevealedBalances } from "#legacy/domain/earn/confidential-balance.ts";
-import type { EarnPositionsResponse } from "#legacy/domain/earn/responses.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { exactZero } from "#legacy/domain/finance/exact.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { tokenString } from "#legacy/domain/token/token.ts";
-
+} from "../../../domain/earn/campaign-rewards.ts";
+import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
+import type { RevealedBalances } from "../../../domain/earn/confidential-balance.ts";
+import type { EarnPositionsResponse } from "../../../domain/earn/responses.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { exactZero } from "../../../domain/finance/exact.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
+import { tokenString } from "../../../domain/token/token.ts";
 import type {
   ApiInputReadError,
   ApiReadError,

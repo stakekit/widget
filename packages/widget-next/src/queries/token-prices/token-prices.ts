@@ -11,10 +11,9 @@ import {
   PriceRequest,
   PriceResponse,
   Prices,
-} from "#legacy/domain/finance/prices.ts";
-import { tokenString } from "#legacy/domain/token/token.ts";
-import { LegacyResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+} from "../../domain/finance/prices.ts";
+import { tokenString } from "../../domain/token/token.ts";
+import { LegacyResourceSource } from "../../services/api/resource-sources.ts";
 import { ApiInputReadError } from "../conventions.ts";
 
 /** A prices request as the JSON its args key holds. */

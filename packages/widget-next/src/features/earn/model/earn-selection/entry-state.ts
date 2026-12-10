@@ -1,9 +1,8 @@
 import { Equal } from "effect";
 
-import type { WalletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { sameWalletScopeOwner } from "#legacy/domain/wallet/wallet-scope.ts";
-import type { InitParams } from "#legacy/services/wallet/init-params.ts";
-
+import type { WalletScopeOwnerKey } from "../../../../domain/wallet/wallet-scope.ts";
+import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope.ts";
+import type { InitParams } from "../../../../services/config/init-params.ts";
 import { type EarnEntryIntent, makeDefaultEarnIntent } from "./types.ts";
 
 type EarnInitializationPhase =

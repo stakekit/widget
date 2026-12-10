@@ -11,17 +11,17 @@ import { Query } from "effect/ui";
 import {
   ConfidentialHandle,
   type EarnBalance,
-} from "#legacy/domain/earn/balance.ts";
+} from "../../domain/earn/balance.ts";
 import {
   type ConfidentialValuation,
   type RevealedBalances as RevealedBalancesValues,
   fillConfidentialPosition,
   hasRevealedBalance,
-} from "#legacy/domain/earn/confidential-balance.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import type { Prices } from "#legacy/domain/finance/prices.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { RevealedBalances } from "#legacy/services/zama/revealed-balances.ts";
+} from "../../domain/earn/confidential-balance.ts";
+import type { EarnYieldWithProvider } from "../../domain/earn/yield-schema.ts";
+import type { Prices } from "../../domain/finance/prices.ts";
+import type { YieldId } from "../../domain/identity/identifiers.ts";
+import { RevealedBalances } from "../../services/zama/revealed-balances.ts";
 
 const Handles = Schema.ReadonlyMap(
   Schema.toType(ConfidentialHandle),

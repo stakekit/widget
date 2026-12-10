@@ -1,33 +1,32 @@
 import type BigNumber from "bignumber.js";
 
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
 import {
   getExitUnit,
   getSharesExitBalance,
   type SharesExitBalance,
-} from "#legacy/domain/earn/denomination.ts";
+} from "../../../domain/earn/denomination.ts";
 import {
   isForceMaxAmount,
   isYieldActionAmountEditable,
-} from "#legacy/domain/earn/stake.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getYieldActionArg } from "#legacy/domain/earn/yield.ts";
+} from "../../../domain/earn/stake.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldActionArg } from "../../../domain/earn/yield.ts";
 import {
   exactDecimal,
   truncateToTokenDecimals,
-} from "#legacy/domain/finance/exact.ts";
+} from "../../../domain/finance/exact.ts";
 import type {
   TokenAddress,
   WalletAddress,
-} from "#legacy/domain/identity/identifiers.ts";
+} from "../../../domain/identity/identifiers.ts";
 import {
   getSingleExitTokenSum,
   type PositionBalancesByType,
   type PositionTokenSum,
-} from "#legacy/domain/portfolio/positions.ts";
-import type { AdditionalAddresses } from "#legacy/domain/wallet/address.ts";
-import { fromAmountValue } from "#legacy/shared/lib/amount-value.ts";
-
+} from "../../../domain/portfolio/positions.ts";
+import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
+import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
 import { getYieldAmountConstraints } from "../../yield-entry/index.ts";
 import { resolvePositionDetailsExitReceiveTokenSelection } from "./exit-receive-token.ts";
 import { resolvePositionDetailsExitSubmission } from "./flow-actions.ts";

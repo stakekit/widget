@@ -1,12 +1,11 @@
 import { Array as EArray, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 import {
   type Presentable,
   toPresentable,
-} from "#legacy/shared/effect/async-result.ts";
-
+} from "../../../shared/effect/async-result.ts";
 import type { ActivityActionItem } from "./activity-action.ts";
 import {
   type ActivityFilter,

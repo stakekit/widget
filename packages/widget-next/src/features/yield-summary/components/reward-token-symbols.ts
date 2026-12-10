@@ -1,7 +1,6 @@
 import type { Html } from "effect/ui/html";
 
-import { type Token, tokenString } from "#legacy/domain/token/token.ts";
-
+import { type Token, tokenString } from "../../../domain/token/token.ts";
 import { TokenAvatar } from "../../../ui/index.ts";
 
 /**

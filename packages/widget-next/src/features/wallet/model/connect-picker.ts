@@ -1,15 +1,15 @@
 import { Effect, Option, Stream } from "effect";
 import type { Connector } from "wagmi";
 
-import { EvmChainIds } from "#legacy/domain/wallet/chain-ids.ts";
-import { evmChainGroup } from "#legacy/services/wallet/evm-chain-group.ts";
-import { isConnectorWithFilteredChains } from "#legacy/services/wallet/wallet-connectors.ts";
+import { EvmChainIds } from "../../../domain/wallet/chain-ids.ts";
+import { evmChainGroup } from "../../../services/wallet/evm-chain-group.ts";
+import { isConnectorWithFilteredChains } from "../../../services/wallet/wallet-connectors.ts";
 import {
   type ConnectorWithWalletDetails,
   type WalletAvailability,
   type WalletChainGroup,
   walletAvailabilityKey,
-} from "#legacy/services/wallet/wallet-descriptors.ts";
+} from "../../../services/wallet/wallet-descriptors.ts";
 
 type ConnectPickerWalletAction =
   | Readonly<{ _tag: "Connect" }>

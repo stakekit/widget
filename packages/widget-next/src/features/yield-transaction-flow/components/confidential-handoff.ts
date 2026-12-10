@@ -11,19 +11,18 @@ import { Command } from "effect/ui";
 import {
   type DirectTransaction,
   getDirectTransactionFallbackGas,
-} from "#legacy/domain/action/direct-transaction.ts";
-import { YieldAction } from "#legacy/domain/earn/action-models.ts";
+} from "../../../domain/action/direct-transaction.ts";
+import { YieldAction } from "../../../domain/earn/action-models.ts";
 import {
   type ConfidentialPreparation,
   getConfidentialOperatorGrants,
   getConfidentialPlannedSteps,
-} from "#legacy/domain/earn/confidential-vault.ts";
-import { fromBaseUnits } from "#legacy/domain/finance/base-units.ts";
-import { Token } from "#legacy/domain/token/token.ts";
-import { EvmRpc } from "#legacy/services/evm-rpc/evm-rpc.ts";
-import type { DirectTransactionLedger } from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-import { ZamaService } from "#legacy/services/zama/zama-service.ts";
-
+} from "../../../domain/earn/confidential-vault.ts";
+import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
+import { Token } from "../../../domain/token/token.ts";
+import { EvmRpc } from "../../../services/evm-rpc/evm-rpc.ts";
+import type { DirectTransactionLedger } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import { ZamaService } from "../../../services/zama/zama-service.ts";
 import type { ExecutionSource } from "../model/workflow-input.ts";
 import { ExecutionSourceSchema, LedgerSchema } from "./execution-schemas.ts";
 

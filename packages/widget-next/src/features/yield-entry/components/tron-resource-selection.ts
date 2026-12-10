@@ -1,10 +1,9 @@
 import { Schema } from "effect";
 import type { Html } from "effect/ui/html";
 
-import { TronResource } from "#legacy/domain/earn/tron-resource.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getYieldActionArg } from "#legacy/domain/earn/yield.ts";
-
+import { TronResource } from "../../../domain/earn/tron-resource.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldActionArg } from "../../../domain/earn/yield.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { Select, Stack, Text } from "../../../ui/index.ts";
 

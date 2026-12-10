@@ -8,15 +8,14 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { TrackingService } from "#legacy/services/tracking/tracking-service.ts";
-import { walletChainIcon } from "#legacy/services/wallet/wallet-chain-icons.ts";
-import { WalletChainSelection } from "#legacy/services/wallet/wallet-chain-selection.ts";
-import { shouldShowDisconnect } from "#legacy/services/wallet/wallet-connectors.ts";
-import type { Chain } from "#legacy/services/wallet/wallet-descriptors.ts";
-import { WalletModal } from "#legacy/services/wallet/wallet-modal.ts";
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
-
+import { TrackingService } from "../../../services/tracking/tracking-service.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { walletChainIcon } from "../../../services/wallet/wallet-chain-icons.ts";
+import { WalletChainSelection } from "../../../services/wallet/wallet-chain-selection.ts";
+import { shouldShowDisconnect } from "../../../services/wallet/wallet-connectors.ts";
+import type { Chain } from "../../../services/wallet/wallet-descriptors.ts";
+import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
+import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import {
   Box,
   Notice,

@@ -1,12 +1,12 @@
 import type BigNumber from "bignumber.js";
 
-import type { ActionSimulation } from "#legacy/domain/earn/action-models.ts";
-import { stakeTokenSameAsGasToken } from "#legacy/domain/earn/stake.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { exactZero } from "#legacy/domain/finance/exact.ts";
-import { getTokenPriceInUSD } from "#legacy/domain/finance/price.ts";
-import type { Prices } from "#legacy/domain/finance/prices.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
+import type { ActionSimulation } from "../../../domain/earn/action-models.ts";
+import { stakeTokenSameAsGasToken } from "../../../domain/earn/stake.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { exactZero } from "../../../domain/finance/exact.ts";
+import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
+import type { Prices } from "../../../domain/finance/prices.ts";
+import type { Token } from "../../../domain/token/token.ts";
 
 /** What an amount's action is estimated to cost the network, in its gas token. */
 type NetworkFeeEstimate = Readonly<{

@@ -1,13 +1,12 @@
-import type { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import type { WalletNetwork } from "#legacy/domain/wallet/network.ts";
+import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import type { WalletNetwork } from "../../../domain/wallet/network.ts";
 import {
   sameWalletScopeOwner,
   walletScopeOwnerKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-import type { InitParams } from "#legacy/services/wallet/init-params.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
+} from "../../../domain/wallet/wallet-scope.ts";
+import type { InitParams } from "../../../services/config/init-params.ts";
+import { walletScopeFromState } from "../../../services/wallet/wallet-scope-adapter.ts";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 import {
   clearEarnEntryAmounts,
   type EarnEntryState,

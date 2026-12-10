@@ -1,9 +1,9 @@
 import { Context, Effect, Layer } from "effect";
 
 import type {
-  trackEventMap,
-  trackPageMap,
-} from "#legacy/services/tracking/types.ts";
+  SKTrackEvent,
+  SKTrackPage,
+} from "../../domain/tracking/contract.ts";
 
 /** A Host Configuration value the widget ignored, rejected or dropped. */
 export type ConfigurationIssue = Readonly<{
@@ -11,29 +11,6 @@ export type ConfigurationIssue = Readonly<{
   path: string;
   message: string;
 }>;
-
-/**
- * Declared in the old tracking map but never sent; this major removes them
- * from the public event names (spec §2).
- */
-const neverSentTrackEvents = [
-  "Import validator modal opened",
-  "Transaction not confirmed",
-  "Validator imported",
-  "Yield selected",
-  "system/initToken",
-  "system/initYield",
-] as const;
-
-type NeverSentTrackEvent = (typeof neverSentTrackEvents)[number];
-
-type TrackEvent = (typeof trackEventMap)[keyof typeof trackEventMap];
-
-type SentTrackEvent = Exclude<TrackEvent, NeverSentTrackEvent>;
-
-/** A tracking event `yield-track` carries; the never-sent ones are not. */
-export const isSentTrackEvent = (event: TrackEvent): event is SentTrackEvent =>
-  !neverSentTrackEvents.some((neverSent) => neverSent === event);
 
 export type ChainState = Readonly<{
   selectedChainId: number;
@@ -48,11 +25,11 @@ export type ChainState = Readonly<{
 export type HostEventDetails = {
   /** Today's tracking event display names and properties. */
   "yield-track": Readonly<{
-    event: SentTrackEvent;
+    event: SKTrackEvent;
     properties: Readonly<Record<string, unknown>>;
   }>;
   "yield-page-view": Readonly<{
-    page: (typeof trackPageMap)[keyof typeof trackPageMap];
+    page: SKTrackPage;
     properties: Readonly<Record<string, unknown>>;
   }>;
   "yield-mount-animation-complete": null;
@@ -95,11 +72,6 @@ export class HostEvents extends Context.Service<
       type: K,
       detail: HostEventDetails[K]
     ) => Effect.Effect<void>;
-    /** `dispatch` for a synchronous callback, such as the legacy tracking sink. */
-    readonly dispatchUnsafe: <K extends HostEventType>(
-      type: K,
-      detail: HostEventDetails[K]
-    ) => void;
   }
 >()("@stakekit/widget-next/services/host-events/HostEvents") {
   /** Dispatches on `target`, the element of this Widget Instance. */
@@ -109,8 +81,6 @@ export class HostEvents extends Context.Service<
       HostEvents.of({
         dispatch: (type, detail) =>
           Effect.sync(() => dispatchHostEvent(target, type, detail)),
-        dispatchUnsafe: (type, detail) =>
-          dispatchHostEvent(target, type, detail),
       })
     );
   }

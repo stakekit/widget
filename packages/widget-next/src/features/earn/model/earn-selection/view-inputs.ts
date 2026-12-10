@@ -1,12 +1,11 @@
 import type { AsyncResult } from "effect/reactivity/AsyncResult";
 
-import type { YieldCategory } from "#legacy/domain/earn/contract.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import type { ValidatorsConfig } from "#legacy/domain/earn/yield.ts";
-import type { Network } from "#legacy/domain/network/network.ts";
-import type { PositionsData } from "#legacy/domain/portfolio/positions.ts";
-
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import type { EarnValidator } from "../../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import type { ValidatorsConfig } from "../../../../domain/earn/yield.ts";
+import type { Network } from "../../../../domain/network/network.ts";
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
 import type { EarnCatalogError, EarnTokenOption } from "./types.ts";
 
 export type EarnResourceResult<A> = AsyncResult<A, EarnCatalogError>;

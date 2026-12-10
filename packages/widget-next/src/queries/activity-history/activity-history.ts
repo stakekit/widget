@@ -1,27 +1,23 @@
 import { DateTime, Effect, Option, Schema } from "effect";
 import { Query } from "effect/ui";
 
-import { isActivityActionOwnedByScope } from "#legacy/domain/activity/action-capabilities.ts";
-import { ActivityActionsQuery } from "#legacy/domain/activity/query.ts";
-import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
-import {
-  BorrowNetwork,
-  isBorrowNetwork,
-} from "#legacy/domain/borrow/network.ts";
-import { BorrowActivityAction as BorrowAction } from "#legacy/domain/borrow/responses.ts";
-import { YieldAction } from "#legacy/domain/earn/action-models.ts";
-import { ActionId } from "#legacy/domain/identity/identifiers.ts";
+import { isActivityActionOwnedByScope } from "../../domain/activity/action-capabilities.ts";
+import { ActivityActionsQuery } from "../../domain/activity/query.ts";
+import { ActionId as BorrowActionId } from "../../domain/borrow/ids.ts";
+import { BorrowNetwork, isBorrowNetwork } from "../../domain/borrow/network.ts";
+import { BorrowActivityAction as BorrowAction } from "../../domain/borrow/responses.ts";
+import { YieldAction } from "../../domain/earn/action-models.ts";
+import { ActionId } from "../../domain/identity/identifiers.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeKey,
   WalletScopeOwnerKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
+} from "../../domain/wallet/wallet-scope.ts";
 import {
   BorrowResourceSource,
   YieldResourceSource,
-} from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { getNextPageOffset } from "../../shared/pagination.ts";
 import {
   ApiReadError,

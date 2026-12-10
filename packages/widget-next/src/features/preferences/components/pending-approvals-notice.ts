@@ -1,7 +1,6 @@
 import type { Html } from "effect/ui/html";
 
-import type { HostProfile } from "#legacy/services/config/host-profile.ts";
-
+import type { HostProfile } from "../../../services/config/host-profile.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { Notice } from "../../../ui/index.ts";
 

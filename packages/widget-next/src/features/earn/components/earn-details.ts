@@ -3,13 +3,12 @@ import { AsyncResult } from "effect/reactivity";
 import { type Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   HistoryPeriod,
   type HistoryPoint,
-} from "#legacy/domain/portfolio/models.ts";
-
+} from "../../../domain/portfolio/models.ts";
 import {
   loadedCampaignsByYield,
   ProjectCampaigns,

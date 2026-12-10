@@ -1,11 +1,10 @@
 import { Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
-import { Market } from "#legacy/domain/borrow/market.ts";
-import { BorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import { BorrowResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+import { Market } from "../../domain/borrow/market.ts";
+import { BorrowNetwork } from "../../domain/borrow/network.ts";
+import { BorrowResourceSource } from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { API_MAX_PAGE_SIZE, loadAllPages } from "../../shared/pagination.ts";
 import { BorrowReadError, borrowRead } from "../borrow-resource-error.ts";
 

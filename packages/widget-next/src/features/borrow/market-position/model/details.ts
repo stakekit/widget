@@ -4,24 +4,23 @@ import type { TFunction } from "i18next";
 import {
   deriveMarketPositionOverview,
   type MarketPosition,
-} from "#legacy/domain/borrow/market-position.ts";
-import { deriveMarketRiskLimits } from "#legacy/domain/borrow/market-risk.ts";
-import type { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
+} from "../../../../domain/borrow/market-position.ts";
+import { deriveMarketRiskLimits } from "../../../../domain/borrow/market-risk.ts";
+import type { BorrowPositionActionKey } from "../../../../domain/borrow/position-action-key.ts";
 import {
   classifyRiskBand,
   liquidationPriceDrop,
   type RiskBand,
-} from "#legacy/domain/borrow/risk-band.ts";
-import { toBorrowNetworkToken } from "#legacy/domain/borrow/token.ts";
-import { formatNetworkName } from "#legacy/shared/lib/formatters.ts";
+} from "../../../../domain/borrow/risk-band.ts";
+import { toBorrowNetworkToken } from "../../../../domain/borrow/token.ts";
+import { formatNetworkName } from "../../../../shared/lib/formatters.ts";
 import {
   formatPercent,
   formatRoundedPercent,
   formatTokenAmount,
   formatUsd,
   unavailableFigure,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../../shared/lib/number-format.ts";
 import {
   formatBorrowProviderName,
   formatHealthFactor,

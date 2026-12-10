@@ -2,10 +2,9 @@ import type { DateTime } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import {
   ExternalLink,

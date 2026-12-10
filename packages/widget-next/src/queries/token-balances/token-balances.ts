@@ -1,11 +1,10 @@
 import { Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
-import { TokenBalance } from "#legacy/domain/finance/models.ts";
-import { WalletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { LegacyResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+import { TokenBalance } from "../../domain/finance/models.ts";
+import { WalletScopeOwnerKey } from "../../domain/wallet/wallet-scope.ts";
+import { LegacyResourceSource } from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { ApiReadError, WalletScopeOwnerArgs } from "../conventions.ts";
 
 /**

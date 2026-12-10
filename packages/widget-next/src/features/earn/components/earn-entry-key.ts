@@ -1,13 +1,12 @@
 import { Schema, Stream } from "effect";
 import { Component, Subscription } from "effect/ui";
 
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletNetwork } from "#legacy/domain/wallet/network.ts";
+import { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import { WalletNetwork } from "../../../domain/wallet/network.ts";
 import {
   type WidgetDomainEvent,
   WidgetDomainEvents,
-} from "#legacy/services/events/widget-domain-events.ts";
-
+} from "../../../services/events/widget-domain-events.ts";
 import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
 import type { EarnEntryIntent } from "../model/earn-selection/types.ts";
 

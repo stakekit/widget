@@ -3,9 +3,8 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { CampaignId } from "#legacy/domain/identity/identifiers.ts";
-
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { CampaignId } from "../../../domain/identity/identifiers.ts";
 import {
   CampaignPayouts,
   campaignPayouts,

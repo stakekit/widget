@@ -4,31 +4,30 @@ import { Result, Schema } from "effect";
 import {
   PendingActionStateKey,
   preparePendingActionCommand,
-} from "#legacy/domain/action/action-command.ts";
+} from "../../../domain/action/action-command.ts";
 import {
   isPendingActionValidatorAddressesRequired,
   isRedelegation,
-} from "#legacy/domain/action/pending-action.ts";
-import type { PendingAction } from "#legacy/domain/earn/action-models.ts";
-import type { EarnBalance } from "#legacy/domain/earn/balance.ts";
+} from "../../../domain/action/pending-action.ts";
+import type { PendingAction } from "../../../domain/earn/action-models.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
 import {
   type EarnValidator,
   getMaxSelectedValidators,
-} from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getTokenPriceInUSD } from "#legacy/domain/finance/price.ts";
-import type { Prices } from "#legacy/domain/finance/prices.ts";
+} from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
+import type { Prices } from "../../../domain/finance/prices.ts";
 import {
   ValidatorAddress,
   type WalletAddress,
-} from "#legacy/domain/identity/identifiers.ts";
+} from "../../../domain/identity/identifiers.ts";
 import {
   getBalanceValidators,
   type PositionBalancesByType,
-} from "#legacy/domain/portfolio/positions.ts";
-import type { AdditionalAddresses } from "#legacy/domain/wallet/address.ts";
-import { fromAmountValue } from "#legacy/shared/lib/amount-value.ts";
-
+} from "../../../domain/portfolio/positions.ts";
+import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
+import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
 import { getYieldEntryPriceToken } from "../../yield-entry/index.ts";
 import { pendingActionNeedsValidatorSelection } from "./flow-actions.ts";
 import { getPendingActionCards } from "./pending-action-cards.ts";

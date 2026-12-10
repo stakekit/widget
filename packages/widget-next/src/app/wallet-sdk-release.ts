@@ -2,7 +2,7 @@ import { Effect, Layer, Predicate } from "effect";
 import type { Config } from "wagmi";
 import { getConnectors } from "wagmi/actions";
 
-import { WalletService } from "#legacy/services/wallet/wallet-service.ts";
+import { WalletService } from "../services/wallet/wallet-service.ts";
 
 /** A provider with its own event emitter, as WalletConnect's is. */
 const hasEvents = (

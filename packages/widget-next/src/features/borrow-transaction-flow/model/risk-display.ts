@@ -1,10 +1,9 @@
 import type BigNumber from "bignumber.js";
 import type { TFunction } from "i18next";
 
-import type { RiskBand } from "#legacy/domain/borrow/risk-band.ts";
-import { toRepresentationNumber } from "#legacy/domain/finance/exact.ts";
-import { formatPercent } from "#legacy/shared/lib/number-format.ts";
-
+import type { RiskBand } from "../../../domain/borrow/risk-band.ts";
+import { toRepresentationNumber } from "../../../domain/finance/exact.ts";
+import { formatPercent } from "../../../shared/lib/number-format.ts";
 import { formatLtv } from "../../borrow-presentation/index.ts";
 
 /**

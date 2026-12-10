@@ -19,23 +19,22 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { YieldAction } from "#legacy/domain/earn/action-models.ts";
-import type { ConfidentialPreparation } from "#legacy/domain/earn/confidential-vault.ts";
-import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
+import { YieldAction } from "../../../domain/earn/action-models.ts";
+import type { ConfidentialPreparation } from "../../../domain/earn/confidential-vault.ts";
+import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeKey,
-} from "#legacy/domain/wallet/wallet-scope.ts";
+} from "../../../domain/wallet/wallet-scope.ts";
+import { yieldRoutes } from "../../../services/navigation/routes.ts";
+import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
 import {
   isTransactionWorkflowLeaveGuarded,
   makeDirectTransactionLedger,
   type TransactionWorkflowState,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-import { isHostExternalProvider } from "#legacy/services/wallet/external-provider-connector-id.ts";
-import type { NormalizedWalletState } from "#legacy/services/wallet/wallet-state.ts";
-
-import { yieldRoutes } from "../../../services/navigation/routes.ts";
-import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
+} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 import { ErrorState, Spinner, Stack } from "../../../ui/index.ts";
 import { PendingApprovalsNotice } from "../../preferences/views.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";

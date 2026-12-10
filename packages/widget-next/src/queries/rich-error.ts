@@ -30,8 +30,7 @@ import { Cause, Effect, Option, Schema } from "effect";
 import type { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
-import { ApiRequestError } from "#legacy/services/api/resource-sources.ts";
-
+import { ApiRequestError } from "../services/api/resource-sources.ts";
 import { RichErrorService } from "../services/errors/rich-error-service.ts";
 
 const isApiRequestError = Schema.is(ApiRequestError);

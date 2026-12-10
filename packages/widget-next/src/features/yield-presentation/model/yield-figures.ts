@@ -4,12 +4,11 @@ import type { TFunction } from "i18next";
 import {
   getEffectiveYieldRewardRateDetails,
   type SelectedValidators,
-} from "#legacy/domain/earn/reward-rate.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import { getYieldTvl, getYieldTvlUsd } from "#legacy/domain/earn/yield.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-import { formatCompactNumber } from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldTvl, getYieldTvlUsd } from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import { formatCompactNumber } from "../../../shared/lib/number-format.ts";
 import {
   formatMeaningfulCompactUsd,
   formatRateTypeLabel,

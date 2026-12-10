@@ -4,9 +4,8 @@ import { Query } from "effect/ui";
 import {
   ActionCommand,
   ActionSimulation as ActionSimulationResult,
-} from "#legacy/domain/earn/action-models.ts";
-import { YieldResourceSource } from "#legacy/services/api/resource-sources.ts";
-
+} from "../../domain/earn/action-models.ts";
+import { YieldResourceSource } from "../../services/api/resource-sources.ts";
 import { ApiInputReadError } from "../conventions.ts";
 
 /**

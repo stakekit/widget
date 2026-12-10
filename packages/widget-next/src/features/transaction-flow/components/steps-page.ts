@@ -1,12 +1,11 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { TransactionHash } from "#legacy/domain/identity/identifiers.ts";
+import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import type {
   TransactionPhaseProgress,
   TransactionWorkflowError,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
+} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { Button, Stack, Text } from "../../../ui/index.ts";
 import { LeaveConfirmationDialog } from "../../leave-confirmation/views.ts";

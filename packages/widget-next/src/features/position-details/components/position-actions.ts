@@ -15,21 +15,21 @@ import { toLowerCase } from "effect/String";
 import { Command, Component, Route, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { PendingActionStateKey } from "#legacy/domain/action/action-command.ts";
-import { getPendingActionLabelContext } from "#legacy/domain/action/pending-action.ts";
-import { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
-import { isCampaignRewardsBalance } from "#legacy/domain/earn/campaign-rewards.ts";
-import { isEncryptedBalance } from "#legacy/domain/earn/confidential-vault.ts";
+import { PendingActionStateKey } from "../../../domain/action/action-command.ts";
+import { getPendingActionLabelContext } from "../../../domain/action/pending-action.ts";
+import { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
+import { isCampaignRewardsBalance } from "../../../domain/earn/campaign-rewards.ts";
+import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
 import {
   getConfidentialAssetToken,
   getConfidentialChainId,
   isConfidentialYield,
-} from "#legacy/domain/earn/confidential.ts";
-import { getPendingActionReturn } from "#legacy/domain/earn/denomination.ts";
-import { getKycProviderName } from "#legacy/domain/earn/kyc.ts";
-import { TronResource } from "#legacy/domain/earn/tron-resource.ts";
-import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+} from "../../../domain/earn/confidential.ts";
+import { getPendingActionReturn } from "../../../domain/earn/denomination.ts";
+import { getKycProviderName } from "../../../domain/earn/kyc.ts";
+import { TronResource } from "../../../domain/earn/tron-resource.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   getValidatorPolicyListing,
@@ -37,24 +37,14 @@ import {
   isYieldValidatorSelectionRequired,
   rankedEligibleValidators,
   type ValidatorsConfig,
-} from "#legacy/domain/earn/yield.ts";
-import { TokenAddress, YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { findNonEarningValidator } from "#legacy/domain/portfolio/position-callout.ts";
+} from "../../../domain/earn/yield.ts";
+import { TokenAddress, YieldId } from "../../../domain/identity/identifiers.ts";
+import { findNonEarningValidator } from "../../../domain/portfolio/position-callout.ts";
 import {
   BalanceDataKey,
   getBalanceValidators,
-} from "#legacy/domain/portfolio/positions.ts";
-import { Token, tokenString } from "#legacy/domain/token/token.ts";
-import { config } from "#legacy/shared/config/widget-defaults.ts";
-import { toPresentable } from "#legacy/shared/effect/async-result.ts";
-import { amountSeparators } from "#legacy/shared/lib/amount-value.ts";
-import { humanizeEnumValue } from "#legacy/shared/lib/formatters.ts";
-import {
-  formatNumber,
-  formatTokenAmount,
-  formatUsd,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../domain/portfolio/positions.ts";
+import { Token, tokenString } from "../../../domain/token/token.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
 import {
   type ApiInputReadError,
@@ -78,6 +68,15 @@ import {
 import { YieldKycStatus } from "../../../queries/yield-insights/yield-insights.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { config } from "../../../shared/config/widget-defaults.ts";
+import { toPresentable } from "../../../shared/effect/async-result.ts";
+import { amountSeparators } from "../../../shared/lib/amount-value.ts";
+import { humanizeEnumValue } from "../../../shared/lib/formatters.ts";
+import {
+  formatNumber,
+  formatTokenAmount,
+  formatUsd,
+} from "../../../shared/lib/number-format.ts";
 import {
   ActionCard,
   AmountPanel,

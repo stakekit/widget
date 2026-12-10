@@ -3,11 +3,11 @@ import type { DateTime } from "effect";
 import type {
   CampaignRewardsStage,
   WalletCampaignRewards,
-} from "#legacy/domain/earn/campaign-rewards.ts";
+} from "../../../domain/earn/campaign-rewards.ts";
 import type {
   CampaignLifecycle,
   YieldCampaign,
-} from "#legacy/domain/earn/campaign.ts";
+} from "../../../domain/earn/campaign.ts";
 
 /** A position's Campaign rewards once they have loaded. */
 export type ReadyCampaignRewardsView = {

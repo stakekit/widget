@@ -10,23 +10,17 @@ import { DateTime, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type { Query } from "effect/ui";
 
-import type { BorrowPositions } from "#legacy/domain/borrow/borrow-positions.ts";
-import { isBorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import type { EarnPosition } from "#legacy/domain/earn/balance.ts";
+import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
+import { isBorrowNetwork } from "../../../domain/borrow/network.ts";
+import type { EarnPosition } from "../../../domain/earn/balance.ts";
 import {
   getDisplayedCampaign,
   type YieldCampaign,
-} from "#legacy/domain/earn/campaign.ts";
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-import { toPositionsData } from "#legacy/domain/portfolio/positions.ts";
-import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-import {
-  type Presentable,
-  toPresentable,
-} from "#legacy/shared/effect/async-result.ts";
-
+} from "../../../domain/earn/campaign.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
+import { toPositionsData } from "../../../domain/portfolio/positions.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import { BorrowMarkets } from "../../../queries/borrow-markets/borrow-markets.ts";
 import {
   BorrowPositionData,
@@ -60,7 +54,12 @@ import {
 } from "../../../queries/yield-directory/yield-directory.ts";
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
-import type { WidgetConfig } from "../../../services/config/widget-config.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
+import { walletScopeFromState } from "../../../services/wallet/wallet-scope-adapter.ts";
+import {
+  type Presentable,
+  toPresentable,
+} from "../../../shared/effect/async-result.ts";
 import {
   type PositionCampaignRow,
   positionCampaignRow,

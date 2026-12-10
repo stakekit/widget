@@ -1,16 +1,15 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import { MarketId, TokenId } from "#legacy/domain/borrow/ids.ts";
-import type { Market } from "#legacy/domain/borrow/market.ts";
-import { BorrowNetwork } from "#legacy/domain/borrow/network.ts";
-import type { TokenBalance } from "#legacy/domain/finance/models.ts";
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
+import { MarketId, TokenId } from "../../../../domain/borrow/ids.ts";
+import type { Market } from "../../../../domain/borrow/market.ts";
+import { BorrowNetwork } from "../../../../domain/borrow/network.ts";
+import type { TokenBalance } from "../../../../domain/finance/models.ts";
+import { WalletAddress } from "../../../../domain/identity/identifiers.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
-} from "#legacy/domain/wallet/wallet-scope.ts";
-
+} from "../../../../domain/wallet/wallet-scope.ts";
 import type { BorrowReadError } from "../../../../queries/borrow-resource-error.ts";
 import type { ApiReadError } from "../../../../queries/conventions.ts";
 import type { BorrowOwner } from "../../positions/index.ts";

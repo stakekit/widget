@@ -5,10 +5,9 @@ import {
   getCampaignRewardsStage,
   getYieldCampaignRewards,
   type WalletCampaignRewards,
-} from "#legacy/domain/earn/campaign-rewards.ts";
-import type { YieldCampaign } from "#legacy/domain/earn/campaign.ts";
-import type { YieldId } from "#legacy/domain/identity/identifiers.ts";
-
+} from "../../../domain/earn/campaign-rewards.ts";
+import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import type { PositionCampaignRow } from "./campaign-rewards-view.ts";
 import type { YieldCampaignView } from "./yield-campaign-view.ts";
 

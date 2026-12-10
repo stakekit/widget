@@ -1,11 +1,10 @@
-import type { ActionMetadata } from "#legacy/domain/borrow/action.ts";
-import type { RiskGateBlockReason } from "#legacy/domain/borrow/risk-gate.ts";
-import { exactDecimal } from "#legacy/domain/finance/exact.ts";
-
 import type {
   BorrowReview,
   BorrowReviewSummary,
 } from "../../../domain/borrow-flow/review-intake.ts";
+import type { ActionMetadata } from "../../../domain/borrow/action.ts";
+import type { RiskGateBlockReason } from "../../../domain/borrow/risk-gate.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
 
 type BorrowTransactionFlowSummary = typeof BorrowReviewSummary.Type;
 

@@ -1,10 +1,10 @@
 import type { TFunction } from "i18next";
 
-import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   type ExtendedYieldType,
   getExtendedYieldType,
-} from "#legacy/domain/earn/yield.ts";
+} from "../../../domain/earn/yield.ts";
 
 type YieldTypeLabels = {
   readonly title: string;

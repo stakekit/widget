@@ -2,16 +2,15 @@ import type BigNumber from "bignumber.js";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { CollateralToken } from "#legacy/domain/borrow/collateral-token.ts";
-import type { Integration } from "#legacy/domain/borrow/integration.ts";
-import type { Market } from "#legacy/domain/borrow/market.ts";
-import { toBorrowNetworkToken } from "#legacy/domain/borrow/token.ts";
-import { exactZero } from "#legacy/domain/finance/exact.ts";
-import { formatNetworkName } from "#legacy/shared/lib/formatters.ts";
-import { formatAddress } from "#legacy/shared/lib/general.ts";
-
-import type { WidgetConfig } from "../../../../services/config/widget-config.ts";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
+import type { Integration } from "../../../../domain/borrow/integration.ts";
+import type { Market } from "../../../../domain/borrow/market.ts";
+import { toBorrowNetworkToken } from "../../../../domain/borrow/token.ts";
+import { exactZero } from "../../../../domain/finance/exact.ts";
+import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
+import { formatNetworkName } from "../../../../shared/lib/formatters.ts";
+import { formatAddress } from "../../../../shared/lib/general.ts";
 import {
   AssetHeader,
   DetailList,

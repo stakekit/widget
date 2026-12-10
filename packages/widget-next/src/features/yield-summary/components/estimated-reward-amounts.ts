@@ -1,8 +1,7 @@
 import type { Html } from "effect/ui/html";
 
-import { unavailableFigure } from "#legacy/shared/lib/number-format.ts";
-
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { unavailableFigure } from "../../../shared/lib/number-format.ts";
 import { Stack, Text } from "../../../ui/index.ts";
 
 /** An estimated reward in the reward token and, when priced, in USD. */

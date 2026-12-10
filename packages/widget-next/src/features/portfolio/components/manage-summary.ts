@@ -5,8 +5,7 @@ import {
   formatPercent,
   formatUsd,
   unavailableFigure,
-} from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../shared/lib/number-format.ts";
 import { Card, Metric, Skeleton, Stack, Text } from "../../../ui/index.ts";
 import type {
   ManageSummary as Summary,

@@ -1,4 +1,4 @@
-import { isWalletRejection } from "#legacy/services/wallet/wallet-cancellation.ts";
+import { isWalletRejection } from "../../../services/wallet/wallet-cancellation.ts";
 
 /**
  * Why a transaction did not go through, as a receipt says it in words. A

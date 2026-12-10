@@ -8,10 +8,9 @@ import {
   getCampaignQualificationState,
   type CampaignRewardsStage,
   getCampaignRewardsAmounts,
-} from "#legacy/domain/earn/campaign-rewards.ts";
-import type { Token } from "#legacy/domain/token/token.ts";
-import { formatTokenAmountWithSymbol } from "#legacy/shared/lib/number-format.ts";
-
+} from "../../../domain/earn/campaign-rewards.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import { formatTokenAmountWithSymbol } from "../../../shared/lib/number-format.ts";
 import { formatCampaignDate } from "./campaign-copy.ts";
 import type {
   PositionCampaignRow,

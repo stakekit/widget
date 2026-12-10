@@ -2,21 +2,20 @@ import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
-import { BorrowAccountSnapshot } from "#legacy/domain/borrow/borrow-account-snapshot.ts";
+import { BorrowAccountSnapshot } from "../../domain/borrow/borrow-account-snapshot.ts";
 import {
   type BorrowPositions,
   deriveBorrowPositions,
-} from "#legacy/domain/borrow/borrow-positions.ts";
-import { Integration } from "#legacy/domain/borrow/integration.ts";
-import type { Market } from "#legacy/domain/borrow/market.ts";
+} from "../../domain/borrow/borrow-positions.ts";
+import { Integration } from "../../domain/borrow/integration.ts";
+import type { Market } from "../../domain/borrow/market.ts";
 import {
   type BorrowNetwork,
   isBorrowNetwork,
-} from "#legacy/domain/borrow/network.ts";
-import { WalletScopeOwnerKey } from "#legacy/domain/wallet/wallet-scope.ts";
-import { BorrowResourceSource } from "#legacy/services/api/resource-sources.ts";
-import { resourceInvalidationKeys } from "#legacy/services/resource-invalidation.ts";
-
+} from "../../domain/borrow/network.ts";
+import { WalletScopeOwnerKey } from "../../domain/wallet/wallet-scope.ts";
+import { BorrowResourceSource } from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { BorrowIntegrations } from "../borrow-integrations/borrow-integrations.ts";
 import { BorrowReadError, borrowRead } from "../borrow-resource-error.ts";
 import { WalletScopeOwnerArgs } from "../conventions.ts";

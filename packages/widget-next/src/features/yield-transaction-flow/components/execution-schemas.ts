@@ -5,12 +5,11 @@
  */
 import { Schema } from "effect";
 
-import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
+import { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import type {
   DirectTransactionLedger,
   TransactionWorkflowState,
-} from "#legacy/services/transaction-workflow/transaction-workflow-model.ts";
-
+} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import type { ExecutionSubject } from "../model/execution-view.ts";
 import type { ExecutionSource } from "../model/workflow-input.ts";
 

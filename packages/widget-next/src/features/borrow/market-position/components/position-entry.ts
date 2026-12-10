@@ -2,14 +2,13 @@ import { Schema, Stream } from "effect";
 import { Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { WalletAddress } from "#legacy/domain/identity/identifiers.ts";
-import { WalletNetwork } from "#legacy/domain/wallet/network.ts";
+import { WalletAddress } from "../../../../domain/identity/identifiers.ts";
+import { WalletNetwork } from "../../../../domain/wallet/network.ts";
 import {
   type WidgetDomainEvent,
   WidgetDomainEvents,
-} from "#legacy/services/events/widget-domain-events.ts";
-import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
-
+} from "../../../../services/events/widget-domain-events.ts";
+import { walletScopeFromState } from "../../../../services/wallet/wallet-scope-adapter.ts";
 import { WalletKey } from "../../../wallet/views.ts";
 import {
   BorrowPositionIntent,
