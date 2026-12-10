@@ -224,6 +224,53 @@ So at 20 cycles about 3 MB of the growth is JIT warm-up and about 1 MB is
 WalletConnect's per-mount objects, over a first mount of about 20 MB: the
 × 1.28 above fails the × 1.10 limit on page state the widget does not own.
 
+## Run: stake flows measurable
+
+2026-12-10, commit `3bf7ec0818` on `yw/perf-stake-flows`; Chromium 159.0.8154.6, 4× CPU throttling; median of 10 runs per pass, 2 passes on the same builds; load average 5.5 → 3.7.
+
+### Gates
+
+| Gate                       | Measure                    | Old widget (pass 1) | widget-next (pass 1) | ratio (pass 1) | Old widget (pass 2) | widget-next (pass 2) | ratio (pass 2) | Limit        | Status |
+| -------------------------- | -------------------------- | ------------------- | -------------------- | -------------- | ------------------- | -------------------- | -------------- | ------------ | ------ |
+| 5 stake flows' heap growth | 5 stake flows: heap growth | 7.68 MB             | 6.92 MB              | 0.90           | 7.89 MB             | 6.41 MB              | 0.81           | ≤ old × 1.10 | pass   |
+
+### Recorded only
+
+| Measure                        | Old widget (pass 1) | widget-next (pass 1) | Old widget (pass 2) | widget-next (pass 2) |
+| ------------------------------ | ------------------- | -------------------- | ------------------- | -------------------- |
+| Page transition: Earn → Review | 340 ms              | 325 ms               | 348 ms              | 326 ms               |
+
+### Pass to pass
+
+Moved by 5% or more: widget-next 5 stake flows: heap growth.
+
+| Widget      | Measure                        | Pass 1  | Pass 2  | Difference |
+| ----------- | ------------------------------ | ------- | ------- | ---------- |
+| Old widget  | 5 stake flows: heap growth     | 7.68 MB | 7.89 MB | 2.8%       |
+| Old widget  | Page transition: Earn → Review | 340 ms  | 348 ms  | 2.3%       |
+| widget-next | 5 stake flows: heap growth     | 6.92 MB | 6.41 MB | 7.4%       |
+| widget-next | Page transition: Earn → Review | 325 ms  | 326 ms  | 0.4%       |
+
+### Stake flows: where the growth is
+
+Written by hand; a rerun with this label replaces it. Evidence from the same
+scripted-wallet page, unthrottled, heap after two forced collections after each
+of 12 flows, and heap snapshots after flows 2 and 12 (widget-next):
+
+- Most of the growth is the first flow: Review, Steps and Complete load and
+  build once (widget-next 24.3 → 30.9 MB, old 19.1 → 23.6 MB). From flow 1 to
+  flow 12 both grow about 0.2 MB per flow, with collections moving single
+  readings by ±1 MB.
+- No flow outlives the next: after flow 12 only flow 12's transaction hash is
+  in the heap, the query cache holds the same entries as after flow 2, and
+  Effect UI the same 66 component instances.
+- Of what grows between flows 2 and 12, about 1.8 MB is V8 compiled code (the
+  JIT warming up); the rest is the widget-next playground's event log (about six
+  `yield-*` entries per flow, at most 200 kept), the DevTools network buffer
+  the harness's request routing fills, and layout of the log's rows. The perf
+  probe's 30 s condition timers also kept closures alive until the probe
+  cleared them on success (fixed in the harness before this run).
+
 ## Sign-offs
 
 A gate is loosened only with the developer's sign-off, recorded here (spec §8).
