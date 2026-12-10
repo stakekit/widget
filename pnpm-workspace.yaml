@@ -96,6 +96,7 @@ catalog:
   "@types/react-dom": 19.3.0
   "@typescript/native": npm:typescript@7.0.2
   "@vitejs/plugin-react": ^6.3.1
+  "@vitejs/plugin-vue": ^6.1.1
   "@vitest/browser-playwright": 5.1.2
   "@wallet-standard/app": ^1.1.1
   "@wallet-standard/base": ^1.1.1
@@ -147,6 +148,10 @@ catalog:
   vitest: 5.1.2
   # Renders the React host pages of the widget's host-dialog tests.
   vitest-browser-react: ^2.3.0
+  # The Vue wrapper (packages/widget-vue) and the Vue example host (with-vue).
+  vue: ^3.5.47
+  # Type-checks the Vue wrapper's template type test and the Vue example host.
+  vue-tsc: ^3.4.0
   wagmi: 3.7.12
   yaml: ^2.9.1
 

@@ -45,8 +45,10 @@ pnpm add @stakekit/widget@^1
 | `@stakekit/widget/define`                      | Defines `<yield-widget>` when imported. Its types register the element in `HTMLElementTagNameMap`, so `document.querySelector("yield-widget")` is typed.                                                                                                                                                   |
 | `dist/yield-widget.js` (a file in the package) | The same as `/define`, as a file for a `<script type="module">` from a CDN. Its chunks load from beside it.                                                                                                                                                                                                |
 
-The package has no React peer dependency and ships no framework wrappers or
-React types.
+The package has no framework peer dependency. Typed components for React,
+Vue, Svelte and Angular ship as separate packages: `@stakekit/widget-react`,
+`@stakekit/widget-vue`, `@stakekit/widget-svelte` and
+`@stakekit/widget-angular`.
 
 Import `/define` (or call `defineYieldWidget()`) before your framework renders
 `<yield-widget>`. Once the element is defined, frameworks set your values as
@@ -307,8 +309,7 @@ sign it again.
 
 These snippets come from the example hosts in the widget repository, which
 the widget's checks build against the packed package and load in a browser.
-The Vue snippet was type-checked with `vue-tsc` and built against the same
-package. Each example connects a read-only demo wallet through
+Each example connects a read-only demo wallet through
 `externalProviders`, drives `switchChain` from a network picker beside the
 widget, and opens help from a `footer` button. Leave out what you do not
 need.
@@ -556,51 +557,36 @@ export class App {
 
 ### Vue
 
-Tell Vue's template compiler that `yield-widget` is a custom element, in
-`vite.config.ts`:
+Install the Vue component, `@stakekit/widget-vue`, beside the widget:
 
-```ts
-import vue from "@vitejs/plugin-vue";
-import { defineConfig } from "vite";
-
-export default defineConfig({
-  plugins: [
-    vue({
-      template: {
-        compilerOptions: {
-          // <yield-widget> is a custom element, not a Vue component.
-          isCustomElement: (tag) => tag === "yield-widget",
-        },
-      },
-    }),
-  ],
-});
+```sh
+pnpm add @stakekit/widget@^1 @stakekit/widget-vue
 ```
 
-Vue sets a bound value as a property when the defined element has one, and
-attaches `@yield-*` listeners to the events:
+`<YieldWidget>` renders `<yield-widget>` and defines it on import, so Vue
+needs no `isCustomElement` option. Its props are the configuration fields
+(typed, in camelCase or kebab-case), its events the `yield-*` events without
+the prefix, emitted with the event's `detail` (`@chain-state`, `@track`,
+`@page-view`, `@config-error`, …), its slots `#chain-picker` and `#footer`,
+and a template ref reaches `switchChain`, `openHelp` and `element`, the
+rendered `<yield-widget>`. `vue-tsc` checks all of them in your templates.
 
 ```vue
 <script setup lang="ts">
-// Defines <yield-widget> on import, before Vue renders it, so Vue sets the
-// Host Configuration as properties.
-import "@stakekit/widget/define";
 import {
   EvmChainIds,
   type SupportedSKChainIds,
-  type YieldWidgetElement,
-  type YieldWidgetEventMap,
+  type YieldWidgetEventDetails,
 } from "@stakekit/widget";
+import { YieldWidget } from "@stakekit/widget-vue";
 import { computed, ref, useTemplateRef } from "vue";
 
 import { demoWallet } from "./demo-wallet.ts";
 
-type ChainState = YieldWidgetEventMap["yield-chain-state"]["detail"];
-
 const apiKey = import.meta.env.VITE_API_KEY ?? "";
-const widget = useTemplateRef<YieldWidgetElement>("widget");
+const widget = useTemplateRef("widget");
 const walletChain = ref<SupportedSKChainIds>(EvmChainIds.Ethereum);
-const chainState = ref<ChainState | null>(null);
+const chainState = ref<YieldWidgetEventDetails["chainState"] | null>(null);
 // The host wallet follows the chain the widget switches it to.
 const wallet = computed(() =>
   demoWallet(walletChain.value, (chainId) => {
@@ -612,9 +598,6 @@ const selectNetwork = (event: Event) => {
   if (event.target instanceof HTMLSelectElement) {
     widget.value?.switchChain(Number(event.target.value));
   }
-};
-const log = (label: string, event: CustomEvent) => {
-  console.log(label, event.detail);
 };
 </script>
 
@@ -635,55 +618,34 @@ const log = (label: string, event: CustomEvent) => {
         </option>
       </select>
     </label>
-    <yield-widget
+    <YieldWidget
       ref="widget"
-      :apiKey="apiKey"
+      :api-key="apiKey"
       layout="dashboard"
       :appearance="{ colorScheme: 'dark' }"
-      :externalProviders="wallet"
-      @yield-chain-state="chainState = $event.detail"
-      @yield-track="log('track', $event)"
-      @yield-page-view="log('page view', $event)"
+      :external-providers="wallet"
+      @chain-state="chainState = $event"
+      @track="console.log('track', $event)"
+      @page-view="console.log('page view', $event)"
     >
-      <button
-        slot="footer"
-        type="button"
-        @click="widget?.openHelp('getInTouch')"
-      >
-        Contact support
-      </button>
-    </yield-widget>
+      <template #footer>
+        <button type="button" @click="widget?.openHelp('getInTouch')">
+          Contact support
+        </button>
+      </template>
+    </YieldWidget>
   </main>
 </template>
 ```
 
-To type `<yield-widget>` in templates (checked by `vue-tsc`), add this file to
-your app:
-
-```ts
-// Types `<yield-widget>` in Vue templates: its Host Configuration as
-// properties and its events as `@yield-*` listeners. The widget ships no Vue
-// types; copy this file into your app.
-import type {
-  YieldWidgetConfiguration,
-  YieldWidgetElement,
-  YieldWidgetEventMap,
-} from "@stakekit/widget";
-import type { EmitFn, HTMLAttributes, PublicProps } from "vue";
-
-declare module "vue" {
-  interface GlobalComponents {
-    "yield-widget": new () => YieldWidgetElement & {
-      $props: HTMLAttributes & Partial<YieldWidgetConfiguration> & PublicProps;
-      $emit: EmitFn<{
-        [Type in keyof YieldWidgetEventMap]: (
-          event: YieldWidgetEventMap[Type]
-        ) => void;
-      }>;
-    };
-  }
-}
-```
+Without the component, use the element directly: tell Vue's template
+compiler that `yield-widget` is a custom element
+(`vue({ template: { compilerOptions: { isCustomElement: (tag) => tag ===
+"yield-widget" } } })` in `vite.config.ts`), import
+`@stakekit/widget/define` before Vue renders it, bind the configuration in
+camelCase (`:apiKey`, `:externalProviders`, which Vue sets as properties),
+listen with `@yield-chain-state` and read `$event.detail`, and put
+`slot="footer"` on the footer content.
 
 ### Svelte
 

@@ -59,6 +59,14 @@ widget-svelte = [
   "!packages/widget-svelte/**/.DS_Store",
   "@group:workspace",
 ]
+# The Vue wrapper; it builds and tests against the built widget.
+widget-vue = [
+  "packages/widget-vue/{src,tests}/**",
+  "packages/widget-vue/*.{json,ts}",
+  "packages/widget-vue/.oxlintrc.json",
+  "!packages/widget-vue/**/.DS_Store",
+  "@group:workspace",
+]
 # The example hosts; they bundle the built widget.
 examples = [
   "packages/examples/*/{src,public}/**",
@@ -108,8 +116,14 @@ description = "Known advisories in the locked dependencies"
 run = "pnpm audit"
 
 [tasks.lint]
-description = "Formatting, widget and workflow lint"
-depends = ["lint:format", "lint:widget", "lint:widget-svelte", "lint:workflows"]
+description = "Formatting, widget, wrapper and workflow lint"
+depends = [
+  "lint:format",
+  "lint:widget",
+  "lint:widget-svelte",
+  "lint:widget-vue",
+  "lint:workflows",
+]
 
 [tasks.format]
 run = "pnpm exec oxfmt ."
@@ -119,10 +133,10 @@ run = "pnpm --recursive run clean"
 
 [tasks.build]
 description = "The package builds and their checks"
-depends = ["build:widget", "build:widget-svelte"]
+depends = ["build:widget", "build:widget-svelte", "build:widget-vue"]
 
 [tasks.test]
-description = "Widget unit, browser, dist, journey, example-host smoke and wrapper tests"
+description = "Widget unit, browser, dist, journey, wrapper and example-host smoke tests"
 depends = [
   "test:unit",
   "test:browser",
@@ -130,6 +144,7 @@ depends = [
   "test:journeys",
   "test:smoke",
   "test:widget-svelte",
+  "test:widget-vue",
 ]
 
 # The widget in Chromium against the old widget's figures recorded in

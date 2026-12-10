@@ -63,10 +63,15 @@ outputs = []
 # Builds the example hosts (`packages/examples`) against `dist` and loads
 # them in Chromium.
 ["test:smoke"]
-depends = ["build:widget", "build:widget-svelte"]
+depends = ["build:widget", "build:widget-svelte", "build:widget-vue"]
 wait_for = ["test:browser", "test:dist", "test:journeys"]
 run = "pnpm --filter @stakekit/widget test:smoke"
-sources = ["@group:widget", "@group:widget-svelte", "@group:examples"]
+sources = [
+  "@group:widget",
+  "@group:widget-svelte",
+  "@group:widget-vue",
+  "@group:examples",
+]
 outputs = []
 
 # @stakekit/widget-svelte: `.svelte` files and their types (`svelte-package`).
@@ -89,4 +94,27 @@ depends = ["build:widget"]
 wait_for = ["test:browser", "test:dist", "test:journeys", "test:smoke"]
 run = "pnpm --filter @stakekit/widget-svelte test"
 sources = ["@group:widget", "@group:widget-svelte"]
+outputs = []
+
+# @stakekit/widget-vue (packages/widget-vue): the Vue wrapper, built against
+# the widget's `dist`.
+["build:widget-vue"]
+depends = ["build:widget"]
+run = "pnpm --filter @stakekit/widget-vue build"
+sources = ["@group:widget-vue", "@group:widget-build"]
+outputs = ["packages/widget-vue/dist"]
+
+# oxlint and type checks, and vue-tsc over the template type test.
+["lint:widget-vue"]
+depends = ["build:widget"]
+run = "pnpm --filter @stakekit/widget-vue lint"
+sources = ["@group:widget-vue", "@group:widget-build"]
+outputs = []
+
+# Its Chromium tests against the real element, and its server render in Node.
+["test:widget-vue"]
+depends = ["build:widget"]
+wait_for = ["test:browser", "test:dist", "test:journeys"]
+run = "pnpm --filter @stakekit/widget-vue test"
+sources = ["@group:widget-vue", "@group:widget-build"]
 outputs = []

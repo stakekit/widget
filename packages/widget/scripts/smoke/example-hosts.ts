@@ -62,6 +62,11 @@ export const exampleHosts: ReadonlyArray<ExampleHost> = [
     installsWidget: true,
     serve: staticOutput("with-svelte", "dist"),
   }),
+  host("with-vue", "Vite and Vue (@stakekit/widget-vue)", {
+    apiKey: smokeApiKey,
+    installsWidget: true,
+    serve: staticOutput("with-vue", "dist"),
+  }),
   host("with-angular", "Angular", {
     apiKey: smokeApiKey,
     installsWidget: true,
