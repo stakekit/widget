@@ -26,6 +26,7 @@ import {
   type WalletConnectPresentation,
   WalletConnectPresentationPlatform,
 } from "./wallet-connect-presentation.ts";
+import { walletConnectStoragePrefixes } from "./wallet-storage.ts";
 
 export const WalletConnectNamespaceSchema = Schema.Literals([
   "solana",
@@ -655,7 +656,7 @@ const initSignClient = async (
 };
 
 const loadSignClient = sharedSignClients(initSignClient)(
-  "stakekit-walletconnect"
+  walletConnectStoragePrefixes.protocol
 );
 
 export class WalletConnectProtocolPlatform extends Context.Service<

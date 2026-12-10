@@ -41,6 +41,7 @@ import type { StellarWalletsKitPlatformService } from "../platform/stellar-walle
 import { walletConnectPageClients } from "../platform/wallet-connect-page-clients.ts";
 import type { WalletConnectPresentationPlatform } from "../platform/wallet-connect-presentation.ts";
 import type { WalletConnectProtocolPlatform } from "../platform/wallet-connect-protocol.ts";
+import { makeWagmiStorage } from "../platform/wallet-storage.ts";
 import { buildsEcosystemConnectors } from "./connector-mode.ts";
 import type { RunWalletEffect } from "./effect-runner.ts";
 import { getVariantNetworkUrl } from "./network-icon.ts";
@@ -445,7 +446,7 @@ export const buildWagmiConfig = (
           // The host owns external-provider connection state. Hydrating Wagmi's
           // persisted connector can restore a connector from another topology
           // before the external provider synchronizer establishes its connection.
-          storage: opts.externalProviders ? null : undefined,
+          storage: opts.externalProviders ? null : makeWagmiStorage(),
           connectors,
         }),
       catch: (cause) =>

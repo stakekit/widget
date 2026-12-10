@@ -15,6 +15,8 @@ type TonConnector = Connector & ExtraProps;
 
 export type StorageItem = {
   "ton.disconnected": boolean;
+  /** TonConnect's own session items, by the SDK's key. */
+  [key: `tonconnect:${string}`]: string;
 };
 
 export const isTonConnector = (

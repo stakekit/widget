@@ -24,6 +24,7 @@ import type {
   EvmProviderOptions,
   WalletConnectMetadata,
 } from "../../platform/wallet-connect-page-clients.ts";
+import { walletConnectStoragePrefixes } from "../../platform/wallet-storage.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 
 /** The provider events the connector listens to, with their argument. */
@@ -80,7 +81,7 @@ export type WalletConnectConnectorParameters = {
 };
 
 // EVM approvals share one provider, separate from other protocols.
-const storagePrefix = "clientTwo";
+const storagePrefix = walletConnectStoragePrefixes.evm;
 const namespace = "eip155";
 
 /**

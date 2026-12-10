@@ -1,4 +1,6 @@
 import {
+  type IStorage,
+  TonConnect,
   TonConnectUI,
   toUserFriendlyAddress,
   type Wallet,
@@ -46,10 +48,35 @@ const createTonConnector = (
   { runWalletEffect, tonConnectManifestUrl, walletModal }: TonConnectorOptions
 ) =>
   createConnector<unknown, ExtraProps, StorageItem>((config) => {
+    // TonConnect keeps its session in the widget's wagmi storage: by default
+    // it would share `ton-connect-storage_*` with a host's TonConnect, then
+    // restore and disconnect the host's wallet.
+    const storage = config.storage;
+    const memory = new Map<string, string>();
+    const tonConnectStorage: IStorage = storage
+      ? {
+          getItem: async (key) =>
+            (await storage.getItem(`tonconnect:${key}`)) ?? null,
+          removeItem: async (key) => {
+            await storage.removeItem(`tonconnect:${key}`);
+          },
+          setItem: async (key, value) => {
+            await storage.setItem(`tonconnect:${key}`, value);
+          },
+        }
+      : {
+          // Without wagmi storage nothing persists.
+          getItem: async (key) => memory.get(key) ?? null,
+          removeItem: async (key) => void memory.delete(key),
+          setItem: async (key, value) => void memory.set(key, value),
+        };
     const tonconnectUI = new TonConnectUI({
-      manifestUrl:
-        tonConnectManifestUrl ??
-        "https://dapp.stakek.it/tonconnect-manifest.json",
+      connector: new TonConnect({
+        manifestUrl:
+          tonConnectManifestUrl ??
+          "https://dapp.stakek.it/tonconnect-manifest.json",
+        storage: tonConnectStorage,
+      }),
       // TON Connect UI 6 lists Gram Wallet among the other wallets by default;
       // keep its own mobile button.
       uiPreferences: { withSecondaryButton: true },

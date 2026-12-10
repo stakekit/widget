@@ -4,6 +4,7 @@ import { mainnet } from "viem/chains";
 
 import { getProtocolChainIdentity } from "../../../../domain/wallet/network.ts";
 import { config } from "../../../../shared/config/widget-defaults.ts";
+import { walletConnectStoragePrefixes } from "./wallet-storage.ts";
 
 /**
  * WalletConnect clients for the page, shared by every Widget Instance it
@@ -177,7 +178,7 @@ const createPageAppKit = async (): Promise<AppKit> => {
   // integrations, and its `open()` no-ops while it sees their sessions.
   // Nothing connects through this provider.
   const universalProvider = await UniversalProvider.init({
-    customStoragePrefix: "stakekit-appkit-presentation",
+    customStoragePrefix: walletConnectStoragePrefixes.presentation,
     metadata,
     projectId: config.walletConnectV2.projectId,
   });

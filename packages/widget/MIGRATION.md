@@ -982,6 +982,12 @@ before the widget mounts:
   on its first enabled item, not on the selected one.
 - **Host wallet changes.** After the host disconnects its wallet and sets a
   new address, the widget no longer reopens the network dialog.
+- **Wallet sessions.** The widget keeps its wallet state under its own keys
+  (`sk-widget@1//wagmi.*` and its own WalletConnect and TonConnect storage),
+  apart from a wagmi, WalletConnect or TonConnect integration of your page.
+  So a wallet connected in 0.0.x is not reconnected after the upgrade: users
+  connect it once more. Disconnecting in the widget clears only the widget's
+  wallet storage; 0.0.x deleted every IndexedDB database of your origin.
 - **Page views** (`yield-page-view`):
   - each page view is reported once; 0.0.x reported every view after the
     first twice in a row;

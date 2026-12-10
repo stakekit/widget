@@ -218,10 +218,27 @@ desktop; a late result only changes the row's action.
 | ------------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `wc@2:*:stakekit-walletconnect`                  | WalletConnectProtocol       | Non-EVM WalletConnect sessions and pairings                                                                                                                                    |
 | `wc@2:*:stakekit-appkit-presentation`            | WalletConnectPresentation   | AppKit's inert provider; never holds a session                                                                                                                                 |
-| `wc@2:*:clientTwo`                               | EVM WalletConnect connector | EVM WalletConnect sessions                                                                                                                                                     |
+| `wc@2:*:stakekit-evm-walletconnect`              | EVM WalletConnect connector | EVM WalletConnect sessions                                                                                                                                                     |
 | `sk-widget@1//walletConnectSessions`             | WalletConnectProtocol       | Whether to load the SDK on the next page load                                                                                                                                  |
 | `sk-widget@1//walletConnectSessionOwner/<topic>` | WalletConnectProtocol       | Namespace the topic was proposed for (one key per topic, so tabs never overwrite each other); unowned sessions are never restored. Removed on disconnect, remote end or expiry |
-| `wagmi.*`                                        | wagmi and family connectors | Recent connector, per-family connection and disconnect markers                                                                                                                 |
+| `sk-widget@1//wagmi.*`                           | wagmi and family connectors | Recent connector, per-family connection and disconnect markers, and TonConnect's session (`tonconnect:*`)                                                                      |
+
+The `wc@2:*:<prefix>` entries live in WalletConnect's IndexedDB database
+(`WALLET_CONNECT_V2_INDEXED_DB`), which every WalletConnect client on the
+origin shares; the others are in localStorage. Each key or prefix is the
+widget's own (`platform/wallet-storage.ts`), so a host's wagmi,
+WalletConnect or TonConnect integration keeps its state apart. SDKs that take
+no namespace share theirs with the page and keep them: AppKit (`@appkit/*`),
+TON Connect UI (`ton-connect-ui_*`), Stellar Wallets Kit
+(`@StellarWalletsKit/*`), and WalletConnect's provider records
+(`wc@2:universal_provider:*`).
+
+Logout runs `WalletStorageCleanup` once the wallet is disconnected, to its end
+even when the disconnect unmounts the view that asked for it. It deletes the
+entries of each widget WalletConnect client that holds no session, and
+`sk-widget@1//wagmi.recentConnectorId`. The disconnect markers stay, so the
+wallet stays disconnected on the next page load; no other database or key is
+touched.
 
 ## Tests
 

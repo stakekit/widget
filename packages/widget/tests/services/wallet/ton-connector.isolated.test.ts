@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { Connector } from "@wagmi/core";
+import { type Connector, createStorage } from "@wagmi/core";
 import { Effect } from "effect";
 import { vi } from "vitest";
 
@@ -15,6 +15,12 @@ type ModalState =
     };
 
 type FakeWallet = { readonly account: { readonly address: string } };
+
+type SdkStorage = {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
+};
 
 /** Stands in for TonConnect's UI SDK, which renders its own modal. */
 const tonConnect = vi.hoisted(() => {
@@ -41,11 +47,21 @@ const tonConnect = vi.hoisted(() => {
     },
     statusListeners,
     modalListeners,
+    /** The options of each TonConnectUI made. */
+    uiOptions: [] as Array<{
+      readonly connector?: { readonly options: { storage: SdkStorage } };
+    }>,
   };
 });
 
 vi.mock("@tonconnect/ui", () => ({
+  TonConnect: class {
+    constructor(readonly options: unknown) {}
+  },
   TonConnectUI: class {
+    constructor(options: (typeof tonConnect.uiOptions)[number]) {
+      tonConnect.uiOptions.push(options);
+    }
     readonly connectionRestored = Promise.resolve(false);
     readonly openModal = tonConnect.openModal;
     readonly sendTransaction = tonConnect.sendTransaction;
@@ -96,6 +112,56 @@ const presentationOpen = (walletModal: WalletModal["Service"]) =>
   runWalletEffect(walletModal.presentationOpen.current);
 
 describe("TonConnect connector", () => {
+  it.effect(
+    "keeps TonConnect's session under the widget's storage key, apart from a host's TonConnect",
+    () =>
+      Effect.gen(function* () {
+        const page = new Map<string, string>();
+        const storage = createStorage({
+          key: "sk-widget@1//wagmi",
+          storage: {
+            getItem: (key) => page.get(key) ?? null,
+            removeItem: (key) => {
+              page.delete(key);
+            },
+            setItem: (key, value) => {
+              page.set(key, value);
+            },
+          },
+        });
+        const wallet = getTonConnectors({
+          runWalletEffect,
+          tonConnectManifestUrl: undefined,
+          walletModal: yield* WalletModal,
+        }).wallets[0];
+        if (!wallet) throw new Error("TonConnect wallet missing");
+        wallet({} as never).createConnector({} as never)({
+          emitter: { emit: vi.fn() },
+          storage,
+        } as never);
+        const sdkStorage =
+          tonConnect.uiOptions.at(-1)?.connector?.options.storage;
+        if (!sdkStorage)
+          throw new Error("TonConnect has no storage of its own");
+
+        yield* Effect.promise(() =>
+          sdkStorage.setItem("ton-connect-storage_bridge-connection", "{}")
+        );
+        expect([...page.keys()]).toEqual([
+          "sk-widget@1//wagmi.tonconnect:ton-connect-storage_bridge-connection",
+        ]);
+        expect(
+          yield* Effect.promise(() =>
+            sdkStorage.getItem("ton-connect-storage_bridge-connection")
+          )
+        ).toBe("{}");
+        yield* Effect.promise(() =>
+          sdkStorage.removeItem("ton-connect-storage_bridge-connection")
+        );
+        expect(page.size).toBe(0);
+      }).pipe(Effect.provide(WalletModal.layer))
+  );
+
   it.effect(
     "suspends the picker while TonConnect's modal is open and restores it when the modal closes without a wallet",
     () =>
