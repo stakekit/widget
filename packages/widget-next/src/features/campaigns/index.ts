@@ -1,6 +1,8 @@
 export {
   getCampaignBadge,
+  getCampaignMetricCaption,
   getCampaignSelectorNote,
+  getCampaignStatusBadge,
 } from "./model/campaign-copy.ts";
 export type { YieldCampaignView } from "./model/yield-campaign-view.ts";
 export { yieldCampaignView } from "./model/yield-campaign.ts";

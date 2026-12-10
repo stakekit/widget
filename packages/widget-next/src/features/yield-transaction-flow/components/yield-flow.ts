@@ -52,7 +52,9 @@ import {
   startFlowSession,
 } from "../../transaction-flow/index.ts";
 import {
+  TransactionFlowPageHeader,
   TransactionFlowStepsPage,
+  TransactionFlowTrail,
   TransactionTerms,
 } from "../../transaction-flow/views.ts";
 import { getInFlightTransactionStepId } from "../../transaction-steps/index.ts";
@@ -297,6 +299,7 @@ export const YieldFlowMessage = UiSchema.TaggedEnum({
   ViewedPosition: { balanceId: BalanceDataKey },
   PressedContinue: {},
   PressedContinuationTerms: {},
+  PressedTrailBack: {},
 });
 type YieldFlowMessage = typeof YieldFlowMessage.Type;
 
@@ -445,6 +448,11 @@ const YieldFlowProps = Schema.Struct({
    * any other flow, or an action that can't continue.
    */
   continuation: Schema.optional(Schema.NullOr(ContinuationIntake)),
+  /**
+   * The tab the flow's pages lead back to in their breadcrumb, where the
+   * page around the flow gives one; none, and the shell offers Back.
+   */
+  trail: Schema.optional(Schema.NullOr(TransactionFlowTrail)),
 });
 type YieldFlowProps = typeof YieldFlowProps.Type;
 
@@ -634,6 +642,8 @@ export const YieldFlowNoDeps = Html.component({
         const leave = leaveFlow($.model.route);
         return leave === null ? $.model : $.run(leave);
       }
+      case "PressedTrailBack":
+        return $.run(Router.Back.make().pipe(Command.asNoop));
       case "FinishedFlow":
         return $.run(
           FinishFlow.make({ finish: finishOf($.model.route), depth: 2 }).pipe(
@@ -749,6 +759,13 @@ export const YieldFlowNoDeps = Html.component({
     const { configuration, translator } = instance;
     const { t } = translator;
     if (model.finishing) return PageContainer(h);
+    const trail = h.props.trail ?? null;
+    const header = (
+      page: "Review" | "Steps" | "Complete",
+      back: YieldFlowMessage
+    ) =>
+      trail !== null &&
+      TransactionFlowPageHeader(h, { trail, page, back, translator });
     const starting = () =>
       PageContainer(h, { testId: "yield-steps" }).children(
         Stack(h, { align: "center", justify: "center", grow: true }).children(
@@ -779,7 +796,7 @@ export const YieldFlowNoDeps = Html.component({
             })
           );
         }
-        return ReviewPage(h, {
+        const review = ReviewPage(h, {
           key: YieldFlowRoute.print(model.route),
           props: { flow: intake, owner: h.props.owner, ledger: model.ledger },
           onEmit: {
@@ -791,6 +808,12 @@ export const YieldFlowNoDeps = Html.component({
               }),
           },
         });
+        return trail === null
+          ? review
+          : Stack(h, { gap: 24, grow: true }).children(
+              header("Review", YieldFlowMessage.PressedTrailBack()),
+              review
+            );
       }
       case "Steps": {
         const { intake, subject, handoff, state } = model;
@@ -822,6 +845,7 @@ export const YieldFlowNoDeps = Html.component({
         const presentation = { t, locale: translator.language };
         return TransactionFlowStepsPage(h, {
           translator,
+          header: header("Steps", YieldFlowMessage.PressedExit()),
           title: t("steps.title"),
           notice: PendingApprovalsNotice(h, {
             translator,
@@ -865,7 +889,7 @@ export const YieldFlowNoDeps = Html.component({
         ) {
           return starting();
         }
-        return CompletePage(h, {
+        const complete = CompletePage(h, {
           key: "complete",
           props: {
             flow: intake,
@@ -881,6 +905,12 @@ export const YieldFlowNoDeps = Html.component({
               YieldFlowMessage.ViewedPosition({ balanceId }),
           },
         });
+        return trail === null
+          ? complete
+          : Stack(h, { gap: 24, grow: true }).children(
+              header("Complete", YieldFlowMessage.FinishedFlow()),
+              complete
+            );
       }
       case "Outside":
         return PageContainer(h);

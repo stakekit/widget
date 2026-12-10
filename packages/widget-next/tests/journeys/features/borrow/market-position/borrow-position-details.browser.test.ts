@@ -186,10 +186,14 @@ describe("Borrow position details", () => {
       "borrow-collateral-toggle__disableCollateral"
     );
     await expect.element(disableToggle).toHaveAttribute("aria-checked", "true");
-    // Disabling the only collateral behind $400 of debt is a Risk Gate Block.
+    // Disabling the only collateral behind $400 of debt is a Risk Gate Block:
+    // the switch is disabled for assistive technology too (`aria-disabled` on
+    // the old switch, the native attribute, which reports it, on the new).
     await expect
-      .element(disableToggle)
-      .toHaveAttribute("aria-disabled", "true");
+      .poll(() =>
+        disableToggle.element().matches(":disabled, [aria-disabled='true']")
+      )
+      .toBe(true);
     await expect
       .element(
         app.getByText(

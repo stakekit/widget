@@ -14,6 +14,7 @@ import { ChangedBorrowForm } from "../../../../../src/features/borrow/borrow-ent
 import { BorrowEntryKey } from "../../../../../src/features/borrow/borrow-entry/components/borrow-entry-key.ts";
 import {
   BorrowEntryPageNoDeps,
+  BorrowPageEvents,
   BorrowPageMessage,
   RetryBorrowCatalog,
 } from "../../../../../src/features/borrow/borrow-entry/components/borrow-page.ts";
@@ -89,7 +90,8 @@ const page = (form: BorrowFormState | null = null) =>
       .loaded("positionData", [])
       .loaded("positionMarkets", [market, otherMarket])
       .loaded("tokenBalances", balances)
-      .loaded("markets", [market, otherMarket]);
+      .loaded("markets", [market, otherMarket])
+      .emitted(BorrowPageEvents.MarketsReady());
   });
 
 describe("BorrowEntryPage", () => {
@@ -268,6 +270,7 @@ describe("BorrowEntryPage view", () => {
         .loaded("positionMarkets", [market])
         .loaded("tokenBalances", balances)
         .loaded("markets", [market])
+        .emitted(BorrowPageEvents.MarketsReady())
         .expect(Locator.text("Borrow APY"))
         .toExist()
         .expect(Locator.text("Market stats"))

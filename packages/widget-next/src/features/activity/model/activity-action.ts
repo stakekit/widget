@@ -1,4 +1,6 @@
-import type { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
+import { Schema } from "effect";
+
+import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
 import type { Integration } from "#legacy/domain/borrow/integration.ts";
 import type { Market } from "#legacy/domain/borrow/market.ts";
 import type { BorrowNetwork } from "#legacy/domain/borrow/network.ts";
@@ -7,7 +9,7 @@ import type { BorrowToken } from "#legacy/domain/borrow/token.ts";
 import type { YieldAction } from "#legacy/domain/earn/action-models.ts";
 import type { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "#legacy/domain/earn/yield-schema.ts";
-import type { ActionId } from "#legacy/domain/identity/identifiers.ts";
+import { ActionId } from "#legacy/domain/identity/identifiers.ts";
 import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 
 /** A row of the Activity feed as the API reads it, by the API that owns it. */
@@ -42,14 +44,17 @@ export type BorrowActivityItem = {
 
 export type ActivityActionItem = YieldActivityItem | BorrowActivityItem;
 
-/** Yield and Borrow ids come from different APIs, so a selection names both. */
-export type ActivitySelectionTarget =
-  | { readonly actionId: ActionId; readonly source: "yield" }
-  | { readonly actionId: BorrowActionId; readonly source: "borrow" };
+/**
+ * The action a selection names, by the API that owns it: Yield and Borrow
+ * ids come from different APIs.
+ */
+export const ActivityTarget = Schema.Union([
+  Schema.TaggedStruct("yield", { actionId: ActionId }),
+  Schema.TaggedStruct("borrow", { actionId: BorrowActionId }),
+]);
+export type ActivityTarget = typeof ActivityTarget.Type;
 
-export const getActivitySelectionTarget = (
-  item: ActivityActionItem
-): ActivitySelectionTarget =>
+export const activityTargetOf = (item: ActivityActionItem): ActivityTarget =>
   item._tag === "yield"
-    ? { actionId: item.actionData.id, source: "yield" }
-    : { actionId: item.actionData.id, source: "borrow" };
+    ? { _tag: "yield", actionId: item.actionData.id }
+    : { _tag: "borrow", actionId: item.actionData.id };

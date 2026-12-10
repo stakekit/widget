@@ -82,6 +82,12 @@ export const BorrowPageMessage = UiSchema.TaggedEnum({
 });
 type BorrowPageMessage = typeof BorrowPageMessage.Type;
 
+/** What the page tells its Layout. */
+export const BorrowPageEvents = UiSchema.TaggedEnum({
+  /** The wallet's Borrow markets loaded: the other tabs may warm. */
+  MarketsReady: {},
+});
+
 /** The wallet's scope, and its owner on a Borrow network. */
 type BorrowScope = Readonly<{ scope: WalletScopeKey; owner: BorrowOwner }>;
 
@@ -201,6 +207,7 @@ export const BorrowEntryPageNoDeps = Html.component({
   }),
   model: BorrowPageModel,
   message: BorrowPageMessage,
+  events: BorrowPageEvents,
   reads: {
     instance: WidgetInstanceKey,
     wallet: WalletKey,
@@ -384,9 +391,10 @@ export const BorrowEntryPageNoDeps = Html.component({
           markets: markets.value,
           owner,
         });
+        const ready = $.emit(BorrowPageEvents.MarketsReady());
         return form === null
-          ? $.model
-          : $.send(BorrowEntryKey, ChangedBorrowForm.make({ form }));
+          ? ready
+          : ready.send(BorrowEntryKey, ChangedBorrowForm.make({ form }));
       }
       case "PressedReview": {
         const current = view();

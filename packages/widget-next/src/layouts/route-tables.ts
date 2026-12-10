@@ -8,6 +8,9 @@ import type { CompactRoute, DashboardRoute } from "./routes.ts";
  */
 type PageKey =
   | "tabs"
+  | "earn"
+  | "manage"
+  | "activity"
   | "position-details"
   | "activity-borrow-action"
   | "borrow"
@@ -48,12 +51,25 @@ export const compactPages: Readonly<Record<CompactRoute["_tag"], PageKey>> =
   sharedPages;
 
 /**
- * The Dashboard Layout's route table, one entry per route of its union. A
- * position's flows run in its page's left column, so they keep its page.
+ * The Dashboard Layout's route table, one entry per route of its union. Each
+ * tab is its own page. Earn's flows run beside the details of their Yield,
+ * so they keep Earn's page; an action's details and its continuation show
+ * beside the Activity list, so they keep Activity's; a position's flows run
+ * in its page's left column, so they keep its page.
  */
 export const dashboardPages: Readonly<Record<DashboardRoute["_tag"], PageKey>> =
   {
     ...sharedPages,
+    Earn: "earn",
+    EarnReview: "earn",
+    EarnSteps: "earn",
+    EarnComplete: "earn",
+    Positions: "manage",
+    Activity: "activity",
+    ActivityAction: "activity",
+    ActivityActionSteps: "activity",
+    ActivityActionComplete: "activity",
+    ActivityBorrowAction: "activity",
     PositionStakeReview: "position-details",
     PositionStakeSteps: "position-details",
     PositionStakeComplete: "position-details",

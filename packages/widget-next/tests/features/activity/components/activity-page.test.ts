@@ -9,6 +9,7 @@ import { ActionId } from "#legacy/domain/identity/identifiers.ts";
 import { walletScopeFromState } from "#legacy/services/wallet/wallet-scope-adapter.ts";
 
 import {
+  ActivityPageEvents,
   ActivityPageMessage,
   ActivityPageNoDeps,
   PrefetchFeeds,
@@ -184,6 +185,54 @@ describe("Activity page", () => {
         },
       });
       s.resolve(Router.Push, "navigated");
+    })
+  );
+
+  it.effect("selects its newest action where it selects one by default", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityPageNoDeps, {
+        selectsNewest: true,
+      });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(wallet))
+        .shared(ActivityFilterKey, "all")
+        .loaded("providers", new Map())
+        .loaded("allCount", 2)
+        .keepPending("categoryCounts")
+        .loaded("feed", [page(["a1", "a2"])])
+        // Its rows wait on their yields: it shows none yet.
+        .emitted(ActivityPageEvents.Listed({ newest: null }))
+        .loaded("yields", { yieldId: stake.id }, stake)
+        .expect(Locator.testId("activity-list-item-selected"))
+        .toHaveCount(1)
+        .expect(rows)
+        .toHaveCount(1)
+        .emitted(
+          ActivityPageEvents.Listed({
+            newest: { _tag: "yield", actionId: ActionId.make("a1") },
+          })
+        );
+    })
+  );
+
+  it.effect("shows the action a route names selected", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityPageNoDeps, {
+        selected: { _tag: "yield", actionId: ActionId.make("a2") },
+        selectsNewest: false,
+      });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(wallet))
+        .shared(ActivityFilterKey, "all")
+        .loaded("providers", new Map())
+        .loaded("allCount", 2)
+        .keepPending("categoryCounts")
+        .loaded("feed", [page(["a1", "a2"])])
+        .loaded("yields", { yieldId: stake.id }, stake)
+        .expect(Locator.testId("activity-list-item-selected"))
+        .toHaveCount(1)
+        .expect(rows)
+        .toHaveCount(1);
     })
   );
 });

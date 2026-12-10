@@ -37,7 +37,7 @@ export type YieldFactTips<M> = Readonly<{
 }>;
 
 /** A yield fact's value: text, the risk rating with its explainer, or a link. */
-const YieldFactValue = <M>(
+export const YieldFactValue = <M>(
   h: Html.H<M>,
   {
     value,

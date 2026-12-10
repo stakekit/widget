@@ -15,6 +15,7 @@ import {
   Badge,
   Box,
   Button,
+  Card,
   CopyButton,
   DetailList,
   DetailRow,
@@ -251,6 +252,7 @@ export const Receipt = <M, R = never>(
     children,
     configuration,
     openErrors,
+    placement = "page",
     t,
     typeContext,
     view,
@@ -260,6 +262,11 @@ export const Receipt = <M, R = never>(
     configuration: WidgetConfig;
     /** The transactions whose raw error shows. */
     openErrors: ReadonlyArray<string>;
+    /**
+     * Where it sits: on the page itself, or in a pane of its own beside the
+     * Activity list, as a card reaching the pane's foot.
+     */
+    placement?: "page" | "pane";
     t: TFunction;
     typeContext: "ETHENA_USDE" | undefined;
     view: ActivityActionDetailsProjection;
@@ -275,132 +282,133 @@ export const Receipt = <M, R = never>(
   // The USD value stands under a token amount; with no token it is the amount.
   const showsTokenAmount = Boolean(view.amount && view.amountTokenSymbol);
 
-  return Stack(h, { gap: 20 })
-    .attr("data-testid", "activity-details-receipt")
-    .children(
-      Stack(h, { gap: 16 }).children(
-        Stack(h, { direction: "row", align: "center", gap: 12 }).children(
-          ActivityAvatar(h, {
-            key: "receipt",
-            configuration,
-            direction: view.direction,
-            size: "lg",
-            token: view.titleToken,
-          }),
-          Stack(h, { gap: 4, align: "start", grow: true }).children(
-            Text(h, { variant: "title", as: "h2" }).children(
-              activityTitle(t, view.title)
-            ),
-            status &&
-              Badge(h, {
-                label: status.text,
-                tone: status.tone,
-                icon: status.icon,
-              })
-          )
-        ),
-        view.amountText &&
-          Stack(h, { gap: 4 }).children(
-            Text(h, {
-              variant: "display",
-              as: "p",
-              breakAnywhere: true,
-            }).children(view.amountText),
-            showsTokenAmount &&
-              view.amountFiat &&
-              Text(h, { tone: "muted", numeric: true }).children(
-                view.amountFiat
-              )
-          )
-      ),
-      Divider(h),
-      DetailList(h).children(
-        view.statusLabel !== null &&
-          DetailRow(h, {
-            label: t("activity.details.status"),
-            value: t(`activity.status.${view.statusLabel}`),
-            tone: activityStatusLook[view.statusLabel].factTone,
-          }),
-        DetailRow(h, {
-          label: t("activity.details.network"),
-          value: network,
-          logo: networkSrc ? { name: network, src: networkSrc } : undefined,
+  const body = Stack(h, { gap: 20 }).children(
+    Stack(h, { gap: 16 }).children(
+      Stack(h, { direction: "row", align: "center", gap: 12 }).children(
+        ActivityAvatar(h, {
+          key: "receipt",
+          configuration,
+          direction: view.direction,
+          size: "lg",
+          token: view.titleToken,
         }),
-        view.provider &&
-          DetailRow(h, {
-            label: t("activity.details.provider"),
-            value: view.provider.name,
-            logo: {
-              name: view.provider.name,
-              src: view.provider.logo ?? undefined,
-            },
-          }),
-        firstValidator &&
-          DetailRow(h, {
-            label: t("activity.details.validators", {
-              count: view.validators.length,
-            }),
-            value: view.validators
-              .map((validator) => validator.name)
-              .join(", "),
-            // One logo stands for one validator; a list stays names only.
-            logo:
-              otherValidators.length === 0
-                ? {
-                    name: firstValidator.name,
-                    shape: "square",
-                    src: firstValidator.logo ?? undefined,
-                  }
-                : undefined,
-          }),
-        DetailRow(h, {
-          label: t("activity.details.created"),
-          value: view.createdAt,
-        }),
-        view.completedAt &&
-          DetailRow(h, {
-            label: t("activity.details.completed"),
-            value: view.completedAt,
-          }),
-        view.canceledAt &&
-          DetailRow(h, {
-            label: t("activity.details.canceled"),
-            value: view.canceledAt,
-          }),
-        ...(view.borrow ? borrowRows(h, t, view.borrow) : [])
+        Stack(h, { gap: 4, align: "start", grow: true }).children(
+          Text(h, { variant: "title", as: "h2" }).children(
+            activityTitle(t, view.title)
+          ),
+          status &&
+            Badge(h, {
+              label: status.text,
+              tone: status.tone,
+              icon: status.icon,
+            })
+        )
       ),
-      view.transactions.length > 0 && Divider(h),
-      view.transactions.length > 0 &&
-        Stack(h, { gap: 12 }).children(
-          Stack(h, {
-            direction: "row",
-            justify: "between",
-            align: "center",
-            gap: 16,
-          }).children(
-            Text(h, { weight: "medium" }).children(
-              t("activity.review.transactions")
-            ),
-            transactionsSummary(h, t, view.transactionsSummary)
+      view.amountText &&
+        Stack(h, { gap: 4 }).children(
+          Text(h, {
+            variant: "display",
+            as: "p",
+            breakAnywhere: true,
+          }).children(view.amountText),
+          showsTokenAmount &&
+            view.amountFiat &&
+            Text(h, { tone: "muted", numeric: true }).children(view.amountFiat)
+        )
+    ),
+    Divider(h),
+    DetailList(h).children(
+      view.statusLabel !== null &&
+        DetailRow(h, {
+          label: t("activity.details.status"),
+          value: t(`activity.status.${view.statusLabel}`),
+          tone: activityStatusLook[view.statusLabel].factTone,
+        }),
+      DetailRow(h, {
+        label: t("activity.details.network"),
+        value: network,
+        logo: networkSrc ? { name: network, src: networkSrc } : undefined,
+      }),
+      view.provider &&
+        DetailRow(h, {
+          label: t("activity.details.provider"),
+          value: view.provider.name,
+          logo: {
+            name: view.provider.name,
+            src: view.provider.logo ?? undefined,
+          },
+        }),
+      firstValidator &&
+        DetailRow(h, {
+          label: t("activity.details.validators", {
+            count: view.validators.length,
+          }),
+          value: view.validators.map((validator) => validator.name).join(", "),
+          // One logo stands for one validator; a list stays names only.
+          logo:
+            otherValidators.length === 0
+              ? {
+                  name: firstValidator.name,
+                  shape: "square",
+                  src: firstValidator.logo ?? undefined,
+                }
+              : undefined,
+        }),
+      DetailRow(h, {
+        label: t("activity.details.created"),
+        value: view.createdAt,
+      }),
+      view.completedAt &&
+        DetailRow(h, {
+          label: t("activity.details.completed"),
+          value: view.completedAt,
+        }),
+      view.canceledAt &&
+        DetailRow(h, {
+          label: t("activity.details.canceled"),
+          value: view.canceledAt,
+        }),
+      ...(view.borrow ? borrowRows(h, t, view.borrow) : [])
+    ),
+    view.transactions.length > 0 && Divider(h),
+    view.transactions.length > 0 &&
+      Stack(h, { gap: 12 }).children(
+        Stack(h, {
+          direction: "row",
+          justify: "between",
+          align: "center",
+          gap: 16,
+        }).children(
+          Text(h, { weight: "medium" }).children(
+            t("activity.review.transactions")
           ),
-          ...view.transactions.map((transaction, index) =>
-            transactionRow(h, {
-              actions,
-              errorOpen: openErrors.includes(transaction.id),
-              position: index + 1,
-              t,
-              transaction,
-              typeContext,
-            })
-          ),
-          explorerUrl &&
-            Button(h, {
-              label: t("activity.details.view_on_explorer"),
-              iconEnd: "ExternalLinkIcon",
-              onPress: actions.onOpen(explorerUrl),
-              testId: "activity-details-explorer",
-            })
+          transactionsSummary(h, t, view.transactionsSummary)
         ),
-      children
-    );
+        ...view.transactions.map((transaction, index) =>
+          transactionRow(h, {
+            actions,
+            errorOpen: openErrors.includes(transaction.id),
+            position: index + 1,
+            t,
+            transaction,
+            typeContext,
+          })
+        ),
+        explorerUrl &&
+          Button(h, {
+            label: t("activity.details.view_on_explorer"),
+            iconEnd: "ExternalLinkIcon",
+            onPress: actions.onOpen(explorerUrl),
+            testId: "activity-details-explorer",
+          })
+      ),
+    children
+  );
+  return placement === "pane"
+    ? Card(h, {
+        grow: true,
+        padding: 24,
+        testId: "activity-details-receipt",
+      }).children(body)
+    : Stack(h).attr("data-testid", "activity-details-receipt").children(body);
 };

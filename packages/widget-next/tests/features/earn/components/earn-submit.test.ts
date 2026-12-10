@@ -15,10 +15,10 @@ import { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 
 import type { EnterReviewIntake } from "../../../../src/domain/yield-flow/enter-review-intake.ts";
 import {
-  CompactEarnPageNoDeps as Page,
+  EarnPageNoDeps as Page,
   EarnPageEvents,
   EarnPageMessage as Msg,
-} from "../../../../src/features/earn/components/compact/earn-page.ts";
+} from "../../../../src/features/earn/components/earn-page.ts";
 import type { EarnEntryIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import {
   reconcileEarnEntry,
@@ -62,7 +62,10 @@ const tenEth = Schema.decodeUnknownSync(Schema.Array(TokenBalance))([
  */
 const typedEntry = (amount: string) =>
   Effect.gen(function* () {
-    const s = yield* Story.make(Page, {});
+    const s = yield* Story.make(Page, {
+      arrangement: "stacked",
+      category: null,
+    });
     s.shared(WidgetInstanceKey, yield* instanceShare())
       .shared(WalletKey, wallet)
       .shared(EarnEntryKey, null)

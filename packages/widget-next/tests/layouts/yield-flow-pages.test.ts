@@ -27,6 +27,7 @@ const compactAt = (path: string) =>
       poweredByLabel: "Powered by",
       brandName: "StakeKit",
       walletScope: null,
+      borrowEnabled: false,
     });
     return s
       .shared(WidgetInstanceKey, {

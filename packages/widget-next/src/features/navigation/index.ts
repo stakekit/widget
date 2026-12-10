@@ -1,1 +1,6 @@
-export { type DetailsTab, detailsTabOf } from "./model/tabs.ts";
+export {
+  type WidgetSection,
+  widgetSectionOf,
+  type DetailsTab,
+  detailsTabOf,
+} from "./model/tabs.ts";

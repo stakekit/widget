@@ -32,6 +32,7 @@ const scope = new WalletScopeKey({
 describe("tabPrefetchLanding", () => {
   it("maps Dashboard and Compact tab paths to landing tabs", () => {
     expect(tabPrefetchLanding("/")).toBe("earn");
+    expect(tabPrefetchLanding("/?category=defi")).toBe("earn");
     expect(tabPrefetchLanding("/borrow")).toBe("borrow");
     expect(tabPrefetchLanding("/borrow/review")).toBe("borrow");
     expect(tabPrefetchLanding("/positions")).toBe("manage");

@@ -104,6 +104,26 @@ const actionPage = (
     return s.loaded("feed", feedOf(feed));
   });
 
+/** The details of the action the Activity list selected by default. */
+const defaultSelection = (feed: ReadonlyArray<ReturnType<typeof action>>) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(ActivityActionPageNoDeps, {
+      ...props,
+      route: null,
+      selectedByDefault: true,
+      placement: "pane",
+    });
+    return s
+      .shared(WidgetInstanceKey, yield* instanceShare())
+      .shared(WalletKey, walletShare(wallet))
+      .shared(ActivityFilterKey, "all")
+      .given((model) => ({ ...model, now }))
+      .loaded("providers", new Map())
+      .loaded("allCount", feed.length)
+      .keepPending("categoryCounts")
+      .loaded("feed", feedOf(feed));
+  });
+
 describe("Activity action page", () => {
   it.effect(
     "shows the action's receipt from the feed, once its yield loads",
@@ -215,6 +235,35 @@ describe("Activity action page", () => {
         .expect(receipt)
         .toBeAbsent();
       assert.notInclude(s.subscriptions, pageView);
+    })
+  );
+
+  it.effect(
+    "shows the action the list selected by default, as its Review",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* defaultSelection([action()]);
+        s.loaded("yields", { yieldId: stake.id }, stake)
+          .expect(receipt)
+          .toExist()
+          .expectNone();
+        assert.include(s.subscriptions, pageView);
+      })
+  );
+
+  it.effect("gives a default selection that can continue its own route", () =>
+    Effect.gen(function* () {
+      const s = yield* defaultSelection([action("WAITING_FOR_NEXT")]);
+      s.loaded("yields", { yieldId: stake.id }, stake)
+        .subscription(
+          `continue:"${actionId}"`,
+          ActionPageMessage.ContinuesFromDefault()
+        )
+        .expectExact(Router.Replace);
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        route: { _tag: "ActivityAction", params, search: {} },
+      });
+      s.resolve(Router.Replace, "navigated");
     })
   );
 });

@@ -88,8 +88,8 @@ describe.each([
 
   it("keeps one page across a flow's Review, Steps and Complete", () => {
     expect(
-      new Set([pages.EarnReview, pages.EarnSteps, pages.EarnComplete])
-    ).toEqual(new Set(["flow:Earn"]));
+      new Set([pages.EarnReview, pages.EarnSteps, pages.EarnComplete]).size
+    ).toBe(1);
   });
 
   it("keeps one page across a continuation's details, Steps and Complete", () => {
@@ -98,9 +98,37 @@ describe.each([
         pages.ActivityAction,
         pages.ActivityActionSteps,
         pages.ActivityActionComplete,
+      ]).size
+    ).toBe(1);
+  });
+});
+
+describe("Compact Layout pages", () => {
+  it("shows the tabs on one page and each flow on its own", () => {
+    expect(
+      new Set([
+        compactPages.Earn,
+        compactPages.Positions,
+        compactPages.Activity,
       ])
-    ).toEqual(new Set(["flow:YieldActionContinuation"]));
-    expect(pages.Activity).not.toBe("flow:YieldActionContinuation");
+    ).toEqual(new Set(["tabs"]));
+    expect(compactPages.EarnSteps).toBe("flow:Earn");
+    expect(compactPages.ActivityActionSteps).toBe(
+      "flow:YieldActionContinuation"
+    );
+  });
+});
+
+describe("Dashboard Layout pages", () => {
+  it("shows each tab on its own page, with the flows started from it", () => {
+    expect(dashboardPages.Earn).toBe("earn");
+    expect(dashboardPages.EarnSteps).toBe("earn");
+    expect(dashboardPages.Positions).toBe("manage");
+    expect(dashboardPages.Activity).toBe("activity");
+    expect(dashboardPages.ActivityActionSteps).toBe("activity");
+    expect(dashboardPages.ActivityBorrowAction).toBe("activity");
+    expect(dashboardPages.PositionExitSteps).toBe("position-details");
+    expect(dashboardPages.BorrowSteps).toBe("borrow");
   });
 });
 

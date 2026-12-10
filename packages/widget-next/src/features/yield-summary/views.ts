@@ -23,4 +23,5 @@ export { YieldDetailsHeader } from "./components/yield-details-header.ts";
 export {
   type YieldFactTips,
   YieldFactsSection,
+  YieldFactValue,
 } from "./components/yield-facts.ts";

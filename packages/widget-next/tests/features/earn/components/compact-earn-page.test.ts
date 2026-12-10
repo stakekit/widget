@@ -8,11 +8,11 @@ import { EarnValidator } from "#legacy/domain/earn/validator.ts";
 import type { TrackEventKey } from "#legacy/services/tracking/types.ts";
 
 import {
-  CompactEarnPageNoDeps as Page,
   EarnPageEvents,
   EarnPageMessage as Msg,
+  EarnPageNoDeps as Page,
   RetryEarn,
-} from "../../../../src/features/earn/components/compact/earn-page.ts";
+} from "../../../../src/features/earn/components/earn-page.ts";
 import type { EarnEntryIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import {
   reconcileEarnEntry,
@@ -31,6 +31,9 @@ import {
 import { instanceShare } from "../../../support/instance-share.ts";
 import { unreachable } from "../../../support/queries.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+
+/** The Compact Layout's arrangement: every control in one column. */
+const stacked = { arrangement: "stacked", category: null } as const;
 
 const ethStaking = yieldApiYieldFixture({
   rewardRate: { components: [], rateType: "APY", total: 0.05 },
@@ -87,7 +90,7 @@ const pageView = `track-page:"earn","null"`;
  * provider and campaign lists loaded.
  */
 const scene = Effect.gen(function* () {
-  const s = yield* HtmlScene.make(Page, {});
+  const s = yield* HtmlScene.make(Page, stacked);
   return s
     .shared(WidgetInstanceKey, yield* instanceShare())
     .shared(WalletKey, walletShare())
@@ -228,7 +231,7 @@ describe("Compact Earn page logic", () => {
   /** The page in a Story, the ETH catalog and `yields` loaded. */
   const story = (...yields: ReadonlyArray<typeof ethStaking>) =>
     Effect.gen(function* () {
-      const s = yield* Story.make(Page, {});
+      const s = yield* Story.make(Page, stacked);
       return s
         .shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare())
@@ -305,7 +308,7 @@ describe("Compact Earn page logic", () => {
     () =>
       Effect.gen(function* () {
         const wallet = walletShare(connectedWallet());
-        const s = yield* Story.make(Page, {});
+        const s = yield* Story.make(Page, stacked);
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .shared(WalletKey, wallet)
           .shared(EarnEntryKey, null)

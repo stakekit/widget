@@ -77,10 +77,16 @@ const defiCatalogHandlers = () => [
 
 const listedYieldIds = async (app: MountedWidget) => {
   await app.getByTestId("select-opportunity").click();
+  // The sheet's rows sit in the Widget's root (`<yield-widget>`'s shadow
+  // root) or, portalled, in the page (the old Widget).
   const ids = () =>
     [
-      ...app.root.ownerDocument.querySelectorAll(
-        "[data-testid^='select-opportunity__item_']"
+      ...new Set(
+        [app.root, app.root.ownerDocument].flatMap((root) => [
+          ...root.querySelectorAll(
+            "[data-testid^='select-opportunity__item_']"
+          ),
+        ])
       ),
     ].map((element) =>
       element

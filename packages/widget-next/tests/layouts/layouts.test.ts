@@ -33,6 +33,7 @@ const frame = {
   poweredByLabel: "Powered by",
   brandName: "StakeKit",
   walletScope: null,
+  borrowEnabled: false,
 };
 
 const share = (host: HostInput = { apiKey: "key" }) =>
@@ -330,6 +331,138 @@ describe("DashboardLayout", () => {
         s.send({ _tag: "RevealedFrame" });
         s.sent(MountAnimationKey, completedMountAnimationStep("all"));
       })
+  );
+});
+
+const dashboard = (
+  initialPath: string,
+  host: HostInput = { apiKey: "key", layout: "dashboard" }
+) =>
+  Effect.gen(function* () {
+    const s = yield* Story.make(DashboardLayoutNoDeps, {
+      initialPath,
+      ...frame,
+      borrowEnabled: host.borrowEnabled === true,
+    });
+    return s
+      .shared(WidgetInstanceKey, yield* share(host))
+      .shared(MountAnimationKey, mounted)
+      .shared(WalletKey, walletShare(connectedWallet()));
+  });
+
+describe("DashboardLayout tabs", () => {
+  it.effect("tracks a section tab's press and goes to the section", () =>
+    Effect.gen(function* () {
+      const s = yield* dashboard("/");
+      s.send({ _tag: "SelectedTab", tab: "activity" })
+        .expectExact(
+          TrackEvent,
+          Router.push(DashboardRoute, DashboardRoute.Activity())
+        )
+        .resolve(TrackEvent, Component.noop)
+        .resolve(Router.Push, "navigated");
+    })
+  );
+
+  it.effect("counts Manage's positions with an action to take", () =>
+    Effect.gen(function* () {
+      const s = yield* dashboard("/");
+      s.send({ _tag: "CountedPendingActions", count: 3 });
+      assert.strictEqual(s.model.pendingActionsCount, 3);
+    })
+  );
+});
+
+describe("DashboardLayout Yield Category tabs", () => {
+  // The Dashboard groups Earn by Yield Category unless the host says not to.
+  const grouped: HostInput = { apiKey: "key", layout: "dashboard" };
+
+  it.effect(
+    "opens Earn anew on a category once its navigation is accepted",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* dashboard("/activity", grouped);
+        s.send({
+          _tag: "ResolvedCategories",
+          categories: { available: ["stake", "defi"], selected: "stake" },
+        })
+          .send({ _tag: "SelectedTab", tab: "defi" })
+          .expectExact(
+            TrackEvent,
+            Router.push(
+              DashboardRoute,
+              DashboardRoute.Earn({ search: { category: "defi" } })
+            )
+          )
+          .resolve(TrackEvent, Component.noop)
+          .resolve(Router.Push, "navigated");
+        // Nothing changes until the Router accepts the navigation.
+        assert.isNull(s.model.pendingCategory);
+        assert.strictEqual(s.model.earnVisit, 0);
+
+        s.send({
+          _tag: "ChangedRoute",
+          route: DashboardRoute.Earn({ search: { category: "defi" } }),
+        });
+        assert.strictEqual(s.model.pendingCategory, "defi");
+        assert.strictEqual(s.model.earnVisit, 1);
+
+        // Earn selected it: the tab follows Earn's own category again.
+        s.send({
+          _tag: "ResolvedCategories",
+          categories: { available: ["stake", "defi"], selected: "defi" },
+        });
+        assert.isNull(s.model.pendingCategory);
+      })
+  );
+
+  it.effect("keeps Earn's page on a route change within Earn", () =>
+    Effect.gen(function* () {
+      const s = yield* dashboard("/", grouped);
+      s.send({ _tag: "ChangedRoute", route: DashboardRoute.Earn() });
+      assert.strictEqual(s.model.earnVisit, 0);
+      assert.isNull(s.model.pendingCategory);
+    })
+  );
+});
+
+describe("DashboardLayout tab warming", () => {
+  const scope = walletScopeFromState(connectedWallet());
+  const warms = (subscriptions: ReadonlyArray<string>) =>
+    subscriptions.some((key) => key.startsWith("warm-tabs:"));
+
+  it.effect("warms the tabs from Earn once Earn's tokens are ready", () =>
+    Effect.gen(function* () {
+      const s = yield* dashboard("/");
+      s.props((props) => ({ ...props, walletScope: scope }));
+      assert.isFalse(warms(s.subscriptions));
+
+      s.send({ _tag: "EarnTokensReady" });
+      assert.isTrue(warms(s.subscriptions));
+    })
+  );
+
+  it.effect("warms the tabs from Borrow once its markets load", () =>
+    Effect.gen(function* () {
+      const s = yield* dashboard("/borrow", {
+        apiKey: "key",
+        layout: "dashboard",
+        borrowEnabled: true,
+      });
+      s.props((props) => ({ ...props, walletScope: scope }));
+      assert.isFalse(warms(s.subscriptions));
+
+      s.send({ _tag: "BorrowMarketsReady" });
+      assert.isTrue(warms(s.subscriptions));
+    })
+  );
+
+  it.effect("warms the tabs at once from Activity", () =>
+    Effect.gen(function* () {
+      const s = yield* dashboard("/activity");
+      s.props((props) => ({ ...props, walletScope: scope }));
+      assert.isTrue(warms(s.subscriptions));
+    })
   );
 });
 

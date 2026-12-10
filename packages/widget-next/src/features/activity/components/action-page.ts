@@ -21,9 +21,7 @@ import {
 import { Html } from "effect/ui/html";
 
 import { isContinuableYieldAction } from "#legacy/domain/activity/action-capabilities.ts";
-import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
 import { isEthenaUsdeStaking } from "#legacy/domain/earn/yield.ts";
-import { ActionId } from "#legacy/domain/identity/identifiers.ts";
 import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 
 import {
@@ -41,6 +39,7 @@ import {
   Stack,
 } from "../../../ui/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
+import { TransactionFlowTrail } from "../../transaction-flow/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageContainer } from "../../widget-shell/views.ts";
@@ -50,9 +49,10 @@ import {
   YieldFlow,
 } from "../../yield-transaction-flow/views.ts";
 import { projectActivityActionDetails } from "../model/activity-action-details.ts";
-import type {
-  ActivityActionItem,
-  ActivityHistoryEntry,
+import {
+  type ActivityActionItem,
+  type ActivityHistoryEntry,
+  ActivityTarget,
 } from "../model/activity-action.ts";
 import type { ActivityFilter } from "../model/filters.ts";
 import { resolveActivityPageFilter } from "../model/page-view.ts";
@@ -72,23 +72,16 @@ import {
 } from "./activity-source.ts";
 import { Receipt } from "./receipt.ts";
 
-/** The action a page shows, by the API that owns it. */
-export const ActivityTarget = Schema.Union([
-  Schema.TaggedStruct("yield", { actionId: ActionId }),
-  Schema.TaggedStruct("borrow", { actionId: BorrowActionId }),
-]);
-export type ActivityTarget = typeof ActivityTarget.Type;
-
 /** Where an action with nothing to show leaves for. */
 const ActivityListRoute = Route.union({ Activity: yieldRoutes.Activity });
 
 /** A Yield action's routes, which its continuation runs through. */
-const ContinuationRoute = Route.union({
+export const ContinuationRoute = Route.union({
   ActivityAction: yieldRoutes.ActivityAction,
   ActivityActionSteps: yieldRoutes.ActivityActionSteps,
   ActivityActionComplete: yieldRoutes.ActivityActionComplete,
 });
-type ContinuationRoute = typeof ContinuationRoute.Type;
+export type ContinuationRoute = typeof ContinuationRoute.Type;
 
 /** Opens a transaction on its block explorer, in a tab of its own. */
 export class OpenExplorer extends Command.Service<OpenExplorer>()(
@@ -112,6 +105,7 @@ export const ActionPageMessage = UiSchema.TaggedEnum({
   PressedRetry: {},
   LostAction: {},
   Continued: {},
+  ContinuesFromDefault: {},
 });
 const Msg = ActionPageMessage;
 
@@ -216,6 +210,19 @@ export const ActivityActionPageNoDeps = Html.component({
     route: Schema.NullOr(ContinuationRoute),
     /** The connected wallet's scope, whose action the page shows. */
     owner: Schema.NullOr(WalletScopeSchema),
+    /** Where the continuation's pages lead back to, in a Layout that heads them. */
+    trail: Schema.optional(Schema.NullOr(TransactionFlowTrail)),
+    /**
+     * Where the receipt sits: on the page, or in a pane of its own beside
+     * the Activity list.
+     */
+    placement: Schema.optional(Schema.Literals(["page", "pane"])),
+    /**
+     * The Activity list selected the action by default, on the list's own
+     * route: once it can continue, its details take their own route, where
+     * the continuation runs.
+     */
+    selectedByDefault: Schema.optional(Schema.Boolean),
   }),
   model: Schema.Struct({
     /** The presentation clock; null until it first ticked. */
@@ -305,7 +312,12 @@ export const ActivityActionPageNoDeps = Html.component({
         (continuation !== null || model.continued || runsContinuation(route)) &&
         Component.child(YieldFlow, {
           key: "continuation",
-          props: { route, owner: props.owner, continuation },
+          props: {
+            route,
+            owner: props.owner,
+            continuation,
+            trail: props.trail ?? null,
+          },
         }),
     };
   },
@@ -347,9 +359,23 @@ export const ActivityActionPageNoDeps = Html.component({
         )
       ),
     Continued: ($) => $.evolve({ continued: true }),
+    ContinuesFromDefault: ($) => {
+      const { target } = $.props;
+      return target._tag === "yield"
+        ? $.run(
+            Router.replace(
+              ContinuationRoute,
+              ContinuationRoute.ActivityAction({
+                params: { actionId: target.actionId },
+              })
+            ).pipe(Command.asNoop)
+          )
+        : $.model;
+    },
   },
-  subscriptions: ({ props, queries }) => {
+  subscriptions: ({ model, props, queries }) => {
     const entry = entryOf(props.target, queries);
+    const selectedByDefault = props.selectedByDefault === true;
     return [
       Subscription.make("clock", clockInterval, (interval) =>
         Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
@@ -358,9 +384,17 @@ export const ActivityActionPageNoDeps = Html.component({
       ),
       // A Yield action's details are its continuation's Review; Borrow
       // receipts are no Review, so they report no page view.
-      props.route?._tag === "ActivityAction" &&
+      (props.route?._tag === "ActivityAction" || selectedByDefault) &&
         entry?._tag === "yield" &&
         trackPage(reviewPageByIntent[entry.action.intent]),
+      selectedByDefault &&
+        continuationOf(
+          itemOf(props.target, props.owner, queries),
+          model.now
+        ) !== null &&
+        Subscription.make("continue", props.target.actionId, () =>
+          Stream.make(Msg.ContinuesFromDefault())
+        ),
     ];
   },
   view: (h, model) => {
@@ -422,6 +456,7 @@ export const ActivityActionPageNoDeps = Html.component({
         },
         configuration,
         openErrors: model.openErrors,
+        placement: h.props.placement ?? "page",
         t,
         typeContext:
           item._tag === "yield" && isEthenaUsdeStaking(item.actionData.yieldId)

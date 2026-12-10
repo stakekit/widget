@@ -173,7 +173,9 @@ const app = (account: boolean) =>
           view: () =>
             route._tag === "BorrowPosition"
               ? h.p.children("Another page")
-              : BorrowPage(h, route._tag === "Borrow" ? null : route),
+              : BorrowPage(h, {
+                  flow: route._tag === "Borrow" ? null : route,
+                }),
         })
       ),
   });

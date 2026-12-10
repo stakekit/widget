@@ -7,6 +7,7 @@ import {
 } from "#legacy/domain/borrow/ids.ts";
 import { BorrowPositionActionKey } from "#legacy/domain/borrow/position-action-key.ts";
 import { YieldPendingActionType } from "#legacy/domain/earn/action-models.ts";
+import { YieldCategory } from "#legacy/domain/earn/contract.ts";
 import { ActionId, YieldId } from "#legacy/domain/identity/identifiers.ts";
 import { BalanceDataKey } from "#legacy/domain/portfolio/positions.ts";
 
@@ -31,9 +32,20 @@ const positionPath = "/positions/:integrationId/:balanceId";
 const activityAction = { actionId: ActionId };
 const borrowPosition = { marketId: MarketId };
 
+/** A Yield Category, as a Dashboard category tab names one. */
+export const YieldCategorySchema = Schema.Literals(
+  Object.values(YieldCategory)
+);
+
 /** The Yield routes: Earn, positions and activity. */
 export const yieldRoutes = {
-  Earn: Route.make("/"),
+  /**
+   * Earn; `category` is the Yield Category a Dashboard category tab chose,
+   * which Earn selects once the navigation is accepted.
+   */
+  Earn: Route.make("/", {
+    search: { category: Schema.optional(YieldCategorySchema) },
+  }),
   /** Earn's Review; `intake` is what Earn submitted (absent after a reload). */
   EarnReview: Route.make("/review", {
     search: { intake: Schema.optional(EnterReviewIntakeSearch) },

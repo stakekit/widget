@@ -46,7 +46,8 @@ import { ConnectWalletState, WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import {
   type ActivityActionItem,
-  getActivitySelectionTarget,
+  ActivityTarget,
+  activityTargetOf,
 } from "../model/activity-action.ts";
 import {
   type ActivityDayLabel,
@@ -63,6 +64,10 @@ import {
   resolveActivityPageFilter,
   resolveActivityPageWalletStatus,
 } from "../model/page-view.ts";
+import {
+  resolveActivityHighlight,
+  resolveDefaultSelection,
+} from "../model/selection.ts";
 import { ActionRow } from "./action-row.ts";
 import {
   ActivityFilterKey,
@@ -151,6 +156,20 @@ export const ActivityPageMessage = UiSchema.TaggedEnum({
 });
 const Msg = ActivityPageMessage;
 
+export const ActivityPageEvents = UiSchema.TaggedEnum({
+  /**
+   * The feed on screen changed, where the list selects its newest action:
+   * that action, or null while it shows none, as it loads or holds none.
+   */
+  Listed: { newest: Schema.NullOr(ActivityTarget) },
+});
+
+/** The feed's newest action on screen; null while it shows none. */
+const newestOf = (view: ActivityPageView) => {
+  const newest = resolveDefaultSelection(view);
+  return newest === "loading" ? null : newest;
+};
+
 /** How often the presentation clock ticks: rows age, waits expire. */
 const clockInterval = "1 minute";
 
@@ -166,11 +185,21 @@ const changedFeed = () => Msg.ChangedFeed();
 
 export const ActivityPageNoDeps = Html.component({
   name: "ActivityPage",
+  props: Schema.Struct({
+    /** The action a route names, shown selected. */
+    selected: Schema.optional(Schema.NullOr(ActivityTarget)),
+    /**
+     * Whether the list selects its newest action while no route names one,
+     * as beside the details of the Dashboard's Activity.
+     */
+    selectsNewest: Schema.optional(Schema.Boolean),
+  }),
   model: Schema.Struct({
     /** The presentation clock; null until it first ticked. */
     now: Schema.NullOr(Schema.DateTimeUtc),
   }),
   message: ActivityPageMessage,
+  events: ActivityPageEvents,
   reads: {
     wallet: WalletKey,
     instance: WidgetInstanceKey,
@@ -213,8 +242,13 @@ export const ActivityPageNoDeps = Html.component({
       $.send(ActivityFilterKey, SelectedActivityFilter.make({ filter })),
     // Other finds its actions in the All feed, which the API can't filter
     // for them, so it reads the feed's next page until it found them all.
-    ChangedFeed: ($) =>
-      needsNextOtherPage({
+    ChangedFeed: ($) => {
+      // Where it selects its newest action, its parent shows its details.
+      const listed =
+        $.props.selectsNewest === true
+          ? $.emit(ActivityPageEvents.Listed({ newest: newestOf(pageView($)) }))
+          : $;
+      return needsNextOtherPage({
         actionsResult: enrichedFeed(
           $.queries.feed,
           walletScope($.reads.wallet),
@@ -223,8 +257,9 @@ export const ActivityPageNoDeps = Html.component({
         filterOptionsResult: filterOptionsOf($.queries),
         selectedFilter: shownFilter($),
       })
-        ? $.loadMore("feed")
-        : $.model,
+        ? listed.loadMore("feed")
+        : listed;
+    },
     ChangedCounts: ($) => {
       const scope = walletScope($.reads.wallet);
       const { borrowEnabled } = $.reads.instance.configuration;
@@ -342,6 +377,11 @@ export const ActivityPageNoDeps = Html.component({
             locale,
             now: model.now,
             t,
+            highlight: resolveActivityHighlight({
+              selected: h.props.selected ?? null,
+              selectsNewest: h.props.selectsNewest ?? false,
+              view,
+            }),
           });
       }
     })();
@@ -422,6 +462,8 @@ const awaitsSettlement = (
 };
 
 type Presentation = Readonly<{
+  /** The action shown selected. */
+  highlight: ActivityTarget | null;
   configuration: WidgetConfig;
   locale: string;
   now: DateTime.Utc | null;
@@ -436,7 +478,7 @@ type Presentation = Readonly<{
 const readyPage = (
   h: Html.H<typeof Msg.Type>,
   view: Extract<ActivityPageView, { status: "ready" }>,
-  { configuration, locale, now, t }: Presentation
+  { configuration, locale, now, t, highlight }: Presentation
 ) => {
   // Once every action is on screen the count says nothing the list does not.
   const showsCount =
@@ -444,16 +486,19 @@ const readyPage = (
   const presentationTime =
     now === null ? null : { now, timeZone: DateTime.zoneMakeLocal() };
   const row = (item: ActivityActionItem) => {
-    const target = getActivitySelectionTarget(item);
+    const target = activityTargetOf(item);
     return ActionRow(h, {
       action: item,
       configuration,
       locale,
       presentationTime,
-      selected: false,
+      selected:
+        highlight !== null &&
+        highlight._tag === target._tag &&
+        highlight.actionId === target.actionId,
       t,
       onPress:
-        target.source === "yield"
+        target._tag === "yield"
           ? Msg.PressedYieldAction({ actionId: target.actionId })
           : Msg.PressedBorrowAction({ actionId: target.actionId }),
     });

@@ -244,6 +244,7 @@ export const WalletScopeNoDeps = Html.component({
         poweredByLabel: t("shared.powered_by_label"),
         brandName: t("shared.stake_kit"),
         walletScope: walletScopeFromState(wallet.connection),
+        borrowEnabled: configuration.borrowEnabled,
       },
     };
     return Box(h).children(

@@ -170,7 +170,7 @@ export const Tabs = <M, const T extends string, R = never>(
      * `outlined` surface style with an underline, the rule runs under the
      * whole row and the selected tab's underline sits on it.
      */
-    trailing?: View.Input<M>;
+    trailing?: View.Input<M, R>;
   }>
 ) =>
   KitTabs(h, {

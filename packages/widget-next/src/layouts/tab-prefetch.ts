@@ -29,8 +29,12 @@ export type TabPrefetchLanding =
 const isUnder = (pathname: string, base: string) =>
   pathname === base || pathname.startsWith(`${base}/`);
 
-/** The tab of a route's path; Borrow positions are Manage's. */
-export const tabPrefetchLanding = (pathname: string): TabPrefetchLanding => {
+/**
+ * The tab of a route's printed path, its search aside; Borrow positions are
+ * Manage's.
+ */
+export const tabPrefetchLanding = (path: string): TabPrefetchLanding => {
+  const [pathname = path] = path.split("?", 1);
   if (isUnder(pathname, yieldRoutes.Activity.path)) return "activity";
   if (isUnder(pathname, borrowRoutes.Borrow.path)) return "borrow";
   if (isUnder(pathname, yieldRoutes.Positions.path)) return "manage";
