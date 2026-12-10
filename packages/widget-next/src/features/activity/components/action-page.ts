@@ -1,9 +1,11 @@
 /**
  * An action's details (spec §4, §5): its receipt, read from the feed when
  * the feed holds it, else on its own. A Yield action that waits for its
- * next transaction continues from here: the Yield flow, mounted under one
- * key across the action's details, Steps and Complete, takes the action as
- * its intake and adds its call to continue under the receipt.
+ * next transaction continues from here: the Yield flow, bound to the page
+ * under one key across the action's details, Steps and Complete, takes the
+ * action as its intake and adds its call to continue under the receipt.
+ * Bound, it keeps its Session as its placement moves from under the receipt
+ * to the page itself.
  */
 import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -22,6 +24,7 @@ import { isContinuableYieldAction } from "#legacy/domain/activity/action-capabil
 import { ActionId as BorrowActionId } from "#legacy/domain/borrow/ids.ts";
 import { isEthenaUsdeStaking } from "#legacy/domain/earn/yield.ts";
 import { ActionId } from "#legacy/domain/identity/identifiers.ts";
+import type { WalletScopeKey } from "#legacy/domain/wallet/wallet-scope.ts";
 
 import {
   ActivityAction,
@@ -43,16 +46,20 @@ import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageContainer } from "../../widget-shell/views.ts";
 import type { ContinuationIntake } from "../../yield-transaction-flow/index.ts";
 import {
+  WalletScopeSchema,
   YieldFlow,
-  YieldFlowRoute,
 } from "../../yield-transaction-flow/views.ts";
 import { projectActivityActionDetails } from "../model/activity-action-details.ts";
-import type { ActivityHistoryEntry } from "../model/activity-action.ts";
+import type {
+  ActivityActionItem,
+  ActivityHistoryEntry,
+} from "../model/activity-action.ts";
 import type { ActivityFilter } from "../model/filters.ts";
 import { resolveActivityPageFilter } from "../model/page-view.ts";
 import { ActivityFilterKey } from "./activity-filter-key.ts";
 import { ReloadActivity } from "./activity-page.ts";
 import {
+  type EnrichmentResults,
   enrichedEntry,
   enrichmentQueries,
   type FeedQueryResults,
@@ -62,7 +69,6 @@ import {
   feedQuery,
   filterOptionsOf,
   type SourceReads,
-  walletScope,
 } from "./activity-source.ts";
 import { Receipt } from "./receipt.ts";
 
@@ -75,6 +81,14 @@ export type ActivityTarget = typeof ActivityTarget.Type;
 
 /** Where an action with nothing to show leaves for. */
 const ActivityListRoute = Route.union({ Activity: yieldRoutes.Activity });
+
+/** A Yield action's routes, which its continuation runs through. */
+const ContinuationRoute = Route.union({
+  ActivityAction: yieldRoutes.ActivityAction,
+  ActivityActionSteps: yieldRoutes.ActivityActionSteps,
+  ActivityActionComplete: yieldRoutes.ActivityActionComplete,
+});
+type ContinuationRoute = typeof ContinuationRoute.Type;
 
 /** Opens a transaction on its block explorer, in a tab of its own. */
 export class OpenExplorer extends Command.Service<OpenExplorer>()(
@@ -121,7 +135,7 @@ type ActionQueries = FeedQueryResults &
 
 type ActionInput = SourceReads &
   Readonly<{
-    props: Readonly<{ target: ActivityTarget }>;
+    props: Readonly<{ target: ActivityTarget; owner: WalletScopeKey | null }>;
     reads: Readonly<{ filter: ActivityFilter }>;
   }>;
 
@@ -148,36 +162,66 @@ const entryOf = (
   return Option.getOrNull(AsyncResult.value(queries.borrowAction));
 };
 
+/** The action as the page shows it, once the facts it needs settled. */
+const itemOf = (
+  target: ActivityTarget,
+  owner: WalletScopeKey | null,
+  queries: ActionQueries & EnrichmentResults
+): ActivityActionItem | null => {
+  const entry = entryOf(target, queries);
+  return entry === null || owner === null
+    ? null
+    : enrichedEntry(entry, owner, queries);
+};
+
+/**
+ * The action to continue: a Yield action of a listed yield that waits for
+ * its next transaction, until its wait runs out; null for any other.
+ */
+const continuationOf = (
+  item: ActivityActionItem | null,
+  now: DateTime.Utc | null
+): ContinuationIntake | null =>
+  item?._tag === "yield" &&
+  item.yieldData !== null &&
+  now !== null &&
+  isContinuableYieldAction(item.actionData, now)
+    ? {
+        action: item.actionData,
+        yieldDto: item.yieldData,
+        validators: item.validatorsData,
+        owner: item.walletScope,
+      }
+    : null;
+
 /** The owner whose action is read on its own: only when the feed doesn't hold it. */
 const ownReadOwner = ({
   props,
-  reads,
   queries,
-}: ActionInput & Readonly<{ queries: FeedQueryResults }>) => {
-  const scope = walletScope(reads.wallet);
-  return scope === null || feedRowOf(props.target, queries.feed) !== null
+}: ActionInput & Readonly<{ queries: FeedQueryResults }>) =>
+  props.owner === null || feedRowOf(props.target, queries.feed) !== null
     ? null
-    : walletScopeOwnerArgs(scope);
-};
+    : walletScopeOwnerArgs(props.owner);
 
-/** The page's continuation routes: its details, Steps and Complete. */
-type ContinuationRoute = Extract<
-  YieldFlowRoute,
-  { _tag: "ActivityAction" | "ActivityActionSteps" | "ActivityActionComplete" }
->;
+/** Whether `route` is the continuation's own Steps or Complete. */
+const runsContinuation = (route: ContinuationRoute | null) =>
+  route?._tag === "ActivityActionSteps" ||
+  route?._tag === "ActivityActionComplete";
 
 export const ActivityActionPageNoDeps = Html.component({
   name: "ActivityActionPage",
   props: Schema.Struct({
     target: ActivityTarget,
-    /** A Yield action's route, which its continuation runs through. */
-    route: Schema.NullOr(YieldFlowRoute),
+    /** A Yield action's route; none for a Borrow action's. */
+    route: Schema.NullOr(ContinuationRoute),
+    /** The connected wallet's scope, whose action the page shows. */
+    owner: Schema.NullOr(WalletScopeSchema),
   }),
   model: Schema.Struct({
     /** The presentation clock; null until it first ticked. */
     now: Schema.NullOr(Schema.DateTimeUtc),
     /**
-     * The action was continued from here: its flow stays mounted, as its
+     * The action was continued from here: its flow stays bound, as its
      * Steps and Complete come back through these details.
      */
     continued: Schema.Boolean,
@@ -247,6 +291,24 @@ export const ActivityActionPageNoDeps = Html.component({
       }
     ),
   },
+  // The continuation, bound while the action can continue or has: its
+  // Session lives across the details, Steps and Complete it is placed on.
+  children: ({ model, props, queries }) => {
+    const { route } = props;
+    const continuation = continuationOf(
+      itemOf(props.target, props.owner, queries),
+      model.now
+    );
+    return {
+      flow:
+        route !== null &&
+        (continuation !== null || model.continued || runsContinuation(route)) &&
+        Component.child(YieldFlow, {
+          key: "continuation",
+          props: { route, owner: props.owner, continuation },
+        }),
+    };
+  },
 }).make({
   init: ($) => ({
     now: null,
@@ -270,16 +332,14 @@ export const ActivityActionPageNoDeps = Html.component({
       $.run(OpenExplorer.make({ url }).pipe(Command.asNoop)).run(
         trackEvent("viewTxClicked")
       ),
-    PressedRetry: ($) => {
-      const scope = walletScope($.reads.wallet);
-      return scope === null
+    PressedRetry: ($) =>
+      $.props.owner === null
         ? $.model
         : $.run(
-            ReloadActivity.make({ owner: walletScopeOwnerArgs(scope) }).pipe(
-              Command.asNoop
-            )
-          );
-    },
+            ReloadActivity.make({
+              owner: walletScopeOwnerArgs($.props.owner),
+            }).pipe(Command.asNoop)
+          ),
     LostAction: ($) =>
       $.run(
         Router.replace(ActivityListRoute, ActivityListRoute.Activity()).pipe(
@@ -306,32 +366,17 @@ export const ActivityActionPageNoDeps = Html.component({
   view: (h, model) => {
     const { configuration, translator } = h.reads.instance;
     const { t, language: locale } = translator;
-    const { route, target } = h.props;
-    const scope = walletScope(h.reads.wallet);
-    const flow = (
-      flowRoute: ContinuationRoute,
-      continuation: ContinuationIntake | null
-    ) =>
-      YieldFlow(h, {
-        key: "continuation",
-        props: { route: flowRoute, owner: scope, continuation },
-      });
+    const { route, target, owner } = h.props;
 
-    // Steps and Complete are the continuation's alone.
-    if (
-      route?._tag === "ActivityActionSteps" ||
-      route?._tag === "ActivityActionComplete"
-    ) {
-      return flow(route, null);
+    // Steps and Complete are the continuation's alone, bound on them.
+    if (runsContinuation(route)) {
+      return h.children.flow() ?? PageContainer(h);
     }
 
     const entry = entryOf(target, h.queries);
-    const item =
-      entry === null || scope === null
-        ? null
-        : enrichedEntry(entry, scope, h.queries);
+    const item = itemOf(target, owner, h.queries);
     const content = (() => {
-      if (scope === null) {
+      if (owner === null) {
         return EmptyState(h, {
           fill: true,
           testId: "activity-details-unavailable",
@@ -369,17 +414,7 @@ export const ActivityActionPageNoDeps = Html.component({
           timeZone: DateTime.zoneMakeLocal(),
         },
       });
-      const continuation =
-        item._tag === "yield" &&
-        item.yieldData !== null &&
-        isContinuableYieldAction(item.actionData, model.now)
-          ? {
-              action: item.actionData,
-              yieldDto: item.yieldData,
-              validators: item.validatorsData,
-              owner: item.walletScope,
-            }
-          : null;
+      const continuation = continuationOf(item, model.now);
       return Receipt(h, {
         actions: {
           onOpen: (url) => Msg.PressedExplorer({ url }),
@@ -401,7 +436,7 @@ export const ActivityActionPageNoDeps = Html.component({
             }),
           route?._tag === "ActivityAction" &&
             (continuation !== null || model.continued) &&
-            flow(route, continuation)
+            h.children.flow()
         ),
       });
     })();

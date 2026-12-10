@@ -72,14 +72,21 @@ const feedOf = (actions: ReadonlyArray<ReturnType<typeof action>>) => [
   },
 ];
 
-const props = { target: { _tag: "yield" as const, actionId }, route: details };
+const props = {
+  target: { _tag: "yield" as const, actionId },
+  route: details,
+  owner: scope,
+};
 const pageView = 'track-page:"stakeReview","null"';
 const receipt = Locator.testId("activity-details-receipt");
 
 /** An action's details for a connected wallet whose feed loaded. */
 const actionPage = (
   feed: ReadonlyArray<ReturnType<typeof action>>,
-  route: YieldFlowRoute = details,
+  route: Extract<
+    YieldFlowRoute,
+    { _tag: "ActivityAction" | "ActivityActionSteps" }
+  > = details,
   at: DateTime.Utc = now
 ) =>
   Effect.gen(function* () {

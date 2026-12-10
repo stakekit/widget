@@ -336,7 +336,8 @@ const yieldFlowPage = <M>(
  */
 const activityActionPage = <M>(
   h: Html.H<M>,
-  route: CompactRoute | DashboardRoute
+  route: CompactRoute | DashboardRoute,
+  owner: WalletScopeKey | null
 ) => {
   switch (route._tag) {
     case "ActivityAction":
@@ -347,6 +348,7 @@ const activityActionPage = <M>(
         props: {
           target: { _tag: "yield", actionId: route.params.actionId },
           route,
+          owner,
         },
       });
     case "ActivityBorrowAction":
@@ -355,6 +357,7 @@ const activityActionPage = <M>(
         props: {
           target: { _tag: "borrow", actionId: route.params.actionId },
           route: null,
+          owner,
         },
       });
     default:
@@ -553,7 +556,7 @@ export const CompactLayoutNoDeps = Html.component({
         props: position,
       });
     const flowPage = yieldFlowPage(h, route, h.props.walletScope);
-    const actionPage = activityActionPage(h, route);
+    const actionPage = activityActionPage(h, route, h.props.walletScope);
     return layoutFrame(h, h.props, {
       width: "narrow",
       layout: "Compact",
