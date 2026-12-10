@@ -118,7 +118,9 @@ const walletFailure = "The wallets could not start";
  * `switchChain`. The wallets failing to start is a widget failure, as today:
  * the widget-unavailable notice in place of the Layout. When the API refused
  * the user's region, the wallet layer goes on without a wallet instead, and
- * the Layout keeps working behind the geo-block notice.
+ * the Layout keeps working behind the geo-block notice. Under maintenance
+ * it draws nothing, while its wallets and the Transaction Workflow, which
+ * owns pending wallet requests, keep running (spec §§4–5).
  */
 export const WalletScopeNoDeps = Html.component({
   name: "WalletScope",
@@ -126,6 +128,8 @@ export const WalletScopeNoDeps = Html.component({
     layout: Schema.Literals(["Compact", "Dashboard"]),
     initialPath: Schema.String,
     switchRequest: SwitchRequestSchema,
+    /** The Widget Instance shows the maintenance notice in its place. */
+    underMaintenance: Schema.Boolean,
   }),
   model: Schema.Struct({
     failed: Schema.Boolean,
@@ -184,6 +188,7 @@ export const WalletScopeNoDeps = Html.component({
     const wallet = h.reads.wallet;
     const { t } = translator;
     const { layout } = h.props;
+    if (h.props.underMaintenance) return Box(h).attr("hidden", "");
     if (failed) {
       return ShellNotice(h, {
         translator,
@@ -401,7 +406,9 @@ export class CheckHealth extends Command.Service<CheckHealth>()(
 /**
  * One Widget Instance (spec §4, §7): it hosts the shared instance state,
  * polls the API's health, and shows the under-maintenance screen in place
- * of the Layout while the API is down.
+ * of the Layout while the API is down. The wallet scope stays mounted under
+ * it, so a wallet request in flight still ends in the Transaction Workflow
+ * that asked for it.
  */
 export const WidgetInstanceNoDeps = Html.component({
   name: "WidgetInstanceRoot",
@@ -427,47 +434,49 @@ export const WidgetInstanceNoDeps = Html.component({
   view: (h) => {
     const { configuration, initParams, translator } = h.reads.instance;
     const { t } = translator;
-    return isUnderMaintenance(h.queries.health)
-      ? ShellNotice(h, {
-          translator,
+    const underMaintenance = isUnderMaintenance(h.queries.health);
+    return Box(h).children(
+      WalletScope(h, {
+        key: "wallets",
+        props: {
           layout: configuration.layout,
-          testId: "under-maintenance",
-          icon: "WrenchIcon",
-          title: t("help_modals.under_maintenance.title"),
-          description: t("help_modals.under_maintenance.description"),
-          action: {
-            label: t("shared.retry"),
-            onPress: WidgetInstanceMessage.PressedCheckHealth(),
-          },
-        })
-      : Box(h).children(
-          WalletScope(h, {
-            key: "wallets",
-            props: {
-              layout: configuration.layout,
-              initialPath: initialRoutePath({
-                borrowEnabled: configuration.borrowEnabled,
-                layout: configuration.layout,
-                tab: initParams.tab,
-              }),
-              switchRequest: h.props.switchRequest,
-            },
-            onEmit: {
-              Failed: ({ message }) =>
-                WidgetInstanceMessage.FailedWallets({ message }),
-              ChangedChainState: ({ chainState }) =>
-                WidgetInstanceMessage.ChangedChainState({ chainState }),
-            },
-            // A wallet failure after the wallets started, such as a broken
-            // Wallet Runtime invariant, is a widget failure, as today.
-            onFailure: () =>
-              WidgetInstanceMessage.FailedWallets({ message: walletFailure }),
+          initialPath: initialRoutePath({
+            borrowEnabled: configuration.borrowEnabled,
+            layout: configuration.layout,
+            tab: initParams.tab,
           }),
-          // Above the wallet scope, whose services build in the background
+          switchRequest: h.props.switchRequest,
+          underMaintenance,
+        },
+        onEmit: {
+          Failed: ({ message }) =>
+            WidgetInstanceMessage.FailedWallets({ message }),
+          ChangedChainState: ({ chainState }) =>
+            WidgetInstanceMessage.ChangedChainState({ chainState }),
+        },
+        // A wallet failure after the wallets started, such as a broken
+        // Wallet Runtime invariant, is a widget failure, as today.
+        onFailure: () =>
+          WidgetInstanceMessage.FailedWallets({ message: walletFailure }),
+      }),
+      underMaintenance
+        ? ShellNotice(h, {
+            translator,
+            layout: configuration.layout,
+            testId: "under-maintenance",
+            icon: "WrenchIcon",
+            title: t("help_modals.under_maintenance.title"),
+            description: t("help_modals.under_maintenance.description"),
+            action: {
+              label: t("shared.retry"),
+              onPress: WidgetInstanceMessage.PressedCheckHealth(),
+            },
+          })
+        : // Beside the wallet scope, whose services build in the background
           // and may fail, as when the API refuses the user's region: the
           // geo-block notice, help and rich errors work meanwhile.
           GlobalModals(h, { key: "global-modals" })
-        );
+    );
   },
 });
 

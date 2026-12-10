@@ -81,6 +81,33 @@ describe("WidgetInstance", () => {
     })
   );
 
+  it.effect(
+    "keeps the wallet scope, and the wallet requests it runs, under the maintenance notice",
+    () =>
+      Effect.gen(function* () {
+        const seed = yield* instanceSeed({ apiKey: "key" });
+        const s = yield* HtmlScene.make(WidgetInstanceNoDeps, {
+          seed,
+          translator,
+          switchRequest: null,
+        });
+        const wallets = (underMaintenance: boolean) =>
+          expect.objectContaining({
+            _tag: "Child",
+            key: "wallets",
+            props: expect.objectContaining({ underMaintenance }),
+          });
+
+        s.shared(WidgetInstanceKey, share(seed)).loaded("health", healthy);
+        expect(s.root.children).toContainEqual(wallets(false));
+
+        s.loaded("health", down)
+          .expect(Locator.testId("under-maintenance"))
+          .toExist();
+        expect(s.root.children).toContainEqual(wallets(true));
+      })
+  );
+
   it.effect("starts the Layout at the route the tab init param picks", () =>
     Effect.gen(function* () {
       const seed = yield* instanceSeed(
@@ -152,6 +179,7 @@ describe("WalletScope", () => {
         layout: "Dashboard",
         initialPath: "/positions",
         switchRequest: null,
+        underMaintenance: false,
       });
 
       s.shared(WidgetInstanceKey, share(seed)).shared(WalletKey, wallet);
@@ -166,6 +194,26 @@ describe("WalletScope", () => {
     })
   );
 
+  it.effect(
+    "shows nothing in place of the Layout under the maintenance notice",
+    () =>
+      Effect.gen(function* () {
+        const seed = yield* instanceSeed({ apiKey: "key" });
+        const s = yield* HtmlScene.make(WalletScopeNoDeps, {
+          layout: "Compact",
+          initialPath: "/",
+          switchRequest: null,
+          underMaintenance: true,
+        });
+
+        s.shared(WidgetInstanceKey, share(seed))
+          .shared(WalletKey, { ...wallet, noEnabledNetworks: true })
+          .expect(Locator.testId("no-enabled-yields"))
+          .toBeAbsent();
+        expect(s.root.children ?? []).toEqual([]);
+      })
+  );
+
   it.effect("fails when the wallets cannot start", () =>
     Effect.gen(function* () {
       const seed = yield* instanceSeed({ apiKey: "key" });
@@ -173,6 +221,7 @@ describe("WalletScope", () => {
         layout: "Compact",
         initialPath: "/",
         switchRequest: null,
+        underMaintenance: false,
       });
 
       s.shared(WidgetInstanceKey, share(seed))
@@ -193,6 +242,7 @@ describe("WalletScope", () => {
         layout: "Compact",
         initialPath: "/",
         switchRequest: null,
+        underMaintenance: false,
       });
 
       s.shared(WidgetInstanceKey, share(seed))
@@ -209,6 +259,7 @@ describe("WalletScope and the wallet", () => {
     layout: "Compact" as const,
     initialPath: "/",
     switchRequest: null,
+    underMaintenance: false,
   };
 
   it.effect("reports the wallet's chain state when it changes", () =>
