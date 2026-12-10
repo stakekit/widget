@@ -340,7 +340,7 @@ export const VirtualList = <M, T>(
             if (row === undefined) return null;
             if (row.kind === "item" && options.listRole === "listbox") {
               return list.item({
-                element: options.renderOption(row.item, row.index),
+                element: options.renderOption(row.item, row.index).key(row.key),
                 index: rowIndex,
               });
             }

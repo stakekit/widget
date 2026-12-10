@@ -178,9 +178,12 @@ const focusableSelector = [
 ].join(", ");
 
 /**
- * Reports how the body scrolls. It measures again as the body resizes, as
- * it grows with its content up to the dialog's height cap, and as its
- * content changes, which a capped body does not resize for.
+ * Reports how the body scrolls, when that changes. It measures again as the
+ * body resizes, as it grows with its content up to the dialog's height cap,
+ * and as its content changes, which a capped body does not resize for. A
+ * virtual list in the body changes its rows on every scroll step, so content
+ * changes are measured once per frame, and an unchanged measure is not
+ * reported: the Modal draws again only when its body's scroll changes.
  */
 const ObserveBodyScroll = Mount.makeStream(
   "ObserveModalBodyScroll",
@@ -189,17 +192,28 @@ const ObserveBodyScroll = Mount.makeStream(
     Stream.callback<BodyScroll>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
+          let reported: BodyScroll | undefined;
+          let frame: number | undefined;
           const measure = () => {
+            if (frame !== undefined) cancelAnimationFrame(frame);
+            frame = undefined;
             const overflows = body.scrollHeight > body.clientHeight;
-            Queue.offerUnsafe(queue, {
-              overflows,
-              needsFocus:
-                overflows && body.querySelector(focusableSelector) === null,
-            });
+            const needsFocus =
+              overflows && body.querySelector(focusableSelector) === null;
+            if (
+              reported?.overflows === overflows &&
+              reported.needsFocus === needsFocus
+            ) {
+              return;
+            }
+            reported = { overflows, needsFocus };
+            Queue.offerUnsafe(queue, reported);
           };
           const resizes = new ResizeObserver(measure);
           resizes.observe(body);
-          const mutations = new MutationObserver(measure);
+          const mutations = new MutationObserver(() => {
+            frame ??= requestAnimationFrame(measure);
+          });
           mutations.observe(body, {
             attributeFilter: [
               "disabled",
@@ -211,12 +225,14 @@ const ObserveBodyScroll = Mount.makeStream(
             childList: true,
             subtree: true,
           });
-          return { resizes, mutations };
+          return { resizes, mutations, frame: () => frame };
         }),
-        ({ resizes, mutations }) =>
+        ({ resizes, mutations, frame }) =>
           Effect.sync(() => {
             resizes.disconnect();
             mutations.disconnect();
+            const pending = frame();
+            if (pending !== undefined) cancelAnimationFrame(pending);
           })
       )
     )

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import axe from "axe-core";
 import { Effect } from "effect";
+import { MessageLog } from "effect/ui";
 import { vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { SelectSheetCases } from "../../../src/ui/patterns/select-sheet.cases.ts";
+import { frames, settles } from "../../support/list-rows.ts";
 import {
   focusedElement,
   mountOverlayCase,
@@ -1071,5 +1073,76 @@ describe("SelectSheet", () => {
           .toEqual([true, true, true, true, true])
       );
     })
+  );
+
+  it.live(
+    "scrolled, draws only the rows coming into view and leaves the sheet as it is",
+    () =>
+      Effect.gen(function* () {
+        // What each step mounts, and what the sheet's Modal is sent.
+        const work = { mounted: 0, modal: [] as Array<string> };
+        const log: MessageLog.MessageLog = {
+          enabled: true,
+          record: (entry) => {
+            if (entry._tag === "Mounted") work.mounted += 1;
+            if (
+              entry._tag === "Update" &&
+              entry.component.definition.name === "Modal"
+            ) {
+              work.modal.push(
+                String(Reflect.get(Object(entry.message), "_tag"))
+              );
+            }
+          },
+        };
+        const { shadow } = yield* mountOverlayCase(
+          SelectSheetCases.tokens
+        ).pipe(Effect.provideService(MessageLog.MessageLog, log));
+        const sheet = yield* openSheet(shadow);
+        const scroller = byRole(sheet, "listbox", "Tokens").parentElement;
+        if (scroller === null) throw new Error("No scrolling region");
+        yield* step(() => settles(scroller));
+        const rows = () =>
+          new Map(
+            [...scroller.querySelectorAll<HTMLElement>("[data-key]")].map(
+              (row) => [row.dataset["key"], row] as const
+            )
+          );
+
+        // A wheel's steps down the list, past where the rendered rows start
+        // to leave at the top.
+        const steps: Array<{
+          kept: boolean;
+          entered: number;
+          mounted: number;
+          modal: ReadonlyArray<string>;
+        }> = [];
+        for (let top = 150; top <= 1500; top += 150) {
+          const before = rows();
+          work.mounted = 0;
+          work.modal = [];
+          scroller.scrollTop = top;
+          yield* step(() => frames(3));
+          yield* step(() => settles(scroller));
+          const after = rows();
+          const stayed = [...after].filter(([key]) => before.has(key));
+          steps.push({
+            // Every row still rendered is the element it was.
+            kept: stayed.every(([key, row]) => before.get(key) === row),
+            entered: after.size - stayed.length,
+            mounted: work.mounted,
+            modal: work.modal,
+          });
+        }
+        // A row mounts its token's and its network's avatar.
+        expect(steps).toEqual(
+          steps.map(({ entered }) => ({
+            kept: true,
+            entered,
+            mounted: entered * 2,
+            modal: [],
+          }))
+        );
+      })
   );
 });
