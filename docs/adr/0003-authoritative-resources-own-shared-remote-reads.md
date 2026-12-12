@@ -17,3 +17,15 @@ A read fails silently while a previous value is shown. Whether a failure with
 nothing to show opens the rich-error modal or an inline retry is the reading
 component's choice, made through one shared helper; the Resource stays the
 same either way.
+
+When several Resources answer one question, the Module combining them owns
+the subscriptions and what Retry refreshes, not each screen. Borrow Positions
+combines a Wallet Scope Owner's Borrow Account Snapshots with **all** markets
+on that Network: a holding outside the catalog for Borrow Entry must remain
+manageable. Retry includes both reads and the integrations the snapshots
+depend on, since a failure in any one can prevent the first result.
+
+The same owner's last usable Borrow Positions can still be shown after a
+failed refresh. Complete cannot use them to decide whether a Market Position
+is still open: it requires a post-action account refresh and successful,
+settled results from both reads.

@@ -16,9 +16,13 @@ import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
 import { BorrowIntegrations } from "../../../../queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../../queries/borrow-markets/borrow-markets.ts";
 import {
-  BorrowPositionData,
+  type BorrowOwner,
+  borrowOwnerOf,
+  type BorrowPositionsResults,
+  borrowPositionsFailed,
   borrowPositionsOf,
-  positionMarketsArgs,
+  borrowPositionsQueries,
+  retryBorrowPositions,
 } from "../../../../queries/borrow-positions/borrow-positions.ts";
 import { TokenBalances } from "../../../../queries/token-balances/token-balances.ts";
 import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
@@ -48,11 +52,7 @@ import { WalletKey } from "../../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
 import { PageCtaButton } from "../../../widget-shell/views.ts";
 import { borrowAmountField } from "../../amount-input/views.ts";
-import {
-  type BorrowOwner,
-  borrowOwnerOf,
-  currentBorrowPositions,
-} from "../../positions/index.ts";
+import { currentBorrowPositions } from "../../positions/index.ts";
 import { projectBorrowWalletView } from "../../wallet/index.ts";
 import {
   type BorrowEntryView,
@@ -126,28 +126,21 @@ type Reads = Readonly<{
   entry: Readonly<{ form: typeof ChangedBorrowForm.Type.form | null }>;
 }>;
 
-type Results = Readonly<{
-  markets: AsyncResult.AsyncResult<
-    typeof BorrowMarkets.success.Type,
-    typeof BorrowMarkets.error.Type
-  >;
-  integrations: AsyncResult.AsyncResult<
-    typeof BorrowIntegrations.success.Type,
-    typeof BorrowIntegrations.error.Type
-  >;
-  positionData: AsyncResult.AsyncResult<
-    typeof BorrowPositionData.success.Type,
-    typeof BorrowPositionData.error.Type
-  >;
-  positionMarkets: AsyncResult.AsyncResult<
-    typeof BorrowMarkets.success.Type,
-    typeof BorrowMarkets.error.Type
-  >;
-  tokenBalances: AsyncResult.AsyncResult<
-    typeof TokenBalances.success.Type,
-    typeof TokenBalances.error.Type
-  >;
-}>;
+type Results = BorrowPositionsResults &
+  Readonly<{
+    markets: AsyncResult.AsyncResult<
+      typeof BorrowMarkets.success.Type,
+      typeof BorrowMarkets.error.Type
+    >;
+    integrations: AsyncResult.AsyncResult<
+      typeof BorrowIntegrations.success.Type,
+      typeof BorrowIntegrations.error.Type
+    >;
+    tokenBalances: AsyncResult.AsyncResult<
+      typeof TokenBalances.success.Type,
+      typeof TokenBalances.error.Type
+    >;
+  }>;
 
 /** The entry form as it shows, for the form's owner. */
 const entryView = (
@@ -170,7 +163,7 @@ const entryView = (
       marketsResult: queries.markets,
       positionsResult: currentBorrowPositions(
         owner,
-        borrowPositionsOf(queries.positionData, queries.positionMarkets)
+        borrowPositionsOf(queries)
       ),
       tokenBalances: tokenBalances ?? [],
       tokenBalancesAvailable: tokenBalances !== null,
@@ -216,11 +209,7 @@ class RetryBorrowRead extends Command.Service<RetryBorrowRead>()(
     invalidates: ({ owner, read }) =>
       read === "balance"
         ? [TokenBalances.entry(owner)]
-        : [
-            BorrowIntegrations,
-            BorrowPositionData.entry(owner),
-            BorrowMarkets.entry(positionMarketsArgs(owner.network)),
-          ],
+        : retryBorrowPositions(owner),
   }
 ) {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
@@ -271,19 +260,9 @@ export const BorrowEntryPageNoDeps = Html.component({
           ? undefined
           : {},
     },
-    positionData: {
-      query: BorrowPositionData,
-      args: ({ reads }) => ownerOf(reads.instance.configuration, reads.wallet),
-    },
-    positionMarkets: {
-      query: BorrowMarkets,
-      args: ({ reads }) => {
-        const owner = ownerOf(reads.instance.configuration, reads.wallet);
-        return owner === undefined
-          ? undefined
-          : positionMarketsArgs(owner.network);
-      },
-    },
+    ...borrowPositionsQueries(({ reads }: Readonly<{ reads: Reads }>) =>
+      ownerOf(reads.instance.configuration, reads.wallet)
+    ),
     tokenBalances: {
       query: TokenBalances,
       args: ({ reads }) => ownerOf(reads.instance.configuration, reads.wallet),
@@ -785,8 +764,7 @@ const borrowForm = (
           ? BorrowPageMessage.PressedRetryRead()
           : null;
       case "position":
-        return readFailed(queries.positionData) ||
-          readFailed(queries.positionMarkets)
+        return borrowPositionsFailed(queries)
           ? BorrowPageMessage.PressedRetryRead()
           : null;
       case "catalog":

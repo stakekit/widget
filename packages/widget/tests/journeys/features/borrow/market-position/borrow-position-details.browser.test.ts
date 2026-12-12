@@ -88,33 +88,52 @@ const emptyPosition = makeBorrowAccountSnapshotDto({
   totalBorrowedUsd: "0",
 });
 
+const positionHandlers = () => [
+  http.get(borrowApiRoute("/v1/integrations"), () =>
+    HttpResponse.json([integration])
+  ),
+  http.get(borrowApiRoute("/v1/markets"), () =>
+    HttpResponse.json({ items: [market], limit: 100, offset: 0, total: 1 })
+  ),
+  http.get(borrowApiRoute("/v1/positions"), () => HttpResponse.json(position)),
+];
+
+const openManage = async () => {
+  const app = await mountWidget(
+    { borrowEnabled: true, layout: "dashboard" },
+    { wallets: mockWalletListFactory({ accounts: [account] }) }
+  );
+  await userEvent.click(app.getByText("Manage"));
+  return app;
+};
+
 describe("Borrow position details", () => {
-  it("renders borrow positions in Manage and opens borrow details", async ({
+  it("recovers the borrow position in Manage after retrying a failed markets read", async ({
     worker,
   }) => {
     worker.use(
-      http.get(borrowApiRoute("/v1/integrations"), () =>
-        HttpResponse.json([integration])
-      ),
       http.get(borrowApiRoute("/v1/markets"), () =>
-        HttpResponse.json({
-          items: [market],
-          limit: 100,
-          offset: 0,
-          total: 1,
-        })
+        HttpResponse.json({ message: "Markets unavailable" }, { status: 503 })
       ),
-      http.get(borrowApiRoute("/v1/positions"), () =>
-        HttpResponse.json(position)
-      )
+      ...positionHandlers()
     );
+    const app = await openManage();
+    const retry = app.getByRole("button", { name: "Try again" });
+    await expect.element(retry).toBeVisible();
+    await expect.element(app.getByText("WETH/USDC")).not.toBeInTheDocument();
 
-    const app = await mountWidget(
-      { borrowEnabled: true, layout: "dashboard" },
-      { wallets: mockWalletListFactory({ accounts: [account] }) }
-    );
+    worker.use(...positionHandlers());
+    await userEvent.click(retry);
 
-    await userEvent.click(app.getByText("Manage"));
+    await expect.element(app.getByText("WETH/USDC")).toBeVisible();
+    await expect.element(retry).not.toBeInTheDocument();
+  });
+
+  it("renders borrow positions in Manage and opens borrow details", async ({
+    worker,
+  }) => {
+    worker.use(...positionHandlers());
+    const app = await openManage();
 
     await expect.element(app.getByText("Total value")).toBeInTheDocument();
     await expect

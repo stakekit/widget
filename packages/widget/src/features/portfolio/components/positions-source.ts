@@ -11,7 +11,6 @@ import { AsyncResult } from "effect/reactivity";
 import type { Query } from "effect/ui";
 
 import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
-import { isBorrowNetwork } from "../../../domain/borrow/network.ts";
 import type { EarnPosition } from "../../../domain/earn/balance.ts";
 import {
   getDisplayedCampaign,
@@ -21,11 +20,11 @@ import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts
 import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import { toPositionsData } from "../../../domain/portfolio/positions.ts";
 import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
-import { BorrowMarkets } from "../../../queries/borrow-markets/borrow-markets.ts";
 import {
-  BorrowPositionData,
+  borrowOwnerOf,
+  type BorrowPositionsResults,
   borrowPositionsOf,
-  positionMarketsArgs,
+  borrowPositionsQueries,
 } from "../../../queries/borrow-positions/borrow-positions.ts";
 import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
 import {
@@ -78,25 +77,19 @@ import { type PositionItem, toPositionItems } from "../model/positions.ts";
 const walletScope = (wallet: WalletShare): WalletScopeKey | null =>
   wallet.ready ? walletScopeFromState(wallet.connection) : null;
 
-/** The Wallet Scope whose borrow positions show, while Borrow is on for it. */
-const borrowScope = (
-  wallet: WalletShare,
-  configuration: Pick<WidgetConfig, "borrowEnabled">
-) => {
-  const scope = walletScope(wallet);
-  return configuration.borrowEnabled &&
-    scope !== null &&
-    isBorrowNetwork(scope.network)
-    ? { scope, network: scope.network }
-    : null;
-};
-
 type Reads = Readonly<{
   reads: Readonly<{
     wallet: WalletShare;
     instance: Readonly<{ configuration: WidgetConfig }>;
   }>;
 }>;
+
+/** The Manage page and tab count follow the same Borrow owner. */
+export const portfolioBorrowOwner = ({ reads }: Reads) =>
+  borrowOwnerOf({
+    borrowEnabled: reads.instance.configuration.borrowEnabled,
+    scope: walletScope(reads.wallet),
+  });
 
 /** A query's result as a component reads it. */
 type ResultOf<Q> = AsyncResult.AsyncResult<Query.Success<Q>, Query.Error<Q>>;
@@ -193,33 +186,19 @@ export const positionsQueries = {
           });
     },
   },
-  borrowData: {
-    query: BorrowPositionData,
-    args: ({ reads }: Reads) => {
-      const borrow = borrowScope(reads.wallet, reads.instance.configuration);
-      return borrow === null ? undefined : walletScopeOwnerArgs(borrow.scope);
-    },
-  },
-  borrowMarkets: {
-    query: BorrowMarkets,
-    args: ({ reads }: Reads) => {
-      const borrow = borrowScope(reads.wallet, reads.instance.configuration);
-      return borrow === null ? undefined : positionMarketsArgs(borrow.network);
-    },
-  },
+  ...borrowPositionsQueries(portfolioBorrowOwner),
 };
 
-type QueryResults = Readonly<{
-  positions: PositionsResult;
-  handles: HandlesResult;
-  providers: ResultOf<typeof YieldProviders>;
-  campaigns: ResultOf<typeof ProjectCampaigns>;
-  campaignRewards: ResultOf<typeof WalletCampaignRewards>;
-  yields: DirectoryResult;
-  prices: ResultOf<typeof TokenPrices>;
-  borrowData: ResultOf<typeof BorrowPositionData>;
-  borrowMarkets: ResultOf<typeof BorrowMarkets>;
-}>;
+type QueryResults = BorrowPositionsResults &
+  Readonly<{
+    positions: PositionsResult;
+    handles: HandlesResult;
+    providers: ResultOf<typeof YieldProviders>;
+    campaigns: ResultOf<typeof ProjectCampaigns>;
+    campaignRewards: ResultOf<typeof WalletCampaignRewards>;
+    yields: DirectoryResult;
+    prices: ResultOf<typeof TokenPrices>;
+  }>;
 
 /** A positions view's borrow positions, while Borrow is on for the wallet. */
 type BorrowSource = Readonly<{
@@ -286,11 +265,10 @@ export const positionsSources = ({
     Option.getOrElse(AsyncResult.value(queries.campaigns), () => []),
     (campaign) => campaign.yieldId
   );
-  const borrow = borrowScope(reads.wallet, configuration);
   const borrowPositions =
-    borrow === null
+    portfolioBorrowOwner({ reads }) === undefined
       ? null
-      : borrowPositionsOf(queries.borrowData, queries.borrowMarkets);
+      : borrowPositionsOf(queries);
 
   return {
     connection: toWalletConnection(

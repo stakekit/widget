@@ -4,13 +4,16 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { toPositionsData } from "../../../domain/portfolio/positions.ts";
-import { borrowPositionsOf } from "../../../queries/borrow-positions/borrow-positions.ts";
+import {
+  borrowPositionsOf,
+  borrowPositionsQueries,
+} from "../../../queries/borrow-positions/borrow-positions.ts";
 import { Box } from "../../../ui/index.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { pendingActionsCount } from "../model/positions-list.ts";
 import { toPositionItems } from "../model/positions.ts";
-import { positionsQueries } from "./positions-source.ts";
+import { portfolioBorrowOwner, positionsQueries } from "./positions-source.ts";
 
 const PendingActionsCountMessage = UiSchema.TaggedEnum({ Changed: {} });
 
@@ -36,21 +39,15 @@ export const PendingActionsCount = Html.component({
       ...positionsQueries.positions,
       onChange: () => PendingActionsCountMessage.Changed(),
     },
-    borrowData: {
-      ...positionsQueries.borrowData,
-      onChange: () => PendingActionsCountMessage.Changed(),
-    },
-    borrowMarkets: {
-      ...positionsQueries.borrowMarkets,
-      onChange: () => PendingActionsCountMessage.Changed(),
-    },
+    ...borrowPositionsQueries(portfolioBorrowOwner, () =>
+      PendingActionsCountMessage.Changed()
+    ),
   },
 }).make({
   init: () => null,
   update: {
     Changed: ($) => {
-      const { positions, borrowData, borrowMarkets } = $.queries;
-      const earn = Option.match(AsyncResult.value(positions), {
+      const earn = Option.match(AsyncResult.value($.queries.positions), {
         onNone: () => [],
         onSome: ({ items }) =>
           toPositionItems(
@@ -59,7 +56,7 @@ export const PendingActionsCount = Html.component({
           ),
       });
       const borrow = Option.match(
-        AsyncResult.value(borrowPositionsOf(borrowData, borrowMarkets)),
+        AsyncResult.value(borrowPositionsOf($.queries)),
         { onNone: () => [], onSome: ({ items }) => items }
       );
       return $.emit(

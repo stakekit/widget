@@ -9,10 +9,10 @@ import {
 import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../../../src/domain/wallet/wallet-scope.ts";
 import {
-  borrowOwnerOf,
   borrowPositionOf,
   currentBorrowPositions,
 } from "../../../../../src/features/borrow/positions/model/positions.ts";
+import { borrowOwnerOf } from "../../../../../src/queries/borrow-positions/borrow-positions.ts";
 import { ApiRequestError } from "../../../../../src/services/api/resource-sources.ts";
 import {
   borrowWalletAddress,

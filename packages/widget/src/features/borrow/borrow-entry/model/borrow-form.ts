@@ -10,9 +10,9 @@ import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
 } from "../../../../domain/wallet/wallet-scope.ts";
+import type { BorrowOwner } from "../../../../queries/borrow-positions/borrow-positions.ts";
 import type { BorrowReadError } from "../../../../queries/borrow-resource-error.ts";
 import type { ApiReadError } from "../../../../queries/conventions.ts";
-import type { BorrowOwner } from "../../positions/index.ts";
 import {
   applyBorrowFormAction,
   type BorrowFormAction,

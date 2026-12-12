@@ -7,11 +7,7 @@ import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { BorrowIntegrations } from "../../../src/queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../src/queries/borrow-markets/borrow-markets.ts";
-import {
-  BorrowPositionData,
-  borrowPositionsOf,
-  positionMarketsArgs,
-} from "../../../src/queries/borrow-positions/borrow-positions.ts";
+import { BorrowPositionData } from "../../../src/queries/borrow-positions/borrow-positions.ts";
 import { MissingBorrowApiConfig } from "../../../src/queries/borrow-resource-error.ts";
 import { walletScopeOwnerArgs } from "../../../src/queries/conventions.ts";
 import { makeBorrowResourceSource } from "../../../src/services/api/internal/borrow-resource-source.ts";
@@ -31,8 +27,11 @@ import {
   flush,
   queryTestLayer,
   unreachable,
-  watch,
 } from "../../support/queries.ts";
+import {
+  borrowQueries,
+  watchBorrowPositions,
+} from "./watch-borrow-positions.ts";
 
 type Source = BorrowResourceSourceTag["Service"];
 type MarketsRequest = Parameters<Source["getMarkets"]>[0];
@@ -40,12 +39,6 @@ type MarketsRequest = Parameters<Source["getMarkets"]>[0];
 const address = Schema.decodeSync(WalletAddress)(borrowWalletAddress);
 const scope = new WalletScopeKey({ address, network: "ethereum" });
 const owner = walletScopeOwnerArgs(scope);
-
-const borrowQueries = Layer.mergeAll(
-  BorrowIntegrations.layer,
-  BorrowMarkets.layer,
-  BorrowPositionData.layer.pipe(Layer.provide(BorrowIntegrations.layer))
-);
 
 const provideBorrow = (source: Layer.Layer<BorrowResourceSource>) =>
   Effect.provide(queryTestLayer(borrowQueries.pipe(Layer.provide(source))));
@@ -60,14 +53,7 @@ const marketsPage = (
   total: items.length,
 });
 
-/** A Wallet Scope's Borrow positions, as a component reads them. */
-const positionsOf = Effect.gen(function* () {
-  const positionData = yield* watch(BorrowPositionData.changes(owner));
-  const markets = yield* watch(
-    BorrowMarkets.changes(positionMarketsArgs("ethereum"))
-  );
-  return () => borrowPositionsOf(positionData.latest(), markets.latest());
-});
+const positionsOf = watchBorrowPositions(owner);
 
 describe("Borrow queries", () => {
   it.effect(

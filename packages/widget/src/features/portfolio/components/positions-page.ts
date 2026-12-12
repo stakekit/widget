@@ -6,14 +6,13 @@
  * position's page.
  */
 import { DateTime, Effect, Schedule, Schema, Stream } from "effect";
-import { Command, Query, Router, Subscription, UiSchema } from "effect/ui";
+import { Command, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { MarketId } from "../../../domain/borrow/ids.ts";
 import { YieldId } from "../../../domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
-import { BorrowIntegrations } from "../../../queries/borrow-integrations/borrow-integrations.ts";
-import { BorrowPositionData } from "../../../queries/borrow-positions/borrow-positions.ts";
+import { retryBorrowPositions } from "../../../queries/borrow-positions/borrow-positions.ts";
 import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
@@ -33,35 +32,18 @@ import {
   revealPositions,
 } from "./reveal-balances.ts";
 
-/**
- * Loads the positions again after a failure: the yield positions and, where
- * Borrow is on, the Borrow integrations and the wallet's borrow positions.
- * Positions refresh only their own data, so a failed integrations load is
- * refreshed here.
- */
+/** Loads every active position source again after a failure. */
 export class RetryPositions extends Command.Service<RetryPositions>()(
   "@stakekit/widget/features/portfolio/RetryPositions",
-  { args: { owner: WalletScopeOwnerArgs, borrow: Schema.Boolean } }
+  {
+    args: { owner: WalletScopeOwnerArgs, borrow: Schema.Boolean },
+    invalidates: ({ owner, borrow }) => [
+      YieldPositions.entry(owner),
+      ...(borrow ? retryBorrowPositions(owner) : []),
+    ],
+  }
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      // The Widget Instance's query cache, where the entries refresh.
-      const cache = yield* Effect.context<Query.Cache>();
-      return ({ owner, borrow }) =>
-        Effect.all(
-          [
-            YieldPositions.invalidate(owner),
-            ...(borrow
-              ? [
-                  BorrowIntegrations.invalidate({}),
-                  BorrowPositionData.invalidate(owner),
-                ]
-              : []),
-          ],
-          { discard: true }
-        ).pipe(Effect.provide(cache));
-    })
-  );
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
 }
 
 export const PositionsPageMessage = UiSchema.TaggedEnum({

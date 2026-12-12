@@ -8,23 +8,48 @@ import {
   deriveBorrowPositions,
 } from "../../domain/borrow/borrow-positions.ts";
 import { Integration } from "../../domain/borrow/integration.ts";
-import type { Market } from "../../domain/borrow/market.ts";
 import {
   type BorrowNetwork,
   isBorrowNetwork,
 } from "../../domain/borrow/network.ts";
-import { WalletScopeOwnerKey } from "../../domain/wallet/wallet-scope.ts";
+import {
+  type WalletScopeKey,
+  WalletScopeOwnerKey,
+  walletScopeOwnerKey,
+} from "../../domain/wallet/wallet-scope.ts";
 import { BorrowResourceSource } from "../../services/api/resource-sources.ts";
 import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { BorrowIntegrations } from "../borrow-integrations/borrow-integrations.ts";
+import { BorrowMarkets } from "../borrow-markets/borrow-markets.ts";
 import { BorrowReadError, borrowRead } from "../borrow-resource-error.ts";
 import { WalletScopeOwnerArgs } from "../conventions.ts";
+
+/** A Wallet Scope Owner on a Borrow network, as Borrow's query args. */
+export type BorrowOwner = Readonly<{
+  address: WalletScopeKey["address"];
+  network: BorrowNetwork;
+}>;
+
+/**
+ * Whose Borrow positions a page reads: the wallet's owner while Borrow is on
+ * and the wallet is on a Borrow network; nobody's otherwise.
+ */
+export const borrowOwnerOf = ({
+  borrowEnabled,
+  scope,
+}: {
+  readonly borrowEnabled: boolean;
+  readonly scope: Pick<WalletScopeKey, "address" | "network"> | null;
+}): BorrowOwner | undefined => {
+  if (!borrowEnabled || scope === null) return undefined;
+  const { address, network } = walletScopeOwnerKey(scope);
+  return isBorrowNetwork(network) ? { address, network } : undefined;
+};
 
 const IntegrationPosition = Schema.Struct({
   integration: Schema.toType(Integration),
   position: Schema.toType(BorrowAccountSnapshot),
 });
-type IntegrationPosition = typeof IntegrationPosition.Type;
 
 /**
  * A Wallet Scope Owner's account in each Borrow integration on its network,
@@ -70,33 +95,103 @@ export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
  * every market of its network, so a holding stays manageable when the host
  * lists only the project's enabled markets for new borrows.
  */
-export const positionMarketsArgs = (network: BorrowNetwork) => ({
+const positionMarketsArgs = (network: BorrowNetwork) => ({
   network,
   scope: "all" as const,
 });
 
 /**
- * A Wallet Scope Owner's Borrow positions, from its `BorrowPositionData`
- * and its network's `BorrowMarkets` at `positionMarketsArgs`. A refetch that
- * fails keeps the positions shown.
+ * Both resources of one owner's Borrow Positions. Keep a previous result
+ * through a refetch, never across a switch of owner or network.
  */
-export const borrowPositionsOf = (
-  positionData: AsyncResult.AsyncResult<
-    ReadonlyArray<IntegrationPosition>,
-    BorrowReadError
-  >,
-  markets: AsyncResult.AsyncResult<ReadonlyArray<Market>, BorrowReadError>
-): AsyncResult.AsyncResult<BorrowPositions, BorrowReadError> =>
-  AsyncResult.all({ positionData, markets }).pipe(
-    AsyncResult.map(({ positionData: snapshots, markets: listed }) =>
-      deriveBorrowPositions({
-        integrationAccountSnapshots: snapshots.map(
-          ({ integration, position }) => ({
-            accountSnapshot: position,
-            integration,
-          })
-        ),
-        markets: listed,
-      })
-    )
+export const borrowPositionsQueries = <I, M = never>(
+  ownerOf: (input: I) => WalletScopeOwnerArgs | undefined,
+  onChange?: () => M
+) => ({
+  positionData: {
+    query: BorrowPositionData,
+    args: (input: I) => {
+      const owner = ownerOf(input);
+      return owner && isBorrowNetwork(owner.network) ? owner : undefined;
+    },
+    dropPrevious: true,
+    onChange,
+  },
+  positionMarkets: {
+    query: BorrowMarkets,
+    args: (input: I) => {
+      const owner = ownerOf(input);
+      return owner && isBorrowNetwork(owner.network)
+        ? positionMarketsArgs(owner.network)
+        : undefined;
+    },
+    dropPrevious: true,
+    onChange,
+  },
+});
+
+export type BorrowPositionsResults = Readonly<{
+  positionData: Query.Result<typeof BorrowPositionData>;
+  positionMarkets: Query.Result<typeof BorrowMarkets>;
+}>;
+
+/** The integrations read by the account can themselves have failed. */
+export const retryBorrowPositions = (
+  owner: WalletScopeOwnerArgs
+): ReadonlyArray<Query.Target> =>
+  isBorrowNetwork(owner.network)
+    ? [
+        BorrowIntegrations,
+        BorrowPositionData.entry(owner),
+        BorrowMarkets.entry(positionMarketsArgs(owner.network)),
+      ]
+    : [];
+
+/** Either read can fail while the other is still loading. */
+export const borrowPositionsFailed = ({
+  positionData,
+  positionMarkets,
+}: BorrowPositionsResults) =>
+  (AsyncResult.isFailure(positionData) && !positionData.waiting) ||
+  (AsyncResult.isFailure(positionMarkets) && !positionMarkets.waiting);
+
+const positionsFrom = (
+  snapshots: Query.Success<typeof BorrowPositionData>,
+  markets: Query.Success<typeof BorrowMarkets>
+) =>
+  deriveBorrowPositions({
+    integrationAccountSnapshots: snapshots.map(({ integration, position }) => ({
+      accountSnapshot: position,
+      integration,
+    })),
+    markets,
+  });
+
+/** A failed refetch keeps the last usable positions. */
+export const borrowPositionsOf = ({
+  positionData,
+  positionMarkets,
+}: BorrowPositionsResults): AsyncResult.AsyncResult<
+  BorrowPositions,
+  BorrowReadError
+> =>
+  AsyncResult.map(
+    AsyncResult.all({ positionData, positionMarkets }),
+    ({ positionData, positionMarkets }) =>
+      positionsFrom(positionData, positionMarkets)
   );
+
+/** Complete needs the same markets, and cannot settle on a previous value. */
+export const freshBorrowPositionsOf = ({
+  positionData,
+  positionMarkets,
+}: BorrowPositionsResults) =>
+  AsyncResult.isSuccess(positionData) &&
+  !positionData.waiting &&
+  AsyncResult.isSuccess(positionMarkets) &&
+  !positionMarkets.waiting
+    ? {
+        positions: positionsFrom(positionData.value, positionMarkets.value),
+        markets: positionMarkets.value,
+      }
+    : null;

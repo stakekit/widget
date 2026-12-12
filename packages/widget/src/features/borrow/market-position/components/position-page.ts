@@ -10,12 +10,13 @@ import {
   sameWalletScopeOwner,
   type WalletScopeKey,
 } from "../../../../domain/wallet/wallet-scope.ts";
-import { BorrowIntegrations } from "../../../../queries/borrow-integrations/borrow-integrations.ts";
-import { BorrowMarkets } from "../../../../queries/borrow-markets/borrow-markets.ts";
 import {
-  BorrowPositionData,
+  type BorrowOwner,
+  borrowOwnerOf,
+  type BorrowPositionsResults,
   borrowPositionsOf,
-  positionMarketsArgs,
+  borrowPositionsQueries,
+  retryBorrowPositions,
 } from "../../../../queries/borrow-positions/borrow-positions.ts";
 import { WalletScopeOwnerArgs } from "../../../../queries/conventions.ts";
 import { TokenBalances } from "../../../../queries/token-balances/token-balances.ts";
@@ -47,8 +48,6 @@ import type { WalletShare } from "../../../wallet/index.ts";
 import { WalletKey } from "../../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
 import {
-  type BorrowOwner,
-  borrowOwnerOf,
   borrowPositionOf,
   currentBorrowPositions,
 } from "../../positions/index.ts";
@@ -119,15 +118,12 @@ export const BorrowPositionPageMessage = UiSchema.TaggedEnum({
 });
 type BorrowPositionPageMessage = typeof BorrowPositionPageMessage.Type;
 
-/** Loads the position again after it failed: its integrations and account. */
+/** Loads the owner's Borrow Positions again after a failure. */
 export class RetryBorrowPosition extends Command.Service<RetryBorrowPosition>()(
   "@stakekit/widget/features/borrow/RetryBorrowPosition",
   {
     args: WalletScopeOwnerArgs,
-    invalidates: (owner) => [
-      BorrowIntegrations,
-      BorrowPositionData.entry(owner),
-    ],
+    invalidates: retryBorrowPositions,
   }
 ) {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
@@ -139,20 +135,13 @@ type Reads = Readonly<{
   entry: Readonly<{ intent: BorrowPositionIntent | null }>;
 }>;
 
-type Results = Readonly<{
-  positionData: AsyncResult.AsyncResult<
-    typeof BorrowPositionData.success.Type,
-    typeof BorrowPositionData.error.Type
-  >;
-  positionMarkets: AsyncResult.AsyncResult<
-    typeof BorrowMarkets.success.Type,
-    typeof BorrowMarkets.error.Type
-  >;
-  tokenBalances: AsyncResult.AsyncResult<
-    typeof TokenBalances.success.Type,
-    typeof TokenBalances.error.Type
-  >;
-}>;
+type Results = BorrowPositionsResults &
+  Readonly<{
+    tokenBalances: AsyncResult.AsyncResult<
+      typeof TokenBalances.success.Type,
+      typeof TokenBalances.error.Type
+    >;
+  }>;
 
 const ownerOf = (reads: Reads) =>
   borrowOwnerOf({
@@ -164,10 +153,7 @@ const ownerOf = (reads: Reads) =>
 const positionOf = (reads: Reads, queries: Results, marketId: MarketId) =>
   toPresentable(
     borrowPositionOf(
-      currentBorrowPositions(
-        ownerOf(reads),
-        borrowPositionsOf(queries.positionData, queries.positionMarkets)
-      ),
+      currentBorrowPositions(ownerOf(reads), borrowPositionsOf(queries)),
       marketId
     )
   );
@@ -324,21 +310,10 @@ export const BorrowPositionPageNoDeps = Html.component({
     entry: BorrowPositionEntryKey,
   },
   queries: {
-    positionData: {
-      query: BorrowPositionData,
-      args: ({ reads }) => ownerOf(reads),
-      onChange: () => BorrowPositionPageMessage.ChangedPosition(),
-    },
-    positionMarkets: {
-      query: BorrowMarkets,
-      args: ({ reads }) => {
-        const owner = ownerOf(reads);
-        return owner === undefined
-          ? undefined
-          : positionMarketsArgs(owner.network);
-      },
-      onChange: () => BorrowPositionPageMessage.ChangedPosition(),
-    },
+    ...borrowPositionsQueries(
+      ({ reads }: Readonly<{ reads: Reads }>) => ownerOf(reads),
+      () => BorrowPositionPageMessage.ChangedPosition()
+    ),
     tokenBalances: {
       query: TokenBalances,
       args: ({ reads }) => ownerOf(reads),

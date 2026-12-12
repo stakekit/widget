@@ -5,17 +5,17 @@
  * position lead back once that position is known.
  */
 import { Effect, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { Command, Query, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { isBorrowNetwork } from "../../../domain/borrow/network.ts";
-import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
-import { BorrowMarkets } from "../../../queries/borrow-markets/borrow-markets.ts";
+import {
+  type WalletScopeKey,
+  WalletScopeKeySchema,
+} from "../../../domain/wallet/wallet-scope.ts";
 import {
   BorrowPositionData,
-  borrowPositionsOf,
-  positionMarketsArgs,
+  borrowPositionsQueries,
+  freshBorrowPositionsOf,
 } from "../../../queries/borrow-positions/borrow-positions.ts";
 import {
   WalletScopeOwnerArgs,
@@ -102,19 +102,10 @@ export const BorrowCompletePage = Html.component({
     instance: WidgetInstanceKey,
     pageIntents: { provider: PageIntentKey, optional: true },
   },
-  queries: {
-    positionData: {
-      query: BorrowPositionData,
-      args: ({ props }) => walletScopeOwnerArgs(props.owner),
-    },
-    positionMarkets: {
-      query: BorrowMarkets,
-      args: ({ props }) =>
-        isBorrowNetwork(props.owner.network)
-          ? positionMarketsArgs(props.owner.network)
-          : undefined,
-    },
-  },
+  queries: borrowPositionsQueries(
+    ({ props }: Readonly<{ props: Readonly<{ owner: WalletScopeKey }> }>) =>
+      walletScopeOwnerArgs(props.owner)
+  ),
 }).make({
   init: ($) =>
     $.set({ refreshed: false }).run(
@@ -138,27 +129,19 @@ export const BorrowCompletePage = Html.component({
     const { summary, command } = review;
     const execution = projectBorrowExecution(h.props.state, summary.action);
     const result = execution.completionResult;
-    const positions = borrowPositionsOf(
-      h.queries.positionData ?? AsyncResult.initial(),
-      h.queries.positionMarkets ?? AsyncResult.initial()
-    );
-    const markets = h.queries.positionMarkets;
+    const fresh = model.refreshed ? freshBorrowPositionsOf(h.queries) : null;
     const settled =
-      model.refreshed &&
-      AsyncResult.isSuccess(positions) &&
-      markets !== undefined &&
-      AsyncResult.isSuccess(markets)
-        ? settleBorrowPosition({
+      fresh === null
+        ? null
+        : settleBorrowPosition({
+            ...fresh,
             action: summary.action,
             marketId: command.args.marketId,
-            markets: markets.value,
             positionMarketId:
               entry._tag === "MarketPosition"
                 ? entry.marketId
                 : command.args.marketId,
-            positions: positions.value,
-          })
-        : null;
+          });
     const completion = projectBorrowCompletion({
       metadata: result?.action.metadata,
       settled,

@@ -25,13 +25,6 @@ import {
   ActivityHistory,
   activityHistoryArgs,
 } from "../../src/queries/activity-history/activity-history.ts";
-import { BorrowIntegrations } from "../../src/queries/borrow-integrations/borrow-integrations.ts";
-import { BorrowMarkets } from "../../src/queries/borrow-markets/borrow-markets.ts";
-import {
-  BorrowPositionData,
-  borrowPositionsOf,
-  positionMarketsArgs,
-} from "../../src/queries/borrow-positions/borrow-positions.ts";
 import { walletScopeOwnerArgs } from "../../src/queries/conventions.ts";
 import { TokenBalances } from "../../src/queries/token-balances/token-balances.ts";
 import { YieldPositions } from "../../src/queries/yield-positions/yield-positions.ts";
@@ -56,6 +49,10 @@ import {
   watch,
   yieldResourceSourceLayer,
 } from "../support/queries.ts";
+import {
+  borrowQueries,
+  watchBorrowPositions,
+} from "./borrow-positions/watch-borrow-positions.ts";
 
 type ListActivity = YieldResourceSource["Service"]["listActivity"];
 
@@ -368,16 +365,10 @@ describe("Semantic invalidation", () => {
       const owner = walletScopeOwnerKey(scope);
 
       return Effect.gen(function* () {
-        const positionData = yield* watch(
-          BorrowPositionData.changes(walletScopeOwnerArgs(scope))
+        const positions = yield* watchBorrowPositions(
+          walletScopeOwnerArgs(scope)
         );
-        const markets = yield* watch(
-          BorrowMarkets.changes(positionMarketsArgs("ethereum"))
-        );
-        const debt = () =>
-          AsyncResult.getOrThrow(
-            borrowPositionsOf(positionData.latest(), markets.latest())
-          ).items[0];
+        const debt = () => AsyncResult.getOrThrow(positions()).items[0];
         expect(debt()?.balances.debt?.balance).toEqual(new BigNumber(400));
         expect(debt()?.actions.debt).toHaveLength(1);
 
@@ -397,13 +388,7 @@ describe("Semantic invalidation", () => {
       }).pipe(
         Effect.provide(
           queryTestLayer(
-            Layer.mergeAll(
-              BorrowIntegrations.layer,
-              BorrowMarkets.layer,
-              BorrowPositionData.layer.pipe(
-                Layer.provide(BorrowIntegrations.layer)
-              )
-            ).pipe(
+            borrowQueries.pipe(
               Layer.provide(
                 borrowResourceSourceLayer({
                   getIntegrations: Effect.suspend(getIntegrations),
