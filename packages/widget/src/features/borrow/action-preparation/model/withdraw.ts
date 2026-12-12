@@ -8,7 +8,7 @@ import {
   truncateToTokenDecimals,
 } from "../../../../domain/finance/exact.ts";
 import { toBorrowTransactionFlowReview } from "./review.ts";
-import { toBorrowRiskProjection } from "./risk-projection.ts";
+import { projectedTotals, toBorrowRiskProjection } from "./risk-projection.ts";
 import type {
   BorrowActionPreparation,
   BorrowConstraintWarning,
@@ -39,8 +39,7 @@ export const prepareWithdrawAction = (
     },
   ]);
   const projectedCollateralUsd =
-    assessment.projection.totalCollateralUsd ??
-    BigNumber.maximum(currentCollateralUsd.minus(withdrawUsd), exactZero());
+    projectedTotals(assessment.projection)?.totalCollateralUsd ?? null;
   const risk = toBorrowRiskProjection({
     current: position.risk.current,
     projected: assessment.projection,
@@ -76,6 +75,14 @@ export const prepareWithdrawAction = (
       _tag: "Withdraw",
       address,
       amount: executableAmount,
+      amountUsd: withdrawUsd,
+      suppliedBalance: {
+        before: token.supplyBalance.balance,
+        after: BigNumber.maximum(
+          token.supplyBalance.balance.minus(executableAmount),
+          exactZero()
+        ),
+      },
       collateralTokenAddress: token.action.args.tokenAddress,
       collateralTokenSymbol: token.supplyBalance.tokenSymbol,
       existingCollateralUsd: currentCollateralUsd,

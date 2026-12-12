@@ -21,6 +21,7 @@ import {
 } from "../tokens/size.stylex.ts";
 import { space } from "../tokens/space.stylex.ts";
 import { font } from "../tokens/typography.stylex.ts";
+import { watchAmountViewport } from "./amount-viewport.ts";
 
 /**
  * Whether and when the frame grows open on mount: `none` shows it at its
@@ -29,8 +30,13 @@ import { font } from "../tokens/typography.stylex.ts";
 const Reveal = Schema.Literals(["none", "waiting", "ready"]);
 type Reveal = typeof Reveal.Type;
 
+const WindowPosition = Schema.NullOr(
+  Schema.Struct({ left: Schema.Number, top: Schema.Number })
+);
+
 const MotionArgs = {
   pageKey: Schema.NullOr(Schema.String),
+  restoreScroll: WindowPosition,
   reveal: Reveal,
   revealed: Schema.Boolean,
 };
@@ -84,6 +90,26 @@ const FrameHeight = Mount.makeStream(
       let shrinkTimer = 0;
       let splitFrame = 0;
 
+      // While the frame grows, the document may still be too short for
+      // the requested offset. Finish on resize, but never follow a user
+      // who has since scrolled away or moved to another page.
+      let clamped: typeof WindowPosition.Type = null;
+      const restore = () => {
+        const target = current.restoreScroll;
+        if (
+          !target ||
+          (clamped &&
+            (view.scrollX !== clamped.left || view.scrollY !== clamped.top))
+        ) {
+          clamped = null;
+          return;
+        }
+        view.scrollTo({ ...target, behavior: "instant" });
+        clamped =
+          view.scrollY < target.top - 1
+            ? { left: view.scrollX, top: view.scrollY }
+            : null;
+      };
       /** Open without growing: no reveal, or ready without motion. */
       const opensAtOnce = (args: MotionArgs) =>
         args.reveal === "none" ||
@@ -179,6 +205,12 @@ const FrameHeight = Mount.makeStream(
       const onChange = (next: MotionArgs) => {
         const previous = current;
         current = next;
+        if (next.pageKey !== previous.pageKey || next.restoreScroll === null) {
+          clamped = null;
+        }
+        if (previous.restoreScroll === null && next.restoreScroll !== null) {
+          restore();
+        }
         if (next.revealed) {
           if (opening) {
             opening = false;
@@ -203,6 +235,7 @@ const FrameHeight = Mount.makeStream(
           markSplit(Number.parseFloat(getComputedStyle(frame).width));
           markFills();
           const frameObserver = new ResizeObserver(([entry]) => {
+            if (clamped !== null) restore();
             const width = entry?.contentBoxSize[0]?.inlineSize;
             markFills();
             if (width === undefined) return;
@@ -219,7 +252,11 @@ const FrameHeight = Mount.makeStream(
           motionQuery.addEventListener("change", onMotionChange);
           if (opensAtOnce(current)) report();
           else if (current.reveal === "ready" && !current.revealed) grow();
-          return { frameObserver, contentObserver };
+          return {
+            frameObserver,
+            contentObserver,
+            stopKeyboard: watchAmountViewport(frame, view),
+          };
         }).pipe(
           Effect.tap(() =>
             Effect.forkScoped(
@@ -229,8 +266,9 @@ const FrameHeight = Mount.makeStream(
             )
           )
         ),
-        ({ frameObserver, contentObserver }) =>
+        ({ frameObserver, contentObserver, stopKeyboard }) =>
           Effect.sync(() => {
+            stopKeyboard();
             frameObserver.disconnect();
             contentObserver.disconnect();
             view.removeEventListener("resize", markFills);
@@ -259,6 +297,7 @@ const FrameMotion = Html.component({
   name: "WidgetFrame",
   props: Schema.Struct({
     pageKey: Schema.NullOr(Schema.String),
+    restoreScroll: WindowPosition,
     reveal: Reveal,
   }),
   model: Schema.Struct({ revealed: Schema.Boolean }),
@@ -276,6 +315,7 @@ const FrameMotion = Html.component({
     const { pageKey, reveal } = p.props;
     const args: MotionArgs = {
       pageKey,
+      restoreScroll: p.props.restoreScroll,
       reveal,
       revealed: model.revealed,
     };
@@ -315,6 +355,7 @@ export const WidgetFrame = <
   {
     width = "narrow",
     pageKey,
+    restoreScroll = null,
     reveal = "none",
     onRevealed,
     layout,
@@ -339,6 +380,8 @@ export const WidgetFrame = <
      * jumping. Unset, the frame never eases between pages.
      */
     pageKey?: string | undefined;
+    /** A returning page's window offset, once the old page has left. */
+    restoreScroll?: typeof WindowPosition.Type;
     /**
      * On mount the frame grows open from no height once `ready`, such as
      * when the first page can show; `waiting` holds it closed. `none` (the
@@ -363,7 +406,7 @@ export const WidgetFrame = <
   }>
 ) =>
   FrameMotion(h, {
-    props: { pageKey: pageKey ?? null, reveal },
+    props: { pageKey: pageKey ?? null, restoreScroll, reveal },
     onEmit: { Revealed: () => onRevealed },
     view: (widgetFrame) =>
       widgetFrame
@@ -418,7 +461,8 @@ const styles = stylex.create({
       ":is([data-fills-viewport])": 0,
     },
     marginInline: "auto",
-    overflow: "hidden",
+    // Clip the corners without becoming the sticky action's scroll container.
+    overflow: "clip",
     backgroundColor: color.background,
     // As wide as the viewport, the frame meets the screen's edges: no
     // corners, no shadow or edge around it.
@@ -432,6 +476,8 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     fontFamily: font.sans,
+    // A leaving page must not anchor the host to content being removed.
+    overflowAnchor: "none",
     position: "relative",
   },
   // Closed until it has grown open; under reduced motion it never closes.

@@ -289,6 +289,7 @@ export const positionEnter = ({
     revealedTokenBalance,
     /** What the wallet held toward the yield's campaign before the entry. */
     campaignStanding: projected.campaignStanding,
+    addedYearly: projection.estimatedRewards?.yearly ?? null,
     maxFillsNothing: projection.maxAmount?.isZero() ?? false,
     maxAmount: projection.maxAmount,
     canFillMin: projection.canFillMin,

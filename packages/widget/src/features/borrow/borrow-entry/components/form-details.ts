@@ -1,6 +1,6 @@
-import type BigNumber from "bignumber.js";
 import type { Html } from "effect/ui/html";
 
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
 import type { Market } from "../../../../domain/borrow/market.ts";
 import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
@@ -12,7 +12,6 @@ import {
   Stack,
   Text,
 } from "../../../../ui/index.ts";
-import type { BorrowMarketWalletBalances } from "../../action-preparation/index.ts";
 import type { BorrowFormProjection } from "../model/borrow-entry.ts";
 import { getBorrowDetailsModel } from "../model/details.ts";
 
@@ -25,21 +24,17 @@ export const borrowFormDetails = <M>(
   h: Html.H<M>,
   options: Readonly<{
     translator: Translator;
-    borrowAmount: BigNumber;
-    collateralAmount: BigNumber;
+    hasAmounts: boolean;
+    collateralToken: CollateralToken;
     market: Market;
     projection: BorrowFormProjection;
     riskBlock: RiskGateBlockReason | null;
     riskWarning: boolean;
-    walletBalances: BorrowMarketWalletBalances | null;
   }>
 ) => {
   const { t, language } = options.translator;
   const model = getBorrowDetailsModel({
-    collateralToken:
-      options.walletBalances?.selectedCollateralToken?.collateralToken ?? null,
-    borrowAmount: options.borrowAmount,
-    collateralAmount: options.collateralAmount,
+    collateralToken: options.collateralToken,
     integration: null,
     locale: language,
     market: options.market,
@@ -65,7 +60,9 @@ export const borrowFormDetails = <M>(
 
   return Stack(h, { gap: 16 }).children(
     Text(h, { variant: "heading", as: "h3" }).children(
-      t("borrow.form.details")
+      options.hasAmounts
+        ? t("borrow.success_page.position.estimated")
+        : t("borrow.form.details")
     ),
     Card(h, { padding: 16 }).children(
       DetailList(h).children(
@@ -76,6 +73,7 @@ export const borrowFormDetails = <M>(
             tone: row.tone ?? "default",
             meter: row.meter,
             caption: row.caption,
+            wrap: true,
           }).key(row.id)
         )
       )

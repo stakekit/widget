@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
-import { Schema, SchemaGetter } from "effect";
-import { UiSchema } from "effect/ui";
+import { Effect, Schema, SchemaGetter, Stream } from "effect";
+import { Component, Mount, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
@@ -62,6 +62,130 @@ const TransitionEvents = UiSchema.TaggedEnum({
   /** Every leaving page has left, also under reduced motion. */
   ExitCompleted: {},
 });
+
+/**
+ * Follow a keyboard activation across the swap, not a data refresh or a
+ * press in another pane. The stable wrapper outlives the old page even when
+ * reduced motion removes it immediately. During a wait, another focus or
+ * pointer action cancels the hand-off before the destination arrives.
+ */
+const PageFocus = Mount.make(
+  "PageFocus",
+  {
+    args: {
+      entered: Schema.NullOr(Schema.String),
+      automatic: Schema.Boolean,
+      pane: Schema.Boolean,
+    },
+  },
+  (root: HTMLElement, initial, changes) =>
+    Effect.suspend(() => {
+      const controller = new AbortController();
+      const options = { capture: true, signal: controller.signal };
+      let previous = initial;
+      let source: Element | null = null;
+      const cancel = () => {
+        source = null;
+      };
+      root.addEventListener(
+        "keydown",
+        (event) => {
+          source =
+            !event.isComposing &&
+            (event.key === "Enter" || event.key === " ") &&
+            event.target instanceof Element &&
+            event.target.matches(":focus")
+              ? event.target
+              : null;
+        },
+        options
+      );
+      root.addEventListener("focusin", cancel, options);
+      root.addEventListener(
+        "focusout",
+        (event) => {
+          if (event.relatedTarget !== null) cancel();
+        },
+        options
+      );
+      root.ownerDocument.addEventListener("pointerdown", cancel, options);
+      const view = root.ownerDocument.defaultView;
+      // Measure before the activation, not during the swap: reduced motion
+      // replaces the entire column in one commit. If it gets shorter, the
+      // browser can clamp scrollY and move the stationary peer with it.
+      let floor = 0;
+      if (initial.pane && view) {
+        const measure = () => {
+          floor = 0;
+          if (!view.scrollY || !root.closest("[data-sk-split]")) return;
+          const spare =
+            root.ownerDocument.documentElement.scrollHeight -
+            view.innerHeight -
+            view.scrollY;
+          floor = root.getBoundingClientRect().height - spare;
+        };
+        root.addEventListener("pointerdown", measure, options);
+        root.addEventListener(
+          "keydown",
+          (event) => {
+            if (event.key === "Enter" || event.key === " ") measure();
+          },
+          options
+        );
+        view.addEventListener(
+          "resize",
+          () => {
+            floor = 0;
+            root.style.removeProperty("min-height");
+          },
+          options
+        );
+      }
+      return Stream.runForEach(changes, (next) =>
+        Effect.sync(() => {
+          const changed = previous.entered !== next.entered;
+          const refresh = previous.automatic && next.automatic;
+          if (changed && previous.entered !== null && next.pane && !refresh) {
+            root.style.minHeight = floor > 0 ? `${floor}px` : "";
+            floor = 0;
+          }
+          previous = next;
+          if (!changed || next.entered === null || source === null) return;
+          const from = source;
+          cancel();
+          if (
+            refresh ||
+            (from.isConnected && !from.closest("[data-leaving]")) ||
+            (root.ownerDocument.activeElement !== root.ownerDocument.body &&
+              !from.matches(":focus"))
+          )
+            return;
+          const page = root.querySelector<HTMLElement>(
+            ":scope > [data-page]:not([data-leaving])"
+          );
+          if (!page) return;
+          const heading = page.querySelector<HTMLElement>(
+            ':is(h1, h2, h3):not([hidden] *, [inert] *, [aria-hidden="true"] *)'
+          );
+          const target = heading ?? page;
+          // A reading point, not an extra tab stop. Don't override a
+          // Layout's scroll restoration or move a host embedding the Widget.
+          if (!target.hasAttribute("tabindex")) {
+            target.tabIndex = -1;
+            target.addEventListener(
+              "blur",
+              () => target.removeAttribute("tabindex"),
+              { once: true }
+            );
+          }
+          target.focus({ preventScroll: true });
+        })
+      ).pipe(
+        Effect.ensuring(Effect.sync(() => controller.abort())),
+        Effect.as(Component.noop)
+      );
+    })
+);
 
 /** A page of the transition, kept mounted while it plays its exit. */
 const PageRef = Html.ref("PageTransitionPage", "div");
@@ -149,6 +273,15 @@ const PagePresence = Html.component({
   parts: (p, { entered, leaving, previousPane, navigated }) => ({
     previousPane,
     navigated,
+    root: p.part("div", (b) =>
+      b.onMount(
+        PageFocus({
+          entered,
+          automatic: p.props.pane?.automatic === true,
+          pane: p.props.pane !== undefined,
+        })
+      )
+    ),
     /** The pages to draw, in document order: the leaving ones first. */
     pages: [
       ...leaving.map((pageKey) => ({ pageKey, leaving: true })),
@@ -208,19 +341,22 @@ export const PageTransition = <M, R = never>(
     props: { pageKey, mode },
     onEmit: { ExitCompleted: () => onExitComplete },
     view: (pageTransition) =>
-      h.div.pipe(sx(fill && styles.fill)).children(
-        ...pageTransition.pages.map((shown) =>
-          pageTransition
-            .page(h.div.key(shown.pageKey), shown.pageKey, shown.leaving)
-            .pipe(
-              sx([
-                fill && styles.fill,
-                shown.leaving ? leaveStyles[variant] : enterStyles[variant],
-              ])
-            )
-            .children(page(shown.pageKey))
-        )
-      ),
+      pageTransition
+        .root(h.div)
+        .pipe(sx(fill && styles.fill))
+        .children(
+          ...pageTransition.pages.map((shown) =>
+            pageTransition
+              .page(h.div.key(shown.pageKey), shown.pageKey, shown.leaving)
+              .pipe(
+                sx([
+                  fill && styles.fill,
+                  shown.leaving ? leaveStyles[variant] : enterStyles[variant],
+                ])
+              )
+              .children(page(shown.pageKey))
+          )
+        ),
   });
 
 /**
@@ -247,20 +383,24 @@ export const PaneTransition = <M, R = never>(
   return PagePresence(h, {
     key,
     props: { pageKey, mode: "wait", pane },
-    view: ({ pages, page, previousPane, navigated }) =>
-      h.div.pipe(sx(styles.fill)).children(
-        ...pages.map((shown) =>
-          page(h.div.key(shown.pageKey), shown.pageKey, shown.leaving)
-            .pipe(
-              sx([
-                styles.fill,
-                navigated &&
-                  (shown.leaving ? leaveStyles.fade : enterStyles.fade),
-              ])
-            )
-            .children(pane.owns(previousPane) ? previousPane.content : content)
-        )
-      ),
+    view: ({ root, pages, page, previousPane, navigated }) =>
+      root(h.div)
+        .pipe(sx(styles.fill))
+        .children(
+          ...pages.map((shown) =>
+            page(h.div.key(shown.pageKey), shown.pageKey, shown.leaving)
+              .pipe(
+                sx([
+                  styles.fill,
+                  navigated &&
+                    (shown.leaving ? leaveStyles.fade : enterStyles.fade),
+                ])
+              )
+              .children(
+                pane.owns(previousPane) ? previousPane.content : content
+              )
+          )
+        ),
   });
 };
 

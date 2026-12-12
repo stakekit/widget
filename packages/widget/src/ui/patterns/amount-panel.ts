@@ -80,6 +80,8 @@ export type AmountPanelOptions<M> = Readonly<{
   onChange: (value: string) => M;
   /** The Widget language's separators. */
   separators: AmountSeparators;
+  /** How to enter an amount when pasted text was ambiguous or malformed. */
+  pasteError: string;
   /**
    * The token beside the amount: a `PickerTrigger`, or a `SelectSheet` whose
    * trigger is one.
@@ -172,6 +174,7 @@ export const AmountPanel = <M>(
     value,
     onChange,
     separators,
+    pasteError,
     token,
     fiatValue,
     fiatValueLoading = false,
@@ -212,90 +215,94 @@ export const AmountPanel = <M>(
                 .children(minimum.text),
           limits !== undefined && ` / ${limits}`,
         ];
-  const panel = Card(h, {
-    variant: "field",
-    padding: 16,
-    focusEdge: true,
+  const panel = AmountInput(h, {
+    key: `${key}-amount`,
+    label: labelPlacement === "above" ? label : undefined,
+    value,
+    onChange,
+    separators,
     invalid: amountInvalid,
-    testId: testIds?.root,
-  }).children(
-    Stack(h, { gap: 8 }).children(
-      Field(h, {
-        key: `${key}-field`,
-        label: labelPlacement === "inside" ? label : undefined,
-        disabled,
-        description: limitsLine,
-        descriptionAtEnd: limitsLine !== undefined,
-        error,
-        warning,
-        input: (field) =>
-          Stack(h, { direction: "row", align: "center", gap: 12 }).children(
-            AmountInput(h, {
-              key: `${key}-amount`,
-              // Titled above, the amount names itself with the title's text.
-              label: labelPlacement === "above" ? label : undefined,
-              value,
-              onChange,
-              separators,
-              invalid: amountInvalid,
-              disabled,
-              shrink,
-              focusRequest,
-              onBlur,
-              testId: testIds?.input,
-              field,
-            }),
-            token
-          ),
-      }),
-      minimum?.fill !== undefined &&
-        VisuallyHidden(h).attr("id", fillHintId).children(minimum.fill.label),
-      Stack(h, {
-        direction: "row",
-        align: "center",
-        justify: "between",
-        gap: 8,
-        wrap: true,
+    disabled,
+    shrink,
+    focusRequest,
+    onBlur,
+    testId: testIds?.input,
+    frame: (input, refusedPaste) =>
+      Card(h, {
+        variant: "field",
+        padding: 16,
+        focusEdge: true,
+        invalid: amountInvalid || refusedPaste,
+        testId: testIds?.root,
       }).children(
-        h.span
-          .attr("aria-busy", fiatValueLoading ? "true" : undefined)
-          .pipe(sx(styles.fiatLine))
-          .children(
-            fiatValueLoading
-              ? h.span
-                  .pipe(sx(styles.pendingFiat))
-                  .children(Skeleton(h, { shape: "line", variant: "caption" }))
-              : Text(h, {
-                  variant: "caption",
-                  tone: "muted",
-                  numeric: true,
-                }).children(fiatValue)
-          ),
-        (balance !== undefined || max !== undefined) &&
-          Stack(h, { direction: "row", align: "center", gap: 8 }).children(
-            balance !== undefined &&
-              Text(h, {
-                variant: "caption",
-                tone: "muted",
-                numeric: true,
-              }).children(balanceAmount(h, balance, disabled)),
-            balance?.action !== undefined &&
-              Chip(h, {
-                label: balance.action.label,
-                onPress: balance.action.onPress,
-                disabled: disabled || (balance.action.disabled ?? false),
-              }),
-            max !== undefined &&
-              Chip(h, {
-                label: max.label,
-                onPress: max.onPress,
-                testId: testIds?.max,
-                disabled: disabled || (max.disabled ?? false),
-              })
+        Stack(h, { gap: 8 }).children(
+          Field(h, {
+            key: `${key}-field`,
+            label: labelPlacement === "inside" ? label : undefined,
+            disabled,
+            description: limitsLine,
+            descriptionAtEnd: true,
+            error: refusedPaste ? pasteError : error,
+            warning,
+            input: (field) =>
+              Stack(h, { direction: "row", align: "center", gap: 12 }).children(
+                input(field),
+                token
+              ),
+          }),
+          minimum?.fill !== undefined &&
+            VisuallyHidden(h)
+              .attr("id", fillHintId)
+              .children(minimum.fill.label),
+          Stack(h, {
+            direction: "row",
+            align: "center",
+            justify: "between",
+            gap: 8,
+            wrap: true,
+          }).children(
+            h.span
+              .attr("aria-busy", fiatValueLoading ? "true" : undefined)
+              .pipe(sx(styles.fiatLine))
+              .children(
+                fiatValueLoading
+                  ? h.span
+                      .pipe(sx(styles.pendingFiat))
+                      .children(
+                        Skeleton(h, { shape: "line", variant: "caption" })
+                      )
+                  : Text(h, {
+                      variant: "caption",
+                      tone: "muted",
+                      numeric: true,
+                    }).children(fiatValue)
+              ),
+            (balance !== undefined || max !== undefined) &&
+              Stack(h, { direction: "row", align: "center", gap: 8 }).children(
+                balance !== undefined &&
+                  Text(h, {
+                    variant: "caption",
+                    tone: "muted",
+                    numeric: true,
+                  }).children(balanceAmount(h, balance, disabled)),
+                balance?.action !== undefined &&
+                  Chip(h, {
+                    label: balance.action.label,
+                    onPress: balance.action.onPress,
+                    disabled: disabled || (balance.action.disabled ?? false),
+                  }),
+                max !== undefined &&
+                  Chip(h, {
+                    label: max.label,
+                    onPress: max.onPress,
+                    testId: testIds?.max,
+                    disabled: disabled || (max.disabled ?? false),
+                  })
+              )
           )
-      )
-    )
-  );
+        )
+      ),
+  });
 
   const notesBlock =
     notes.length > 0 &&

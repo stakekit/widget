@@ -171,8 +171,6 @@ describe("borrow position items", () => {
     const integration = makeBorrowIntegration();
     const model = getBorrowDetailsModel({
       collateralToken: null,
-      borrowAmount: new BigNumber(0),
-      collateralAmount: new BigNumber(0),
       integration,
       locale: "en",
       market,
@@ -194,8 +192,6 @@ describe("borrow position items", () => {
   it("shows the max LTV a captured flow projected over the market's own", () => {
     const model = getBorrowDetailsModel({
       collateralToken: null,
-      borrowAmount: new BigNumber(0),
-      collateralAmount: new BigNumber(0),
       integration: null,
       locale: "en",
       market: makeBorrowMarket(),
@@ -220,8 +216,6 @@ describe("borrow position items", () => {
       const market = makeBorrowMarket();
       const model = getBorrowDetailsModel({
         collateralToken: null,
-        borrowAmount: new BigNumber(1),
-        collateralAmount: new BigNumber(1),
         integration: makeBorrowIntegration(),
         locale: "en",
         market,
@@ -231,6 +225,8 @@ describe("borrow position items", () => {
           collateralMaxAmount: new BigNumber(10),
           collateralUsd: new BigNumber(1),
           existingCollateralUsd: new BigNumber(0),
+          currentLtv: null,
+          currentHealthFactor: null,
           existingDebtUsd: new BigNumber(0),
           maxLtv: null,
           projectedCollateralUsd: new BigNumber(1),
@@ -289,8 +285,6 @@ describe("borrow position items", () => {
     ({ expected, hf, ltv }) => {
       const model = getBorrowDetailsModel({
         collateralToken: null,
-        borrowAmount: new BigNumber(1),
-        collateralAmount: new BigNumber(1),
         integration: null,
         locale: "en",
         market: makeBorrowMarket(),
@@ -300,6 +294,8 @@ describe("borrow position items", () => {
           collateralMaxAmount: new BigNumber(10),
           collateralUsd: new BigNumber(1),
           existingCollateralUsd: new BigNumber(0),
+          currentLtv: null,
+          currentHealthFactor: null,
           existingDebtUsd: new BigNumber(0),
           maxLtv: new BigNumber("0.75"),
           projectedCollateralUsd: new BigNumber(1),
@@ -323,8 +319,6 @@ describe("borrow position items", () => {
   it("draws the projected LTV as a meter under its row, with max LTV marked", () => {
     const model = getBorrowDetailsModel({
       collateralToken: null,
-      borrowAmount: new BigNumber(1),
-      collateralAmount: new BigNumber(1),
       integration: null,
       locale: "en",
       market: makeBorrowMarket(),
@@ -335,6 +329,8 @@ describe("borrow position items", () => {
         collateralUsd: new BigNumber(1),
         existingCollateralUsd: new BigNumber(0),
         existingDebtUsd: new BigNumber(0),
+        currentLtv: new BigNumber("0.34"),
+        currentHealthFactor: new BigNumber("2.125"),
         maxLtv: new BigNumber("0.75"),
         projectedCollateralUsd: new BigNumber(1),
         projectedDebtUsd: new BigNumber(1),
@@ -345,6 +341,12 @@ describe("borrow position items", () => {
       t,
     });
 
+    expect(model.formRows.find((row) => row.id === "ltv")?.value).toBe(
+      "34% → 50%"
+    );
+    expect(
+      model.formRows.find((row) => row.id === "health-factor")?.value
+    ).toBe("2.12 → 1.3");
     expect(model.formRows.find((row) => row.id === "ltv")?.meter).toEqual({
       value: 50,
       valueText: "50%",

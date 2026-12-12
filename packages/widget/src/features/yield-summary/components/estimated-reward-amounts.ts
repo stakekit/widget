@@ -38,6 +38,9 @@ export const EstimatedRewardAmounts = <M>(
   }>
 ) =>
   Stack(h, { gap: 8 }).children(
+    Text(h, { variant: "caption", tone: "muted" }).children(
+      t("details.rewards.on_amount")
+    ),
     Stack(h, { direction: "row", align: "center", justify: "between", gap: 8 })
       .attr("data-testid", "estimated-reward__yearly")
       .children(

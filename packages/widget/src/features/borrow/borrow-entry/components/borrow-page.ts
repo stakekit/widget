@@ -9,7 +9,9 @@ import {
   MarketId,
   TokenId,
 } from "../../../../domain/borrow/ids.ts";
+import { BorrowNetwork } from "../../../../domain/borrow/network.ts";
 import { exactDecimal } from "../../../../domain/finance/exact.ts";
+import { WalletAddress } from "../../../../domain/identity/identifiers.ts";
 import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
 import { BorrowIntegrations } from "../../../../queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../../queries/borrow-markets/borrow-markets.ts";
@@ -25,6 +27,7 @@ import { walletScopeFromState } from "../../../../services/wallet/wallet-scope-a
 import {
   formatNumber,
   formatTokenAmount,
+  unavailableFigure,
 } from "../../../../shared/lib/number-format.ts";
 import {
   EmptyState,
@@ -85,6 +88,7 @@ export const BorrowPageMessage = UiSchema.TaggedEnum({
   ChoseCollateral: { tokenId: TokenId },
   ToggledDetails: { section: DetailsSectionSchema, open: Schema.Boolean },
   PressedRetryCatalog: {},
+  PressedRetryRead: {},
   SettledMarkets: {},
   PressedReview: {},
   ShowedReview: { intake: Schema.toType(BorrowEntryReviewIntake) },
@@ -196,6 +200,27 @@ export class RetryBorrowCatalog extends Command.Service<RetryBorrowCatalog>()(
   {
     args: BorrowMarkets.args,
     invalidates: (args) => [BorrowMarkets.entry(args), BorrowIntegrations],
+  }
+) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
+}
+
+/** Retry only the missing prerequisite, retaining the form and its choices. */
+class RetryBorrowRead extends Command.Service<RetryBorrowRead>()(
+  "@stakekit/widget/features/borrow/RetryBorrowRead",
+  {
+    args: {
+      owner: Schema.Struct({ address: WalletAddress, network: BorrowNetwork }),
+      read: Schema.Literals(["balance", "position"]),
+    },
+    invalidates: ({ owner, read }) =>
+      read === "balance"
+        ? [TokenBalances.entry(owner)]
+        : [
+            BorrowIntegrations,
+            BorrowPositionData.entry(owner),
+            BorrowMarkets.entry(positionMarketsArgs(owner.network)),
+          ],
   }
 ) {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
@@ -381,6 +406,12 @@ export const BorrowEntryPageNoDeps = Html.component({
               )
             : [...$.model.closedSections, message.section],
         });
+      case "PressedRetryRead": {
+        const read = view()?.missingRead;
+        return owner && (read === "position" || read === "balance")
+          ? $.run(RetryBorrowRead.make({ owner, read }))
+          : $.model;
+      }
       case "PressedRetryCatalog": {
         if (owner === undefined) return $.model;
         return $.run(
@@ -474,7 +505,13 @@ export const BorrowEntryPageNoDeps = Html.component({
         });
       }
       if (view !== null) {
-        return borrowForm(h, { configuration, translator, model, view });
+        return borrowForm(h, {
+          configuration,
+          translator,
+          model,
+          view,
+          queries: h.queries,
+        });
       }
       switch (walletView.status) {
         case "ready":
@@ -589,11 +626,13 @@ const borrowForm = (
     translator,
     model,
     view,
+    queries,
   }: Readonly<{
     configuration: WidgetConfig;
     translator: Translator;
     model: typeof BorrowPageModel.Type;
     view: BorrowEntryView;
+    queries: Results;
   }>
 ) => {
   const { t, language } = translator;
@@ -626,7 +665,7 @@ const borrowForm = (
       }
       return null;
     };
-    const collateralBalance = view.selectedCollateralBalance?.amount ?? "0";
+    const collateralBalance = view.selectedCollateralBalance?.amount;
     const collateralSymbol = selectedCollateralToken.token.symbol;
     const shrink = !configuration.disableResizingInputFontSize;
     const sheet = (kind: "market" | "collateral") => ({
@@ -662,9 +701,9 @@ const borrowForm = (
           BorrowPageMessage.ChangedBorrowAmount({
             amount: amount.toString(10),
           }),
-        usdValue: view.borrowAmount.multipliedBy(
-          selectedMarket.loanTokenPriceUsd
-        ),
+        usdValue: selectedMarket.loanTokenPriceUsd.gt(0)
+          ? view.borrowAmount.multipliedBy(selectedMarket.loanTokenPriceUsd)
+          : undefined,
         warning: borrowWarning(),
       }),
       borrowAmountField(h, {
@@ -685,20 +724,32 @@ const borrowForm = (
             }),
         }),
         amount: view.collateralAmount,
-        balance: {
-          short: t("borrow.form.wallet_balance", {
-            amount: formatTokenAmount(collateralBalance, language, "down"),
-            symbol: collateralSymbol,
-          }),
-          full: {
-            text: t("borrow.form.wallet_balance", {
-              amount: formatNumber(collateralBalance, language),
-              symbol: collateralSymbol,
-            }),
-            expanded: model.balanceExpanded,
-            onToggle: BorrowPageMessage.ToggledBalance(),
-          },
-        },
+        balance:
+          collateralBalance === undefined
+            ? {
+                short: t("borrow.form.wallet_balance", {
+                  amount: unavailableFigure,
+                  symbol: collateralSymbol,
+                }),
+              }
+            : {
+                short: t("borrow.form.wallet_balance", {
+                  amount: formatTokenAmount(
+                    collateralBalance,
+                    language,
+                    "down"
+                  ),
+                  symbol: collateralSymbol,
+                }),
+                full: {
+                  text: t("borrow.form.wallet_balance", {
+                    amount: formatNumber(collateralBalance, language),
+                    symbol: collateralSymbol,
+                  }),
+                  expanded: model.balanceExpanded,
+                  onToggle: BorrowPageMessage.ToggledBalance(),
+                },
+              },
         label: t("borrow.form.collateral"),
         onAmountChange: (amount) =>
           BorrowPageMessage.ChangedCollateralAmount({
@@ -707,31 +758,68 @@ const borrowForm = (
         max: view.canSelectCollateralMaxAmount
           ? BorrowPageMessage.PressedCollateralMax()
           : undefined,
-        usdValue: view.collateralAmount.multipliedBy(
-          selectedCollateralToken.priceUsd
-        ),
+        usdValue: selectedCollateralToken.priceUsd.gt(0)
+          ? view.collateralAmount.multipliedBy(selectedCollateralToken.priceUsd)
+          : undefined,
         warning: validation.collateralAmountGreaterThanBalance
           ? t("borrow.form.validation.wallet_balance")
           : null,
       }),
       borrowFormDetails(h, {
         translator,
-        borrowAmount: view.borrowAmount,
-        collateralAmount: view.collateralAmount,
+        hasAmounts: validation.hasAmounts,
+        collateralToken: selectedCollateralToken,
         market: selectedMarket,
         projection: view.projection,
         riskBlock: validation.riskBlock,
         riskWarning: validation.riskWarning,
-        walletBalances: view.walletBalances,
       }),
     ];
   };
-  const ctaLabel = () => {
-    if (!view.isActionReady && validation.riskBlock === null) {
-      return t("borrow.enter_amounts");
+  const readFailed = (result: Results[keyof Results]) =>
+    result._tag === "Failure" && !result.waiting;
+  const retry = () => {
+    switch (view.missingRead) {
+      case "balance":
+        return readFailed(queries.tokenBalances)
+          ? BorrowPageMessage.PressedRetryRead()
+          : null;
+      case "position":
+        return readFailed(queries.positionData) ||
+          readFailed(queries.positionMarkets)
+          ? BorrowPageMessage.PressedRetryRead()
+          : null;
+      case "catalog":
+        // With no market the details pane owns Retry.
+        return selectedMarket !== null && readFailed(queries.markets)
+          ? BorrowPageMessage.PressedRetryCatalog()
+          : null;
+      case null:
+        return null;
     }
-    // Collateral without a borrow amount opens a supply-only action.
-    return view.borrowAmount.isZero()
+  };
+  const onRetry = retry();
+  const ctaLabel = () => {
+    if (view.marketsView._tag === "Loading") return t("borrow.loading_markets");
+    if (view.missingRead === "catalog") return t("borrow.error_title");
+    if (!selectedMarket || !selectedCollateralToken)
+      return t("borrow.empty_title");
+    if (view.missingRead === "position") {
+      return onRetry
+        ? t("borrow.position_unavailable")
+        : t("borrow.checking_position");
+    }
+    if (view.missingRead === "balance") {
+      return onRetry
+        ? t("borrow.balance_unavailable")
+        : t("borrow.checking_balance");
+    }
+    if (view.preparation?._tag !== "Ready") {
+      return validation.hasAmounts
+        ? t("borrow.amount_too_small")
+        : t("borrow.enter_amounts");
+    }
+    return view.preparation.review.summary.action === "supply"
       ? t("borrow.review_actions.supply")
       : t("borrow.review_actions.borrow");
   };
@@ -750,11 +838,18 @@ const borrowForm = (
         label: ctaLabel(),
         onPress: BorrowPageMessage.PressedReview(),
       },
+      secondary: onRetry && {
+        variant: "secondary",
+        label: t("shared.retry"),
+        disabled: false,
+        loading: false,
+        onPress: onRetry,
+      },
     }),
   ];
 };
 
-export const BorrowEntryPage = Component.provide(
-  BorrowEntryPageNoDeps,
-  RetryBorrowCatalog.layer
-);
+export const BorrowEntryPage = Component.provide(BorrowEntryPageNoDeps, [
+  RetryBorrowCatalog.layer,
+  RetryBorrowRead.layer,
+]);

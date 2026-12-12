@@ -438,6 +438,7 @@ const ChainModalNoDeps = Html.component({
       PickerTrigger(h, {
         size: h.props.size,
         testId: "wallet-chain-trigger",
+        pickerKey: "wallet-chain-dialog",
         label: connection.chain.name,
         logo: {
           src:

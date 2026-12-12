@@ -438,10 +438,10 @@ describe("Borrow Entry atoms", () => {
       tokenBalances: [],
     });
 
-    expect(view.projection.existingCollateralUsd.toString(10)).toBe("1000");
-    expect(view.projection.existingDebtUsd.toString(10)).toBe("400");
-    expect(view.projection.projectedCollateralUsd.toString(10)).toBe("1000");
-    expect(view.projection.projectedDebtUsd.toString(10)).toBe("900");
+    expect(view.projection.existingCollateralUsd?.toString(10)).toBe("1000");
+    expect(view.projection.existingDebtUsd?.toString(10)).toBe("400");
+    expect(view.projection.projectedCollateralUsd?.toString(10)).toBe("1000");
+    expect(view.projection.projectedDebtUsd?.toString(10)).toBe("900");
     expect(view.projection.projectedLtv).toEqual(new BigNumber("0.9"));
     // $850 of liquidation capacity behind $900 of debt: health factor 0.94.
     expect(view.validation.riskBlock).toBe("healthFactor");

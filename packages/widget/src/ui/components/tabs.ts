@@ -253,7 +253,7 @@ export const Tabs = <M, const T extends string, R = never>(
         );
       return parts
         .root(h.div)
-        .pipe(sx(styles.root))
+        .pipe(sx([styles.root, transitionContent && styles.grow]))
         .children(
           trailing === undefined
             ? list
@@ -267,7 +267,13 @@ export const Tabs = <M, const T extends string, R = never>(
             parts
               .panel({ element: h.div, value })
               ?.key(transitionContent ? "panel" : value)
-              .pipe(sx([styles.panel, focusRingStyles.visible]))
+              .pipe(
+                sx([
+                  styles.panel,
+                  transitionContent && styles.fill,
+                  focusRingStyles.visible,
+                ])
+              )
               .children(
                 transitionContent
                   ? PaneTransition(h, {
@@ -621,6 +627,8 @@ const styles = stylex.create({
     transitionTimingFunction: motion.easing,
     whiteSpace: "nowrap",
   },
+  grow: { flexGrow: 1 },
+  fill: { display: "flex", flexDirection: "column", flexGrow: 1 },
   panel: { borderRadius: radius.badge, minWidth: 0 },
   // A thin rule between two groups of tabs.
   separator: {

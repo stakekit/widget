@@ -64,9 +64,13 @@ const knownApiYieldTypes = [
 ] as const satisfies ReadonlyArray<EarnYieldWithProvider["mechanics"]["type"]>;
 
 export type KnownApiYieldType = (typeof knownApiYieldTypes)[number];
-type LocallyDerivedYieldType = "native_staking" | "pooled_staking";
-type KnownExtendedYieldType = KnownApiYieldType | LocallyDerivedYieldType;
-export type ExtendedYieldType = KnownExtendedYieldType | "unknown";
+export const ExtendedYieldType = Schema.Literals([
+  ...knownApiYieldTypes,
+  "native_staking",
+  "pooled_staking",
+  "unknown",
+]);
+export type ExtendedYieldType = typeof ExtendedYieldType.Type;
 type YieldActionType = "enter" | "exit";
 type YieldArguments = NonNullable<
   EarnYieldWithProvider["mechanics"]["arguments"]
@@ -400,9 +404,6 @@ export const hasYieldFeeConfigurationEnabled = (
   yieldDto: EarnYieldWithProvider
 ) => Object.values(yieldDto.mechanics.fee ?? {}).some((fee) => fee != null);
 
-export const getYieldCooldownPeriod = (yieldDto: EarnYieldWithProvider) =>
-  secondsToDays(yieldDto.mechanics.cooldownPeriod?.seconds);
-
 export const getYieldWarmupPeriod = (yieldDto: EarnYieldWithProvider) =>
   secondsToDays(yieldDto.mechanics.warmupPeriod?.seconds);
 
@@ -412,9 +413,6 @@ export const getYieldTvlUsd = (yieldDto: EarnYieldWithProvider) =>
 /** The yield's TVL in its token's units, the units of its TVL history. */
 export const getYieldTvl = (yieldDto: EarnYieldWithProvider) =>
   yieldDto.statistics?.tvl ?? null;
-
-export const getYieldLockupPeriod = (yieldDto: EarnYieldWithProvider) =>
-  secondsToDays(yieldDto.mechanics.lockupPeriod?.seconds);
 
 const secondsToDuration = (seconds: number | undefined) =>
   seconds !== undefined && seconds > 0 ? Duration.seconds(seconds) : null;

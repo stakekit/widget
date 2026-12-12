@@ -192,7 +192,8 @@ describe("BorrowPositionPage", () => {
             intent: intentOf(withdrawId, {
               _tag: "Withdraw",
               amount: supplied,
-              selectedTokenAddress: null,
+              selectedTokenAddress:
+                Schema.decodeSync(TokenAddress)(wethTokenAddress),
             }),
           })
         );
@@ -482,6 +483,10 @@ describe("BorrowPositionPage view", () => {
         .toExist()
         .expect(Locator.text("Repay full amount"))
         .toExist()
+        .expect(
+          Locator.text("Enter an amount or choose to repay the full debt.")
+        )
+        .toExist()
         .expect(Locator.testId("borrow-collateral-toggle__disableCollateral"))
         .toExist()
         .expect(
@@ -500,6 +505,8 @@ describe("BorrowPositionPage view", () => {
       const s = yield* scene;
       s.loaded("positionData", [{ integration, position: withdrawOnly }])
         .expect(HtmlLocator.role("button", { name: "Review withdrawal" }))
+        .toExist()
+        .expect(Locator.text("Enter an amount to withdraw."))
         .toExist()
         .expect(Locator.testId("stake-token-section-max-button"))
         .toExist();

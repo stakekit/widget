@@ -60,6 +60,7 @@ import {
   resolveBorrowCollateralToggleFormView,
   resolveBorrowRepayFormView,
   resolveBorrowWithdrawFormView,
+  withdrawInput,
 } from "../model/action-form.ts";
 import {
   type BorrowPositionAction,
@@ -397,19 +398,25 @@ export const BorrowPositionPageNoDeps = Html.component({
             )
           );
     };
-    const changeWithdraw = (
-      action: Parameters<typeof changedWithdrawIntent>[2]
-    ) => {
+    const changeWithdraw = (amount: string | null) => {
       const form = selected();
-      return form === null || form.action.type !== "withdraw"
-        ? $.model
-        : sendIntent(
-            changedWithdrawIntent(
-              $.reads.entry.intent,
-              formKeyOf(form.current, marketId, form.action),
-              action
-            )
-          );
+      if (form === null || form.action.pendingContext.type !== "withdraw")
+        return $.model;
+      const key = formKeyOf(form.current, marketId, form.action);
+      const intent = withdrawIntentOf($.reads.entry.intent, key);
+      const { selectedToken } = withdrawInput(
+        form.action.pendingContext,
+        intent
+      );
+      if (!selectedToken) return $.model;
+      // Pin even the implicit first token when the user starts editing.
+      return sendIntent(
+        changedWithdrawIntent(key, {
+          type: "amount/set",
+          tokenAddress: selectedToken.action.args.tokenAddress,
+          amount: amount ?? selectedToken.availableAmount,
+        })
+      );
     };
 
     switch (message._tag) {
@@ -455,18 +462,9 @@ export const BorrowPositionPageNoDeps = Html.component({
           repayAll: message.repayAll,
         });
       case "ChangedWithdrawAmount":
-        return changeWithdraw({ type: "amount/set", amount: message.amount });
-      case "PressedWithdrawMax": {
-        const form = selected();
-        const view =
-          form && withdrawFormOf(form.current, form.action, $.reads, marketId);
-        return view
-          ? changeWithdraw({
-              type: "amount/set",
-              amount: view.selectedToken.availableAmount,
-            })
-          : $.model;
-      }
+        return changeWithdraw(message.amount);
+      case "PressedWithdrawMax":
+        return changeWithdraw(null);
       case "OpenedWithdrawTokens":
         return $.evolve({ withdrawTokensOpen: true });
       case "ClosedWithdrawTokens":
@@ -480,7 +478,6 @@ export const BorrowPositionPageNoDeps = Html.component({
               BorrowPositionEntryKey,
               ChangedBorrowPositionIntent.make({
                 intent: changedWithdrawIntent(
-                  $.reads.entry.intent,
                   formKeyOf(form.current, marketId, form.action),
                   { type: "token/select", tokenAddress: message.tokenAddress }
                 ),

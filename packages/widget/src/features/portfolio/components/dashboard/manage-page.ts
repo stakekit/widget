@@ -121,7 +121,8 @@ export const ManagePageNoDeps = positionsPage.make({
                 estimateSize: 68,
                 maxHeight: "lg",
                 grow: page._tag === "Ready",
-                renderItem: (row) => {
+                restore: h.props.anchor ?? null,
+                renderItem: (row, _, anchor) => {
                   if (row.kind === "section") {
                     return PositionsSectionHeader(h, t, row);
                   }
@@ -132,10 +133,12 @@ export const ManagePageNoDeps = positionsPage.make({
                           page: "BorrowPosition",
                         }),
                         onOpen: PositionsPageMessage.PressedBorrowPosition({
+                          anchor,
                           marketId: row.item.position.id,
                         }),
                       })
                     : positionRowView(h, {
+                        anchor,
                         item: row.item.position,
                         yields,
                         sources,

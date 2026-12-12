@@ -44,4 +44,6 @@ export const StackCases = sampleCases("Stack", {
       Text(h).children("Fixed")
     ),
   gutterGap: (h) => Stack(h, { gap: "gutter" }).children(items(h)),
+  actionFooter: (h) =>
+    Stack(h, { actionFooter: true }).children(Text(h).children("Page actions")),
 });

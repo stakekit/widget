@@ -20,6 +20,7 @@ import {
   PresentYieldError,
   RetryPositionDetails,
 } from "../../../../src/features/position-details/components/position-details-page.ts";
+import { PositionDraftKey } from "../../../../src/features/position-details/index.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { ApiRequestError } from "../../../../src/services/api/resource-sources.ts";
@@ -52,6 +53,7 @@ const page = (component: typeof CompactPage) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(component, props);
     return s
+      .shared(PositionDraftKey, null)
       .shared(WidgetInstanceKey, yield* instanceShare())
       .shared(WalletKey, walletShare(connectedWallet()))
       .loaded("handles", new Map())
@@ -182,7 +184,8 @@ describe("Dashboard position details page", () => {
   it.effect("shows the position in its details pane once it loads", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(DashboardPage, props);
-      s.shared(WidgetInstanceKey, yield* instanceShare())
+      s.shared(PositionDraftKey, null)
+        .shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(connectedWallet()))
         .loaded("handles", new Map())
         .loaded("providers", new Map())
@@ -209,7 +212,8 @@ describe("Position details page logic", () => {
   it.effect("reveals the hidden balances and reports a failed reveal", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(CompactPage, props);
-      s.shared(WidgetInstanceKey, yield* instanceShare())
+      s.shared(PositionDraftKey, null)
+        .shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(connectedWallet()))
         .given({ ...positionDetailsPageInit(), reveal: "idle" }, given)
         .keepPending("prices")
@@ -230,7 +234,8 @@ describe("Position details page logic", () => {
   it.effect("hides the balances, ending a reveal still running", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(CompactPage, props);
-      s.shared(WidgetInstanceKey, yield* instanceShare())
+      s.shared(PositionDraftKey, null)
+        .shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(connectedWallet()))
         .given({ ...positionDetailsPageInit(), reveal: "revealing" }, given)
         .keepPending("prices")
@@ -248,7 +253,8 @@ describe("Position details page logic", () => {
   it.effect("opens and closes the page's cards and tips", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(CompactPage, props);
-      s.shared(WidgetInstanceKey, yield* instanceShare())
+      s.shared(PositionDraftKey, null)
+        .shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(connectedWallet()))
         .given({ ...positionDetailsPageInit(), reveal: "idle" }, given)
         .keepPending("prices")
@@ -343,7 +349,8 @@ describe("Position details sections", () => {
           ...props,
           balanceId: "validators",
         });
-        s.shared(WidgetInstanceKey, yield* instanceShare())
+        s.shared(PositionDraftKey, null)
+          .shared(WidgetInstanceKey, yield* instanceShare())
           .shared(WalletKey, walletShare(connectedWallet()))
           .loaded("handles", new Map())
           .loaded("providers", new Map())

@@ -1,4 +1,4 @@
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { formatAddress } from "../../src/shared/lib/general.ts";
 import { setup } from "./staking-flow/setup.ts";
@@ -44,13 +44,13 @@ const recordRows = (root: ParentNode) => {
   };
 };
 
-/** Compact Earn with an amount typed and its Max and fee row filled in. */
-const earnWithFees = async (worker: Parameters<typeof setup>[0]) => {
+/** Earn with an amount typed and its Max and fee row filled in. */
+const earnWithFees = async (
+  worker: Parameters<typeof setup>[0],
+  layout: "compact" | "dashboard" = "compact"
+) => {
   const { account, customConnectors } = await setup(worker);
-  const app = await mountWidget(
-    { layout: "compact" },
-    { wallets: customConnectors }
-  );
+  const app = await mountWidget({ layout }, { wallets: customConnectors });
   await expect
     .element(app.getByText(formatAddress(account)).first())
     .toBeInTheDocument();
@@ -68,6 +68,53 @@ const earnWithFees = async (worker: Parameters<typeof setup>[0]) => {
 };
 
 describe("Returning to Earn", () => {
+  it("Dashboard: Manage and back keeps the original category draft", async ({
+    worker,
+  }) => {
+    const { app } = await earnWithFees(worker, "dashboard");
+    const tab = (name: string) => app.getByRole("tab", { name, exact: true });
+    const category = app
+      .getByTestId("tabs-section")
+      .getByRole("tab", { selected: true })
+      .element().textContent;
+    if (!category) throw new Error("No selected category");
+    await expect.element(app.getByTestId("number-input")).toHaveValue("0.1");
+    await tab("Manage").click();
+    await expect
+      .element(tab("Manage"))
+      .toHaveAttribute("aria-selected", "true");
+    await tab(category).click();
+    await expect.element(app.getByTestId("number-input")).toHaveValue("0.1");
+  });
+  it("keeps the amount and action above a resized keyboard viewport", async ({
+    worker,
+  }) => {
+    const { innerWidth, innerHeight } = window;
+    try {
+      await page.viewport(390, 844);
+      const { app } = await earnWithFees(worker);
+      const input = app.getByTestId("number-input");
+      const action = app
+        .getByRole("button", { name: "Stake", exact: true })
+        .last();
+      await expect.element(action).toBeEnabled();
+      await page.viewport(390, 420);
+      await expect
+        .poll(() => action.element().getBoundingClientRect().bottom)
+        .toBeLessThanOrEqual(420);
+      const amount = input.element().getBoundingClientRect();
+      expect(amount.top).toBeGreaterThanOrEqual(0);
+      expect(amount.bottom).toBeLessThan(
+        action.element().getBoundingClientRect().top
+      );
+      await userEvent.click(action);
+      await expect
+        .element(app.getByRole("button", { name: "Confirm", exact: true }))
+        .toBeInTheDocument();
+    } finally {
+      await page.viewport(innerWidth, innerHeight);
+    }
+  });
   it("Compact: Back from Review shows the Max and network-fee row in its first frame", async ({
     worker,
   }) => {

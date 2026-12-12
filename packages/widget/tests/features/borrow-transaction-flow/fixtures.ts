@@ -117,6 +117,8 @@ export const withdrawReview: BorrowReview = {
   riskVerdict: { _tag: "Allow" },
   summary: {
     action: "withdraw",
+    suppliedBalance: { before: "2", after: "0" },
+    amountUsd: "2",
     collateralAmount: "2",
     collateralTokenSymbol: "USDC",
     existingCollateralUsd: "2",

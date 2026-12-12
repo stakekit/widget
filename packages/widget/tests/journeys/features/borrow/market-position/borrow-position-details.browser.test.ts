@@ -239,7 +239,13 @@ describe("Borrow position details", () => {
       .not.toBeInTheDocument();
     await app.getByRole("button", { name: "Review withdrawal" }).click();
 
-    await expect.element(app.getByText("Withdraw WETH")).toBeInTheDocument();
+    const review = app.getByTestId("borrow-review");
+    await expect.element(review.getByText("Withdraw WETH")).toBeInTheDocument();
+    await expect
+      .element(review.getByText("0.5 → 0.4 WETH"))
+      .toBeInTheDocument();
+    await expect.element(review.getByText("40% → 50%")).toBeInTheDocument();
+    await expect.element(review.getByText("2.12 → 1.7")).toBeInTheDocument();
     await expect
       .element(app.getByTestId("transaction-flow-back"))
       .toBeInTheDocument();
@@ -254,8 +260,9 @@ describe("Borrow position details", () => {
     await app.getByTestId("transaction-flow-back").click();
 
     await expect
-      .element(app.getByRole("tab", { name: "Repay", exact: true }))
-      .toBeInTheDocument();
+      .element(app.getByRole("tab", { name: "Withdraw", exact: true }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect.element(amountInput).toHaveValue("0.1");
 
     const breadcrumbBack = app.root.querySelector<HTMLButtonElement>(
       '[data-testid="position-page-back"]'
@@ -541,6 +548,11 @@ describe("Borrow position details", () => {
 
     await expect
       .element(app.getByText("Disable WETH as collateral"))
+      .toBeInTheDocument();
+    await expect
+      .element(
+        app.getByTestId("borrow-review").getByText("$3,000.00 → $2,000.00")
+      )
       .toBeInTheDocument();
     await expect
       .element(app.getByText("No open position in this market."))

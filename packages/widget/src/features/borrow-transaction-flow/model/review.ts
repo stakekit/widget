@@ -245,7 +245,7 @@ export const projectBorrowTransactionFlowSummary = (
         financials: {
           existingCollateralUsd: summary.existingCollateralUsd,
           existingDebtUsd: null,
-          projectedCollateralUsd: null,
+          projectedCollateralUsd: summary.projectedCollateralUsd,
           projectedDebtUsd: null,
         },
         origination: null,

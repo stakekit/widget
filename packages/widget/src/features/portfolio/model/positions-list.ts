@@ -1,3 +1,5 @@
+import { Schema } from "effect";
+
 import type { MarketPosition } from "../../../domain/borrow/market-position.ts";
 import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
@@ -9,6 +11,12 @@ import {
   positionNeedsAction,
   toBorrowManageOrder,
 } from "./positions.ts";
+
+/** The place in Manage to come back to, even if earlier rows change size. */
+export const PositionsAnchor = Schema.NullOr(
+  Schema.Struct({ key: Schema.String, offset: Schema.Number })
+);
+export type PositionsAnchor = typeof PositionsAnchor.Type;
 
 type UnifiedPositionItem =
   | { readonly kind: "borrow"; readonly position: MarketPosition }

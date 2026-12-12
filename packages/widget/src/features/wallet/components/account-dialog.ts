@@ -302,6 +302,7 @@ const AccountModalNoDeps = Html.component({
       PickerTrigger(h, {
         size: h.props.size,
         testId: "wallet-account-trigger",
+        pickerKey: "wallet-account-dialog",
         label: displayAddress,
         account: address,
         onPress: AccountModalMessage.PressedTrigger(),
@@ -309,6 +310,7 @@ const AccountModalNoDeps = Html.component({
       Modal(h, {
         props: {
           open: model.open,
+          id: h.id("wallet-account-dialog"),
           title: t("wallet_modal.account"),
           closeLabel: t("wallet_modal.close"),
           testId: "wallet-account-dialog",

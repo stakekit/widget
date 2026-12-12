@@ -101,17 +101,13 @@ export const changedRepayIntent = (
 
 /** The intent once the withdraw form at `key` took `action`. */
 export const changedWithdrawIntent = (
-  intent: BorrowPositionIntent | null,
   key: BorrowPositionFormKey,
   action: BorrowWithdrawFormAction
 ): BorrowPositionIntent => ({
   key,
   attempt: {
     _tag: "Withdraw",
-    ...applyBorrowWithdrawFormAction({
-      action,
-      intent: withdrawIntentOf(intent, key),
-    }),
+    ...applyBorrowWithdrawFormAction(action),
   },
 });
 

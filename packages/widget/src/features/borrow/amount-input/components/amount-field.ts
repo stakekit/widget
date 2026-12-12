@@ -56,6 +56,7 @@ export const borrowAmountField = <M>(
     value: toAmountValue(options.amount),
     onChange: (value) => options.onAmountChange(fromAmountValue(value)),
     separators: amountSeparators(language),
+    pasteError: t("shared.amount_paste_error"),
     token: options.accessory,
     fiatValue: formatUsd(options.usdValue, language),
     disabled: options.disabled ?? false,

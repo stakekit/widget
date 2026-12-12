@@ -9,6 +9,7 @@ import {
   earnPositionRow,
   type PositionRowPresentation,
 } from "../model/position-row.ts";
+import type { PositionsAnchor } from "../model/positions-list.ts";
 import type { PositionItem } from "../model/positions.ts";
 import { EarnPositionListItem } from "./position-rows.ts";
 import { PositionsPageMessage } from "./positions-page.ts";
@@ -19,6 +20,7 @@ export const positionRowView = (
   h: Html.H<typeof PositionsPageMessage.Type>,
   {
     item,
+    anchor,
     yields,
     sources,
     configuration,
@@ -27,6 +29,7 @@ export const positionRowView = (
     presentation,
   }: Readonly<{
     item: PositionItem;
+    anchor: PositionsAnchor;
     yields: ReadonlyMap<YieldId, EarnYieldWithProvider>;
     sources: PositionsSources;
     configuration: WidgetConfig;
@@ -53,6 +56,7 @@ export const positionRowView = (
     }),
     onIntent: PositionsPageMessage.ApproachedPage({ page: "PositionDetails" }),
     onOpen: PositionsPageMessage.PressedPosition({
+      anchor,
       integrationId: item.integrationId,
       balanceId: item.balanceId,
     }),

@@ -31,6 +31,12 @@ const periodSpans = {
   all: null,
 } satisfies Record<HistoryPeriod, Duration.Duration | null>;
 
+/** Share the exact cut-off between deciding whether to draw and drawing. */
+export const historyStart = (period: HistoryPeriod, end: number) => {
+  const span = periodSpans[period];
+  return span ? end - Duration.toMillis(span) : null;
+};
+
 /**
  * A series whose latest point is older than this has stopped early: longer
  * than one missed sample at the period's sampling (daily up to 90 days,
@@ -151,14 +157,13 @@ const getHistoryChart = (
     value: point.value,
   }));
   const seriesLatest = series.at(-1);
-  const span = periodSpans[period];
   const end = Math.max(
     now ? DateTime.toEpochMillis(now) : 0,
     seriesLatest?.time ?? 0
   );
   // A bounded period starts exactly its span before the end, and points older
   // than that fall outside it; `all` starts at the first point.
-  const start = span ? end - Duration.toMillis(span) : (series[0]?.time ?? end);
+  const start = historyStart(period, end) ?? series[0]?.time ?? end;
   const formatTime = (time: number) =>
     formatHistoryDate(time, locale, { year: "numeric" });
   const data = series

@@ -12,6 +12,7 @@ import { opacity } from "../tokens/opacity.stylex.ts";
 import { controlRadius, radius } from "../tokens/radius.stylex.ts";
 import { controlHeight } from "../tokens/size.stylex.ts";
 import { space } from "../tokens/space.stylex.ts";
+import { pickerTriggerAttrs } from "./button.ts";
 import { focusRingStyles } from "./focus-ring.ts";
 import { hitAreaStyles } from "./hit-area.ts";
 
@@ -24,6 +25,8 @@ export type IconButtonOptions<M> = Readonly<{
   size?: keyof typeof sizeStyles;
   /** What a press sends. Unset, a part stacked on it (a trigger) handles it. */
   onPress?: NoInfer<M> | undefined;
+  /** The key of the SelectSheet this button opens. */
+  pickerKey?: string;
   disabled?: boolean;
   /** Rendered as `data-testid`. */
   testId?: string | undefined;
@@ -48,13 +51,18 @@ export const IconButton = <M>(
     variant = "ghost",
     size = "sm",
     onPress,
+    pickerKey,
     disabled = false,
     testId,
     element,
   }: IconButtonOptions<M>
 ) =>
   KitButton(h, { element, props: { disabled }, onPress })
-    .attrs({ "aria-label": label, "data-testid": testId })
+    .attrs({
+      ...pickerTriggerAttrs(h, pickerKey),
+      "aria-label": label,
+      "data-testid": testId,
+    })
     .pipe(
       sx([
         styles.root,

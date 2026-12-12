@@ -1,5 +1,6 @@
 import BigNumber from "bignumber.js";
 
+import { getDebtUsd } from "../../../../domain/borrow/collateral-state.ts";
 import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market.ts";
 import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt.ts";
 import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
@@ -46,10 +47,19 @@ export const prepareRepayAction = (
       type: "repay",
     },
   ]);
-  const projectedDebtUsd = BigNumber.maximum(
-    debtBalance.balanceUsd.minus(repayUsd),
-    exactZero()
-  );
+  const { loanTokenPriceUsd } = position.market;
+  const existingDebtUsd = getDebtUsd({ debtBalance, loanTokenPriceUsd });
+  // Keep the snapshot as the baseline. A full repayment clears even interest
+  // dust, while the API's cent rounding cannot erase a remaining token amount.
+  const debtAfter = () => {
+    if (remainingDebt.isZero()) return exactZero();
+    if (!loanTokenPriceUsd.gt(0)) return null;
+    const remainingUsd = existingDebtUsd.minus(repayUsd);
+    return remainingUsd.gt(0)
+      ? remainingUsd
+      : remainingDebt.multipliedBy(loanTokenPriceUsd);
+  };
+  const projectedDebtUsd = debtAfter();
   const risk = toBorrowRiskProjection({
     current: position.risk.current,
     projected: assessment.projection,
@@ -59,7 +69,7 @@ export const prepareRepayAction = (
     amount,
     effectiveAmount,
     financials: {
-      existingDebtUsd: debtBalance.balanceUsd,
+      existingDebtUsd,
       projectedDebtUsd,
     },
     remainingDebt,
@@ -92,7 +102,9 @@ export const prepareRepayAction = (
     _tag: "Repay",
     address,
     amount: effectiveAmount,
-    existingDebtUsd: debtBalance.balanceUsd,
+    amountUsd: repayUsd,
+    debtBalance: { before: debtBalance.balance, after: remainingDebt },
+    existingDebtUsd,
     integrationId: position.integration.id,
     loanTokenAddress: action.args.tokenAddress,
     loanTokenSymbol: debtBalance.tokenSymbol,

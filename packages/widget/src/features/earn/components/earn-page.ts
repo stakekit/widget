@@ -1,4 +1,3 @@
-import type BigNumber from "bignumber.js";
 import {
   DateTime,
   Effect,
@@ -36,7 +35,9 @@ import {
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { type YieldSort, yieldSorts } from "../../../domain/earn/yield-sort.ts";
 import {
+  getYieldOutputAmount,
   getYieldOutputToken,
+  hasYieldBearingOutputToken,
   getYieldProviderOptions,
   getYieldRiskDisplay,
   isDepositYieldType,
@@ -176,7 +177,7 @@ import {
   getNetworkFeeNotes,
   isHiddenTokenBalance,
   resolveYieldEntrySubmission,
-  type YieldEntryCtaBlocker,
+  blockerLabel,
 } from "../../yield-entry/index.ts";
 import {
   ConfidentialEntryBalance,
@@ -184,7 +185,6 @@ import {
   TronResourceSelection,
 } from "../../yield-entry/views.ts";
 import {
-  getEstimatedRewardsUsd,
   getRiskRatingTone,
   getYieldFigures,
   getYieldRiskSourceLabel,
@@ -203,6 +203,7 @@ import {
   MetaInfo,
   OpenKycVerification,
   RewardTokenSymbols,
+  YieldImpact,
   YieldRiskRatingSummary,
 } from "../../yield-summary/views.ts";
 import { firstCampaignOffer } from "../model/campaign-offer.ts";
@@ -906,32 +907,6 @@ const awaitingWiderDirectory = (
   );
 };
 
-/** A CTA blocker, said in place of the action. */
-const blockerLabel = (
-  blocker: YieldEntryCtaBlocker,
-  symbol: string,
-  t: WidgetInstanceShare["translator"]["t"]
-) => {
-  switch (blocker) {
-    case "AboveMaximum":
-      return t("details.cta_blocker.above_maximum");
-    case "BelowMinimum":
-      return t("details.cta_blocker.below_minimum");
-    case "EnterAmount":
-      return t("details.cta_blocker.enter_amount");
-    case "InsufficientBalance":
-      return t("details.cta_blocker.insufficient_token", { symbol });
-    case "SelectProvider":
-      return t("details.cta_blocker.select_provider");
-    case "SelectValidator":
-      return t("details.cta_blocker.select_validator");
-    case "VerifyIdentity":
-      return t("details.cta_blocker.verify_identity");
-    case "YieldClosed":
-      return t("details.cta_blocker.yield_closed");
-  }
-};
-
 /**
  * The Earn page (spec §4): the Earn form over the entry state its owner
  * keeps above the routes. It reads the catalog stage by stage (category,
@@ -1582,6 +1557,7 @@ export const EarnPageNoDeps = Html.component({
                 }),
                 Skeleton(h, { shape: "rect", width: "quarter" })
               ),
+              Skeleton(h, { shape: "line", variant: "caption", width: "half" }),
               Stack(h, {
                 direction: "row",
                 align: "center",
@@ -1708,6 +1684,7 @@ export const EarnPageNoDeps = Html.component({
         label: token.symbol,
         logo,
         testId: "select-token",
+        pickerKey: "token-sheet",
         onPress: Msg.OpenedSheet({ sheet: "token" }),
       });
     };
@@ -1789,6 +1766,7 @@ export const EarnPageNoDeps = Html.component({
         value: entry.amountValue,
         onChange: (value) => Msg.ChangedAmount({ value }),
         separators: amountSeparators(locale),
+        pasteError: t("shared.amount_paste_error"),
         token: tokenTrigger(),
         fiatValue: fiatValue(),
         balance: balance ?? undefined,
@@ -1882,6 +1860,7 @@ export const EarnPageNoDeps = Html.component({
         label: displayToken.symbol,
         logo,
         testId: "select-opportunity",
+        pickerKey: "yield-sheet",
         onPress: Msg.OpenedSheet({ sheet: "yield" }),
       });
     };
@@ -1938,22 +1917,29 @@ export const EarnPageNoDeps = Html.component({
               providerName: strategyProvider.name,
             })
           : strategyProvider.name;
-      const pricePerShare = selected.state?.pricePerShareState?.price;
-      const outputAmount: BigNumber =
-        pricePerShare && !pricePerShare.isZero()
-          ? entry.stakeAmount.dividedBy(pricePerShare)
-          : entry.stakeAmount;
-      // Before an amount is entered, the token alone says what it gives.
-      const outputFigure = (() => {
-        if (!outputToken) return null;
-        if (!entry.amountEntered) return outputToken.symbol;
-        return formatEntryFigure({
-          amount: outputAmount,
-          amountEntered: entry.amountEntered,
-          locale,
-          unit: outputToken.symbol,
-        });
-      })();
+      const hasAmount =
+        entry.amountEntered &&
+        !entry.validation.hasErrors &&
+        entry.stakeAmount.isGreaterThan(0);
+      // A receipt token is not the principal. Without a conversion rate or
+      // with a different input, name the token but never assume a 1:1 trade.
+      const output =
+        outputToken &&
+        hasAmount &&
+        entry.selectedToken &&
+        equalTokens(entry.selectedToken, selected.token) &&
+        hasYieldBearingOutputToken(selected) &&
+        !selected.mechanics.fee?.deposit?.isGreaterThan(0)
+          ? getYieldOutputAmount(selected, entry.stakeAmount)
+          : null;
+      const outputFigure = output
+        ? `≈ ${formatEntryFigure({
+            amount: output.amount,
+            amountEntered: hasAmount,
+            locale,
+            unit: output.token.symbol,
+          })}`
+        : outputToken?.symbol;
       const rewardRate = getEffectiveYieldRewardRateDetails({
         selectedValidators: entry.selectedValidators,
         yieldDto: selected,
@@ -2035,9 +2021,27 @@ export const EarnPageNoDeps = Html.component({
               Text(h, { tone: "muted" }).children(rewardToken.providerName)
             )
           ),
+        entry.connected &&
+          entry.selectedToken &&
+          h.queries.positions !== undefined &&
+          AsyncResult.isSuccess(h.queries.positions) &&
+          YieldImpact(h, {
+            action: { kind: "earn" },
+            amount:
+              hasAmount && !h.queries.positions.waiting
+                ? entry.stakeAmount
+                : null,
+            balances:
+              h.queries.positions.value.items.find(
+                (item) => item.yieldId === selected.id
+              )?.balances ?? [],
+            token: entry.selectedToken,
+            translator,
+            yieldDto: selected,
+          }),
         EstimatedRewardAmounts(h, {
           figures: formatEstimatedRewards({
-            amountEntered: entry.amountEntered,
+            amountEntered: hasAmount,
             amountUsd: entry.priceUsd,
             estimatedRewards: entry.estimatedRewards,
             locale,
@@ -2086,12 +2090,6 @@ export const EarnPageNoDeps = Html.component({
           ...getRoundedPercentParts(locale),
         });
       })();
-      const rewardsUsd = entry.amountEntered
-        ? getEstimatedRewardsUsd({
-            amountUsd: entry.priceUsd,
-            estimatedRewards: entry.estimatedRewards,
-          })
-        : null;
       const inside = earnPresentation.yieldTitle === "inside";
       const title = Text(h, {
         variant: inside ? "label" : "body",
@@ -2110,44 +2108,26 @@ export const EarnPageNoDeps = Html.component({
                 justify: "between",
                 gap: 8,
               }).children(
-                Stack(h, { gap: 2 }).children(
-                  Stack(h, {
-                    direction: "row",
-                    align: "baseline",
-                    gap: 6,
-                    wrap: true,
-                  }).children(
-                    Box(h)
-                      .attr("data-testid", "estimated-reward__percent")
-                      .children(
-                        Text(h, {
-                          variant: "title",
-                          as: "p",
-                          // A zero or missing rate reads muted.
-                          tone: rate?.ratio.isPositive() ? "default" : "muted",
-                          numeric: true,
-                        }).children(percent)
-                      ),
-                    rate &&
-                      Text(h, { variant: "caption", tone: "muted" }).children(
-                        rate.label
-                      )
-                  ),
-                  // Held until known, so typing never grows the card.
+                Stack(h, {
+                  direction: "row",
+                  align: "baseline",
+                  gap: 6,
+                  wrap: true,
+                }).children(
                   Box(h)
-                    .attr("data-testid", "estimated-reward__usd-yearly")
+                    .attr("data-testid", "estimated-reward__percent")
                     .children(
                       Text(h, {
-                        variant: "caption",
-                        tone: rewardsUsd ? "success" : "muted",
+                        variant: "title",
+                        as: "p",
+                        // A zero or missing rate reads muted.
+                        tone: rate?.ratio.isPositive() ? "default" : "muted",
                         numeric: true,
-                      }).children(
-                        rewardsUsd
-                          ? t("details.rewards.usd_per_year", {
-                              amount: formatUsd(rewardsUsd.yearly, locale),
-                            })
-                          : unavailableFigure
-                      )
+                      }).children(percent)
+                    ),
+                  rate &&
+                    Text(h, { variant: "caption", tone: "muted" }).children(
+                      rate.label
                     )
                 ),
                 selected && yieldTrigger(selected)
@@ -2251,6 +2231,7 @@ export const EarnPageNoDeps = Html.component({
             options.canSelect &&
               PickerTrigger(h, {
                 label: t("shared.change"),
+                pickerKey: "provider-sheet",
                 onPress: Msg.OpenedSheet({ sheet: "provider" }),
               })
           )
@@ -2308,6 +2289,7 @@ export const EarnPageNoDeps = Html.component({
 
     const changeValidators = () =>
       PickerTrigger(h, {
+        pickerKey: "validator-sheet",
         label: t("shared.change"),
         onPress: Msg.OpenedSheet({ sheet: "validator" }),
       });
@@ -2455,6 +2437,7 @@ export const EarnPageNoDeps = Html.component({
                 variant: "secondary",
                 label: t("shared.manage_validators"),
                 testId: "select-validator-plus",
+                pickerKey: "validator-sheet",
                 onPress: Msg.OpenedSheet({ sheet: "validator" }),
               })
             ),
@@ -2546,6 +2529,7 @@ export const EarnPageNoDeps = Html.component({
               options.canSelect &&
               PickerTrigger(h, {
                 label: t("shared.change"),
+                pickerKey: "provider-sheet",
                 onPress: Msg.OpenedSheet({ sheet: "provider" }),
               }),
             translator,
@@ -2642,7 +2626,11 @@ export const EarnPageNoDeps = Html.component({
       });
       const callToAction =
         action === "connect"
-          ? Stack(h, { grow: true, justify: "end" }).children(
+          ? Stack(h, {
+              grow: true,
+              justify: "end",
+              actionFooter: true,
+            }).children(
               ConnectButton(h, { key: "connect", props: { size: "cta" } })
             )
           : PageCtaButton(h, { cta: action });

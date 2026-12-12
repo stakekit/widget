@@ -213,7 +213,11 @@ export const validatorCards = <M>(
       });
     }
     if (multiSelect) return null;
-    return PickerTrigger(h, { label: t("shared.change"), onPress: onOpen });
+    return PickerTrigger(h, {
+      label: t("shared.change"),
+      pickerKey: "validator-sheet",
+      onPress: onOpen,
+    });
   };
   return Stack(h, { gap: 8 }).children(
     ...items.map((item) =>
@@ -227,6 +231,7 @@ export const validatorCards = <M>(
     multiSelect &&
       Button(h, {
         label: t("shared.manage_validators"),
+        pickerKey: "validator-sheet",
         variant: "secondary",
         size: "sm",
         iconStart: "PlusIcon",

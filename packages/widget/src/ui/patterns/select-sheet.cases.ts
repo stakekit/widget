@@ -4,7 +4,15 @@ import { Html } from "effect/ui/html";
 import { Case } from "effect/ui/testing";
 
 import { networkLogo, tokenLogo } from "../case-images.ts";
-import { Avatar, Button, Select, SelectSheet, Stack, Text } from "../index.ts";
+import {
+  Avatar,
+  Button,
+  PickerTrigger,
+  Select,
+  SelectSheet,
+  Stack,
+  Text,
+} from "../index.ts";
 import { makeOverlayStack, OverlayStack } from "../overlays/overlay-stack.ts";
 import type { SelectSheetOption, SelectSheetOptions } from "./select-sheet.ts";
 
@@ -144,14 +152,14 @@ const tokens: ReadonlyArray<SelectSheetOption<SheetCaseMessage>> = Array.from(
   }
 );
 
-/** The button a Feature opens its sheet from. */
+/** As on a validator card, the chosen item can replace its own trigger. */
 const opener = (h: H, label: string) =>
-  Button(h, {
+  PickerTrigger(h, {
     label,
-    variant: "secondary",
+    pickerKey: "select-sheet",
     testId: "opener",
     onPress: SheetCaseMessage.ChangedOpen({ open: true }),
-  });
+  }).key(label);
 
 /** What every sheet of these Cases shares: its caller's state. */
 const shared = (state: SheetCaseState) => ({

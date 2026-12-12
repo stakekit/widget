@@ -11,6 +11,7 @@ export const skAttributes = {
   "data-sk-root": { values: [] },
   "data-sk-frame": { values: [] },
   "data-sk-split": { values: [], marker: "splitMarker" },
+  "data-sk-keyboard": { values: [], marker: "splitMarker" },
   "data-sk-surface-style": {
     values: ["filled", "elevated", "outlined"],
     marker: "presentationMarker",

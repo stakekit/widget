@@ -375,6 +375,13 @@ In the Dashboard, navigating within a split page now fades just the pane
 that changes. The other pane keeps its scroll position and open sections.
 Borrow market details use the same cards as Earn. No host changes are needed.
 
+Review now shows submitted amounts while estimates load. Back restores the
+unfinished form, and returning to Manage restores the list position. Changing
+wallets clears unfinished amounts. Where data permits, forms show the estimated
+effect on the position before submission. Charts distinguish missing history
+from a failed request. Amounts pasted in another number format are accepted
+only when the decimal separator is clear.
+
 ## Development
 
 This repository uses the pnpm version pinned by mise:

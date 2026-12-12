@@ -5,6 +5,7 @@ import { Prices } from "../../../../src/domain/finance/prices.ts";
 import {
   decideConfirm,
   gasShortfall,
+  pendingReviewView,
   type ReviewInput,
   type ReviewKyc,
   type ReviewView,
@@ -12,6 +13,7 @@ import {
 } from "../../../../src/features/yield-transaction-flow/model/review.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import {
+  claimFlow,
   enterFlow,
   exitFlow,
   previewedAction,
@@ -64,6 +66,13 @@ const rowLabels = (view: ReviewView) =>
   view.fees?.rows.map(({ label }) => label) ?? null;
 
 describe("Yield review fees", () => {
+  it("offers to retry an unavailable gas balance without hiding the fee or blocking confirmation", () => {
+    const view = reviewView(input({ gasBalances: null, gasUnavailable: true }));
+    expect(view.status?.retry).toBe("gas");
+    expect(view.fees?.rows[0]).toMatchObject({ value: "0.002 ETH" });
+    expect(view.cta.disabled).toBe(false);
+  });
+
   it("shows the estimated gas fee of every transaction", () => {
     const view = reviewView(input());
 
@@ -195,6 +204,53 @@ describe("Yield review gas warning", () => {
 });
 
 describe("Yield review header", () => {
+  const cold = { ...input(), yieldDto: null, entry: null, failed: false };
+
+  it("keeps the exit unit separate from the payout while a linked review loads", () => {
+    const exit = exitFlow("2.75");
+    const view = pendingReviewView({
+      ...cold,
+      flow: {
+        ...exit,
+        intake: {
+          ...exit.intake,
+          unstakeToken: { ...stake.token, symbol: "vETH" },
+          receiveToken: { address: vault.token.address!, symbol: "USDC" },
+        },
+      },
+    });
+    expect(view.title).toBe("Exit position");
+    expect(view.amount).toBe("2.75 vETH");
+    expect(
+      view.facts.find((fact) => fact.testId === "review-receive")
+    ).toMatchObject({ value: "USDC" });
+    expect(view.cta.disabled).toBe(true);
+    expect(view.destination).toBeUndefined();
+  });
+
+  it("doesn't invent a claim amount or expose a hidden one on a failed load", () => {
+    const claim = claimFlow();
+    expect(pendingReviewView({ ...cold, flow: claim }).amount).toBe("ETH");
+    const view = pendingReviewView({
+      ...cold,
+      failed: true,
+      flow: {
+        ...claim,
+        intake: {
+          ...claim.intake,
+          balanceHidden: true,
+          amount: { amount: "99", token: stake.token },
+        },
+      },
+    });
+    expect(view.title).toBe("Claim");
+    expect(view.amount).toBe("Hidden ETH");
+    expect(view.amountFiat).toBeNull();
+    expect(view.fees).toBeNull();
+    expect(view.status?.retry).toBe("yield");
+    expect(view.cta).toMatchObject({ disabled: true, loading: false });
+  });
+
   it("heads the amount with the token being sent, not the yield's", () => {
     const view = reviewView(input({ flow: enterFlow("1.5") }));
 
@@ -264,6 +320,11 @@ describe("Confirm", () => {
   });
 
   it("previews again after a failed request, never after an invalid one", () => {
+    const retry = reviewView(
+      input({ preview: { _tag: "Failed", failure: "Request" } })
+    );
+    expect(retry.status?.retry).toBe("preview");
+    expect(retry.cta.disabled).toBe(true);
     expect(
       decideConfirm({
         kyc: passed,

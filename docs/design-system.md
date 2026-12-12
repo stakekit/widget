@@ -665,10 +665,16 @@ Charts receive their axes as ticks with labels (`TimeSeriesChart`'s
   "≈ 883.29 ETH"), and its latest point reads through the same formatter as
   that token amount.
 
-`AmountInput` keeps the integer part grouped while typing, and refuses text
-that reads as another language's decimal separator (`123,45` in English)
-rather than regrouping it. Max fills the exact maximum the Feature allows (the
-balance, or less where a limit or gas reserve applies), and that exact amount
+Omit charts without history. When only the selected period is empty, keep
+the period picker and offer a longer range when one exists. A failed
+request offers Retry; a refresh keeps the last usable series visible.
+
+`AmountInput` keeps the integer part grouped and the caret beside the edited
+digit. Pasting accepts an unambiguous decimal (`123,45` in English), but not
+a grouping mark that could change the value (`1,234` in English). Rejection
+keeps the previous amount and selection. Max fills the exact maximum the
+Feature allows (the balance, or less where a limit or gas reserve applies),
+and that exact amount
 is what is validated and submitted: display never rounds it, so Max never
 submits more than the balance. When the amount does not fit the input even at
 the smallest `display` step, the unfocused input shows only the fraction
@@ -677,6 +683,10 @@ non-zero amount never reads 0; focusing shows every digit again. No amount
 and a zero amount both show the muted `0` placeholder. Focus edges the panel
 that frames the amount in the accent rather than ringing the amount, so the
 amount stays bare in its card.
+
+Reserve one helper line under the amount even before validation. Use the
+action footer for the form's primary action. While editing, it sticks above
+the software keyboard without changing the host's viewport settings.
 
 `AmountPanel` has one place for what is wrong with the amount: the start of
 the line under it, where `Field` shows its `error` (danger) or, before any

@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { Effect, Queue, Schema, Stream } from "effect";
-import { Mount, UiSchema } from "effect/ui";
+import { Mount, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { Input } from "effect/ui/kit";
 
@@ -16,14 +16,10 @@ import {
 } from "../tokens/typography.stylex.ts";
 import {
   type AmountSeparators,
-  deleteForwardPastGroup,
   dropFractionDigits,
-  isMisgroupedPaste,
-  isOtherDecimalSeparator,
-  regroupAmountText,
-  regroupedCaret,
+  pasteAmount,
   toAmountText,
-  toDecimalString,
+  typeAmount,
 } from "./amount-input-text.ts";
 import type { FieldSlot } from "./field.ts";
 
@@ -130,15 +126,70 @@ const FitAmount = Mount.makeStream("FitAmount", {}, (root: HTMLElement) =>
 
 const AmountField = Html.ref("AmountField", "input");
 
+const AmountEdit = UiSchema.TaggedEnum({
+  Typed: {
+    value: Schema.String,
+    inputType: Schema.String,
+    caret: Schema.Number,
+    composition: Schema.optional(Schema.String),
+  },
+  Pasted: { text: Schema.String, start: Schema.Number, end: Schema.Number },
+});
+
+// Unlike `input`, Effect UI's paste and compositionend payloads don't carry
+// the selection. Read it synchronously, before the browser edits or blurs.
+const AmountSelection = Mount.makeStream(
+  "AmountSelection",
+  {},
+  (input: HTMLInputElement) =>
+    Stream.callback<typeof AmountEdit.Type>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const listeners = new AbortController();
+          const { signal } = listeners;
+          input.addEventListener(
+            "paste",
+            (event) => {
+              if (event.defaultPrevented || input.disabled) return;
+              event.preventDefault();
+              const start = input.selectionStart ?? input.value.length;
+              Queue.offerUnsafe(
+                queue,
+                AmountEdit.Pasted({
+                  text: event.clipboardData?.getData("text/plain") ?? "",
+                  start,
+                  end: input.selectionEnd ?? start,
+                })
+              );
+            },
+            { signal }
+          );
+          input.addEventListener(
+            "compositionend",
+            (event) => {
+              Queue.offerUnsafe(
+                queue,
+                AmountEdit.Typed({
+                  value: input.value,
+                  inputType: "insertCompositionText",
+                  composition: event.data,
+                  caret: input.selectionStart ?? input.value.length,
+                })
+              );
+            },
+            { signal }
+          );
+          return listeners;
+        }),
+        (listeners) => Effect.sync(() => listeners.abort())
+      )
+    )
+);
+
 const AmountInputMessage = UiSchema.TaggedEnum({
   FocusedAmount: {},
   BlurredAmount: {},
-  EditedAmount: {
-    value: Schema.String,
-    inputType: Schema.String,
-    caret: Schema.NullOr(Schema.Number),
-  },
-  RefusedPaste: {},
+  EditedAmount: { edit: AmountEdit },
   MeasuredFit: Fit.fields,
   RequestedFocus: {},
   CompletedFieldCommand: {},
@@ -169,6 +220,9 @@ const AmountEditor = Html.component({
   model: Schema.Struct({
     // `null` while not focused, which shows `value`.
     draft: Schema.NullOr(Draft),
+    refusedPaste: Schema.Boolean,
+    // A final input can repeat the IME's unformatted text after our rewrite.
+    composed: Schema.NullOr(Schema.String),
     fit: Fit,
   }),
   message: AmountInputMessage,
@@ -177,6 +231,8 @@ const AmountEditor = Html.component({
   init: ($) => {
     const model = {
       draft: null,
+      refusedPaste: false,
+      composed: null,
       fit: { step: "step0" as const, droppedDigits: 0 },
     };
     return $.props.focusRequest > 0 ? $.set(model).run(focusField) : model;
@@ -194,40 +250,45 @@ const AmountEditor = Html.component({
         },
       }),
     BlurredAmount: ($) =>
-      $.evolve({ draft: null }).emit(AmountInputEvents.Blurred()),
-    EditedAmount: ($, { value, inputType, caret }) => {
+      $.evolve({ draft: null, refusedPaste: false, composed: null }).emit(
+        AmountInputEvents.Blurred()
+      ),
+    EditedAmount: ($, { edit }) => {
       const { separators } = $.props;
       const text = inputText($.model.draft, $.props.value, separators);
-      const at = caret ?? value.length;
-      const typed =
-        inputType === "deleteContentForward"
-          ? deleteForwardPastGroup(text, value, at, separators)
-          : value;
       if (
-        !inputType.startsWith("delete") &&
-        isOtherDecimalSeparator(typed, separators)
+        edit._tag === "Typed" &&
+        (edit.value === text || edit.value === $.model.composed)
       ) {
-        return $.model;
+        return $.evolve({ refusedPaste: false, composed: null });
       }
-      const next = regroupAmountText(typed, separators);
-      if (next === null) return $.model;
-      // Text with no digit yet, such as a lone decimal separator, holds no
-      // amount.
-      return $.evolve({ draft: { text: next, separators } })
-        .emit(
-          AmountInputEvents.Changed({
-            value: toDecimalString(next, separators) ?? "",
-          })
+      const next =
+        edit._tag === "Pasted"
+          ? pasteAmount(text, edit, separators)
+          : typeAmount(text, edit, separators);
+      if (next === null) {
+        return edit._tag === "Pasted"
+          ? $.evolve({ refusedPaste: true, composed: null })
+          : $.model;
+      }
+      const updated = $.evolve({
+        draft: { text: next.text, separators },
+        refusedPaste: false,
+        composed:
+          edit._tag === "Typed" && edit.composition !== undefined
+            ? edit.value
+            : null,
+      }).emit(AmountInputEvents.Changed({ value: next.value }));
+      // No rewrite: keep the native selection and avoid a command per key.
+      if (edit._tag === "Typed" && next.text === edit.value) return updated;
+      return updated.run(
+        HtmlCommand.select(
+          AmountField,
+          () => AmountInputMessage.CompletedFieldCommand(),
+          { start: next.caret }
         )
-        .run(
-          HtmlCommand.select(
-            AmountField,
-            () => AmountInputMessage.CompletedFieldCommand(),
-            { start: regroupedCaret(typed, at, next, separators) }
-          )
-        );
+      );
     },
-    RefusedPaste: ($) => $.model,
     // Most keystrokes keep the fit.
     MeasuredFit: ($, fit) =>
       fit.step === $.model.fit.step &&
@@ -242,6 +303,7 @@ const AmountEditor = Html.component({
     const text = inputText(model.draft, value, separators);
     const step = shrink ? model.fit.step : "step0";
     return {
+      refusedPaste: model.refusedPaste,
       /** The full text, for the hidden copy that measures it. */
       text,
       step,
@@ -264,20 +326,23 @@ const AmountEditor = Html.component({
           .ref(AmountField)
           .on("focus", AmountInputMessage.FocusedAmount())
           .on("blur", AmountInputMessage.BlurredAmount())
-          .on("input", ({ value: edited, inputType, selectionStart }) =>
-            AmountInputMessage.EditedAmount({
-              value: edited,
-              inputType,
-              caret: selectionStart,
-            })
+          .onMount(
+            AmountSelection().pipe(
+              Mount.map((edit) => AmountInputMessage.EditedAmount({ edit }))
+            )
           )
           .on(
-            "paste",
-            ({ text: pasted }) =>
-              isMisgroupedPaste(pasted, separators)
-                ? AmountInputMessage.RefusedPaste()
-                : undefined,
-            { preventDefault: true }
+            "input",
+            ({ value: edited, inputType, selectionStart, composing }) =>
+              composing || inputType === "insertFromComposition"
+                ? undefined
+                : AmountInputMessage.EditedAmount({
+                    edit: AmountEdit.Typed({
+                      value: edited,
+                      inputType,
+                      caret: selectionStart ?? edited.length,
+                    }),
+                  })
           )
       ),
     };
@@ -285,11 +350,11 @@ const AmountEditor = Html.component({
 });
 
 /**
- * The amount field, in the `display` type role with tabular figures. Typing
- * accepts only an amount in the Widget language's separators, refusing text
- * that reads as another language's decimal separator, and the value stays
- * exact: it goes in and out as a decimal string (ADR 0006). The integer part
- * stays grouped while typing, the caret keeping its place among the digits.
+ * The amount field, in the `display` type role with tabular figures. Both
+ * decimal keys and unambiguous localized pastes use the Widget's separators
+ * for display. The value goes in and out as an exact decimal string
+ * (ADR 0006). The integer stays grouped while typing, the caret keeping
+ * its place among the digits.
  * As the amount fills the input its type steps down 32 → 28 → 24 → 20; an
  * unfocused amount that still does not fit, such as a full-precision Max,
  * shows only as many fraction digits as fit, rounded down but never to zero.
@@ -311,6 +376,7 @@ export const AmountInput = <M>(
     testId,
     focusRequest = 0,
     field,
+    frame,
   }: Readonly<{
     /** Tells sibling amounts apart under one parent. */
     key?: string;
@@ -345,10 +411,14 @@ export const AmountInput = <M>(
     focusRequest?: number;
     /** The enclosing `Field`'s slot. */
     field?: FieldSlot | undefined;
+    /** Lets an enclosing panel show a refused paste in its Field's error slot. */
+    frame?: (
+      input: (field: FieldSlot) => View.Content<M>,
+      refusedPaste: boolean
+    ) => View.Content<M>;
   }>
 ) => {
   const off = disabled || field?.disabled === true;
-  const marked = invalid || field?.invalid === true;
   return AmountEditor(h, {
     key,
     props: { value, separators, disabled: off, shrink, focusRequest },
@@ -357,40 +427,45 @@ export const AmountInput = <M>(
       Blurred: () => onBlur,
     },
     view: (amountInput) => {
-      const own = amountInput.input(
-        h.input
-          .attrs({
-            type: "text",
-            inputmode: "decimal",
-            autocomplete: "off",
-            autocorrect: "off",
-            spellcheck: "false",
-            maxlength: "79",
-            placeholder: "0",
-            "aria-label": label,
-            "aria-invalid": marked ? "true" : undefined,
-            "data-testid": testId,
-          })
-          .pipe(sx([styles.input, stepStyles[amountInput.step]]))
-      );
-      return amountInput
-        .root(h.div.pipe(sx([styles.root, marked && styles.invalid])))
-        .children(
-          Input(h, {
-            element: field === undefined ? own : field.control(own),
-            props: { value: amountInput.shown, disabled: off },
-          }),
-          shrink &&
-            h.span
-              .attrs({ "aria-hidden": "true", "data-measure": "text" })
-              .pipe(sx([styles.measure, stepStyles.step0]))
-              .children(amountInput.text === "" ? "0" : amountInput.text),
-          shrink &&
-            h.span
-              .attrs({ "aria-hidden": "true", "data-measure": "digit" })
-              .pipe(sx([styles.measure, stepStyles.step0]))
-              .children("0")
+      const draw = (slot?: FieldSlot) => {
+        const marked = invalid || slot?.invalid === true;
+        const own = amountInput.input(
+          h.input
+            .attrs({
+              type: "text",
+              inputmode: "decimal",
+              autocomplete: "off",
+              autocorrect: "off",
+              spellcheck: "false",
+              placeholder: "0",
+              "aria-label": label,
+              "aria-invalid": marked ? "true" : undefined,
+              "data-testid": testId,
+            })
+            .pipe(sx([styles.input, stepStyles[amountInput.step]]))
         );
+        return amountInput
+          .root(h.div.pipe(sx([styles.root, marked && styles.invalid])))
+          .children(
+            Input(h, {
+              element: slot === undefined ? own : slot.control(own),
+              props: { value: amountInput.shown, disabled: off },
+            }),
+            shrink &&
+              h.span
+                .attrs({ "aria-hidden": "true", "data-measure": "text" })
+                .pipe(sx([styles.measure, stepStyles.step0]))
+                .children(amountInput.text === "" ? "0" : amountInput.text),
+            shrink &&
+              h.span
+                .attrs({ "aria-hidden": "true", "data-measure": "digit" })
+                .pipe(sx([styles.measure, stepStyles.step0]))
+                .children("0")
+          );
+      };
+      return frame === undefined
+        ? draw(field)
+        : frame(draw, amountInput.refusedPaste);
     },
   });
 };

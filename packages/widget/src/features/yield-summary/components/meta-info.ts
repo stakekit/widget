@@ -99,8 +99,8 @@ export const MetaInfo = <M>(
       { text: info.description, icon: "ArrowsLeftRightIcon" },
       { text: info.earnPeriod, icon: "HistoryIcon" },
       { text: info.earnRewards, icon: "GiftIcon" },
-      { text: info.withdrawnNotAvailable, icon: "InfoIcon" },
-      { text: info.withdrawnTime, icon: "InfoIcon" },
+      { text: info.lockupPeriod, icon: "InfoIcon" },
+      { text: info.withdrawal, icon: "InfoIcon" },
       { text: info.extra, icon: "InfoIcon" },
       {
         text:
@@ -108,7 +108,6 @@ export const MetaInfo = <M>(
           linkedCopy(h, translator, info.confidentialIncentives),
         icon: "InfoIcon",
       },
-      { text: info.lockupPeriod, icon: "InfoIcon" },
     ] satisfies ReadonlyArray<MetaInfoNote<M>>),
   ].filter((item) => !!item.text);
   return Stack(h, { as: "footer", gap: 12 }).children(

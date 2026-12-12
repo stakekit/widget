@@ -1,5 +1,5 @@
 import { sampleCases } from "../case-samples.ts";
-import { TimeSeriesChart } from "../index.ts";
+import { Metric, Stack, TimeSeriesChart } from "../index.ts";
 
 const day = 86_400_000;
 /** Aug 8, 2026, 00:00 UTC. */
@@ -31,7 +31,6 @@ const chart = {
   label: "Reward rate history",
   valueAxis,
   timeAxis,
-  emptyLabel: "No history yet",
 };
 
 export const TimeSeriesChartCases = sampleCases("TimeSeriesChart", {
@@ -45,6 +44,10 @@ export const TimeSeriesChartCases = sampleCases("TimeSeriesChart", {
     }),
   reloading: (h) =>
     TimeSeriesChart(h, { ...chart, data: rates, loading: true }),
-  loading: (h) => TimeSeriesChart(h, { ...chart, data: [], loading: true }),
-  empty: (h) => TimeSeriesChart(h, { ...chart, data: rates.slice(0, 1) }),
+  loading: (h) => TimeSeriesChart(h, { label: chart.label, loading: true }),
+  empty: (h) =>
+    Stack(h, { gap: 12 }).children(
+      Metric(h, { label: "APY", value: "1.72%" }),
+      TimeSeriesChart(h, { ...chart, data: rates.slice(0, 1) })
+    ),
 });

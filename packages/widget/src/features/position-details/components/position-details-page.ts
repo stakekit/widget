@@ -44,12 +44,17 @@ import { trackPageOf } from "../../tracking/views.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
+import {
+  formsForPosition,
+  type PositionDraft,
+} from "../model/position-draft.ts";
 import { PositionActions } from "./position-actions.ts";
 import {
   positionDetailsQueries,
   positionDetailsSources,
   walletScope,
 } from "./position-details-source.ts";
+import { PositionDraftKey } from "./position-draft-key.ts";
 
 /**
  * Loads the position's page again after it failed: its Yield and the
@@ -161,7 +166,11 @@ export const positionDetailsPage = Html.component({
   slots: ["flow"],
   model: PositionDetailsModel,
   message: PositionDetailsMessage,
-  reads: { wallet: WalletKey, instance: WidgetInstanceKey },
+  reads: {
+    wallet: WalletKey,
+    instance: WidgetInstanceKey,
+    draft: PositionDraftKey,
+  },
   queries: {
     ...positionDetailsQueries,
     opportunity: {
@@ -343,6 +352,7 @@ export const positionActionsOf = (
   props: PositionDetailsProps,
   model: PositionDetailsModel,
   wallet: WalletShare,
+  draft: PositionDraft | null,
   placement: "inline" | "pane" = "inline"
 ) => {
   const scope = walletScope(wallet);
@@ -356,6 +366,7 @@ export const positionActionsOf = (
       integrationId: props.integrationId,
       balanceId: props.balanceId,
       transitionTabs: placement === "pane",
+      draft: formsForPosition(draft, props, owner),
       now: model.now,
       selectValidator: props.selectValidator,
       revealing: model.reveal === "revealing",

@@ -3,6 +3,7 @@ import type { Html } from "effect/ui/html";
 import { type ButtonElement, Button as KitButton } from "effect/ui/kit";
 
 import { TokenAvatar } from "../components/avatar.ts";
+import { pickerTriggerAttrs } from "../components/button.ts";
 import { focusRingStyles } from "../components/focus-ring.ts";
 import { hitAreaStyles } from "../components/hit-area.ts";
 import { Icon } from "../primitives/icon.ts";
@@ -48,6 +49,8 @@ export type PickerTriggerOptions<M> = Readonly<{
    * small control, `tabs` as tall as the list it sits beside.
    */
   size?: keyof typeof sizeStyles;
+  /** The SelectSheet's key, or the name used for its Modal's `h.id`. */
+  pickerKey?: string;
   /** What a press sends, such as opening its picker. */
   onPress?: NoInfer<M> | undefined;
   disabled?: boolean;
@@ -75,6 +78,7 @@ export const PickerTrigger = <M>(
     account,
     readOnly = false,
     size = "md",
+    pickerKey,
     onPress,
     disabled = false,
     testId,
@@ -125,7 +129,7 @@ export const PickerTrigger = <M>(
   }
 
   return KitButton(h, { element, props: { disabled }, onPress })
-    .attr("data-testid", testId)
+    .attrs({ ...pickerTriggerAttrs(h, pickerKey), "data-testid": testId })
     .pipe(
       sx([
         styles.root,

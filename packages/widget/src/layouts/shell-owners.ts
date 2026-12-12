@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { sameWalletScopeOwner } from "../domain/wallet/wallet-scope.ts";
 import {
   ActivityFilterKey,
   ActivityFilterShare,
@@ -30,8 +31,14 @@ import {
   EarnWorkflowStarted,
   earnWorkflowStarts,
 } from "../features/earn/views.ts";
+import {
+  ChangedPositionDraft,
+  PositionDraftKey,
+  PositionDraftShare,
+} from "../features/position-details/index.ts";
 import { WalletKey } from "../features/wallet/views.ts";
 import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
+import { walletScopeFromState } from "../services/wallet/wallet-scope-adapter.ts";
 
 const ChangedWallet = Schema.TaggedStruct("ChangedWallet", {});
 
@@ -77,6 +84,39 @@ export const EarnEntry = Html.component({
       case "EarnWorkflowStarted":
         return clearEarnAmountsOnWorkflowStart(current, message.owner);
     }
+  },
+  subscriptions: () => [earnWorkflowStarts],
+});
+
+/** Keep one position's unfinished forms through Review, scoped to the wallet. */
+export const PositionDraftOwner = Html.component({
+  name: "PositionDraft",
+  model: PositionDraftShare,
+  message: Schema.Union([
+    ChangedPositionDraft,
+    ChangedWallet,
+    EarnWorkflowStarted,
+  ]),
+  reads: {
+    wallet: { provider: WalletKey, onChange: () => ChangedWallet.make({}) },
+  },
+  shares: {
+    key: PositionDraftKey,
+    schema: PositionDraftShare,
+    value: ({ model }) => model,
+    receives: ["ChangedPositionDraft"],
+  },
+}).make({
+  init: () => null,
+  update: ($, message) => {
+    const draft =
+      message._tag === "ChangedPositionDraft" ? message.draft : $.model;
+    if (draft === null) return null;
+    if (message._tag === "EarnWorkflowStarted") {
+      return sameWalletScopeOwner(draft.owner, message.owner) ? null : draft;
+    }
+    const owner = walletScopeFromState($.reads.wallet.connection);
+    return owner && sameWalletScopeOwner(draft.owner, owner) ? draft : null;
   },
   subscriptions: () => [earnWorkflowStarts],
 });
@@ -140,16 +180,20 @@ export const shellOwners = <M, R>(
           BorrowPositionEntry(h, {
             key: "borrow-position-entry",
             view: () =>
-              ActivityFilter(h, {
-                key: "activity-filter",
+              PositionDraftOwner(h, {
+                key: "position-draft",
                 view: () =>
-                  CampaignDetailsRequest(h, {
-                    key: "campaign-details-request",
+                  ActivityFilter(h, {
+                    key: "activity-filter",
                     view: () =>
-                      DeepLinks(h, {
-                        key: "deep-links",
-                        props: deepLinks,
-                        slots: { pages: content() },
+                      CampaignDetailsRequest(h, {
+                        key: "campaign-details-request",
+                        view: () =>
+                          DeepLinks(h, {
+                            key: "deep-links",
+                            props: deepLinks,
+                            slots: { pages: content() },
+                          }),
                       }),
                   }),
               }),

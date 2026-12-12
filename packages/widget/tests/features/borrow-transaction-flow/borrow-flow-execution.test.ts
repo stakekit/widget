@@ -63,7 +63,19 @@ describe("Borrow flow", () => {
             // While the action is created, Confirm waits (the Session's
             // rule refusing a second confirmation is its Story's).
             yield* play.click(confirm);
-            yield* play.expect(confirm).toBeDisabled();
+            yield* play
+              .expect(
+                HtmlLocator.role("button", {
+                  name: "Preparing your transactions",
+                })
+              )
+              .toBeDisabled();
+            yield* play
+              .expect(
+                HtmlLocator.role("heading", { name: "Estimated position" })
+              )
+              .toHaveCount(1);
+            yield* play.expect(Locator.text("25 USDC")).toHaveCount(1);
             yield* Deferred.succeed(answered, undefined);
             yield* play.expect(complete).toHaveCount(1);
             yield* play

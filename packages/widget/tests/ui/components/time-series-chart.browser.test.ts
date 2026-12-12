@@ -52,11 +52,33 @@ describe("TimeSeriesChart", () => {
     })
   );
 
-  it.live("keeps its height while loading, empty or captioned", () =>
+  it.live(
+    "leaves the metric without a plot-sized gap for a single sample",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(TimeSeriesChartCases.empty);
+        expect(root.textContent).toContain("1.72%");
+        expect(root.querySelector('[role="img"]')).toBeNull();
+        expect(
+          root.firstElementChild?.getBoundingClientRect().height
+        ).toBeLessThan(160);
+      })
+  );
+
+  it.live("keeps the drawing and its axes while refreshing", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(TimeSeriesChartCases.reloading);
+      yield* step(() => expect.poll(() => plot(root)).not.toBeNull());
+      expect(plot(root)?.closest('[aria-busy="true"]')).not.toBeNull();
+      expect(plot(root)?.textContent).toContain("Nov 6");
+    })
+  );
+
+  it.live("keeps its height while loading, refreshing or captioned", () =>
     Effect.gen(function* () {
       for (const c of [
         TimeSeriesChartCases.loading,
-        TimeSeriesChartCases.empty,
+        TimeSeriesChartCases.reloading,
         TimeSeriesChartCases.captioned,
       ]) {
         const root = yield* mountCase(c);

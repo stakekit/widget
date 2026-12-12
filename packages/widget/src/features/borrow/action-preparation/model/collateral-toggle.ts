@@ -2,7 +2,7 @@ import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
 import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market.ts";
 import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import { toBorrowTransactionFlowReview } from "./review.ts";
-import { toBorrowRiskProjection } from "./risk-projection.ts";
+import { projectedTotals, toBorrowRiskProjection } from "./risk-projection.ts";
 import type {
   BorrowActionPreparation,
   CollateralToggleIntent,
@@ -50,6 +50,8 @@ export const prepareCollateralToggleAction = (
       collateralTokenAddress: action.args.tokenAddress,
       collateralTokenSymbol: supplyBalance.tokenSymbol,
       existingCollateralUsd,
+      projectedCollateralUsd:
+        projectedTotals(assessment.projection)?.totalCollateralUsd ?? null,
       integrationId: position.integration.id,
       marketId: action.args.marketId,
       marketLabel: getBorrowMarketPairLabel(position.market),

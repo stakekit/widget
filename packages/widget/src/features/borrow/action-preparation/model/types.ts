@@ -46,12 +46,7 @@ export type OpenPositionProjection = {
   readonly borrowUsd: BigNumber;
   readonly collateralMaxAmount: BigNumber;
   readonly collateralUsd: BigNumber;
-  readonly financials: {
-    readonly existingCollateralUsd: BigNumber;
-    readonly existingDebtUsd: BigNumber;
-    readonly projectedCollateralUsd: BigNumber;
-    readonly projectedDebtUsd: BigNumber;
-  };
+  readonly financials: OpenPositionFinancialFacts;
   readonly risk: BorrowRiskProjection;
 };
 
@@ -63,7 +58,8 @@ export type OpenPositionDraft = {
   readonly collateralToken: CollateralToken;
   readonly integrations: ReadonlyArray<Integration>;
   readonly market: Market;
-  readonly positions: BorrowPositions;
+  /** Only a supply without borrowing can proceed without this read. */
+  readonly positions: BorrowPositions | null;
   readonly tokenBalances: ReadonlyArray<TokenBalance>;
 };
 
@@ -73,7 +69,7 @@ export type RepayProjection = {
   readonly effectiveAmount: BigNumber;
   readonly financials: {
     readonly existingDebtUsd: BigNumber;
-    readonly projectedDebtUsd: BigNumber;
+    readonly projectedDebtUsd: BigNumber | null;
   };
   readonly remainingDebt: BigNumber;
   readonly repayAll: boolean;
@@ -95,7 +91,7 @@ export type WithdrawProjection = {
   readonly amount: BigNumber;
   readonly financials: {
     readonly existingCollateralUsd: BigNumber;
-    readonly projectedCollateralUsd: BigNumber;
+    readonly projectedCollateralUsd: BigNumber | null;
   };
   readonly risk: BorrowRiskProjection;
   readonly withdrawUsd: BigNumber;
@@ -136,11 +132,13 @@ export type PreparedActionCommonFacts = {
 };
 
 export type OpenPositionFinancialFacts = {
-  readonly existingCollateralUsd: BigNumber;
-  readonly existingDebtUsd: BigNumber;
-  readonly projectedCollateralUsd: BigNumber;
-  readonly projectedDebtUsd: BigNumber;
+  readonly existingCollateralUsd: BigNumber | null;
+  readonly existingDebtUsd: BigNumber | null;
+  readonly projectedCollateralUsd: BigNumber | null;
+  readonly projectedDebtUsd: BigNumber | null;
 };
+
+type BalanceChange = { readonly before: BigNumber; readonly after: BigNumber };
 
 /** The requested borrow is net; debt opens at the gross principal. */
 export type OpenPositionOriginationFacts = {
@@ -172,6 +170,7 @@ export type PreparedActionFacts = PreparedActionCommonFacts &
         })
     | (OpenPositionFinancialFacts & {
         readonly _tag: "Supply";
+        readonly amountUsd: BigNumber;
         readonly amount: BigNumber;
         readonly collateralFeeAmount: BigNumber;
         readonly collateralTokenAddress: TokenAddress | undefined;
@@ -181,25 +180,30 @@ export type PreparedActionFacts = PreparedActionCommonFacts &
     | {
         readonly _tag: "Repay";
         readonly amount: BigNumber;
+        readonly amountUsd: BigNumber;
+        readonly debtBalance: BalanceChange;
         readonly existingDebtUsd: BigNumber;
         readonly loanTokenAddress: TokenAddress;
         readonly loanTokenSymbol: string;
-        readonly projectedDebtUsd: BigNumber;
+        readonly projectedDebtUsd: BigNumber | null;
         readonly repayAll: boolean;
       }
     | {
         readonly _tag: "Withdraw";
         readonly amount: BigNumber;
+        readonly amountUsd: BigNumber;
         readonly collateralTokenAddress: TokenAddress;
         readonly collateralTokenSymbol: string;
         readonly existingCollateralUsd: BigNumber;
-        readonly projectedCollateralUsd: BigNumber;
+        readonly projectedCollateralUsd: BigNumber | null;
+        readonly suppliedBalance: BalanceChange;
       }
     | {
         readonly _tag: "DisableCollateral" | "EnableCollateral";
         readonly collateralTokenAddress: TokenAddress;
         readonly collateralTokenSymbol: string;
         readonly existingCollateralUsd: BigNumber;
+        readonly projectedCollateralUsd: BigNumber | null;
       }
   );
 

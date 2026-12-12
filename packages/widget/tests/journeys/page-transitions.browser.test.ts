@@ -1,4 +1,4 @@
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { page, userEvent } from "vitest/browser";
 
 import { formatAddress } from "../../src/shared/lib/general.ts";
@@ -110,6 +110,41 @@ describe("Page transitions", () => {
     ).toEqual([]);
   });
 
+  it("Compact: keeps the submission visible after a failed read and retries in place", async ({
+    worker,
+  }) => {
+    const app = await earnWithAmount(worker, "compact");
+    worker.use(
+      http.get(
+        yieldApiRoute("/v1/yields/avalanche-avax-liquid-staking"),
+        () => HttpResponse.json({}),
+        { once: true }
+      )
+    );
+    await userEvent.click(app.getByRole("button", { name: "Stake" }).last());
+    const review = app.getByTestId("yield-review");
+    const confirm = review.getByRole("button", {
+      name: "Confirm",
+      exact: true,
+    });
+    await expect
+      .element(
+        review.getByText("We couldn’t load the yield details.", {
+          exact: false,
+        })
+      )
+      .toBeVisible();
+    await expect
+      .element(review.getByText("0.1 AVAX", { exact: true }))
+      .toBeVisible();
+    await expect.element(confirm).toBeDisabled();
+    await userEvent.click(review.getByRole("button", { name: "Try again" }));
+    await expect.element(confirm).toBeEnabled();
+    await expect
+      .element(review.getByText("0.1 AVAX", { exact: true }))
+      .toBeVisible();
+  });
+
   it("Compact: Back from Review leaves Review on screen and returns to Earn in place", async ({
     worker,
   }) => {
@@ -152,7 +187,12 @@ describe("Page transitions", () => {
     const form = app.getByTestId("number-input").element();
     const details = app.getByRole("region", { name: "Details" }).element();
     const gate = Promise.withResolvers<void>();
+    let previews = 0;
     worker.use(
+      http.post(yieldApiRoute("/v1/actions/enter"), () => {
+        previews += 1;
+        return undefined;
+      }),
       http.get(
         yieldApiRoute("/v1/yields/avalanche-avax-liquid-staking"),
         async () => {
@@ -170,18 +210,43 @@ describe("Page transitions", () => {
       expect(trigger.closest("[data-leaving]")).toBeNull();
     };
 
+    const summary = app.getByTestId("yield-review");
+    const confirm = summary.getByRole("button", {
+      name: "Confirm",
+      exact: true,
+    });
     await userEvent.click(app.getByRole("button", { name: "Stake" }).last());
     try {
       await expect.poll(() => form.closest("[data-leaving]")).not.toBeNull();
       await expect
         .element(app.getByTestId("number-input"))
         .not.toBeInTheDocument();
+      await expect
+        .element(summary.getByRole("heading", { name: "Stake", exact: true }))
+        .toBeVisible();
+      await expect
+        .element(summary.getByText("0.1 AVAX", { exact: true }))
+        .toBeVisible();
+      await expect
+        .element(summary.getByText("Benqi Staked AVAX", { exact: false }))
+        .toBeVisible();
+      await expect
+        .element(summary.getByRole("status"))
+        .toHaveTextContent("Checking transaction details…");
+      await expect
+        .element(summary.getByText("Wallet signatures"))
+        .toBeVisible();
+      await expect
+        .element(summary.getByText("Estimated gas fee"))
+        .toBeVisible();
+      await expect.element(confirm).toBeDisabled();
+      expect(previews).toBe(0);
       stillHere();
     } finally {
       gate.resolve();
     }
-    const confirm = app.getByRole("button", { name: "Confirm", exact: true });
     await expect.element(confirm).toBeEnabled();
+    expect(previews).toBe(1);
     stillHere();
 
     const review = confirm.element();

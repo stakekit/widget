@@ -9,11 +9,11 @@ export {
   getNetworkFeeEstimate,
 } from "./model/network-fee.ts";
 export { getNetworkFeeNotes } from "./model/network-fee-notes.ts";
+export { blockerLabel } from "./model/blocker-label.ts";
 export {
   getYieldAmountConstraints,
   getYieldEntrySimulations,
   projectYieldEntry,
-  type YieldEntryCtaBlocker,
   type YieldEntryProjectionInput,
   type YieldEntryReadiness,
 } from "./model/yield-entry.ts";

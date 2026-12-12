@@ -51,6 +51,7 @@ const panel = (
       value: state.amount,
       onChange: (next) => set({ ...state, amount: next }),
       separators: english,
+      pasteError: "Not pasted. Use a number like 1234.56.",
       token: PickerTrigger(h, { label: "ETH", logo, testId: "token" }),
       fiatValue: state.amount === "" ? "$0.00" : `$${state.amount}`,
       testIds: {

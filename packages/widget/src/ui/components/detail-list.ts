@@ -59,6 +59,8 @@ type DetailRowLogo = Readonly<{
 
 type DetailRowCommon<M> = Readonly<{
   label: string;
+  /** Give a long comparison its own line rather than truncating the result. */
+  wrap?: boolean | undefined;
   /** Context under the value, such as its fiat equivalent. */
   caption?: string | undefined;
   /**
@@ -102,40 +104,51 @@ export const DetailRow = <M>(
     info,
     tone = "default",
     meter,
+    wrap = false,
     testId,
   }: DetailRowOptions<M>
 ) => {
-  const shown = Text(h, { numeric: true, truncate: true, tone }).children(
+  const shown = Text(h, { numeric: true, truncate: !wrap, tone }).children(
     value
   );
   return h.div
     .attr("data-testid", testId)
-    .pipe(sx([styles.row, meter !== undefined && styles.meterRow]))
+    .pipe(
+      sx([
+        styles.row,
+        wrap && styles.wrap,
+        meter !== undefined && styles.meterRow,
+      ])
+    )
     .children(
       h.dt
-        .pipe(sx(styles.term))
+        .pipe(sx([styles.term, wrap && styles.wrapped]))
         .children(Text(h, { tone: "muted" }).children(label), info),
-      h.dd.pipe(sx(styles.description)).children(
-        logo &&
-          Avatar(h, {
-            src: logo.src,
-            fallback: logo.name,
-            size: "xs",
-            shape: logo.shape ?? "round",
-          }),
-        caption === undefined
-          ? shown
-          : h.span.pipe(sx(styles.values)).children(
-              shown,
-              Text(h, {
-                variant: "caption",
-                tone: "muted",
-                numeric: true,
-              }).children(caption)
-            ),
-        copyable &&
-          CopyButton(h, { key: `copy:${label}`, props: { ...copyable } })
-      ),
+      h.dd
+        .pipe(
+          sx([styles.description, wrap && styles.wrapped, wrap && styles.end])
+        )
+        .children(
+          logo &&
+            Avatar(h, {
+              src: logo.src,
+              fallback: logo.name,
+              size: "xs",
+              shape: logo.shape ?? "round",
+            }),
+          caption === undefined
+            ? shown
+            : h.span.pipe(sx(styles.values)).children(
+                shown,
+                Text(h, {
+                  variant: "caption",
+                  tone: "muted",
+                  numeric: true,
+                }).children(caption)
+              ),
+          copyable &&
+            CopyButton(h, { key: `copy:${label}`, props: { ...copyable } })
+        ),
       // A second description of the same term: the value as a gauge.
       meter !== undefined &&
         h.dd.pipe(sx(styles.meter)).children(
@@ -207,6 +220,9 @@ const styles = stylex.create({
     justifyContent: "space-between",
     minWidth: 0,
   },
+  wrap: { flexWrap: "wrap", rowGap: space[4] },
+  wrapped: { overflowWrap: "anywhere", maxWidth: "100%" },
+  end: { marginInlineStart: "auto" },
   // The gauge spans the row under the label and value.
   meterRow: {
     columnGap: space[16],

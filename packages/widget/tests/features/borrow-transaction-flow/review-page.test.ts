@@ -14,7 +14,7 @@ import type { BorrowReview } from "../../../src/domain/borrow-flow/review-intake
 import { BorrowReviewPage } from "../../../src/features/borrow-transaction-flow/components/review-page.ts";
 import type { ConfirmationFailure } from "../../../src/features/borrow-transaction-flow/model/confirmation.ts";
 import { standaloneTranslator } from "../../../src/services/translation/widget-translation.ts";
-import { borrowReview } from "./fixtures.ts";
+import { borrowReview, withdrawReview } from "./fixtures.ts";
 
 const translator = standaloneTranslator();
 const ReviewMessage = Schema.Literals(["Confirm", "Terms", "Tip"]);
@@ -73,6 +73,8 @@ describe("Borrow Review", () => {
         ...borrowReview,
         summary: {
           action: "repay",
+          debtBalance: { before: "400", after: "375" },
+          amountUsd: "25",
           borrowAmount: "25",
           existingDebtUsd: "400",
           loanTokenSymbol: "USDC",
@@ -91,9 +93,40 @@ describe("Borrow Review", () => {
         .toExist()
         .expect(Locator.text("$25.00"))
         .toExist()
+        .expect(heading("Estimated position"))
+        .toExist()
+        .expect(Locator.text("400 → 375 USDC"))
+        .toExist()
+        .expect(Locator.text("$400.00 → $375.00"))
+        .toExist()
         .expect(Locator.text("Borrow amount"))
         .toBeAbsent();
     })
+  );
+
+  it.effect(
+    "shows a small withdrawal exactly even when USD and risk are unavailable",
+    () =>
+      Effect.gen(function* () {
+        if (withdrawReview.summary.action !== "withdraw")
+          throw new Error("Expected withdrawal");
+        const s = yield* reviewScene({
+          ...withdrawReview,
+          summary: {
+            ...withdrawReview.summary,
+            collateralAmount: "0.000001",
+            suppliedBalance: { before: "0.000002", after: "0.000001" },
+            amountUsd: "0",
+            projectedCollateralUsd: null,
+          },
+        });
+        s.expect(Locator.text("0.000001 USDC"))
+          .toExist()
+          .expect(Locator.text("0.000002 → 0.000001 USDC"))
+          .toExist()
+          .expect(Locator.text("$0.00"))
+          .toBeAbsent();
+      })
   );
 
   it.effect("titles a collateral toggle with its asset", () =>
@@ -104,6 +137,7 @@ describe("Borrow Review", () => {
           action: "disableCollateral",
           collateralTokenSymbol: "USDC",
           existingCollateralUsd: "100",
+          projectedCollateralUsd: null,
           marketLabel: "USDC",
           network: "ethereum",
           providerName: "Aave V3",
@@ -164,6 +198,12 @@ describe("Borrow Review", () => {
       s.expect(Locator.text("0.025 cbBTC"))
         .toExist()
         .expect(Locator.text("0.475 cbBTC"))
+        .toExist()
+        .expect(
+          Locator.text(
+            "We couldn't compute the LTV and health factor from this position's data."
+          )
+        )
         .toExist()
         .expect(confirm)
         .toBeDisabled(false);

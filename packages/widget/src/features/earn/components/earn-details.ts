@@ -9,11 +9,19 @@ import {
 } from "effect";
 import { memoize } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
-import { type Query, Subscription, UiSchema } from "effect/ui";
+import {
+  Command,
+  Component,
+  type Query,
+  Subscription,
+  UiSchema,
+} from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { EarnValidator } from "../../../domain/earn/validator.ts";
 import { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldCategory } from "../../../domain/earn/yield.ts";
+import { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   HistoryPeriod,
   type HistoryPoint,
@@ -39,6 +47,7 @@ import {
 } from "../../../shared/delayed-busy.ts";
 import { held } from "../../../shared/effect/held-schema.ts";
 import {
+  Button,
   Card,
   EmptyState,
   MetricGroup,
@@ -75,7 +84,6 @@ import {
   type HistoryChart,
 } from "../model/history-chart.ts";
 import {
-  canRenderYieldHistorySeries,
   resolveYieldHistorySeries,
   toHistoryPoints,
   type YieldHistorySeries,
@@ -94,21 +102,6 @@ const Validator = held(
   Schema.toType(EarnValidator)
 );
 
-/**
- * What a chart last showed of its Yield: the period its points belong to,
- * whether any period drew (the section stays while another has too few
- * points) and whether its load failed. The points stay in the query.
- */
-const Shown = Schema.NullOr(
-  Schema.Struct({
-    yieldId: Schema.String,
-    period: HistoryPeriod,
-    drawn: Schema.Boolean,
-    failed: Schema.Boolean,
-  })
-);
-type Shown = typeof Shown.Type;
-
 const Chart = Schema.Literals(["rate", "tvl"]);
 type Chart = typeof Chart.Type;
 const charts: ReadonlyArray<Chart> = ["rate", "tvl"];
@@ -116,6 +109,7 @@ const charts: ReadonlyArray<Chart> = ["rate", "tvl"];
 const EarnDetailsMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
   ChangedPeriod: { chart: Chart, period: HistoryPeriod },
+  PressedRetry: { chart: Chart, period: HistoryPeriod },
   ChangedHistory: { chart: Chart },
   ChangedFactsOpen: { open: Schema.Boolean },
   ChangedFactTip: { id: Schema.String, open: Schema.Boolean },
@@ -130,9 +124,29 @@ const defaultPeriod: HistoryPeriod = "90d";
 const intervalOf = (period: HistoryPeriod): "day" | "week" =>
   period === "1y" || period === "all" ? "week" : "day";
 
+/** Retry only the failed range, including an all-time availability check. */
+class RetryHistory extends Command.Service<RetryHistory>()(
+  "@stakekit/widget/features/earn/RetryHistory",
+  { args: { chart: Chart, yieldId: YieldId, period: HistoryPeriod } }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const cache = yield* Effect.context<Query.Cache>();
+      return ({ chart, yieldId, period }) => {
+        const query =
+          chart === "rate" ? YieldRewardRateHistory : YieldTvlHistory;
+        return query
+          .invalidate({ yieldId, period, interval: intervalOf(period) })
+          .pipe(Effect.provide(cache));
+      };
+    })
+  );
+}
+
 /** A history read: a page of one Yield's items. */
 type HistoryPage = Readonly<{
-  yieldId: string;
+  yieldId: YieldId;
+  period: HistoryPeriod;
   items: ReadonlyArray<unknown>;
 }>;
 
@@ -147,38 +161,26 @@ const tvlPoints = memoize(
 type RateHistoryItem = Parameters<typeof toRewardRateHistoryChartPoint>[0];
 type TvlHistoryItem = Parameters<typeof toTvlHistoryChartPoint>[0];
 
-/**
- * A chart's series, read through its query: the selected period's points
- * once they load. Over new args a query keeps its last Success, waiting:
- * those points stay on screen with the period `shown` says they belong to
- * (`resolveYieldHistorySeries`).
- */
+/** Only the same Yield's previous page may stay while a request is in flight. */
 const seriesOf = <Page extends HistoryPage, E>(
   result: AsyncResult.AsyncResult<Page, E>,
   pointsOf: (page: Page) => ReadonlyArray<HistoryPoint>,
-  shown: Shown,
-  yieldId: string,
-  period: HistoryPeriod
+  yieldId: YieldId,
+  period: HistoryPeriod,
+  now: DateTime.Utc | null,
+  previouslyDrawn: boolean
 ): YieldHistorySeries => {
-  const own = shown !== null && shown.yieldId === yieldId ? shown : null;
   const page = Option.getOrNull(AsyncResult.value(result));
-  const points =
-    page !== null && page.yieldId === yieldId ? pointsOf(page) : null;
-  const kept =
-    points !== null && result.waiting && own !== null && own.period !== period;
+  const own = page?.yieldId === yieldId ? page : null;
   return resolveYieldHistorySeries({
-    hasFailed: AsyncResult.isFailure(result),
+    hasFailed:
+      AsyncResult.isFailure(result) ||
+      (page !== null && !own && !result.waiting),
     isWaiting: result.waiting,
-    period,
-    points: kept ? null : points,
-    previous: own && {
-      hasDisplayedPoints: own.drawn,
-      hasFailed: own.failed,
-      isLoading: false,
-      isRefreshing: false,
-      period: own.period,
-      points: kept && !own.failed ? points : [],
-    },
+    period: own?.period ?? period,
+    points: own && pointsOf(own),
+    now,
+    previouslyDrawn,
   });
 };
 
@@ -191,53 +193,62 @@ type ChartReads = Readonly<{
   model: Readonly<{
     ratePeriod: HistoryPeriod;
     tvlPeriod: HistoryPeriod;
-    rateShown: Shown;
-    tvlShown: Shown;
+    now: DateTime.Utc | null;
+    rateDrawn: YieldId | null;
+    tvlDrawn: YieldId | null;
   }>;
   props: Readonly<{ yieldDto: EarnYieldWithProvider | null }>;
   queries: Readonly<{
     rateHistory?: HistoryResult<typeof YieldRewardRateHistory>;
     tvlHistory?: HistoryResult<typeof YieldTvlHistory>;
+    allRates?: HistoryResult<typeof YieldRewardRateHistory>;
+    allTvl?: HistoryResult<typeof YieldTvlHistory>;
   }>;
 }>;
 
 /** `chart`'s series for the Yield shown; null without one. */
 const chartSeries = (
   chart: Chart,
-  { model, props, queries }: ChartReads
+  { model, props, queries }: ChartReads,
+  range: "selected" | "all" = "selected"
 ): YieldHistorySeries | null => {
   const yieldDto = props.yieldDto;
   if (yieldDto === null) return null;
+  const all = range === "all";
   return chart === "rate"
     ? seriesOf(
-        queries.rateHistory ?? AsyncResult.initial(),
+        (all ? queries.allRates : queries.rateHistory) ?? AsyncResult.initial(),
         (page) => ratePoints(page.items),
-        model.rateShown,
         yieldDto.id,
-        model.ratePeriod
+        all ? "all" : model.ratePeriod,
+        model.now,
+        !all && model.rateDrawn === yieldDto.id
       )
     : seriesOf(
-        queries.tvlHistory ?? AsyncResult.initial(),
+        (all ? queries.allTvl : queries.tvlHistory) ?? AsyncResult.initial(),
         (page) => tvlPoints(page.items),
-        model.tvlShown,
         yieldDto.id,
-        model.tvlPeriod
+        all ? "all" : model.tvlPeriod,
+        model.now,
+        !all && model.tvlDrawn === yieldDto.id
       );
 };
 
-/** What a chart shows of `series`, kept across its next period's load. */
-const shownOf = (
-  series: YieldHistorySeries | null,
-  yieldId: string | undefined
-): Shown =>
-  series === null || yieldId === undefined
-    ? null
-    : {
-        yieldId,
-        period: series.period,
-        drawn: series.hasDisplayedPoints,
-        failed: series.hasFailed,
-      };
+/**
+ * A first empty period alone cannot tell us there is no history. Check the
+ * widest range only then; its cached result also serves the "Show all" action.
+ * Never plot it until the user actually selects it.
+ */
+const displaySeries = (chart: Chart, reads: ChartReads) => {
+  const series = chartSeries(chart, reads);
+  if (!series || series.state === "hidden") return null;
+  if (series.state !== "check") return series;
+  const all = chartSeries(chart, reads, "all");
+  if (!all || all.state === "hidden") return null;
+  if (all.hasFailed) return { ...all, state: "empty" as const, points: [] };
+  if (all.state === "drawn") return { ...series, state: "empty" as const };
+  return all;
+};
 
 /**
  * What a chart's busy chrome waits on: the load of its period over the
@@ -248,7 +259,9 @@ const busyWaitOf = (
   period: HistoryPeriod
 ): BusyWait => ({
   // The points on screen are another period's until the selected one loads.
-  busy: series !== null && (series.isRefreshing || series.period !== period),
+  busy:
+    series?.state === "drawn" &&
+    (series.isRefreshing || series.period !== period),
   key: period,
 });
 
@@ -274,7 +287,7 @@ export const EarnDetailsProps = Schema.Struct({
  * its campaign and its other facts. A skeleton holds their place while the
  * Yield loads; without one there is nothing to describe.
  */
-export const EarnDetails = Html.component({
+const EarnDetailsNoDeps = Html.component({
   name: "EarnDetails",
   props: EarnDetailsProps,
   slots: ["providers"],
@@ -282,8 +295,9 @@ export const EarnDetails = Html.component({
     now: Schema.NullOr(Schema.DateTimeUtc),
     ratePeriod: HistoryPeriod,
     tvlPeriod: HistoryPeriod,
-    rateShown: Shown,
-    tvlShown: Shown,
+    /** A period was drawn for this Yield; keep the controls on an empty switch. */
+    rateDrawn: Schema.NullOr(YieldId),
+    tvlDrawn: Schema.NullOr(YieldId),
     /** Each chart's busy chrome, shown only past a delay (`shared/delayed-busy`). */
     rateBusy: DelayedBusy,
     tvlBusy: DelayedBusy,
@@ -303,8 +317,27 @@ export const EarnDetails = Html.component({
     },
     tvlHistory: {
       query: YieldTvlHistory,
-      args: ({ props, model }) => historyArgs(props.yieldDto, model.tvlPeriod),
+      args: ({ props, model }) =>
+        props.yieldDto && getYieldCategory(props.yieldDto) !== "stake"
+          ? historyArgs(props.yieldDto, model.tvlPeriod)
+          : undefined,
       onChange: () => Msg.ChangedHistory({ chart: "tvl" }),
+    },
+    allRates: {
+      query: YieldRewardRateHistory,
+      dropPrevious: true,
+      args: (reads) =>
+        chartSeries("rate", reads)?.state === "check"
+          ? historyArgs(reads.props.yieldDto, "all")
+          : undefined,
+    },
+    allTvl: {
+      query: YieldTvlHistory,
+      dropPrevious: true,
+      args: (reads) =>
+        chartSeries("tvl", reads)?.state === "check"
+          ? historyArgs(reads.props.yieldDto, "all")
+          : undefined,
     },
     campaigns: { query: ProjectCampaigns, args: () => ({}) },
   },
@@ -313,8 +346,8 @@ export const EarnDetails = Html.component({
     now: null,
     ratePeriod: defaultPeriod,
     tvlPeriod: defaultPeriod,
-    rateShown: null,
-    tvlShown: null,
+    rateDrawn: null,
+    tvlDrawn: null,
     rateBusy: null,
     tvlBusy: null,
     // The facts open with the details, as they always did.
@@ -327,11 +360,12 @@ export const EarnDetails = Html.component({
     // points on screen stay, with the period they belong to.
     ChangedPeriod: ($, { chart, period }) => {
       const series = chartSeries(chart, $);
-      const shown = shownOf(series, $.props.yieldDto?.id);
+      const drawn =
+        series?.state === "drawn" ? $.props.yieldDto?.id : undefined;
       return chart === "rate"
         ? $.evolve({
             ratePeriod: period,
-            rateShown: shown,
+            rateDrawn: drawn ?? $.model.rateDrawn,
             rateBusy: settleDelayedBusy(
               $.model.rateBusy,
               busyWaitOf(series, period)
@@ -339,26 +373,32 @@ export const EarnDetails = Html.component({
           })
         : $.evolve({
             tvlPeriod: period,
-            tvlShown: shown,
+            tvlDrawn: drawn ?? $.model.tvlDrawn,
             tvlBusy: settleDelayedBusy(
               $.model.tvlBusy,
               busyWaitOf(series, period)
             ),
           });
     },
+    PressedRetry: ($, { chart, period }) => {
+      const yieldDto = $.props.yieldDto;
+      if (!yieldDto) return $.model;
+      return $.run(
+        RetryHistory.make({ chart, period, yieldId: yieldDto.id }).pipe(
+          Command.asNoop
+        )
+      );
+    },
     ChangedHistory: ($, { chart }) => {
       const series = chartSeries(chart, $);
-      const shown = shownOf(series, $.props.yieldDto?.id);
       return chart === "rate"
         ? $.evolve({
-            rateShown: shown,
             rateBusy: settleDelayedBusy(
               $.model.rateBusy,
               busyWaitOf(series, $.model.ratePeriod)
             ),
           })
         : $.evolve({
-            tvlShown: shown,
             tvlBusy: settleDelayedBusy(
               $.model.tvlBusy,
               busyWaitOf(series, $.model.tvlPeriod)
@@ -475,8 +515,8 @@ export const EarnDetails = Html.component({
         Msg.ChangedFactTip({ id, open }),
     };
     const reads = { model, props: h.props, queries: h.queries };
-    const rateSeries = chartSeries("rate", reads);
-    const tvlSeries = chartSeries("tvl", reads);
+    const rateSeries = displaySeries("rate", reads);
+    const tvlSeries = displaySeries("tvl", reads);
     return Stack(h, { gap: 16 }).children(
       YieldDetailsHeader(h, {
         headerBadges: details.headerBadges,
@@ -498,7 +538,6 @@ export const EarnDetails = Html.component({
       h.slots.providers,
       canPresentRewardRateHistory(yieldDto) &&
         rateSeries !== null &&
-        canRenderYieldHistorySeries(rateSeries) &&
         historySection(h, {
           key: "rate-history",
           chart: getRewardRateHistoryChart({
@@ -516,11 +555,14 @@ export const EarnDetails = Html.component({
           ),
           period: model.ratePeriod,
           onPeriod: (period) => Msg.ChangedPeriod({ chart: "rate", period }),
+          onRetry: Msg.PressedRetry({
+            chart: "rate",
+            period: rateSeries.period,
+          }),
           translator,
         }),
       !details.isStakeCategory &&
         tvlSeries !== null &&
-        canRenderYieldHistorySeries(tvlSeries) &&
         historySection(h, {
           key: "tvl-history",
           chart: getTvlHistoryChart({
@@ -539,6 +581,7 @@ export const EarnDetails = Html.component({
           ),
           period: model.tvlPeriod,
           onPeriod: (period) => Msg.ChangedPeriod({ chart: "tvl", period }),
+          onRetry: Msg.PressedRetry({ chart: "tvl", period: tvlSeries.period }),
           translator,
         }),
       campaign &&
@@ -561,6 +604,11 @@ export const EarnDetails = Html.component({
   },
 });
 
+export const EarnDetails = Component.provide(
+  EarnDetailsNoDeps,
+  RetryHistory.layer
+);
+
 /**
  * A Yield's history chart under its title and headline figure, with the
  * period control. While another period loads past a delay (`busy`), the
@@ -575,6 +623,7 @@ const historySection = <M>(
     busy,
     period,
     onPeriod,
+    onRetry,
     translator: { t },
   }: Readonly<{
     key: string;
@@ -584,6 +633,7 @@ const historySection = <M>(
     busy: boolean;
     period: HistoryPeriod;
     onPeriod: (period: HistoryPeriod) => M;
+    onRetry: M;
     translator: Translator;
   }>
 ) =>
@@ -623,19 +673,52 @@ const historySection = <M>(
           onChange: onPeriod,
         })
       ),
-      TimeSeriesChart(h, {
-        key: `${key}-chart`,
-        label: t("earn_details.chart_history", { chart: chart.title }),
-        data: chart.data,
-        valueAxis: chart.valueAxis,
-        timeAxis: chart.timeAxis,
-        ...(chart.latestLabel === null
-          ? {}
-          : { latestLabel: chart.latestLabel }),
-        ...(chart.caption === null ? {} : { caption: chart.caption }),
-        loading: series.isLoading || busy,
-        emptyLabel: t("earn_details.no_chart_data"),
-      })
+      series.state !== "empty" &&
+        TimeSeriesChart(h, {
+          key: `${key}-chart`,
+          label: t("earn_details.chart_history", { chart: chart.title }),
+          data: chart.data,
+          valueAxis: chart.valueAxis,
+          timeAxis: chart.timeAxis,
+          ...(chart.latestLabel === null
+            ? {}
+            : { latestLabel: chart.latestLabel }),
+          ...(chart.caption === null ? {} : { caption: chart.caption }),
+          loading: series.state === "loading" || (busy && !series.hasFailed),
+        }),
+      (series.state === "empty" || series.hasFailed) &&
+        Stack(h, {
+          direction: "row",
+          align: "center",
+          justify: "between",
+          gap: 8,
+          wrap: true,
+        }).children(
+          Text(h, { variant: "caption", tone: "muted" })
+            .attr("role", "status")
+            .children(
+              series.hasFailed
+                ? t("earn_details.chart_failed")
+                : t("earn_details.no_chart_data")
+            ),
+          series.hasFailed
+            ? Button(h, {
+                variant: "soft",
+                size: "sm",
+                label: t("earn_details.retry_chart", { chart: chart.title }),
+                loading: series.isRefreshing,
+                onPress: onRetry,
+              })
+            : period !== "all" &&
+                Button(h, {
+                  variant: "soft",
+                  size: "sm",
+                  label: t("earn_details.show_all_history", {
+                    chart: chart.title,
+                  }),
+                  onPress: onPeriod("all"),
+                })
+        )
     );
 
 const metricPlaceholders = ["first", "second", "third"] as const;
@@ -688,9 +771,9 @@ const detailsSkeleton = <M>(h: Html.H<M>) =>
           gap: 8,
         }).children(
           Skeleton(h, { shape: "line", width: "quarter" }),
-          Skeleton(h, { shape: "rect", height: "sm", width: "quarter" })
+          Skeleton(h, { shape: "rect", height: "sm", width: "half" })
         ),
-        Skeleton(h, { shape: "rect", height: "section" })
+        TimeSeriesChart(h, { loading: true })
       ),
       Stack(h, { gap: 8 }).children(
         Skeleton(h, { shape: "line", width: "quarter" }),

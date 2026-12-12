@@ -25,6 +25,8 @@ const common = {
 const withdraw: Summary = {
   ...common,
   action: "withdraw",
+  suppliedBalance: { before: "12.4", after: "10.4" },
+  amountUsd: "2",
   collateralAmount: "2",
   collateralTokenSymbol: "WETH",
   currentHealthFactor: "2.1",
@@ -58,8 +60,12 @@ const borrowAndSupply: Summary = {
 
 describe("Borrow completion", () => {
   it("headlines the amount the action moved and its USD value", () => {
-    // A withdrawal is worth the collateral value it removes.
-    expect(projectBorrowCompletion({ summary: withdraw }).headline).toEqual({
+    // A non-collateral withdrawal has a value even though collateral is unchanged.
+    expect(
+      projectBorrowCompletion({
+        summary: { ...withdraw, projectedCollateralUsd: "12.4" },
+      }).headline
+    ).toEqual({
       amount: "2",
       symbol: "WETH",
       usd: "2",
@@ -75,6 +81,7 @@ describe("Borrow completion", () => {
           action: "enableCollateral",
           collateralTokenSymbol: "WETH",
           existingCollateralUsd: "100",
+          projectedCollateralUsd: null,
           riskStatus: "unavailable",
         },
       }).headline
@@ -133,6 +140,8 @@ describe("Borrow completion", () => {
         summary: {
           ...common,
           action: "repay",
+          debtBalance: { before: "400", after: "0" },
+          amountUsd: "400",
           borrowAmount: "400",
           currentLtv: "0",
           existingDebtUsd: "400",

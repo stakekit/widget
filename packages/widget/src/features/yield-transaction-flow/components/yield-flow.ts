@@ -840,7 +840,13 @@ export const YieldFlowNoDeps = Html.component({
     switch (pageKey) {
       case "Review": {
         const { intake } = model;
-        if (intake === null || h.props.owner === null) {
+        // A mismatched link is being replaced. Never paint that wallet's
+        // submitted amount or start its preview while navigation catches up.
+        if (
+          intake === null ||
+          h.props.owner === null ||
+          !ownsSession(h.props.owner, model)
+        ) {
           return stage(
             pane && model.shown._tag === "ActivityAction"
               ? ReceiptPane(h, { receipt: h.slots.receipt })

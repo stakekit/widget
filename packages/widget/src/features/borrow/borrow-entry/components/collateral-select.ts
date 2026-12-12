@@ -80,6 +80,7 @@ export const collateralSelect = <M>(
   return [
     PickerTrigger(h, {
       testId: "borrow-collateral-select",
+      pickerKey: "borrow-collateral-select",
       label,
       logo: logoOf(selected),
       onPress: options.onOpen,

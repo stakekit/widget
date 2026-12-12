@@ -110,6 +110,33 @@ if (
 }
 
 describe("Borrow action preparation", () => {
+  it("can supply without a position read but never assumes that this is a new position", () => {
+    const result = prepareBorrowAction({
+      _tag: "OpenPositionDraft",
+      address,
+      borrowAmount: new BigNumber(0),
+      collateralAmount: new BigNumber(1),
+      collateralToken,
+      integrations: [integration],
+      market,
+      positions: null,
+      tokenBalances,
+    });
+
+    expect(result).toMatchObject({
+      _tag: "Ready",
+      review: {
+        summary: {
+          action: "supply",
+          amountUsd: "2000",
+          existingCollateralUsd: null,
+          projectedCollateralUsd: null,
+          riskStatus: "unavailable",
+        },
+      },
+    });
+  });
+
   it("creates one aligned command and review for borrowing with collateral", () => {
     const result = prepareBorrowAction({
       _tag: "OpenPositionDraft",
@@ -161,9 +188,9 @@ describe("Borrow action preparation", () => {
       },
     });
     expect(
-      result.projection.financials.projectedCollateralUsd.toString(10)
+      result.projection.financials.projectedCollateralUsd?.toString(10)
     ).toBe("3000");
-    expect(result.projection.financials.projectedDebtUsd.toString(10)).toBe(
+    expect(result.projection.financials.projectedDebtUsd?.toString(10)).toBe(
       "425"
     );
   });
@@ -768,6 +795,7 @@ describe("Borrow action preparation", () => {
         },
         summary: {
           borrowAmount: "400",
+          debtBalance: { before: "400", after: "0" },
           projectedDebtUsd: "0",
         },
       },
@@ -893,6 +921,8 @@ describe("Borrow action preparation", () => {
         action: "withdraw",
         collateralAmount: "0.1",
         collateralTokenSymbol: "WETH",
+        suppliedBalance: { before: "0.5", after: "0.4" },
+        amountUsd: "200",
         existingCollateralUsd: "1000",
         projectedCollateralUsd: "800",
         riskStatus: "available",
@@ -941,6 +971,7 @@ describe("Borrow action preparation", () => {
         },
         summary: {
           collateralAmount: "0.123456789012345678",
+          suppliedBalance: { before: "0.123456789012345678", after: "0" },
         },
       },
     });
@@ -1022,6 +1053,7 @@ describe("Borrow action preparation", () => {
           action: "disableCollateral",
           collateralTokenSymbol: "WETH",
           existingCollateralUsd: "1000",
+          projectedCollateralUsd: "0",
           riskStatus: "available",
         },
       },

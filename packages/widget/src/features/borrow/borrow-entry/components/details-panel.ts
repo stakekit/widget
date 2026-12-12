@@ -6,7 +6,6 @@ import type { CollateralToken } from "../../../../domain/borrow/collateral-token
 import type { Integration } from "../../../../domain/borrow/integration.ts";
 import type { Market } from "../../../../domain/borrow/market.ts";
 import { toBorrowNetworkToken } from "../../../../domain/borrow/token.ts";
-import { exactZero } from "../../../../domain/finance/exact.ts";
 import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import { formatNetworkName } from "../../../../shared/lib/formatters.ts";
@@ -57,8 +56,6 @@ export const borrowMarketDetails = <M>(
   const { configuration, integration, market, sections } = options;
   const { t, language } = options.translator;
   const model = getBorrowDetailsModel({
-    borrowAmount: exactZero(),
-    collateralAmount: exactZero(),
     collateralToken: options.collateralToken,
     integration,
     locale: language,
@@ -193,9 +190,7 @@ export const borrowEntryDetails = <M>(
   return borrowMarketDetails(h, {
     configuration: options.configuration,
     translator: options.translator,
-    collateralToken:
-      options.view.walletBalances?.selectedCollateralToken?.collateralToken ??
-      null,
+    collateralToken: options.view.selectedCollateralToken,
     integration: options.view.selectedIntegration,
     market: selectedMarket,
     projection: options.view.projection,

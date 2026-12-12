@@ -34,12 +34,19 @@ const availableRisk = {
 
 const unavailableRisk = { riskStatus: Schema.Literal("unavailable") };
 
+// Supply alone needs no position read. Missing totals never mean zero.
 const openPositionFinancials = {
-  existingCollateralUsd: Schema.String,
-  existingDebtUsd: Schema.String,
-  projectedCollateralUsd: Schema.String,
-  projectedDebtUsd: Schema.String,
+  existingCollateralUsd: Schema.NullOr(Schema.String),
+  existingDebtUsd: Schema.NullOr(Schema.String),
+  projectedCollateralUsd: Schema.NullOr(Schema.String),
+  projectedDebtUsd: Schema.NullOr(Schema.String),
 };
+
+// The affected reserve's token balance, separate from pooled risk totals.
+const balanceChange = Schema.Struct({
+  before: Schema.String,
+  after: Schema.String,
+});
 
 /** The requested borrow is net; debt opens at the gross principal. */
 const origination = {
@@ -86,25 +93,31 @@ export const BorrowReviewSummary = Schema.Union([
     ...openPositionFinancials,
     ...suppliedCollateral,
     action: Schema.Literal("supply"),
+    amountUsd: Schema.String,
   }),
   ...withRisk({
     action: Schema.Literal("repay"),
+    amountUsd: Schema.String,
+    debtBalance: balanceChange,
     borrowAmount: Schema.String,
     existingDebtUsd: Schema.String,
     loanTokenSymbol: Schema.String,
-    projectedDebtUsd: Schema.String,
+    projectedDebtUsd: Schema.NullOr(Schema.String),
   }),
   ...withRisk({
     action: Schema.Literal("withdraw"),
+    amountUsd: Schema.String,
+    suppliedBalance: balanceChange,
     collateralAmount: Schema.String,
     collateralTokenSymbol: Schema.String,
     existingCollateralUsd: Schema.String,
-    projectedCollateralUsd: Schema.String,
+    projectedCollateralUsd: Schema.NullOr(Schema.String),
   }),
   ...withRisk({
     action: Schema.Literals(["disableCollateral", "enableCollateral"]),
     collateralTokenSymbol: Schema.String,
     existingCollateralUsd: Schema.String,
+    projectedCollateralUsd: Schema.NullOr(Schema.String),
   }),
 ]);
 

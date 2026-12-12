@@ -108,8 +108,7 @@ export const Field = <M>(
             field.control(element.attr("aria-describedby", warningId))
         : field.control;
       const help = descriptionAtEnd
-        ? (messagePart !== false || descriptionPart !== false) &&
-          h.div.pipe(sx(styles.helpRow)).children(messagePart, descriptionPart)
+        ? h.div.pipe(sx(styles.helpRow)).children(messagePart, descriptionPart)
         : messagePart || descriptionPart;
       return field
         .root(h.div)
@@ -147,10 +146,12 @@ const styles = stylex.create({
   error: { color: color.danger },
   warning: { color: color.warning },
   helpRow: {
-    gap: space[8],
+    columnGap: space[8],
     display: "flex",
     flexWrap: "wrap",
     justifyContent: "space-between",
+    rowGap: space[4],
+    minHeight: lineHeight.caption,
   },
   end: { marginInlineStart: "auto", textAlign: "end" },
 });

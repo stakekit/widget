@@ -30,6 +30,87 @@ const nextPage = (root: Element) =>
 afterEach(() => emulateReducedMotion(""));
 
 describe("PaneTransition", () => {
+  it.live("follows a keyboard activation to the latest destination", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(PaneTransitionCases.navigation);
+      const next = byRole(root, "button", "Next page");
+      byRole(root, "button", "Continue").focus();
+      yield* step(() => userEvent.keyboard("{Enter}"));
+      next.click();
+      yield* step(() =>
+        expect
+          .poll(() => root.querySelector("h2:focus")?.textContent)
+          .toBe("Activity")
+      );
+      yield* step(() => userEvent.tab());
+      expect(byRole(root, "button", "Continue").matches(":focus")).toBe(true);
+    })
+  );
+
+  it.live(
+    "leaves focus in a stable pane, even when it moves during the exit",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(PaneTransitionCases.navigation);
+        const next = byRole(root, "button", "Next page");
+        byRole(root, "button", "Continue").focus();
+        yield* step(() => userEvent.keyboard("{Enter}"));
+        next.focus();
+        yield* step(() =>
+          expect.poll(() => pagesOf(root)).toEqual(["Positions"])
+        );
+        expect(next.matches(":focus")).toBe(true);
+        yield* step(() => userEvent.keyboard("{Enter}"));
+        yield* step(() =>
+          expect.poll(() => pagesOf(root)).toEqual(["Activity"])
+        );
+        expect(next.matches(":focus")).toBe(true);
+      })
+  );
+
+  it.live("lets a host take focus before the destination arrives", () =>
+    Effect.gen(function* () {
+      const hostButton = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          document.body.appendChild(document.createElement("button"))
+        ),
+        (button) => Effect.sync(() => button.remove())
+      );
+      hostButton.focus();
+      const root = yield* mountCase(PaneTransitionCases.navigation);
+      expect(document.activeElement).toBe(hostButton);
+      byRole(root, "button", "Continue").focus();
+      yield* step(() => userEvent.keyboard("{Enter}"));
+      hostButton.focus();
+      yield* step(() =>
+        expect.poll(() => pagesOf(root)).toEqual(["Positions"])
+      );
+      expect(document.activeElement).toBe(hostButton);
+    })
+  );
+
+  it.live(
+    "does not move focus into the pane on a pointer press or automatic update",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(PaneTransitionCases.refresh);
+        byRole(root, "button", "Continue").focus();
+        yield* step(() => userEvent.keyboard("{Enter}"));
+        yield* step(() =>
+          expect.poll(() => pagesOf(root)).toEqual(["Positions"])
+        );
+        expect(root.matches(":focus-within")).toBe(false);
+        const manual = yield* mountCase(PaneTransitionCases.navigation);
+        yield* step(() =>
+          userEvent.click(byRole(manual, "button", "Continue"))
+        );
+        yield* step(() =>
+          expect.poll(() => pagesOf(manual)).toEqual(["Positions"])
+        );
+        expect(manual.matches(":focus-within")).toBe(false);
+      })
+  );
+
   it.live("updates automatic selections without leaving or entering", () =>
     Effect.gen(function* () {
       const root = yield* mountCase(PaneTransitionCases.refresh);
@@ -62,6 +143,22 @@ describe("PaneTransition", () => {
 });
 
 describe("PageTransition", () => {
+  it.live("moves keyboard focus to the new heading without motion", () =>
+    Effect.gen(function* () {
+      yield* step(() => emulateReducedMotion("reduce"));
+      const root = yield* mountCase(PageTransitionCases.fadeAfterExit);
+      yield* nextFrames;
+      expect(root.matches(":focus-within")).toBe(false);
+      byRole(root, "button", "Continue").focus();
+      yield* step(() => userEvent.keyboard(" "));
+      yield* step(() =>
+        expect
+          .poll(() => root.querySelector("h2:focus")?.textContent)
+          .toBe("Positions")
+      );
+    })
+  );
+
   it.live("keeps the leaving page, inert, until its exit ends", () =>
     Effect.gen(function* () {
       const root = yield* mountCase(PageTransitionCases.rise);

@@ -142,7 +142,8 @@ const withoutStaticZeros = (
 const positiveUsd = (value: BigNumber) =>
   value.isGreaterThan(0) ? value.toString(10) : null;
 
-/** What the headline amount is worth: the loan at its price, else the move. */
+/** Value the amount moved, not a delta in the collateral backing the debt:
+ * a withdrawal of disabled collateral, for example, has no such delta. */
 const getHeadlineUsd = (summary: Summary): string | null => {
   switch (summary.action) {
     case "borrow":
@@ -153,21 +154,9 @@ const getHeadlineUsd = (summary: Summary): string | null => {
         )
       );
     case "repay":
-      return positiveUsd(
-        exactDecimal(summary.existingDebtUsd).minus(summary.projectedDebtUsd)
-      );
     case "supply":
-      return positiveUsd(
-        exactDecimal(summary.projectedCollateralUsd).minus(
-          summary.existingCollateralUsd
-        )
-      );
     case "withdraw":
-      return positiveUsd(
-        exactDecimal(summary.existingCollateralUsd).minus(
-          summary.projectedCollateralUsd
-        )
-      );
+      return positiveUsd(exactDecimal(summary.amountUsd));
     case "disableCollateral":
     case "enableCollateral":
       return null;

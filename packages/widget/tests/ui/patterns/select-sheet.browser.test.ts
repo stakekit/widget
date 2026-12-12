@@ -1227,6 +1227,22 @@ describe("SelectSheet", () => {
 
   // Last: WebKit keeps the narrow viewport's media rules in the adopted
   // shadow sheet after the viewport widens again.
+  it.live(
+    "returns focus to a pointer-opened sheet's trigger after dismissal",
+    () =>
+      Effect.gen(function* () {
+        yield* step(() => page.viewport(400, 800));
+        const { shadow } = yield* mountOverlayCase(SelectSheetCases.tokens);
+        const trigger = opener(shadow);
+        yield* step(() => userEvent.click(trigger));
+        yield* step(() =>
+          expect.poll(() => shows(shadow, "Select a token")).toBe(true)
+        );
+        yield* step(() => userEvent.click(byRole(shadow, "button", "Close")));
+        yield* step(() => expect.poll(() => focusedElement()).toBe(trigger));
+      })
+  );
+
   it.live("searches the same in a bottom sheet below 520px", () =>
     Effect.gen(function* () {
       yield* step(() => page.viewport(400, 800));

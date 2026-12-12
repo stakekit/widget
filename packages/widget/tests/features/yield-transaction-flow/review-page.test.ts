@@ -59,6 +59,41 @@ const reviewOf = (yieldDto: EarnYieldWithProvider) =>
   });
 
 describe("Yield Review", () => {
+  it.effect(
+    "never previews a cached description or a refreshing opportunity",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(ReviewPage, {
+          flow: enterFlow(),
+          owner,
+          ledger,
+        });
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .keepPending("opportunity")
+          .loaded("providers", new Map())
+          .loaded("campaigns", []);
+        s.send(
+          ReviewMessage.ReadEntry({
+            entry: {
+              name: stake.metadata.name,
+              providerId: stake.providerId,
+              type: "staking",
+            },
+          })
+        );
+        assert.notInclude(s.subscriptions, previewSubscription);
+        s.send(ReviewMessage.AllowedPreview()).expectNone();
+        s.loaded("opportunity", stake, { waiting: true }).loaded(
+          "prices",
+          prices
+        );
+        assert.notInclude(s.subscriptions, previewSubscription);
+        s.send(ReviewMessage.AllowedPreview()).expectNone();
+        s.loaded("opportunity", stake);
+        assert.include(s.subscriptions, previewSubscription);
+      })
+  );
+
   it.effect("previews once the yield loads, and Confirm hands it off", () =>
     Effect.gen(function* () {
       const s = yield* reviewOf(stake);
@@ -86,6 +121,7 @@ describe("Yield Review", () => {
       s.loaded("kycStatus", { kycStatus: "pending" });
 
       assert.notInclude(s.subscriptions, previewSubscription);
+      s.send(ReviewMessage.AllowedPreview()).expectNone();
       s.send(ReviewMessage.PressedConfirm()).expectNone();
     })
   );
@@ -99,17 +135,24 @@ describe("Yield Review", () => {
     })
   );
 
-  it.effect("previews again on Confirm after the request failed", () =>
-    Effect.gen(function* () {
-      const s = yield* reviewOf(stake);
+  it.effect(
+    "retries a failed request only from Try again, which can never confirm",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* reviewOf(stake);
 
-      s.send(ReviewMessage.AllowedPreview());
-      s.resolve(PreviewYieldAction, { _tag: "Failed", failure: "Request" });
-      s.send(ReviewMessage.PressedConfirm()).expectExact(PreviewYieldAction);
-      assert.strictEqual(s.model.preview._tag, "Loading");
-      s.resolve(PreviewYieldAction, { _tag: "Previewed", action });
-      s.loaded("gasBalances", []);
-    })
+        s.send(ReviewMessage.AllowedPreview());
+        s.resolve(PreviewYieldAction, { _tag: "Failed", failure: "Request" });
+        s.send(ReviewMessage.PressedConfirm()).expectNone();
+        const retry = ReviewMessage.PressedRetry({ target: "preview" });
+        s.send(retry).expectExact(PreviewYieldAction);
+        assert.strictEqual(s.model.preview._tag, "Loading");
+        s.resolve(PreviewYieldAction, { _tag: "Previewed", action });
+        s.loaded("gasBalances", []);
+        s.send(retry).expectNone();
+        s.loaded("opportunity", stake, { waiting: true });
+        s.send(ReviewMessage.PressedConfirm()).expectNone();
+      })
   );
 
   it.effect(

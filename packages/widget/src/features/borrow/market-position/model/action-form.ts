@@ -1,10 +1,6 @@
 import type BigNumber from "bignumber.js";
 
 import type { TokenAddress } from "../../../../domain/borrow/ids.ts";
-import {
-  classifyRiskBand,
-  type RiskBand,
-} from "../../../../domain/borrow/risk-band.ts";
 import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
 import { exactDecimal } from "../../../../domain/finance/exact.ts";
 import type { TokenBalance } from "../../../../domain/finance/models.ts";
@@ -59,6 +55,7 @@ export type BorrowWithdrawFormAction =
   | {
       readonly type: "amount/set";
       readonly amount: BigNumber | number | string;
+      readonly tokenAddress: TokenAddress;
     }
   | {
       readonly type: "token/select";
@@ -68,34 +65,10 @@ export type BorrowWithdrawFormAction =
       readonly type: "reset";
     };
 
-/** The risk the action would leave: its band and the max LTV it reads against. */
-export type BorrowActionFormRisk = {
-  readonly band: RiskBand | null;
-  readonly maxLtv: BigNumber | null;
-};
-
-// Repay and withdraw projections share one risk type.
-const toProjectedRisk = (risk: RepayProjection["risk"]): BorrowActionFormRisk =>
-  risk.status === "available"
-    ? {
-        band: classifyRiskBand({
-          healthFactor: risk.projectedHealthFactor,
-          ltv: risk.projectedLtv,
-          maxLtv: risk.maxLtv,
-        }),
-        maxLtv: risk.maxLtv,
-      }
-    : { band: null, maxLtv: null };
-
 export type BorrowRepayFormView = {
   readonly amount: BigNumber;
   readonly canSubmit: boolean;
-  readonly currentLtv: BigNumber | null;
   readonly warning: BorrowPositionActionFormWarning | null;
-  readonly projectedLtv: BigNumber | null;
-  readonly projectedRisk: BorrowActionFormRisk;
-  readonly riskStatus: "available" | "unavailable";
-  readonly remainingDebt: BigNumber;
   readonly repayAll: boolean;
   readonly repayUsd: BigNumber;
   readonly preparation: BorrowActionPreparation<RepayProjection>;
@@ -104,12 +77,7 @@ export type BorrowRepayFormView = {
 export type BorrowWithdrawFormView = {
   readonly amount: BigNumber;
   readonly canSubmit: boolean;
-  readonly currentCollateralUsd: BigNumber;
-  readonly currentLtv: BigNumber | null;
   readonly warning: BorrowPositionActionFormWarning | null;
-  readonly projectedCollateralUsd: BigNumber;
-  readonly projectedLtv: BigNumber | null;
-  readonly projectedRisk: BorrowActionFormRisk;
   readonly riskStatus: "available" | "unavailable";
   /** The limit the Risk Gate blocks on; `warning` never repeats it. */
   readonly riskBlock: RiskGateBlockReason | null;
@@ -156,16 +124,15 @@ export const applyBorrowRepayFormAction = ({
   }
 };
 
-export const applyBorrowWithdrawFormAction = ({
-  action,
-  intent,
-}: {
-  readonly action: BorrowWithdrawFormAction;
-  readonly intent: BorrowWithdrawFormIntent;
-}): BorrowWithdrawFormIntent => {
+export const applyBorrowWithdrawFormAction = (
+  action: BorrowWithdrawFormAction
+): BorrowWithdrawFormIntent => {
   switch (action.type) {
     case "amount/set":
-      return { ...intent, amount: toAmountString(action.amount) };
+      return {
+        selectedTokenAddress: action.tokenAddress,
+        amount: toAmountString(action.amount),
+      };
     case "token/select":
       return { amount: "0", selectedTokenAddress: action.tokenAddress };
     case "reset":
@@ -209,37 +176,30 @@ export const resolveBorrowRepayFormView = ({
     // Full repayment ignores the typed amount; show what it actually repays.
     amount: intent.repayAll ? projection.effectiveAmount : intentAmount,
     canSubmit: preparation._tag === "Ready",
-    currentLtv: projection.risk.currentLtv,
     preparation,
-    projectedLtv:
-      projection.risk.status === "available"
-        ? projection.risk.projectedLtv
-        : null,
-    projectedRisk: toProjectedRisk(projection.risk),
-    remainingDebt: projection.remainingDebt,
     repayAll: intent.repayAll,
     repayUsd: projection.repayUsd,
-    riskStatus: projection.risk.status,
     warning: getWarning(),
   };
 };
 
-const getSelectedWithdrawToken = ({
-  context,
-  intent,
-}: {
-  readonly context: BorrowWithdrawActionContext;
-  readonly intent: BorrowWithdrawFormIntent;
-}) => {
-  if (intent.selectedTokenAddress === null) {
-    return context.tokens[0] ?? null;
-  }
-
-  return (
-    context.tokens.find(
-      (token) => token.action.args.tokenAddress === intent.selectedTokenAddress
-    ) ?? null
-  );
+/** A refresh may reorder or remove a pool's reserves. Offer the new default
+ * when the chosen one is gone, but never move an amount to another token. */
+export const withdrawInput = (
+  { tokens }: BorrowWithdrawActionContext,
+  intent: BorrowWithdrawFormIntent
+) => {
+  const kept =
+    intent.selectedTokenAddress === null
+      ? tokens[0]
+      : tokens.find(
+          (token) =>
+            token.action.args.tokenAddress === intent.selectedTokenAddress
+        );
+  return {
+    selectedToken: kept ?? tokens[0],
+    amount: kept ? intent.amount : "0",
+  };
 };
 
 export const resolveBorrowWithdrawFormView = ({
@@ -251,13 +211,10 @@ export const resolveBorrowWithdrawFormView = ({
   readonly context: BorrowWithdrawActionContext;
   readonly intent: BorrowWithdrawFormIntent;
 }): BorrowWithdrawFormView | null => {
-  const selectedToken = getSelectedWithdrawToken({ context, intent });
+  const { selectedToken, amount: entered } = withdrawInput(context, intent);
+  if (!selectedToken) return null;
 
-  if (!selectedToken) {
-    return null;
-  }
-
-  const amount = exactDecimal(intent.amount || 0);
+  const amount = exactDecimal(entered || 0);
   const preparation = prepareBorrowAction({
     _tag: "WithdrawDraft",
     address,
@@ -280,15 +237,7 @@ export const resolveBorrowWithdrawFormView = ({
   return {
     amount,
     canSubmit: preparation._tag === "Ready" && riskBlock === null,
-    currentCollateralUsd: projection.financials.existingCollateralUsd,
-    currentLtv: projection.risk.currentLtv,
     preparation,
-    projectedCollateralUsd: projection.financials.projectedCollateralUsd,
-    projectedLtv:
-      projection.risk.status === "available"
-        ? projection.risk.projectedLtv
-        : null,
-    projectedRisk: toProjectedRisk(projection.risk),
     riskBlock,
     riskStatus: projection.risk.status,
     selectedToken,

@@ -19,11 +19,22 @@ import type { ConfidentialPreparation } from "../../../domain/earn/confidential-
 import type { EarnProvider } from "../../../domain/earn/provider.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
-import { getTokensPricesRequest } from "../../../domain/earn/yield.ts";
+import {
+  ExtendedYieldType,
+  getExtendedYieldType,
+  getTokensPricesRequest,
+  yieldCategories,
+} from "../../../domain/earn/yield.ts";
 import { exactDecimal } from "../../../domain/finance/exact.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
-import { YieldId } from "../../../domain/identity/identifiers.ts";
+import { ProviderId } from "../../../domain/identity/identifiers.ts";
+import { equalTokens, type Token } from "../../../domain/token/token.ts";
 import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
+import {
+  earnTokenCatalog,
+  EarnTokenCatalog,
+  EarnTokenOffers,
+} from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
 import {
   GasTokenBalances,
   walletScopeGasTokenBalancesArgs,
@@ -35,11 +46,6 @@ import {
   loadedCampaignsByYield,
 } from "../../../queries/project-campaigns/project-campaigns.ts";
 import {
-  onRichError,
-  presentRichError,
-  richErrorArgs,
-} from "../../../queries/rich-error.ts";
-import {
   TokenPrices,
   tokenPricesArgs,
 } from "../../../queries/token-prices/token-prices.ts";
@@ -47,6 +53,10 @@ import {
   ValidatorsAtAddresses,
   validatorsAtAddressesArgs,
 } from "../../../queries/validator-directory/validator-directory.ts";
+import {
+  YieldDirectory,
+  yieldDirectoryArgs,
+} from "../../../queries/yield-directory/yield-directory.ts";
 import { YieldKycStatus } from "../../../queries/yield-insights/yield-insights.ts";
 import {
   enrichedYieldOpportunity,
@@ -54,13 +64,11 @@ import {
 } from "../../../queries/yield-opportunity/yield-opportunity.ts";
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
 import { YieldOperations } from "../../../services/api/operations.ts";
-import { ApiRequestError } from "../../../services/api/resource-sources.ts";
 import { prepareConfidentialCommand } from "../../../services/zama/confidential-preparation.ts";
 import { ZamaService } from "../../../services/zama/zama-service.ts";
 import {
-  ErrorState,
+  Button,
   InfoTip,
-  ListSkeleton,
   Notice,
   ReviewSummary,
   Stack,
@@ -89,6 +97,7 @@ import {
   intakeValidatorAddresses,
   kycApplies,
   optionProvider,
+  pendingReviewView,
   type PreviewFailure,
   previewRequestOf,
   type ReviewConversion,
@@ -209,27 +218,85 @@ export class PreviewYieldAction extends Command.Service<PreviewYieldAction>()(
   );
 }
 
-/** Presents the yield's failed load in the rich-error modal. */
-class PresentReviewYieldError extends Command.Service<PresentReviewYieldError>()(
-  "@stakekit/widget/features/yield-transaction-flow/PresentReviewYieldError",
-  { args: richErrorArgs(YieldOpportunity) }
-) {
-  static readonly layer = this.toLayer(presentRichError(YieldOpportunity));
-}
-
-/** Loads the yield Review shows again after it failed. */
-class RetryReviewYield extends Command.Service<RetryReviewYield>()(
-  "@stakekit/widget/features/yield-transaction-flow/RetryReviewYield",
-  { args: { yieldId: YieldId } }
+/** Retry only the read that failed, without re-creating an action. */
+class RetryReviewRead extends Command.Service<RetryReviewRead>()(
+  "@stakekit/widget/features/yield-transaction-flow/RetryReviewRead",
+  {
+    args: {
+      read: Schema.Union([YieldOpportunity.args, GasTokenBalances.args]),
+    },
+  }
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const cache = yield* Effect.context<Query.Cache>();
-      return (args) =>
-        YieldOpportunity.invalidate(args).pipe(Effect.provide(cache));
+      return ({ read }) =>
+        ("yieldId" in read
+          ? YieldOpportunity.invalidate(read)
+          : GasTokenBalances.invalidate(read)
+        ).pipe(Effect.provide(cache));
     })
   );
 }
+
+/** Only the label and attribution survive the lookup, never the yield's mechanics or rates. */
+const EntryDescription = Schema.Struct({
+  name: Schema.String,
+  type: ExtendedYieldType,
+  providerId: ProviderId,
+});
+
+/**
+ * Earn reads a token's directory, not the individual opportunity. Peek at
+ * the same cached entries, without fetching, subscribing or enlarging the
+ * route. On a cold link there may be nothing to display yet.
+ */
+const entryDescription = ({
+  selectedToken,
+  network,
+  request,
+}: Extract<YieldFlowIntake, { _tag: "Enter" }>["intake"]) =>
+  Effect.gen(function* () {
+    for (const category of [null, ...yieldCategories] as const) {
+      const scope = { network, category };
+      const catalog = yield* EarnTokenCatalog.peek(scope);
+      if (AsyncResult.isInitial(catalog)) continue;
+      const offers = yield* EarnTokenOffers.peek(scope);
+      const options = Option.getOrNull(
+        AsyncResult.value(earnTokenCatalog(catalog, offers, false))
+      );
+      const selected = options?.find(({ token }) =>
+        equalTokens(token, selectedToken)
+      );
+      if (!selected?.availableYields.includes(request.yieldId)) continue;
+      const { token } = selected;
+      const directory = yield* YieldDirectory.peek(
+        yieldDirectoryArgs({
+          network: token.network,
+          token: token.address || token.symbol,
+          yieldIds: selected.availableYields,
+        })
+      );
+      const found = Option.getOrNull(AsyncResult.value(directory))?.items.find(
+        ({ id }) => id === request.yieldId
+      );
+      if (found)
+        return {
+          name: found.metadata.name,
+          type: getExtendedYieldType(found),
+          providerId: found.providerId,
+        };
+    }
+    return null;
+  });
+
+/** A previous value may identify the destination, never authorize a preview or a handoff. */
+const checkedYield = (
+  result: Query.Result<typeof YieldOpportunity> | undefined
+) =>
+  result && AsyncResult.isSuccess(result) && !result.waiting
+    ? result.value
+    : null;
 
 export const ReviewMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
@@ -242,8 +309,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   PressedKycCheckStatus: {},
   ClosedKycVerification: {},
   ToggledFeeTip: { id: Schema.String, open: Schema.Boolean },
-  FailedYield: { error: ApiRequestError },
-  PressedRetry: {},
+  ReadEntry: { entry: Schema.NullOr(EntryDescription) },
+  PressedRetry: { target: Schema.Literals(["yield", "preview", "gas"]) },
 });
 
 /** What Review tells its flow. */
@@ -261,6 +328,7 @@ export const ReviewEvents = UiSchema.TaggedEnum({
 });
 
 const ReviewModel = Schema.Struct({
+  entry: Schema.NullOr(EntryDescription),
   preview: ReviewPreviewSchema,
   /** A confidential deposit's approve and wrap, planned beside the preview. */
   conversion: ReviewConversionSchema,
@@ -333,7 +401,6 @@ export const ReviewPage = Html.component({
     opportunity: {
       query: YieldOpportunity,
       args: ({ props }) => ({ yieldId: props.flow.intake.request.yieldId }),
-      onChange: onRichError((error) => ReviewMessage.FailedYield({ error })),
     },
     providers: { query: YieldProviders, args: () => ({}) },
     // An entry's rewards count the yield's campaign.
@@ -407,6 +474,7 @@ export const ReviewPage = Html.component({
   },
 }).make({
   init: () => ({
+    entry: null,
     preview: { _tag: "Idle" },
     conversion: { _tag: "Idle" },
     now: null,
@@ -414,9 +482,7 @@ export const ReviewPage = Html.component({
     feeTip: null,
   }),
   update: ($, message) => {
-    const yieldDto = Option.getOrNull(
-      AsyncResult.value($.queries.opportunity ?? AsyncResult.initial())
-    );
+    const yieldDto = checkedYield($.queries.opportunity);
     const kyc = () =>
       yieldDto === null
         ? null
@@ -425,40 +491,41 @@ export const ReviewPage = Html.component({
             result: $.queries.kycStatus,
             yieldDto,
           });
-    const preview = () =>
+    const preview = (confidential: ConfidentialPreparation | null) =>
       $.evolve({ preview: { _tag: "Loading" } }).run(
         PreviewYieldAction.make({
           request: previewRequestOf($.props.flow),
-          confidential:
-            yieldDto === null
-              ? null
-              : confidentialPreparationOf($.props.flow, yieldDto),
+          confidential,
         }).pipe(Command.map((outcome) => ReviewMessage.Previewed({ outcome })))
       );
     switch (message._tag) {
       case "Ticked":
         return $.evolve({ now: message.now });
+      case "ReadEntry":
+        return $.evolve({ entry: message.entry });
       case "AllowedPreview": {
-        if ($.model.preview._tag !== "Idle") return $.model;
-        const preparation =
-          yieldDto === null
-            ? null
-            : confidentialPreparationOf($.props.flow, yieldDto);
-        return preparation === null || yieldDto === null
-          ? preview()
-          : preview()
-              .evolve({ conversion: { _tag: "Loading" } })
-              .run(
-                PlanReviewConversion.make({
-                  preparation,
-                  ledger: $.props.ledger,
-                  gasFeeToken: yieldDto.mechanics.gasFeeToken,
-                }).pipe(
-                  Command.map((plan) =>
-                    ReviewMessage.PlannedConversion({ plan })
-                  )
-                )
-              );
+        const gate = kyc();
+        if (
+          $.model.preview._tag !== "Idle" ||
+          !yieldDto ||
+          !gate ||
+          gate.blocking ||
+          gate.checking
+        )
+          return $.model;
+        const preparation = confidentialPreparationOf($.props.flow, yieldDto);
+        const started = preview(preparation);
+        return preparation === null
+          ? started
+          : started.evolve({ conversion: { _tag: "Loading" } }).run(
+              PlanReviewConversion.make({
+                preparation,
+                ledger: $.props.ledger,
+                gasFeeToken: yieldDto.mechanics.gasFeeToken,
+              }).pipe(
+                Command.map((plan) => ReviewMessage.PlannedConversion({ plan }))
+              )
+            );
       }
       case "Previewed":
         return $.evolve({
@@ -471,24 +538,41 @@ export const ReviewPage = Html.component({
         return $.evolve({
           conversion: { _tag: "Planned", ...message.plan },
         });
+      case "PressedRetry":
       case "PressedConfirm": {
+        if (message._tag === "PressedRetry" && message.target === "yield") {
+          return $.run(
+            RetryReviewRead.make({
+              read: { yieldId: $.props.flow.intake.request.yieldId },
+            }).pipe(Command.asNoop)
+          );
+        }
         const gate = kyc();
-        if (gate === null) return $.model;
+        if (gate === null || yieldDto === null) return $.model;
+        if (message._tag === "PressedRetry" && message.target === "gas") {
+          return $.run(
+            RetryReviewRead.make({
+              read: walletScopeGasTokenBalancesArgs(
+                $.props.owner,
+                yieldDto.mechanics.gasFeeToken
+              ),
+            }).pipe(Command.asNoop)
+          );
+        }
+        const preparation = confidentialPreparationOf($.props.flow, yieldDto);
         const decision = decideConfirm({
           kyc: gate,
           preview: $.model.preview,
-          confidential:
-            yieldDto !== null &&
-            confidentialPreparationOf($.props.flow, yieldDto) !== null,
+          confidential: preparation !== null,
         });
         switch (decision._tag) {
           case "HandOff": {
             const { flow } = $.props;
-            if (yieldDto === null) return $.model;
+            if (message._tag !== "PressedConfirm") return $.model;
             const confirmed = $.emit(
               ReviewEvents.Confirmed({
                 action: decision.action,
-                preparation: confidentialPreparationOf(flow, yieldDto),
+                preparation,
                 subject: executionSubjectOf({
                   flow,
                   yieldDto,
@@ -520,7 +604,9 @@ export const ReviewPage = Html.component({
               : confirmed;
           }
           case "RetryPreview":
-            return preview();
+            return message._tag === "PressedRetry"
+              ? preview(preparation)
+              : $.model;
           case "Rejected":
             return $.model;
         }
@@ -557,25 +643,11 @@ export const ReviewPage = Html.component({
         return message.open || $.model.feeTip === message.id
           ? $.evolve({ feeTip: message.open ? message.id : null })
           : $.model;
-      case "FailedYield":
-        return $.run(
-          PresentReviewYieldError.make({
-            error: message.error,
-            args: { yieldId: $.props.flow.intake.request.yieldId },
-          }).pipe(Command.asNoop)
-        );
-      case "PressedRetry":
-        return $.run(
-          RetryReviewYield.make({
-            yieldId: $.props.flow.intake.request.yieldId,
-          }).pipe(Command.asNoop)
-        );
     }
   },
   subscriptions: ({ props, model, queries }) => {
-    const yieldDto = Option.getOrNull(
-      AsyncResult.value(queries.opportunity ?? AsyncResult.initial())
-    );
+    const yieldDto = checkedYield(queries.opportunity);
+    const entry = props.flow._tag === "Enter" ? props.flow.intake : null;
     const gate =
       yieldDto === null
         ? null
@@ -586,6 +658,16 @@ export const ReviewPage = Html.component({
           });
     return [
       trackPage(trackedPages[props.flow._tag]),
+      entry !== null &&
+        yieldDto === null &&
+        model.entry === null &&
+        Subscription.make("entry-description", entry.request.yieldId, () =>
+          Stream.fromEffect(entryDescription(entry)).pipe(
+            Stream.map((description) =>
+              ReviewMessage.ReadEntry({ entry: description })
+            )
+          )
+        ),
       props.flow._tag === "Enter" &&
         Subscription.make("clock", clockInterval, (interval) =>
           Stream.fromEffectSchedule(
@@ -597,6 +679,7 @@ export const ReviewPage = Html.component({
       model.preview._tag === "Idle" &&
         gate !== null &&
         !gate.blocking &&
+        !gate.checking &&
         Subscription.make("preview", "allowed", () =>
           Stream.make(ReviewMessage.AllowedPreview())
         ),
@@ -625,71 +708,99 @@ export const ReviewPage = Html.component({
         )
       )
     );
-    if (yieldDto === null) {
-      return PageContainer(h, { testId: "yield-review" }).children(
-        AsyncResult.isFailure(opportunity) && !opportunity.waiting
-          ? ErrorState(h, {
-              title: t("shared.something_went_wrong"),
-              action: {
-                label: t("shared.retry"),
-                onPress: ReviewMessage.PressedRetry(),
-              },
-              fill: true,
-            })
-          : ListSkeleton(h, {
-              rows: 4,
-              label: t("transaction_steps.page_title.review"),
-            })
-      );
-    }
-    const kyc = yieldKycGate({
-      enabled: kycApplies(flow, yieldDto),
-      result: h.queries.kycStatus,
-      yieldDto,
-    });
     const validators = (h.queries.validators ?? []).flatMap(({ result }) =>
       Option.getOrElse(AsyncResult.value(result), () => [])
     );
     const gasBalances = h.queries.gasBalances;
-    const view = reviewView({
+    const common = {
       flow,
-      yieldDto,
       validators,
       provider: optionProvider(
         flow._tag === "Enter" ? flow.intake.selectedProviderOption : null,
         providers
       ),
-      preview: model.preview,
-      conversion: reviewConversion(
-        confidentialPreparationOf(flow, yieldDto),
-        model.conversion
-      ),
-      kyc,
-      gasBalances:
-        gasBalances === undefined
-          ? []
-          : Option.getOrNull(AsyncResult.value(gasBalances)),
       prices: Option.getOrNull(
         AsyncResult.value(h.queries.prices ?? AsyncResult.initial())
       ),
-      campaign:
-        flow._tag === "Enter"
-          ? yieldCampaignView(
-              loadedCampaignsByYield(campaigns),
-              yieldDto.id,
-              model.now
-            )
-          : null,
       hideGasFee: configuration.hideGasFee,
       locale: translator.language,
       t,
-      tokenLogo: (token) => tokenLogo(configuration, token, { badge: "none" }),
-    });
+      tokenLogo: (token: Token) =>
+        tokenLogo(configuration, token, { badge: "none" }),
+    };
+    const pending = yieldDto === null || checkedYield(opportunity) === null;
+    const view = pending
+      ? pendingReviewView({
+          ...common,
+          yieldDto:
+            yieldDto ?? Option.getOrNull(AsyncResult.value(opportunity)),
+          entry: model.entry,
+          provider:
+            common.provider ??
+            (model.entry && providers?.get(model.entry.providerId)) ??
+            null,
+          failed: AsyncResult.isFailure(opportunity) && !opportunity.waiting,
+        })
+      : reviewView({
+          ...common,
+          yieldDto,
+          preview: model.preview,
+          conversion: reviewConversion(
+            confidentialPreparationOf(flow, yieldDto),
+            model.conversion
+          ),
+          kyc: yieldKycGate({
+            enabled: kycApplies(flow, yieldDto),
+            result: h.queries.kycStatus,
+            yieldDto,
+          }),
+          gasBalances:
+            gasBalances === undefined
+              ? []
+              : Option.getOrNull(AsyncResult.value(gasBalances)),
+          gasUnavailable:
+            gasBalances !== undefined &&
+            AsyncResult.isFailure(gasBalances) &&
+            !gasBalances.waiting &&
+            Option.isNone(gasBalances.previousSuccess),
+          campaign:
+            flow._tag === "Enter"
+              ? yieldCampaignView(
+                  loadedCampaignsByYield(campaigns),
+                  yieldDto.id,
+                  model.now
+                )
+              : null,
+        });
     const verification = view.kyc ? kycVerification(view.kyc.gate) : null;
-    const gasWarning = Notice(h, {
-      tone: "warning",
-      body: t("review.gas_warning"),
-    });
+    const { status } = view;
+    const notice = () => {
+      if (view.gasWarning)
+        return Notice(h, { tone: "warning", body: t("review.gas_warning") });
+      if (!status) return null;
+      const region = Stack(h).attr("role", "status");
+      if (status.tone === "muted") {
+        return region.children(
+          Text(h, { tone: "muted", align: "center" }).children(status.text)
+        );
+      }
+      return region.children(
+        Notice(h, {
+          tone: status.tone,
+          body: status.text,
+          actions: status.retry
+            ? [
+                Button(h, {
+                  size: "sm",
+                  variant: "secondary",
+                  label: t("shared.retry"),
+                  onPress: ReviewMessage.PressedRetry({ target: status.retry }),
+                }),
+              ]
+            : [],
+        })
+      );
+    };
     return PageContainer(h, { testId: "yield-review" }).children(
       Stack(h, { gap: 24 }).children(
         ReviewSummary(h, {
@@ -698,6 +809,7 @@ export const ReviewPage = Html.component({
           amount: view.amount,
           amountFiat: view.amountFiat ?? undefined,
           destination: view.destination,
+          destinationLoading: pending && view.cta.loading,
           provider: view.attribution
             ? {
                 name: view.attribution.name,
@@ -751,7 +863,8 @@ export const ReviewPage = Html.component({
             onClose: ReviewMessage.ClosedKycVerification(),
             translator,
           }),
-        flow._tag === "Enter" &&
+        !pending &&
+          flow._tag === "Enter" &&
           configuration.hostProfile.earnPresentation.zerion &&
           Stack(h, { gap: 12 }).children(
             Text(h, { variant: "heading", as: "h2" }).children(
@@ -779,7 +892,7 @@ export const ReviewPage = Html.component({
           loading: view.cta.loading,
           onPress: ReviewMessage.PressedConfirm(),
         },
-        notice: view.gasWarning ? gasWarning : undefined,
+        notice: notice(),
       })
     );
   },
@@ -789,6 +902,5 @@ export const ReviewPage = Html.component({
 export const reviewPageLayers = [
   CheckKycStatus.layer,
   OpenKycVerification.layer,
-  PresentReviewYieldError.layer,
-  RetryReviewYield.layer,
+  RetryReviewRead.layer,
 ] as const;

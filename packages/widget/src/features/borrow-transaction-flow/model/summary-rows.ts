@@ -4,21 +4,33 @@ import { classifyRiskBand } from "../../../domain/borrow/risk-band.ts";
 import { exactDecimal } from "../../../domain/finance/exact.ts";
 import {
   formatFigureChange,
+  formatNumber,
   formatTokenAmount,
   formatUsd,
   unavailableFigure,
+  withFigureUnit,
 } from "../../../shared/lib/number-format.ts";
 import {
   formatHealthFactor,
   formatLtv,
 } from "../../borrow-presentation/index.ts";
-import type { BorrowPositionChange } from "./completion.ts";
+import {
+  type BorrowPositionChange,
+  estimateBorrowPositionChange,
+} from "./completion.ts";
+import {
+  type BorrowTransactionFlowReview,
+  type ProjectedBorrowTransactionFlowSummary,
+  projectBorrowTransactionFlowSummary,
+} from "./review.ts";
 import { type LtvMeter, riskValueTone, toLtvMeter } from "./risk-display.ts";
 
 /** One label-value row of a Borrow flow's Review or Complete summary. */
 export type BorrowFlowRow = {
   readonly label: string;
   readonly value: string;
+  readonly caption?: string;
+  readonly wrap?: boolean;
   /** A risk figure, LTV or health factor, in caution or danger after the action. */
   readonly tone?: "warning" | "danger";
   /** The LTV the action leaves, as a thin gauge under the row. */
@@ -44,7 +56,8 @@ export const getBorrowFlowCollateralAmountRow = ({
   readonly collateral: SummaryAmount;
 }): BorrowFlowRow => ({
   label: t("borrow.review_page.collateral_amount"),
-  value: `${formatTokenAmount(collateral.amount, locale, "down")} ${collateral.symbol}`,
+  value: `${formatNumber(collateral.amount, locale)} ${collateral.symbol}`,
+  wrap: true,
 });
 
 /**
@@ -94,8 +107,11 @@ export const getBorrowFlowPositionChangeRows = ({
   change,
   locale,
   t,
+  summary,
 }: Formatting & {
   readonly change: BorrowPositionChange;
+  /** Only an estimate has the prepared token movements, never settled totals. */
+  readonly summary?: BorrowTransactionFlowReview["summary"];
 }): ReadonlyArray<BorrowFlowRow> => {
   const collateral = formatFigureChange(
     formatUsd,
@@ -134,8 +150,31 @@ export const getBorrowFlowPositionChangeRows = ({
     return { ...row, meter: toLtvMeter({ locale, ltv: ltvAfter, maxLtv, t }) };
   };
   const ltvRow = getLtvRow();
+  const debtBalance =
+    summary?.action === "repay"
+      ? formatBalanceChange(
+          summary.debtBalance,
+          summary.loanTokenSymbol,
+          locale,
+          "up"
+        )
+      : null;
+  const debtValue = debtBalance ?? debt;
 
   return [
+    ...(summary?.action === "withdraw"
+      ? [
+          {
+            label: t("borrow.position_details.supplied"),
+            value: formatBalanceChange(
+              summary.suppliedBalance,
+              summary.collateralTokenSymbol,
+              locale,
+              "down"
+            ),
+          },
+        ]
+      : []),
     ...(collateral
       ? [
           {
@@ -144,10 +183,29 @@ export const getBorrowFlowPositionChangeRows = ({
           },
         ]
       : []),
-    ...(debt
-      ? [{ label: t("borrow.position_details.debt"), value: debt }]
+    ...(debtValue !== null
+      ? [
+          {
+            label: t("borrow.position_details.debt"),
+            value: debtValue,
+            ...(debtBalance && debt ? { caption: debt } : {}),
+          },
+        ]
       : []),
     ...(ltvRow ? [ltvRow] : []),
+    ...(summary?.riskStatus === "unavailable"
+      ? [
+          {
+            label: t("borrow.review_page.ltv"),
+            value: unavailableFigure,
+            caption: t("borrow.form.projection_unavailable"),
+          },
+          {
+            label: t("borrow.review_page.health_factor"),
+            value: unavailableFigure,
+          },
+        ]
+      : []),
     ...(healthFactor
       ? [
           withRiskTone({
@@ -158,3 +216,40 @@ export const getBorrowFlowPositionChangeRows = ({
       : []),
   ];
 };
+
+/** Two distinct token balances can both round to the same amount (or both
+ * read as dust). Show the exact figures in that case, never a false tie. */
+const formatBalanceChange = (
+  change: { readonly before: string; readonly after: string },
+  symbol: string,
+  locale: string,
+  rounding: "down" | "up"
+) => {
+  const before = formatTokenAmount(change.before, locale, rounding);
+  const after = formatTokenAmount(change.after, locale, rounding);
+  return withFigureUnit(
+    before === after
+      ? formatFigureChange(formatNumber, change, locale)
+      : `${before} → ${after}`,
+    symbol
+  );
+};
+
+/** A prepared action's one estimate, in the amount form and in Review. */
+export const getBorrowImpact = ({
+  summary,
+  projected = projectBorrowTransactionFlowSummary(summary),
+  t,
+  locale,
+}: Formatting & {
+  readonly summary: BorrowTransactionFlowReview["summary"];
+  readonly projected?: ProjectedBorrowTransactionFlowSummary;
+}) => ({
+  heading: t("borrow.success_page.position.estimated"),
+  rows: getBorrowFlowPositionChangeRows({
+    change: estimateBorrowPositionChange(projected),
+    summary,
+    t,
+    locale,
+  }).map((row) => ({ ...row, wrap: true })),
+});

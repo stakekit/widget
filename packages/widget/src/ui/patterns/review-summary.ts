@@ -10,8 +10,13 @@ import { Text } from "../primitives/text.ts";
 import { sx } from "../sx.ts";
 import type { TokenLogo } from "./token.ts";
 
-/** The fees' heading sits one level under the summary's. */
+/** Each section's heading sits one level under the summary's. */
 const subheading = { h1: "h2", h2: "h3", h3: "h4" } as const;
+
+type ReviewSection<M> = Readonly<{
+  heading: string;
+  rows: ReadonlyArray<DetailItem<M>>;
+}>;
 
 /**
  * The summary of a review page: the action, then the amount with its token
@@ -25,9 +30,11 @@ export const ReviewSummary = <M>(
     amount,
     amountFiat,
     destination,
+    destinationLoading,
     provider,
     token,
     facts = [],
+    impact,
     fees,
   }: Readonly<{
     /** What is being reviewed, such as "Stake". */
@@ -43,6 +50,8 @@ export const ReviewSummary = <M>(
     amountFiat?: string | undefined;
     /** Where the amount goes, such as "Lido Staked ETH via Lido". */
     destination?: string | undefined;
+    /** Reserve the provider and name line until the destination is known. */
+    destinationLoading?: boolean | undefined;
     /**
      * Who runs the action, such as the chosen validator (`square`): its logo
      * leads the destination line.
@@ -55,22 +64,32 @@ export const ReviewSummary = <M>(
      * returns, or how many signatures it takes.
      */
     facts?: ReadonlyArray<DetailItem<M>>;
+    /** What changes in the position if the action succeeds. */
+    impact?: ReviewSection<M> | undefined;
     /**
      * The fees, under their heading; `loading` shows placeholders for all of
      * them, before even their labels are known.
      */
     fees?:
-      | Readonly<{
-          heading: string;
-          rows: ReadonlyArray<DetailItem<M>>;
-          loading?: boolean | undefined;
-        }>
+      | (ReviewSection<M> & Readonly<{ loading?: boolean | undefined }>)
       | undefined;
   }>
 ) => {
-  const feesBusy =
-    fees !== undefined &&
-    (fees.loading === true || fees.rows.some((row) => row.loading === true));
+  const section = ({ heading, rows }: ReviewSection<M>, loading = false) =>
+    Stack(h, { gap: 12 })
+      .attr(
+        "aria-busy",
+        loading || rows.some((row) => row.loading) ? "true" : undefined
+      )
+      .children(
+        Text(h, { variant: "heading", as: subheading[as] }).children(heading),
+        loading
+          ? Stack(h, { gap: 12 }).children(
+              Skeleton(h, { shape: "line", width: "full" }),
+              Skeleton(h, { shape: "line", width: "half" })
+            )
+          : DetailRows(h, { rows })
+      );
 
   return Stack(h, { gap: 16 }).children(
     Stack(h, { gap: 8 }).children(
@@ -87,29 +106,28 @@ export const ReviewSummary = <M>(
               )
           )
       ),
-      destination !== undefined &&
-        Stack(h, { direction: "row", align: "center", gap: 6 }).children(
-          provider !== undefined &&
-            TokenAvatar(h, { ...provider, size: "sm", decorative: true }),
-          Text(h, { as: "p", tone: "muted" }).children(destination)
-        )
+      (destination !== undefined || destinationLoading) &&
+        Stack(h, { direction: "row", align: "center", gap: 6 })
+          .attr("aria-busy", destination === undefined ? "true" : undefined)
+          .children(
+            destination === undefined
+              ? Skeleton(h, { shape: "circle", size: "sm" })
+              : provider !== undefined &&
+                  TokenAvatar(h, { ...provider, size: "sm", decorative: true }),
+            destination === undefined
+              ? Skeleton(h, { shape: "line", width: "half" })
+              : Text(h, { as: "p", tone: "muted" }).children(destination)
+          )
     ),
-    facts.length > 0 && DetailRows(h, { rows: facts }),
+    facts.length > 0 &&
+      DetailRows(h, { rows: facts }).attr(
+        "aria-busy",
+        facts.some((row) => row.loading) ? "true" : undefined
+      ),
+    impact !== undefined && Divider(h),
+    impact !== undefined && section(impact),
     fees !== undefined && Divider(h),
-    fees !== undefined &&
-      Stack(h, { gap: 12 })
-        .attr("aria-busy", feesBusy ? "true" : undefined)
-        .children(
-          Text(h, { variant: "heading", as: subheading[as] }).children(
-            fees.heading
-          ),
-          fees.loading === true
-            ? Stack(h, { gap: 12 }).children(
-                Skeleton(h, { shape: "line", width: "full" }),
-                Skeleton(h, { shape: "line", width: "half" })
-              )
-            : DetailRows(h, { rows: fees.rows })
-        )
+    fees !== undefined && section(fees, fees.loading)
   );
 };
 

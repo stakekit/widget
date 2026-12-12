@@ -38,12 +38,19 @@ export class YieldKycStatus extends Query.Service<YieldKycStatus>()(
   );
 }
 
+// A query may keep its previous page while its arguments change. Carry the
+// actual period with that page so its points always use the right time axis.
 /** A Yield's reward rate over a period. */
 export class YieldRewardRateHistory extends Query.Service<YieldRewardRateHistory>()(
   "@stakekit/widget/queries/YieldRewardRateHistory",
   {
     args: historyArgs,
-    success: Schema.toType(RewardRateHistoryResponse),
+    success: Schema.toType(
+      Schema.Struct({
+        ...RewardRateHistoryResponse.fields,
+        period: HistoryPeriod,
+      })
+    ),
     error: ApiReadError,
     staleTime,
   }
@@ -51,7 +58,10 @@ export class YieldRewardRateHistory extends Query.Service<YieldRewardRateHistory
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const source = yield* YieldResourceSource;
-      return (args) => source.getRewardRateHistory(args);
+      return (args) =>
+        source
+          .getRewardRateHistory(args)
+          .pipe(Effect.map((page) => ({ ...page, period: args.period })));
     })
   );
 }
@@ -61,7 +71,12 @@ export class YieldTvlHistory extends Query.Service<YieldTvlHistory>()(
   "@stakekit/widget/queries/YieldTvlHistory",
   {
     args: historyArgs,
-    success: Schema.toType(TvlHistoryResponse),
+    success: Schema.toType(
+      Schema.Struct({
+        ...TvlHistoryResponse.fields,
+        period: HistoryPeriod,
+      })
+    ),
     error: ApiReadError,
     staleTime,
   }
@@ -69,7 +84,10 @@ export class YieldTvlHistory extends Query.Service<YieldTvlHistory>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const source = yield* YieldResourceSource;
-      return (args) => source.getTvlHistory(args);
+      return (args) =>
+        source
+          .getTvlHistory(args)
+          .pipe(Effect.map((page) => ({ ...page, period: args.period })));
     })
   );
 }

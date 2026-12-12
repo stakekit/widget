@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Component, Router } from "effect/ui";
-import { HtmlScene } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import { base, mainnet } from "viem/chains";
 
@@ -256,6 +256,43 @@ describe("BorrowEntryPage Review", () => {
 });
 
 describe("BorrowEntryPage view", () => {
+  it.effect(
+    "explains each missing prerequisite without reporting an unknown balance as zero",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({
+              selectedMarketId: market.id,
+              borrowAmount: "25",
+              collateralAmount: "1",
+            }),
+          })
+          .loaded("integrations", [integration])
+          .loaded("positionMarkets", [market])
+          .keepPending("positionData")
+          .keepPending("tokenBalances")
+          .loaded("markets", [market])
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expect(
+            HtmlLocator.role("button", { name: "Checking your position…" })
+          )
+          .toBeDisabled()
+          .expect(Locator.text("— WETH in wallet"))
+          .toExist()
+          .loaded("positionData", [])
+          .expect(
+            HtmlLocator.role("button", { name: "Checking your balance…" })
+          )
+          .toBeDisabled()
+          .loaded("tokenBalances", balances)
+          .expect(HtmlLocator.role("button", { name: "Review borrow" }))
+          .toBeDisabled(false);
+      })
+  );
+
   it.effect("shows the form beside its market's details", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });

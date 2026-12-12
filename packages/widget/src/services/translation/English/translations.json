@@ -1,6 +1,7 @@
 {
   "shared": {
     "amount": "Amount",
+    "amount_paste_error": "Not pasted. Use a number like 1234.56.",
     "clear_search": "Clear search",
     "search": "Search",
     "search_tokens": "Search tokens",
@@ -648,7 +649,7 @@
       "receive": "You'll receive <symbols1></symbols1> via",
       "receive_output": "You'll receive",
       "yearly": "Estimated yearly earnings",
-      "usd_per_year": "+{{amount}} / yr"
+      "on_amount": "Estimated earnings on this amount"
     },
     "tron_resources": {
       "label": "Resource",
@@ -682,16 +683,22 @@
     "selected_validators_other": "{{providerName}} + {{count}} more",
     "selected_validators_summary_other": "{{providerName}} and others",
     "confidential_incentives": "See incentives and delegation options for this vault on Zama. <link0>Learn more</link0>.",
-    "lockup_period_one": "Minimum lock-up time is {{count}} day.",
-    "lockup_period_other": "Minimum lock-up time is {{count}} days.",
+    "impact": {
+      "active": "Est. active balance",
+      "yearly": "Est. yearly earnings",
+      "added_yearly": "Est. extra per year",
+      "lockup": "Minimum lock-up: {{duration}}.",
+      "available": "Withdrawals are currently available.",
+      "unavailable": "Withdrawals are currently unavailable.",
+      "no_cooldown": "Withdrawals have no cooldown.",
+      "withdrawal_time": "Estimated withdrawal time: {{duration}}.",
+      "batch": "Withdrawals: {{timing}}."
+    },
     "native_staking": {
       "earn_after_warmup_one": "You'll start earning {{count}} day after you supply your assets.",
       "earn_after_warmup_other": "You'll start earning {{count}} days after you supply your assets.",
       "earn_rewards_auto": "Earned rewards are distributed each {{rewardSchedule}} and accrue to your position automatically.",
-      "earn_rewards_manual": "Earned rewards are distributed each {{rewardSchedule}} and need to be claimed manually. Your earnings compound if you claim and restake quickly.",
-      "unstake_time_immediately": "When unstaking, your assets will be available immediately.",
-      "unstake_time_one": "When unstaking, it takes {{count}} day for your tokens to be available.",
-      "unstake_time_other": "When unstaking, it takes {{count}} days for your tokens to be available."
+      "earn_rewards_manual": "Earned rewards are distributed each {{rewardSchedule}} and need to be claimed manually. Your earnings compound if you claim and restake quickly."
     },
     "vault": {
       "description": "When you deposit {{stakeToken}} you'll receive {{depositToken}}. You can trade this liquid asset at any time.",
@@ -708,9 +715,6 @@
       "earn_after_warmup_other": "You'll start earning {{count}} days after you supply your assets.",
       "earn_yield_auto": "Earned yield is updated each {{rewardSchedule}} and accrues automatically.",
       "earn_yield_manual": "Earned yield is updated each {{rewardSchedule}} and needs to be claimed manually.",
-      "withdrawn_time_immediately": "After withdrawing, your assets will be available immediately.",
-      "withdrawn_time_one": "After withdrawing, your assets will be available in {{count}} day.",
-      "withdrawn_time_other": "After withdrawing, your assets will be available in {{count}} days.",
       "withdrawn_time_confidential": "Withdraw privately when the next batch settles, or instantly with a public amount.",
       "withdrawn_time_confidential_imminent": "Withdraw privately when the next batch settles, due any moment, or instantly with a public amount.",
       "withdrawn_time_confidential_timed": "Withdraw privately when the next batch settles in {{duration}}, or instantly with a public amount."
@@ -725,10 +729,7 @@
       "earn_after_warmup_one": "You'll start earning {{count}} day after you supply your assets.",
       "earn_after_warmup_other": "You'll start earning {{count}} days after you supply your assets.",
       "earn_interest_auto": "Earned interest is distributed each {{rewardSchedule}} and accrues automatically.",
-      "earn_interest_manual": "Earned interest is distributed each {{rewardSchedule}} and needs to be claimed manually.",
-      "withdrawn_time_immediately": "Upon withdrawing, your assets will be available immediately.",
-      "withdrawn_time_one": "After withdrawing, your assets will be available in {{count}} day.",
-      "withdrawn_time_other": "After withdrawing, your assets will be available in {{count}} days."
+      "earn_interest_manual": "Earned interest is distributed each {{rewardSchedule}} and needs to be claimed manually."
     },
     "restake": {
       "description": "When you deposit {{stakeToken}} you'll receive {{rewardTokens}}. You can trade this liquid asset at any time.",
@@ -737,11 +738,7 @@
       "earn_after_warmup_other": "You'll start earning {{count}} days after you stake.",
       "earn_rewards_auto": "Earned rewards are distributed each {{rewardSchedule}} and accrue to your position automatically.",
       "earn_rewards_manual": "Earned rewards are distributed each {{rewardSchedule}} and need to be claimed manually.",
-      "unstake_time_immediately": "When unstaking, your assets will be available immediately.",
-      "unstake_time_one": "When unstaking, it takes {{count}} day for your tokens to be available.",
-      "unstake_time_other": "When unstaking, it takes {{count}} days for your tokens to be available.",
-      "withdrawn_not_available": "Withdrawals aren't available at the moment. To exit your position, you can sell {{rewardTokens}} any time on DEXs.",
-      "withdrawn_not_available_without_receipt": "Withdrawals aren't available at the moment."
+      "withdrawn_not_available": "Withdrawals aren't available at the moment. You may be able to sell {{rewardTokens}} on a decentralized exchange."
     },
     "extra_tezos": "You can use or send staked XTZ as normal.",
     "opportunity_search_title": "Select a yield",
@@ -862,7 +859,10 @@
     "period_3m": "3M",
     "period_1y": "1Y",
     "period_all": "ALL",
-    "no_chart_data": "No chart data",
+    "no_chart_data": "Not enough data for this period.",
+    "show_all_history": "Show all {{chart}} history",
+    "chart_failed": "Couldn’t load the latest history.",
+    "retry_chart": "Retry {{chart}} history",
     "chart_data_to": "Data to {{date}}",
     "tvl_in_token": "≈ {{amount}}",
     "reward_token": "Reward token",
@@ -877,6 +877,7 @@
     "type": "Type",
     "reward_schedule": "Reward schedule",
     "cooldown": "Redemption time",
+    "no_cooldown": "No cooldown",
     "cooldown_days_one": "{{count}} day",
     "cooldown_days_other": "{{count}} days",
     "daily_batch": "Daily batch · {{time}} {{timezone}}",
@@ -905,6 +906,14 @@
       "withdraw": "Review withdrawal"
     },
     "enter_amounts": "Enter amounts",
+    "enter_repayment": "Enter an amount or choose to repay the full debt.",
+    "enter_withdrawal": "Enter an amount to withdraw.",
+    "amount_too_small": "Enter a larger amount",
+    "loading_markets": "Loading markets…",
+    "checking_position": "Checking your position…",
+    "checking_balance": "Checking your balance…",
+    "position_unavailable": "Couldn't load your position",
+    "balance_unavailable": "Couldn't load your balance",
     "connect_title": "Connect wallet",
     "connect_description": "Connect a wallet to view borrow markets and start a borrow action.",
     "unsupported_network": "Unsupported network",
@@ -1102,7 +1111,7 @@
       "outstanding_debt": "{{amount}} {{symbol}} outstanding",
       "withdrawable": "{{amount}} {{symbol}} withdrawable",
       "repay_full": "Repay full amount",
-      "repay_full_description": "Uses protocol full-repay semantics.",
+      "repay_full_description": "The protocol calculates the full amount at repayment, including accrued interest.",
       "validation": {
         "collateral_toggle_risk": {
           "healthFactor": "Disabling this collateral would drop the health factor below 1. Repay debt or add other collateral first.",
@@ -1302,6 +1311,13 @@
     "estimated_yearly_rewards": "Estimated yearly rewards",
     "estimated_monthly_rewards": "Estimated monthly rewards",
     "estimated_gas_fee": "Estimated gas fee",
+    "exit_position": "Exit position",
+    "checking_details": "Checking transaction details…",
+    "preparing_preview": "Preparing your transaction preview…",
+    "details_failed": "We couldn’t load the yield details. Nothing was sent.",
+    "preview_failed": "We couldn’t prepare the transaction preview. Nothing was sent.",
+    "preview_invalid": "This transaction can’t be confirmed. Go back and check the details.",
+    "gas_check_failed": "We couldn’t check whether you have enough funds for gas.",
     "gas_fee_unavailable": "Unavailable",
     "wallet_fee": "{{wallet}} fee",
     "claim": "Claim",

@@ -32,6 +32,7 @@ import type { EarnProvider } from "../../../domain/earn/provider.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
+  type ExtendedYieldType,
   getExtendedYieldType,
   getYieldOutputAmount,
   isBittensorStaking,
@@ -194,7 +195,7 @@ export const kycApplies = (
   flow._tag !== "Manage" &&
   yieldDto.mechanics.requirements?.kycRequired === true;
 
-/** What pressing Confirm does with what Review shows. */
+/** Whether Review offers confirmation, retry, or neither. */
 export type ConfirmDecision =
   /** Hands off the previewed action; a confidential vault's may be null. */
   | Readonly<{ _tag: "HandOff"; action: YieldAction | null }>
@@ -202,7 +203,7 @@ export type ConfirmDecision =
   | Readonly<{ _tag: "Rejected" }>;
 
 /**
- * Confirm hands off the previewed action; a failed request previews again;
+ * Confirm hands off the previewed action; Try again retries a failed request;
  * anything else (KYC blocking, a preview still loading or not executable)
  * does nothing. A confidential vault's action Review could not prepare is
  * prepared on Steps instead.
@@ -217,7 +218,7 @@ export const decideConfirm = ({
   /** The intake is a confidential vault's. */
   readonly confidential: boolean;
 }): ConfirmDecision => {
-  if (kyc.blocking) return { _tag: "Rejected" };
+  if (kyc.blocking || kyc.checking) return { _tag: "Rejected" };
   switch (preview._tag) {
     case "Loaded":
       return { _tag: "HandOff", action: preview.action };
@@ -362,7 +363,7 @@ export const reviewAttribution = ({
 }: {
   readonly provider: EarnProvider | null;
   readonly validators: ReadonlyArray<EarnValidator>;
-  readonly yieldDto: EarnYieldWithProvider;
+  readonly yieldDto: EarnYieldWithProvider | null;
 }): ReviewAttribution | null => {
   const named = validators.filter(({ name }) => name);
   if (named.length > 0) {
@@ -372,7 +373,7 @@ export const reviewAttribution = ({
       shape: "square",
     };
   }
-  const shown = provider ?? yieldDto.provider;
+  const shown = provider ?? yieldDto?.provider;
   return shown?.name
     ? { logo: shown.logoURI ?? undefined, name: shown.name, shape: "round" }
     : null;
@@ -387,7 +388,9 @@ export const attributionOf = ({
   provider,
   validators,
   yieldDto,
-}: Pick<ReviewInput, "flow" | "provider" | "validators" | "yieldDto">) =>
+}: Pick<ReviewInput, "flow" | "provider" | "validators"> & {
+  readonly yieldDto: EarnYieldWithProvider | null;
+}) =>
   reviewAttribution({
     provider,
     validators:
@@ -425,8 +428,14 @@ export type ReviewView = Readonly<{
   /** The formatted amount with its symbol, such as "1.5 ETH". */
   amount: string;
   amountFiat: string | null;
-  destination: string;
+  destination: string | undefined;
   attribution: ReviewAttribution | null;
+  /** Progress or a recoverable problem, beside Confirm. KYC has its own card. */
+  status: Readonly<{
+    text: string;
+    tone: "muted" | "danger" | "warning";
+    retry?: "yield" | "preview" | "gas";
+  }> | null;
   token: Token;
   facts: ReadonlyArray<ReviewFact>;
   /** Null when hiding the gas estimate leaves no fee to show. */
@@ -458,8 +467,9 @@ export type ReviewInput = Readonly<{
   /** A confidential deposit's conversion; null when nothing converts. */
   conversion: ReviewConversion | null;
   kyc: ReviewKyc;
-  /** The gas token balances; null while they load. */
+  /** The gas token balances; an unavailable check is advisory only. */
   gasBalances: ReadonlyArray<TokenBalance> | null;
+  gasUnavailable?: boolean;
   prices: Prices | null;
   /** The yield's campaign now, for an entry's estimated rewards. */
   campaign: YieldCampaignView | null;
@@ -578,27 +588,30 @@ const enterDetails = (
   };
 };
 
+/** The amount is in the Exit Unit (ADR 0014); the receive token names only the payout. */
+const exitReceiveFact = (
+  { t, tokenLogo }: Pick<ReviewInput, "t" | "tokenLogo">,
+  { intake: { receiveToken } }: Extract<YieldFlowIntake, { _tag: "Exit" }>,
+  yieldDto: EarnYieldWithProvider | null
+): ReviewFact | null => {
+  if (!receiveToken) return null;
+  const received = yieldDto && findYieldToken(yieldDto, receiveToken.address);
+  return {
+    label: t("position_details.receive_token.label"),
+    testId: "review-receive",
+    value: receiveToken.symbol,
+    ...(received ? { logo: tokenLogo(received) } : {}),
+  };
+};
+
 /** What only an exit's Review shows: what it pays out in, its unlock and fee. */
 const exitDetails = (
   input: ReviewInput,
   flow: Extract<YieldFlowIntake, { _tag: "Exit" }>
 ) => {
   const { yieldDto, prices, locale, t } = input;
-  const { receiveToken } = flow.intake;
-  const received = receiveToken
-    ? findYieldToken(yieldDto, receiveToken.address)
-    : undefined;
-  const facts: ReadonlyArray<ReviewFact | null> = [
-    // The amount is in the Exit Unit (ADR 0014); the receive token only
-    // names what it is paid out in, so it shows without an amount.
-    receiveToken
-      ? {
-          label: t("position_details.receive_token.label"),
-          testId: "review-receive",
-          value: receiveToken.symbol,
-          ...(received ? { logo: input.tokenLogo(received) } : {}),
-        }
-      : null,
+  const facts = [
+    exitReceiveFact(input, flow, yieldDto),
     getUnlockPeriodFact(yieldDto, t),
   ];
   return {
@@ -621,7 +634,7 @@ const exitDetails = (
 
 /** What only a pending action's Review shows: a Redelegation's ends, a cancel's return. */
 const manageDetails = (
-  input: ReviewInput,
+  input: Pick<ReviewInput, "t" | "validators" | "tokenLogo">,
   flow: Extract<YieldFlowIntake, { _tag: "Manage" }>
 ) => {
   const { t, validators } = input;
@@ -657,11 +670,16 @@ export const actionTitle = ({
   flow,
   t,
   yieldDto,
-}: Pick<ReviewInput, "flow" | "t" | "yieldDto">) => {
+  entryType,
+}: Pick<ReviewInput, "flow" | "t"> & {
+  readonly yieldDto: EarnYieldWithProvider | null;
+  readonly entryType?: ExtendedYieldType | undefined;
+}) => {
   switch (flow._tag) {
     case "Enter":
-      return getYieldTypeLabels(yieldDto, t).review;
+      return getYieldTypeLabels(yieldDto ?? entryType ?? "unknown", t).review;
     case "Exit":
+      if (yieldDto === null) return t("review.exit_position");
       return isUnstakeYieldType(getExtendedYieldType(yieldDto))
         ? t("position_details.unstake")
         : t("position_details.withdraw");
@@ -671,7 +689,10 @@ export const actionTitle = ({
         type,
         flow.intake.balanceType,
         {
-          confidential: isConfidentialYield(yieldDto),
+          confidential:
+            yieldDto === null
+              ? flow.intake.confidentialHandle !== null
+              : isConfidentialYield(yieldDto),
         }
       );
       return t(
@@ -687,28 +708,33 @@ export const actionTitle = ({
  * an entry's previewed USD value or its token's; a pending action's amount,
  * unless its balance is encrypted or it names none.
  */
-const amountOf = (input: ReviewInput, action: YieldAction | null) => {
+const amountOf = (
+  input: Pick<ReviewInput, "flow" | "locale" | "prices" | "t">,
+  action: YieldAction | null
+) => {
   const { flow, locale, prices, t } = input;
   const token = reviewTokenOf(flow);
   if (flow._tag === "Manage") {
     const named = flow.intake.amount;
-    const shown =
-      flow.intake.balanceHidden || named === null
-        ? null
-        : exactDecimal(named.amount);
-    const text =
-      named === null
-        ? token.symbol
-        : `${flow.intake.balanceHidden ? t("shared.confidential.hidden") : formatTokenAmount(exactDecimal(named.amount), locale, "down")} ${token.symbol}`;
+    if (named === null || flow.intake.balanceHidden) {
+      return {
+        text:
+          named === null
+            ? token.symbol
+            : `${t("shared.confidential.hidden")} ${token.symbol}`,
+        fiat: null,
+        valueUsd: null,
+      };
+    }
+    const shown = exactDecimal(named.amount);
     return {
-      text,
-      fiat: shown
-        ? formatTokenAmountInUSD({ amount: shown, locale, prices, token })
-        : null,
-      valueUsd: shown
-        ? getReviewUsdValue({ amount: shown, prices, token })
-        : null,
+      text: `${formatTokenAmount(shown, locale, "down")} ${token.symbol}`,
+      fiat: formatTokenAmountInUSD({ amount: shown, locale, prices, token }),
+      valueUsd: getReviewUsdValue({ amount: shown, prices, token }),
     };
+  }
+  if (flow.intake.request.arguments?.amount == null) {
+    return { text: token.symbol, fiat: null, valueUsd: null };
   }
   const amount = requestAmount(flow);
   const previewedUsd = flow._tag === "Enter" ? action?.amountUsd : undefined;
@@ -724,12 +750,119 @@ const amountOf = (input: ReviewInput, action: YieldAction | null) => {
   };
 };
 
+const pendingGasFee = (t: TFunction): ReviewFeeRow => ({
+  label: t("review.estimated_gas_fee"),
+  loading: true,
+  testId: "estimated_gas_fee",
+});
+
+/** Only the submission and its display identity, never a preview or a cached estimate. */
+export const pendingReviewView = (
+  input: Pick<
+    ReviewInput,
+    | "flow"
+    | "validators"
+    | "provider"
+    | "prices"
+    | "locale"
+    | "t"
+    | "tokenLogo"
+    | "hideGasFee"
+  > &
+    Readonly<{
+      yieldDto: EarnYieldWithProvider | null;
+      entry: Readonly<{ name: string; type: ExtendedYieldType }> | null;
+      failed: boolean;
+    }>
+): ReviewView => {
+  const { flow, t, yieldDto, entry, failed } = input;
+  const amount = amountOf(input, null);
+  const attribution = attributionOf(input);
+  const yieldName = yieldDto?.metadata.name ?? entry?.name;
+  const facts: Array<ReviewFact | null> = [];
+  if (flow._tag === "Exit") facts.push(exitReceiveFact(input, flow, yieldDto));
+  if (flow._tag === "Manage") facts.push(...manageDetails(input, flow).facts);
+  if (!failed) {
+    if (flow._tag === "Enter") {
+      facts.push(
+        { label: t("review.estimated_yearly_rewards"), loading: true },
+        { label: t("review.estimated_monthly_rewards"), loading: true }
+      );
+    }
+    if (flow._tag !== "Manage")
+      facts.push({ label: t("review.unlock_period"), loading: true });
+    facts.push(getSignaturesFact({ loading: true, t, transactions: null }));
+  }
+  return {
+    title: actionTitle({ flow, yieldDto, t, entryType: entry?.type }),
+    amount: amount.text,
+    amountFiat: amount.fiat,
+    token: reviewTokenOf(flow),
+    attribution,
+    destination: yieldName
+      ? formatReviewDestination({
+          yieldName,
+          providerName: attribution?.name,
+          t,
+        })
+      : attribution?.name,
+    facts: facts.filter(Predicate.isNotNull),
+    fees:
+      failed || input.hideGasFee
+        ? null
+        : { loading: false, rows: [pendingGasFee(t)] },
+    feeWarning: null,
+    gasWarning: false,
+    kyc: null,
+    status: failed
+      ? { text: t("review.details_failed"), tone: "danger", retry: "yield" }
+      : { text: t("review.checking_details"), tone: "muted" },
+    cta: {
+      label: t("shared.confirm"),
+      variant: "primary",
+      disabled: true,
+      loading: !failed,
+    },
+  };
+};
+
+const reviewStatus = (
+  input: ReviewInput,
+  decision: ConfirmDecision
+): ReviewView["status"] => {
+  const { preview, kyc, t } = input;
+  if (kyc.blocking || kyc.checking) return null;
+  if (preview._tag === "Idle" || preview._tag === "Loading") {
+    return { text: t("review.preparing_preview"), tone: "muted" };
+  }
+  if (decision._tag === "RetryPreview") {
+    return {
+      text: t("review.preview_failed"),
+      tone: "danger",
+      retry: "preview",
+    };
+  }
+  if (decision._tag === "Rejected") {
+    return { text: t("review.preview_invalid"), tone: "danger" };
+  }
+  if (input.gasUnavailable) {
+    return {
+      text: t("review.gas_check_failed"),
+      tone: "warning",
+      retry: "gas",
+    };
+  }
+  return null;
+};
+
 /** Everything a Review shows, from what it read. */
 export const reviewView = (input: ReviewInput): ReviewView => {
   const { flow, yieldDto, preview, kyc, prices, locale, t, hideGasFee } = input;
   const action = preview._tag === "Loaded" ? preview.action : null;
   const previewLoading =
-    !kyc.blocking && (preview._tag === "Idle" || preview._tag === "Loading");
+    !kyc.blocking &&
+    !kyc.checking &&
+    (preview._tag === "Idle" || preview._tag === "Loading");
   const conversion = input.conversion;
   const conversionLoading =
     !kyc.blocking && conversion !== null && conversion._tag !== "Planned";
@@ -739,8 +872,10 @@ export const reviewView = (input: ReviewInput): ReviewView => {
     flow,
     gasAmount,
   });
-  const gasCheckLoading =
-    previewLoading || conversionLoading || shortfall === null;
+  const loading =
+    previewLoading ||
+    conversionLoading ||
+    (shortfall === null && !input.gasUnavailable);
   const gasWarning = shortfall === true;
 
   const details = (() => {
@@ -775,15 +910,9 @@ export const reviewView = (input: ReviewInput): ReviewView => {
     prices,
     token: gasToken,
   });
-  // An entry's protocol fees wait for its preview, as the old Review did.
-  const loading = gasCheckLoading || (flow._tag === "Enter" && previewLoading);
   const configFees = loading ? [] : details.fees.filter(Predicate.isNotNull);
   const gasRow: ReviewFeeRow = loading
-    ? {
-        label: t("review.estimated_gas_fee"),
-        loading: true,
-        testId: "estimated_gas_fee",
-      }
+    ? pendingGasFee(t)
     : {
         label: t("review.estimated_gas_fee"),
         testId: "estimated_gas_fee",
@@ -830,11 +959,13 @@ export const reviewView = (input: ReviewInput): ReviewView => {
   const attribution = attributionOf(input);
 
   // A confidential vault's action Review could not prepare goes to Steps.
-  const disabled =
-    kyc.blocking ||
-    (preview._tag === "Failed" &&
-      preview.failure !== "Request" &&
-      confidentialPreparationOf(flow, yieldDto) === null);
+  const decision = decideConfirm({
+    kyc,
+    preview,
+    confidential:
+      preview._tag === "Failed" &&
+      confidentialPreparationOf(flow, yieldDto) !== null,
+  });
   // The gas check expects the action to fail: the user may still go ahead,
   // but only on purpose, with the warning beside the button.
   return {
@@ -847,6 +978,7 @@ export const reviewView = (input: ReviewInput): ReviewView => {
       yieldName: yieldDto.metadata.name,
     }),
     attribution,
+    status: reviewStatus(input, decision),
     token: reviewTokenOf(flow),
     facts,
     fees: showFees ? { loading: hideGasFee && loading, rows } : null,
@@ -859,8 +991,8 @@ export const reviewView = (input: ReviewInput): ReviewView => {
     cta: {
       label: gasWarning ? t("review.confirm_anyway") : t("shared.confirm"),
       variant: gasWarning ? "secondary" : "primary",
-      disabled,
-      loading: previewLoading || kyc.loading,
+      disabled: decision._tag !== "HandOff",
+      loading: previewLoading || kyc.checking,
     },
   };
 };

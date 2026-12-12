@@ -90,9 +90,11 @@ export const PositionsPageNoDeps = positionsPage.make({
               getKey: (item) => `${item.integrationId}:${item.balanceId}`,
               estimateSize: 68,
               maxHeight: "lg",
-              renderItem: (item) =>
+              restore: h.props.anchor ?? null,
+              renderItem: (item, _, anchor) =>
                 positionRowView(h, {
                   item,
+                  anchor,
                   yields,
                   sources,
                   configuration,

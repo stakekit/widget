@@ -39,8 +39,16 @@ const Pages = Html.component({
     ClickedNextPage: ($) => $.evolve({ index: (index) => index + 1 }),
     ExitedPage: ($) => $.evolve({ exits: (exits) => exits + 1 }),
   },
-  view: (h, { index, exits }) =>
-    Stack(h, { gap: 16, align: "start" }).children(
+  view: (h, { index, exits }) => {
+    const page = (name: string) =>
+      Card(h).children(
+        Text(h, { variant: "heading", as: "h2" }).children(name),
+        Button(h, {
+          label: "Continue",
+          onPress: PagesMessage.ClickedNextPage(),
+        })
+      );
+    return Stack(h, { gap: 16, align: "start" }).children(
       Button(h, {
         label: "Next page",
         onPress: PagesMessage.ClickedNextPage(),
@@ -51,23 +59,17 @@ const Pages = Html.component({
         ? PaneTransition(h, {
             pageKey: String(index),
             automatic: h.props.automatic === true,
-            content: Card(h).children(
-              Text(h, { variant: "heading", as: "h2" }).children(
-                pages[index % pages.length]
-              )
-            ),
+            content: page(pages[index % pages.length] ?? "Earn"),
           })
         : PageTransition(h, {
             pageKey: pages[index % pages.length] ?? "Earn",
             variant: h.props.variant,
             mode: h.props.mode,
             onExitComplete: PagesMessage.ExitedPage(),
-            page: (key) =>
-              Card(h).children(
-                Text(h, { variant: "heading", as: "h2" }).children(key)
-              ),
+            page,
           })
-    ),
+    );
+  },
 });
 
 // The next page rises in while the last one leaves, blurred and shrinking.

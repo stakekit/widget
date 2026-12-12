@@ -77,8 +77,9 @@ describe("Market position intent", () => {
     ).toEqual({ amount: "0", repayAll: false });
 
     // Entering the withdrawal replaces the repayment: one form at a time.
-    const withdraw = changedWithdrawIntent(repay, withdrawKey, {
+    const withdraw = changedWithdrawIntent(withdrawKey, {
       type: "amount/set",
+      tokenAddress: wbtc,
       amount: "0.1",
     });
     expect(repayIntentOf(withdraw, repayKey)).toEqual({
@@ -88,14 +89,9 @@ describe("Market position intent", () => {
   });
 
   it("clears the withdrawal amount when the token changes", () => {
-    const withdraw = changedWithdrawIntent(null, withdrawKey, {
-      type: "amount/set",
-      amount: "0.25",
-    });
-
     expect(
       withdrawIntentOf(
-        changedWithdrawIntent(withdraw, withdrawKey, {
+        changedWithdrawIntent(withdrawKey, {
           type: "token/select",
           tokenAddress: wbtc,
         }),

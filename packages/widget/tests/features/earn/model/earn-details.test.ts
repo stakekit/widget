@@ -88,7 +88,11 @@ describe("getEarnDetailsModel", () => {
       locale: "en",
       t,
       yieldDto: makeYield({
-        mechanics: { ...yieldApiYieldFixture().mechanics, type: "staking" },
+        mechanics: {
+          ...yieldApiYieldFixture().mechanics,
+          type: "staking",
+          cooldownPeriod: { seconds: 3600 },
+        },
       }),
     });
 

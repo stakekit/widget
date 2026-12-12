@@ -79,6 +79,8 @@ const ModalBack = Schema.Struct({
 });
 
 const ModalProps = Schema.Struct({
+  /** Popup id for a picker trigger drawn outside the dialog. */
+  id: Schema.optional(Schema.String),
   /** Whether the Modal shows; the caller keeps it. */
   open: Schema.Boolean,
   /** Names the dialog; shown in the title type role. */
@@ -304,6 +306,10 @@ const ModalComponent = Html.component({
     // presses, as the old Modal's `suspended` did. Clearing `initialFocus`
     // as it shows again moves focus back in.
     const props = {
+      id: h.props.id,
+      // The kit retains the opener at activation too: a conditional
+      // picker can unmount its portal before the final-focus lookup.
+      triggerId: h.props.id === undefined ? undefined : `${h.props.id}-trigger`,
       open: h.props.open,
       modal: !aside,
       initialFocus: !aside,

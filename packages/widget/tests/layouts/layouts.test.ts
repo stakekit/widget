@@ -19,6 +19,7 @@ import {
   DashboardLayoutNoDeps,
   ScrollToTop,
 } from "../../src/layouts/layouts.ts";
+import { CaptureScroll } from "../../src/layouts/return-scroll.ts";
 import { compactPages } from "../../src/layouts/route-tables.ts";
 import { CompactRoute, DashboardRoute } from "../../src/layouts/routes.ts";
 import type { HostInput } from "../../src/services/config/host-configuration.ts";
@@ -144,12 +145,21 @@ describe("CompactLayout", () => {
         route: CompactRoute.EarnReview(),
       });
       assert.strictEqual(s.model.scroll, "pending");
-      s.expectNone();
+      s.expectExact(CaptureScroll).resolve(CaptureScroll, {
+        _tag: "CapturedScroll",
+        surface: "form",
+        position: { left: 0, top: 180 },
+      });
 
       s.send({ _tag: "ExitedPages" })
         .expectExact(ScrollToTop)
         .resolve(ScrollToTop, Component.noop);
       assert.strictEqual(s.model.scroll, "idle");
+
+      s.send({ _tag: "ChangedRoute", route: CompactRoute.Earn() })
+        .send({ _tag: "ExitedPages" })
+        .expectNone();
+      assert.strictEqual(s.model.scroll, "restore");
     })
   );
 
@@ -270,6 +280,33 @@ describe("the Layouts' wallet-scope routes", () => {
         .resolve(Router.Replace, "navigated");
       assert.strictEqual(s.model.route._tag, "Earn");
     })
+  );
+
+  it.effect(
+    "a replacement wallet returns to the start of Manage, not the previous owner's position",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* dashboard("/positions");
+        s.send({
+          _tag: "OpenedPosition",
+          anchor: { key: "earn:yield-1:default", offset: 17 },
+        })
+          .send({ _tag: "ChangedRoute", route: position })
+          .resolve(CaptureScroll, {
+            _tag: "CapturedScroll",
+            surface: "positions",
+            position: { top: 80, left: 0 },
+          })
+          .send({ _tag: "ExitedPages" })
+          .resolve(ScrollToTop, Component.noop)
+          .shared(WalletKey, walletShare(other))
+          .resolve(Router.Replace, "navigated")
+          .send({ _tag: "ChangedRoute", route: DashboardRoute.Positions() })
+          .send({ _tag: "ExitedPages" })
+          .expectExact(ScrollToTop)
+          .resolve(ScrollToTop, Component.noop);
+        assert.isNull(s.model.saved.anchor);
+      })
   );
 
   it.effect("leaves a Dashboard position's page for Manage", () =>

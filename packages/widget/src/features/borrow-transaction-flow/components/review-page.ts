@@ -10,6 +10,7 @@ import { exactDecimal } from "../../../domain/finance/exact.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { formatNetworkName } from "../../../shared/lib/formatters.ts";
 import {
+  formatNumber,
   formatTokenAmount,
   formatUsd,
 } from "../../../shared/lib/number-format.ts";
@@ -23,10 +24,7 @@ import {
 import { formatBorrowProviderName } from "../../borrow-presentation/index.ts";
 import { TransactionTerms } from "../../transaction-flow/views.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
-import {
-  estimateBorrowPositionChange,
-  getBorrowFlowHeadline,
-} from "../model/completion.ts";
+import { getBorrowFlowHeadline } from "../model/completion.ts";
 import type { ConfirmationFailure } from "../model/confirmation.ts";
 import {
   type BorrowTransactionFlowReview,
@@ -37,7 +35,7 @@ import {
 import {
   getBorrowFlowCollateralAmountRow,
   getBorrowFlowOriginationRows,
-  getBorrowFlowPositionChangeRows,
+  getBorrowImpact,
 } from "../model/summary-rows.ts";
 
 /** Where the action runs: its provider and network. */
@@ -81,6 +79,9 @@ export const BorrowReviewPage = <M, R = never>(
   const riskBlock = getBorrowReviewRiskBlock(review);
   const title = getBorrowTransactionFlowTitle(summary);
   const headline = getBorrowFlowHeadline(summary, projected);
+  // A full repayment settles the debt including interest accrued after Review.
+  const approximate =
+    summary.action === "repay" && review.command.args.repayAll === true;
   const collateral = projected.collateral;
   const collateralFeeAmount =
     collateral !== null && "feeAmount" in collateral
@@ -118,11 +119,6 @@ export const BorrowReviewPage = <M, R = never>(
             value: effectiveCollateral,
           },
         ]),
-    ...getBorrowFlowPositionChangeRows({
-      change: estimateBorrowPositionChange(projected),
-      locale,
-      t,
-    }),
     ...(origination === null ? [] : [origination.principal]),
   ];
   // Borrow builds its transactions on Confirm and lets the wallet estimate
@@ -161,11 +157,12 @@ export const BorrowReviewPage = <M, R = never>(
         amount:
           headline.amount === null
             ? headline.symbol
-            : `${formatTokenAmount(headline.amount, locale, "down")} ${headline.symbol}`,
+            : `${approximate ? "≈ " : ""}${formatNumber(headline.amount, locale)} ${headline.symbol}`,
         amountFiat:
           headline.usd === null ? undefined : formatUsd(headline.usd, locale),
         destination: borrowFlowDestination(review),
         facts,
+        impact: getBorrowImpact({ summary, projected, locale, t }),
         fees:
           feeRows.length > 0
             ? { heading: t("shared.fees"), rows: feeRows }
@@ -206,7 +203,7 @@ export const BorrowReviewPage = <M, R = never>(
       cta: {
         disabled: confirming || riskBlock !== null,
         loading: confirming,
-        label: confirmLabel,
+        label: confirming ? t("transaction_steps.starting") : confirmLabel,
         onPress: onConfirm,
       },
     })

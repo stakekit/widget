@@ -103,7 +103,7 @@ describe("getYieldMetaInfo", () => {
         })
       );
       expect(meta.earnPeriod).toBe(t("details.vault.earn_after_batch"));
-      expect(meta.withdrawnTime).toBe(
+      expect(meta.withdrawal).toBe(
         t("details.vault.withdrawn_time_confidential")
       );
     });
@@ -163,10 +163,7 @@ describe("getYieldMetaInfo", () => {
           providerName: "Aave",
         })
       );
-      expect(meta.withdrawnTime).toBe(
-        t("details.lend.withdrawn_time_immediately")
-      );
-      expect(meta.withdrawnNotAvailable).toBeNull();
+      expect(meta.withdrawal).toBe("Withdrawals are currently available.");
     });
 
     it("uses Compound's own description", () => {
@@ -187,20 +184,42 @@ describe("getYieldMetaInfo", () => {
     it("says withdrawal is unavailable while exit is closed", () => {
       const meta = metaOf(makeYield({ type: "restaking", exit: false }));
 
-      expect(meta.withdrawnTime).toBeNull();
-      expect(meta.withdrawnNotAvailable).toBe(
+      expect(meta.withdrawal).toBe(
         t("details.restake.withdrawn_not_available", { rewardTokens: "aUSDC" })
       );
     });
 
-    it("gives the unstake time once exit is open", () => {
-      const meta = metaOf(makeYield({ type: "restaking", exit: true }));
-
-      expect(meta.withdrawnTime).toBe(
-        t("details.restake.unstake_time_immediately")
+    it("distinguishes an explicitly zero cooldown from a missing estimate", () => {
+      const restake = makeYield({ type: "restaking" });
+      expect(metaOf(restake).withdrawal).toBe(
+        "Withdrawals are currently available."
       );
-      expect(meta.withdrawnNotAvailable).toBeNull();
+      expect(
+        metaOf({
+          ...restake,
+          mechanics: { ...restake.mechanics, cooldownPeriod: { seconds: 0 } },
+        }).withdrawal
+      ).toBe("Withdrawals have no cooldown.");
     });
+  });
+
+  it("keeps lockup and withdrawal time distinct and respects closed exits", () => {
+    const vault = makeYield({ type: "vault" });
+    const timed = {
+      ...vault,
+      mechanics: {
+        ...vault.mechanics,
+        lockupPeriod: { seconds: 604800 },
+        cooldownPeriod: { seconds: 7200 },
+      },
+    };
+    expect(metaOf(timed)).toMatchObject({
+      lockupPeriod: "Minimum lock-up: 7 days.",
+      withdrawal: "Estimated withdrawal time: 2 hours.",
+    });
+    expect(
+      metaOf({ ...timed, status: { ...timed.status, exit: false } }).withdrawal
+    ).toBe("Withdrawals are currently unavailable.");
   });
 
   describe("campaign reward schedule", () => {

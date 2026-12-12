@@ -66,7 +66,7 @@ export const PageCtaButton = <M>(
   const primary = cta && !cta.hide ? cta : null;
   const second = secondary && !secondary.hide ? secondary : null;
   if (!primary && !second) return null;
-  return Stack(h, { grow: true, justify: "end" }).children(
+  return Stack(h, { grow: true, justify: "end", actionFooter: true }).children(
     Stack(h, { gap: 12 }).children(
       notice,
       Stack(h, { gap: 8 }).children(

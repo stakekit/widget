@@ -442,6 +442,7 @@ export const BorrowFlowNoDeps = Html.component({
         // One action at a time, and none past the Risk Gate's block or while
         // the Session holds a Handoff.
         return model.intake === null ||
+          !ownsSession($.props.owner, model) ||
           model.confirming ||
           model.handoff !== null ||
           getBorrowReviewRiskBlock(model.intake.review) !== null
@@ -459,7 +460,11 @@ export const BorrowFlowNoDeps = Html.component({
               )
             );
       case "CreatedAction": {
-        if (message.reviewId !== model.reviewId) return model;
+        if (
+          message.reviewId !== model.reviewId ||
+          !ownsSession($.props.owner, model)
+        )
+          return model;
         const { creation } = message;
         if (creation._tag !== "Created") {
           return $.evolve({ confirming: false, failure: creation });
@@ -653,7 +658,7 @@ export const BorrowFlowNoDeps = Html.component({
         case "Outside":
           return PageContainer(h);
         case "Review":
-          return intake === null
+          return intake === null || !ownsSession(h.props.owner, model)
             ? PageContainer(h)
             : BorrowReviewPage(h, {
                 translator,
@@ -666,7 +671,7 @@ export const BorrowFlowNoDeps = Html.component({
                   "Review",
                   BorrowFlowMessage.PressedBack()
                 ),
-                confirming: model.confirming,
+                confirming: model.confirming || model.handoff !== null,
                 failure: model.failure,
                 gasTipOpen: model.gasTipOpen,
                 onGasTip: (open) => BorrowFlowMessage.ToggledGasTip({ open }),

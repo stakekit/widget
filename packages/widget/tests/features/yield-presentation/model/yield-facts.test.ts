@@ -245,6 +245,23 @@ describe("getYieldFacts", () => {
     expect(factOf(yieldDto, "cooldown")?.value).toBe("Daily batch · 11:00 UTC");
   });
 
+  it("distinguishes missing, closed and sub-day redemption times", () => {
+    const yieldDto = makeYield();
+    expect(factOf(yieldDto, "cooldown")).toBeUndefined();
+    const timed = makeYield({
+      mechanics: {
+        ...yieldDto.mechanics,
+        cooldownPeriod: { seconds: 7200 },
+        lockupPeriod: { seconds: 900 },
+      },
+    });
+    expect(factOf(timed, "cooldown")?.value).toBe("2 hours");
+    expect(factOf(timed, "lockup")?.value).toBe("15 minutes");
+    expect(
+      factOf({ ...timed, status: { ...timed.status, exit: false } }, "cooldown")
+    ).toBeUndefined();
+  });
+
   it("states no static cooldown or warmup for a confidential vault", () => {
     const ids = getYieldFacts({
       locale: "en",

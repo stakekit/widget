@@ -3,6 +3,16 @@ import { sampleCases } from "../case-samples.ts";
 import { Badge, DetailList, DetailRow, DetailRows } from "../index.ts";
 
 export const DetailListCases = sampleCases("DetailList", {
+  comparison: (h) =>
+    DetailRows(h, {
+      rows: [
+        {
+          label: "Position balance",
+          value: "1,250.00 USDC → 1,000.00 USDC",
+          wrap: true,
+        },
+      ],
+    }),
   rows: (h) =>
     DetailList(h).children(
       DetailRow(h, {

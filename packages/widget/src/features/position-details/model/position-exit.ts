@@ -55,7 +55,7 @@ export const emptyPositionExitForm: PositionExitForm = {
  * button's blocker reads: the exit's call to action says it in place of the
  * verb while disabled.
  */
-export type PositionExitBlocker =
+type PositionExitBlocker =
   | "AboveMaximum"
   | "BelowMinimum"
   | "EnterAmount"

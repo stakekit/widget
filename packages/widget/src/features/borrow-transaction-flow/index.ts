@@ -10,3 +10,4 @@ export {
   toLtvMeter,
 } from "./model/risk-display.ts";
 export { getBorrowReviewTrackingProperties } from "./model/session.ts";
+export { getBorrowImpact } from "./model/summary-rows.ts";

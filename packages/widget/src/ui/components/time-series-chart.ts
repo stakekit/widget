@@ -19,61 +19,50 @@ const TimeSeriesPlot = Component.lazy("TimeSeriesPlot", () =>
   import("./time-series-plot.ts").then((module) => module.TimeSeriesPlot)
 );
 
-export type TimeSeriesChartOptions = TimeSeriesPlotProps &
-  Readonly<{
-    /** Tells two charts under one parent apart. */
-    key?: string;
-    /** Names the chart, such as "Reward rate history". */
-    label: string;
-    /**
-     * A note under the plot, such as "Data to Sep 16" when the data stops
-     * before the time axis ends.
-     */
-    caption?: string;
-    /**
-     * Without points, a skeleton stands in for the chart; with points, the
-     * chart dims under a spinner while new ones load.
-     */
-    loading?: boolean;
-    /** Shown when there are fewer than two points to draw. */
-    emptyLabel: string;
-  }>;
+export type TimeSeriesChartOptions =
+  | Readonly<{ loading: true; label?: string }>
+  | (TimeSeriesPlotProps &
+      Readonly<{
+        /** Tells two charts under one parent apart. */
+        key?: string;
+        /** Names the chart, such as "Reward rate history". */
+        label: string;
+        /**
+         * A note under the plot, such as "Data to Sep 16" when the data stops
+         * before the time axis ends.
+         */
+        caption?: string;
+        /**
+         * Without points, a skeleton stands in for the chart; with points, the
+         * chart dims under a spinner while new ones load.
+         */
+        loading?: boolean;
+      }>);
 
 /**
  * A line over a soft area for values sampled through time, such as a
  * reward-rate or TVL history, with round value ticks, a time axis over the
  * whole selected range, the latest point marked and labelled, and a hint for
- * the hovered point. It takes no focus. Its height never changes, with or
- * without a caption, so switching ranges never moves what follows it. Until
- * its drawing loads, a skeleton holds the plot's place.
+ * the hovered point. A skeleton holds the plot's exact height until it
+ * loads. With too few points it collapses; the caller offers another range.
  */
 export const TimeSeriesChart = <M>(
   h: Html.H<M>,
-  {
-    key,
-    label,
-    data,
-    valueAxis,
-    timeAxis,
-    latestLabel,
-    caption,
-    loading = false,
-    emptyLabel,
-  }: TimeSeriesChartOptions
+  options: TimeSeriesChartOptions
 ) => {
-  if (data.length < 2) {
-    // The empty message is text a screen reader must reach, so that frame is
-    // a named figure; an image would hide it as a presentational child.
-    return loading
-      ? h.div
-          .attrs({ role: "img", "aria-label": label, "aria-busy": "true" })
-          .pipe(sx(styles.frame))
-          .children(Skeleton(h, { shape: "rect", height: "fill" }))
-      : h.figure
-          .attr("aria-label", label)
-          .pipe(sx([styles.frame, styles.empty]))
-          .children(Text(h, { tone: "muted" }).children(emptyLabel));
+  const { label, loading = false } = options;
+  if (!("data" in options) || options.data.length < 2) {
+    if (!loading) return h.div.attr("hidden", "");
+    return h.div
+      .attrs({
+        role: label === undefined ? undefined : "img",
+        "aria-label": label,
+        "aria-busy": label === undefined ? undefined : "true",
+      })
+      .pipe(sx(styles.frame))
+      .children(Skeleton(h, { shape: "rect", height: "fill" }));
   }
+  const { key, data, valueAxis, timeAxis, latestLabel, caption } = options;
   return h.div
     .attrs({
       role: "img",
@@ -118,25 +107,19 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
   },
-  empty: {
-    margin: 0,
-    alignItems: "center",
-    display: "flex",
-    justifyContent: "center",
-  },
   plot: {
     flexGrow: 1,
     opacity: 1,
     minHeight: 0,
     width: "100%",
   },
-  dimmed: { opacity: 0.5 },
+  dimmed: { opacity: 0.8 },
   caption: {
     display: "flex",
     justifyContent: "flex-end",
   },
   spinner: {
-    insetInlineEnd: space[8],
+    insetInlineStart: space[8],
     position: "absolute",
     top: space[8],
   },

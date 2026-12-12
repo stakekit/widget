@@ -77,6 +77,18 @@ import {
   TabIntent,
   YieldFlow,
 } from "./lazy-pages.ts";
+import {
+  CaptureScroll,
+  emptyScroll,
+  positionsPageKey,
+  ReturnScroll,
+  scrollDeparture,
+  scrollForOwner,
+  scrollMessages,
+  scrollOnRoute,
+  type WindowPosition,
+  windowReturn,
+} from "./return-scroll.ts";
 import { compactPages, dashboardPages } from "./route-tables.ts";
 import {
   CompactRoute,
@@ -124,16 +136,34 @@ export class ScrollToTop extends Command.Service<ScrollToTop>()(
   );
 }
 
-const ScrollReset = Schema.Literals(["idle", "pending"]);
+const ScrollReset = Schema.Literals(["idle", "pending", "restore"]);
+
+/** Both layouts wait for the outgoing page to leave before moving the host. */
+const scrollAfterExit = (
+  model: Readonly<{
+    scroll: typeof ScrollReset.Type;
+    saved: typeof ReturnScroll.Type;
+    route: DashboardRoute;
+  }>,
+  disabled: boolean
+) => {
+  if (model.scroll !== "pending") return model.scroll;
+  if (disabled) return "idle";
+  return windowReturn(model.saved, model.route) === null ? "reset" : "restore";
+};
 
 /**
  * What a Layout does on a route change, shared by both Layouts: it resets
  * the scroll once the next page is in place, unless the host turned it off,
  * and a first page other than Earn has no Earn step in the mount animation.
  */
-const changedRoute = <R extends { readonly _tag: string }>(
+const changedRoute = <R extends DashboardRoute>(
   $: Readonly<{
-    model: Readonly<{ route: R; scroll: typeof ScrollReset.Type }>;
+    model: Readonly<{
+      route: R;
+      scroll: typeof ScrollReset.Type;
+      saved: typeof ReturnScroll.Type;
+    }>;
     reads: Readonly<{
       mountAnimation: Readonly<{ finished: boolean }>;
       instance: Readonly<{
@@ -148,11 +178,18 @@ const changedRoute = <R extends { readonly _tag: string }>(
   const moved = printPath(route) !== printPath($.model.route);
   const resets =
     moved && !$.reads.instance.configuration.disableAutoScrollToTop;
+  const newPage = pageOf(route) !== pageOf($.model.route);
+  const deferred = resets && newPage;
+  const movedScroll = deferred ? ("pending" as const) : ("idle" as const);
   return {
     // The same page re-renders in place; another page enters once the
     // leaving one has left.
-    scrollNow: resets && pageOf(route) === pageOf($.model.route),
-    scroll: resets && pageOf(route) !== pageOf($.model.route),
+    scrollNow: resets && !newPage,
+    scroll: moved ? movedScroll : $.model.scroll,
+    capture: deferred ? scrollDeparture($.model.route, route) : null,
+    saved: moved
+      ? scrollOnRoute($.model.saved, $.model.route, route)
+      : $.model.saved,
     leftEarn: !$.reads.mountAnimation.finished && route._tag !== "Earn",
   };
 };
@@ -172,6 +209,7 @@ const layoutFrame = <M, R = never, RH = never>(
     layout: "Compact" | "Dashboard";
     path: string;
     page: string;
+    restoreScroll: WindowPosition | null;
     mountAnimation: Readonly<{ finished: boolean; revealReady: boolean }>;
     /** The init params a deep link names, led to once the mount is done. */
     initParams: InitParams;
@@ -204,6 +242,7 @@ const layoutFrame = <M, R = never, RH = never>(
         width: options.width,
         layout: options.layout,
         pageKey: options.mountAnimation.finished ? options.path : "mounting",
+        restoreScroll: options.restoreScroll,
         reveal: reveal(),
         onRevealed: options.onRevealed,
         poweredByLabel: props.poweredByLabel,
@@ -271,6 +310,7 @@ const dashboardHeader = <M>(h: Html.H<M>, controls: HeaderWalletControls) =>
     : undefined;
 
 const CompactMessage = UiSchema.TaggedEnum({
+  ...scrollMessages,
   ChangedRoute: { route: CompactRoute },
   ChangedWallet: { scope: Schema.NullOr(WalletScopeKeySchema) },
   RevealedFrame: {},
@@ -432,6 +472,7 @@ export const CompactLayoutNoDeps = Html.component({
   model: Schema.Struct({
     route: CompactRoute,
     scroll: ScrollReset,
+    saved: ReturnScroll,
     retries: PageRetries,
     /** The tab page that mounted with the Widget and drops in slowly. */
     firstTab: Schema.NullOr(Schema.String),
@@ -469,6 +510,7 @@ export const CompactLayoutNoDeps = Html.component({
     return {
       route,
       scroll: "idle",
+      saved: emptyScroll($.props.walletScope),
       retries: { page: false, flow: false },
       firstTab: route._tag,
       earnTokensReady: false,
@@ -501,34 +543,44 @@ export const CompactLayoutNoDeps = Html.component({
       const next = $.evolve({
         route,
         firstTab: null,
-        scroll: change.scroll ? "pending" : $.model.scroll,
+        scroll: change.scroll,
+        saved: change.saved,
         walletOwner: guard.owner,
         pageRoutes: {
           ...$.model.pageRoutes,
           [compactPages[route._tag]]: route,
         },
       });
+      const captured =
+        change.capture === null
+          ? next
+          : next.run(CaptureScroll.make({ surface: change.capture }));
       const scrolled = change.scrollNow
-        ? next.run(ScrollToTop.make().pipe(Command.asNoop))
-        : next;
+        ? captured.run(ScrollToTop.make().pipe(Command.asNoop))
+        : captured;
       return change.leftEarn
         ? scrolled.send(MountAnimationKey, completedMountAnimationStep("all"))
         : scrolled;
     },
+    OpenedPosition: ($, { anchor }) =>
+      $.evolve({ saved: { ...$.model.saved, anchor } }),
+    CapturedScroll: ($, { surface, position }) =>
+      $.evolve({ saved: { ...$.model.saved, [surface]: position } }),
     ChangedWallet: ($, { scope }) => {
+      const saved = scrollForOwner($.model.saved, scope);
       const guard = guardWalletScope(
         compactWalletGuards[$.model.route._tag],
         $.model.walletOwner,
         scope
       );
       if (guard.leaveFor !== null) {
-        return $.run(
+        return $.evolve({ saved }).run(
           Router.replace(CompactRoute, guard.leaveFor).pipe(Command.asNoop)
         );
       }
-      return guard.owner === $.model.walletOwner
+      return guard.owner === $.model.walletOwner && saved === $.model.saved
         ? $.model
-        : $.evolve({ walletOwner: guard.owner });
+        : $.evolve({ walletOwner: guard.owner, saved });
     },
     RevealedFrame: ($) =>
       $.send(
@@ -558,11 +610,15 @@ export const CompactLayoutNoDeps = Html.component({
       const left = $.evolve({
         pageRoutes: { [compactPages[$.model.route._tag]]: $.model.route },
       });
-      return $.model.scroll === "pending"
+      const scroll = scrollAfterExit(
+        $.model,
+        $.reads.instance.configuration.disableAutoScrollToTop
+      );
+      return scroll === "reset"
         ? left
             .evolve({ scroll: "idle" })
             .run(ScrollToTop.make().pipe(Command.asNoop))
-        : left;
+        : left.evolve({ scroll });
     },
     CountedPendingActions: ($, { count }) =>
       count === $.model.pendingActionsCount
@@ -582,7 +638,10 @@ export const CompactLayoutNoDeps = Html.component({
       landing: tabPrefetchLanding(CompactRoute.printPath(model.route)),
     }),
   ],
-  view: (h, { route, firstTab, pendingActionsCount, pageRoutes, retries }) => {
+  view: (
+    h,
+    { route, firstTab, pendingActionsCount, pageRoutes, retries, saved, scroll }
+  ) => {
     const { mountAnimation, instance, wallet } = h.reads;
     const { configuration, translator } = instance;
     const pageOptions = lazyPageOptions(h, translator, retries, (slot) =>
@@ -606,10 +665,17 @@ export const CompactLayoutNoDeps = Html.component({
               })
             : null,
           selected === "positions"
-            ? CompactPositionsPage(
-                h,
-                pageOptions("positions", "positions.loading")
-              )
+            ? CompactPositionsPage(h, {
+                ...pageOptions(
+                  positionsPageKey(saved.owner),
+                  "positions.loading"
+                ),
+                props: { anchor: saved.anchor },
+                onEmit: {
+                  OpenedPosition: ({ anchor }) =>
+                    CompactMessage.OpenedPosition({ anchor }),
+                },
+              })
             : null,
           selected === "activity"
             ? ActivityPage(h, pageOptions("activity", "activity.loading"))
@@ -661,6 +727,10 @@ export const CompactLayoutNoDeps = Html.component({
       layout: "Compact",
       path: CompactRoute.printPath(route),
       page: compactPages[route._tag],
+      restoreScroll:
+        scroll === "restore" && !configuration.disableAutoScrollToTop
+          ? windowReturn(saved, route)
+          : null,
       mountAnimation,
       initParams: instance.initParams,
       header: compactHeader(h, {
@@ -716,7 +786,8 @@ export const CompactLayout = Component.provide(
   ({ initialPath }) =>
     Layer.mergeAll(
       widgetRouterLayer({ routes: CompactRoute, url: initialPath }),
-      ScrollToTop.layer
+      ScrollToTop.layer,
+      CaptureScroll.layer
     )
 );
 
@@ -754,6 +825,7 @@ const Categories = Schema.Struct({
 });
 
 const DashboardMessage = UiSchema.TaggedEnum({
+  ...scrollMessages,
   ChangedRoute: { route: DashboardRoute },
   ChangedWallet: { scope: Schema.NullOr(WalletScopeKeySchema) },
   RevealedFrame: {},
@@ -824,17 +896,25 @@ const dashboardEarnPage = (
     intake,
     trail,
     leavingFlow,
+    selectedCategory,
   }: Readonly<{
     route: DashboardRoute;
     owner: WalletScopeKey | null;
     intake: EnterReviewIntake | null;
     trail: (typeof tabLabelKeys)[DashboardTab];
     leavingFlow: DashboardRoute | null;
+    selectedCategory: typeof YieldCategorySchema.Type | null;
   }>
 ) =>
   DashboardEarnPage(h, {
     key: "earn-form",
-    category: route._tag === "Earn" ? (route.search.category ?? null) : null,
+    // The header observes the active category even while the form is absent.
+    // A remount has no catalog yet, so it cannot distinguish a return from
+    // choosing a different category (which should reset the amount).
+    category:
+      route._tag === "Earn" && route.search.category !== selectedCategory
+        ? (route.search.category ?? null)
+        : null,
     review: route._tag === "Earn" ? undefined : { intake },
     flow: yieldFlowPage(h, pageOptions, leavingFlow ?? route, owner, { trail }),
     onTokensReady: DashboardMessage.EarnTokensReady(),
@@ -935,6 +1015,7 @@ export const DashboardLayoutNoDeps = Html.component({
   model: Schema.Struct({
     route: DashboardRoute,
     scroll: ScrollReset,
+    saved: ReturnScroll,
     retries: PageRetries,
     /**
      * The route each page on screen draws, by page key: the current page's
@@ -981,6 +1062,7 @@ export const DashboardLayoutNoDeps = Html.component({
     return {
       route,
       scroll: "idle" as const,
+      saved: emptyScroll($.props.walletScope),
       retries: { page: false, flow: false },
       pageRoutes: { [dashboardPageKey(route, 0)]: route },
       walletOwner: null,
@@ -1040,7 +1122,8 @@ export const DashboardLayoutNoDeps = Html.component({
           : $.model.earnVisit + 1;
       const next = $.evolve({
         route,
-        scroll: change.scroll ? "pending" : $.model.scroll,
+        scroll: change.scroll,
+        saved: change.saved,
         pageRoutes: {
           ...$.model.pageRoutes,
           [dashboardPageKey(route, earnVisit)]: route,
@@ -1056,24 +1139,33 @@ export const DashboardLayoutNoDeps = Html.component({
       });
       // Split navigation changes only one pane. Moving the host window
       // would also move the pane that stayed, especially when stacked.
+      const captured =
+        change.capture === null
+          ? next
+          : next.run(CaptureScroll.make({ surface: change.capture }));
       return change.leftEarn
-        ? next.send(MountAnimationKey, completedMountAnimationStep("all"))
-        : next;
+        ? captured.send(MountAnimationKey, completedMountAnimationStep("all"))
+        : captured;
     },
+    OpenedPosition: ($, { anchor }) =>
+      $.evolve({ saved: { ...$.model.saved, anchor } }),
+    CapturedScroll: ($, { surface, position }) =>
+      $.evolve({ saved: { ...$.model.saved, [surface]: position } }),
     ChangedWallet: ($, { scope }) => {
+      const saved = scrollForOwner($.model.saved, scope);
       const guard = guardWalletScope(
         dashboardWalletGuards[$.model.route._tag],
         $.model.walletOwner,
         scope
       );
       if (guard.leaveFor !== null) {
-        return $.run(
+        return $.evolve({ saved }).run(
           Router.replace(DashboardRoute, guard.leaveFor).pipe(Command.asNoop)
         );
       }
-      return guard.owner === $.model.walletOwner
+      return guard.owner === $.model.walletOwner && saved === $.model.saved
         ? $.model
-        : $.evolve({ walletOwner: guard.owner });
+        : $.evolve({ walletOwner: guard.owner, saved });
     },
     // Dashboard Earn has no Earn page step: the frame's opening ends it.
     RevealedFrame: ($) =>
@@ -1083,11 +1175,15 @@ export const DashboardLayoutNoDeps = Html.component({
       const left = $.evolve({
         pageRoutes: { [dashboardPageKey(route, earnVisit)]: route },
       });
-      return $.model.scroll === "pending"
+      const scroll = scrollAfterExit(
+        $.model,
+        $.reads.instance.configuration.disableAutoScrollToTop
+      );
+      return scroll === "reset"
         ? left
             .evolve({ scroll: "idle" })
             .run(ScrollToTop.make().pipe(Command.asNoop))
-        : left;
+        : left.evolve({ scroll });
     },
     ApproachedTab: ($, { tab }) =>
       $.run(
@@ -1182,6 +1278,10 @@ export const DashboardLayoutNoDeps = Html.component({
       layout: "Dashboard",
       path: DashboardRoute.printPath(route),
       page: dashboardPageKey(route, model.earnVisit),
+      restoreScroll:
+        model.scroll === "restore" && !configuration.disableAutoScrollToTop
+          ? windowReturn(model.saved, route)
+          : null,
       mountAnimation,
       initParams: instance.initParams,
       header: Box(h)
@@ -1236,15 +1336,23 @@ export const DashboardLayoutNoDeps = Html.component({
             intake: model.earnFlowIntake,
             trail: tabLabelKeys[earnTab],
             leavingFlow: model.leavingFlow,
+            selectedCategory: model.categories.selected,
           });
         }
         const borrowPosition = borrowPositionParamsOf(shown);
         switch (key) {
           case "manage":
-            return DashboardManagePage(
-              h,
-              pageOptions("manage", "positions.loading")
-            );
+            return DashboardManagePage(h, {
+              ...pageOptions(
+                positionsPageKey(model.saved.owner),
+                "positions.loading"
+              ),
+              props: { anchor: model.saved.anchor },
+              onEmit: {
+                OpenedPosition: ({ anchor }) =>
+                  DashboardMessage.OpenedPosition({ anchor }),
+              },
+            });
           case "activity":
             return dashboardActivityPage(h, pageOptions, shown, owner);
           case "borrow":
@@ -1288,6 +1396,7 @@ export const DashboardLayout = Component.provide(
   ({ initialPath }) =>
     Layer.mergeAll(
       widgetRouterLayer({ routes: DashboardRoute, url: initialPath }),
-      ScrollToTop.layer
+      ScrollToTop.layer,
+      CaptureScroll.layer
     )
 );

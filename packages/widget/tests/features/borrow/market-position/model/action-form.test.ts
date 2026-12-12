@@ -14,7 +14,6 @@ import {
   applyBorrowRepayFormAction,
   applyBorrowWithdrawFormAction,
   makeDefaultBorrowRepayFormIntent,
-  makeDefaultBorrowWithdrawFormIntent,
   resolveBorrowRepayFormView,
   resolveBorrowWithdrawFormView,
 } from "../../../../../src/features/borrow/market-position/model/action-form.ts";
@@ -54,26 +53,15 @@ describe("Borrow position action form intent", () => {
     ).toEqual(makeDefaultBorrowRepayFormIntent());
   });
 
-  it("clears a withdrawal amount when the selected token changes", () => {
-    const changed = applyBorrowWithdrawFormAction({
-      action: { amount: "0.25", type: "amount/set" },
-      intent: makeDefaultBorrowWithdrawFormIntent(),
-    });
-
+  it("pins the token of a typed withdrawal even without a picker change", () => {
+    const tokenAddress = Schema.decodeSync(TokenAddress)(wethTokenAddress);
     expect(
       applyBorrowWithdrawFormAction({
-        action: {
-          tokenAddress: Schema.decodeSync(TokenAddress)(
-            "0x0000000000000000000000000000000000000001"
-          ),
-          type: "token/select",
-        },
-        intent: changed,
+        amount: "0.2500",
+        tokenAddress,
+        type: "amount/set",
       })
-    ).toEqual({
-      amount: "0",
-      selectedTokenAddress: "0x0000000000000000000000000000000000000001",
-    });
+    ).toEqual({ amount: "0.25", selectedTokenAddress: tokenAddress });
   });
 });
 
@@ -211,6 +199,24 @@ describe("Borrow withdraw form without projected risk", () => {
 
     expect(model.summary.metrics.map((metric) => metric.id)).toEqual(["debt"]);
     expect(model.currentLtv).toBeNull();
+  });
+
+  it("does not replay a withdrawal against the default token if the selected reserve disappears", () => {
+    const context = getBorrowPositionActionDescriptors(position).find(
+      (candidate) => candidate.type === "withdraw"
+    )?.pendingContext;
+    if (context?.type !== "withdraw") throw new Error("Expected withdrawal");
+    const view = resolveBorrowWithdrawFormView({
+      address: Schema.decodeSync(WalletAddress)(borrowWalletAddress),
+      context,
+      intent: {
+        amount: "0.1",
+        selectedTokenAddress: Schema.decodeSync(TokenAddress)(usdcTokenAddress),
+      },
+    });
+    expect(view?.selectedToken.supplyBalance.tokenSymbol).toBe("WETH");
+    expect(view?.amount.isZero()).toBe(true);
+    expect(view?.canSubmit).toBe(false);
   });
 
   it("warns past the withdrawable balance without blocking review", () => {

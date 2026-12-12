@@ -14,6 +14,8 @@ type ActionCardAction<M> = Readonly<{
   label: string;
   onPress: NoInfer<M>;
   onIntent?: NoInfer<M> | undefined;
+  /** The key of a picker opened by this action. */
+  pickerKey?: string | undefined;
   /** The screen's call to action: the button fills. One per screen. */
   primary?: boolean | undefined;
   /** Set when the button opens the card's content, such as an amount. */
@@ -30,6 +32,7 @@ const actionButton = <M>(h: Html.H<M>, action: ActionCardAction<M>) =>
     label: action.label,
     onPress: action.onPress,
     onIntent: action.onIntent,
+    pickerKey: action.pickerKey,
     loading: action.loading ?? false,
     disabled: action.disabled ?? false,
     testId: action.testId,

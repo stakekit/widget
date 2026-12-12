@@ -99,6 +99,32 @@ export const ReviewSummaryCases = sampleCases("ReviewSummary", {
     }),
   tokenBesideAmount: (h) =>
     ReviewSummary(h, { title: "Stake", amount: "1.5 ETH", token }),
+  checkingTransaction: (h) =>
+    ReviewSummary(h, {
+      title: "Stake",
+      amount: "1.5 ETH",
+      token,
+      destinationLoading: true,
+      facts: [{ label: "Wallet signatures", loading: true }],
+      fees: {
+        heading: "Fees",
+        rows: [{ label: "Network fee", loading: true }],
+      },
+    }),
+  withImpact: (h) =>
+    ReviewSummary(h, {
+      title: "Borrow",
+      amount: "500 USDC",
+      facts: [{ label: "Collateral", value: "1.5 ETH" }],
+      impact: {
+        heading: "After borrowing",
+        rows: [{ label: "Loan to value", value: "12% → 30%" }],
+      },
+      fees: {
+        heading: "Fees",
+        rows: [{ label: "Network fee", loading: true }],
+      },
+    }),
   loadingFees: (h) =>
     ReviewSummary(h, {
       title: "Stake",

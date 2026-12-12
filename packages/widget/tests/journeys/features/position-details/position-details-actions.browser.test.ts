@@ -136,9 +136,13 @@ describe("Position details actions", () => {
     await userEvent.click(amount);
     await userEvent.keyboard("{Control>}a{/Control}{Backspace}1");
     await expect.element(app.getByText(/^Network fee ≈/)).toBeInTheDocument();
+    // A one-token change would disappear if both balances read "1M".
+    const exitImpact = app.getByText("1,000,251 → 1,000,250 USDA");
+    await expect.element(exitImpact).toBeVisible();
 
     // Back to no amount, the line settles again.
     await userEvent.clear(amount);
+    await expect.element(exitImpact).not.toBeInTheDocument();
     await expect.element(app.getByText("Network fee —")).toBeInTheDocument();
 
     // The entry's line settles the same way without an amount.
@@ -147,45 +151,59 @@ describe("Position details actions", () => {
       .element(app.getByTestId("position-details-enter-amount"))
       .toBeInTheDocument();
     await expect.element(app.getByText("Network fee —")).toBeInTheDocument();
-
-    await app.unmount();
-  });
-
-  it("stakes more in the compact Layout: an amount, then Review", async ({
-    worker,
-  }) => {
-    const { account, customConnectors, yieldId, setUrl } = await setup(worker, {
-      editableAmounts: true,
-    });
-    setUrl({
-      accountId: account,
-      balanceId: "default",
-      yieldId,
-    });
-
-    const app = await mountWidget({}, { wallets: customConnectors });
-
-    // The compact page offers the same amount actions, the exit first.
-    const tabs = app.getByRole("tablist", { name: "Position actions" });
-    const withdraw = tabs.getByRole("tab", { name: "Withdraw", exact: true });
-    const deposit = tabs.getByRole("tab", { name: "Deposit", exact: true });
-    await expect.element(withdraw).toHaveAttribute("aria-selected", "true");
-    await expect.element(app.getByTestId("position-summary")).toBeVisible();
-
-    await userEvent.click(deposit);
-    const amount = app.getByTestId("position-details-enter-amount");
-    await expect.element(amount).toBeInTheDocument();
-
     await userEvent.click(app.getByRole("textbox", { name: "Amount" }));
-    await userEvent.keyboard("{Control>}a{/Control}{Backspace}1");
-    await userEvent.click(app.getByRole("button", { name: "Deposit" }));
-
-    // Review of the stake replaces the position page.
+    await userEvent.keyboard("1");
     await expect
-      .element(app.getByTestId("review-reward-rate"))
-      .toBeInTheDocument();
-    await expect.element(amount).not.toBeInTheDocument();
+      .element(app.getByText("1,000,251 → 1,000,252 USDA"))
+      .toBeVisible();
 
     await app.unmount();
   });
+
+  for (const layout of ["compact", "dashboard"] as const)
+    it(`${layout}: Back from Review restores the deposit and amount`, async ({
+      worker,
+    }) => {
+      const { account, customConnectors, yieldId, setUrl } = await setup(
+        worker,
+        {
+          editableAmounts: true,
+        }
+      );
+      setUrl({
+        accountId: account,
+        balanceId: "default",
+        yieldId,
+      });
+
+      const app = await mountWidget({ layout }, { wallets: customConnectors });
+
+      // The exit is offered first on a fresh visit.
+      const tabs = app.getByRole("tablist", { name: "Position actions" });
+      const withdraw = tabs.getByRole("tab", { name: "Withdraw", exact: true });
+      const deposit = tabs.getByRole("tab", { name: "Deposit", exact: true });
+      await expect.element(withdraw).toHaveAttribute("aria-selected", "true");
+      await expect.element(app.getByTestId("position-summary")).toBeVisible();
+
+      await userEvent.click(deposit);
+      const amount = app.getByTestId("position-details-enter-amount");
+      await expect.element(amount).toBeInTheDocument();
+
+      await userEvent.click(app.getByRole("textbox", { name: "Amount" }));
+      await userEvent.keyboard("{Control>}a{/Control}{Backspace}1");
+      await userEvent.click(app.getByRole("button", { name: "Deposit" }));
+
+      // Review of the stake replaces the position page.
+      await expect
+        .element(app.getByTestId("review-reward-rate"))
+        .toBeInTheDocument();
+      await expect.element(amount).not.toBeInTheDocument();
+
+      await userEvent.click(app.getByRole("button", { name: "Back" }));
+      await expect.element(deposit).toHaveAttribute("aria-selected", "true");
+      await expect
+        .element(app.getByRole("textbox", { name: "Amount" }))
+        .toHaveValue("1");
+      await app.unmount();
+    });
 });

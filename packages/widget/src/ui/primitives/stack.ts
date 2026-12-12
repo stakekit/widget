@@ -2,6 +2,10 @@ import * as stylex from "@stylexjs/stylex";
 import type { Html } from "effect/ui/html";
 
 import { sx } from "../sx.ts";
+import { color } from "../tokens/color.stylex.ts";
+import { splitMarker } from "../tokens/container.stylex.ts";
+import { layer } from "../tokens/layer.stylex.ts";
+import { space } from "../tokens/space.stylex.ts";
 import {
   type Align,
   alignStyles,
@@ -27,6 +31,8 @@ export type StackOptions = Readonly<{
   wrap?: boolean;
   /** Takes the remaining space in a parent row or column. */
   grow?: boolean;
+  /** Keep page actions above a software keyboard during amount entry. */
+  actionFooter?: boolean;
 }>;
 
 /**
@@ -43,6 +49,7 @@ export const Stack = <M>(
     justify = "start",
     wrap = false,
     grow = false,
+    actionFooter = false,
   }: StackOptions = {}
 ) =>
   h
@@ -56,6 +63,7 @@ export const Stack = <M>(
         justifyStyles[justify],
         wrap && styles.wrap,
         grow && flexItemStyles.grow,
+        actionFooter && styles.footer,
       ])
     );
 
@@ -69,4 +77,24 @@ const styles = stylex.create({
     minWidth: 0,
   },
   wrap: { flexWrap: "wrap" },
+  footer: {
+    paddingBlock: {
+      default: space[0],
+      [stylex.when.ancestor("[data-sk-keyboard]", splitMarker)]: space[12],
+    },
+    backgroundColor: {
+      default: "transparent",
+      [stylex.when.ancestor("[data-sk-keyboard]", splitMarker)]:
+        color.background,
+    },
+    insetBlockEnd: "var(--sk-keyboard-inset, auto)",
+    position: {
+      default: "static",
+      [stylex.when.ancestor("[data-sk-keyboard]", splitMarker)]: "sticky",
+    },
+    zIndex: {
+      default: "auto",
+      [stylex.when.ancestor("[data-sk-keyboard]", splitMarker)]: layer.sticky,
+    },
+  },
 });

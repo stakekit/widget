@@ -60,6 +60,14 @@ describe("Staking flow", () => {
       )
       .toBeInTheDocument();
 
+    // A new position starts at zero, not at the wallet's AVAX balance or
+    // the amount of sAVAX the provider returns.
+    await expect.element(app.getByText("0 → 0.1 AVAX")).toBeVisible();
+    expect(app.getByText("0.1 sAVAX").query()).toBeNull();
+    await expect
+      .element(app.getByText("Withdrawals are currently available."))
+      .toBeVisible();
+
     await expect
       .element(
         app

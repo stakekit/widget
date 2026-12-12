@@ -92,7 +92,10 @@ export const EarnPositionListItem = <M>(
         onPress: onOpen,
         onIntent,
       },
-      leading: TokenAvatar(h, logo),
+      leading: TokenAvatar(h, {
+        ...logo,
+        key: `earn:${item.integrationId}:${item.balanceId}`,
+      }),
       title: row.title,
       subtitle: row.subtitle,
       status: row.status,
@@ -145,7 +148,10 @@ export const BorrowPositionListItem = <M>(
         onPress: onOpen,
         onIntent,
       },
-      leading: TokenAvatar(h, tokenLogo(configuration, row.headerToken)),
+      leading: TokenAvatar(h, {
+        ...tokenLogo(configuration, row.headerToken),
+        key: `borrow:${position.id}`,
+      }),
       title: row.title,
       subtitle: row.subtitle,
       status: row.status,

@@ -115,6 +115,26 @@ describe("Borrow Flow Session", () => {
     })
   );
 
+  it.effect(
+    "does not create or hand off an action for the previous wallet while Review leaves",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* flowAt(review);
+        s.send(BorrowFlowMessage.PressedConfirm())
+          .keepPending(CreateBorrowAction)
+          .props({ route: review, owner: null })
+          .resolve(CreateBorrowAction, created)
+          .expectNone();
+        assert.isNull(s.model.handoff);
+
+        const disconnected = yield* flowAt(review);
+        disconnected
+          .props({ route: review, owner: null })
+          .send(BorrowFlowMessage.PressedConfirm())
+          .expectNone();
+      })
+  );
+
   it.effect("refuses another confirmation while the Handoff is held", () =>
     Effect.gen(function* () {
       const s = yield* flowAt(review);

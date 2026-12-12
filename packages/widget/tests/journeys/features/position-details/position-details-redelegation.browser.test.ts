@@ -261,6 +261,10 @@ describe("Changing validator", () => {
       )
       .toHaveValue("");
     expect(reopened.getByText("Figment").query()).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(app.getByRole("button", { name: "Change validator" }))
+      .toHaveFocus();
 
     await app.unmount();
   });

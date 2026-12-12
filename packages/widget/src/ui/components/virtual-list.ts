@@ -56,11 +56,24 @@ type OptionElement<M> = Html.Element<
   "div"
 >;
 
+/** The first visible row and how far its top has scrolled out of view. */
+type ListAnchor = Readonly<{ key: string; offset: number }>;
+
 type ListOrListbox<M, T> =
   | Readonly<{
       listRole?: "list";
-      /** `index` counts items across groups; group titles do not count. */
-      renderItem: (item: T, index: number) => View.Input<M>;
+      /**
+       * `index` counts items across groups; group titles do not count.
+       * With `restore`, each row can carry the current place when pressed,
+       * without sending every scroll through the page that owns the list.
+       */
+      renderItem: (
+        item: T,
+        index: number,
+        anchor: ListAnchor | null
+      ) => View.Input<M>;
+      /** Track the place, starting at this row on mount; null starts at the top. */
+      restore?: ListAnchor | null;
       renderOption?: never;
       multiselectable?: never;
     }>
@@ -70,6 +83,7 @@ type ListOrListbox<M, T> =
        * keeps the keyboard, so the scrolling region is no tab stop.
        */
       listRole: "listbox";
+      restore?: never;
       /** The option's own element, with the `option` role. */
       renderOption: (item: T, index: number) => OptionElement<M>;
       renderItem?: never;
@@ -296,6 +310,7 @@ const groupHeader = <M>(
 const PositionMessage = UiSchema.TaggedEnum({
   Scrolled: {
     first: Schema.Number,
+    firstOffset: Schema.Number,
     last: Schema.Number,
     scrolling: Schema.Boolean,
   },
@@ -320,33 +335,35 @@ const VirtualListPosition = Html.component({
   }),
   model: Schema.Struct({
     first: Schema.NullOr(Schema.Number),
+    firstOffset: Schema.Number,
     actionPlaces: RowActionPlaces,
   }),
   message: PositionMessage,
   events: PositionEvents,
 }).make({
-  init: () => ({ first: null, actionPlaces: [] }),
+  init: () => ({ first: null, firstOffset: 0, actionPlaces: [] }),
   update: {
-    Scrolled: ($, { first, last, scrolling }) =>
+    Scrolled: ($, { first, firstOffset, last, scrolling }) =>
       // Once a scroll to the end comes to rest, so one scroll asks once.
       $.props.endable &&
       !scrolling &&
       $.props.rows > 0 &&
       last >= $.props.rows - 1
-        ? $.evolve({ first }).emit(PositionEvents.EndReached())
-        : $.evolve({ first }),
+        ? $.evolve({ first, firstOffset }).emit(PositionEvents.EndReached())
+        : $.evolve({ first, firstOffset }),
     PlacedActions: ($, { places }) => $.evolve({ actionPlaces: places }),
   },
   parts: (p, model) =>
     p.child(KitVirtualList, {
       props: p.props.list,
       onEmit: {
-        Scrolled: ({ first, last, scrolling }) =>
-          PositionMessage.Scrolled({ first, last, scrolling }),
+        Scrolled: ({ first, firstOffset, last, scrolling }) =>
+          PositionMessage.Scrolled({ first, firstOffset, last, scrolling }),
       },
       parts: (list) => ({
         ...list,
         first: model.first,
+        firstOffset: model.firstOffset,
         /** Where each row's control draws. */
         actionPlaces: model.actionPlaces,
         /** The action layer, whose controls it keeps over their anchors. */
@@ -382,6 +399,7 @@ export const VirtualList = <M, T>(
     maxHeight,
     grow = false,
     activeIndex,
+    restore,
     listId,
     onEndReached,
     hasMore = false,
@@ -413,15 +431,17 @@ export const VirtualList = <M, T>(
         overscan: 8,
         // While more may load, the set's size is unknown.
         ...(hasMore ? { setSize: -1 } : {}),
-        ...(activeRow < 0
-          ? {}
-          : {
-              scrollTo: {
-                target: { _tag: "Index", index: activeRow },
-                align: "nearest",
-                id: activeRow,
-              },
-            }),
+        ...(restore === undefined ? {} : { trackScroll: true }),
+        ...(restore
+          ? { scrollTo: { target: { _tag: "Key", ...restore } } }
+          : {}),
+        ...(activeRow >= 0 && {
+          scrollTo: {
+            target: { _tag: "Index", index: activeRow },
+            align: "nearest",
+            id: activeRow,
+          },
+        }),
         ...(listbox ? { scrollContainer: "nearest" } : {}),
       },
     },
@@ -443,6 +463,15 @@ export const VirtualList = <M, T>(
         maxHeight && grow && growBasisStyles[maxHeight],
         renderActions !== undefined && styles.withActions,
       ]);
+      const first = list.first;
+      const firstRow =
+        restore !== undefined && first !== null && !list.atStart
+          ? rows[first]
+          : undefined;
+      const anchor =
+        firstRow === undefined
+          ? null
+          : { key: firstRow.key, offset: list.firstOffset };
       const listElement = list
         .list(
           h.div
@@ -488,7 +517,7 @@ export const VirtualList = <M, T>(
               .children(
                 row.kind === "header"
                   ? groupHeader(h, row.group, "row")
-                  : options.renderItem?.(row.item, row.index)
+                  : options.renderItem?.(row.item, row.index, anchor)
               );
           })
         );
@@ -508,7 +537,6 @@ export const VirtualList = <M, T>(
       // drawn apart from the rows: the kit reads where each row is drawn,
       // and a row stuck to the top is drawn off its place. Its own row is
       // the announced one. At the start the first title is in its place.
-      const first = list.first;
       const pinnedRow =
         sticky && first !== null && !list.atStart
           ? rows[headers.findLast((index) => index <= first) ?? -1]

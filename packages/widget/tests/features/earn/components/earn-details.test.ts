@@ -9,7 +9,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { WidgetInstanceState } from "../../../../src/app/widget-instance.ts";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import { UtcDateTimeFromString } from "../../../../src/domain/finance/scalars.ts";
-import type { YieldId } from "../../../../src/domain/identity/identifiers.ts";
+import type { HistoryPeriod } from "../../../../src/domain/portfolio/models.ts";
 import { EarnDetails } from "../../../../src/features/earn/components/earn-details.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { CampaignDetailsRequest } from "../../../../src/layouts/shell-owners.ts";
@@ -18,6 +18,7 @@ import {
   YieldRewardRateHistory,
   YieldTvlHistory,
 } from "../../../../src/queries/yield-insights/yield-insights.ts";
+import type { YieldResourceSource } from "../../../../src/services/api/resource-sources.ts";
 import { WidgetConfigService } from "../../../../src/services/config/widget-config.ts";
 import { GeoBlockService } from "../../../../src/services/geoblocking.ts";
 import {
@@ -27,16 +28,24 @@ import {
 import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
 import { instanceSeed } from "../../../support/instance-seed.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
-import { queryTestLayer } from "../../../support/queries.ts";
+import {
+  queryTestLayer,
+  unreachable,
+  yieldResourceSourceLayer,
+} from "../../../support/queries.ts";
 
-const yieldDto = yieldApiYieldFixture();
+const yieldDto = yieldApiYieldFixture({ rewardRate: { total: "0.021" } });
 const start = Schema.decodeSync(UtcDateTimeFromString)(
   "2026-06-01T00:00:00.000Z"
 );
-const history = (rates: ReadonlyArray<string>) => ({
+const history = (
+  rates: ReadonlyArray<string>,
+  period: HistoryPeriod = "90d"
+) => ({
   yieldId: yieldDto.id,
+  period,
   from: start,
-  to: DateTime.add(start, { days: rates.length - 1 }),
+  to: DateTime.add(start, { days: Math.max(0, rates.length - 1) }),
   items: rates.map((rate, index) => ({
     rewardRate: exactDecimal(rate),
     timestamp: DateTime.add(start, { days: index }),
@@ -52,8 +61,11 @@ const drawnRateChart = Locator.and(
   Locator.attr("aria-busy", "false")
 );
 
-/** The details of a staking Yield, its reward-rate history on 90 days. */
-const details = () =>
+const rateImage = HtmlLocator.role("img", { name: "APY history" });
+const showAll = HtmlLocator.role("button", { name: "Show all APY history" });
+const retry = HtmlLocator.role("button", { name: "Retry APY history" });
+
+const pendingDetails = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(EarnDetails, {
       yieldDto,
@@ -62,8 +74,14 @@ const details = () =>
     });
     return s
       .shared(WidgetInstanceKey, yield* instanceShare())
-      .keepPending("campaigns")
-      .keepPending("tvlHistory")
+      .keepPending("campaigns");
+  });
+
+/** The details of a staking Yield, its reward-rate history on 90 days. */
+const details = () =>
+  Effect.gen(function* () {
+    const s = yield* pendingDetails();
+    return s
       .loaded("rateHistory", history(["0.04", "0.05"]))
       .expect(dimmed)
       .toBeAbsent();
@@ -91,7 +109,7 @@ describe("Earn details history charts", () => {
           .expect(dimmed)
           .toExist()
           // Its points arrive, and the dimming stays its minimum.
-          .loaded("rateHistory", history(["0.03", "0.04", "0.05"]))
+          .loaded("rateHistory", history(["0.03", "0.04", "0.05"], "1y"))
           .expect(dimmed)
           .toExist()
           .subscription(busyKey("min-visible", "1y"), {
@@ -103,11 +121,130 @@ describe("Earn details history charts", () => {
       })
   );
 
+  it.effect(
+    "collapses a yield without history but keeps its current metrics",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* pendingDetails();
+        s.loaded("rateHistory", history([]))
+          .loaded("allRates", history(["0.15"], "all"))
+          .expect(rateImage)
+          .toBeAbsent()
+          .expect(showAll)
+          .toBeAbsent()
+          .expect(Locator.text("2.10%"))
+          .toExist()
+          .expect(Locator.text("15.00%"))
+          .toBeAbsent();
+      })
+  );
+
+  it.effect(
+    "offers all history without drawing it on an empty default range",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* pendingDetails();
+        const older = history(["0.1", "0.15"], "all");
+        s.loaded("rateHistory", history([]))
+          .loaded("allRates", older)
+          .expect(rateImage)
+          .toBeAbsent()
+          .expect(Locator.text("15.00%"))
+          .toBeAbsent()
+          .click(showAll)
+          .loaded("rateHistory", older)
+          .expect(drawnRateChart)
+          .toExist()
+          .expect(Locator.text("15.00%"))
+          .toExist()
+          .expect(showAll)
+          .toBeAbsent();
+      })
+  );
+
+  it.effect("keeps an empty range recoverable without a blank plot", () =>
+    Effect.gen(function* () {
+      const s = yield* details();
+      s.childEmit(ToggleGroup, "rate-history-period", {
+        _tag: "Toggled",
+        value: ["30d"],
+      })
+        .loaded("rateHistory", history(["0.15"], "30d"))
+        .expect(rateImage)
+        .toBeAbsent()
+        .expect(showAll)
+        .toExist()
+        .expect(Locator.text("15.00%"))
+        .toBeAbsent();
+    })
+  );
+
+  it.effect(
+    "keeps the line during a background read and offers retry on failure",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* details();
+        s.loaded("rateHistory", history(["0.04", "0.05"]), { waiting: true })
+          .subscription(busyKey("show-after", "90d"), {
+            _tag: "BusyOutlived",
+            chart: "rate",
+            key: "90d",
+          })
+          .expect(Locator.and(rateImage, dimmed))
+          .toExist()
+          .expect(Locator.text("5.00%"))
+          .toExist()
+          .loadFailed("rateHistory", unreachable("yield-reward-rate-history"))
+          .expect(drawnRateChart)
+          .toExist()
+          .expect(retry)
+          .toExist();
+      })
+  );
+
+  it.effect(
+    "drops another yield’s previous points while the new chart loads",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* details();
+        s.props({ yieldDto: other, selectedValidators: [], loading: false })
+          .keepPending("rateHistory")
+          .expect(Locator.and(rateImage, dimmed))
+          .toExist()
+          .expect(Locator.text("5.00%"))
+          .toBeAbsent();
+      })
+  );
+
+  it.effect("keeps a TVL error and its retry local to that chart", () =>
+    Effect.gen(function* () {
+      const vault = {
+        ...yieldDto,
+        mechanics: { ...yieldDto.mechanics, type: "vault" as const },
+      };
+      const s = yield* HtmlScene.make(EarnDetails, {
+        yieldDto: vault,
+        selectedValidators: [],
+        loading: false,
+      });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .keepPending("campaigns")
+        .loaded("rateHistory", history(["0.04", "0.05"]))
+        .loadFailed("tvlHistory", unreachable("yield-tvl-history"))
+        .expect(HtmlLocator.role("button", { name: "Retry TVL history" }))
+        .toExist()
+        .expect(retry)
+        .toBeAbsent()
+        .expect(drawnRateChart)
+        .toExist();
+    })
+  );
+
   it.effect("never dims a chart whose load ended within the delay", () =>
     Effect.gen(function* () {
       const s = yield* details();
       s.childEmit(ToggleGroup, "rate-history-period", toYear)
-        .loaded("rateHistory", history(["0.03", "0.04"]))
+        .loaded("rateHistory", history(["0.03", "0.04"], "1y"))
         .expect(dimmed)
         .toBeAbsent();
     })
@@ -148,13 +285,18 @@ describe("Earn details view states", () => {
       const s = yield* details();
       s.expect(Locator.text("Ethereum Staking"))
         .toExist()
-        .expect(Locator.text("Redemption time", { exact: true }))
+        .expect(Locator.text("Withdrawal", { exact: true }))
+        .toExist()
+        .expect(Locator.text("Available", { exact: true }))
         .toExist();
     })
   );
 });
 
-const other = yieldApiYieldFixture({ id: "other-yield" });
+const other = yieldApiYieldFixture({
+  id: "other-yield",
+  rewardRate: { total: "0.03" },
+});
 
 const SwitcherMessage = UiSchema.TaggedEnum({
   Picked: { first: Schema.Boolean },
@@ -206,23 +348,62 @@ const switcher = Effect.gen(function* () {
   return yield* HtmlPlay.make(App, {});
 });
 
-const historyQueries = queryTestLayer(
-  Layer.mergeAll(
-    YieldRewardRateHistory.toLayer(
-      Effect.succeed(({ yieldId }: { yieldId: YieldId }) =>
-        Effect.succeed({ ...history(["0.04", "0.05"]), yieldId })
-      )
-    ),
-    YieldTvlHistory.toLayer(
-      Effect.succeed(({ yieldId }: { yieldId: YieldId }) =>
-        Effect.succeed({ yieldId, from: start, to: start, items: [] })
-      )
-    ),
-    ProjectCampaigns.toLayer(Effect.succeed(() => Effect.succeed([])))
-  )
-).pipe(Layer.provideMerge(TestHost.layer()));
+const historyQueries = (
+  getRewardRateHistory: YieldResourceSource["Service"]["getRewardRateHistory"] = ({
+    yieldId,
+  }) => Effect.succeed({ ...history(["0.04", "0.05"]), yieldId })
+) =>
+  queryTestLayer(
+    Layer.mergeAll(
+      YieldRewardRateHistory.layer,
+      YieldTvlHistory.layer,
+      ProjectCampaigns.toLayer(Effect.succeed(() => Effect.succeed([])))
+    ).pipe(Layer.provide(yieldResourceSourceLayer({ getRewardRateHistory })))
+  ).pipe(Layer.provideMerge(TestHost.layer()));
 
 describe("Earn details history reads", () => {
+  it.effect(
+    "retries a failed all-time check without plotting it as three months",
+    () => {
+      let offline = true;
+      const queries = historyQueries(({ period }) => {
+        if (period !== "all") return Effect.succeed(history([]));
+        if (offline)
+          return Effect.fail(unreachable("yield-reward-rate-history"));
+        return Effect.succeed(history(["0.04", "0.05"], "all"));
+      });
+      return Effect.gen(function* () {
+        const play = yield* switcher;
+        yield* TestHost.settle;
+        offline = false;
+        yield* play.click(retry);
+        yield* TestHost.settle;
+        yield* play.expect(rateImage).toBeAbsent();
+        yield* play.click(showAll);
+        yield* TestHost.settle;
+        yield* play.expect(drawnRateChart).toExist();
+      }).pipe(Effect.provide(queries), Effect.scoped);
+    }
+  );
+
+  it.effect("retries the failed history and restores the plot in place", () => {
+    let attempts = 0;
+    const queries = historyQueries(() =>
+      ++attempts === 1
+        ? Effect.fail(unreachable("yield-reward-rate-history"))
+        : Effect.succeed(history(["0.04", "0.05"]))
+    );
+    return Effect.gen(function* () {
+      const play = yield* switcher;
+      yield* TestHost.settle;
+      yield* play.expect(rateImage).toBeAbsent();
+      yield* play.click(retry);
+      yield* TestHost.settle;
+      yield* play.expect(drawnRateChart).toExist();
+      yield* play.expect(retry).toBeAbsent();
+    }).pipe(Effect.provide(queries), Effect.scoped);
+  });
+
   it.effect(
     "draws a Yield's chart again on returning to it, its history already read",
     () =>
@@ -238,6 +419,6 @@ describe("Earn details history reads", () => {
         yield* play.click(HtmlLocator.role("button", { name: "First" }));
         yield* TestHost.settle;
         yield* play.expect(drawnRateChart).toExist();
-      }).pipe(Effect.provide(historyQueries), Effect.scoped)
+      }).pipe(Effect.provide(historyQueries()), Effect.scoped)
   );
 });

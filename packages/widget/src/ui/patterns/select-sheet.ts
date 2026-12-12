@@ -106,7 +106,7 @@ type Selection =
 export type SelectSheetOptions<M> = OptionsOrGroups<M> &
   Selection &
   Readonly<{
-    /** Tells two sheets under one parent apart. */
+    /** Pairs this sheet with its trigger's `pickerKey` under the same parent. */
     key?: string;
     /** Names the sheet, such as "Select a token". */
     title: string;
@@ -699,6 +699,7 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
       return Modal(h, {
         key: `${key}:modal`,
         props: {
+          id: h.id(key),
           open,
           suspended,
           title,

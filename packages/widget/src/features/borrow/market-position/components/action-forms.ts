@@ -7,29 +7,20 @@ import { toBorrowNetworkToken } from "../../../../domain/borrow/token.ts";
 import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import {
-  formatFigureChange,
   formatTokenAmount,
   formatUsd,
-  unavailableFigure,
-  withFigureUnit,
 } from "../../../../shared/lib/number-format.ts";
 import {
   Card,
   Checkbox,
-  DetailList,
-  DetailRow,
-  Divider,
+  DetailRows,
   Notice,
   PickerTrigger,
   SelectSheet,
   Stack,
   Text,
 } from "../../../../ui/index.ts";
-import { formatLtv } from "../../../borrow-presentation/index.ts";
-import {
-  riskValueTone,
-  toLtvMeter,
-} from "../../../borrow-transaction-flow/index.ts";
+import { getBorrowImpact } from "../../../borrow-transaction-flow/index.ts";
 import { tokenLogo } from "../../../widget-instance/index.ts";
 import { PageCtaButton } from "../../../widget-shell/views.ts";
 import type {
@@ -38,7 +29,6 @@ import type {
 } from "../../action-preparation/index.ts";
 import { borrowAmountField } from "../../amount-input/views.ts";
 import type {
-  BorrowActionFormRisk,
   BorrowPositionActionFormWarning,
   BorrowRepayFormView,
   BorrowWithdrawFormView,
@@ -52,43 +42,34 @@ const warningTranslationKeys = {
   withdrawLtv: "borrow.position_details.validation.withdraw_ltv",
 } as const satisfies Record<BorrowPositionActionFormWarning, string>;
 
-/**
- * The LTV before and after the action, in the band of the risk it leaves,
- * with a meter of the projected LTV.
- */
-const ltvTransitionRow = <M>(
+/** The same estimate and risk band as Review, or what the form still needs. */
+const actionImpact = <M>(
   h: Html.H<M>,
-  { t, language }: Translator,
-  {
-    currentLtv,
-    projectedLtv,
-    projectedRisk,
-  }: Readonly<{
-    currentLtv: BigNumber | null;
-    projectedLtv: BigNumber | null;
-    projectedRisk: BorrowActionFormRisk;
-  }>
+  { t, language: locale }: Translator,
+  { preparation, amount }: BorrowRepayFormView | BorrowWithdrawFormView
 ) => {
-  const value = formatFigureChange(
-    formatLtv,
-    projectedLtv === null ? null : { before: currentLtv, after: projectedLtv },
-    language
+  if (preparation._tag === "Idle") {
+    const reason = () => {
+      if (amount.gt(0)) return t("borrow.amount_too_small");
+      return preparation.projection._tag === "Repay"
+        ? t("borrow.enter_repayment")
+        : t("borrow.enter_withdrawal");
+    };
+    return Text(h, { as: "p", variant: "caption", tone: "muted" }).children(
+      reason()
+    );
+  }
+  const impact = getBorrowImpact({
+    summary: preparation.review.summary,
+    locale,
+    t,
+  });
+  return Card(h, { padding: 16 }).children(
+    Stack(h, { gap: 12 }).children(
+      Text(h, { as: "h3", variant: "heading" }).children(impact.heading),
+      DetailRows(h, { rows: impact.rows })
+    )
   );
-  if (value === null || projectedLtv === null) return null;
-  return DetailRow(h, {
-    label: t("borrow.form.ltv_ratio"),
-    value,
-    tone: riskValueTone(projectedRisk.band),
-    meter:
-      projectedRisk.band === null
-        ? undefined
-        : toLtvMeter({
-            locale: language,
-            ltv: projectedLtv,
-            maxLtv: projectedRisk.maxLtv,
-            t,
-          }),
-  }).key("ltv");
 };
 
 /**
@@ -127,7 +108,10 @@ const actionAmount = <M>(
     label: options.translator.t("shared.amount"),
     onAmountChange: options.onAmountChange,
     max: options.max,
-    usdValue: options.usdValue,
+    usdValue:
+      options.amount.gt(0) && !options.usdValue.gt(0)
+        ? undefined
+        : options.usdValue,
     warning:
       options.warning === null
         ? null
@@ -169,37 +153,21 @@ export const repayActionForm = <M>(
       warning: view.warning,
     }),
     Card(h, { padding: 16 }).children(
-      Stack(h, { gap: 12 }).children(
-        Checkbox(h, {
-          key: "repay-all",
-          checked: view.repayAll,
-          onChange: options.onRepayAllChange,
-          label: Stack(h, { as: "span", gap: 2 }).children(
-            Text(h, { weight: "semibold" }).children(
-              t("borrow.position_details.repay_full")
-            ),
-            Text(h, { variant: "caption", tone: "muted" }).children(
-              t("borrow.position_details.repay_full_description")
-            )
+      Checkbox(h, {
+        key: "repay-all",
+        checked: view.repayAll,
+        onChange: options.onRepayAllChange,
+        label: Stack(h, { as: "span", gap: 2 }).children(
+          Text(h, { weight: "semibold" }).children(
+            t("borrow.position_details.repay_full")
           ),
-        }),
-        Divider(h),
-        DetailList(h).children(
-          ltvTransitionRow(h, translator, view),
-          DetailRow(h, {
-            label: t("borrow.form.loan"),
-            value: withFigureUnit(
-              formatFigureChange(
-                (amount, locale) => formatTokenAmount(amount, locale, "up"),
-                { before: debtBalance.balance, after: view.remainingDebt },
-                language
-              ),
-              debtBalance.tokenSymbol
-            ),
-          }).key("loan")
-        )
-      )
+          Text(h, { variant: "caption", tone: "muted" }).children(
+            t("borrow.position_details.repay_full_description")
+          )
+        ),
+      })
     ),
+    actionImpact(h, translator, view),
     PageCtaButton(h, {
       cta: {
         disabled: !view.canSubmit,
@@ -246,6 +214,7 @@ const withdrawTokenSelect = <M>(
   return [
     PickerTrigger(h, {
       testId: "borrow-withdraw-token-select",
+      pickerKey: "borrow-withdraw-token-select",
       label: selectedToken.collateralToken.token.symbol,
       logo: logoOf(selectedToken),
       onPress: sheet.onOpen,
@@ -316,7 +285,7 @@ export const withdrawActionForm = <M>(
         symbol: selectedToken.supplyBalance.tokenSymbol,
       }),
       onAmountChange: options.onAmountChange,
-      max: options.onMax,
+      max: selectedToken.availableAmount.gt(0) ? options.onMax : undefined,
       tokenSelector:
         context.tokens.length > 1
           ? withdrawTokenSelect(h, {
@@ -331,23 +300,7 @@ export const withdrawActionForm = <M>(
       usdValue: view.withdrawUsd,
       warning: view.warning,
     }),
-    Card(h, { padding: 16 }).children(
-      DetailList(h).children(
-        ltvTransitionRow(h, translator, view),
-        DetailRow(h, {
-          label: t("borrow.form.collateral_value"),
-          value:
-            formatFigureChange(
-              formatUsd,
-              {
-                before: view.currentCollateralUsd,
-                after: view.projectedCollateralUsd,
-              },
-              language
-            ) ?? unavailableFigure,
-        }).key("collateral-value")
-      )
-    ),
+    actionImpact(h, translator, view),
     view.riskBlock &&
       Notice(h, {
         tone: "danger",

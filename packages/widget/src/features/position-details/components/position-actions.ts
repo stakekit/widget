@@ -9,7 +9,7 @@
  * hands its Review the intake it built, in Review's search: the page only
  * navigates; the flow previews and runs it.
  */
-import { DateTime, Option, Schema, Predicate } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { toLowerCase } from "effect/String";
 import { Command, Component, Route, Router, UiSchema } from "effect/ui";
@@ -44,7 +44,7 @@ import {
   BalanceDataKey,
   getBalanceValidators,
 } from "../../../domain/portfolio/positions.ts";
-import { Token, tokenString } from "../../../domain/token/token.ts";
+import { tokenString } from "../../../domain/token/token.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
 import {
   type ApiInputReadError,
@@ -99,6 +99,7 @@ import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageCtaButton, type PageCta } from "../../widget-shell/views.ts";
 import {
+  blockerLabel,
   getNetworkFeeEstimate,
   getNetworkFeeNotes,
   inPolicyOrder,
@@ -125,6 +126,7 @@ import {
   KycVerificationModal,
   MetaInfo,
   OpenKycVerification,
+  YieldImpact,
 } from "../../yield-summary/views.ts";
 import {
   intakeCampaignStanding,
@@ -145,7 +147,6 @@ import {
   resolvePositionDetailsAmountActions,
 } from "../model/hub.ts";
 import {
-  PendingActionAmount,
   pendingActionCards,
   pendingActionDecision,
   deepLinkedValidatorSelection,
@@ -155,6 +156,7 @@ import {
   toggleValidator,
   ValidatorSelection,
 } from "../model/pending-actions.ts";
+import { PositionForms } from "../model/position-draft.ts";
 import {
   emptyPositionEnterForm,
   positionEnter,
@@ -162,11 +164,7 @@ import {
   positionEnterSimulations,
   type PositionEnterInput,
 } from "../model/position-enter.ts";
-import {
-  emptyPositionExitForm,
-  type PositionExitBlocker,
-  positionExit,
-} from "../model/position-exit.ts";
+import { emptyPositionExitForm, positionExit } from "../model/position-exit.ts";
 import { getPricedFiat } from "../model/priced-fiat.ts";
 import {
   exitReviewIntake,
@@ -177,6 +175,10 @@ import {
   positionDetailsSources,
   walletScope,
 } from "./position-details-source.ts";
+import {
+  ChangedPositionDraft,
+  PositionDraftKey,
+} from "./position-draft-key.ts";
 
 /** Where the actions go: the Review of the flow each one starts. */
 const PositionActionRoute = Route.union({
@@ -236,33 +238,11 @@ const PositionActionsEvents = UiSchema.TaggedEnum({
   PressedReveal: {},
 });
 
-const ExitFormSchema = Schema.Struct({
-  amount: Schema.String,
-  useMax: Schema.Boolean,
-  receiveToken: Schema.NullOr(TokenAddress),
-  submitted: Schema.Boolean,
-});
-
-const EnterFormSchema = Schema.Struct({
-  amount: Schema.NullOr(Schema.String),
-  useMax: Schema.Boolean,
-  token: Schema.NullOr(Token),
-  tronResource: Schema.NullOr(TronResource),
-  submitted: Schema.Boolean,
-});
-
 const PositionActionsModel = Schema.Struct({
-  /** The presentation clock, as the page ticks it. */
   now: Schema.NullOr(Schema.DateTimeUtc),
-  /**
-   * The amount action chosen; null opens on the first, the exit. It resets
-   * when the page mounts again after a flow.
-   */
-  chosen: Schema.NullOr(Schema.Literals(["enter", "exit"])),
-  exit: ExitFormSchema,
+  ...PositionForms.fields,
   receiveTokensOpen: Schema.Boolean,
   receiveTokenSearch: Schema.String,
-  enter: EnterFormSchema,
   enterTokensOpen: Schema.Boolean,
   tronOpen: Schema.Boolean,
   /** Where revealing a confidential entry token's balance stands. */
@@ -270,10 +250,6 @@ const PositionActionsModel = Schema.Struct({
   /** The entry token's balance shows at full precision. */
   balanceExpanded: Schema.Boolean,
   kycVerificationOpen: Schema.Boolean,
-  /** Amounts entered for pending actions. */
-  pendingAmounts: Schema.Array(PendingActionAmount),
-  /** The pending action whose amount is open in its card. */
-  openedOffer: Schema.NullOr(Schema.String),
   /**
    * The validator selection the user opened or changed; while `explicit` is
    * false, a deep-linked selection (`selectValidator`) shows instead.
@@ -295,6 +271,7 @@ const PositionActionsProps = Schema.Struct({
   balanceId: BalanceDataKey,
   /** In a split pane, only the selected amount form transitions. */
   transitionTabs: Schema.Boolean,
+  draft: Schema.optional(PositionForms),
   /** The page's presentation clock; null until it first ticked. */
   now: Schema.NullOr(Schema.DateTimeUtc),
   /** A deep-linked pending action whose validators are to be chosen. */
@@ -784,6 +761,7 @@ const initialModel = (props: Props): PositionActionsModel => ({
   kycVerificationOpen: false,
   pendingAmounts: [],
   openedOffer: null,
+  ...props.draft,
   selection: null,
   explicit: false,
   validatorSearch: "",
@@ -805,6 +783,29 @@ const positionActionsOnPropsChange = (props: Props, previous: Props) =>
 const positionActionsUpdate = positionActions.update(($, message) => {
   const current: Current & Readonly<{ queries: ValidatorQueries }> = $;
   const params = positionParams($.props);
+
+  const changeForm = (fields: Partial<typeof PositionForms.Type>) => {
+    const next = $.evolve(fields);
+    const owner = walletScope($.reads.wallet);
+    if (owner === null) return next;
+    const { chosen, enter, exit, pendingAmounts, openedOffer } = next.model;
+    return next.send(
+      PositionDraftKey,
+      ChangedPositionDraft.make({
+        draft: {
+          ...params,
+          owner: walletScopeOwnerArgs(owner),
+          forms: {
+            chosen,
+            enter: enter.submitted ? { ...enter, submitted: false } : enter,
+            exit: exit.submitted ? { ...exit, submitted: false } : exit,
+            pendingAmounts,
+            openedOffer,
+          },
+        },
+      })
+    );
+  };
 
   /**
    * Starts a pending action, or opens the validators it needs chosen;
@@ -906,15 +907,15 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     case "Ticked":
       return $.evolve({ now: message.now });
     case "SelectedAction":
-      return $.evolve({ chosen: message.action });
+      return changeForm({ chosen: message.action });
     case "ApproachedPage":
       return $.send(PageIntentKey, message);
     case "ChangedExitAmount":
-      return $.evolve({
+      return changeForm({
         exit: { ...$.model.exit, amount: message.value, useMax: false },
       });
     case "PressedExitMax":
-      return $.evolve({ exit: { ...$.model.exit, useMax: true } }).run(
+      return changeForm({ exit: { ...$.model.exit, useMax: true } }).run(
         trackEvent("Position details page max clicked", {
           yieldId: $.props.integrationId,
         })
@@ -950,22 +951,23 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     case "SearchedReceiveTokens":
       return $.evolve({ receiveTokenSearch: message.value });
     case "SelectedReceiveToken":
-      return $.evolve({
+      return changeForm({
         exit: { ...$.model.exit, receiveToken: message.address },
+      }).evolve({
         receiveTokensOpen: false,
         receiveTokenSearch: "",
       });
     case "PressedReveal":
       return $.emit(PositionActionsEvents.PressedReveal());
     case "ChangedEnterAmount":
-      return $.evolve({
+      return changeForm({
         enter: { ...$.model.enter, amount: message.value, useMax: false },
       });
     case "PressedEnterMax": {
       const max = enterOf(current)?.maxAmount ?? null;
       return max === null
         ? $.model
-        : $.evolve({
+        : changeForm({
             enter: { ...$.model.enter, amount: max.toString(10), useMax: true },
           }).run(
             trackEvent("Position details page max clicked", {
@@ -978,7 +980,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       const min = enter?.minAmount ?? null;
       return enter === null || !enter.canFillMin || min === null
         ? $.model
-        : $.evolve({
+        : changeForm({
             enter: {
               ...$.model.enter,
               amount: min.toString(10),
@@ -1001,23 +1003,21 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       // An amount in the previous token means nothing in the new one.
       return option === undefined
         ? $.evolve({ enterTokensOpen: false })
-        : $.evolve({
-            enterTokensOpen: false,
+        : changeForm({
             enter: {
               ...$.model.enter,
               amount: null,
               useMax: false,
               token: option.token,
             },
-          });
+          }).evolve({ enterTokensOpen: false });
     }
     case "ChangedTronOpen":
       return $.evolve({ tronOpen: message.open });
     case "SelectedTronResource":
-      return $.evolve({
-        tronOpen: false,
+      return changeForm({
         enter: { ...$.model.enter, tronResource: message.value },
-      });
+      }).evolve({ tronOpen: false });
     case "PressedEnter": {
       const enter = enterOf(current);
       const network = $.reads.wallet.connection.network;
@@ -1091,12 +1091,12 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     case "ClosedKycVerification":
       return checkKyc($.evolve({ kycVerificationOpen: false }));
     case "ToggledPendingAmount":
-      return $.evolve({
+      return changeForm({
         openedOffer:
           $.model.openedOffer === message.offerId ? null : message.offerId,
       });
     case "ChangedPendingAmount":
-      return $.evolve({
+      return changeForm({
         pendingAmounts: enterPendingActionAmount({
           amount: message.value,
           amounts: $.model.pendingAmounts,
@@ -1167,26 +1167,6 @@ const positionActionsUpdate = positionActions.update(($, message) => {
 /** The tint of the card the page leads with. */
 const leadTone = { primary: "accent", warning: "warning" } as const;
 
-/** A disabled exit says what to do next in place of the verb, as Stake does. */
-const exitBlockerLabel = (
-  blocker: PositionExitBlocker,
-  symbol: string,
-  t: Translator["t"]
-) => {
-  switch (blocker) {
-    case "AboveMaximum":
-      return t("details.cta_blocker.above_maximum", { symbol });
-    case "BelowMinimum":
-      return t("details.cta_blocker.below_minimum", { symbol });
-    case "EnterAmount":
-      return t("details.cta_blocker.enter_amount", { symbol });
-    case "InsufficientBalance":
-      return t("details.cta_blocker.insufficient_token", { symbol });
-    case "VerifyIdentity":
-      return t("details.cta_blocker.verify_identity", { symbol });
-  }
-};
-
 type ViewCurrent = Current &
   Readonly<{ queries: ValidatorQueries }> &
   Readonly<{
@@ -1204,12 +1184,15 @@ type ViewCurrent = Current &
 
 type H = Html.H<PositionActionsMessage>;
 
+/** Each offer returns to its own action, even on a card with several. */
+const validatorPickerKey = (offerId: string) =>
+  `pending-action-validators:${offerId}`;
+
 /** A validator picker is not a direct link to Review. */
-const pendingReviewIntent = (offer: PositionPendingAction) =>
-  offer.validation === null &&
-  !pendingActionNeedsValidatorSelection(offer.pendingAction)
-    ? reviewIntent
-    : undefined;
+const pendingActionTarget = (offer: PositionPendingAction) =>
+  pendingActionNeedsValidatorSelection(offer.pendingAction)
+    ? { pickerKey: validatorPickerKey(offer.id) }
+    : { onIntent: offer.validation === null ? reviewIntent : undefined };
 
 /** The cards of the balances offering Pending Actions, the lead first. */
 const pendingActionsView = (h: H, current: ViewCurrent) => {
@@ -1248,7 +1231,7 @@ const pendingActionsView = (h: H, current: ViewCurrent) => {
           label: labelOf(offer),
           primary: offer === card.lead && !isOpen,
           expanded: takesAmount ? isOpen : undefined,
-          onIntent: takesAmount ? undefined : pendingReviewIntent(offer),
+          ...(!takesAmount && pendingActionTarget(offer)),
           onPress: takesAmount
             ? Msg.ToggledPendingAmount({ offerId: offer.id })
             : Msg.PressedPendingAction({ offerId: offer.id }),
@@ -1384,12 +1367,21 @@ const pendingAmountView = (
     value: amount.toFixed(),
     onChange: (value) => Msg.ChangedPendingAmount({ key: offer.key, value }),
     separators: amountSeparators(locale),
-    invalid: offer.validation !== null,
+    pasteError: t("shared.amount_paste_error"),
+    error:
+      offer.validation === null
+        ? undefined
+        : blockerLabel(
+            offer.validation === "Required" ? "EnterAmount" : offer.validation,
+            offer.yieldBalance.token.symbol,
+            t
+          ),
     token: Button(h, {
       size: "sm",
+      disabled: offer.validation !== null,
       variant: lead ? "primary" : "secondary",
       label: t("shared.continue"),
-      onIntent: pendingReviewIntent(offer),
+      ...pendingActionTarget(offer),
       onPress: Msg.PressedPendingAction({ offerId: offer.id }),
     }),
     ...getPricedFiat({
@@ -1450,6 +1442,7 @@ const receiveTokenView = (
       label: accessory.token.symbol,
       logo,
       testId,
+      pickerKey: "receive-token-sheet",
       onPress: Msg.OpenedReceiveTokens(),
     }),
     SelectSheet(h, {
@@ -1538,10 +1531,7 @@ const exitNotesView = (
     yieldDto: integration,
   });
   // The mode note already states confidential timing.
-  const lines = [
-    selection?.confidentialExit ? null : meta.withdrawnTime,
-    meta.withdrawnNotAvailable,
-  ].filter(Predicate.isNotNull);
+  const withdrawal = selection?.confidentialExit ? null : meta.withdrawal;
   return Stack(h, { gap: 8 }).children(
     receiveNote !== null &&
       Stack(h)
@@ -1553,11 +1543,10 @@ const exitNotesView = (
             icon: "InfoIcon",
           }).children(receiveNote)
         ),
-    ...lines.map((line) =>
+    withdrawal &&
       Text(h, { variant: "caption", tone: "muted", icon: "InfoIcon" }).children(
-        line
+        withdrawal
       )
-    )
   );
 };
 
@@ -1598,7 +1587,7 @@ const exitView = (
 ) => {
   const { translator, configuration } = current.reads.instance;
   const { t, language: locale } = translator;
-  const { revealState } = sourcesOf(current);
+  const { revealState, balancesByType, rate } = sourcesOf(current);
   // Withdrawing encrypts an amount, so reveal first.
   if (revealState === "hidden") {
     return Card(h, { variant: "outline", padding: 16 }).children(
@@ -1644,7 +1633,7 @@ const exitView = (
     loading: false,
     label:
       exit.disabled && exit.blocker !== null
-        ? exitBlockerLabel(exit.blocker, symbol, t)
+        ? blockerLabel(exit.blocker, symbol, t)
         : label,
     onIntent: exit.submission._tag === "Start" ? reviewIntent : undefined,
     onPress: Msg.PressedExit(),
@@ -1687,6 +1676,7 @@ const exitView = (
         value: exit.amountValue,
         onChange: (value) => Msg.ChangedExitAmount({ value }),
         separators: amountSeparators(locale),
+        pasteError: t("shared.amount_paste_error"),
         disabled: !exit.canChangeAmount,
         invalid: exit.amountError,
         token: confidentialExit
@@ -1737,6 +1727,21 @@ const exitView = (
           ),
           receiveTokenView(h, current, exit, integration)
         ),
+    exit.canExit &&
+      balancesByType &&
+      current.queries.positions !== undefined &&
+      AsyncResult.isSuccess(current.queries.positions) &&
+      YieldImpact(h, {
+        action: { kind: "exit", campaign: campaignOf(current) !== null, rate },
+        amount:
+          exit.disabled || current.queries.positions.waiting
+            ? null
+            : exit.amount,
+        balances: balancesByType.get("active") ?? [],
+        token: exit.token,
+        translator,
+        yieldDto: integration,
+      }),
     exitNotesView(h, current, exit, integration),
     PageCtaButton(h, { cta }),
   ];
@@ -1775,6 +1780,7 @@ const enterView = (
   })();
   const available = enter.availableAmount;
   const campaign = campaignOf(current);
+  const { balancesByType, rate } = sourcesOf(current);
   const { name: _, ...logo } = tokenLogo(configuration, enter.token);
   const tokenTrigger = enter.tokenSelectable
     ? Stack(h).children(
@@ -1782,6 +1788,7 @@ const enterView = (
           label: symbol,
           logo,
           testId: "position-details-stake-token",
+          pickerKey: "enter-token-sheet",
           onPress: Msg.OpenedEnterTokens(),
         }),
         SelectSheet(h, {
@@ -1828,7 +1835,10 @@ const enterView = (
         return {
           disabled: enter.cta.disabled,
           loading: enter.cta.loading,
-          label: yieldLabel,
+          label:
+            enter.cta._tag === "Submit" && enter.cta.blocker
+              ? blockerLabel(enter.cta.blocker, symbol, t)
+              : yieldLabel,
           onIntent:
             enter.cta._tag === "Submit" &&
             enter.preparation !== null &&
@@ -1848,6 +1858,7 @@ const enterView = (
       value: enter.amountValue,
       onChange: (value) => Msg.ChangedEnterAmount({ value }),
       separators: amountSeparators(locale),
+      pasteError: t("shared.amount_paste_error"),
       invalid: (submitted && errors.stakeAmountIsZero) || error !== null,
       token: tokenTrigger,
       ...getPricedFiat({
@@ -1914,6 +1925,25 @@ const enterView = (
         t,
       }),
     }),
+    balancesByType &&
+      current.queries.positions !== undefined &&
+      AsyncResult.isSuccess(current.queries.positions) &&
+      YieldImpact(h, {
+        action: {
+          kind: "enter",
+          campaign: campaign !== null,
+          rate,
+          addedYearly: enter.addedYearly,
+        },
+        amount:
+          enter.validation.hasErrors || current.queries.positions.waiting
+            ? null
+            : enter.amount,
+        balances: balancesByType.get("active") ?? [],
+        token: enter.token,
+        translator,
+        yieldDto: integration,
+      }),
     MetaInfo(h, {
       notes:
         campaign === null ? [] : [campaignFooterNote(campaign, translator)],
@@ -1924,7 +1954,7 @@ const enterView = (
       selectedStake: integration,
       selectedToken: enter.token,
       selectedValidators: isYieldValidatorSelectionRequired(integration)
-        ? [...(sourcesOf(current).balancesByType?.values() ?? [])]
+        ? [...(balancesByType?.values() ?? [])]
             .flat()
             .flatMap(getBalanceValidators)
         : [],
@@ -1956,7 +1986,7 @@ const validatorSelectionView = (
   const { t } = current.reads.instance.translator;
   const listed = listedValidators(current);
   return SelectValidator(h, {
-    key: "pending-action-validators",
+    key: validatorPickerKey(selection.offerId),
     open: true,
     onClose: Msg.ClosedValidators(),
     loading: listed.loading,
@@ -1972,7 +2002,10 @@ const validatorSelectionView = (
     multiSelect: selection.multiSelect,
     confirm: selection.multiSelect
       ? {
-          label: t("position_details.select_validators.submit"),
+          label:
+            selection.chosen.length === 0
+              ? t("details.cta_blocker.select_validator")
+              : t("position_details.select_validators.submit"),
           onIntent: reviewIntent,
           onPress: Msg.SubmittedValidators(),
           disabled: current.model.starting || selection.chosen.length === 0,
@@ -1995,9 +2028,17 @@ const positionActionsView = (h: H, current: ViewCurrent) => {
   const { integration, page, balancesByType } = sourcesOf(current);
   const { t } = current.reads.instance.translator;
   if (page._tag === "Loading") {
-    return Stack(h, { gap: 16 })
+    return Stack(h, { gap: 16, grow: true })
       .attr("data-testid", "position-details-skeleton")
-      .children(Skeleton(h, { shape: "rect", height: "lg" }));
+      .attr("aria-busy", "true")
+      .children(
+        Skeleton(h, { shape: "rect", height: "md" }),
+        Skeleton(h, { shape: "rect", height: "panel" }),
+        Skeleton(h, { shape: "line", variant: "caption", width: "half" }),
+        Stack(h, { grow: true, justify: "end" }).children(
+          Skeleton(h, { shape: "rect", height: "cta" })
+        )
+      );
   }
   if (integration === null || balancesByType === null) {
     return Stack(h).attr("hidden", "");
@@ -2027,7 +2068,7 @@ const positionActionsView = (h: H, current: ViewCurrent) => {
       `position_details.unstake_label.${getExtendedYieldType(integration)}` as const
     ),
   };
-  const form = Stack(h, { gap: 12 }).children(
+  const form = Stack(h, { gap: 12, grow: true }).children(
     action === "exit" && exitView(h, current, integration, ctaVariant),
     action === "enter" && enterView(h, current, integration, ctaVariant)
   );
@@ -2043,10 +2084,10 @@ const positionActionsView = (h: H, current: ViewCurrent) => {
           content: form,
         })
       : form;
-  return Stack(h, { gap: 16 }).children(
+  return Stack(h, { gap: 16, grow: true }).children(
     pendingActionsView(h, current),
     offers.length > 0 && actions.length > 0
-      ? Stack(h, { gap: 8 }).children(
+      ? Stack(h, { gap: 8, grow: true }).children(
           Text(h, { variant: "label", tone: "muted" }).children(
             t("position_details.manage_position")
           ),

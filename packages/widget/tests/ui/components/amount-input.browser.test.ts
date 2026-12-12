@@ -3,7 +3,9 @@ import { Effect } from "effect";
 import { userEvent } from "vitest/browser";
 
 import { AmountInputCases } from "../../../src/ui/components/amount-input.cases.ts";
+import { AmountPanelCases } from "../../../src/ui/patterns/amount-panel.cases.ts";
 import { emulateMediaFeature } from "../../support/emulated-media.ts";
+import { frames } from "../../support/list-rows.ts";
 import { byRole, byTestId, mountCase } from "../../support/mount-view.ts";
 
 type AmountCase = keyof typeof AmountInputCases;
@@ -200,6 +202,50 @@ describe("AmountInput", () => {
     })
   );
 
+  it.effect(
+    "keeps typing at the same digits when a selection crosses groups",
+    () =>
+      Effect.gen(function* () {
+        const { input, sent } = yield* mountAmount("grouped");
+
+        yield* user(() => userEvent.click(input));
+        input.setSelectionRange(2, 6, "backward");
+        yield* user(() => userEvent.keyboard("9"));
+        yield* poll(() => input.value, "19,567.89");
+        yield* poll(() => input.selectionStart, 2);
+        expect(input.selectionEnd).toBe(2);
+        yield* user(() => userEvent.keyboard("8"));
+        yield* poll(sent, "198567.89");
+        expect(input.value).toBe("198,567.89");
+        expect(input.selectionStart).toBe(3);
+      })
+  );
+
+  it.effect("uses the keyboard decimal even next to an automatic group", () =>
+    Effect.gen(function* () {
+      const { input, sent } = yield* mountAmount("editing");
+      yield* user(() => userEvent.click(input));
+      input.setSelectionRange(1, 1);
+      yield* user(() => userEvent.keyboard(","));
+      yield* poll(() => input.value, "1.234");
+      yield* poll(() => input.selectionStart, 2);
+      yield* user(() => userEvent.keyboard("0"));
+      yield* poll(sent, "1.0234");
+    })
+  );
+
+  it.effect("backspaces through a group without getting stuck on it", () =>
+    Effect.gen(function* () {
+      const { input, sent } = yield* mountAmount("grouped");
+      yield* user(() => userEvent.click(input));
+      input.setSelectionRange(6, 6);
+      yield* user(() => userEvent.keyboard("{Backspace}"));
+      yield* poll(sent, "123567.89");
+      expect(input.value).toBe("123,567.89");
+      yield* poll(() => input.selectionStart, 3);
+    })
+  );
+
   it.effect("deletes the digit past a group separator on Delete", () =>
     Effect.gen(function* () {
       const { input, sent } = yield* mountAmount("editing");
@@ -225,22 +271,108 @@ describe("AmountInput", () => {
     })
   );
 
-  it.effect("refuses a paste in another language's separators", () =>
+  it.effect(
+    "replaces a selection with a localized paste, preserving the suffix and caret",
+    () =>
+      Effect.gen(function* () {
+        const { input, sent } = yield* mountAmount("editing");
+
+        yield* user(() => userEvent.click(input));
+        input.setSelectionRange(2, 4);
+        yield* paste(input, "9\u202f876,50");
+        yield* poll(sent, "19876.504");
+        expect(input.value).toBe("19,876.504");
+        yield* poll(() => input.selectionStart, 9);
+        expect(input.selectionEnd).toBe(9);
+        yield* user(() => userEvent.keyboard("1"));
+        yield* poll(sent, "19876.5014");
+      })
+  );
+
+  it.effect(
+    "keeps the selection and explains an ambiguous paste until corrected",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(AmountPanelCases.default);
+        const input = byTestId(root, "amount");
+        if (!(input instanceof HTMLInputElement))
+          throw new Error("No amount input");
+
+        yield* user(() => userEvent.click(input));
+        input.select();
+        yield* paste(input, "1,234");
+        yield* poll(() => input.getAttribute("aria-invalid"), "true");
+        expect(input.value).toBe("1.5");
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe(3);
+        const message = "Not pasted. Use a number like 1234.56.";
+        const ids = input.getAttribute("aria-describedby")?.split(" ") ?? [];
+        expect(
+          ids.some(
+            (id) =>
+              root.querySelector(`#${CSS.escape(id)}`)?.textContent === message
+          )
+        ).toBe(true);
+
+        yield* paste(input, "123,45");
+        yield* poll(() => input.value, "123.45");
+        expect(input.getAttribute("aria-invalid")).not.toBe("true");
+        expect(root.textContent).not.toContain(message);
+      })
+  );
+
+  it.effect("does not truncate or partially accept an oversized paste", () =>
     Effect.gen(function* () {
-      const { input, sent } = yield* mountAmount("empty");
-
+      const { input, sent } = yield* mountAmount("editing");
       yield* user(() => userEvent.click(input));
-      yield* paste(input, "123,45");
-      expect(input.value).toBe("");
-      yield* paste(input, "123,4567");
-      expect(input.value).toBe("");
-      expect(sent()).toBe("");
-
-      yield* paste(input, "1,234");
-      yield* user(() => userEvent.keyboard("{Backspace}"));
-      yield* poll(() => input.value, "123");
-      expect(sent()).toBe("123");
+      input.select();
+      yield* paste(input, "1".repeat(80));
+      yield* user(() => userEvent.tab());
+      expect(input.value).toBe("1,234");
+      expect(sent()).toBe("1234");
     })
+  );
+
+  it.effect(
+    "waits for the IME to commit before grouping and moving the caret",
+    () =>
+      Effect.gen(function* () {
+        const { input, sent } = yield* mountAmount("editing");
+        yield* user(() => userEvent.click(input));
+        input.setSelectionRange(3, 3);
+        input.dispatchEvent(
+          new CompositionEvent("compositionstart", { bubbles: true })
+        );
+        input.setRangeText("５６", 3, 3, "end");
+        input.dispatchEvent(
+          new InputEvent("input", {
+            bubbles: true,
+            data: "５６",
+            inputType: "insertCompositionText",
+            isComposing: true,
+          })
+        );
+        yield* user(() => frames(1));
+        expect(input.value).toBe("1,2５６34");
+        expect(sent()).toBe("1234");
+        input.dispatchEvent(
+          new CompositionEvent("compositionend", {
+            bubbles: true,
+            data: "５６",
+          })
+        );
+        // Some keyboards send the unformatted value once more on commit.
+        input.dispatchEvent(
+          new InputEvent("input", {
+            bubbles: true,
+            data: "５６",
+            inputType: "insertFromComposition",
+          })
+        );
+        yield* poll(sent, "125634");
+        expect(input.value).toBe("125,634");
+        yield* poll(() => input.selectionStart, 5);
+      })
   );
 
   it.effect("reads and shows the language's separators", () =>
@@ -280,6 +412,29 @@ describe("AmountInput", () => {
     })
   );
 
+  it.effect(
+    "preserves a selection while a locale change reformats the amount",
+    () =>
+      Effect.gen(function* () {
+        const { root, input, sent } = yield* mountAmount("switchingLanguage");
+
+        yield* user(() => userEvent.click(input));
+        yield* user(() => userEvent.keyboard("1234.5"));
+        yield* poll(() => input.value, "1,234.5");
+        input.setSelectionRange(2, 4);
+        yield* user(() =>
+          userEvent.click(byRole(root, "button", "Switch language"))
+        );
+        yield* poll(() => input.value, "1.234,5");
+        expect(input.selectionStart).toBe(2);
+        expect(input.selectionEnd).toBe(4);
+        yield* user(() => userEvent.keyboard("7"));
+        yield* poll(sent, "174.5");
+        expect(input.value).toBe("174,5");
+        yield* poll(() => input.selectionStart, 2);
+      })
+  );
+
   it.effect("accepts the spaces people paste for a space separator", () =>
     Effect.gen(function* () {
       const { input, sent } = yield* mountAmount("french");
@@ -287,6 +442,14 @@ describe("AmountInput", () => {
       yield* user(() => userEvent.click(input));
       yield* paste(input, "12 345,06");
       yield* poll(sent, "12345.06");
+      input.select();
+      yield* paste(input, "9,876.001");
+      yield* poll(sent, "9876.001");
+      expect(input.value).toBe("9\u202f876,001");
+      input.select();
+      yield* user(() => userEvent.keyboard("1.5"));
+      yield* poll(sent, "1.5");
+      expect(input.value).toBe("1,5");
     })
   );
 

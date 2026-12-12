@@ -17,6 +17,24 @@ const spin = stylex.keyframes({
   to: { transform: "rotate(360deg)" },
 });
 
+/**
+ * The kit's `finalFocus` marker, paired with the picker's popup id. The
+ * dialog looks it up at close: a choice can replace the entire card holding
+ * its trigger, and WebKit does not focus buttons pressed with a pointer.
+ */
+export const pickerTriggerAttrs = <M>(
+  h: Html.H<M>,
+  key: string | undefined
+) => {
+  if (key === undefined) return undefined;
+  const id = h.id(key);
+  return {
+    id: `${id}-trigger`,
+    "aria-haspopup": "dialog" as const,
+    "data-final-focus": id,
+  };
+};
+
 export type ButtonOptions<M> = ButtonLookOptions &
   Readonly<{
     /** The visible label. */
@@ -25,6 +43,8 @@ export type ButtonOptions<M> = ButtonLookOptions &
     onPress?: NoInfer<M> | undefined;
     /** A pointer or keyboard focus reached the enabled button. */
     onIntent?: NoInfer<M> | undefined;
+    /** The key of the SelectSheet this button opens. */
+    pickerKey?: string | undefined;
     disabled?: boolean;
     /** Shows a spinner beside the label and disables the button meanwhile. */
     loading?: boolean;
@@ -46,6 +66,7 @@ export const Button = <M>(h: Html.H<M>, options: ButtonOptions<M>) => {
     onPress: options.onPress,
   })
     .attrs({
+      ...pickerTriggerAttrs(h, options.pickerKey),
       "aria-busy": loading ? "true" : undefined,
       "data-testid": options.testId,
     })

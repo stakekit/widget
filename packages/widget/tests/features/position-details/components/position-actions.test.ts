@@ -20,6 +20,10 @@ import {
   PositionActions,
   PositionActionsMessage as Msg,
 } from "../../../../src/features/position-details/components/position-actions.ts";
+import {
+  PositionDraftKey,
+  ChangedPositionDraft,
+} from "../../../../src/features/position-details/index.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
@@ -35,6 +39,7 @@ import {
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
   yieldBalanceFixture,
+  yieldRewardRateFixture,
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
@@ -191,6 +196,26 @@ const actions = (
       .keepPending("enterPrices");
   });
 
+/** The shell receives the edit for this wallet, not a transaction or live quote. */
+const savedDraft = <
+  S extends {
+    readonly current: { readonly sent: ReadonlyArray<Component.Send> };
+    sent: (provider: typeof PositionDraftKey, message: never) => unknown;
+  },
+>(
+  s: S
+): S => {
+  const message = s.current.sent[0]?.message;
+  if (!Schema.is(ChangedPositionDraft)(message))
+    throw new Error("Missing position draft");
+  assert.deepStrictEqual(message.draft.owner, {
+    address: owner.toLowerCase(),
+    network: "ethereum",
+  });
+  s.sent(PositionDraftKey, message as never);
+  return s;
+};
+
 /** The Reviews the actions lead to. */
 const isReviewRoute = Schema.is(
   Route.union({
@@ -298,10 +323,13 @@ describe("PositionActions", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* actions(props, stakingYield, claimablePosition);
-        s.send(Msg.ChangedExitAmount({ value: "0" })).send(Msg.PressedExit());
+        s.send(Msg.ChangedExitAmount({ value: "0" }))
+          .pipe(savedDraft)
+          .send(Msg.PressedExit());
         assert.isTrue(s.model.exit.submitted);
         s.expectNone()
           .send(Msg.ChangedExitAmount({ value: "1.5" }))
+          .pipe(savedDraft)
           .keepPending("exitFee")
           .send(Msg.PressedExit());
         // This position's Exit Review, with the exit as its intake.
@@ -334,6 +362,7 @@ describe("PositionActions", () => {
     Effect.gen(function* () {
       const s = yield* actions(props, stakingYield, claimablePosition);
       s.send(Msg.PressedExitMax())
+        .pipe(savedDraft)
         .keepPending("exitFee")
         .expectExact(TrackEvent)
         .resolve(TrackEvent, Component.noop);
@@ -344,7 +373,7 @@ describe("PositionActions", () => {
   it.effect("switches between the exit and entering further", () =>
     Effect.gen(function* () {
       const s = yield* actions(props, stakingYield, claimablePosition);
-      s.send(Msg.SelectedAction({ action: "enter" }));
+      s.send(Msg.SelectedAction({ action: "enter" })).pipe(savedDraft);
       assert.strictEqual(s.model.chosen, "enter");
     })
   );
@@ -395,7 +424,9 @@ describe("PositionActions entering further", () => {
           .loaded("tokenBalances", tenOfYieldToken)
           .keepPending("enterReserve")
           .send(Msg.SelectedAction({ action: "enter" }))
+          .pipe(savedDraft)
           .send(Msg.ChangedEnterAmount({ value: "1" }))
+          .pipe(savedDraft)
           .keepPending("enterFee")
           .send(Msg.PressedEnter());
         // This position's Stake Review, with the entry as its intake.
@@ -435,6 +466,7 @@ describe("PositionActions entering further", () => {
           vaultPosition
         );
         s.send(Msg.SelectedEnterToken({ id: tokenString(cUsdc) }))
+          .pipe(savedDraft)
           .keepPending("revealed")
           .send(Msg.PressedRevealTokenBalance())
           .expectExact(ConfidentialEntryBalance);
@@ -590,6 +622,31 @@ describe("PositionActions view", () => {
   );
 
   it.effect(
+    "projects the active stake and its earnings, never the rewards to claim",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* view(props, {
+          ...stakingYield,
+          rewardRate: yieldRewardRateFixture({ total: 0.05 }),
+          status: { ...stakingYield.status, enter: false },
+        });
+        s.loaded("campaigns", [])
+          .loaded("positions", { items: [claimablePosition] })
+          .keepPending("prices")
+          .keepPending("rewardsSummary")
+          .click(button("Max"))
+          .pipe(savedDraft)
+          .keepPending("exitFee")
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop)
+          .expect(Locator.text("2 → 0 ETH"))
+          .toExist()
+          .expect(Locator.text("0.1 → 0 ETH"))
+          .toExist();
+      })
+  );
+
+  it.effect(
     "masks a confidential entry token's balance until its owner reveals it, then offers to hide it",
     () =>
       Effect.gen(function* () {
@@ -622,6 +679,8 @@ describe("PositionActions view", () => {
           })
           .expect(Locator.text("5 cUSDC available"))
           .toExist()
+          .expect(Locator.text("Est. active balance"))
+          .toBeAbsent()
           .expect(button("Max"))
           .toExist()
           .expect(button("Hide"))
@@ -721,6 +780,7 @@ describe("PositionActions Exit Receive Token", () => {
           .expect(Locator.text("0xa0b8\u2026eb48"))
           .toExist()
           .click(HtmlLocator.role("option", { name: /USDC/ }))
+          .pipe(savedDraft)
           .expect(Locator.testId("position-details-exit-receive-token"))
           .toHaveText(/USDC/)
           .expect(Locator.text("You will receive USDC when you withdraw."))

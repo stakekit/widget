@@ -26,6 +26,8 @@ export {
   formatRatePartLabel,
 } from "./model/yield-details-formatters.ts";
 export {
+  formatYieldWait,
+  getWithdrawalTiming,
   getYieldContracts,
   getYieldFacts,
   type YieldFact,

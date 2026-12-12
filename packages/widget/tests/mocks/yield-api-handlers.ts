@@ -286,13 +286,15 @@ export const getYieldApiMock = () => [
         from: isoAt(0),
         to: isoAt(2 * 24 * 60 * 60 * 1000),
         items: [
-          { timestamp: isoAt(0), tvlUsd: "12000000" },
+          { timestamp: isoAt(0), tvl: "4800", tvlUsd: "12000000" },
           {
             timestamp: isoAt(24 * 60 * 60 * 1000),
+            tvl: "5000",
             tvlUsd: "12500000",
           },
           {
             timestamp: isoAt(2 * 24 * 60 * 60 * 1000),
+            tvl: "5240",
             tvlUsd: "13100000",
           },
         ],

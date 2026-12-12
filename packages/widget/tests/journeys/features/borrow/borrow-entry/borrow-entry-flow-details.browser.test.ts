@@ -116,6 +116,10 @@ describe("Borrow Entry flow details", () => {
     await expect
       .element(app.getByText("40%", { exact: true }))
       .toBeInTheDocument();
+    await userEvent.click(app.getByTestId("number-input").first());
+    await userEvent.keyboard("100");
+    await expect.element(app.getByText("40% → 50%")).toBeInTheDocument();
+    await expect.element(app.getByText("2.12 → 1.7")).toBeInTheDocument();
 
     await app.unmount();
     await page.viewport(800, 900);

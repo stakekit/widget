@@ -124,6 +124,7 @@ export const marketSelect = <M>(
   return [
     PickerTrigger(h, {
       testId: "borrow-market-select",
+      pickerKey: "borrow-market-select",
       label,
       logo,
       onPress: options.onOpen,
