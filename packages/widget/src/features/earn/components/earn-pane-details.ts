@@ -180,6 +180,7 @@ export const EarnPaneDetails = Html.component({
       props: {
         yieldDto,
         selectedValidators: validators,
+        selectionKey: intake?.request.yieldId ?? "no-intake",
         loading: intake !== null && yieldDto === null,
       },
       slots: {

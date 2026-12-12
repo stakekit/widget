@@ -1,12 +1,20 @@
 import { Layer } from "effect";
 import { Component } from "effect/ui";
 
-import { PaneTransition, SplitView, Stack } from "../../../../ui/index.ts";
+import {
+  LoadingRegion,
+  PaneTransition,
+  SplitView,
+  Stack,
+} from "../../../../ui/index.ts";
 import { PositionPageHeader } from "../../../portfolio/views.ts";
 import { resolvePositionDetailsPageLayout } from "../../model/hub.ts";
 import {
+  PositionActionsSkeleton,
   PositionDetailsLoadFailed,
+  PositionHeaderSkeleton,
   PositionSummaryCard,
+  PositionSummarySkeleton,
   positionOverview,
 } from "../overview.ts";
 import {
@@ -17,6 +25,7 @@ import {
   positionActionsOf,
   positionDetailsPageSubscriptions,
   positionDetailsPageUpdate,
+  positionDetailsRegionKey,
 } from "../position-details-page.ts";
 import { positionDetailsSources } from "../position-details-source.ts";
 import { PositionCards, PositionHeader } from "../position-sections.ts";
@@ -29,6 +38,9 @@ import { PositionCards, PositionHeader } from "../position-sections.ts";
  * Complete in the left column (the `flow` slot) while the right keeps the
  * position. The trail back to the positions list always leads the page; a
  * page that failed to load shows the failure in the right pane under it.
+ * The position's header with its actions, and its cards, load in a Loading
+ * Region each, per position and wallet owner; the trail and a flow do not
+ * wait for them.
  */
 export const PositionDetailsPageNoDeps = positionDetailsPage.make({
   init: positionDetailsPageInit,
@@ -52,43 +64,62 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
     if (layout === "PositionLost") return Stack(h, { grow: true });
 
     const showsActions = layout === "Actions";
+    const loading = sources.page._tag === "Loading";
     // Off a flow the header names the position, so the trail stops at its
     // root. Off a flow, back returns to the positions list however the page
     // was reached; in a flow, it steps back through it to the position.
-    const head = [
-      PositionPageHeader(h, {
-        key: "position-page-header",
-        props: flowActive
-          ? {
-              back: "History",
-              title: sources.integration?.metadata.name ?? null,
-            }
-          : { back: "PositionsList", title: null },
-      }),
-      !flowActive && PositionHeader(h, { sources, configuration, translator }),
-    ];
+    const trail = PositionPageHeader(h, {
+      key: "position-page-header",
+      props: flowActive
+        ? {
+            back: "History",
+            title: sources.integration?.metadata.name ?? null,
+          }
+        : { back: "PositionsList", title: null },
+    });
     // One side of the split view: its actions or its facts, 16px apart, the
     // gap between the right side's cards.
     const pane = () => Stack(h, { grow: true, gap: 16 });
+    const actions = () => Stack(h, { grow: true, gap: 32, justify: "between" });
 
     const actionsPane = () =>
       PaneTransition(h, {
         pageKey: flowActive ? "flow" : "actions",
         content: pane().children(
-          ...head,
-          Stack(h, { grow: true, gap: 32, justify: "between" }).children(
-            flowActive
-              ? h.slots.flow
-              : positionActionsOf(
-                  h,
+          trail,
+          flowActive
+            ? actions().children(h.slots.flow)
+            : LoadingRegion(h, {
+                key: positionDetailsRegionKey(
                   h.props,
-                  model,
                   h.reads.wallet,
-                  h.reads.draft,
-                  sources,
-                  "pane"
-                )
-          )
+                  "actions"
+                ),
+                loading,
+                fill: true,
+                placeholder: () =>
+                  pane().children(
+                    PositionHeaderSkeleton(h),
+                    PositionActionsSkeleton(h, {
+                      testId: "position-details-skeleton",
+                    })
+                  ),
+                content: () =>
+                  pane().children(
+                    PositionHeader(h, { sources, configuration, translator }),
+                    actions().children(
+                      positionActionsOf(
+                        h,
+                        h.props,
+                        model,
+                        h.reads.wallet,
+                        h.reads.draft,
+                        sources,
+                        "pane"
+                      )
+                    )
+                  ),
+              })
         ),
       });
 
@@ -96,30 +127,41 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
       secondaryLabel: t("split_view.details"),
       primary: showsActions ? actionsPane() : undefined,
       secondary: pane().children(
-        ...(showsActions ? [] : head),
-        sources.page._tag === "Failed"
-          ? PositionDetailsLoadFailed(h, {
-              t,
-              onRetry: PositionDetailsMessage.PressedRetry(),
-            })
-          : [
-              PositionSummaryCard(h, {
-                t,
-                loading: sources.page._tag === "Loading",
-                overview,
-                earnedInfoOpen: model.earnedInfoOpen,
-                onEarnedInfo: (open) =>
-                  PositionDetailsMessage.ToggledEarnedInfo({ open }),
-              }),
-              ...PositionCards(h, {
-                model,
-                sources,
-                overview,
-                configuration,
-                translator,
-                wallet: h.reads.wallet,
-              }),
-            ]
+        !showsActions && [
+          trail,
+          PositionHeader(h, { sources, configuration, translator }),
+        ],
+        LoadingRegion(h, {
+          key: positionDetailsRegionKey(h.props, h.reads.wallet, "overview"),
+          loading,
+          fill: true,
+          placeholder: () => pane().children(PositionSummarySkeleton(h, t)),
+          content: () =>
+            pane().children(
+              sources.page._tag === "Failed"
+                ? PositionDetailsLoadFailed(h, {
+                    t,
+                    onRetry: PositionDetailsMessage.PressedRetry(),
+                  })
+                : [
+                    PositionSummaryCard(h, {
+                      t,
+                      overview,
+                      earnedInfoOpen: model.earnedInfoOpen,
+                      onEarnedInfo: (open) =>
+                        PositionDetailsMessage.ToggledEarnedInfo({ open }),
+                    }),
+                    ...PositionCards(h, {
+                      model,
+                      sources,
+                      overview,
+                      configuration,
+                      translator,
+                      wallet: h.reads.wallet,
+                    }),
+                  ]
+            ),
+        })
       ),
     });
   },

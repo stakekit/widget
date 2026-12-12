@@ -3,12 +3,17 @@ import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 
 import { toPresentable } from "../../../../shared/effect/async-result.ts";
-import { Box, Stack, VirtualList } from "../../../../ui/index.ts";
+import {
+  Box,
+  LoadingRegion,
+  Stack,
+  VirtualList,
+} from "../../../../ui/index.ts";
 import { ChainPickerSlot } from "../../../wallet/views.ts";
 import { earnPositionKey, inVisitOrder } from "../../model/positions-list.ts";
 import { derivePositionsPageState } from "../../model/positions-page.ts";
 import { manageSummary } from "../../model/summary.ts";
-import { ManageSummary } from "../manage-summary.ts";
+import { ManageSummary, ManageSummarySkeleton } from "../manage-summary.ts";
 import { positionRowView } from "../position-row-view.ts";
 import {
   positionsPage,
@@ -20,6 +25,8 @@ import {
 } from "../positions-page.ts";
 import { positionsSources } from "../positions-source.ts";
 import {
+  managePageLoading,
+  managePageRegionKey,
   PositionsConnectWallet,
   PositionsEmpty,
   PositionsLoadFailed,
@@ -29,8 +36,9 @@ import { RevealBalancesHeader } from "../reveal-balances.ts";
 
 /**
  * Compact's Manage tab: the summary over the Earn positions, the
- * `chain-picker` slot and the list. It keeps the last loaded positions over a
- * failed refetch without reporting it.
+ * `chain-picker` slot and the list, which load together in one Loading
+ * Region per wallet owner. It keeps the last loaded positions over a failed
+ * refetch without reporting it.
  */
 export const PositionsPageNoDeps = positionsPage.make({
   init: positionsPageInit,
@@ -52,18 +60,17 @@ export const PositionsPageNoDeps = positionsPage.make({
       sources: { borrow: null, earn },
     });
     const yields = AsyncResult.getOrElse(sources.yields, () => new Map());
+    const copy = { t, locale };
+    // The summary row, its figures or their stand-ins.
+    const summaryRow = () => Box(h, { paddingBlock: 8 });
 
-    const content = () => {
+    const list = () => {
       switch (page._tag) {
+        // Shown outside the list, or by the Loading Region's placeholder.
         case "Disconnected":
-          return PositionsConnectWallet(
-            h,
-            t("positions.connect_wallet_manage")
-          );
         case "Connecting":
-          return null;
         case "Loading":
-          return PositionsSkeleton(h, t);
+          return null;
         case "Failed":
           return PositionsLoadFailed(h, {
             t,
@@ -115,23 +122,40 @@ export const PositionsPageNoDeps = positionsPage.make({
       }
     };
 
+    if (page._tag === "Disconnected") {
+      return Stack(h, { grow: true }).children(
+        PositionsConnectWallet(h, t("positions.connect_wallet_manage"))
+      );
+    }
+    const { scope } = sources;
     return Stack(h, { grow: true }).children(
       // Every state with a wallet sums up its positions, as Dashboard does.
-      page._tag !== "Disconnected" &&
-        page._tag !== "Connecting" &&
-        Box(h, { paddingBlock: 8 }).children(
-          ManageSummary(
-            h,
-            { t, locale },
-            manageSummary({
-              borrow: sources.borrow,
-              positions: sources.earn,
-              shownCampaignOf: sources.shownCampaignOf,
-              yields: sources.yields,
-            })
-          )
-        ),
-      content()
+      page._tag !== "Connecting" &&
+        scope !== null &&
+        LoadingRegion(h, {
+          key: managePageRegionKey(scope),
+          loading: managePageLoading(page, sources),
+          fill: true,
+          placeholder: () => [
+            summaryRow().children(ManageSummarySkeleton(h, copy)),
+            PositionsSkeleton(h, t),
+          ],
+          content: () => [
+            summaryRow().children(
+              ManageSummary(
+                h,
+                copy,
+                manageSummary({
+                  borrow: sources.borrow,
+                  positions: sources.earn,
+                  shownCampaignOf: sources.shownCampaignOf,
+                  yields: sources.yields,
+                })
+              )
+            ),
+            list(),
+          ],
+        })
     );
   },
 });

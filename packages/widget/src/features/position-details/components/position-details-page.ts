@@ -21,6 +21,7 @@ import { Html } from "effect/ui/html";
 import { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
 import { YieldId } from "../../../domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
+import { walletScopeOwnerId } from "../../../domain/wallet/wallet-scope.ts";
 import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
@@ -340,6 +341,23 @@ export const positionDetailsPageSubscriptions =
         ),
     ];
   });
+
+/**
+ * The key of a part of the position's page that loads in a Loading Region:
+ * one per position and Wallet Scope Owner, so another owner's position
+ * loads afresh while a refresh of the same owner keeps what shows.
+ */
+export const positionDetailsRegionKey = (
+  {
+    integrationId,
+    balanceId,
+  }: Pick<PositionDetailsProps, "integrationId" | "balanceId">,
+  wallet: WalletShare,
+  part: "page" | "actions" | "overview"
+) => {
+  const ownerKey = walletScopeOwnerId(walletScope(wallet));
+  return `position-${part}:${integrationId}:${balanceId}:${ownerKey}`;
+};
 
 /**
  * The position's actions as its page places them: they tick with the page's

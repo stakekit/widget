@@ -321,6 +321,34 @@ describe("BorrowEntryPage view", () => {
     })
   );
 
+  it.effect("shows the form and market before protocol metadata arrives", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+      const amount = Locator.testId("borrow-amount-section");
+      const details = Locator.text("Borrow APY");
+      s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+        .shared(WalletKey, connected)
+        .shared(BorrowEntryKey, {
+          form: formWith({ selectedMarketId: market.id }),
+        })
+        .loaded("positionData", [])
+        .loaded("positionMarkets", [market])
+        .loaded("tokenBalances", balances)
+        .loaded("markets", [market])
+        .emitted(BorrowPageEvents.MarketsReady())
+        .keepPending("integrations")
+        .expect(amount)
+        .toExist()
+        .expect(details)
+        .toExist()
+        .loaded("integrations", [integration])
+        .expect(amount)
+        .toExist()
+        .expect(details)
+        .toExist();
+    })
+  );
+
   it.effect("asks for a wallet while none is connected", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });

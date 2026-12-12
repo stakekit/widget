@@ -57,6 +57,34 @@ describe("Button", () => {
       })
   );
 
+  it.effect(
+    "disables immediately and swaps the label for a spinner without resizing",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(ButtonCases.loading);
+        const button = byRole(root, "button", "Stake");
+        expect(button.matches(":disabled")).toBe(true);
+        expect(button.getAttribute("aria-busy")).toBe("true");
+        const width = button.getBoundingClientRect().width;
+        const sample = (milliseconds: number) => {
+          for (const animation of button.getAnimations({ subtree: true })) {
+            animation.pause();
+            animation.currentTime = milliseconds;
+          }
+          return [...button.children].map((part) =>
+            part.checkVisibility({
+              opacityProperty: true,
+              visibilityProperty: true,
+            })
+          );
+        };
+        expect(sample(100)).toEqual([true, false]);
+        expect(sample(250)).toEqual([false, true]);
+        expect(button.getBoundingClientRect().width).toBe(width);
+        expect(byRole(root, "button", "Stake")).toBe(button);
+      })
+  );
+
   it.effect("leaves the tab order while disabled", () =>
     Effect.gen(function* () {
       const root = yield* mountCase(ButtonCases.disabled);

@@ -23,6 +23,7 @@ import {
   yieldRoutes,
 } from "../../../services/navigation/routes.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
+import { compositeKey } from "../../../shared/lib/composite-key.ts";
 import {
   formatRequiredTokenAmount,
   formatUsd,
@@ -35,6 +36,7 @@ import {
   Card,
   Divider,
   ErrorState,
+  LoadingRegion,
   Notice,
   PaneTransition,
   Skeleton,
@@ -611,6 +613,23 @@ export const EarnPageNoDeps = Html.component({
         optionsOf: () => providerOptionsOf(current),
         choices: () => validatorSheetOf(current),
       });
+    const { owner, intent } = entryStateOf(current);
+    /**
+     * The form waits as one region until its amount, yield and action can
+     * all show, so the first load never draws one skeleton after another.
+     * Once the user has chosen a token, a new token's yields load in the
+     * yield's own region, under the amount and action they already use.
+     */
+    const formLoading =
+      entry.appLoading ||
+      tokenSelection.isLoading ||
+      (yieldSelection.isLoading && intent.selectedTokenKey === null);
+    // A new wallet owner is a new form: its wait starts over.
+    const formKey = compositeKey([
+      "earn-form",
+      owner?.network ?? null,
+      owner?.address ?? null,
+    ]);
     /** The amount's title above a card with the amount and the token. */
     const amountSkeleton = () =>
       Stack(h, { gap: 8 })
@@ -705,9 +724,8 @@ export const EarnPageNoDeps = Html.component({
       return entry.priceUsd ? formatUsd(entry.priceUsd, locale) : "";
     };
 
-    const amountSection = () => {
-      if (entry.appLoading || tokenSelection.isLoading) return amountSkeleton();
-      return EntryAmountPanel(h, {
+    const amountSection = () =>
+      EntryAmountPanel(h, {
         key: "amount",
         shrink: !configuration.disableResizingInputFontSize,
         // The amount's title above its card; Zerion names it inside.
@@ -739,7 +757,6 @@ export const EarnPageNoDeps = Html.component({
           max: "stake-token-section-max-button",
         },
       });
-    };
 
     /**
      * Under the amount, what it means for the selected yield's earning
@@ -772,9 +789,7 @@ export const EarnPageNoDeps = Html.component({
       });
     };
 
-    const yieldSection = () => {
-      if (entry.appLoading || yieldSelection.isLoading)
-        return earnCardSkeleton();
+    const yieldContent = () => {
       if (yieldSelection.all.length === 0) {
         return Stack(h, { align: "center" }).children(
           Text(h).children(t("details.no_opportunities"))
@@ -869,9 +884,20 @@ export const EarnPageNoDeps = Html.component({
       );
     };
 
+    // A chosen token's yields load here, while its amount stays in use.
+    const yieldSection = () =>
+      LoadingRegion(h, {
+        key: compositeKey([
+          "earn-yield",
+          entry.token ? tokenString(entry.token) : null,
+        ]),
+        loading: yieldSelection.isLoading,
+        placeholder: earnCardSkeleton,
+        content: yieldContent,
+      });
+
     const cta = (): PageCta<typeof Msg.Type> | "connect" => {
       if (view.blockingFailure || entry.cta._tag === "Hidden") return null;
-      if (entry.appLoading) return loadingCta;
       if (entry.cta._tag !== "Submit") return "connect";
       if (!entry.selectedStake) return loadingCta;
       return {
@@ -893,7 +919,6 @@ export const EarnPageNoDeps = Html.component({
      * change control and a sheet when there are several.
      */
     const providerSection = () => {
-      if (entry.appLoading) return Skeleton(h, { shape: "line" });
       if (providerOptionsOf(current).items.length === 0) return null;
       return providerSummary();
     };
@@ -941,11 +966,7 @@ export const EarnPageNoDeps = Html.component({
         notes: selectedCampaign
           ? [campaignFooterNote(selectedCampaign, translator)]
           : [],
-        loading:
-          entry.appLoading ||
-          (view.resources.tokenOptions.waiting &&
-            view.resources.tokenOptions.items.length === 0) ||
-          view.loading.yields,
+        loading: view.loading.yields,
         now: model.now,
         selectedStake: entry.selectedStake,
         selectedToken: entry.token,
@@ -972,6 +993,13 @@ export const EarnPageNoDeps = Html.component({
       };
     };
 
+    /** The form's controls and its action, as they stand in while it loads. */
+    const formPlaceholder = (gap: 16 | "gutter") =>
+      Stack(h, { gap, grow: true }).children(
+        Stack(h, { gap: 12 }).children(amountSkeleton(), earnCardSkeleton()),
+        PageCtaButton(h, { cta: loadingCta })
+      );
+
     const splitPage = () => {
       const { offerBanner, kycGate, tron, metaInfo, callToAction } =
         pageParts();
@@ -984,28 +1012,36 @@ export const EarnPageNoDeps = Html.component({
             intake: null,
             entry: {
               yieldDto: entry.selectedStake,
+              selectionKey: compositeKey([formKey, intent.selectedTokenKey]),
               selectedValidators: [...entry.selectedValidators.values()],
               loading: entry.appLoading || yieldSelection.isLoading,
             },
           },
           slots: { providers: detailsProviders() },
         }),
-        primary: Stack(h, { gap: 16, grow: true }).children(
-          Stack(h, { gap: 12 }).children(
-            amountSection(),
-            campaignNotice(),
-            yieldSection(),
-            kycGate,
-            tron
-          ),
-          earnPresentation.condensed && Divider(h),
-          metaInfo,
-          callToAction
-        ),
+        primary: LoadingRegion(h, {
+          key: formKey,
+          loading: formLoading,
+          fill: true,
+          placeholder: () => formPlaceholder(16),
+          content: () =>
+            Stack(h, { gap: 16, grow: true }).children(
+              Stack(h, { gap: 12 }).children(
+                amountSection(),
+                campaignNotice(),
+                yieldSection(),
+                kycGate,
+                tron
+              ),
+              earnPresentation.condensed && Divider(h),
+              metaInfo,
+              callToAction
+            ),
+        }),
       });
     };
 
-    const stackedPage = () => {
+    const stackedForm = () => {
       const {
         offerBanner,
         kycGate,
@@ -1014,9 +1050,8 @@ export const EarnPageNoDeps = Html.component({
         callToAction,
         selectedCampaign,
       } = pageParts();
-      return PageContainer(h).children(
+      return Stack(h, { gap: "gutter", grow: true }).children(
         Stack(h, { gap: 12 }).children(
-          ChainPickerSlot(h, { key: "chain-picker" }),
           offerBanner,
           amountSection(),
           campaignNotice(),
@@ -1041,6 +1076,21 @@ export const EarnPageNoDeps = Html.component({
         tokenSheet()
       );
     };
+
+    // The host's chain picker stays in place while the form loads.
+    const stackedPage = () =>
+      PageContainer(h).children(
+        Stack(h, { gap: 12, grow: true }).children(
+          ChainPickerSlot(h, { key: "chain-picker" }),
+          LoadingRegion(h, {
+            key: formKey,
+            loading: formLoading,
+            fill: true,
+            placeholder: () => formPlaceholder("gutter"),
+            content: stackedForm,
+          })
+        )
+      );
 
     // Split, the Dashboard's frame opening ends its mount animation: no
     // stand-in holds the form's place.

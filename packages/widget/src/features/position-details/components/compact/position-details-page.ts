@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 import { Component } from "effect/ui";
 
-import { Stack } from "../../../../ui/index.ts";
+import { LoadingRegion, Stack } from "../../../../ui/index.ts";
 import { PageContainer } from "../../../widget-shell/views.ts";
 import {
   PositionDetailsLoadFailed,
@@ -17,6 +17,7 @@ import {
   positionActionsOf,
   positionDetailsPageSubscriptions,
   positionDetailsPageUpdate,
+  positionDetailsRegionKey,
 } from "../position-details-page.ts";
 import { positionDetailsSources } from "../position-details-source.ts";
 import { PositionCards, PositionHeader } from "../position-sections.ts";
@@ -25,7 +26,8 @@ import { PositionCards, PositionHeader } from "../position-sections.ts";
  * A position's page in the Compact Layout, in the Dashboard's order: the
  * header, the summary card, the actions (exiting, entering further and the
  * pending actions), then the position's other cards, 16px apart as in the
- * Dashboard's details pane.
+ * Dashboard's details pane. The page loads in one Loading Region per
+ * position and wallet owner.
  */
 export const PositionDetailsPageNoDeps = positionDetailsPage.make({
   init: positionDetailsPageInit,
@@ -43,8 +45,9 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
 
     const content = () => {
       switch (sources.page._tag) {
+        // The Loading Region's placeholder shows instead.
         case "Loading":
-          return PositionDetailsSkeleton(h);
+          return null;
         case "Failed":
           return PositionDetailsLoadFailed(h, {
             t,
@@ -58,7 +61,6 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
             PositionHeader(h, { sources, configuration, translator }),
             PositionSummaryCard(h, {
               t,
-              loading: false,
               overview,
               earnedInfoOpen: model.earnedInfoOpen,
               onEarnedInfo: (open) =>
@@ -86,7 +88,15 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
       }
     };
 
-    return PageContainer(h).children(content());
+    return PageContainer(h).children(
+      LoadingRegion(h, {
+        key: positionDetailsRegionKey(h.props, h.reads.wallet, "page"),
+        loading: sources.page._tag === "Loading",
+        fill: true,
+        placeholder: () => PositionDetailsSkeleton(h, t),
+        content,
+      })
+    );
   },
 });
 

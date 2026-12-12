@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import { Effect, type Scope } from "effect";
 
+import { SkeletonCases } from "../../src/ui/components/button.cases.ts";
 import { ModalCases } from "../../src/ui/components/modal.cases.ts";
 import { StepsCases } from "../../src/ui/components/steps.cases.ts";
 import { CompleteSummaryCases } from "../../src/ui/patterns/summaries.cases.ts";
@@ -74,6 +75,28 @@ describe("Motion timings", () => {
 });
 
 describe("CSS motion under reduced motion", () => {
+  it.live("keeps the skeleton's footprint but turns off its pulse", () =>
+    Effect.gen(function* () {
+      const measure = Effect.gen(function* () {
+        const root = yield* mountCase(SkeletonCases.line);
+        const line = root.firstElementChild;
+        if (!line) return null;
+        const paint = getComputedStyle(line, "::before");
+        return {
+          duration: paint.animationDuration,
+          height: line.getBoundingClientRect().height,
+          visible:
+            Number.parseFloat(paint.height) > 0 &&
+            paint.backgroundColor !== "rgba(0, 0, 0, 0)",
+        };
+      });
+      const { animated, reduced } = yield* withAndWithoutMotion(measure);
+      expect(animated?.visible).toBe(true);
+      expect(animated?.duration).not.toBe("0s");
+      expect(reduced).toEqual({ ...animated, duration: "0s" });
+    })
+  );
+
   it.live("Modal opens without animating", () =>
     Effect.gen(function* () {
       const popupMotion = Effect.gen(function* () {

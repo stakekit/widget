@@ -158,6 +158,7 @@ export const positionDetailsQueries = {
   campaigns: { query: ProjectCampaigns, args: () => ({}) },
   positions: {
     query: YieldPositions,
+    dropPrevious: true,
     args: ({ reads }: Current) => {
       const scope = walletScope(reads.wallet);
       return scope === null ? undefined : walletScopeOwnerArgs(scope);

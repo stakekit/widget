@@ -66,6 +66,9 @@ const positionLost = `position-lost:"${props.integrationId}/default"`;
 const pageView = `track-page:"Position details","${props.integrationId}"`;
 const skeleton = Locator.testId("position-details-skeleton");
 const summary = Locator.testId("position-summary");
+const yieldHeading = HtmlLocator.role("heading", {
+  name: positionYield.metadata.name,
+});
 
 describe("Compact position details page", () => {
   it.effect(
@@ -165,6 +168,7 @@ describe("Compact position details page", () => {
         // The other owner holds the position too: its actions are new ones.
         s.shared(WalletKey, walletShare(other))
           .loaded("positions", { items: [earnPosition()] })
+          .keepPending("prices")
           .keepPending("rewardsSummary")
           .childEmit(PositionActions, actionsOf(other.address), {
             _tag: "PressedReveal",
@@ -192,8 +196,20 @@ describe("Dashboard position details page", () => {
         .loaded("campaigns", [])
         .keepPending("rewardsSummary")
         .loaded("opportunity", positionYield)
+        // The Yield alone does not reveal the header before the position.
+        .keepPending("positions")
+        .expect(skeleton)
+        .toExist()
+        .expect(yieldHeading)
+        .toBeAbsent()
+        .expect(summary)
+        .toBeAbsent()
         .loaded("positions", { items: [earnPosition()] })
         .keepPending("prices")
+        .expect(skeleton)
+        .toBeAbsent()
+        .expect(yieldHeading)
+        .toExist()
         .expect(summary)
         .toHaveText(/\$5\.00/);
     })

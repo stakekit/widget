@@ -33,6 +33,7 @@ import {
   DetailList,
   DetailRow,
   Disclosure,
+  LoadingRegion,
   MetricGroup,
   Notice,
   Skeleton,
@@ -112,11 +113,13 @@ const CampaignRewardsSectionNoDeps = Html.component({
   queries: {
     rewards: {
       query: WalletCampaignRewards,
+      dropPrevious: true,
       args: ({ props }) => props.owner,
     },
     campaigns: { query: ProjectCampaigns, args: () => ({}) },
     payouts: {
       query: CampaignPayouts,
+      dropPrevious: true,
       args: ({ props, queries, model }) => {
         const rewarded = rewardedOf(props.yieldDto, queries, model.now);
         return rewarded
@@ -186,16 +189,28 @@ const CampaignRewardsSectionNoDeps = Html.component({
           }),
         ],
       });
+    // The wallet may have no rewards here: only a yield that runs a
+    // campaign holds their place.
+    if (
+      page === null &&
+      !yieldCampaignView(
+        loadedCampaignsByYield(h.queries.campaigns),
+        yieldDto.id,
+        model.now
+      )
+    )
+      return Box(h).attr("hidden", "");
+    const loading = page === null && !AsyncResult.isFailure(rewards);
+    const placeholder = () =>
+      Stack(h, { gap: 12 })
+        .attr("data-testid", "campaign-rewards__loading")
+        .children(
+          Skeleton(h, { shape: "rect", height: "lg" }),
+          Skeleton(h, { shape: "line", width: "half" }),
+          Skeleton(h, { shape: "rect", height: "md" })
+        );
     const body = (() => {
       if (page === null) {
-        // The wallet may have no rewards here: only a yield that runs a
-        // campaign holds their place.
-        const shown = yieldCampaignView(
-          loadedCampaignsByYield(h.queries.campaigns),
-          yieldDto.id,
-          model.now
-        );
-        if (!shown) return null;
         return AsyncResult.isFailure(rewards)
           ? retryNotice(
               t("campaign.rewards.notice.unavailable"),
@@ -203,13 +218,7 @@ const CampaignRewardsSectionNoDeps = Html.component({
               Msg.PressedRetry(),
               "campaign-rewards__unavailable"
             )
-          : Stack(h, { gap: 12 })
-              .attr("data-testid", "campaign-rewards__loading")
-              .children(
-                Skeleton(h, { shape: "rect", height: "lg" }),
-                Skeleton(h, { shape: "line", width: "half" }),
-                Skeleton(h, { shape: "rect", height: "md" })
-              );
+          : null;
       }
       if (!rewarded) return null;
       const view: ReadyCampaignRewardsView = {
@@ -341,7 +350,7 @@ const CampaignRewardsSectionNoDeps = Html.component({
     }
 
     // Nothing to show takes no place among the page's sections.
-    if (!body) return Box(h).attr("hidden", "");
+    if (!body && !loading) return Box(h).attr("hidden", "");
     return Disclosure(h, {
       key: "campaign-rewards",
       title: t("campaign.rewards.title"),
@@ -350,7 +359,14 @@ const CampaignRewardsSectionNoDeps = Html.component({
       onOpenChange: (open) => Msg.ChangedOpen({ open }),
       content: Stack(h, { gap: 12 })
         .attr("data-testid", "campaign-rewards")
-        .children(body),
+        .children(
+          LoadingRegion(h, {
+            key: `${h.props.owner.network}:${h.props.owner.address}:${yieldDto.id}`,
+            loading,
+            placeholder,
+            content: () => body,
+          })
+        ),
     });
   },
 });

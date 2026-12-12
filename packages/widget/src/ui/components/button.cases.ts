@@ -163,6 +163,7 @@ export const SpinnerCases = sampleCases("Spinner", {
       Spinner(h, { size: "lg", tone: "accent" })
     ),
   withLabel: (h) => Spinner(h, { label: "Loading positions" }),
+  delayed: (h) => Spinner(h, { label: "Loading positions", delayed: true }),
 });
 
 export const SkeletonCases = sampleCases("Skeleton", {

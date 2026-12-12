@@ -51,7 +51,7 @@ Only the Design System draws elements (`h.*`) and uses StyleX, Effect UI's kit
   `Skeleton`, `Spinner`, `Steps`, `Switch`, `Tabs`, `TimeSeriesChart`,
   `Tooltip`, `TooltipGroup`, `VirtualList`.
 - **Patterns**: `ActionCard`, `AmountPanel`, `AssetHeader`, `CompleteSummary`,
-  `EmptyState`, `Entrance`, `ErrorState`, `FlowSteps`, `ListSkeleton`,
+  `EmptyState`, `Entrance`, `ErrorState`, `FlowSteps`, `ListSkeleton`, `LoadingRegion`,
   `PageHeader`, `PageTransition`, `PaneTransition`, `PickerTrigger`, `PositionSummary`,
   `ReviewSummary`, `SelectSheet`, `SplitView`, `StandIn`, `WidgetFrame`.
 - **Artwork**: `Logo`, `MorphoMark`, `Spot`.
@@ -160,6 +160,14 @@ One look per concept:
   moving off a jailed validator, tints in `warning` instead and says why.
   The screen's own call to action (Unstake) then steps down to secondary,
   so one fill leads. A figure paid out to the user reads in `success`.
+- **Loading.** Give a group of controls that become usable together one
+  `LoadingRegion`. Reserve its space immediately; show its placeholder after
+  200 ms, keep it visible for at least 250 ms, then fade in the group once.
+  Key it by what the user is waiting for, not by request or loading state.
+  Keep usable results during a refresh of the same selection. A chart, picker
+  or paginated list can signal a refresh after 500 ms without hiding its data.
+  Buttons disable immediately; only the spinner waits. Wallet prompts and
+  transaction steps give feedback immediately. The initial mount uses `StandIn`.
 - **Pane navigation.** In a Dashboard split, only the pane changing page
   fades out and back in (`PaneTransition`), also when stacked. Its first
   appearance belongs to the parent page. The other pane stays interactive

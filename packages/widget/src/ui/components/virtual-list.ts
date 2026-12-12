@@ -13,6 +13,7 @@ import { layer } from "../tokens/layer.stylex.ts";
 import { radius } from "../tokens/radius.stylex.ts";
 import { scrollAreaMaxHeight } from "../tokens/size.stylex.ts";
 import { space } from "../tokens/space.stylex.ts";
+import { BusyPresentation } from "./delayed-busy.ts";
 import { focusRingStyles } from "./focus-ring.ts";
 import { scrollFadeVars } from "./scroll-area.stylex.ts";
 import {
@@ -526,18 +527,23 @@ export const VirtualList = <M, T>(
               );
           })
         );
-      const loadingRow = loadingMore
-        ? h.div
-            .pipe(sx(styles.loadingMore))
-            .children(
-              Spinner(
-                h,
-                loadingMoreLabel === undefined
-                  ? {}
-                  : { label: loadingMoreLabel }
-              )
-            )
-        : null;
+      const loadingRow = BusyPresentation(h, {
+        key: "pagination",
+        props: { key: "more", busy: loadingMore, mode: "refresh" },
+        view: ({ shown }) =>
+          shown
+            ? h.div
+                .pipe(sx(styles.loadingMore))
+                .children(
+                  Spinner(
+                    h,
+                    loadingMoreLabel === undefined
+                      ? {}
+                      : { label: loadingMoreLabel }
+                  )
+                )
+            : h.div.attr("hidden", ""),
+      });
       // The current group's title, over the rows scrolling under it. It is
       // drawn apart from the rows: the kit reads where each row is drawn,
       // and a row stuck to the top is drawn off its place. Its own row is

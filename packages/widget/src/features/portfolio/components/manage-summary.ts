@@ -78,21 +78,16 @@ const SummaryMetric = <M>(
     : Metric(h, { label, value: unavailableFigure });
 };
 
-/**
- * Manage's summary over its positions, the same figures in every Layout and
- * state, in one compact row: the total value leads, then average APY and
- * claimable rewards, and with borrow positions their debt and the net worth
- * left. A row too narrow for both wraps the metrics under the total.
- */
-export const ManageSummary = <M>(
+const summaryView = <M>(
   h: Html.H<M>,
   copy: Copy,
-  summary: Summary
+  summary: Summary,
+  testId: string | undefined
 ) => {
   const { t } = copy;
   const { isPartial } = summary;
   return Stack(h, { gap: 8 }).children(
-    Card(h, { padding: 12, testId: "positions__summary" }).children(
+    Card(h, { padding: 12, testId }).children(
       Stack(h, {
         direction: "row",
         wrap: true,
@@ -149,3 +144,34 @@ export const ManageSummary = <M>(
       )
   );
 };
+
+/**
+ * Manage's summary over its positions, the same figures in every Layout and
+ * state, in one compact row: the total value leads, then average APY and
+ * claimable rewards, and with borrow positions their debt and the net worth
+ * left. A row too narrow for both wraps the metrics under the total.
+ */
+export const ManageSummary = <M>(h: Html.H<M>, copy: Copy, summary: Summary) =>
+  summaryView(h, copy, summary, "positions__summary");
+
+const loadingFigure: SummaryValue = { _tag: "Loading" };
+
+/**
+ * The Manage summary's shape while the positions first load: every figure
+ * a loader, no borrow figures yet.
+ */
+export const ManageSummarySkeleton = <M>(h: Html.H<M>, copy: Copy) =>
+  summaryView(
+    h,
+    copy,
+    {
+      totalValue: loadingFigure,
+      averageRate: loadingFigure,
+      averageRateType: "apy",
+      claimableRewards: loadingFigure,
+      borrow: null,
+      isPartial: false,
+      excludesHidden: false,
+    },
+    undefined
+  );

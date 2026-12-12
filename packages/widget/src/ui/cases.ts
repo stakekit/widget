@@ -62,6 +62,7 @@ import { AmountPanelCases } from "./patterns/amount-panel.cases.ts";
 import { AssetHeaderCases } from "./patterns/asset-header.cases.ts";
 import { EntranceCases } from "./patterns/entrance.cases.ts";
 import { ListSkeletonCases } from "./patterns/list-skeleton.cases.ts";
+import { LoadingRegionCases } from "./patterns/loading-region.cases.ts";
 import {
   PageHeaderBackCases,
   PageHeaderCases,
@@ -180,6 +181,7 @@ export const designSystemCases: ReadonlyArray<GalleryCase> = [
   ...partCases("EmptyState", EmptyStateActionCases),
   ...partCases("ErrorState", ErrorStateCases),
   ...partCases("ListSkeleton", ListSkeletonCases),
+  ...partCases("LoadingRegion", LoadingRegionCases),
   ...partCases("StandIn", StandInCases),
   ...partCases("AmountPanel", AmountPanelCases),
   ...partCases("PickerTrigger", PickerTriggerCases),

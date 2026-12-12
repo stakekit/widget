@@ -1,9 +1,11 @@
 import { layer } from "@effect/vitest";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
 import { ListSkeletonCases } from "../../../src/ui/patterns/list-skeleton.cases.ts";
+import { LoadingRegionCases } from "../../../src/ui/patterns/loading-region.cases.ts";
 import { PageHeaderBackCases } from "../../../src/ui/patterns/page-header.cases.ts";
 import { StandInCases } from "../../../src/ui/patterns/stand-in.cases.ts";
 import {
@@ -75,6 +77,40 @@ layer(TestHost.layer(), { buildPerTest: true })("Patterns", (it) => {
         .expect(HtmlLocator.role("status"))
         .toHaveText("Loading activity");
     })
+  );
+
+  it.effect("a quick result skips the placeholder and cancels its timer", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.fromCase(LoadingRegionCases.pending);
+      yield* TestClock.adjust("199 millis");
+      yield* play.expect(Locator.attr("inert", "")).toExist();
+      yield* play.click(button("Finish"));
+      yield* play.expect(apy).toExist();
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(apy).toExist();
+      yield* play.expect(Locator.attr("aria-busy", "true")).toBeAbsent();
+    })
+  );
+
+  it.effect(
+    "a visible placeholder stays for its minimum, not another wait",
+    () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.fromCase(LoadingRegionCases.pending);
+        yield* TestClock.adjust("200 millis");
+        yield* play.expect(Locator.attr("inert", "")).toBeAbsent();
+        yield* play.expect(Locator.attr("aria-busy", "true")).toExist();
+        yield* TestClock.adjust("100 millis");
+        yield* play.click(button("Finish"));
+        yield* TestClock.adjust("149 millis");
+        yield* play.expect(apy).toBeAbsent();
+        yield* TestClock.adjust("1 millis");
+        yield* play.expect(apy).toExist();
+        yield* play.click(button("Load"));
+        yield* TestClock.adjust("800 millis");
+        yield* play.click(button("Finish"));
+        yield* play.expect(apy).toExist();
+      })
   );
 
   it.effect("StandIn hides its content until it settles", () =>

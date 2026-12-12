@@ -36,6 +36,7 @@ import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import {
   EmptyState,
   ErrorState,
+  LoadingRegion,
   Notice,
   Skeleton,
   Stack,
@@ -257,6 +258,7 @@ export const ActivityActionPageNoDeps = Html.component({
     ),
     yieldAction: {
       query: ActivityAction,
+      dropPrevious: true,
       args: (input: ActionInput & Readonly<{ queries: FeedQueryResults }>) => {
         const owner = ownReadOwner(input);
         const { target } = input.props;
@@ -272,6 +274,7 @@ export const ActivityActionPageNoDeps = Html.component({
     },
     borrowAction: {
       query: BorrowActivityAction,
+      dropPrevious: true,
       args: (input: ActionInput & Readonly<{ queries: FeedQueryResults }>) => {
         const owner = ownReadOwner(input);
         const { target } = input.props;
@@ -411,37 +414,8 @@ export const ActivityActionPageNoDeps = Html.component({
 
     const entry = entryOf(target, h.queries);
     const item = itemOf(target, owner, h.queries);
-    const content = (() => {
-      if (owner === null) {
-        return EmptyState(h, {
-          fill: true,
-          testId: "activity-details-unavailable",
-          icon: "InfoIcon",
-          title: t("activity.details.unavailable_title"),
-          body: t("activity.details.unavailable_description"),
-        });
-      }
-      const failed =
-        target._tag === "yield"
-          ? AsyncResult.isFailure(h.queries.yieldAction)
-          : AsyncResult.isFailure(h.queries.borrowAction);
-      if (entry === null && failed) {
-        return ErrorState(h, {
-          fill: true,
-          title: t("shared.something_went_wrong"),
-          body: t("shared.load_failed_description"),
-          action: { label: t("shared.retry"), onPress: Msg.PressedRetry() },
-        });
-      }
-      if (item === null || model.now === null) {
-        return Stack(h, { gap: 12 })
-          .attr("aria-busy", "true")
-          .children(
-            Skeleton(h, { shape: "rect", height: "lg" }).key("1"),
-            Skeleton(h, { shape: "rect", height: "lg" }).key("2"),
-            Skeleton(h, { shape: "rect", height: "lg" }).key("3")
-          );
-      }
+    const receipt = () => {
+      if (item === null || model.now === null) return null;
       const view = projectActivityActionDetails({
         item,
         locale,
@@ -475,13 +449,52 @@ export const ActivityActionPageNoDeps = Html.component({
             !pane && route?._tag === "ActivityAction" && h.children.flow()
           ),
       });
-    })();
+    };
+    const failed =
+      target._tag === "yield"
+        ? AsyncResult.isFailure(h.queries.yieldAction)
+        : AsyncResult.isFailure(h.queries.borrowAction);
+    // One region per wallet and action, kept from its loading to its
+    // receipt. Without a wallet, or once the action failed to load, the page
+    // says so at once, past the region and its pacing.
+    const region =
+      owner === null || (entry === null && failed)
+        ? null
+        : LoadingRegion(h, {
+            key: `activity-details:${owner.network}:${owner.address}:${target._tag}:${target.actionId}`,
+            loading: item === null || model.now === null,
+            placeholder: () =>
+              Stack(h, { gap: 12 })
+                .attr("aria-busy", "true")
+                .children(
+                  Skeleton(h, { shape: "rect", height: "lg" }).key("1"),
+                  Skeleton(h, { shape: "rect", height: "lg" }).key("2"),
+                  Skeleton(h, { shape: "rect", height: "lg" }).key("3")
+                ),
+            content: receipt,
+          });
+    const content =
+      region ??
+      (owner === null
+        ? EmptyState(h, {
+            fill: true,
+            testId: "activity-details-unavailable",
+            icon: "InfoIcon",
+            title: t("activity.details.unavailable_title"),
+            body: t("activity.details.unavailable_description"),
+          })
+        : ErrorState(h, {
+            fill: true,
+            title: t("shared.something_went_wrong"),
+            body: t("shared.load_failed_description"),
+            action: { label: t("shared.retry"), onPress: Msg.PressedRetry() },
+          }));
     if (pane) {
       const flow = h.children.flow({ slots: { receipt: content } });
       if (flow !== null) return flow;
-      if (item !== null && model.now !== null) {
-        return ReceiptPane(h, { receipt: content });
-      }
+      // The pane's card holds the region from its loading on, so the
+      // receipt replaces its placeholder in place.
+      if (region !== null) return ReceiptPane(h, { receipt: content });
     }
     return PageContainer(h, { testId: "activity-details" }).children(content);
   },

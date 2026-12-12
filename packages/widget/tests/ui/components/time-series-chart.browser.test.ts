@@ -69,7 +69,11 @@ describe("TimeSeriesChart", () => {
     Effect.gen(function* () {
       const root = yield* mountCase(TimeSeriesChartCases.reloading);
       yield* step(() => expect.poll(() => plot(root)).not.toBeNull());
-      expect(plot(root)?.closest('[aria-busy="true"]')).not.toBeNull();
+      yield* step(() =>
+        expect
+          .poll(() => plot(root)?.closest('[aria-busy="true"]'))
+          .toBeTruthy()
+      );
       expect(plot(root)?.textContent).toContain("Nov 6");
     })
   );

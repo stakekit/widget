@@ -371,6 +371,10 @@ a screen. If it fails to load, they can select **Try again**. If you serve
 it, not just the entry file. If you bundle `@stakekit/widget/define`, deploy
 all the chunks your bundler emits.
 
+Fast responses now skip loading placeholders. Longer waits reserve space for
+the content, and refreshing a chart or loading another page keeps the current
+results visible. Buttons still disable as soon as you submit.
+
 In the Dashboard, navigating within a split page now fades just the pane
 that changes. The other pane keeps its scroll position and open sections.
 Borrow market details use the same cards as Earn. No host changes are needed.

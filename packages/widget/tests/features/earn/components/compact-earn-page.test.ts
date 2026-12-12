@@ -157,6 +157,23 @@ describe("Compact Earn page", () => {
       })
   );
 
+  it.effect("shows the amount only once its yield can show beside it", () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      const amount = Locator.testId("stake-token-section");
+      s.loaded("tokenCatalog", catalogOf(ethStaking))
+        .emitted(EarnPageEvents.TokensReady())
+        .expect(amount)
+        .toBeAbsent()
+        .loaded("tokenYields", { items: [ethStaking], missingYieldIds: [] })
+        .keepPending("entryPrices")
+        .expect(amount)
+        .toExist()
+        .expect(percent)
+        .toHaveText(/5\.00%/);
+    })
+  );
+
   it.effect("reports its page view", () =>
     Effect.gen(function* () {
       const s = yield* scene;

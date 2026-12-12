@@ -9,6 +9,7 @@ import { BorrowPositionActionKey } from "../../../../domain/borrow/position-acti
 import {
   sameWalletScopeOwner,
   type WalletScopeKey,
+  walletScopeOwnerId,
 } from "../../../../domain/wallet/wallet-scope.ts";
 import {
   type BorrowOwner,
@@ -31,6 +32,7 @@ import { toPresentable } from "../../../../shared/effect/async-result.ts";
 import {
   EmptyState,
   ErrorState,
+  LoadingRegion,
   PaneTransition,
   SplitView,
   Stack,
@@ -288,7 +290,9 @@ const BorrowPositionPageModel = Schema.Struct({
  * intent belongs to the market position entry's owner, which the page sends
  * each change; the chosen action is the page's. A link to an action chooses
  * it whenever the link changes. A flow's Review, Steps or Complete runs in
- * the left column while the right keeps the position.
+ * the left column while the right keeps the position. The header with the
+ * actions, and the position's column, load in a Loading Region each, per
+ * market and wallet owner.
  */
 export const BorrowPositionPageNoDeps = Html.component({
   name: "BorrowPositionPage",
@@ -316,6 +320,7 @@ export const BorrowPositionPageNoDeps = Html.component({
     ),
     tokenBalances: {
       query: TokenBalances,
+      dropPrevious: true,
       args: ({ reads }) => ownerOf(reads),
     },
   },
@@ -560,6 +565,9 @@ export const BorrowPositionPageNoDeps = Html.component({
         ? ({ _tag: "Loading" } as const)
         : positionOf(h.reads, h.queries, marketId);
     const held = heldOf(h.reads, h.queries, marketId);
+    const scope = walletScopeFromState(h.reads.wallet.connection);
+    const ownerKey = walletScopeOwnerId(scope);
+    const loading = shown._tag === "Loading";
     const header = PositionPageHeader(h, {
       key: "position-page-header",
       props: { back: "PositionsList", title: null },
@@ -589,12 +597,6 @@ export const BorrowPositionPageNoDeps = Html.component({
     const content = () => {
       if (shown._tag === "Failed") {
         return { actions: null, info: loadFailed };
-      }
-      if (shown._tag === "Loading") {
-        return {
-          actions: flow === null && borrowPositionActionsSkeleton(h),
-          info: borrowPositionInfoSkeleton(h, translator),
-        };
       }
       if (held === null) {
         return {
@@ -637,6 +639,7 @@ export const BorrowPositionPageNoDeps = Html.component({
         }),
       };
     };
+    // While the position loads, the Loading Regions show their placeholders.
     const { actions, info } = content();
 
     return SplitView(h, {
@@ -645,16 +648,26 @@ export const BorrowPositionPageNoDeps = Html.component({
         pageKey: flow === null ? "actions" : "flow",
         content:
           flow === null
-            ? Stack(h, { gap: 16 }).children(header, actions)
+            ? Stack(h, { gap: 16 }).children(
+                header,
+                LoadingRegion(h, {
+                  key: `borrow-position-actions:${marketId}:${ownerKey}`,
+                  loading,
+                  placeholder: () => borrowPositionActionsSkeleton(h),
+                  content: () => Stack(h, { gap: 16 }).children(actions),
+                })
+              )
             : BorrowFlow(h, {
                 key: "flow:MarketPosition",
-                props: {
-                  route: flow,
-                  owner: walletScopeFromState(h.reads.wallet.connection),
-                },
+                props: { route: flow, owner: scope },
               }),
       }),
-      secondary: Stack(h, { gap: 16 }).children(info),
+      secondary: LoadingRegion(h, {
+        key: `borrow-position-info:${marketId}:${ownerKey}`,
+        loading,
+        placeholder: () => borrowPositionInfoSkeleton(h, translator),
+        content: () => Stack(h, { gap: 16 }).children(info),
+      }),
     });
   },
 });

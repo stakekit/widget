@@ -229,7 +229,13 @@ describe("Borrow with an external provider", () => {
     worker,
   }) => {
     const api = makeBorrowApi();
-    worker.use(...api.handlers([authorizeTransaction, withdrawTransaction]));
+    const preparation = Promise.withResolvers<void>();
+    worker.use(
+      http.post(borrowApiRoute("/v1/actions"), async () => {
+        await preparation.promise;
+      }),
+      ...api.handlers([authorizeTransaction, withdrawTransaction])
+    );
     const broadcast = Promise.withResolvers<SKBorrowTxResult>();
     const signTypedData = vi.fn(
       async (
@@ -247,7 +253,16 @@ describe("Borrow with an external provider", () => {
     const app = await renderBorrowApp(
       makeWallet({ sendBorrowTransaction, signTypedData })
     );
-    await confirmWithdraw(app);
+    try {
+      await confirmWithdraw(app);
+      const preparing = app.getByRole("button", {
+        name: "Preparing your transactions",
+      });
+      await expect.element(preparing).toBeDisabled();
+      await expect.element(preparing).toHaveAttribute("aria-busy", "true");
+    } finally {
+      preparation.resolve();
+    }
 
     await expect.poll(() => sendBorrowTransaction).toHaveBeenCalledOnce();
     await expect

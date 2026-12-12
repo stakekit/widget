@@ -16,6 +16,11 @@ import { WidgetInstanceKey } from "../../../../src/features/widget-instance/inde
 import { ApiRequestError } from "../../../../src/services/api/resource-sources.ts";
 import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
 import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
+import {
+  makeBorrowAccountSnapshot,
+  makeBorrowIntegration,
+  makeBorrowMarket,
+} from "../../../fixtures/borrow.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { earnPosition, positionYield } from "./positions-fixtures.ts";
@@ -83,6 +88,32 @@ describe("Compact positions page", () => {
     })
   );
 
+  it.effect(
+    "holds the rows until their Yields load, then keeps them through a refetch",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(PositionsPageNoDeps);
+        s.loaded("positions", { items: [earnPosition()] })
+          .keepPending("yields")
+          // No row shows on its own stand-in before the others.
+          .expect(skeleton)
+          .toExist()
+          .expect(positionLink)
+          .toBeAbsent()
+          .loaded("yields", yields)
+          .expect(positionLink)
+          .toExist()
+          .loaded("positions", { items: [earnPosition()] }, { waiting: true })
+          .loaded("yields", yields, { waiting: true })
+          .expect(skeleton)
+          .toBeAbsent()
+          .expect(summary)
+          .toHaveText(/\$5\.00/)
+          .expect(positionLink)
+          .toExist();
+      })
+  );
+
   it.effect("leads an empty wallet to Earn", () =>
     Effect.gen(function* () {
       const s = yield* page(PositionsPageNoDeps);
@@ -126,6 +157,34 @@ describe("Compact positions page", () => {
 });
 
 describe("Dashboard Manage page", () => {
+  it.effect(
+    "lets a user open Borrow positions before Earn metadata arrives",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(ManagePageNoDeps, {
+          apiKey: "key",
+          layout: "dashboard",
+          borrowEnabled: true,
+        });
+        s.loaded("positions", { items: [earnPosition()] })
+          .keepPending("yields")
+          .loaded("positionMarkets", [makeBorrowMarket()])
+          .loaded("positionData", [
+            {
+              integration: makeBorrowIntegration(),
+              position: makeBorrowAccountSnapshot(),
+            },
+          ])
+          .expect(HtmlLocator.role("link", { name: /USDC/ }))
+          .toExist()
+          .expect(positionLink)
+          .toBeAbsent()
+          .loaded("yields", yields)
+          .expect(positionLink)
+          .toExist();
+      })
+  );
+
   it.effect("titles the list and counts its active positions", () =>
     Effect.gen(function* () {
       const s = yield* page(ManagePageNoDeps);

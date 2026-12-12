@@ -908,7 +908,6 @@
     "enter_repayment": "Enter an amount or choose to repay the full debt.",
     "enter_withdrawal": "Enter an amount to withdraw.",
     "amount_too_small": "Enter a larger amount",
-    "loading_markets": "Loading markets…",
     "checking_position": "Checking your position…",
     "checking_balance": "Checking your balance…",
     "position_unavailable": "Couldn't load your position",

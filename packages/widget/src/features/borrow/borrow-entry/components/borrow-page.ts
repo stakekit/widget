@@ -28,6 +28,7 @@ import { TokenBalances } from "../../../../queries/token-balances/token-balances
 import type { WidgetConfig } from "../../../../services/config/widget-config-model.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import { walletScopeFromState } from "../../../../services/wallet/wallet-scope-adapter.ts";
+import { compositeKey } from "../../../../shared/lib/composite-key.ts";
 import {
   formatNumber,
   formatTokenAmount,
@@ -35,6 +36,7 @@ import {
 } from "../../../../shared/lib/number-format.ts";
 import {
   EmptyState,
+  LoadingRegion,
   Notice,
   PaneTransition,
   SplitView,
@@ -239,6 +241,7 @@ export const BorrowEntryPageNoDeps = Html.component({
   queries: {
     markets: {
       query: BorrowMarkets,
+      dropPrevious: true,
       args: ({ reads }) => {
         const owner = ownerOf(reads.instance.configuration, reads.wallet);
         return owner === undefined
@@ -265,6 +268,7 @@ export const BorrowEntryPageNoDeps = Html.component({
     ),
     tokenBalances: {
       query: TokenBalances,
+      dropPrevious: true,
       args: ({ reads }) => ownerOf(reads.instance.configuration, reads.wallet),
     },
   },
@@ -472,6 +476,14 @@ export const BorrowEntryPageNoDeps = Html.component({
       borrowScope !== undefined
         ? entryView(borrowScope, h.reads, h.queries)
         : null;
+    // Market data unlocks the form. Protocol metadata can arrive later.
+    const loading =
+      flow === null && (view === null || view.marketsView._tag === "Loading");
+    // A new owner's form and details wait afresh.
+    const ownerKey = [
+      borrowScope?.owner.network ?? null,
+      borrowScope?.owner.address ?? null,
+    ];
 
     const primary = () => {
       if (flow !== null) {
@@ -483,19 +495,38 @@ export const BorrowEntryPageNoDeps = Html.component({
           },
         });
       }
-      if (view !== null) {
-        return borrowForm(h, {
-          configuration,
-          translator,
-          model,
-          view,
-          queries: h.queries,
-        });
-      }
       switch (walletView.status) {
         case "ready":
         case "connecting":
-          return borrowFormSkeleton(h);
+          return LoadingRegion(h, {
+            key: compositeKey(["borrow-form", ...ownerKey]),
+            loading,
+            fill: true,
+            placeholder: () =>
+              Stack(h, { gap: 8, grow: true }).children(
+                borrowFormSkeleton(h),
+                PageCtaButton(h, {
+                  cta: {
+                    disabled: true,
+                    loading: false,
+                    label: "",
+                    onPress: BorrowPageMessage.PressedReview(),
+                    standIn: true,
+                  },
+                })
+              ),
+            content: () =>
+              view !== null &&
+              Stack(h, { gap: 8, grow: true }).children(
+                borrowForm(h, {
+                  configuration,
+                  translator,
+                  model,
+                  view,
+                  queries: h.queries,
+                })
+              ),
+          });
         case "connection-required":
           return Stack(h, { gap: 8, grow: true }).children(
             Notice(h, {
@@ -516,30 +547,40 @@ export const BorrowEntryPageNoDeps = Html.component({
         onToggle: (section: typeof DetailsSectionSchema.Type, open: boolean) =>
           BorrowPageMessage.ToggledDetails({ section, open }),
       };
-      if (flow !== null) {
-        return flowDetails(h, {
-          configuration,
-          translator,
-          intake: borrowEntryReviewIntakeOf(flow) ?? model.flowIntake,
-          queries: h.queries,
-          sections,
+      if (
+        flow === null &&
+        view === null &&
+        walletView.status !== "connecting"
+      ) {
+        return EmptyState(h, {
+          title: t("borrow.details.empty_title"),
+          body: t("borrow.details.empty_description"),
         });
       }
-      if (view !== null) {
-        return borrowEntryDetails(h, {
-          configuration,
-          translator,
-          view,
-          sections,
-          onRetry: BorrowPageMessage.PressedRetryCatalog(),
-        });
-      }
-      return walletView.status === "connecting"
-        ? borrowDetailsSkeleton(h)
-        : EmptyState(h, {
-            title: t("borrow.details.empty_title"),
-            body: t("borrow.details.empty_description"),
-          });
+      return LoadingRegion(h, {
+        key: compositeKey(["borrow-details", ...ownerKey]),
+        loading,
+        fill: true,
+        placeholder: () => borrowDetailsSkeleton(h),
+        // Keep the same disclosures mounted into Review and back.
+        content: () =>
+          flow !== null
+            ? flowDetails(h, {
+                configuration,
+                translator,
+                intake: borrowEntryReviewIntakeOf(flow) ?? model.flowIntake,
+                queries: h.queries,
+                sections,
+              })
+            : view !== null &&
+              borrowEntryDetails(h, {
+                configuration,
+                translator,
+                view,
+                sections,
+                onRetry: BorrowPageMessage.PressedRetryCatalog(),
+              }),
+      });
     };
 
     return SplitView(h, {
@@ -617,7 +658,6 @@ const borrowForm = (
   const { t, language } = translator;
   const { selectedCollateralToken, selectedMarket, validation } = view;
   const content = () => {
-    if (view.marketsView._tag === "Loading") return [borrowFormSkeleton(h)];
     if (view.marketsView._tag === "Failed") {
       return [
         Notice(h, {
@@ -778,7 +818,6 @@ const borrowForm = (
   };
   const onRetry = retry();
   const ctaLabel = () => {
-    if (view.marketsView._tag === "Loading") return t("borrow.loading_markets");
     if (view.missingRead === "catalog") return t("borrow.error_title");
     if (!selectedMarket || !selectedCollateralToken)
       return t("borrow.empty_title");

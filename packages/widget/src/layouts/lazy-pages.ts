@@ -224,7 +224,9 @@ export const lazyPageOptions =
       result._tag === "Initial"
         ? Stack(h, { grow: true, align: "center", justify: "center" })
             .attr("aria-busy", "true")
-            .children(Spinner(h, { label: t(label), tone: "muted" }))
+            .children(
+              Spinner(h, { label: t(label), tone: "muted", delayed: true })
+            )
         : ErrorState(h, {
             fill: true,
             title: t("shared.something_went_wrong"),

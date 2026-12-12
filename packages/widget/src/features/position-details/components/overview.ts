@@ -59,30 +59,57 @@ export const positionOverview = ({
   });
 };
 
+/** Stands in for the position's header: its logo, name and provider. */
+export const PositionHeaderSkeleton = <M>(h: Html.H<M>) =>
+  Stack(h, { direction: "row", align: "center", gap: 12 }).children(
+    Skeleton(h, { shape: "circle", size: "lg" }),
+    Stack(h, { grow: true, gap: 4 }).children(
+      Skeleton(h, { shape: "line", width: "half" }),
+      Skeleton(h, { shape: "line", width: "quarter" })
+    )
+  );
+
+/** Stands in for the position's summary card, in its shape. */
+export const PositionSummarySkeleton = <M>(h: Html.H<M>, t: TFunction) =>
+  PositionSummary(h, {
+    label: t("position_details.your_position"),
+    value: "",
+    loading: true,
+  });
+
 /**
- * Stands in for a position's details while they load: its heading, its
- * balance rows and an action card.
+ * Stands in for the position's actions while they load: a tab row, the
+ * amount form, its note and its button at the foot.
  */
-export const PositionDetailsSkeleton = <M>(h: Html.H<M>) =>
-  Stack(h, { gap: 16 })
+export const PositionActionsSkeleton = <M>(
+  h: Html.H<M>,
+  { testId }: Readonly<{ testId?: string | undefined }> = {}
+) =>
+  Stack(h, { gap: 16, grow: true })
+    .attrs({ "aria-busy": "true", "data-testid": testId })
+    .children(
+      Skeleton(h, { shape: "rect", height: "md" }),
+      Skeleton(h, { shape: "rect", height: "panel" }),
+      Skeleton(h, { shape: "line", variant: "caption", width: "half" }),
+      Stack(h, { grow: true, justify: "end" }).children(
+        Skeleton(h, { shape: "rect", height: "cta" })
+      )
+    );
+
+/**
+ * Stands in for a Compact position's page while it loads, in its order:
+ * the header, the summary card and the actions.
+ */
+export const PositionDetailsSkeleton = <M>(h: Html.H<M>, t: TFunction) =>
+  Stack(h, { grow: true, gap: 24 })
     .attrs({
       "aria-busy": "true",
       "data-testid": "position-details-skeleton",
     })
     .children(
-      Stack(h, { direction: "row", align: "center", gap: 12 }).children(
-        Skeleton(h, { shape: "circle", size: "lg" }),
-        Stack(h, { grow: true, gap: 4 }).children(
-          Skeleton(h, { shape: "line", width: "half" }),
-          Skeleton(h, { shape: "line", width: "quarter" })
-        )
-      ),
-      Stack(h, { gap: 8 }).children(
-        Skeleton(h, { shape: "line" }),
-        Skeleton(h, { shape: "line" }),
-        Skeleton(h, { shape: "line", width: "threeQuarters" })
-      ),
-      Skeleton(h, { shape: "rect", height: "panel" })
+      PositionHeaderSkeleton(h),
+      PositionSummarySkeleton(h, t),
+      PositionActionsSkeleton(h)
     );
 
 /**
@@ -105,30 +132,26 @@ export const PositionDetailsLoadFailed = <M>(
  * What the position is worth, leading its page under the header: the USD
  * value, its token amount and its reward rate, then what the wallet earned
  * over the last 7 days and all time when tracked, and the projected yearly
- * earnings. A placeholder while the page loads.
+ * earnings. `PositionSummarySkeleton` stands in for it while the page loads.
  */
 export const PositionSummaryCard = <M>(
   h: Html.H<M>,
   {
     t,
-    loading,
     overview,
     earnedInfoOpen,
     onEarnedInfo,
   }: Readonly<{
     t: TFunction;
-    loading: boolean;
     overview: PositionOverviewModel | null;
     earnedInfoOpen: boolean;
     onEarnedInfo: (open: boolean) => M;
   }>
 ) => {
-  const label = t("position_details.your_position");
-  if (loading) return PositionSummary(h, { label, value: "", loading: true });
   if (overview === null) return null;
   const { summary } = overview;
   return PositionSummary(h, {
-    label,
+    label: t("position_details.your_position"),
     value: summary.value,
     subvalue: summary.subvalue,
     badge: summary.rate,

@@ -4,6 +4,7 @@ import type { Html } from "effect/ui/html";
 import { type TextTone, textToneStyles } from "../primitives/text-tone.ts";
 import { sx } from "../sx.ts";
 import { borderWidth } from "../tokens/border.stylex.ts";
+import { keyframes } from "../tokens/keyframes.stylex.ts";
 import { motion } from "../tokens/motion.stylex.ts";
 import { radius } from "../tokens/radius.stylex.ts";
 import { iconSize } from "../tokens/size.stylex.ts";
@@ -22,22 +23,33 @@ export const Spinner = <M>(
     size = "md",
     tone,
     label,
+    delayed = false,
   }: Readonly<{
     size?: keyof typeof sizeStyles;
     /** Unset draws in the surrounding text color. */
     tone?: TextTone;
     label?: string;
+    /** Skip a brief fallback, for example while a page chunk arrives. */
+    delayed?: boolean;
   }> = {}
-) =>
-  h.span
+) => {
+  const ring = h.span
     .attrs(
       label === undefined
         ? { "aria-hidden": "true" }
         : { role: "status", "aria-label": label }
     )
     .pipe(sx([styles.root, sizeStyles[size], tone && textToneStyles[tone]]));
+  return delayed ? h.span.pipe(sx(styles.delay)).children(ring) : ring;
+};
 
 const styles = stylex.create({
+  delay: {
+    animationDelay: motion.indicatorDelay,
+    animationFillMode: "backwards",
+    animationName: keyframes.appear,
+    display: "flex",
+  },
   root: {
     borderColor: "currentColor",
     borderRadius: radius.pill,

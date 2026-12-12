@@ -527,6 +527,20 @@ describe("BorrowPositionPage view", () => {
     })
   );
 
+  it.effect("keeps the position and its form through a refetch", () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      s.loaded("positionData", [{ integration, position: repayOnly }])
+        .loaded("positionData", [{ integration, position: repayOnly }], {
+          waiting: true,
+        })
+        .expect(Locator.testId("borrow-position-summary"))
+        .toExist()
+        .expect(HtmlLocator.role("button", { name: "Review repayment" }))
+        .toExist();
+    })
+  );
+
   it.effect("stands in for the position while it loads", () =>
     Effect.gen(function* () {
       const s = yield* scene;

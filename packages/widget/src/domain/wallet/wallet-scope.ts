@@ -91,6 +91,13 @@ export type WalletScopeOwner = {
   readonly network: WalletNetwork;
 };
 
+/** A stable child key across a wallet's address casing and extra-address updates. */
+export const walletScopeOwnerId = (scope: WalletScopeOwner | null) => {
+  if (scope === null) return "no-owner";
+  const { network, address } = walletScopeOwnerKey(scope);
+  return `${network}:${address}`;
+};
+
 export const sameWalletScopeOwner = (
   first: WalletScopeOwner,
   second: WalletScopeOwner

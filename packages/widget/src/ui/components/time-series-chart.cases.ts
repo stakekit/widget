@@ -44,7 +44,8 @@ export const TimeSeriesChartCases = sampleCases("TimeSeriesChart", {
     }),
   reloading: (h) =>
     TimeSeriesChart(h, { ...chart, data: rates, loading: true }),
-  loading: (h) => TimeSeriesChart(h, { label: chart.label, loading: true }),
+  loading: (h) => TimeSeriesChart(h, { ...chart, data: [], loading: true }),
+  placeholder: (h) => TimeSeriesChart(h, { label: chart.label, loading: true }),
   empty: (h) =>
     Stack(h, { gap: 12 }).children(
       Metric(h, { label: "APY", value: "1.72%" }),

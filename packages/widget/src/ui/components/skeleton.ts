@@ -4,7 +4,8 @@ import type { Html } from "effect/ui/html";
 import type { TypeRole } from "../primitives/type-role.ts";
 import { sx } from "../sx.ts";
 import { color } from "../tokens/color.stylex.ts";
-import { motion } from "../tokens/motion.stylex.ts";
+import { keyframes } from "../tokens/keyframes.stylex.ts";
+import { loadingVars, motion } from "../tokens/motion.stylex.ts";
 import { callToAction } from "../tokens/presentation.stylex.ts";
 import { radius } from "../tokens/radius.stylex.ts";
 import {
@@ -15,9 +16,9 @@ import {
 import { fontSize, lineHeight } from "../tokens/typography.stylex.ts";
 
 const pulse = stylex.keyframes({
-  "0%": { opacity: 1 },
-  "50%": { opacity: 0.5 },
-  "100%": { opacity: 1 },
+  "0%": { opacity: 0.8 },
+  "50%": { opacity: 0.62 },
+  "100%": { opacity: 0.8 },
 });
 
 type SkeletonWidth = keyof typeof widthStyles;
@@ -73,18 +74,36 @@ export const Skeleton = <M>(h: Html.H<M>, options: SkeletonOptions) =>
 
 const styles = stylex.create({
   root: {
-    animationDuration: motion.pulse,
-    animationIterationCount: "infinite",
-    animationName: pulse,
-    animationTimingFunction: motion.easing,
-    backgroundColor: color.border,
+    animationDelay: loadingVars.skeletonDelay,
+    animationFillMode: "backwards",
+    animationName: keyframes.appear,
     boxSizing: "border-box",
     display: "block",
     flexShrink: 0,
+    "::before": {
+      borderRadius: "inherit",
+      animationDelay: motion.pulseDelay,
+      animationDuration: motion.pulse,
+      animationIterationCount: "infinite",
+      animationName: pulse,
+      animationTimingFunction: motion.easing,
+      backgroundColor: {
+        default: color.border,
+        "@media (forced-colors: active)": "GrayText",
+      },
+      content: '""',
+      display: "block",
+      forcedColorAdjust: {
+        default: "auto",
+        "@media (forced-colors: active)": "none",
+      },
+      opacity: 0.8,
+      height: "100%",
+    },
   },
   rect: { borderRadius: radius.control },
   // The fill covers the role's glyph height, centered in its line height.
-  line: { borderRadius: radius.badge, backgroundClip: "content-box" },
+  line: { borderRadius: radius.badge },
   circle: { borderRadius: radius.pill },
 });
 

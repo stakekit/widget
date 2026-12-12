@@ -3,6 +3,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { sx } from "../sx.ts";
+import { loadingTiming, loadingVars } from "../tokens/motion.stylex.ts";
 
 /**
  * Shows `standIn`, such as a skeleton, in place of content that is still
@@ -29,6 +30,7 @@ export const StandIn = <M, R = never>(
     show &&
       h.div
         .key("stand-in")
+        .pipe(sx(styles.standIn))
         .attrs({
           "aria-hidden": "true",
           inert: "",
@@ -48,6 +50,7 @@ export const StandIn = <M, R = never>(
 
 const styles = stylex.create({
   root: { position: "relative" },
+  standIn: { [loadingVars.skeletonDelay]: loadingTiming.immediate },
   concealed: {
     inset: 0,
     pointerEvents: "none",

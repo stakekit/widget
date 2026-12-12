@@ -3,7 +3,12 @@ import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 
 import { toPresentable } from "../../../../shared/effect/async-result.ts";
-import { Stack, Text, VirtualList } from "../../../../ui/index.ts";
+import {
+  LoadingRegion,
+  Stack,
+  Text,
+  VirtualList,
+} from "../../../../ui/index.ts";
 import { ChainPickerSlot } from "../../../wallet/views.ts";
 import {
   positionsListRowKey,
@@ -11,7 +16,7 @@ import {
 } from "../../model/positions-list.ts";
 import { derivePositionsPageState } from "../../model/positions-page.ts";
 import { manageSummary } from "../../model/summary.ts";
-import { ManageSummary } from "../manage-summary.ts";
+import { ManageSummary, ManageSummarySkeleton } from "../manage-summary.ts";
 import { positionRowView } from "../position-row-view.ts";
 import {
   BorrowPositionListItem,
@@ -27,6 +32,8 @@ import {
 } from "../positions-page.ts";
 import { positionsSources } from "../positions-source.ts";
 import {
+  managePageLoading,
+  managePageRegionKey,
   PositionsConnectWallet,
   PositionsEmpty,
   PositionsLoadFailed,
@@ -39,7 +46,8 @@ import { RevealBalancesHeader } from "../reveal-balances.ts";
  * Dashboard's Manage tab: the summary over the positions, the full width of
  * the page, then the list of Earn positions, grouped by Yield category when
  * configured, and, where Borrow is on for the wallet, its borrow positions.
- * It reports a source that failed. A position opens its own page.
+ * The summary and the list load together in one Loading Region per wallet
+ * owner. It reports a source that failed. A position opens its own page.
  */
 export const ManagePageNoDeps = positionsPage.make({
   init: positionsPageInit,
@@ -72,17 +80,13 @@ export const ManagePageNoDeps = positionsPage.make({
     });
     const copy = { t, locale, configuration };
 
-    const content = () => {
+    const list = () => {
       switch (page._tag) {
+        // Shown outside the list, or by the Loading Region's placeholder.
         case "Disconnected":
-          return PositionsConnectWallet(
-            h,
-            t("positions.connect_wallet_prompt")
-          );
         case "Connecting":
-          return null;
         case "Loading":
-          return PositionsSkeleton(h, t);
+          return null;
         case "Failed":
           return PositionsLoadFailed(h, {
             t,
@@ -163,20 +167,42 @@ export const ManagePageNoDeps = positionsPage.make({
       }
     };
 
-    return Stack(h, { gap: 16, grow: true }).children(
-      // Without a wallet there is nothing to sum up; the list asks to connect.
-      sources.connection === "connected" &&
-        ManageSummary(
-          h,
-          { t, locale },
-          manageSummary({
-            borrow: sources.borrow,
-            positions: sources.earn,
-            shownCampaignOf: sources.shownCampaignOf,
-            yields: sources.yields,
-          })
-        ),
-      Stack(h, { grow: true }).children(content())
+    // Without a wallet there is nothing to sum up; the list asks to connect.
+    if (page._tag === "Disconnected") {
+      return Stack(h, { grow: true }).children(
+        PositionsConnectWallet(h, t("positions.connect_wallet_prompt"))
+      );
+    }
+    const { scope } = sources;
+    // The summary over the list, 16px apart.
+    const column = () => Stack(h, { gap: 16, grow: true });
+    return Stack(h, { grow: true }).children(
+      page._tag !== "Connecting" &&
+        scope !== null &&
+        LoadingRegion(h, {
+          key: managePageRegionKey(scope),
+          loading: managePageLoading(page, sources),
+          fill: true,
+          placeholder: () =>
+            column().children(
+              ManageSummarySkeleton(h, { t, locale }),
+              PositionsSkeleton(h, t)
+            ),
+          content: () =>
+            column().children(
+              ManageSummary(
+                h,
+                { t, locale },
+                manageSummary({
+                  borrow: sources.borrow,
+                  positions: sources.earn,
+                  shownCampaignOf: sources.shownCampaignOf,
+                  yields: sources.yields,
+                })
+              ),
+              Stack(h, { grow: true }).children(list())
+            ),
+        })
     );
   },
 });

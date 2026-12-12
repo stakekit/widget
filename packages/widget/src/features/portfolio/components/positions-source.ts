@@ -135,6 +135,7 @@ const revealedYields = (
 export const positionsQueries = {
   positions: {
     query: YieldPositions,
+    dropPrevious: true,
     args: ({ reads }: Reads) => {
       const scope = walletScope(reads.wallet);
       return scope === null ? undefined : walletScopeOwnerArgs(scope);
@@ -146,6 +147,7 @@ export const positionsQueries = {
   // One read of the wallet's campaign rewards serves every row.
   campaignRewards: {
     query: WalletCampaignRewards,
+    dropPrevious: true,
     args: ({ reads }: Reads) => {
       const scope = walletScope(reads.wallet);
       return scope === null ? undefined : walletScopeOwnerArgs(scope);

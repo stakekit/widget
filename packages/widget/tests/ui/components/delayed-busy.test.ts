@@ -7,7 +7,7 @@ import {
   delayedBusyShows,
   delayedBusyTimer,
   settleDelayedBusy,
-} from "../../src/shared/delayed-busy.ts";
+} from "../../../src/ui/components/delayed-busy.ts";
 
 const wait = (key: string, busy = true) => ({ busy, key });
 

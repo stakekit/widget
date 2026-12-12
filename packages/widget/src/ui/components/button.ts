@@ -5,6 +5,7 @@ import { Button as KitButton } from "effect/ui/kit";
 
 import { sx } from "../sx.ts";
 import { borderWidth } from "../tokens/border.stylex.ts";
+import { keyframes } from "../tokens/keyframes.stylex.ts";
 import { motion } from "../tokens/motion.stylex.ts";
 import { radius } from "../tokens/radius.stylex.ts";
 import {
@@ -46,7 +47,7 @@ export type ButtonOptions<M> = ButtonLookOptions &
     /** The key of the SelectSheet this button opens. */
     pickerKey?: string | undefined;
     disabled?: boolean;
-    /** Shows a spinner beside the label and disables the button meanwhile. */
+    /** Disables immediately. A longer wait shows a spinner over the label. */
     loading?: boolean;
     type?: "button" | "submit";
     /** Rendered as `data-testid`. */
@@ -71,17 +72,42 @@ export const Button = <M>(h: Html.H<M>, options: ButtonOptions<M>) => {
       "data-testid": options.testId,
     })
     .pipe(buttonLook(options));
+  const content = buttonContent(h, options);
+  if (loading) {
+    return button.children(
+      h.span.pipe(sx(styles.label)).children(...content),
+      h.span
+        .attr("aria-hidden", "true")
+        .pipe(sx(styles.overlay))
+        .children(h.span.pipe(sx(styles.spinner)))
+    );
+  }
   return (
-    disabled || loading || onIntent === undefined
+    disabled || onIntent === undefined
       ? button
       : button.on("pointerenter", onIntent).on("focusin", onIntent)
-  ).children(
-    loading && h.span.attr("aria-hidden", "true").pipe(sx(styles.spinner)),
-    ...buttonContent(h, options)
-  );
+  ).children(...content);
 };
 
 const styles = stylex.create({
+  // The original content still sizes and names the button. Swap only the
+  // paint, even under reduced motion; never hold a finished action busy.
+  label: {
+    gap: "inherit",
+    alignItems: "center",
+    animationDelay: motion.indicatorDelay,
+    animationDirection: "reverse",
+    animationFillMode: "both",
+    animationName: keyframes.appear,
+    display: "inline-flex",
+  },
+  overlay: {
+    animationDelay: motion.indicatorDelay,
+    animationFillMode: "backwards",
+    animationName: keyframes.appear,
+    display: "flex",
+    position: "absolute",
+  },
   spinner: {
     borderColor: "currentColor",
     borderRadius: radius.pill,

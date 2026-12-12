@@ -23,7 +23,7 @@ import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import { opaque } from "../../../shared/effect/held-schema.ts";
-import { Skeleton, Stack, Tabs, Text } from "../../../ui/index.ts";
+import { Stack, Tabs, Text } from "../../../ui/index.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
 import { trackEvent } from "../../tracking/views.ts";
 import type { PositionValidatorQueries } from "../../validator-selection/index.ts";
@@ -55,6 +55,7 @@ import {
   exitReviewIntake,
   manageReviewIntake,
 } from "../model/review-intakes.ts";
+import { PositionActionsSkeleton } from "./overview.ts";
 import {
   PositionActionsMessage as Msg,
   type H,
@@ -548,17 +549,9 @@ const positionActionsView = (h: H, current: Current) => {
   const { translator, configuration } = current.reads.instance;
   const { t } = translator;
   if (page._tag === "Loading") {
-    return Stack(h, { gap: 16, grow: true })
-      .attr("data-testid", "position-details-skeleton")
-      .attr("aria-busy", "true")
-      .children(
-        Skeleton(h, { shape: "rect", height: "md" }),
-        Skeleton(h, { shape: "rect", height: "panel" }),
-        Skeleton(h, { shape: "line", variant: "caption", width: "half" }),
-        Stack(h, { grow: true, justify: "end" }).children(
-          Skeleton(h, { shape: "rect", height: "cta" })
-        )
-      );
+    return PositionActionsSkeleton(h, {
+      testId: "position-details-skeleton",
+    });
   }
   if (integration === null || balancesByType === null) {
     return Stack(h).attr("hidden", "");

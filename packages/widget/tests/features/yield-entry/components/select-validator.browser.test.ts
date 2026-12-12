@@ -275,12 +275,16 @@ describe("SelectValidator", () => {
       yield* step(() =>
         expect.poll(() => sheet.textContent).toContain("StakeKit Validator")
       );
-      const status = [...sheet.querySelectorAll('[role="status"]')].find(
-        (element) =>
-          (element.getAttribute("aria-label") ?? element.textContent) ===
-          "Loading validators"
+      yield* step(() =>
+        expect
+          .poll(() =>
+            sheet.querySelector(
+              '[role="status"][aria-label="Loading validators"]'
+            )
+          )
+          .not.toBeNull()
       );
-      expect(status).toBeDefined();
+      expect(sheet.textContent).toContain("StakeKit Validator");
     })
   );
 });

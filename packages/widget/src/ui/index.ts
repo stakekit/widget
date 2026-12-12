@@ -59,6 +59,7 @@ export { CompleteSummary } from "./patterns/complete-summary.ts";
 export { Entrance } from "./patterns/entrance.ts";
 export { FlowSteps } from "./patterns/flow-steps.ts";
 export { ListSkeleton } from "./patterns/list-skeleton.ts";
+export { LoadingRegion } from "./patterns/loading-region.ts";
 export { PageHeader } from "./patterns/page-header.ts";
 export { PageTransition, PaneTransition } from "./patterns/page-transition.ts";
 export { PickerTrigger } from "./patterns/picker-trigger.ts";

@@ -28,7 +28,10 @@ import type { TFunction } from "i18next";
 import { ActionId as BorrowActionId } from "../../../domain/borrow/ids.ts";
 import { getConfidentialSettlement } from "../../../domain/earn/confidential.ts";
 import { ActionId } from "../../../domain/identity/identifiers.ts";
-import { WalletScopeOwnerKey } from "../../../domain/wallet/wallet-scope.ts";
+import {
+  walletScopeOwnerId,
+  WalletScopeOwnerKey,
+} from "../../../domain/wallet/wallet-scope.ts";
 import {
   ActivityHistory,
   ActivityHistoryArgs,
@@ -47,6 +50,7 @@ import {
   EmptyState,
   ErrorState,
   ListSkeleton,
+  LoadingRegion,
   Stack,
   Text,
   VirtualList,
@@ -66,6 +70,7 @@ import {
 } from "../model/activity-days.ts";
 import {
   type ActivityFilter,
+  type ActivityFilterOption,
   getActivityFeedFilter,
 } from "../model/filters.ts";
 import {
@@ -159,6 +164,7 @@ export const ActivityPageMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
   SelectedFilter: { filter: ActivityFilterShare },
   ChangedFeed: {},
+  ChangedListHold: { key: Schema.String, holding: Schema.Boolean },
   ChangedCounts: {},
   PressedYieldAction: { actionId: ActionId },
   PressedBorrowAction: { actionId: BorrowActionId },
@@ -208,6 +214,8 @@ export const ActivityPageNoDeps = Html.component({
     selectsNewest: Schema.optional(Schema.Boolean),
   }),
   model: Schema.Struct({
+    /** The default receipt must not open before its list becomes visible. */
+    heldList: Schema.NullOr(Schema.String),
     /** The presentation clock; null until it first ticked. */
     now: Schema.NullOr(Schema.DateTimeUtc),
   }),
@@ -248,19 +256,37 @@ export const ActivityPageNoDeps = Html.component({
     ),
   },
 }).make({
-  init: () => ({ now: null }),
+  init: () => ({ now: null, heldList: null }),
   update: {
     Ticked: ($, { now }) => $.evolve({ now }),
     SelectedFilter: ($, { filter }) =>
       $.send(ActivityFilterKey, SelectedActivityFilter.make({ filter })),
+    ChangedListHold: ($, { key, holding }) => {
+      if (key !== listKey($)) return $.model;
+      const next = $.evolve({ heldList: holding ? key : null });
+      return holding
+        ? next
+        : next.emit(
+            ActivityPageEvents.Listed({ newest: newestOf(pageView($)) })
+          );
+    },
     // Other finds its actions in the All feed, which the API can't filter
     // for them, so it reads the feed's next page until it found them all.
     ChangedFeed: ($) => {
       // Where it selects its newest action, its parent shows its details.
-      const listed =
-        $.props.selectsNewest === true
-          ? $.emit(ActivityPageEvents.Listed({ newest: newestOf(pageView($)) }))
-          : $;
+      const listed = (() => {
+        if (!$.props.selectsNewest) return $;
+        const view = pageView($);
+        const held =
+          $.model.heldList === listKey($) &&
+          view.status !== "failed" &&
+          view.status !== "connect-wallet";
+        const next =
+          held || $.model.heldList === null ? $ : $.evolve({ heldList: null });
+        return next.emit(
+          ActivityPageEvents.Listed({ newest: held ? null : newestOf(view) })
+        );
+      })();
       return needsNextOtherPage({
         actionsResult: enrichedFeed(
           $.queries.feed,
@@ -341,36 +367,51 @@ export const ActivityPageNoDeps = Html.component({
     const { configuration, translator } = h.reads.instance;
     const { t, language: locale } = translator;
     const view = pageView(h);
-    const content = (() => {
+    // The wallet to connect and a feed that failed show at once, past the
+    // loading region and its pacing.
+    if (view.status === "connect-wallet") {
+      return Stack(h, { grow: true }).children(
+        ConnectWalletState(h, {
+          key: "connect-wallet",
+          props: {
+            title: t("activity.connect_wallet"),
+            testId: "activity-connect-wallet",
+          },
+        })
+      );
+    }
+    if (view.status === "failed") {
+      return Stack(h, { grow: true }).children(
+        Stack(h, { align: "stretch", justify: "center", grow: true })
+          .attr("data-testid", "activity-page-error")
+          .children(
+            ErrorState(h, {
+              fill: true,
+              title: t("activity.load_failed_title"),
+              body: t("shared.load_failed_description"),
+              action: {
+                label: t("shared.retry"),
+                onPress: Msg.PressedRetry(),
+              },
+            })
+          )
+      );
+    }
+    const selectedFilter = shownFilter(h);
+    // The chips the counts read so far stay while a filter's feed loads
+    // under them.
+    const filterOptions: ReadonlyArray<ActivityFilterOption> =
+      view.status === "loading"
+        ? Option.getOrElse(
+            AsyncResult.value(filterOptionsOf(h.queries)),
+            () => []
+          )
+        : [];
+    const content = () => {
       switch (view.status) {
-        case "connect-wallet":
-          return ConnectWalletState(h, {
-            key: "connect-wallet",
-            props: {
-              title: t("activity.connect_wallet"),
-              testId: "activity-connect-wallet",
-            },
-          });
         case "connecting":
         case "loading":
-          return ListSkeleton(h, {
-            testId: "activity-page-skeleton",
-            label: t("activity.loading"),
-          });
-        case "failed":
-          return Stack(h, { align: "stretch", justify: "center", grow: true })
-            .attr("data-testid", "activity-page-error")
-            .children(
-              ErrorState(h, {
-                fill: true,
-                title: t("activity.load_failed_title"),
-                body: t("shared.load_failed_description"),
-                action: {
-                  label: t("shared.retry"),
-                  onPress: Msg.PressedRetry(),
-                },
-              })
-            );
+          return null;
         case "empty":
           // No activity at all: it leads to Earn, where activity starts.
           return EmptyState(h, {
@@ -385,7 +426,7 @@ export const ActivityPageNoDeps = Html.component({
             },
           });
         case "ready":
-          return readyPage(h, view, {
+          return readyList(h, view, {
             configuration,
             locale,
             now: model.now,
@@ -397,8 +438,25 @@ export const ActivityPageNoDeps = Html.component({
             }),
           });
       }
-    })();
-    return Stack(h, { grow: true }).children(content);
+    };
+    const chips = view.status === "ready" ? view.filterOptions : filterOptions;
+    return Stack(h, { grow: true, gap: 12 }).children(
+      chips.length > 0 && FilterChips(h, { options: chips, selectedFilter, t }),
+      LoadingRegion(h, {
+        // One region per wallet and filter: another wallet's or filter's
+        // feed loads afresh rather than in place of the one shown.
+        key: listKey(h),
+        ...(h.props.selectsNewest ? { onHoldChange: Msg.ChangedListHold } : {}),
+        loading: view.status === "connecting" || view.status === "loading",
+        fill: true,
+        placeholder: () =>
+          ListSkeleton(h, {
+            testId: "activity-page-skeleton",
+            label: t("activity.loading"),
+          }),
+        content,
+      })
+    );
   },
 });
 
@@ -414,6 +472,9 @@ const shownFilter = ({ reads, queries }: PageInput) =>
     filterOptionsResult: filterOptionsOf(queries),
     selectedFilter: reads.filter,
   });
+
+const listKey = (input: PageInput) =>
+  `activity-list:${walletScopeOwnerId(walletScope(input.reads.wallet))}:${shownFilter(input)}`;
 
 /** What the page shows, from its reads and queries. */
 const pageView = (input: PageInput): ActivityPageView => {
@@ -483,12 +544,41 @@ type Presentation = Readonly<{
   t: TFunction;
 }>;
 
+/** The filter chips: one filter is always on. */
+const FilterChips = (
+  h: Html.H<typeof Msg.Type>,
+  {
+    options,
+    selectedFilter,
+    t,
+  }: Readonly<{
+    options: ReadonlyArray<ActivityFilterOption>;
+    selectedFilter: ActivityFilter;
+    t: TFunction;
+  }>
+) =>
+  ChipGroup(h, {
+    label: t("activity.filters.label"),
+    options: options.map(({ filter, count }) => ({
+      value: filter,
+      label: t(`activity.filters.${filter}`),
+      count: String(count),
+    })),
+    value: [selectedFilter],
+    // Choosing a chip switches to it.
+    onChange: (next) =>
+      Msg.SelectedFilter({
+        filter:
+          next.find((filter) => filter !== selectedFilter) ?? selectedFilter,
+      }),
+  });
+
 /**
- * The chips, the count of rows shown while more remain, and the list under
- * a sticky header per day. Each filter's list starts at its top: it is a
- * new list, not a scrolled one.
+ * The count of rows shown while more remain, and the list under a sticky
+ * header per day. Each filter's list starts at its top: it is a new list,
+ * not a scrolled one.
  */
-const readyPage = (
+const readyList = (
   h: Html.H<typeof Msg.Type>,
   view: Extract<ActivityPageView, { status: "ready" }>,
   { configuration, locale, now, t, highlight }: Presentation
@@ -558,56 +648,37 @@ const readyPage = (
           })),
           stickyHeaders: true,
         });
-  return Stack(h, { grow: true, gap: 12 }).children(
-    view.filterOptions.length > 0 &&
-      ChipGroup(h, {
-        label: t("activity.filters.label"),
-        options: view.filterOptions.map(({ filter, count }) => ({
-          value: filter,
-          label: t(`activity.filters.${filter}`),
-          count: String(count),
-        })),
-        value: [view.selectedFilter],
-        // One filter is always on: choosing a chip switches to it.
-        onChange: (next) =>
-          Msg.SelectedFilter({
-            filter:
-              next.find((filter) => filter !== view.selectedFilter) ??
-              view.selectedFilter,
-          }),
-      }),
-    view.actions.length > 0
-      ? Stack(h, { grow: true, gap: 8 }).children(
-          showsCount &&
-            Stack(h, { direction: "row", justify: "end" }).children(
-              Text(h, { variant: "caption", tone: "muted" }).children(
-                t("activity.showing_count", {
-                  showing: view.showingCount,
-                  total: view.total,
-                })
-              )
-            ),
-          rows,
-          view.pagination.status === "load-more-failed" &&
-            Stack(h, { align: "stretch", justify: "center" })
-              .attr("data-testid", "activity-load-more-error")
-              .children(
-                ErrorState(h, {
-                  title: t("activity.load_failed_title"),
-                  body: t("shared.load_failed_description"),
-                  action: {
-                    label: t("shared.retry"),
-                    onPress: Msg.PressedLoadMore(),
-                  },
-                })
-              )
-        )
-      : EmptyState(h, {
-          testId: "activity-filter-empty",
-          icon: "HistoryIcon",
-          title: t("activity.filter_empty_title"),
-        })
-  );
+  return view.actions.length > 0
+    ? Stack(h, { grow: true, gap: 8 }).children(
+        showsCount &&
+          Stack(h, { direction: "row", justify: "end" }).children(
+            Text(h, { variant: "caption", tone: "muted" }).children(
+              t("activity.showing_count", {
+                showing: view.showingCount,
+                total: view.total,
+              })
+            )
+          ),
+        rows,
+        view.pagination.status === "load-more-failed" &&
+          Stack(h, { align: "stretch", justify: "center" })
+            .attr("data-testid", "activity-load-more-error")
+            .children(
+              ErrorState(h, {
+                title: t("activity.load_failed_title"),
+                body: t("shared.load_failed_description"),
+                action: {
+                  label: t("shared.retry"),
+                  onPress: Msg.PressedLoadMore(),
+                },
+              })
+            )
+      )
+    : EmptyState(h, {
+        testId: "activity-filter-empty",
+        icon: "HistoryIcon",
+        title: t("activity.filter_empty_title"),
+      });
 };
 
 /** The Activity tab, with the Commands it runs. */

@@ -1,6 +1,12 @@
+import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
+import {
+  type WalletScopeKey,
+  walletScopeOwnerId,
+} from "../../../domain/wallet/wallet-scope.ts";
+import { toPresentable } from "../../../shared/effect/async-result.ts";
 import {
   Button,
   EmptyState,
@@ -9,6 +15,8 @@ import {
   Notice,
 } from "../../../ui/index.ts";
 import { ConnectWalletState } from "../../wallet/views.ts";
+import type { PositionsPageState } from "../model/positions-page.ts";
+import type { PositionsSources } from "./positions-source.ts";
 
 /** The Manage list while its first load runs: rows shaped like positions. */
 export const PositionsSkeleton = <M>(h: Html.H<M>, t: TFunction) =>
@@ -16,6 +24,30 @@ export const PositionsSkeleton = <M>(h: Html.H<M>, t: TFunction) =>
     testId: "positions-skeleton",
     label: t("positions.loading"),
   });
+
+/**
+ * The Manage summary and list's Loading Region, one per Wallet Scope Owner:
+ * another owner starts it afresh.
+ */
+export const managePageRegionKey = (scope: WalletScopeKey) =>
+  `manage:${walletScopeOwnerId(scope)}`;
+
+/**
+ * Whether the Manage summary and list hold for their first load: until the
+ * Earn positions and their Yields load. Never hold back ready Borrow rows
+ * for metadata only the Earn rows need.
+ */
+export const managePageLoading = (
+  page: PositionsPageState<unknown>,
+  sources: PositionsSources
+) =>
+  page._tag === "Loading" ||
+  (AsyncResult.getOrElse(sources.earn, () => []).length > 0 &&
+    toPresentable(sources.yields)._tag === "Loading" &&
+    !(
+      sources.borrow?.positions._tag === "Ready" &&
+      sources.borrow.positions.value.length > 0
+    ));
 
 /** No positions yet: it leads to Earn. */
 export const PositionsEmpty = <M>(

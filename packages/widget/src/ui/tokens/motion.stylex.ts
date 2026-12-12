@@ -9,6 +9,9 @@ export const motion = stylex.defineVars({
   slow: { default: "320ms", [REDUCED_MOTION]: "0ms" },
   // One turn of a loading spinner; 0ms stops it.
   spin: { default: "800ms", [REDUCED_MOTION]: "0ms" },
+  // Waits are independent of whether motion is enabled.
+  indicatorDelay: "200ms",
+  pulseDelay: "600ms",
   // One breath of a loading skeleton; 0ms holds it still.
   pulse: { default: "1600ms", [REDUCED_MOTION]: "0ms" },
   // One breath of a signature's halo, slower than a skeleton's; 0ms holds it still.
@@ -28,6 +31,12 @@ export const motion = stylex.defineVars({
   linear: "linear",
   press: { default: "scale(0.98)", [REDUCED_MOTION]: "none" },
 });
+
+/** A region owns the delay for its shapes. Standalone values wait on their own. */
+export const loadingVars = stylex.defineVars({
+  skeletonDelay: motion.indicatorDelay,
+});
+export const loadingTiming = stylex.defineConsts({ immediate: "0ms" });
 
 /**
  * How far content moves as it enters and how a page changes as it leaves:

@@ -176,6 +176,7 @@ export const filterOptionsOf = (
 export const feedQueries = {
   allCount: {
     query: ActivityCount,
+    dropPrevious: true,
     args: ({ reads }: SourceReads) =>
       feedArgs(
         walletScope(reads.wallet),
@@ -205,6 +206,8 @@ export const feedQuery = <I extends SourceReads>(
   selected: (input: I) => ActivityFilter
 ) => ({
   query: ActivityHistory,
+  // The last page is usable during a refresh, not for a different filter or wallet.
+  dropPrevious: true,
   args: (input: I) =>
     feedArgs(
       walletScope(input.reads.wallet),
@@ -309,11 +312,11 @@ export type EnrichmentResults = Readonly<{
 const settled = <A, E>(
   result: AsyncResult.AsyncResult<A, E>
 ): Option.Option<A | null> => {
-  if (AsyncResult.isSuccess(result)) return Option.some(result.value);
-  if (AsyncResult.isFailure(result) && !result.waiting) {
-    return Option.some(Option.getOrNull(AsyncResult.value(result)));
-  }
-  return Option.none();
+  const value = AsyncResult.value(result);
+  if (Option.isSome(value)) return value;
+  return AsyncResult.isFailure(result) && !result.waiting
+    ? Option.some(null)
+    : Option.none();
 };
 
 /** The known facts, and whether those an entry needs are all known. */

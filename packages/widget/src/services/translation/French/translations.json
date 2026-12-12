@@ -1492,7 +1492,6 @@
     "enter_repayment": "Saisissez un montant ou choisissez de rembourser la totalité de la dette.",
     "enter_withdrawal": "Saisissez le montant à retirer.",
     "amount_too_small": "Saisissez un montant plus élevé",
-    "loading_markets": "Chargement des marchés…",
     "checking_position": "Vérification de votre position…",
     "checking_balance": "Vérification de votre solde…",
     "position_unavailable": "Impossible de charger votre position",

@@ -28,7 +28,6 @@ import type {
   BorrowFormProjection,
 } from "../model/borrow-entry.ts";
 import { getBorrowDetailsModel } from "../model/details.ts";
-import { borrowDetailsSkeleton } from "./skeletons.ts";
 
 /** The sections of a market's details, each open until the user closes it. */
 type DetailsSection = "about" | "stats" | "protocol";
@@ -156,7 +155,10 @@ export const borrowMarketDetails = <M>(
   );
 };
 
-/** The entry form's details pane: the live selection, with catalog states. */
+/**
+ * The entry form's details pane, once its catalog loaded or failed: the live
+ * selection, or why there is none.
+ */
 export const borrowEntryDetails = <M>(
   h: Html.H<M>,
   options: Readonly<{
@@ -170,9 +172,6 @@ export const borrowEntryDetails = <M>(
   const { t } = options.translator;
   const { integrationsView, marketsView, selectedMarket } = options.view;
 
-  if (marketsView._tag === "Loading" || integrationsView._tag === "Loading") {
-    return borrowDetailsSkeleton(h);
-  }
   if (marketsView._tag === "Failed" || integrationsView._tag === "Failed") {
     return ErrorState(h, {
       fill: true,

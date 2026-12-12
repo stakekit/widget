@@ -1,5 +1,6 @@
 import { describe, it } from "@effect/vitest";
 import { DateTime, Effect, Layer, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
@@ -87,40 +88,7 @@ const details = () =>
       .toBeAbsent();
   });
 
-const busyKey = (timer: "show-after" | "min-visible", period: string) =>
-  `busy-${timer}-rate:"${period}"`;
-
 describe("Earn details history charts", () => {
-  it.effect(
-    "dims a chart only once another period's load outlives the delay",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* details();
-        s.childEmit(ToggleGroup, "rate-history-period", toYear)
-          // The 90 days stay drawn, undimmed, while the year loads.
-          .keepPending("rateHistory")
-          .expect(dimmed)
-          .toBeAbsent()
-          .subscription(busyKey("show-after", "1y"), {
-            _tag: "BusyOutlived",
-            chart: "rate",
-            key: "1y",
-          })
-          .expect(dimmed)
-          .toExist()
-          // Its points arrive, and the dimming stays its minimum.
-          .loaded("rateHistory", history(["0.03", "0.04", "0.05"], "1y"))
-          .expect(dimmed)
-          .toExist()
-          .subscription(busyKey("min-visible", "1y"), {
-            _tag: "BusyHeld",
-            chart: "rate",
-          })
-          .expect(dimmed)
-          .toBeAbsent();
-      })
-  );
-
   it.effect(
     "collapses a yield without history but keeps its current metrics",
     () =>
@@ -185,12 +153,7 @@ describe("Earn details history charts", () => {
       Effect.gen(function* () {
         const s = yield* details();
         s.loaded("rateHistory", history(["0.04", "0.05"]), { waiting: true })
-          .subscription(busyKey("show-after", "90d"), {
-            _tag: "BusyOutlived",
-            chart: "rate",
-            key: "90d",
-          })
-          .expect(Locator.and(rateImage, dimmed))
+          .expect(drawnRateChart)
           .toExist()
           .expect(Locator.text("5.00%"))
           .toExist()
@@ -209,7 +172,9 @@ describe("Earn details history charts", () => {
         const s = yield* details();
         s.props({ yieldDto: other, selectedValidators: [], loading: false })
           .keepPending("rateHistory")
-          .expect(Locator.and(rateImage, dimmed))
+          .expect(rateImage)
+          .toBeAbsent()
+          .expect(Locator.and(dimmed, Locator.attr("inert", "")))
           .toExist()
           .expect(Locator.text("5.00%"))
           .toBeAbsent();
@@ -362,6 +327,50 @@ const historyQueries = (
   ).pipe(Layer.provideMerge(TestHost.layer()));
 
 describe("Earn details history reads", () => {
+  it.effect("holds a visible placeholder even when there is no history", () => {
+    const queries = historyQueries(({ period }) =>
+      period === "all"
+        ? Effect.succeed(history([], period))
+        : Effect.sleep("210 millis").pipe(Effect.as(history([], period)))
+    );
+    return Effect.gen(function* () {
+      const play = yield* switcher;
+      yield* TestHost.settle;
+      yield* TestClock.adjust("449 millis");
+      yield* play.expect(dimmed).toExist();
+      yield* TestClock.adjust("1 millis");
+      yield* play.expect(dimmed).toBeAbsent();
+      yield* play.expect(rateImage).toBeAbsent();
+      yield* play.expect(showAll).toBeAbsent();
+    }).pipe(Effect.provide(queries), Effect.scoped);
+  });
+
+  it.effect(
+    "keeps the chart visible and dims only for a slow period change",
+    () => {
+      const queries = historyQueries(({ period }) =>
+        period === "1y"
+          ? Effect.sleep("550 millis").pipe(
+              Effect.as(history(["0.03", "0.04"], period))
+            )
+          : Effect.succeed(history(["0.04", "0.05"]))
+      );
+      return Effect.gen(function* () {
+        const play = yield* switcher;
+        yield* TestHost.settle;
+        yield* play.click(HtmlLocator.role("button", { name: "1Y" }));
+        yield* TestClock.adjust("499 millis");
+        yield* play.expect(drawnRateChart).toExist();
+        yield* TestClock.adjust("1 millis");
+        yield* play.expect(Locator.and(rateImage, dimmed)).toExist();
+        yield* TestClock.adjust("50 millis");
+        yield* play.expect(Locator.text("4.00%")).toExist();
+        yield* play.expect(Locator.and(rateImage, dimmed)).toExist();
+        yield* TestClock.adjust("150 millis");
+        yield* play.expect(drawnRateChart).toExist();
+      }).pipe(Effect.provide(queries), Effect.scoped);
+    }
+  );
   it.effect(
     "retries a failed all-time check without plotting it as three months",
     () => {
