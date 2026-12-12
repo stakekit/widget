@@ -100,22 +100,10 @@ export const CompactLayoutNoDeps = Html.component({
     };
   },
   update: {
-    ChangedRoute: ($, { route }) => {
-      const change = navigation.change($, route);
-      if (change._tag === "Redirect") return $.run(change.command);
-      const next = $.evolve({
-        ...change.fields,
-        firstTab: null,
-      });
-      const moved = change.command === null ? next : next.run(change.command);
-      return change.leftEarn
-        ? moved.send(MountAnimationKey, completedMountAnimationStep("all"))
-        : moved;
-    },
-    OpenedPosition: ($, { visit }) =>
-      $.evolve({ saved: { ...$.model.saved, visit } }),
-    CapturedScroll: ($, { surface, position }) =>
-      $.evolve({ saved: { ...$.model.saved, [surface]: position } }),
+    ChangedRoute: ($, { route }) =>
+      navigation.change($, route, { firstTab: null }),
+    OpenedPosition: navigation.openedPosition,
+    CapturedScroll: navigation.capturedScroll,
     ChangedWallet: ($, { scope }) => navigation.walletChanged($, scope),
     RevealedFrame: ($) =>
       $.send(

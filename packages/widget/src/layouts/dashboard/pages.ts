@@ -3,10 +3,8 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
-import type { EnterReviewIntake } from "../../domain/yield-flow/enter-review-intake.ts";
 import { DashboardEarnPage } from "../../features/earn/pages.ts";
 import type { TransactionFlowTrail } from "../../features/transaction-flow/views.ts";
-import type { YieldCategorySchema } from "../../services/navigation/routes.ts";
 import type { Translator } from "../../services/translation/widget-translation.ts";
 import {
   BorrowPage,
@@ -89,15 +87,22 @@ type DashboardPage = View.Input<
   >
 >;
 
+type PageContext = Readonly<{
+  h: Html.H<DashboardMessage>;
+  pageOptions: LazyPageOptions<DashboardMessage>;
+  owner: WalletScopeKey | null;
+  intake: DashboardModel["earnFlowIntake"];
+  selectedCategory: DashboardModel["categories"]["selected"];
+  trail: TransactionFlowTrail;
+}>;
+
 /**
  * A position's page in the Dashboard Layout, with the flow its route runs
  * in its left column.
  */
 const dashboardPositionPage = (
-  h: Html.H<DashboardMessage>,
-  pageOptions: LazyPageOptions<DashboardMessage>,
+  { h, pageOptions, owner }: PageContext,
   route: DashboardRoute,
-  owner: WalletScopeKey | null,
   leavingFlow: DashboardRoute | null
 ) => {
   const position = positionOf(route);
@@ -124,23 +129,9 @@ const dashboardPositionPage = (
  * against, under a trail back to the tab it started from.
  */
 const dashboardEarnPage = (
-  h: Html.H<DashboardMessage>,
-  pageOptions: LazyPageOptions<DashboardMessage>,
-  {
-    route,
-    owner,
-    intake,
-    trail,
-    leavingFlow,
-    selectedCategory,
-  }: Readonly<{
-    route: DashboardRoute;
-    owner: WalletScopeKey | null;
-    intake: EnterReviewIntake | null;
-    trail: TransactionFlowTrail;
-    leavingFlow: DashboardRoute | null;
-    selectedCategory: typeof YieldCategorySchema.Type | null;
-  }>
+  { h, pageOptions, owner, intake, selectedCategory, trail }: PageContext,
+  route: DashboardRoute,
+  leavingFlow: DashboardRoute | null
 ) =>
   DashboardEarnPage(h, {
     key: "earn-form",
@@ -161,10 +152,8 @@ const dashboardEarnPage = (
  * selected action's details, the newest by default; else the list alone.
  */
 const dashboardActivityPage = (
-  h: Html.H<DashboardMessage>,
-  pageOptions: LazyPageOptions<DashboardMessage>,
-  route: DashboardRoute,
-  owner: WalletScopeKey | null
+  { h, pageOptions, owner }: PageContext,
+  route: DashboardRoute
 ) => {
   return DashboardActivityPage(h, {
     ...pageOptions("activity", "activity.loading"),
@@ -182,18 +171,19 @@ export const drawDashboardPage = (
   const pageOptions = lazyPageOptions(h, translator, model.retries, (slot) =>
     DashboardMessage.RetriedPage({ slot })
   );
+  const context = {
+    h,
+    pageOptions,
+    owner,
+    intake: model.earnFlowIntake,
+    selectedCategory: model.categories.selected,
+    trail,
+  };
   return (key: string): DashboardPage => {
     const shown = model.pageRoutes[key] ?? model.route;
     switch (dashboardPages[shown._tag]) {
       case "earn":
-        return dashboardEarnPage(h, pageOptions, {
-          route: shown,
-          owner,
-          intake: model.earnFlowIntake,
-          trail,
-          leavingFlow: model.leavingFlow,
-          selectedCategory: model.categories.selected,
-        });
+        return dashboardEarnPage(context, shown, model.leavingFlow);
       case "manage":
         return DashboardManagePage(h, {
           ...pageOptions(
@@ -204,7 +194,7 @@ export const drawDashboardPage = (
           onEmit: { OpenedPosition: DashboardMessage.OpenedPosition },
         });
       case "activity":
-        return dashboardActivityPage(h, pageOptions, shown, owner);
+        return dashboardActivityPage(context, shown);
       case "borrow":
         return BorrowPage(h, {
           ...pageOptions("borrow-page", "tabs.borrow"),
@@ -214,13 +204,7 @@ export const drawDashboardPage = (
           },
         });
       case "position-details":
-        return dashboardPositionPage(
-          h,
-          pageOptions,
-          shown,
-          owner,
-          model.leavingFlow
-        );
+        return dashboardPositionPage(context, shown, model.leavingFlow);
       case "borrow-position": {
         const borrowPosition = borrowPositionOf(shown);
         return (

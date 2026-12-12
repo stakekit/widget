@@ -2,8 +2,19 @@
 import { Schema } from "effect";
 
 import type { TransactionWorkflowState } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 
 export type FlowPage = "Review" | "Steps" | "Complete" | "Outside";
+
+/** A host's External Provider doesn't identify the wallet being asked. */
+export const signingWallet = ({ connector }: NormalizedWalletState) => {
+  if (connector === null || isHostExternalProvider(connector)) return null;
+  return {
+    name: connector.name,
+    logo: typeof connector.icon === "string" ? connector.icon : undefined,
+  };
+};
 
 /** The id keys the Execution. Only arrival on Steps turns a Handoff Running. */
 export const Handoff = <Source extends Schema.Top>(source: Source) =>

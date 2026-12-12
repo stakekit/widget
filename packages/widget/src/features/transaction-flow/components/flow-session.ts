@@ -4,13 +4,7 @@
  * workflow input and completion rule depend on which flow it is.
  */
 import { DateTime, Effect, Schema, Stream } from "effect";
-import {
-  Command,
-  type Component,
-  Router,
-  Subscription,
-  UiSchema,
-} from "effect/ui";
+import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 
 import {
   sameWalletScopeOwner,
@@ -25,8 +19,6 @@ import {
   type TransactionWorkflowInput,
   type TransactionWorkflowState,
 } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
-import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
-import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 import { getInFlightTransactionStepId } from "../../transaction-steps/index.ts";
 import { slowStepSubscription } from "../../transaction-steps/views.ts";
 import {
@@ -51,15 +43,6 @@ export class RetryExecution extends Command.Service<RetryExecution>()(
   );
 }
 
-/** A host's External Provider doesn't identify the wallet being asked. */
-export const signingWallet = ({ connector }: NormalizedWalletState) => {
-  if (connector === null || isHostExternalProvider(connector)) return null;
-  return {
-    name: connector.name,
-    logo: typeof connector.icon === "string" ? connector.icon : undefined,
-  };
-};
-
 /** Only the current transaction can be in flight. Planned Steps never sign. */
 const inFlightStep = (state: TransactionWorkflowState) => {
   const current = getCurrentTransactionWorkflowTransaction(state.context);
@@ -73,7 +56,8 @@ const inFlightStep = (state: TransactionWorkflowState) => {
   ]);
 };
 
-export const makeFlowSession = <
+/** Compose one routed component with the Session and its Execution lifetime. */
+export const defineTransactionFlow = <
   Routes extends Router.Routes,
   Intake extends Schema.Top,
   Source extends Schema.Top,
@@ -101,6 +85,7 @@ export const makeFlowSession = <
   finished: (state: TransactionWorkflowState) => boolean;
 }>) => {
   const fields = {
+    route: routes,
     intake: Schema.NullOr(intakeSchema),
     handoff: Schema.NullOr(Handoff(sourceSchema)),
     nextHandoff: Schema.Number,
@@ -286,6 +271,10 @@ export const makeFlowSession = <
     const { handoff, state, intake } = model;
     const running = handoff?._tag === "Running";
     return [
+      Router.subscription(routes, model.route, (route) => ({
+        _tag: "ChangedRoute" as const,
+        route,
+      })),
       running &&
         !model.failed &&
         intake !== null &&
@@ -324,9 +313,10 @@ export const makeFlowSession = <
   };
 
   return {
+    component: Component.provide(RetryExecution.layer),
     fields,
     initial,
-    messages,
+    messages: { ChangedRoute: { route: routes }, ...messages },
     owns,
     arrive,
     handOff,

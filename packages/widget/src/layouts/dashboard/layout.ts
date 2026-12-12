@@ -170,31 +170,23 @@ export const DashboardLayoutNoDeps = Html.component({
         category === null || returning
           ? $.model.earnVisit
           : $.model.earnVisit + 1;
-      const change = navigation.change(
+      return navigation.change(
         $,
         route,
+        {
+          pendingCategory: returning ? null : category,
+          earnVisit,
+          leavingFlow: returning ? previous : null,
+          earnFlowIntake:
+            route._tag === "EarnReview"
+              ? (route.search.intake ?? null)
+              : $.model.earnFlowIntake,
+        },
         dashboardPageKey(route, earnVisit)
       );
-      if (change._tag === "Redirect") return $.run(change.command);
-      const next = $.evolve({
-        ...change.fields,
-        pendingCategory: returning ? null : category,
-        earnVisit,
-        leavingFlow: returning ? previous : null,
-        earnFlowIntake:
-          route._tag === "EarnReview"
-            ? (route.search.intake ?? null)
-            : $.model.earnFlowIntake,
-      });
-      const moved = change.command === null ? next : next.run(change.command);
-      return change.leftEarn
-        ? moved.send(MountAnimationKey, completedMountAnimationStep("all"))
-        : moved;
     },
-    OpenedPosition: ($, { visit }) =>
-      $.evolve({ saved: { ...$.model.saved, visit } }),
-    CapturedScroll: ($, { surface, position }) =>
-      $.evolve({ saved: { ...$.model.saved, [surface]: position } }),
+    OpenedPosition: navigation.openedPosition,
+    CapturedScroll: navigation.capturedScroll,
     ChangedWallet: ($, { scope }) => navigation.walletChanged($, scope),
     // Dashboard Earn has no Earn page step: the frame's opening ends it.
     RevealedFrame: ($) =>

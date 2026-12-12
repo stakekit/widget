@@ -5,7 +5,11 @@ import {
   type WalletScopeKey,
   WalletScopeKeySchema,
 } from "../domain/wallet/wallet-scope.ts";
-import type { MountAnimationShare } from "../features/mount-animation/index.ts";
+import {
+  completedMountAnimationStep,
+  MountAnimationKey,
+  type MountAnimationShare,
+} from "../features/mount-animation/index.ts";
 import type { WalletShare } from "../features/wallet/index.ts";
 import type { WidgetInstanceShare } from "../features/widget-instance/index.ts";
 import { walletScopeFromState } from "../services/wallet/wallet-scope-adapter.ts";
@@ -18,6 +22,7 @@ import {
   scrollOnRoute,
   type ScrollSurface,
   ScrollToTop,
+  type WindowPosition,
   windowReturn,
 } from "./return-scroll.ts";
 import type { CompactRoute, DashboardRoute } from "./routes.ts";
@@ -58,6 +63,12 @@ export const restoreScroll = (
     ? windowReturn(model.saved, model.route)
     : null;
 
+type CapturedScroll = Readonly<{
+  _tag: "CapturedScroll";
+  surface: ScrollSurface;
+  position: WindowPosition;
+}>;
+
 const scrollCommand = (capture: ScrollSurface | null, resetNow: boolean) => {
   if (capture !== null) return CaptureScroll.make({ surface: capture });
   return resetNow ? ScrollToTop.make().pipe(Command.asNoop) : null;
@@ -88,21 +99,20 @@ export const navigationFor = <R extends DashboardRoute>({
     scroll: "idle",
   });
 
-  const change = (
-    {
-      model,
-      reads,
-    }: Readonly<{
-      model: Navigation<R>;
-      reads: Readonly<{
-        instance: WidgetInstanceShare;
-        mountAnimation: MountAnimationShare;
-        wallet: WalletShare;
-      }>;
-    }>,
+  const change = <Model extends Navigation<R>, Message, Events>(
+    $: Component.Step<Model, Message | CapturedScroll, Events> &
+      Readonly<{
+        reads: Readonly<{
+          instance: WidgetInstanceShare;
+          mountAnimation: MountAnimationShare;
+          wallet: WalletShare;
+        }>;
+      }>,
     route: R,
+    accepted: Partial<Omit<Model, keyof Navigation<R>>>,
     key = pageOf(route)
   ) => {
+    const { model, reads } = $;
     const guarded = guardOf(route._tag);
     const guard = guardWalletScope(
       guarded,
@@ -114,10 +124,7 @@ export const navigationFor = <R extends DashboardRoute>({
         : walletScopeFromState(reads.wallet.connection)
     );
     if (guard.leaveFor !== null) {
-      return {
-        _tag: "Redirect" as const,
-        command: Router.replace(routes, guard.leaveFor).pipe(Command.asNoop),
-      };
+      return $.run(Router.replace(routes, guard.leaveFor).pipe(Command.asNoop));
     }
 
     const moved = routes.printPath(route) !== routes.printPath(model.route);
@@ -125,7 +132,9 @@ export const navigationFor = <R extends DashboardRoute>({
     const deferred = reset && pageOf(route) !== pageOf(model.route);
     const capture = deferred ? scrollDeparture(model.route, route) : null;
     const scroll = deferred ? "pending" : "idle";
-    const fields: Navigation<R> = {
+    const next = $.set({
+      ...model,
+      ...accepted,
       route,
       pageRoutes: { ...model.pageRoutes, [key]: route },
       walletOwner: guard.owner,
@@ -133,14 +142,26 @@ export const navigationFor = <R extends DashboardRoute>({
         ? scrollOnRoute(model.saved, model.route, route)
         : model.saved,
       scroll: moved ? scroll : model.scroll,
-    };
-    return {
-      _tag: "Accepted" as const,
-      fields,
-      command: scrollCommand(capture, reset && !deferred && resetWithinPage),
-      leftEarn: !reads.mountAnimation.finished && route._tag !== "Earn",
-    };
+    });
+    const command = scrollCommand(
+      capture,
+      reset && !deferred && resetWithinPage
+    );
+    const movedStep = command === null ? next : next.run(command);
+    return !reads.mountAnimation.finished && route._tag !== "Earn"
+      ? movedStep.send(MountAnimationKey, completedMountAnimationStep("all"))
+      : movedStep;
   };
+
+  const openedPosition = <Model extends Navigation<R>>(
+    { model }: Readonly<{ model: Model }>,
+    { visit }: Readonly<{ visit: NonNullable<Navigation<R>["saved"]["visit"]> }>
+  ) => ({ ...model, saved: { ...model.saved, visit } });
+
+  const capturedScroll = <Model extends Navigation<R>>(
+    { model }: Readonly<{ model: Model }>,
+    { surface, position }: CapturedScroll
+  ) => ({ ...model, saved: { ...model.saved, [surface]: position } });
 
   const walletChanged = <Model extends Navigation<R>, Message, Events>(
     $: Component.Step<Model, Message, Events>,
@@ -183,5 +204,12 @@ export const navigationFor = <R extends DashboardRoute>({
       : next.run(ScrollToTop.make().pipe(Command.asNoop));
   };
 
-  return { initial, change, walletChanged, exited };
+  return {
+    initial,
+    change,
+    openedPosition,
+    capturedScroll,
+    walletChanged,
+    exited,
+  };
 };

@@ -19,7 +19,7 @@ import {
 } from "../../../src/features/borrow-transaction-flow/components/borrow-flow.ts";
 import { ActionCreation } from "../../../src/features/borrow-transaction-flow/model/confirmation.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
-import { RetryExecution } from "../../../src/features/transaction-flow/views.ts";
+import { RetryExecution } from "../../../src/features/transaction-flow/components/flow-session.ts";
 import {
   type BorrowOperationFailure,
   BorrowOperations,

@@ -15,7 +15,7 @@ import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
-import { RetryExecution } from "../../../src/features/transaction-flow/views.ts";
+import { RetryExecution } from "../../../src/features/transaction-flow/components/flow-session.ts";
 import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import {
   FinishFlow,

@@ -20,7 +20,6 @@ import { Prices } from "../../../src/domain/finance/prices.ts";
 import { SignedTransactionPayload } from "../../../src/domain/identity/identifiers.ts";
 import type { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
-import { RetryExecution } from "../../../src/features/transaction-flow/views.ts";
 import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
 import { WalletKey } from "../../../src/features/wallet/views.ts";
 import { OpenLedgerLiveEarn } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
@@ -160,7 +159,6 @@ export const app = (
   const Flow = Component.provide(YieldFlowNoDeps, [
     preview,
     ...reviewPageLayers,
-    RetryExecution.layer,
     FinishFlow.layer,
     OpenLedgerLiveEarn.layer,
     PlanReviewConversion.toLayer(

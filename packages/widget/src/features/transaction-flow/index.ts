@@ -1,1 +1,1 @@
-export type { FlowPage } from "./model/flow-session.ts";
+export { type FlowPage, signingWallet } from "./model/flow-session.ts";
