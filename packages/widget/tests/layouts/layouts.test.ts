@@ -14,13 +14,9 @@ import {
   WidgetInstanceKey,
   type WidgetInstanceShare,
 } from "../../src/features/widget-instance/index.ts";
-import {
-  CompactLayoutNoDeps,
-  DashboardLayoutNoDeps,
-  ScrollToTop,
-} from "../../src/layouts/layouts.ts";
-import { CaptureScroll } from "../../src/layouts/return-scroll.ts";
-import { compactPages } from "../../src/layouts/route-tables.ts";
+import { CompactLayoutNoDeps } from "../../src/layouts/compact/layout.ts";
+import { DashboardLayoutNoDeps } from "../../src/layouts/dashboard/layout.ts";
+import { CaptureScroll, ScrollToTop } from "../../src/layouts/return-scroll.ts";
 import { CompactRoute, DashboardRoute } from "../../src/layouts/routes.ts";
 import type { HostInput } from "../../src/services/config/host-configuration.ts";
 import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
@@ -64,10 +60,6 @@ describe("CompactLayout", () => {
     Effect.gen(function* () {
       const s = yield* compact("/activity/action-1");
       assert.strictEqual(s.model.route._tag, "ActivityAction");
-      assert.strictEqual(
-        compactPages[s.model.route._tag],
-        "flow:YieldActionContinuation"
-      );
 
       s.send({ _tag: "ChangedRoute", route: CompactRoute.Positions() });
       assert.strictEqual(s.model.route._tag, "Positions");
@@ -452,6 +444,31 @@ describe("DashboardLayout Yield Category tabs", () => {
           categories: { available: ["stake", "defi"], selected: "defi" },
         });
         assert.isNull(s.model.pendingCategory);
+      })
+  );
+
+  it.effect(
+    "keeps Earn's visit and host scroll when returning from Review",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* dashboard("/activity", grouped);
+        const earn = DashboardRoute.Earn({ search: { category: "defi" } });
+        s.send({ _tag: "ChangedRoute", route: earn })
+          .send({ _tag: "ExitedPages" })
+          .resolve(ScrollToTop, Component.noop)
+          .send({
+            _tag: "ResolvedCategories",
+            categories: { available: ["stake", "defi"], selected: "defi" },
+          });
+
+        const visit = s.model.earnVisit;
+        s.send({ _tag: "ChangedRoute", route: DashboardRoute.EarnReview() })
+          .expectNone()
+          .send({ _tag: "ChangedRoute", route: earn })
+          .expectNone();
+        assert.strictEqual(s.model.earnVisit, visit);
+        assert.isNull(s.model.pendingCategory);
+        assert.strictEqual(s.model.leavingFlow?._tag, "EarnReview");
       })
   );
 

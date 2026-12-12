@@ -2,12 +2,10 @@ import { assert, describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 
 import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
+import { compactWalletGuard } from "../../src/layouts/compact/pages.ts";
+import { dashboardWalletGuard } from "../../src/layouts/dashboard/pages.ts";
 import { CompactRoute, DashboardRoute } from "../../src/layouts/routes.ts";
-import {
-  compactWalletGuards,
-  dashboardWalletGuards,
-  guardWalletScope,
-} from "../../src/layouts/wallet-scope-guard.ts";
+import { guardWalletScope } from "../../src/layouts/wallet-scope-guard.ts";
 import { walletScopeFromState } from "../../src/services/wallet/wallet-scope-adapter.ts";
 import { connectedWallet } from "../support/wallet.ts";
 
@@ -75,41 +73,41 @@ describe("guardWalletScope", () => {
 describe("the Layouts' wallet-scope routes", () => {
   it("sends Compact stake flows and positions to Earn, action details to Activity", () => {
     assert.deepStrictEqual(
-      compactWalletGuards.EarnReview?.fallback,
+      compactWalletGuard("EarnReview")?.fallback,
       CompactRoute.Earn()
     );
     assert.deepStrictEqual(
-      compactWalletGuards.PositionDetails?.fallback,
+      compactWalletGuard("PositionDetails")?.fallback,
       CompactRoute.Earn()
     );
     assert.strictEqual(
-      compactWalletGuards.PositionExitSteps?.group,
-      compactWalletGuards.EarnReview?.group
+      compactWalletGuard("PositionExitSteps")?.group,
+      compactWalletGuard("EarnReview")?.group
     );
     assert.deepStrictEqual(
-      compactWalletGuards.ActivityAction?.fallback,
+      compactWalletGuard("ActivityAction")?.fallback,
       CompactRoute.Activity()
     );
-    assert.isUndefined(compactWalletGuards.Positions);
+    assert.isUndefined(compactWalletGuard("Positions"));
   });
 
   it("sends Dashboard positions to Manage and keeps the stake flow apart", () => {
     assert.deepStrictEqual(
-      dashboardWalletGuards.PositionDetails?.fallback,
+      dashboardWalletGuard("PositionDetails")?.fallback,
       DashboardRoute.Positions()
     );
     assert.deepStrictEqual(
-      dashboardWalletGuards.EarnSteps?.fallback,
+      dashboardWalletGuard("EarnSteps")?.fallback,
       DashboardRoute.Earn()
     );
     assert.notStrictEqual(
-      dashboardWalletGuards.EarnSteps?.group,
-      dashboardWalletGuards.PositionDetails?.group
+      dashboardWalletGuard("EarnSteps")?.group,
+      dashboardWalletGuard("PositionDetails")?.group
     );
     assert.deepStrictEqual(
-      dashboardWalletGuards.BorrowSteps?.fallback,
+      dashboardWalletGuard("BorrowSteps")?.fallback,
       DashboardRoute.Borrow()
     );
-    assert.isUndefined(dashboardWalletGuards.Earn);
+    assert.isUndefined(dashboardWalletGuard("Earn"));
   });
 });

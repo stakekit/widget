@@ -1,0 +1,351 @@
+import { Option } from "effect";
+import { Command, Router } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { isBorrowNetwork } from "../../domain/borrow/network.ts";
+import type { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
+import { EarnCategories } from "../../features/earn/pages.ts";
+import {
+  completedMountAnimationStep,
+  MountAnimationKey,
+} from "../../features/mount-animation/index.ts";
+import {
+  type WidgetSection,
+  widgetSectionOf,
+} from "../../features/navigation/index.ts";
+import { PendingActionsCount } from "../../features/portfolio/pages.ts";
+import { trackEvent } from "../../features/tracking/views.ts";
+import {
+  type HeaderWalletControls,
+  headerWalletControls,
+} from "../../features/wallet/index.ts";
+import {
+  DisconnectButton,
+  WalletHeader,
+  WalletKey,
+} from "../../features/wallet/views.ts";
+import { WidgetInstanceKey } from "../../features/widget-instance/index.ts";
+import { walletScopeFromState } from "../../services/wallet/wallet-scope-adapter.ts";
+import { Box, Stack, type TabOption, Tabs } from "../../ui/index.ts";
+import { layoutFrame, LayoutProps } from "../layout-frame.ts";
+import { PreloadPage, retryPage, routeLoading } from "../lazy-pages.ts";
+import { navigationFor, restoreScroll } from "../navigation-transition.ts";
+import { isYieldFlow } from "../route-identity.ts";
+import { DashboardRoute } from "../routes.ts";
+import { tabPrefetchLanding, tabWarming } from "../tab-prefetch.ts";
+import {
+  DashboardMessage,
+  DashboardModel,
+  type DashboardTab,
+} from "./model.ts";
+import {
+  dashboardPageKey,
+  dashboardPages,
+  dashboardWalletGuard,
+  disabledBorrowFallback,
+  drawDashboardPage,
+} from "./pages.ts";
+
+const navigation = navigationFor<DashboardRoute>({
+  routes: DashboardRoute,
+  pageOf: (route) => dashboardPages[route._tag],
+  guardOf: dashboardWalletGuard,
+  // Changing one pane must not move its neighbour, even when stacked.
+  resetWithinPage: false,
+});
+
+/**
+ * The Dashboard Layout's wallet controls in one row: the network and
+ * account pills, sized to the tabs' row, and the disconnect button, at the
+ * end of the tabs' row. Without a wallet it leaves nothing.
+ */
+const dashboardHeader = <M>(h: Html.H<M>, controls: HeaderWalletControls) =>
+  controls.network || controls.account || controls.disconnect
+    ? Stack(h, { direction: "row", align: "center", gap: 8 })
+        .attr("data-testid", "header")
+        .children(
+          WalletHeader(h, { controls, size: "tabs" }),
+          controls.disconnect && DisconnectButton(h, { key: "disconnect" })
+        )
+    : undefined;
+
+const tabLabelKeys = {
+  earn: "tabs.earn",
+  borrow: "tabs.borrow",
+  manage: "tabs.manage",
+  activity: "tabs.activity",
+  stake: "tabs.stake",
+  defi: "tabs.defi",
+  rwa: "tabs.rwa",
+} as const satisfies Record<DashboardTab, string>;
+
+/** Where a section's tab leads. */
+const sectionRoutes = {
+  earn: DashboardRoute.Earn(),
+  borrow: DashboardRoute.Borrow(),
+  manage: DashboardRoute.Positions(),
+  activity: DashboardRoute.Activity(),
+} as const satisfies Record<WidgetSection, DashboardRoute>;
+
+const isSection = (tab: DashboardTab): tab is WidgetSection =>
+  Object.hasOwn(sectionRoutes, tab);
+
+/**
+ * Whether Borrow's markets gate tab warming: with Borrow on and the wallet
+ * on a Borrow network, until they load.
+ */
+const awaitsBorrowMarkets = (
+  borrowEnabled: boolean,
+  scope: WalletScopeKey | null
+) => borrowEnabled && scope !== null && isBorrowNetwork(scope.network);
+
+/**
+ * The Dashboard Layout's shell; see `CompactLayout`. Its tabs, a tab per
+ * Yield Category when Earn groups yields by category, lead the frame, with
+ * the wallet's controls at the end of their row. Each tab is a page; a
+ * category tab opens Earn on its category once the navigation is accepted,
+ * replaying Earn's entrance.
+ */
+export const DashboardLayoutNoDeps = Html.component({
+  name: "DashboardLayout",
+  props: LayoutProps,
+  model: DashboardModel,
+  message: DashboardMessage,
+  reads: {
+    mountAnimation: MountAnimationKey,
+    instance: WidgetInstanceKey,
+    wallet: {
+      provider: WalletKey,
+      onChange: ({ connection }) =>
+        DashboardMessage.ChangedWallet({
+          scope: walletScopeFromState(connection),
+        }),
+    },
+  },
+}).make({
+  init: ($) => {
+    const route = Option.getOrElse(
+      DashboardRoute.parse($.props.initialPath),
+      () => DashboardRoute.Earn()
+    );
+    return {
+      ...navigation.initial(
+        route,
+        $.props.walletScope,
+        dashboardPageKey(route, 0)
+      ),
+      retries: { page: false, flow: false },
+      categories: { available: [], selected: null },
+      pendingCategory: null,
+      earnVisit: 0,
+      leavingFlow: null,
+      earnFlowIntake:
+        route._tag === "EarnReview" ? (route.search.intake ?? null) : null,
+      pendingActionsCount: 0,
+      earnTokensReady: false,
+      borrowMarketsReady: false,
+    };
+  },
+  update: {
+    ChangedRoute: ($, { route }) => {
+      // Borrow off keeps no Borrow route (mount-fixed, so none is open).
+      const fallback = $.reads.instance.configuration.borrowEnabled
+        ? null
+        : disabledBorrowFallback(route);
+      if (fallback !== null) {
+        return $.run(
+          Router.replace(DashboardRoute, fallback).pipe(Command.asNoop)
+        );
+      }
+      // An accepted category tab opens Earn anew on its category.
+      const category =
+        route._tag === "Earn" ? (route.search.category ?? null) : null;
+      const previous = $.model.route;
+      const returning =
+        dashboardPages[previous._tag] === dashboardPages[route._tag] &&
+        isYieldFlow(previous) &&
+        !isYieldFlow(route) &&
+        (category === null || category === $.model.categories.selected);
+      const earnVisit =
+        category === null || returning
+          ? $.model.earnVisit
+          : $.model.earnVisit + 1;
+      const change = navigation.change(
+        $,
+        route,
+        dashboardPageKey(route, earnVisit)
+      );
+      if (change._tag === "Redirect") return $.run(change.command);
+      const next = $.evolve({
+        ...change.fields,
+        pendingCategory: returning ? null : category,
+        earnVisit,
+        leavingFlow: returning ? previous : null,
+        earnFlowIntake:
+          route._tag === "EarnReview"
+            ? (route.search.intake ?? null)
+            : $.model.earnFlowIntake,
+      });
+      const moved = change.command === null ? next : next.run(change.command);
+      return change.leftEarn
+        ? moved.send(MountAnimationKey, completedMountAnimationStep("all"))
+        : moved;
+    },
+    OpenedPosition: ($, { visit }) =>
+      $.evolve({ saved: { ...$.model.saved, visit } }),
+    CapturedScroll: ($, { surface, position }) =>
+      $.evolve({ saved: { ...$.model.saved, [surface]: position } }),
+    ChangedWallet: ($, { scope }) => navigation.walletChanged($, scope),
+    // Dashboard Earn has no Earn page step: the frame's opening ends it.
+    RevealedFrame: ($) =>
+      $.send(MountAnimationKey, completedMountAnimationStep("all")),
+    ExitedPages: ($) =>
+      navigation.exited(
+        $,
+        $.reads.instance.configuration.disableAutoScrollToTop,
+        dashboardPageKey($.model.route, $.model.earnVisit)
+      ),
+    ApproachedTab: ($, { tab }) =>
+      $.run(
+        PreloadPage.make({ page: tab, layout: "Dashboard" }).pipe(
+          Command.asNoop
+        )
+      ),
+    RetriedPage: ($, { slot }) =>
+      $.evolve({ retries: retryPage($.model.retries, slot) }),
+    SelectedTab: ($, { tab }) =>
+      $.run(trackEvent("Tab clicked", { selected: tab })).run(
+        Router.push(
+          DashboardRoute,
+          isSection(tab)
+            ? sectionRoutes[tab]
+            : DashboardRoute.Earn({ search: { category: tab } })
+        ).pipe(Command.asNoop)
+      ),
+    ResolvedCategories: ($, { categories }) =>
+      $.evolve({
+        categories,
+        pendingCategory:
+          categories.selected === $.model.pendingCategory
+            ? null
+            : $.model.pendingCategory,
+      }),
+    CountedPendingActions: ($, { count }) =>
+      count === $.model.pendingActionsCount
+        ? $.model
+        : $.evolve({ pendingActionsCount: count }),
+    EarnTokensReady: ($) =>
+      $.model.earnTokensReady ? $.model : $.evolve({ earnTokensReady: true }),
+    BorrowMarketsReady: ($) =>
+      $.model.borrowMarketsReady
+        ? $.model
+        : $.evolve({ borrowMarketsReady: true }),
+  },
+  subscriptions: ({ model, props }) => [
+    Router.subscription(DashboardRoute, model.route, (route) =>
+      DashboardMessage.ChangedRoute({ route })
+    ),
+    routeLoading("Dashboard", model.route._tag),
+    ...tabWarming({
+      borrowEnabled: props.borrowEnabled,
+      scope: props.walletScope ?? undefined,
+      earnTokensReady: model.earnTokensReady,
+      borrowMarketsReady:
+        model.borrowMarketsReady ||
+        !awaitsBorrowMarkets(props.borrowEnabled, props.walletScope),
+      landing: tabPrefetchLanding(DashboardRoute.printPath(model.route)),
+    }),
+  ],
+  view: (h, model) => {
+    const { route } = model;
+    const { mountAnimation, instance, wallet } = h.reads;
+    const { configuration, translator } = instance;
+    const { t } = translator;
+    const section = widgetSectionOf(route._tag);
+    const grouping = configuration.earnCategoryGrouping;
+    const category = model.pendingCategory ?? model.categories.selected;
+    const earnTab: DashboardTab =
+      grouping && category !== null ? category : "earn";
+    const selectedTab: DashboardTab = section === "earn" ? earnTab : section;
+    const earnTabs: ReadonlyArray<DashboardTab> = grouping
+      ? model.categories.available
+      : ["earn"];
+    const tabs: ReadonlyArray<TabOption<DashboardTab>> = [
+      ...earnTabs.map((tab) => ({ value: tab, label: t(tabLabelKeys[tab]) })),
+      ...(configuration.borrowEnabled
+        ? [{ value: "borrow" as const, label: t(tabLabelKeys.borrow) }]
+        : []),
+      {
+        value: "manage",
+        label: t(tabLabelKeys.manage),
+        separated:
+          grouping &&
+          (model.categories.available.length > 0 ||
+            configuration.borrowEnabled),
+        count: model.pendingActionsCount,
+        countLabel: t("positions.attention_count", {
+          count: model.pendingActionsCount,
+        }),
+      },
+      { value: "activity", label: t(tabLabelKeys.activity) },
+    ];
+    return layoutFrame(h, h.props, {
+      width: "wide",
+      layout: "Dashboard",
+      path: DashboardRoute.printPath(route),
+      page: dashboardPageKey(route, model.earnVisit),
+      restoreScroll: restoreScroll(model, configuration.disableAutoScrollToTop),
+      mountAnimation,
+      initParams: instance.initParams,
+      header: Box(h)
+        .attr("data-testid", "tabs-section")
+        .children(
+          Tabs(h, {
+            tabs,
+            value: selectedTab,
+            onChange: (tab) => DashboardMessage.SelectedTab({ tab }),
+            onIntent: (tab) => {
+              if (!isSection(tab) || tab === "earn") return undefined;
+              return DashboardMessage.ApproachedTab({
+                tab: sectionRoutes[tab]._tag,
+              });
+            },
+            label: t("shared.widget_sections"),
+            trailing: dashboardHeader(
+              h,
+              headerWalletControls({
+                placement: "tabs",
+                wallet,
+                configuration,
+              })
+            ),
+          }),
+          EarnCategories(h, {
+            key: "earn-categories",
+            onEmit: {
+              Resolved: ({ available, selected }) =>
+                DashboardMessage.ResolvedCategories({
+                  categories: { available, selected },
+                }),
+            },
+          }),
+          PendingActionsCount(h, {
+            key: "pending-actions",
+            onEmit: {
+              Counted: ({ count }) =>
+                DashboardMessage.CountedPendingActions({ count }),
+            },
+          })
+        ),
+      onRevealed: DashboardMessage.RevealedFrame(),
+      onExitComplete: DashboardMessage.ExitedPages(),
+      drawPage: drawDashboardPage(
+        h,
+        model,
+        translator,
+        h.props.walletScope,
+        tabLabelKeys[earnTab]
+      ),
+    });
+  },
+});

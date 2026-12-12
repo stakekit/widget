@@ -18,6 +18,7 @@ const WindowPosition = Schema.Struct({
 });
 export type WindowPosition = typeof WindowPosition.Type;
 const Surface = Schema.Literals(["positions", "form"]);
+export type ScrollSurface = typeof Surface.Type;
 export const scrollMessages = {
   OpenedPosition: { visit: PositionsVisit },
   CapturedScroll: { surface: Surface, position: WindowPosition },
@@ -26,6 +27,18 @@ const CapturedScroll = Schema.TaggedStruct(
   "CapturedScroll",
   scrollMessages.CapturedScroll
 );
+
+/** Move the host only once the outgoing page has left. */
+export class ScrollToTop extends Command.Service<ScrollToTop>()(
+  "@stakekit/widget/layouts/ScrollToTop"
+) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      HostWindow,
+      (window) => () => Effect.sync(() => window.scrollTo(0, 0))
+    )
+  );
+}
 
 /** Runs synchronously on the accepted navigation, before the page shrinks. */
 export class CaptureScroll extends Command.Service<CaptureScroll>()(
@@ -106,7 +119,7 @@ const reviewsForm = (form: DashboardRoute, review: DashboardRoute) => {
 export const scrollDeparture = (
   from: DashboardRoute,
   to: DashboardRoute
-): typeof Surface.Type | null => {
+): ScrollSurface | null => {
   if (
     from._tag === "Positions" &&
     (to._tag === "PositionDetails" || to._tag === "BorrowPosition")

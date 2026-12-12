@@ -2,6 +2,7 @@ import { Effect, Schema, Stream } from "effect";
 import { Command, Component, Subscription, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import type { WalletScopeKey } from "../domain/wallet/wallet-scope.ts";
 import {
   loadBorrowPage,
   loadBorrowPositionPage,
@@ -10,6 +11,7 @@ import {
   loadCompactPositionsPage,
   loadDashboardManagePage,
 } from "../features/portfolio/pages.ts";
+import type { TransactionFlowTrail } from "../features/transaction-flow/views.ts";
 import {
   ApproachedPage,
   PageIntent,
@@ -17,7 +19,11 @@ import {
 } from "../features/widget-shell/index.ts";
 import type { Translator } from "../services/translation/widget-translation.ts";
 import { ErrorState, Spinner, Stack } from "../ui/index.ts";
-import { dashboardPages } from "./route-tables.ts";
+import {
+  isYieldFlow,
+  routeIdentities,
+  yieldFlowKey,
+} from "./route-identity.ts";
 import type { DashboardRoute } from "./routes.ts";
 
 // Only the module is shared. A page still mounts in its own place in the
@@ -70,6 +76,30 @@ export const YieldFlow = Component.lazy("YieldFlow", () =>
   )
 );
 
+/** A Layout chooses placement, never the identity of a Flow Session. */
+export const yieldFlowPage = <M>(
+  h: Html.H<M>,
+  pageOptions: LazyPageOptions<M>,
+  route: DashboardRoute,
+  owner: WalletScopeKey | null,
+  pane?: { readonly trail: TransactionFlowTrail | null }
+) => {
+  if (!isYieldFlow(route)) return null;
+  return YieldFlow(h, {
+    ...pageOptions(
+      yieldFlowKey(route),
+      "transaction_steps.page_title.steps",
+      "flow"
+    ),
+    props: {
+      route,
+      owner,
+      trail: pane?.trail ?? null,
+      placement: pane === undefined ? "page" : "pane",
+    },
+  });
+};
+
 export const TabIntent = {
   tab: Schema.Literals(["Positions", "Activity", "Borrow"]),
 };
@@ -78,27 +108,27 @@ export const TabIntent = {
 // import; the destination handles that failure, never the current page.
 const preload = (page: Component.Lazy.Any) => Effect.promise(page.preload);
 
-/** The Dashboard table distinguishes each section, even where Compact
- * groups several of them under one transition key. */
+/** Preload the surface and its flow independently of transition keys. */
 const preloadRoute = (
   layout: "Compact" | "Dashboard",
   tag: Exclude<DashboardRoute["_tag"], "Earn">
 ) => {
   const compact = layout === "Compact";
-  switch (dashboardPages[tag]) {
+  const { surface, flow } = routeIdentities[tag];
+  switch (surface) {
     case "earn":
       return preload(YieldFlow);
-    case "manage":
+    case "positions":
       return preload(compact ? CompactPositionsPage : DashboardManagePage);
     case "activity":
       if (!compact) return preload(DashboardActivityPage);
       return preload(tag === "Activity" ? ActivityPage : ActivityActionPage);
     case "borrow":
       return preload(BorrowPage);
-    case "borrow-position":
+    case "market":
       return preload(BorrowPositionPage);
-    case "position-details":
-      if (tag === "PositionDetails") {
+    case "position":
+      if (flow === null) {
         return preload(
           compact ? CompactPositionDetailsPage : DashboardPositionDetailsPage
         );

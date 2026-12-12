@@ -4,7 +4,7 @@ Amends: 0013 (same decision; Layouts move to their own layer and Feature tiers b
 
 The Widget presents one of two Layouts, the Compact Layout or the Dashboard
 Layout, chosen by Host Configuration. Each Layout lives under
-`layouts/<layout>/`: its shell, route table, tabs and page transitions.
+`layouts/<layout>/`: its shell, route table, tabs and page arrangement.
 Features own their screens and state for both Layouts and never read which
 Layout is active, so a Feature's behavior cannot silently diverge between
 Layouts and a Layout can change without touching Feature logic.
@@ -27,6 +27,19 @@ The route registry exports one route union per Layout; a route only one Layout
 mounts belongs only to that union. A test checks each Layout's route table
 against its union. Navigation started from a service states which Layouts its
 target exists in.
+
+The Layouts share what a route represents, including which Transaction Flow
+it belongs to. Neither Layout derives that identity from the other's page
+table. Each decides which routes share a mounted page and which wallet
+guards share a Wallet Scope Owner. A path is not a page key: a Dashboard
+Layout change of Yield Category can mount a new page at the same path,
+while Review, Steps and Complete need one Transaction Flow across paths
+(ADR 0011).
+
+Both Layouts apply the same transition rules. The wallet guard can redirect
+before a route is accepted. An outgoing page keeps its last route until its
+exit finishes. Return scroll belongs to the destination and Wallet Scope
+Owner, so it can survive a page remount but not a change of owner.
 
 ## Considered options
 

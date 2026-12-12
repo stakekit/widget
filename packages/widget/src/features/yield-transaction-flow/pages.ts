@@ -1,1 +1,1 @@
-export { YieldFlow, YieldFlowRoute } from "./components/yield-flow.ts";
+export { YieldFlow } from "./components/yield-flow.ts";

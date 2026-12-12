@@ -2,10 +2,8 @@ import { Option } from "effect";
 import type { Route } from "effect/ui";
 import { describe, expect, it } from "vitest";
 
-import {
-  compactPages,
-  dashboardPages,
-} from "../../src/layouts/route-tables.ts";
+import { compactPages } from "../../src/layouts/compact/pages.ts";
+import { dashboardPages } from "../../src/layouts/dashboard/pages.ts";
 import {
   CompactRoute,
   DashboardRoute,
