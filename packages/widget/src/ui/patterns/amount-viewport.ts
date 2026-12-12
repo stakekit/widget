@@ -3,26 +3,30 @@
  * viewport over it. Keep the action in the former, above the inset in the
  * latter. Don't change the host's viewport, scroll position or zoom policy.
  */
-export const watchAmountViewport = (frame: HTMLElement, view: Window) => {
+export const watchAmountViewport = (
+  frame: HTMLElement,
+  view: Window,
+  publish: (inset: number | null) => void
+) => {
   const viewport = view.visualViewport;
   if (!viewport) return () => {};
-  const inset = "--sk-keyboard-inset";
   let initialHeight = 0;
-  const reset = () => {
-    frame.removeAttribute("data-sk-keyboard");
-    frame.style.removeProperty(inset);
+  let current: number | null = null;
+  const show = (inset: number | null) => {
+    if (current === inset) return;
+    current = inset;
+    publish(inset);
   };
   const update = () => {
     if (
       viewport.scale !== 1 ||
       viewport.height >= Math.max(initialHeight, view.innerHeight)
     ) {
-      reset();
+      show(null);
       return;
     }
     const obscured = view.innerHeight - viewport.height - viewport.offsetTop;
-    frame.toggleAttribute("data-sk-keyboard", true);
-    frame.style.setProperty(inset, `${Math.max(0, obscured)}px`);
+    show(Math.max(0, obscured));
   };
   const start = (event: FocusEvent) => {
     if (
@@ -38,7 +42,7 @@ export const watchAmountViewport = (frame: HTMLElement, view: Window) => {
   const stop = () => {
     viewport.removeEventListener("resize", update);
     viewport.removeEventListener("scroll", update);
-    reset();
+    show(null);
   };
   const leave = (event: FocusEvent) => {
     // A pointer press can blur the field before the click. Moving its

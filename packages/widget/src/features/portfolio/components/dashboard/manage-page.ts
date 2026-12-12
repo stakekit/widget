@@ -62,6 +62,7 @@ export const ManagePageNoDeps = positionsPage.make({
         earn: AsyncResult.getOrElse(sources.earn, () => []),
         borrow: borrowPositions?._tag === "Ready" ? borrowPositions.value : [],
         grouping: configuration,
+        order: h.props.visit?.order,
         yields,
       }),
       sources: {
@@ -121,8 +122,8 @@ export const ManagePageNoDeps = positionsPage.make({
                 estimateSize: 68,
                 maxHeight: "lg",
                 grow: page._tag === "Ready",
-                restore: h.props.anchor ?? null,
-                renderItem: (row, _, anchor) => {
+                restore: h.props.visit?.anchor ?? null,
+                renderItem: (row, _, visit) => {
                   if (row.kind === "section") {
                     return PositionsSectionHeader(h, t, row);
                   }
@@ -133,12 +134,12 @@ export const ManagePageNoDeps = positionsPage.make({
                           page: "BorrowPosition",
                         }),
                         onOpen: PositionsPageMessage.PressedBorrowPosition({
-                          anchor,
+                          visit,
                           marketId: row.item.position.id,
                         }),
                       })
                     : positionRowView(h, {
-                        anchor,
+                        visit,
                         item: row.item.position,
                         yields,
                         sources,

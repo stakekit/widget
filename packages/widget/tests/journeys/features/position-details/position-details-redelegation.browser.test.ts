@@ -177,6 +177,12 @@ describe("Changing validator", () => {
       .toBeVisible();
     await waitForMs(300);
     expect(sheetOpen(app.root)).toBe(false);
+    await userEvent.click(
+      app.getByRole("button", { name: "Change validator" })
+    );
+    await expect
+      .element(sheet.getByRole("option", { name: /Everstake/ }))
+      .toHaveAttribute("aria-selected", "true");
 
     await app.unmount();
   });

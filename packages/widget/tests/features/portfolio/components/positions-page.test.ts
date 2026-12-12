@@ -115,7 +115,10 @@ describe("Compact positions page", () => {
       s.loaded("positions", { items: [earnPosition()] })
         .loaded("yields", yields)
         .click(positionLink)
-        .emitted({ _tag: "OpenedPosition", anchor: null })
+        .emitted({
+          _tag: "OpenedPosition",
+          visit: { anchor: null, order: [`earn:${positionYield.id}:default`] },
+        })
         .expectExact(Router.Push)
         .resolve(Router.Push, "navigated");
     })

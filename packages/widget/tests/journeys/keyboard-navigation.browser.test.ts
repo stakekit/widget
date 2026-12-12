@@ -32,19 +32,32 @@ describe("Keyboard navigation", () => {
       await userEvent.keyboard("{Enter}");
       const review = app.getByTestId("yield-review");
       await expect.element(review).toBeInTheDocument();
-      const destination = review.element().closest("[data-page]");
-      await expect
-        .poll(() => destination?.contains(focusedElement()))
-        .toBe(true);
-      if (layout === "dashboard") {
-        expect(focusedElement()?.textContent).toMatch(/Review/);
+      if (layout === "compact") {
+        // The page can enter before its lazy summary supplies a heading.
+        const title = review.getByRole("heading", {
+          name: "Stake",
+          exact: true,
+        });
+        await expect.element(title).toBeVisible();
+        await expect
+          .poll(() => focusedElement()?.contains(title.element()))
+          .toBe(true);
+        expect(focusedElement()).not.toBe(document.body);
+      } else {
+        await expect
+          .element(app.getByRole("heading", { name: /Review/ }))
+          .toHaveFocus();
         const back = app.getByTestId("transaction-flow-back");
         back.element().focus();
         await userEvent.keyboard("{Enter}");
         const amount = app.getByTestId("number-input");
         await expect.element(amount).toHaveValue("0.1");
-        const entry = amount.element().closest("[data-page]");
-        await expect.poll(() => entry?.contains(focusedElement())).toBe(true);
+        await expect
+          .poll(() => focusedElement()?.contains(amount.element()))
+          .toBe(true);
+        expect(
+          focusedElement()?.contains(app.getByTestId("yield-facts").element())
+        ).toBe(false);
       }
     });
   }

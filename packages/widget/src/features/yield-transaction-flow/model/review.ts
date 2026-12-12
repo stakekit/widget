@@ -4,7 +4,7 @@
  * and KYC. Pure: the Review component feeds it its queries and Model.
  */
 import type BigNumber from "bignumber.js";
-import { Result, Schema, Predicate } from "effect";
+import { type DateTime, Result, Schema, Predicate } from "effect";
 import { toLowerCase } from "effect/String";
 import type { TFunction } from "i18next";
 
@@ -177,7 +177,7 @@ export const executablePreview = (
   Result.mapError(getValidStakeSessionTx(action), () => "InvalidAction");
 
 /** Where Review's preview stands. */
-export type ReviewPreview =
+type ReviewPreview =
   /** Waiting for the KYC gate before previewing. */
   | Readonly<{ _tag: "Idle" }>
   | Readonly<{ _tag: "Loading" }>
@@ -208,17 +208,19 @@ export type ConfirmDecision =
  * does nothing. A confidential vault's action Review could not prepare is
  * prepared on Steps instead.
  */
-export const decideConfirm = ({
+const decideConfirm = ({
   kyc,
   preview,
   confidential,
+  loading,
 }: {
   readonly kyc: ReviewKyc;
   readonly preview: ReviewPreview;
   /** The intake is a confidential vault's. */
   readonly confidential: boolean;
+  readonly loading: boolean;
 }): ConfirmDecision => {
-  if (kyc.blocking || kyc.checking) return { _tag: "Rejected" };
+  if (kyc.blocking || kyc.checking || loading) return { _tag: "Rejected" };
   switch (preview._tag) {
     case "Loaded":
       return { _tag: "HandOff", action: preview.action };
@@ -464,8 +466,9 @@ export type ReviewInput = Readonly<{
   /** The provider of an entry's provider option; null without one. */
   provider: EarnProvider | null;
   preview: ReviewPreview;
-  /** A confidential deposit's conversion; null when nothing converts. */
+  /** A confidential preparation's plan; null outside confidential flows. */
   conversion: ReviewConversion | null;
+  now: DateTime.Utc | null;
   kyc: ReviewKyc;
   /** The gas token balances; an unavailable check is advisory only. */
   gasBalances: ReadonlyArray<TokenBalance> | null;
@@ -571,7 +574,7 @@ const enterDetails = (
         }
       : null,
     getLockupPeriodFact(yieldDto, t),
-    getUnlockPeriodFact(yieldDto, t),
+    getUnlockPeriodFact(input),
   ];
   const fees = yieldDto.mechanics.fee;
   const localize = (
@@ -612,7 +615,7 @@ const exitDetails = (
   const { yieldDto, prices, locale, t } = input;
   const facts = [
     exitReceiveFact(input, flow, yieldDto),
-    getUnlockPeriodFact(yieldDto, t),
+    getUnlockPeriodFact(input),
   ];
   return {
     facts,
@@ -828,12 +831,19 @@ export const pendingReviewView = (
 
 const reviewStatus = (
   input: ReviewInput,
-  decision: ConfirmDecision
+  decision: ConfirmDecision,
+  loading: boolean
 ): ReviewView["status"] => {
   const { preview, kyc, t } = input;
   if (kyc.blocking || kyc.checking) return null;
-  if (preview._tag === "Idle" || preview._tag === "Loading") {
-    return { text: t("review.preparing_preview"), tone: "muted" };
+  if (loading) {
+    return {
+      text:
+        preview._tag === "Idle" || preview._tag === "Loading"
+          ? t("review.preparing_preview")
+          : t("review.checking_details"),
+      tone: "muted",
+    };
   }
   if (decision._tag === "RetryPreview") {
     return {
@@ -855,28 +865,63 @@ const reviewStatus = (
   return null;
 };
 
-/** Everything a Review shows, from what it read. */
-export const reviewView = (input: ReviewInput): ReviewView => {
-  const { flow, yieldDto, preview, kyc, prices, locale, t, hideGasFee } = input;
+/** Both the button and the handoff wait for estimates, but not a disabled or failed gas check. */
+export const reviewReadiness = ({
+  kyc,
+  preview,
+  conversion,
+  gasBalances,
+  gasUnavailable,
+}: Pick<
+  ReviewInput,
+  "kyc" | "preview" | "conversion" | "gasBalances" | "gasUnavailable"
+>) => {
   const action = preview._tag === "Loaded" ? preview.action : null;
   const previewLoading =
     !kyc.blocking &&
     !kyc.checking &&
     (preview._tag === "Idle" || preview._tag === "Loading");
-  const conversion = input.conversion;
   const conversionLoading =
     !kyc.blocking && conversion !== null && conversion._tag !== "Planned";
   const gasAmount = reviewGasAmount(action, conversionGasOf(conversion));
-  const shortfall = gasShortfall({
-    balances: input.gasBalances,
-    flow,
-    gasAmount,
-  });
   const loading =
     previewLoading ||
     conversionLoading ||
-    (shortfall === null && !input.gasUnavailable);
-  const gasWarning = shortfall === true;
+    (gasAmount !== null && gasBalances === null && !gasUnavailable);
+  const decision = decideConfirm({
+    kyc,
+    preview,
+    confidential: conversion !== null,
+    loading,
+  });
+  return {
+    action,
+    previewLoading,
+    conversionLoading,
+    gasAmount,
+    loading,
+    decision,
+  };
+};
+
+/** Everything a Review shows, from what it read. */
+export const reviewView = (input: ReviewInput): ReviewView => {
+  const { flow, yieldDto, conversion, kyc, prices, locale, t, hideGasFee } =
+    input;
+  const {
+    action,
+    previewLoading,
+    conversionLoading,
+    gasAmount,
+    loading,
+    decision,
+  } = reviewReadiness(input);
+  const gasWarning =
+    gasShortfall({
+      balances: input.gasBalances,
+      flow,
+      gasAmount,
+    }) === true;
 
   const details = (() => {
     switch (flow._tag) {
@@ -958,14 +1003,6 @@ export const reviewView = (input: ReviewInput): ReviewView => {
 
   const attribution = attributionOf(input);
 
-  // A confidential vault's action Review could not prepare goes to Steps.
-  const decision = decideConfirm({
-    kyc,
-    preview,
-    confidential:
-      preview._tag === "Failed" &&
-      confidentialPreparationOf(flow, yieldDto) !== null,
-  });
   // The gas check expects the action to fail: the user may still go ahead,
   // but only on purpose, with the warning beside the button.
   return {
@@ -978,7 +1015,7 @@ export const reviewView = (input: ReviewInput): ReviewView => {
       yieldName: yieldDto.metadata.name,
     }),
     attribution,
-    status: reviewStatus(input, decision),
+    status: reviewStatus(input, decision, loading),
     token: reviewTokenOf(flow),
     facts,
     fees: showFees ? { loading: hideGasFee && loading, rows } : null,
@@ -992,7 +1029,7 @@ export const reviewView = (input: ReviewInput): ReviewView => {
       label: gasWarning ? t("review.confirm_anyway") : t("shared.confirm"),
       variant: gasWarning ? "secondary" : "primary",
       disabled: decision._tag !== "HandOff",
-      loading: previewLoading || kyc.checking,
+      loading: loading || kyc.checking,
     },
   };
 };

@@ -183,11 +183,6 @@ export const formatPricePerShare = (
   return price?.isGreaterThan(0) ? formatRatio(price, locale) : null;
 };
 
-export const formatCooldownDays = (days: number, t: TFunction): string =>
-  days > 0
-    ? t("earn_details.cooldown_days", { count: days })
-    : t("earn_details.instant");
-
 export const formatRewardClaiming = (
   yieldDto: EarnYieldWithProvider,
   t: TFunction

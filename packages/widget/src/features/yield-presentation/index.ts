@@ -15,7 +15,6 @@ export {
 } from "./model/risk-rating.ts";
 export {
   formatCommission,
-  formatCooldownDays,
   formatDisplayTokenSymbol,
   formatProviderStatus,
   formatProviderTvl,

@@ -1,1 +1,1 @@
-export { PositionsAnchor } from "./model/positions-list.ts";
+export { PositionsVisit } from "./model/positions-list.ts";

@@ -760,10 +760,11 @@ const initialModel = (props: Props): PositionActionsModel => ({
   balanceExpanded: false,
   kycVerificationOpen: false,
   pendingAmounts: [],
+  validators: [],
   openedOffer: null,
   ...props.draft,
   selection: null,
-  explicit: false,
+  explicit: props.draft !== undefined,
   validatorSearch: "",
   validatorsViewMore: false,
   starting: false,
@@ -788,7 +789,8 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     const next = $.evolve(fields);
     const owner = walletScope($.reads.wallet);
     if (owner === null) return next;
-    const { chosen, enter, exit, pendingAmounts, openedOffer } = next.model;
+    const { chosen, enter, exit, pendingAmounts, validators, openedOffer } =
+      next.model;
     return next.send(
       PositionDraftKey,
       ChangedPositionDraft.make({
@@ -800,12 +802,21 @@ const positionActionsUpdate = positionActions.update(($, message) => {
             enter: enter.submitted ? { ...enter, submitted: false } : enter,
             exit: exit.submitted ? { ...exit, submitted: false } : exit,
             pendingAmounts,
+            validators,
             openedOffer,
           },
         },
       })
     );
   };
+
+  const rememberValidators = ({ offerId, chosen }: ValidatorSelection) =>
+    changeForm({
+      validators: [
+        ...$.model.validators.filter((saved) => saved.offerId !== offerId),
+        { offerId, chosen },
+      ],
+    });
 
   /**
    * Starts a pending action, or opens the validators it needs chosen;
@@ -838,13 +849,27 @@ const positionActionsUpdate = positionActions.update(($, message) => {
               validatorSearch: "",
               validatorsViewMore: false,
             });
-      case "Open":
+      case "Open": {
+        // Always use the live offer's exclusions and selection mode.
+        const opened = decision.selection;
+        const saved = $.model.validators.find(
+          (entry) => entry.offerId === opened.offerId
+        );
+        const chosen = saved?.chosen.filter(
+          (item) => !opened.excluded.includes(item.key)
+        );
         return tracked.evolve({
-          selection: decision.selection,
+          selection: chosen?.length
+            ? {
+                ...opened,
+                chosen: opened.multiSelect ? chosen : chosen.slice(0, 1),
+              }
+            : opened,
           explicit: true,
           validatorSearch: "",
           validatorsViewMore: false,
         });
+      }
       case "Start": {
         if (wallet?.network == null) return tracked;
         const intake = manageReviewIntake({
@@ -853,7 +878,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
           prepared: decision.prepared,
           redelegatesTo: decision.redelegatesTo,
         });
-        return tracked
+        return (selection ? rememberValidators(selection).run(track) : tracked)
           .evolve({
             starting: true,
             ...(selection ? { selection, explicit: true } : {}),
@@ -1137,7 +1162,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       });
       // One validator alone is the choice: it runs the action.
       return next.multiSelect
-        ? $.evolve({ selection: next, explicit: true })
+        ? rememberValidators(next).evolve({ selection: next, explicit: true })
         : submitValidators(next);
     }
     case "SubmittedValidators": {
@@ -1578,6 +1603,27 @@ const kycView = (
   ];
 };
 
+/** Both forms project the same active balance, never a stale estimate. */
+const positionImpact = (
+  h: H,
+  current: ViewCurrent,
+  balances: ReturnType<typeof sourcesOf>["balancesByType"],
+  input: Pick<
+    Parameters<typeof YieldImpact>[1],
+    "action" | "amount" | "token" | "yieldDto"
+  >
+) => {
+  const positions = current.queries.positions;
+  if (!balances || positions === undefined || !AsyncResult.isSuccess(positions))
+    return null;
+  return YieldImpact(h, {
+    ...input,
+    amount: positions.waiting ? null : input.amount,
+    balances: balances.get("active") ?? [],
+    translator: current.reads.instance.translator,
+  });
+};
+
 /** The exit's form: its amount, what it pays out in, notes and its action. */
 const exitView = (
   h: H,
@@ -1728,18 +1774,10 @@ const exitView = (
           receiveTokenView(h, current, exit, integration)
         ),
     exit.canExit &&
-      balancesByType &&
-      current.queries.positions !== undefined &&
-      AsyncResult.isSuccess(current.queries.positions) &&
-      YieldImpact(h, {
+      positionImpact(h, current, balancesByType, {
         action: { kind: "exit", campaign: campaignOf(current) !== null, rate },
-        amount:
-          exit.disabled || current.queries.positions.waiting
-            ? null
-            : exit.amount,
-        balances: balancesByType.get("active") ?? [],
+        amount: exit.disabled ? null : exit.amount,
         token: exit.token,
-        translator,
         yieldDto: integration,
       }),
     exitNotesView(h, current, exit, integration),
@@ -1925,25 +1963,17 @@ const enterView = (
         t,
       }),
     }),
-    balancesByType &&
-      current.queries.positions !== undefined &&
-      AsyncResult.isSuccess(current.queries.positions) &&
-      YieldImpact(h, {
-        action: {
-          kind: "enter",
-          campaign: campaign !== null,
-          rate,
-          addedYearly: enter.addedYearly,
-        },
-        amount:
-          enter.validation.hasErrors || current.queries.positions.waiting
-            ? null
-            : enter.amount,
-        balances: balancesByType.get("active") ?? [],
-        token: enter.token,
-        translator,
-        yieldDto: integration,
-      }),
+    positionImpact(h, current, balancesByType, {
+      action: {
+        kind: "enter",
+        campaign: campaign !== null,
+        rate,
+        addedYearly: enter.addedYearly,
+      },
+      amount: enter.validation.hasErrors ? null : enter.amount,
+      token: enter.token,
+      yieldDto: integration,
+    }),
     MetaInfo(h, {
       notes:
         campaign === null ? [] : [campaignFooterNote(campaign, translator)],

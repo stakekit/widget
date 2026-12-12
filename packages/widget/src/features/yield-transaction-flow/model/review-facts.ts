@@ -4,16 +4,12 @@
  * `model/fee.ts`, reshaped as rows for `ReviewSummary`.
  */
 import type BigNumber from "bignumber.js";
-import { Duration } from "effect";
+import type { DateTime } from "effect";
 import type { TFunction } from "i18next";
 
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
 import type { TransactionType } from "../../../domain/action/rules.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
-import {
-  getYieldCooldownDuration,
-  getYieldLockupDuration,
-} from "../../../domain/earn/yield.ts";
 import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
 import { Prices } from "../../../domain/finance/prices.ts";
 import type { Token } from "../../../domain/token/token.ts";
@@ -24,8 +20,8 @@ import {
   formatUsd,
 } from "../../../shared/lib/number-format.ts";
 import {
-  formatCooldownDays,
-  formatDailyBatch,
+  formatYieldWait,
+  getWithdrawalTiming,
 } from "../../yield-presentation/index.ts";
 
 /** One fact of a review, such as what the action returns. */
@@ -241,42 +237,20 @@ export const getRedelegationFacts = ({
   return [fact("from", from), fact("to", to)];
 };
 
-/**
- * A period to the unit that keeps it honest: whole days from a day up,
- * otherwise hours, otherwise minutes, each rounded up below a day so a short
- * period never reads as none.
- */
-const formatPeriod = (period: Duration.Duration, t: TFunction) => {
-  if (Duration.isGreaterThanOrEqualTo(period, Duration.days(1))) {
-    return formatCooldownDays(Math.round(Duration.toDays(period)), t);
-  }
-  if (Duration.isGreaterThanOrEqualTo(period, Duration.hours(1))) {
-    return t("position_details.duration.hours", {
-      count: Math.ceil(Duration.toHours(period)),
-    });
-  }
-  return t("position_details.duration.minutes", {
-    count: Math.max(Math.ceil(Duration.toMinutes(period)), 1),
-  });
-};
-
-/**
- * How long leaving the yield takes: its redemption batch, its cooldown, or
- * instant.
- */
-export const getUnlockPeriodFact = (
-  yieldDto: EarnYieldWithProvider,
-  t: TFunction
-): ReviewFact => {
-  const cooldown = getYieldCooldownDuration(yieldDto);
-
-  return {
-    label: t("review.unlock_period"),
-    testId: "review-unlock-period",
-    value:
-      formatDailyBatch({ side: "redemption", t, yieldDto }) ??
-      (cooldown ? formatPeriod(cooldown, t) : formatCooldownDays(0, t)),
-  };
+/** Show only the withdrawal timing the yield publishes and permits. */
+export const getUnlockPeriodFact = (input: {
+  readonly yieldDto: EarnYieldWithProvider;
+  readonly t: TFunction;
+  readonly now: DateTime.Utc | null;
+}): ReviewFact | null => {
+  const timing = getWithdrawalTiming(input);
+  return timing
+    ? {
+        label: input.t("review.unlock_period"),
+        testId: "review-unlock-period",
+        value: timing.value,
+      }
+    : null;
 };
 
 /** How long a deposit stays locked before it can be exited; null without. */
@@ -284,13 +258,13 @@ export const getLockupPeriodFact = (
   yieldDto: EarnYieldWithProvider,
   t: TFunction
 ): ReviewFact | null => {
-  const lockup = getYieldLockupDuration(yieldDto);
+  const lockup = formatYieldWait(yieldDto.mechanics.lockupPeriod?.seconds, t);
 
   return lockup
     ? {
         label: t("review.lockup_period"),
         testId: "review-lockup-period",
-        value: formatPeriod(lockup, t),
+        value: lockup,
       }
     : null;
 };

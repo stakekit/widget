@@ -8,7 +8,7 @@ import {
   walletScopeOwnerKey,
 } from "../domain/wallet/wallet-scope.ts";
 import { widgetSectionOf } from "../features/navigation/index.ts";
-import { PositionsAnchor } from "../features/portfolio/index.ts";
+import { PositionsVisit } from "../features/portfolio/index.ts";
 import { HostWindow } from "../services/navigation/router.ts";
 import type { DashboardRoute } from "./routes.ts";
 
@@ -19,7 +19,7 @@ const WindowPosition = Schema.Struct({
 export type WindowPosition = typeof WindowPosition.Type;
 const Surface = Schema.Literals(["positions", "form"]);
 export const scrollMessages = {
-  OpenedPosition: { anchor: PositionsAnchor },
+  OpenedPosition: { visit: PositionsVisit },
   CapturedScroll: { surface: Surface, position: WindowPosition },
 };
 const CapturedScroll = Schema.TaggedStruct(
@@ -50,7 +50,7 @@ export class CaptureScroll extends Command.Service<CaptureScroll>()(
 /** Two nested returns at most: Review to its form, then position to Manage. */
 export const ReturnScroll = Schema.Struct({
   owner: Schema.NullOr(WalletScopeKeySchema),
-  anchor: PositionsAnchor,
+  visit: Schema.NullOr(PositionsVisit),
   positions: Schema.NullOr(WindowPosition),
   form: Schema.NullOr(WindowPosition),
 });
@@ -58,7 +58,7 @@ type ReturnScroll = typeof ReturnScroll.Type;
 
 export const emptyScroll = (owner: WalletScopeKey | null): ReturnScroll => ({
   owner,
-  anchor: null,
+  visit: null,
   positions: null,
   form: null,
 });

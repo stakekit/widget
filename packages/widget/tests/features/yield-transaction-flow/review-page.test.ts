@@ -17,6 +17,7 @@ import {
 import { confidentialPreparationOf } from "../../../src/features/yield-transaction-flow/model/review.ts";
 import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { instanceShare } from "../../support/instance-share.ts";
+import { unreachable } from "../../support/queries.ts";
 import {
   enterFlow,
   exitFlow,
@@ -94,7 +95,7 @@ describe("Yield Review", () => {
       })
   );
 
-  it.effect("previews once the yield loads, and Confirm hands it off", () =>
+  it.effect("hands off the preview only after the gas check settles", () =>
     Effect.gen(function* () {
       const s = yield* reviewOf(stake);
       assert.include(s.subscriptions, previewSubscription);
@@ -102,8 +103,30 @@ describe("Yield Review", () => {
       s.send(ReviewMessage.AllowedPreview()).expectExact(PreviewYieldAction);
       s.resolve(PreviewYieldAction, { _tag: "Previewed", action });
       assert.notInclude(s.subscriptions, previewSubscription);
+      s.keepPending("gasBalances").send(ReviewMessage.PressedConfirm());
+      s.loaded("gasBalances", [], { waiting: true });
+      s.send(ReviewMessage.PressedConfirm()).expectNone();
       s.loaded("gasBalances", []);
 
+      s.send(ReviewMessage.PressedConfirm());
+      s.emitted(
+        ReviewEvents.Confirmed({
+          action,
+          preparation: null,
+          subject: { ...subject, prices },
+        })
+      );
+    })
+  );
+
+  it.effect("a failed advisory gas check does not block handoff", () =>
+    Effect.gen(function* () {
+      const s = yield* reviewOf(stake);
+      s.send(ReviewMessage.AllowedPreview()).resolve(PreviewYieldAction, {
+        _tag: "Previewed",
+        action,
+      });
+      s.loadFailed("gasBalances", unreachable("gas-balance-check"));
       s.send(ReviewMessage.PressedConfirm());
       s.emitted(
         ReviewEvents.Confirmed({
@@ -219,11 +242,12 @@ describe("confidential vault Review", () => {
         PlanReviewConversion
       );
       assert.deepStrictEqual(s.model.conversion, { _tag: "Loading" });
+      s.resolve(PreviewYieldAction, { _tag: "Previewed", action: vaultAction });
+      s.keepPending(PlanReviewConversion).send(ReviewMessage.PressedConfirm());
       s.resolve(PlanReviewConversion, {
         pending: ["APPROVAL", "WRAP"],
         gas: "0.002",
       });
-      s.resolve(PreviewYieldAction, { _tag: "Previewed", action: vaultAction });
       assert.deepStrictEqual(s.model.conversion, {
         _tag: "Planned",
         pending: ["APPROVAL", "WRAP"],
@@ -238,8 +262,9 @@ describe("confidential vault Review", () => {
       const s = yield* depositReview;
 
       s.send(ReviewMessage.AllowedPreview());
-      s.resolve(PlanReviewConversion, { pending: [], gas: null });
       s.resolve(PreviewYieldAction, { _tag: "Failed", failure: "Request" });
+      s.keepPending(PlanReviewConversion).send(ReviewMessage.PressedConfirm());
+      s.resolve(PlanReviewConversion, { pending: [], gas: null });
       s.send(ReviewMessage.PressedConfirm());
 
       s.emitted(

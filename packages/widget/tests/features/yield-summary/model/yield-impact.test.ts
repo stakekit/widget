@@ -10,6 +10,7 @@ import {
   confidentialYieldFixture,
   yieldApiYieldFixture,
   yieldBalanceFixture,
+  yieldRewardRateFixture,
 } from "../../../fixtures/index.ts";
 
 const yieldDto = yieldApiYieldFixture({
@@ -26,7 +27,12 @@ const rate = getPositionRate({
   yieldRewardRate: yieldDto.rewardRate,
 });
 const input = {
-  action: { kind: "earn" },
+  action: {
+    kind: "earn",
+    balanceRate: null,
+    campaign: false,
+    addedYearly: exactDecimal("0.015"),
+  },
   amount: exactDecimal("0.3"),
   balances: [balance({ amount: "0.1" }), balance({ amount: "0.2" })],
   token,
@@ -48,8 +54,34 @@ describe("Yield impact", () => {
           balance({ type: "withdrawable", amount: "4" }),
         ],
       })
-    ).toEqual(["0.3 → 0.6 ETH"]);
+    ).toEqual(["0.3 → 0.6 ETH", "0.015 → 0.030 ETH"]);
     expect(values({ balances: [] })).toEqual(["0 → 0.3 ETH"]);
+  });
+
+  it("uses the existing wallet rate plus just the additional Earn estimate", () => {
+    const action = {
+      ...input.action,
+      balanceRate: yieldRewardRateFixture({ total: 0.04 }),
+    };
+    expect(values({ action })).toEqual(["0.3 → 0.6 ETH", "0.012 → 0.027 ETH"]);
+    expect(values({ action, amount: null })).toEqual(["—", "—"]);
+    expect(values({ action: { ...action, campaign: true } })).toEqual([
+      "0.3 → 0.6 ETH",
+    ]);
+    expect(values({ action: { ...action, addedYearly: null } })).toEqual([
+      "0.3 → 0.6 ETH",
+    ]);
+    expect(
+      values({
+        action: {
+          ...action,
+          balanceRate: yieldRewardRateFixture({ total: 0 }),
+        },
+      })
+    ).toEqual(["0.3 → 0.6 ETH"]);
+    expect(
+      values({ action, balances: [balance({ isEarning: false })] })
+    ).toEqual(["1.0 → 1.3 ETH"]);
   });
 
   it("projects full and partial exits in the same units, never a negative balance", () => {

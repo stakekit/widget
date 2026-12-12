@@ -562,8 +562,8 @@ export const CompactLayoutNoDeps = Html.component({
         ? scrolled.send(MountAnimationKey, completedMountAnimationStep("all"))
         : scrolled;
     },
-    OpenedPosition: ($, { anchor }) =>
-      $.evolve({ saved: { ...$.model.saved, anchor } }),
+    OpenedPosition: ($, { visit }) =>
+      $.evolve({ saved: { ...$.model.saved, visit } }),
     CapturedScroll: ($, { surface, position }) =>
       $.evolve({ saved: { ...$.model.saved, [surface]: position } }),
     ChangedWallet: ($, { scope }) => {
@@ -670,11 +670,8 @@ export const CompactLayoutNoDeps = Html.component({
                   positionsPageKey(saved.owner),
                   "positions.loading"
                 ),
-                props: { anchor: saved.anchor },
-                onEmit: {
-                  OpenedPosition: ({ anchor }) =>
-                    CompactMessage.OpenedPosition({ anchor }),
-                },
+                props: { visit: saved.visit },
+                onEmit: { OpenedPosition: CompactMessage.OpenedPosition },
               })
             : null,
           selected === "activity"
@@ -1147,8 +1144,8 @@ export const DashboardLayoutNoDeps = Html.component({
         ? captured.send(MountAnimationKey, completedMountAnimationStep("all"))
         : captured;
     },
-    OpenedPosition: ($, { anchor }) =>
-      $.evolve({ saved: { ...$.model.saved, anchor } }),
+    OpenedPosition: ($, { visit }) =>
+      $.evolve({ saved: { ...$.model.saved, visit } }),
     CapturedScroll: ($, { surface, position }) =>
       $.evolve({ saved: { ...$.model.saved, [surface]: position } }),
     ChangedWallet: ($, { scope }) => {
@@ -1347,11 +1344,8 @@ export const DashboardLayoutNoDeps = Html.component({
                 positionsPageKey(model.saved.owner),
                 "positions.loading"
               ),
-              props: { anchor: model.saved.anchor },
-              onEmit: {
-                OpenedPosition: ({ anchor }) =>
-                  DashboardMessage.OpenedPosition({ anchor }),
-              },
+              props: { visit: model.saved.visit },
+              onEmit: { OpenedPosition: DashboardMessage.OpenedPosition },
             });
           case "activity":
             return dashboardActivityPage(h, pageOptions, shown, owner);

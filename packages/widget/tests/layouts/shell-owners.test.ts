@@ -12,9 +12,9 @@ import {
   changedEarnIntent,
   EarnWorkflowStarted,
 } from "../../src/features/earn/views.ts";
-import { ChangedPositionDraft } from "../../src/features/position-details/index.ts";
 import { emptyPositionEnterForm } from "../../src/features/position-details/model/position-enter.ts";
 import { emptyPositionExitForm } from "../../src/features/position-details/model/position-exit.ts";
+import { ChangedPositionDraft } from "../../src/features/position-details/views.ts";
 import { WalletKey } from "../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../src/features/widget-instance/index.ts";
 import {
@@ -94,6 +94,7 @@ describe("Position drafts", () => {
               enter: { ...emptyPositionEnterForm, amount: "1.5" },
               exit: emptyPositionExitForm,
               pendingAmounts: [],
+              validators: [],
               openedOffer: null,
             },
           },

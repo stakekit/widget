@@ -11,7 +11,7 @@ import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
 } from "../../../domain/wallet/wallet-scope.ts";
-import { PendingActionAmount } from "./pending-actions.ts";
+import { PendingActionAmount, ValidatorSelection } from "./pending-actions.ts";
 
 /** Only user input follows navigation, never a quote, revealed balance or an open dialog. */
 export const PositionForms = Schema.Struct({
@@ -30,6 +30,12 @@ export const PositionForms = Schema.Struct({
     submitted: Schema.Boolean,
   }),
   pendingAmounts: Schema.Array(PendingActionAmount),
+  validators: Schema.Array(
+    Schema.Struct({
+      offerId: Schema.String,
+      chosen: ValidatorSelection.fields.chosen,
+    })
+  ),
   openedOffer: Schema.NullOr(Schema.String),
 });
 

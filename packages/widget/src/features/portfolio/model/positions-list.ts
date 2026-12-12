@@ -12,11 +12,40 @@ import {
   toBorrowManageOrder,
 } from "./positions.ts";
 
-/** The place in Manage to come back to, even if earlier rows change size. */
-export const PositionsAnchor = Schema.NullOr(
-  Schema.Struct({ key: Schema.String, offset: Schema.Number })
-);
-export type PositionsAnchor = typeof PositionsAnchor.Type;
+/** Only identities and a place: balances, risk and categories always come from live data. */
+export const PositionsVisit = Schema.Struct({
+  anchor: Schema.NullOr(
+    Schema.Struct({ key: Schema.String, offset: Schema.Number })
+  ),
+  order: Schema.Array(Schema.String),
+});
+export type PositionsVisit = typeof PositionsVisit.Type;
+
+export const earnPositionKey = (position: PositionItem) =>
+  `earn:${position.integrationId}:${position.balanceId}`;
+
+const borrowPositionKey = (position: MarketPosition) => `borrow:${position.id}`;
+
+/** Keep surviving positions in view order, then new ones in live Manage order.
+ * Applied before grouping so a category change never restores stale sections. */
+export const inVisitOrder = <A>(
+  items: ReadonlyArray<A>,
+  order: ReadonlyArray<string> | undefined,
+  keyOf: (item: A) => string
+): ReadonlyArray<A> => {
+  if (!order?.length || items.length < 2) return items;
+  const remaining = new Map<string, A>();
+  for (const item of items) remaining.set(keyOf(item), item);
+  const restored: A[] = [];
+  for (const key of order) {
+    const item = remaining.get(key);
+    if (item === undefined) continue;
+    restored.push(item);
+    remaining.delete(key);
+  }
+  for (const item of remaining.values()) restored.push(item);
+  return restored;
+};
 
 type UnifiedPositionItem =
   | { readonly kind: "borrow"; readonly position: MarketPosition }
@@ -62,8 +91,10 @@ export const positionsListRows = ({
   borrow,
   earn,
   grouping,
+  order,
   yields,
 }: {
+  readonly order?: ReadonlyArray<string> | undefined;
   readonly borrow: ReadonlyArray<MarketPosition>;
   readonly earn: ReadonlyArray<PositionItem>;
   readonly grouping: {
@@ -72,16 +103,21 @@ export const positionsListRows = ({
   };
   readonly yields: ReadonlyMap<YieldId, EarnYieldWithProvider>;
 }): ReadonlyArray<PositionsListRow> => {
-  const borrowPositions = toBorrowManageOrder(borrow);
+  const earnPositions = inVisitOrder(earn, order, earnPositionKey);
+  const borrowPositions = inVisitOrder(
+    toBorrowManageOrder(borrow),
+    order,
+    borrowPositionKey
+  );
 
   if (grouping.yieldGrouping !== "category") {
-    return [...earn.map(earnRow), ...borrowPositions.map(borrowRow)];
+    return [...earnPositions.map(earnRow), ...borrowPositions.map(borrowRow)];
   }
 
   const grouped = new Map<YieldCategory, PositionItem[]>();
   const ungrouped: PositionItem[] = [];
 
-  for (const item of earn) {
+  for (const item of earnPositions) {
     const yieldModel = yields.get(item.integrationId);
     const category = yieldModel ? getYieldCategory(yieldModel) : null;
 
@@ -121,6 +157,6 @@ export const positionsListRows = ({
 export const positionsListRowKey = (row: PositionsListRow) => {
   if (row.kind === "section") return `section:${row.category}`;
   return row.item.kind === "borrow"
-    ? `borrow:${row.item.position.id}`
-    : `earn:${row.item.position.integrationId}:${row.item.position.balanceId}`;
+    ? borrowPositionKey(row.item.position)
+    : earnPositionKey(row.item.position);
 };

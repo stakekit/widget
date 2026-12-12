@@ -23,7 +23,7 @@ import {
 import {
   PositionDraftKey,
   ChangedPositionDraft,
-} from "../../../../src/features/position-details/index.ts";
+} from "../../../../src/features/position-details/views.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
@@ -288,6 +288,7 @@ describe("PositionActions", () => {
         const intake = manageIntake(s);
         assert.deepStrictEqual(intake?.redelegatesTo, [everstake.address]);
         assert.deepStrictEqual(intake?.validatorAddresses, [jailed.address]);
+        savedDraft(s);
         // The selection stays open until Review replaces the page, and
         // starts nothing more meanwhile.
         s.expectExact(TrackEvent, Router.Push)

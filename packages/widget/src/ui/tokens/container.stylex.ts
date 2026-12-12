@@ -23,6 +23,9 @@ export const container = stylex.defineConsts({
  */
 export const splitMarker = stylex.defineMarker();
 
+/** The portion of the layout viewport hidden below the visual viewport. */
+export const frameVars = stylex.defineVars({ keyboardInset: "auto" });
+
 /**
  * The container sizes as bands, each from its size up to the next. A property
  * that reads a value at more than one size uses these: queries of equal

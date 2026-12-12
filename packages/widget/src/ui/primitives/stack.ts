@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html";
 
 import { sx } from "../sx.ts";
 import { color } from "../tokens/color.stylex.ts";
-import { splitMarker } from "../tokens/container.stylex.ts";
+import { frameVars, splitMarker } from "../tokens/container.stylex.ts";
 import { layer } from "../tokens/layer.stylex.ts";
 import { space } from "../tokens/space.stylex.ts";
 import {
@@ -87,7 +87,7 @@ const styles = stylex.create({
       [stylex.when.ancestor("[data-sk-keyboard]", splitMarker)]:
         color.background,
     },
-    insetBlockEnd: "var(--sk-keyboard-inset, auto)",
+    insetBlockEnd: frameVars.keyboardInset,
     position: {
       default: "static",
       [stylex.when.ancestor("[data-sk-keyboard]", splitMarker)]: "sticky",

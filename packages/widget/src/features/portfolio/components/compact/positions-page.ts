@@ -5,6 +5,7 @@ import { Component } from "effect/ui";
 import { toPresentable } from "../../../../shared/effect/async-result.ts";
 import { Box, Stack, VirtualList } from "../../../../ui/index.ts";
 import { ChainPickerSlot } from "../../../wallet/views.ts";
+import { earnPositionKey, inVisitOrder } from "../../model/positions-list.ts";
 import { derivePositionsPageState } from "../../model/positions-page.ts";
 import { manageSummary } from "../../model/summary.ts";
 import { ManageSummary } from "../manage-summary.ts";
@@ -86,15 +87,19 @@ export const PositionsPageNoDeps = positionsPage.make({
               }),
             VirtualList(h, {
               label: t("positions.title"),
-              items: page.rows,
-              getKey: (item) => `${item.integrationId}:${item.balanceId}`,
+              items: inVisitOrder(
+                page.rows,
+                h.props.visit?.order,
+                earnPositionKey
+              ),
+              getKey: earnPositionKey,
               estimateSize: 68,
               maxHeight: "lg",
-              restore: h.props.anchor ?? null,
-              renderItem: (item, _, anchor) =>
+              restore: h.props.visit?.anchor ?? null,
+              renderItem: (item, _, visit) =>
                 positionRowView(h, {
                   item,
-                  anchor,
+                  visit,
                   yields,
                   sources,
                   configuration,

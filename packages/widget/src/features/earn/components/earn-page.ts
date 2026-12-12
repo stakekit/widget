@@ -1946,6 +1946,12 @@ export const EarnPageNoDeps = Html.component({
       });
       const { rewardToken } = entry;
       const campaign = campaignOf(selected.id);
+      const positions = h.queries.positions;
+      const holdings =
+        entry.connected && positions && AsyncResult.isSuccess(positions)
+          ? positions.value.items
+          : null;
+      const position = holdings?.find((item) => item.yieldId === selected.id);
       return Stack(h, { gap: 16 }).children(
         // Split, the strategy shows even without an output token, and a rule
         // parts it from the rewards.
@@ -2021,20 +2027,17 @@ export const EarnPageNoDeps = Html.component({
               Text(h, { tone: "muted" }).children(rewardToken.providerName)
             )
           ),
-        entry.connected &&
+        holdings &&
           entry.selectedToken &&
-          h.queries.positions !== undefined &&
-          AsyncResult.isSuccess(h.queries.positions) &&
           YieldImpact(h, {
-            action: { kind: "earn" },
-            amount:
-              hasAmount && !h.queries.positions.waiting
-                ? entry.stakeAmount
-                : null,
-            balances:
-              h.queries.positions.value.items.find(
-                (item) => item.yieldId === selected.id
-              )?.balances ?? [],
+            action: {
+              kind: "earn",
+              balanceRate: position?.rewardRate ?? null,
+              campaign: campaign !== null,
+              addedYearly: entry.estimatedRewards?.yearly ?? null,
+            },
+            amount: hasAmount && !positions?.waiting ? entry.stakeAmount : null,
+            balances: position?.balances ?? [],
             token: entry.selectedToken,
             translator,
             yieldDto: selected,

@@ -2,12 +2,29 @@ import BigNumber from "bignumber.js";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { deriveBorrowPositions } from "../../../../src/domain/borrow/borrow-positions.ts";
 import { EarnPosition } from "../../../../src/domain/earn/balance.ts";
-import { toPositionsData } from "../../../../src/domain/portfolio/positions.ts";
+import {
+  getTokenSumsUsd,
+  toPositionsData,
+} from "../../../../src/domain/portfolio/positions.ts";
+import {
+  earnPositionKey,
+  inVisitOrder,
+  positionsListRowKey,
+  positionsListRows,
+} from "../../../../src/features/portfolio/model/positions-list.ts";
 import {
   toBorrowManageOrder,
   toPositionItems,
 } from "../../../../src/features/portfolio/model/positions.ts";
+import {
+  makeBorrowAccountSnapshot,
+  makeBorrowDebtBalanceDto,
+  makeBorrowIntegration,
+  makeBorrowMarket,
+  makeBorrowSupplyBalanceDto,
+} from "../../../fixtures/borrow.ts";
 import {
   yieldApiYieldFixture,
   yieldBalanceFixture,
@@ -59,6 +76,69 @@ const order = (
   );
 
 describe("Manage order", () => {
+  it("returns to surviving positions in order with fresh values, new rows and live grouping", () => {
+    const items = (values: ReadonlyArray<readonly [string, string]>) =>
+      toPositionItems(
+        toPositionsData(
+          values.map(([yieldId, amountUsd]) =>
+            makePosition({ yieldId, amountUsd })
+          )
+        ),
+        false
+      );
+    const before = items([
+      ["missing-category", "10"],
+      ["a", "9"],
+      ["gone", "8"],
+      ["b", "7"],
+    ]);
+    const previous = before.map(earnPositionKey);
+    const live = items([
+      ["a", "1"],
+      ["new", "100"],
+      ["b", "30"],
+      ["missing-category", "5"],
+    ]);
+    const restored = inVisitOrder(live, previous, earnPositionKey);
+    expect(
+      restored.map((row) => [
+        row.integrationId,
+        getTokenSumsUsd(row.total).toFixed(),
+      ])
+    ).toEqual([
+      ["missing-category", "5"],
+      ["a", "1"],
+      ["b", "30"],
+      ["new", "100"],
+    ]);
+
+    const yields = new Map(
+      live
+        .filter((row) => row.integrationId !== "missing-category")
+        .map(
+          ({ integrationId }) =>
+            [
+              integrationId,
+              yieldApiYieldFixture({ id: integrationId }),
+            ] as const
+        )
+    );
+    const grouped = positionsListRows({
+      earn: live,
+      borrow: [],
+      order: previous,
+      yields,
+      grouping: { yieldGrouping: "category", yieldCategoryOrder: ["stake"] },
+    });
+    expect(grouped.map(positionsListRowKey)).toEqual([
+      "section:stake",
+      "earn:a:default",
+      "earn:b:default",
+      "earn:new:default",
+      "earn:missing-category:default",
+    ]);
+  });
+
   it("puts positions asking for action first, then the rest by USD value", () => {
     expect(
       order([
@@ -146,6 +226,53 @@ describe("Borrow Manage order", () => {
         }),
       ]).map((position) => position.id)
     ).toEqual(["near-liquidation", "near-ltv", "large", "small"]);
+  });
+
+  it("a risk refresh changes the warning but not the order on Back", () => {
+    const markets = ["safe", "newly-at-risk"].map((id) =>
+      makeBorrowMarket({ id, type: "isolated" })
+    );
+    const accountSnapshot = makeBorrowAccountSnapshot({
+      supplyBalances: markets.map(({ id }) =>
+        makeBorrowSupplyBalanceDto({
+          marketId: id,
+          positionState: {
+            availableToBorrowUsd: id === "safe" ? "400" : "5",
+            currentLtv: id === "safe" ? "0.4" : "0.795",
+            healthFactor: id === "safe" ? "2.125" : "1.069",
+            liquidationThreshold: "0.85",
+          },
+        })
+      ),
+      debtBalances: [
+        makeBorrowDebtBalanceDto({ marketId: "safe" }),
+        makeBorrowDebtBalanceDto({
+          marketId: "newly-at-risk",
+          balance: "795",
+          balanceRaw: "795000000",
+          balanceUsd: "795",
+        }),
+      ],
+    });
+    const { items: borrow } = deriveBorrowPositions({
+      markets,
+      integrationAccountSnapshots: [
+        { accountSnapshot, integration: makeBorrowIntegration() },
+      ],
+    });
+    const rows = (order?: ReadonlyArray<string>) =>
+      positionsListRows({
+        earn: [],
+        borrow,
+        yields: new Map(),
+        order,
+        grouping: { yieldGrouping: "flat", yieldCategoryOrder: [] },
+      }).map(positionsListRowKey);
+    expect(rows()).toEqual(["borrow:newly-at-risk", "borrow:safe"]);
+    expect(rows(["borrow:safe", "borrow:newly-at-risk"])).toEqual([
+      "borrow:safe",
+      "borrow:newly-at-risk",
+    ]);
   });
 
   it("puts danger ahead of caution, whatever their value", () => {

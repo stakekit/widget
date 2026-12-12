@@ -3,8 +3,15 @@ import type BigNumber from "bignumber.js";
 import type { EarnBalance } from "../../../domain/earn/balance.ts";
 import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
 import type { PositionRate } from "../../../domain/earn/position-rate.ts";
+import {
+  getRateComposition,
+  type YieldRewardRate,
+} from "../../../domain/earn/reward-rate.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
-import { isBittensorStaking } from "../../../domain/earn/yield.ts";
+import {
+  isBittensorStaking,
+  isYieldValidatorSelectionRequired,
+} from "../../../domain/earn/yield.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
@@ -19,7 +26,12 @@ import {
 } from "../../../shared/lib/number-format.ts";
 
 type ImpactAction =
-  | { readonly kind: "earn" }
+  | {
+      readonly kind: "earn";
+      readonly balanceRate: YieldRewardRate | null;
+      readonly campaign: boolean;
+      readonly addedYearly: BigNumber | null;
+    }
   | {
       readonly kind: "enter" | "exit";
       readonly rate: PositionRate | null;
@@ -73,7 +85,14 @@ export const getYieldImpactRows = ({
     )
       return [];
     before = before.plus(balance.amount);
-    if (balance.isEarning === false) earning = false;
+    // Earn covers every group. The validator(s) selected for the new amount
+    // need not be the ones earning on the active stake.
+    if (
+      balance.isEarning === false ||
+      (action.kind === "earn" &&
+        (balance.validator || balance.validators?.length))
+    )
+      earning = false;
   }
   if (exit && before.isZero()) return [];
   const after = (() => {
@@ -109,24 +128,37 @@ export const getYieldImpactRows = ({
       wrap: true as const,
     },
   ];
-  // Earn already shows the additional estimate, yearly and monthly. A
-  // position's own rate applies to its earning principal, not a jailed stake.
   if (
-    action.kind === "earn" ||
     !earning ||
-    !action.rate?.earning ||
-    isBittensorStaking(yieldDto.id)
+    isBittensorStaking(yieldDto.id) ||
+    (!exit && !action.addedYearly)
   )
     return rows;
-  if (action.kind === "enter" && !action.addedYearly) return rows;
-  const rate = action.rate.headline.rate;
-  if (!rate.isGreaterThan(0)) return rows;
+  const rate = (() => {
+    if (action.kind !== "earn")
+      return action.rate?.earning ? action.rate.headline.rate : null;
+    // The existing yearly/monthly pair already covers the new amount. A
+    // separate total only adds information for an existing earning balance.
+    if (
+      before.isZero() ||
+      action.campaign ||
+      isYieldValidatorSelectionRequired(yieldDto)
+    )
+      return null;
+    const current = getRateComposition(
+      action.balanceRate ?? yieldDto.rewardRate,
+      null
+    );
+    return current.campaign ? null : current.total.rate;
+  })();
+  if (!rate?.isGreaterThan(0)) return rows;
   // A cap or minimum can change the rate on the existing balance. Only the
   // entry projection knows the incremental reward; never extrapolate the cap.
   if (
-    action.campaign ||
-    action.rate.personalized ||
-    action.rate.composition?.campaign
+    action.kind !== "earn" &&
+    (action.campaign ||
+      action.rate?.personalized ||
+      action.rate?.composition?.campaign)
   ) {
     if (!exit && action.addedYearly) {
       rows.push({

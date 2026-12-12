@@ -1474,7 +1474,6 @@
     "fee_of_earnings": "{{fee}} des gains",
     "vault": "Vault",
     "asset": "Actif ({{symbol}})",
-    "instant": "Instantané",
     "no_minimum": "Aucun minimum",
     "available": "Disponible",
     "unavailable": "Indisponible",

@@ -9,7 +9,7 @@ import { Stack } from "../primitives/stack.ts";
 import { Text, TextStrong } from "../primitives/text.ts";
 import { sx } from "../sx.ts";
 import { color } from "../tokens/color.stylex.ts";
-import { splitMarker } from "../tokens/container.stylex.ts";
+import { frameVars, splitMarker } from "../tokens/container.stylex.ts";
 import { elevation } from "../tokens/elevation.stylex.ts";
 import { frameMotion, motionEasingCss } from "../tokens/motion-timing.ts";
 import { gutter } from "../tokens/presentation.stylex.ts";
@@ -73,7 +73,7 @@ const FrameHeight = Mount.makeStream(
   "FrameHeight",
   { args: MotionArgs, beforeCommit: true },
   (frame: HTMLElement, initial, changes) =>
-    Stream.callback<"opened">((queue) => {
+    Stream.callback<"opened" | number | null>((queue) => {
       const content = frame.firstElementChild;
       const view = frame.ownerDocument.defaultView;
       if (!(content instanceof HTMLElement) || view === null) {
@@ -255,7 +255,9 @@ const FrameHeight = Mount.makeStream(
           return {
             frameObserver,
             contentObserver,
-            stopKeyboard: watchAmountViewport(frame, view),
+            stopKeyboard: watchAmountViewport(frame, view, (inset) =>
+              Queue.offerUnsafe(queue, inset)
+            ),
           };
         }).pipe(
           Effect.tap(() =>
@@ -282,7 +284,10 @@ const FrameHeight = Mount.makeStream(
     })
 );
 
-const FrameMessage = UiSchema.TaggedEnum({ Opened: {} });
+const FrameMessage = UiSchema.TaggedEnum({
+  Opened: {},
+  ChangedInset: { inset: Schema.NullOr(Schema.Number) },
+});
 
 const FrameEvents = UiSchema.TaggedEnum({
   /** The frame is open: its reveal ended, or it opened without one. */
@@ -300,16 +305,20 @@ const FrameMotion = Html.component({
     restoreScroll: WindowPosition,
     reveal: Reveal,
   }),
-  model: Schema.Struct({ revealed: Schema.Boolean }),
+  model: Schema.Struct({
+    revealed: Schema.Boolean,
+    inset: Schema.NullOr(Schema.Number),
+  }),
   message: FrameMessage,
   events: FrameEvents,
 }).make({
-  init: () => ({ revealed: false }),
+  init: () => ({ revealed: false, inset: null }),
   update: {
+    ChangedInset: ($, { inset }) => $.evolve({ inset }),
     Opened: ($) =>
       $.model.revealed
         ? $.model
-        : $.set({ revealed: true }).emit(FrameEvents.Revealed()),
+        : $.evolve({ revealed: true }).emit(FrameEvents.Revealed()),
   },
   parts: (p, model) => {
     const { pageKey, reveal } = p.props;
@@ -324,9 +333,16 @@ const FrameMotion = Html.component({
       closed: !model.revealed && reveal !== "none",
       /** The content keeps its own height, which the frame eases to. */
       measured: animates(args),
+      inset: model.inset,
       frame: p.part("div", (b) =>
         b.onMount(
-          FrameHeight(args).pipe(Mount.map(() => FrameMessage.Opened()))
+          FrameHeight(args).pipe(
+            Mount.map((value) =>
+              value === "opened"
+                ? FrameMessage.Opened()
+                : FrameMessage.ChangedInset({ inset: value })
+            )
+          )
         )
       ),
     };
@@ -411,12 +427,18 @@ export const WidgetFrame = <
     view: (widgetFrame) =>
       widgetFrame
         .frame(h.div)
-        .attrs({ part: "frame", "data-sk-frame": "", "data-layout": layout })
+        .attrs({
+          part: "frame",
+          "data-sk-frame": "",
+          "data-layout": layout,
+          "data-sk-keyboard": widgetFrame.inset === null ? undefined : "",
+        })
         .pipe(
           sx([
             styles.root,
             widthStyles[width],
             widgetFrame.closed && styles.closed,
+            widgetFrame.inset !== null && styles.keyboard(widgetFrame.inset),
             splitMarker,
           ])
         )
@@ -461,8 +483,7 @@ const styles = stylex.create({
       ":is([data-fills-viewport])": 0,
     },
     marginInline: "auto",
-    // Clip the corners without becoming the sticky action's scroll container.
-    overflow: "clip",
+    overflow: "hidden",
     backgroundColor: color.background,
     // As wide as the viewport, the frame meets the screen's edges: no
     // corners, no shadow or edge around it.
@@ -480,6 +501,11 @@ const styles = stylex.create({
     overflowAnchor: "none",
     position: "relative",
   },
+  // Clip the corners without becoming the sticky action's scroll container.
+  keyboard: (inset: number) => ({
+    [frameVars.keyboardInset]: `${inset}px`,
+    overflow: "clip",
+  }),
   // Closed until it has grown open; under reduced motion it never closes.
   closed: {
     height: { default: 0, "@media (prefers-reduced-motion: reduce)": "auto" },

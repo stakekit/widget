@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { DateTime } from "effect";
 
 import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
@@ -39,41 +40,74 @@ const withPeriods = (
 });
 
 describe("getUnlockPeriodFact", () => {
-  it("shows a cooldown under a day in hours, never as instant", () => {
+  const unlock = (yieldDto: EarnYieldWithProvider) =>
+    getUnlockPeriodFact({
+      now: DateTime.makeUnsafe("2026-10-19T12:00:00Z"),
+      t,
+      yieldDto,
+    })?.value;
+
+  it.each([
+    [0, "No cooldown"],
+    [6 * 3600, "6 hours"],
+    [25 * 3600, "25 hours"],
+    [7 * 86400, "7 days"],
+  ] as const)(
+    "shows the stated cooldown of %i seconds",
+    (cooldownSeconds, expected) => {
+      expect(
+        unlock(withPeriods(yieldApiYieldFixture(), { cooldownSeconds }))
+      ).toBe(expected);
+    }
+  );
+
+  it("omits unpublished timing, closed withdrawals and static confidential estimates", () => {
+    const timed = withPeriods(yieldApiYieldFixture(), {
+      cooldownSeconds: 3600,
+    });
+    expect(unlock(yieldApiYieldFixture())).toBeUndefined();
     expect(
-      getUnlockPeriodFact(
-        withPeriods(yieldApiYieldFixture(), { cooldownSeconds: 6 * 3600 }),
-        t
-      ).value
-    ).toBe("6 hours");
+      unlock({ ...timed, status: { ...timed.status, exit: false } })
+    ).toBeUndefined();
+    expect(
+      unlock(withPeriods(confidentialYieldFixture(), { cooldownSeconds: 3600 }))
+    ).toBeUndefined();
   });
 
-  it("shows a cooldown of days in days", () => {
+  it("uses the published redemption batch instead of a fixed cooldown", () => {
+    const path = {
+      cadence: "daily_cutoff",
+      cutoffTime: "15:00",
+      kind: "standard",
+      status: "open",
+      currentWindow: {
+        opensAt: "2026-10-19T00:00:00Z",
+        closesAt: "2026-10-19T16:00:00Z",
+      },
+    } as const;
     expect(
-      getUnlockPeriodFact(
-        withPeriods(yieldApiYieldFixture(), { cooldownSeconds: 7 * 86400 }),
-        t
-      ).value
-    ).toBe("7 days");
-  });
-
-  it("shows a yield without a cooldown as instant", () => {
-    expect(getUnlockPeriodFact(yieldApiYieldFixture(), t).value).toBe(
-      "Instant"
-    );
-  });
-
-  it("keeps the unlock period for a confidential vault", () => {
-    expect(
-      getUnlockPeriodFact(
-        withPeriods(confidentialYieldFixture(), { cooldownSeconds: 3600 }),
-        t
-      ).value
-    ).toBe("1 hour");
+      unlock({
+        ...withPeriods(confidentialYieldFixture(), { cooldownSeconds: 3600 }),
+        investmentSchedule: {
+          redemption: { paths: [path] },
+          subscription: { paths: [path] },
+          timezone: "UTC",
+        },
+      })
+    ).toBe("Next batch in 4 hours");
   });
 });
 
 describe("getLockupPeriodFact", () => {
+  it("does not round a 25-hour lockup down to one day", () => {
+    expect(
+      getLockupPeriodFact(
+        withPeriods(yieldApiYieldFixture(), { lockupSeconds: 25 * 3600 }),
+        t
+      )?.value
+    ).toBe("25 hours");
+  });
+
   it("shows the yield's lockup", () => {
     expect(
       getLockupPeriodFact(

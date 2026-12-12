@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
-import { Effect, Schema, SchemaGetter, Stream } from "effect";
-import { Component, Mount, UiSchema } from "effect/ui";
+import { Effect, Queue, Schema, SchemaGetter, Stream } from "effect";
+import { Mount, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
@@ -47,6 +47,7 @@ const TransitionModel = Schema.Struct({
   leaving: Schema.Array(Schema.String),
   previousPane: Schema.NullOr(PaneContent),
   navigated: Schema.Boolean,
+  floor: Schema.Number,
 });
 type TransitionModel = typeof TransitionModel.Type;
 
@@ -56,6 +57,7 @@ const TransitionMessage = UiSchema.TaggedEnum({
     previousPane: Schema.NullOr(PaneContent),
   },
   Left: { pageKey: Schema.String },
+  ReservedHeight: { floor: Schema.Number },
 });
 
 const TransitionEvents = UiSchema.TaggedEnum({
@@ -64,12 +66,56 @@ const TransitionEvents = UiSchema.TaggedEnum({
 });
 
 /**
+ * Measure before activation: reduced motion swaps the column in one commit.
+ * Reserve only what prevents the browser clamping scrollY (and moving the
+ * stationary peer) on shorter pages. Resizing releases the reservation.
+ */
+const paneReservation = (
+  root: HTMLElement,
+  options: AddEventListenerOptions,
+  reserve: (height: number) => void
+) => {
+  const view = root.ownerDocument.defaultView;
+  if (!view) return;
+  let floor = 0;
+  const measure = () => {
+    floor = 0;
+    if (!view.scrollY || !root.closest("[data-sk-split]")) return;
+    const spare =
+      root.ownerDocument.documentElement.scrollHeight -
+      view.innerHeight -
+      view.scrollY;
+    floor = Math.max(0, root.getBoundingClientRect().height - spare);
+  };
+  root.addEventListener("pointerdown", measure, options);
+  root.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Enter" || event.key === " ") measure();
+    },
+    options
+  );
+  view.addEventListener(
+    "resize",
+    () => {
+      floor = 0;
+      reserve(0);
+    },
+    options
+  );
+  return () => {
+    reserve(floor);
+    floor = 0;
+  };
+};
+
+/**
  * Follow a keyboard activation across the swap, not a data refresh or a
  * press in another pane. The stable wrapper outlives the old page even when
  * reduced motion removes it immediately. During a wait, another focus or
  * pointer action cancels the hand-off before the destination arrives.
  */
-const PageFocus = Mount.make(
+const PageFocus = Mount.makeStream(
   "PageFocus",
   {
     args: {
@@ -79,9 +125,14 @@ const PageFocus = Mount.make(
     },
   },
   (root: HTMLElement, initial, changes) =>
-    Effect.suspend(() => {
+    Stream.callback<number>((queue) => {
       const controller = new AbortController();
       const options = { capture: true, signal: controller.signal };
+      const reserve = initial.pane
+        ? paneReservation(root, options, (height) =>
+            Queue.offerUnsafe(queue, height)
+          )
+        : undefined;
       let previous = initial;
       let source: Element | null = null;
       const cancel = () => {
@@ -109,46 +160,11 @@ const PageFocus = Mount.make(
         options
       );
       root.ownerDocument.addEventListener("pointerdown", cancel, options);
-      const view = root.ownerDocument.defaultView;
-      // Measure before the activation, not during the swap: reduced motion
-      // replaces the entire column in one commit. If it gets shorter, the
-      // browser can clamp scrollY and move the stationary peer with it.
-      let floor = 0;
-      if (initial.pane && view) {
-        const measure = () => {
-          floor = 0;
-          if (!view.scrollY || !root.closest("[data-sk-split]")) return;
-          const spare =
-            root.ownerDocument.documentElement.scrollHeight -
-            view.innerHeight -
-            view.scrollY;
-          floor = root.getBoundingClientRect().height - spare;
-        };
-        root.addEventListener("pointerdown", measure, options);
-        root.addEventListener(
-          "keydown",
-          (event) => {
-            if (event.key === "Enter" || event.key === " ") measure();
-          },
-          options
-        );
-        view.addEventListener(
-          "resize",
-          () => {
-            floor = 0;
-            root.style.removeProperty("min-height");
-          },
-          options
-        );
-      }
       return Stream.runForEach(changes, (next) =>
         Effect.sync(() => {
           const changed = previous.entered !== next.entered;
           const refresh = previous.automatic && next.automatic;
-          if (changed && previous.entered !== null && next.pane && !refresh) {
-            root.style.minHeight = floor > 0 ? `${floor}px` : "";
-            floor = 0;
-          }
+          if (changed && previous.entered !== null && !refresh) reserve?.();
           previous = next;
           if (!changed || next.entered === null || source === null) return;
           const from = source;
@@ -182,7 +198,8 @@ const PageFocus = Mount.make(
         })
       ).pipe(
         Effect.ensuring(Effect.sync(() => controller.abort())),
-        Effect.as(Component.noop)
+        Effect.forkScoped,
+        Effect.asVoid
       );
     })
 );
@@ -210,6 +227,7 @@ const PagePresence = Html.component({
 }).make({
   init: ($) => ({
     entered: $.props.pageKey,
+    floor: 0,
     leaving: [],
     previousPane: null,
     navigated: false,
@@ -222,6 +240,8 @@ const PagePresence = Html.component({
           previousPane: previous.pane ?? null,
         }),
   update: {
+    ReservedHeight: ($, { floor }) =>
+      $.model.floor === floor ? $.model : $.evolve({ floor }),
     ChangedPage: ($, { pageKey, previousPane }) => {
       const { entered, leaving } = $.model;
       // Updating an automatic selection isn't navigation. Entering or
@@ -230,6 +250,7 @@ const PagePresence = Html.component({
       if (refresh || $.reads.display?.reducedMotion === true) {
         return $.set({
           entered: pageKey,
+          floor: $.model.floor,
           leaving: [],
           previousPane: null,
           navigated: false,
@@ -246,6 +267,7 @@ const PagePresence = Html.component({
         });
       }
       const next: TransitionModel = {
+        floor: $.model.floor,
         entered: $.props.mode === "wait" ? null : pageKey,
         leaving: [...stillLeaving, entered],
         previousPane,
@@ -264,13 +286,15 @@ const PagePresence = Html.component({
       if (stillLeaving.length > 0) return $.evolve({ leaving: stillLeaving });
       return $.set({
         entered: entered ?? $.props.pageKey,
+        floor: $.model.floor,
         leaving: [],
         previousPane: null,
         navigated: true,
       }).emit(TransitionEvents.ExitCompleted());
     },
   },
-  parts: (p, { entered, leaving, previousPane, navigated }) => ({
+  parts: (p, { entered, leaving, previousPane, navigated, floor }) => ({
+    floor,
     previousPane,
     navigated,
     root: p.part("div", (b) =>
@@ -279,7 +303,9 @@ const PagePresence = Html.component({
           entered,
           automatic: p.props.pane?.automatic === true,
           pane: p.props.pane !== undefined,
-        })
+        }).pipe(
+          Mount.map((floor) => TransitionMessage.ReservedHeight({ floor }))
+        )
       )
     ),
     /** The pages to draw, in document order: the leaving ones first. */
@@ -383,9 +409,9 @@ export const PaneTransition = <M, R = never>(
   return PagePresence(h, {
     key,
     props: { pageKey, mode: "wait", pane },
-    view: ({ root, pages, page, previousPane, navigated }) =>
+    view: ({ root, pages, page, previousPane, navigated, floor }) =>
       root(h.div)
-        .pipe(sx(styles.fill))
+        .pipe(sx([styles.fill, floor > 0 && styles.reserve(floor)]))
         .children(
           ...pages.map((shown) =>
             page(h.div.key(shown.pageKey), shown.pageKey, shown.leaving)
@@ -460,6 +486,7 @@ const leaveStyles = stylex.create({
 });
 
 const styles = stylex.create({
+  reserve: (floor: number) => ({ minHeight: `${floor}px` }),
   fill: {
     display: "flex",
     flexDirection: "column",

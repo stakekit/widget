@@ -1,15 +1,63 @@
 import BigNumber from "bignumber.js";
 import { Array as EArray } from "effect";
+import { HttpResponse, http } from "msw";
 import { userEvent } from "vitest/browser";
 
 import { getYieldRewardTokens } from "../../../src/domain/earn/yield.ts";
 import { formatAddress } from "../../../src/shared/lib/general.ts";
 import { formatTokenAmount } from "../../../src/shared/lib/number-format.ts";
+import { yieldBalanceFixture } from "../../fixtures/index.ts";
+import { yieldApiRoute } from "../../mocks/api-routes.ts";
 import { mountWidget } from "../support/mount-widget.ts";
 import { describe, expect, it } from "../support/test-extend.ts";
 import { setup } from "./setup.ts";
 
 describe("Staking flow", () => {
+  it("shows the total annual change separately from what the new stake earns", async ({
+    worker,
+  }) => {
+    const { customConnectors, yieldOp, account } = await setup(worker);
+    worker.use(
+      http.post(yieldApiRoute("/v1/yields/balances"), () =>
+        HttpResponse.json({
+          items: [
+            {
+              yieldId: yieldOp.id,
+              balances: [
+                yieldBalanceFixture({
+                  address: account,
+                  token: yieldOp.token,
+                  amount: "1",
+                }),
+              ],
+              rewardRate: { total: 0.04, rateType: "APY", components: [] },
+            },
+          ],
+          errors: [],
+        })
+      )
+    );
+    const app = await mountWidget({}, { wallets: customConnectors });
+    await expect
+      .element(app.getByText(formatAddress(account)))
+      .toBeInTheDocument();
+    await app.getByTestId("select-opportunity").click();
+    await app
+      .getByTestId("select-modal__container")
+      .getByTestId(/^select-opportunity__item_avalanche-avax-liquid-staking/)
+      .click();
+    await userEvent.click(app.getByTestId("number-input"));
+    await userEvent.keyboard("0.1");
+    await expect.element(app.getByText("1.0 → 1.1 AVAX")).toBeVisible();
+    await expect.element(app.getByText("0.0400 → 0.0451 AVAX")).toBeVisible();
+    await expect
+      .element(
+        app.getByTestId("estimated-reward__yearly").getByText("0.0051 AVAX")
+      )
+      .toBeVisible();
+    await app.unmount();
+  });
+
   it("Works as expected", async ({ worker }) => {
     const {
       customConnectors,

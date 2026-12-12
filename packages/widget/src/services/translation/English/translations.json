@@ -890,7 +890,6 @@
     "fee_of_earnings": "{{fee}} of earnings",
     "vault": "Vault",
     "asset": "Asset ({{symbol}})",
-    "instant": "Instant",
     "no_minimum": "No minimum",
     "available": "Available",
     "unavailable": "Unavailable",

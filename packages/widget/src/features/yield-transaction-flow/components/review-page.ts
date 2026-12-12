@@ -92,7 +92,6 @@ import type { ExecutionSubject } from "../model/execution-view.ts";
 import {
   confidentialPreparationOf,
   conversionGasOf,
-  decideConfirm,
   executablePreview,
   intakeValidatorAddresses,
   kycApplies,
@@ -102,6 +101,7 @@ import {
   previewRequestOf,
   type ReviewConversion,
   reviewGasAmount,
+  reviewReadiness,
   reviewTokenOf,
   reviewView,
   YieldFlowIntake,
@@ -146,6 +146,21 @@ const reviewConversion = (
       }
     : conversion;
 };
+
+/** A balance from a previous read isn't the answer while its refresh is pending. */
+const gasCheck = (
+  result: Query.Result<typeof GasTokenBalances> | undefined
+) => ({
+  gasBalances:
+    result === undefined || result.waiting
+      ? null
+      : Option.getOrNull(AsyncResult.value(result)),
+  gasUnavailable:
+    result !== undefined &&
+    AsyncResult.isFailure(result) &&
+    !result.waiting &&
+    Option.isNone(result.previousSuccess),
+});
 
 const ReviewPreviewSchema = Schema.Union([
   Schema.TaggedStruct("Idle", {}),
@@ -332,7 +347,7 @@ const ReviewModel = Schema.Struct({
   preview: ReviewPreviewSchema,
   /** A confidential deposit's approve and wrap, planned beside the preview. */
   conversion: ReviewConversionSchema,
-  /** The presentation clock, for an entry's campaign; null until it ticked. */
+  /** Presentation time for campaigns and redemption batches; null until the first tick. */
   now: Schema.NullOr(Schema.DateTimeUtc),
   /** The KYC provider's verification shows in a dialog. */
   kycVerificationOpen: Schema.Boolean,
@@ -340,7 +355,7 @@ const ReviewModel = Schema.Struct({
   feeTip: Schema.NullOr(Schema.String),
 });
 
-/** How often the presentation clock ticks: campaigns start and end. */
+/** How often the presentation clock ticks. */
 const clockInterval = "1 minute";
 
 const trackedPages = {
@@ -560,10 +575,11 @@ export const ReviewPage = Html.component({
           );
         }
         const preparation = confidentialPreparationOf($.props.flow, yieldDto);
-        const decision = decideConfirm({
+        const { decision } = reviewReadiness({
           kyc: gate,
           preview: $.model.preview,
-          confidential: preparation !== null,
+          conversion: reviewConversion(preparation, $.model.conversion),
+          ...gasCheck($.queries.gasBalances),
         });
         switch (decision._tag) {
           case "HandOff": {
@@ -668,7 +684,8 @@ export const ReviewPage = Html.component({
             )
           )
         ),
-      props.flow._tag === "Enter" &&
+      (props.flow._tag === "Enter" ||
+        (props.flow._tag === "Exit" && yieldDto?.investmentSchedule != null)) &&
         Subscription.make("clock", clockInterval, (interval) =>
           Stream.fromEffectSchedule(
             DateTime.now,
@@ -711,7 +728,6 @@ export const ReviewPage = Html.component({
     const validators = (h.queries.validators ?? []).flatMap(({ result }) =>
       Option.getOrElse(AsyncResult.value(result), () => [])
     );
-    const gasBalances = h.queries.gasBalances;
     const common = {
       flow,
       validators,
@@ -754,15 +770,8 @@ export const ReviewPage = Html.component({
             result: h.queries.kycStatus,
             yieldDto,
           }),
-          gasBalances:
-            gasBalances === undefined
-              ? []
-              : Option.getOrNull(AsyncResult.value(gasBalances)),
-          gasUnavailable:
-            gasBalances !== undefined &&
-            AsyncResult.isFailure(gasBalances) &&
-            !gasBalances.waiting &&
-            Option.isNone(gasBalances.previousSuccess),
+          ...gasCheck(h.queries.gasBalances),
+          now: model.now,
           campaign:
             flow._tag === "Enter"
               ? yieldCampaignView(

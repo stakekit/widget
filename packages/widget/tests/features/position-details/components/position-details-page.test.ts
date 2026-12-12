@@ -20,7 +20,7 @@ import {
   PresentYieldError,
   RetryPositionDetails,
 } from "../../../../src/features/position-details/components/position-details-page.ts";
-import { PositionDraftKey } from "../../../../src/features/position-details/index.ts";
+import { PositionDraftKey } from "../../../../src/features/position-details/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { ApiRequestError } from "../../../../src/services/api/resource-sources.ts";

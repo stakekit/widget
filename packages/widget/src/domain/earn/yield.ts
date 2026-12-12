@@ -421,10 +421,6 @@ const secondsToDuration = (seconds: number | undefined) =>
 export const getYieldCooldownDuration = (yieldDto: EarnYieldWithProvider) =>
   secondsToDuration(yieldDto.mechanics.cooldownPeriod?.seconds);
 
-/** The yield's exact lockup, to the second; null without one. */
-export const getYieldLockupDuration = (yieldDto: EarnYieldWithProvider) =>
-  secondsToDuration(yieldDto.mechanics.lockupPeriod?.seconds);
-
 const knownApiYieldTypeValues = new Set<string>(knownApiYieldTypes);
 
 const isKnownApiYieldType = (type: string): type is KnownApiYieldType =>

@@ -64,13 +64,16 @@ type ListOrListbox<M, T> =
       listRole?: "list";
       /**
        * `index` counts items across groups; group titles do not count.
-       * With `restore`, each row can carry the current place when pressed,
-       * without sending every scroll through the page that owns the list.
+       * Each row can carry the list's ordered keys and, with `restore`, the
+       * current place when pressed, without sending every scroll to the page.
        */
       renderItem: (
         item: T,
         index: number,
-        anchor: ListAnchor | null
+        visit: Readonly<{
+          anchor: ListAnchor | null;
+          order: ReadonlyArray<string>;
+        }>
       ) => View.Input<M>;
       /** Track the place, starting at this row on mount; null starts at the top. */
       restore?: ListAnchor | null;
@@ -407,6 +410,7 @@ export const VirtualList = <M, T>(
     loadingMoreLabel,
   } = options;
   const rows = toRows(options, getKey);
+  const keys = rows.map((row) => row.key);
   const listbox = options.listRole === "listbox";
   const renderActions =
     options.listRole === "listbox" ? options.renderActions : undefined;
@@ -426,7 +430,7 @@ export const VirtualList = <M, T>(
       rows: rows.length,
       endable: onEndReached !== undefined && hasMore && !loadingMore,
       list: {
-        keys: rows.map((row) => row.key),
+        keys,
         itemSize: estimateSize,
         overscan: 8,
         // While more may load, the set's size is unknown.
@@ -472,6 +476,7 @@ export const VirtualList = <M, T>(
         firstRow === undefined
           ? null
           : { key: firstRow.key, offset: list.firstOffset };
+      const visit = { anchor, order: keys };
       const listElement = list
         .list(
           h.div
@@ -517,7 +522,7 @@ export const VirtualList = <M, T>(
               .children(
                 row.kind === "header"
                   ? groupHeader(h, row.group, "row")
-                  : options.renderItem?.(row.item, row.index, anchor)
+                  : options.renderItem?.(row.item, row.index, visit)
               );
           })
         );

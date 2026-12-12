@@ -289,7 +289,10 @@ describe("the Layouts' wallet-scope routes", () => {
         const s = yield* dashboard("/positions");
         s.send({
           _tag: "OpenedPosition",
-          anchor: { key: "earn:yield-1:default", offset: 17 },
+          visit: {
+            anchor: { key: "earn:yield-1:default", offset: 17 },
+            order: ["earn:yield-1:default", "earn:yield-2:default"],
+          },
         })
           .send({ _tag: "ChangedRoute", route: position })
           .resolve(CaptureScroll, {
@@ -305,7 +308,7 @@ describe("the Layouts' wallet-scope routes", () => {
           .send({ _tag: "ExitedPages" })
           .expectExact(ScrollToTop)
           .resolve(ScrollToTop, Component.noop);
-        assert.isNull(s.model.saved.anchor);
+        assert.isNull(s.model.saved.visit);
       })
   );
 

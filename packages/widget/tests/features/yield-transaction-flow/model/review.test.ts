@@ -3,7 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import { Prices } from "../../../../src/domain/finance/prices.ts";
 import {
-  decideConfirm,
+  reviewReadiness,
   gasShortfall,
   pendingReviewView,
   type ReviewInput,
@@ -44,6 +44,7 @@ const input = (overrides: Partial<ReviewInput> = {}): ReviewInput => ({
   provider: null,
   preview: { _tag: "Loaded", action: previewedAction() },
   conversion: null,
+  now: null,
   kyc: passed,
   gasBalances: balance("10"),
   prices: new Prices(new Map()),
@@ -89,6 +90,7 @@ describe("Yield review fees", () => {
     const action = previewedAction();
     const view = reviewView(
       input({
+        gasBalances: null,
         preview: {
           _tag: "Loaded",
           action: {
@@ -103,12 +105,15 @@ describe("Yield review fees", () => {
     );
 
     expect(view.fees?.rows[0]).toMatchObject({ value: "Unavailable" });
+    expect(view.cta).toMatchObject({ disabled: false, loading: false });
   });
 
-  it("keeps the gas row busy until the gas balance is known", () => {
+  it("keeps Confirm and the gas row busy until the gas balance is known", () => {
     const view = reviewView(input({ gasBalances: null }));
 
     expect(view.fees?.rows[0]).toMatchObject({ loading: true });
+    expect(view.cta).toMatchObject({ disabled: true, loading: true });
+    expect(view.status?.text).toBe("Checking transaction details…");
     expect(view.gasWarning).toBe(false);
   });
 
@@ -291,32 +296,23 @@ describe("Yield review KYC", () => {
 
 describe("Confirm", () => {
   const action = previewedAction();
+  const decision = (overrides: Partial<ReviewInput>) =>
+    reviewReadiness(input(overrides)).decision;
 
   it("hands off the previewed action", () => {
-    expect(
-      decideConfirm({
-        kyc: passed,
-        preview: { _tag: "Loaded", action },
-        confidential: false,
-      })
-    ).toEqual({ _tag: "HandOff", action });
+    expect(decision({ preview: { _tag: "Loaded", action } })).toEqual({
+      _tag: "HandOff",
+      action,
+    });
   });
 
   it("does nothing while the preview loads or KYC blocks", () => {
-    expect(
-      decideConfirm({
-        kyc: passed,
-        preview: { _tag: "Loading" },
-        confidential: false,
-      })
-    ).toEqual({ _tag: "Rejected" });
-    expect(
-      decideConfirm({
-        kyc: { ...passed, blocking: true },
-        preview: { _tag: "Loaded", action },
-        confidential: false,
-      })
-    ).toEqual({ _tag: "Rejected" });
+    expect(decision({ preview: { _tag: "Loading" } })).toEqual({
+      _tag: "Rejected",
+    });
+    expect(decision({ kyc: { ...passed, blocking: true } })).toEqual({
+      _tag: "Rejected",
+    });
   });
 
   it("previews again after a failed request, never after an invalid one", () => {
@@ -326,18 +322,10 @@ describe("Confirm", () => {
     expect(retry.status?.retry).toBe("preview");
     expect(retry.cta.disabled).toBe(true);
     expect(
-      decideConfirm({
-        kyc: passed,
-        preview: { _tag: "Failed", failure: "Request" },
-        confidential: false,
-      })
+      decision({ preview: { _tag: "Failed", failure: "Request" } })
     ).toEqual({ _tag: "RetryPreview" });
     expect(
-      decideConfirm({
-        kyc: passed,
-        preview: { _tag: "Failed", failure: "InvalidAction" },
-        confidential: false,
-      })
+      decision({ preview: { _tag: "Failed", failure: "InvalidAction" } })
     ).toEqual({ _tag: "Rejected" });
     expect(
       reviewView(
@@ -376,6 +364,7 @@ describe("Confidential vault Review", () => {
 
     expect(view.fees?.rows[0]).toMatchObject({ loading: true });
     expect(signatures(view)).toMatchObject({ loading: true });
+    expect(view.cta).toMatchObject({ disabled: true, loading: true });
   });
 
   it("shows no gas when the conversion could not be priced", () => {
@@ -395,12 +384,9 @@ describe("Confidential vault Review", () => {
     });
 
     expect(reviewView(failed).cta.disabled).toBe(false);
-    expect(
-      decideConfirm({
-        kyc: passed,
-        preview: failed.preview,
-        confidential: true,
-      })
-    ).toEqual({ _tag: "HandOff", action: null });
+    expect(reviewReadiness(failed).decision).toEqual({
+      _tag: "HandOff",
+      action: null,
+    });
   });
 });

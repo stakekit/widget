@@ -35,7 +35,7 @@ import {
   ChangedPositionDraft,
   PositionDraftKey,
   PositionDraftShare,
-} from "../features/position-details/index.ts";
+} from "../features/position-details/views.ts";
 import { WalletKey } from "../features/wallet/views.ts";
 import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
 import { walletScopeFromState } from "../services/wallet/wallet-scope-adapter.ts";

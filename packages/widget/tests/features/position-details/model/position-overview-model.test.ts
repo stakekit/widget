@@ -78,7 +78,6 @@ const translate = (key: string, options?: Record<string, unknown>): string => {
     "earn_details.cooldown_days": `${text(options?.count)} days`,
     "earn_details.daily_batch": `Daily batch · ${text(options?.time)} ${text(options?.timezone)}`,
     "earn_details.warmup": "Warmup",
-    "earn_details.instant": "Instant",
     "earn_details.min_stake": "Min stake",
     "earn_details.native": "Native",
     "earn_details.no_minimum": "No minimum",

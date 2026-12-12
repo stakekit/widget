@@ -23,7 +23,7 @@ import { trackPage } from "../../tracking/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
-import { PositionsAnchor } from "../model/positions-list.ts";
+import { PositionsVisit } from "../model/positions-list.ts";
 import { PositionsRoute } from "./position-rows.ts";
 import { positionsQueries, positionsSources } from "./positions-source.ts";
 import {
@@ -75,13 +75,13 @@ export const PositionsPageMessage = UiSchema.TaggedEnum({
   PressedPosition: {
     integrationId: YieldId,
     balanceId: BalanceDataKey,
-    anchor: PositionsAnchor,
+    visit: PositionsVisit,
   },
-  PressedBorrowPosition: { marketId: MarketId, anchor: PositionsAnchor },
+  PressedBorrowPosition: { marketId: MarketId, visit: PositionsVisit },
 });
 
 const PositionsPageEvents = UiSchema.TaggedEnum({
-  OpenedPosition: { anchor: PositionsAnchor },
+  OpenedPosition: { visit: PositionsVisit },
 });
 
 /** How often the page's presentation clock ticks: campaigns start and end. */
@@ -89,7 +89,9 @@ const clockInterval = "1 minute";
 
 export const positionsPage = Html.component({
   name: "PositionsPage",
-  props: Schema.Struct({ anchor: Schema.optionalKey(PositionsAnchor) }),
+  props: Schema.Struct({
+    visit: Schema.optionalKey(Schema.NullOr(PositionsVisit)),
+  }),
   events: PositionsPageEvents,
   model: Schema.Struct({
     /** The presentation clock; null until it first ticked. */
@@ -169,14 +171,14 @@ export const positionsPageUpdate = positionsPage.update({
   PressedStartEarning: ($) =>
     $.run(navigation.Earn.push().pipe(Command.asNoop)),
   ApproachedPage: ($, message) => $.send(PageIntentKey, message),
-  PressedPosition: ($, { integrationId, balanceId, anchor }) =>
-    $.emit(PositionsPageEvents.OpenedPosition({ anchor })).run(
+  PressedPosition: ($, { integrationId, balanceId, visit }) =>
+    $.emit(PositionsPageEvents.OpenedPosition({ visit })).run(
       navigation.PositionDetails.push({
         params: { integrationId, balanceId },
       }).pipe(Command.asNoop)
     ),
-  PressedBorrowPosition: ($, { marketId, anchor }) =>
-    $.emit(PositionsPageEvents.OpenedPosition({ anchor })).run(
+  PressedBorrowPosition: ($, { marketId, visit }) =>
+    $.emit(PositionsPageEvents.OpenedPosition({ visit })).run(
       navigation.BorrowPosition.push({ params: { marketId } }).pipe(
         Command.asNoop
       )
