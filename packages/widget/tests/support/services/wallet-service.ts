@@ -6,7 +6,7 @@ import type { WalletState } from "../../../src/services/wallet/wallet-state.ts";
 type TestWalletService = WalletService["Service"];
 
 export type TestWalletBehaviorOptions = Readonly<{
-  readonly addLedgerAccount?: TestWalletService["addLedgerAccount"];
+  readonly addAccount?: TestWalletService["addAccount"];
   readonly connect?: TestWalletService["connect"];
   readonly connectionAttempt?: TestWalletService["connectionAttempt"];
   readonly connectionAttempts?: TestWalletService["connectionAttempts"];
@@ -18,7 +18,7 @@ export type TestWalletBehaviorOptions = Readonly<{
   readonly signTypedData?: TestWalletService["signTypedData"];
   readonly signTransaction?: TestWalletService["signTransaction"];
   readonly switchAccount?: TestWalletService["switchAccount"];
-  readonly switchChain?: TestWalletService["switchChain"];
+  readonly selectNetwork?: TestWalletService["selectNetwork"];
   readonly getEvmChain?: TestWalletService["getEvmChain"];
   readonly getEvmClient?: TestWalletService["getEvmClient"];
 }>;
@@ -45,9 +45,8 @@ export const makeTestWallet = Effect.fn("makeTestWallet")(function* (
     ? options.state
     : yield* SubscriptionRef.make(options.initialState);
   const service = WalletService.of({
-    addLedgerAccount:
-      options.addLedgerAccount ??
-      (() => unexpectedWalletCommand("addLedgerAccount")),
+    addAccount:
+      options.addAccount ?? (() => unexpectedWalletCommand("addAccount")),
     connect: options.connect ?? (() => unexpectedWalletCommand("connect")),
     connectionAttempt:
       options.connectionAttempt ?? Effect.succeed({ _tag: "Idle" }),
@@ -73,8 +72,8 @@ export const makeTestWallet = Effect.fn("makeTestWallet")(function* (
     states: SubscriptionRef.changes(state),
     switchAccount:
       options.switchAccount ?? (() => unexpectedWalletCommand("switchAccount")),
-    switchChain:
-      options.switchChain ?? (() => unexpectedWalletCommand("switchChain")),
+    selectNetwork:
+      options.selectNetwork ?? (() => unexpectedWalletCommand("selectNetwork")),
     getEvmChain: options.getEvmChain ?? (() => undefined),
     getEvmClient:
       options.getEvmClient ?? (() => unexpectedWalletCommand("getEvmClient")),

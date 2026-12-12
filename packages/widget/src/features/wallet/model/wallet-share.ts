@@ -1,7 +1,5 @@
-import type {
-  LedgerConnectorState,
-  NormalizedWalletState,
-} from "../../../services/wallet/wallet-state.ts";
+import type { WalletChoices } from "../../../services/wallet/wallet-choices.ts";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 
 /**
  * The wallet as the Widget Instance's components read it (spec §4): the
@@ -15,7 +13,7 @@ export type WalletShare = Readonly<{
    */
   ready: boolean;
   connection: NormalizedWalletState;
-  ledger: LedgerConnectorState;
+  choices: WalletChoices;
   /**
    * The API enables no network the wallets can use: no yield to offer. Read
    * once the wallets have started.

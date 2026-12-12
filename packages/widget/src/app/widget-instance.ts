@@ -2,7 +2,6 @@ import { Effect, Equal, Layer, Schema, Stream, Predicate } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { walletChainState } from "../features/wallet/index.ts";
 import { ConnectDialog, WalletState } from "../features/wallet/pages.ts";
 import { WalletChainPicker, WalletKey } from "../features/wallet/views.ts";
 import {
@@ -106,14 +105,7 @@ export class SwitchChainForHost extends Command.Service<SwitchChainForHost>()(
       WalletService,
       (wallet) =>
         ({ chainId }) =>
-          Effect.gen(function* () {
-            const { connection } = yield* wallet.state;
-            if (connection.connector === null) return;
-            yield* wallet.switchChain({
-              chainId,
-              connector: connection.connector,
-            });
-          }).pipe(Effect.ignore)
+          wallet.selectNetwork({ intent: "Host", chainId }).pipe(Effect.ignore)
     )
   );
 }
@@ -154,10 +146,8 @@ export const WalletScopeNoDeps = Html.component({
     instance: WidgetInstanceKey,
     wallet: {
       provider: WalletKey,
-      onChange: ({ connection }) =>
-        WalletScopeMessage.ChangedWallet({
-          chainState: walletChainState(connection),
-        }),
+      onChange: ({ choices }) =>
+        WalletScopeMessage.ChangedWallet({ chainState: choices.host }),
     },
   },
 }).make({
@@ -225,7 +215,7 @@ export const WalletScopeNoDeps = Html.component({
     if (!wallet.externalProviderChainsEnabled) {
       // "Switch network" opens the picker over the networks the wallet can
       // switch to; once it lands on one, the Layout shows again.
-      const chains = wallet.connection.connectorChains;
+      const { chains } = wallet.choices;
       return Box(h).children(
         ShellNotice(h, {
           translator,

@@ -311,7 +311,7 @@ const createLedgerLiveConnector = ({
         });
 
         ledgerAccounts.push(account);
-        filteredChains.set([...filteredChains.get(), chain]);
+        // The connector already lists networks without an account.
         disabledChains.set(
           disabledChains.get().filter((c) => c.id !== chain.id)
         );

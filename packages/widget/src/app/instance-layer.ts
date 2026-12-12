@@ -63,7 +63,6 @@ import { WalletClipboard } from "../services/wallet/wallet-clipboard.ts";
 import {
   WalletIntegrationError,
   WalletOwnerMismatchError,
-  WalletSwitchError,
 } from "../services/wallet/wallet-errors.ts";
 import { WalletModal } from "../services/wallet/wallet-modal.ts";
 import { WalletService } from "../services/wallet/wallet-service.ts";
@@ -156,7 +155,7 @@ const noWallet = Layer.sync(WalletService, () => {
       new WalletOwnerMismatchError({ operation, reason: "disconnected" })
     );
   return WalletService.of({
-    addLedgerAccount: () => Effect.succeed({ _tag: "RejectedStale" } as const),
+    addAccount: () => Effect.void,
     connect: () => Effect.void,
     connectionAttempt: Effect.succeed({ _tag: "Idle" } as const),
     connectors: Stream.make([]),
@@ -174,14 +173,7 @@ const noWallet = Layer.sync(WalletService, () => {
     state: Effect.succeed(state),
     states: Stream.never,
     switchAccount: () => Effect.void,
-    switchChain: ({ chainId }) =>
-      Effect.fail(
-        new WalletSwitchError({
-          cause: "no wallet",
-          operation: "chain",
-          target: chainId,
-        })
-      ),
+    selectNetwork: () => Effect.succeed(false),
     getEvmChain: () => undefined,
     getEvmClient: () =>
       Effect.fail(

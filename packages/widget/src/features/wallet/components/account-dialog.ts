@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema, Stream, Predicate } from "effect";
+import { Effect, Layer, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -10,7 +10,6 @@ import {
 import { explorerAddressUrl } from "../../../services/evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
 import { trackEventDetail } from "../../../services/tracking/types.ts";
-import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
 import { walletChainIcon } from "../../../services/wallet/wallet-chain-icons.ts";
 import { WalletClipboard } from "../../../services/wallet/wallet-clipboard.ts";
 import {
@@ -18,11 +17,7 @@ import {
   WalletCommandIdentity,
   walletCommandIdentity,
 } from "../../../services/wallet/wallet-command-identity.ts";
-import type { WalletSwitchAccountInput } from "../../../services/wallet/wallet-commands.ts";
-import { shouldShowDisconnect } from "../../../services/wallet/wallet-connectors.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
-import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
-import { opaque } from "../../../shared/effect/held-schema.ts";
 import { formatAddress } from "../../../shared/lib/general.ts";
 import { formatTokenAmountWithSymbol } from "../../../shared/lib/number-format.ts";
 import {
@@ -44,18 +39,10 @@ import {
   leaveGuardedSubscription,
 } from "../../leave-confirmation/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
-import { getOtherAccounts } from "../model/account-identities.ts";
+import type { WalletShare } from "../model/wallet-share.ts";
 import { DisconnectWallet } from "./chain-dialog.ts";
 import { WalletIcon } from "./wallet-icon.ts";
 import { WalletKey } from "./wallet-key.ts";
-
-const SwitchAccountInputSchema = opaque(
-  "WalletSwitchAccountInput",
-  (value: unknown): value is WalletSwitchAccountInput =>
-    Predicate.isObjectOrArray(value) &&
-    "account" in value &&
-    "connector" in value
-);
 
 /** What the account dialog does once the user answers its Leave Confirmation. */
 const HeldAccountAction = Schema.Union([
@@ -121,14 +108,12 @@ export class CopyAddress extends Command.Service<CopyAddress>()(
 /** Switches the Ledger Live connector to another of its accounts. */
 class SwitchAccount extends Command.Service<SwitchAccount>()(
   "@stakekit/widget/features/wallet/SwitchAccount",
-  { args: { input: SwitchAccountInputSchema } }
+  { args: { address: Schema.String, expected: WalletCommandIdentity } }
 ) {
   static readonly layer = this.toLayer(
     Effect.map(
       WalletService,
-      (wallet) =>
-        ({ input }) =>
-          wallet.switchAccount(input).pipe(Effect.orDie)
+      (wallet) => (input) => wallet.switchAccount(input).pipe(Effect.orDie)
     )
   );
 }
@@ -137,16 +122,13 @@ class SwitchAccount extends Command.Service<SwitchAccount>()(
  * Switching to the Ledger account at `address`; null for an account the
  * wallet does not hold.
  */
-const switchTo = (connection: NormalizedWalletState, address: string) => {
-  const account = connection.ledgerAccounts?.find(
-    (candidate) => candidate.address === address
-  );
-  return account === undefined || connection.connector === null
-    ? null
-    : SwitchAccount.make({
-        input: { account, connector: connection.connector },
-      });
-};
+const switchTo = ({ connection, choices }: WalletShare, address: string) =>
+  choices.otherAccounts.includes(address)
+    ? SwitchAccount.make({
+        address,
+        expected: walletCommandIdentity(connection),
+      })
+    : null;
 
 /** How long "Copied!" shows after the latest copy. */
 const copiedFor = "1500 millis";
@@ -214,7 +196,7 @@ const AccountModalNoDeps = Html.component({
     ExpiredCopy: ($, { id }) =>
       $.model.copy?.id === id ? $.evolve({ copy: null }) : $.model,
     PressedAccount: ($, { address }) => {
-      const command = switchTo($.reads.wallet.connection, address);
+      const command = switchTo($.reads.wallet, address);
       if (command === null) return $.model;
       return $.model.guarded
         ? $.evolve({ held: { _tag: "SwitchAccount", address } })
@@ -233,7 +215,7 @@ const AccountModalNoDeps = Html.component({
       const closed = $.evolve({ open: false, held: null });
       if (held._tag === "Disconnect")
         return closed.run(DisconnectWallet.make());
-      const command = switchTo($.reads.wallet.connection, held.address);
+      const command = switchTo($.reads.wallet, held.address);
       return command === null ? closed : closed.run(command);
     },
     CancelledLeave: ($) => $.evolve({ held: null }),
@@ -252,30 +234,22 @@ const AccountModalNoDeps = Html.component({
     ),
   ],
   view: (h, model) => {
-    const { connection } = h.reads.wallet;
+    const { connection, choices } = h.reads.wallet;
     const { translator } = h.reads.instance;
     const { t } = translator;
     if (connection.network === null || connection.chain === null) {
       return Stack(h);
     }
-    const { address, chain, connector } = connection;
+    const { address, chain } = connection;
     const copied =
       model.copy !== null &&
       sameWalletCommandIdentity(
         model.copy.owner,
         walletCommandIdentity(connection)
       );
-    const otherAccounts = getOtherAccounts({
-      accounts: connection.ledgerAccounts,
-      currentAddress: address,
-      network: connection.network,
-    });
+    const { otherAccounts, walletName } = choices;
     const displayAddress = formatAddress(address);
     const explorerUrl = explorerAddressUrl(chain, address);
-    // The host's External Provider names no wallet the user picked.
-    const walletName = isHostExternalProvider(connector)
-      ? undefined
-      : connector.name;
     const balance = AsyncResult.isSuccess(h.queries.balances)
       ? h.queries.balances.value[0]
       : undefined;
@@ -287,7 +261,7 @@ const AccountModalNoDeps = Html.component({
           newTabLabel: t("shared.opens_in_new_tab"),
           button: { share: true },
         }),
-      shouldShowDisconnect(connector) &&
+      choices.canDisconnect &&
         Button(h, {
           label: t("wallet_modal.disconnect"),
           testId: "wallet-account-disconnect",
@@ -404,16 +378,16 @@ const AccountModalNoDeps = Html.component({
               ListGroup(h, {
                 density: "condensed",
                 label: t("wallet_modal.other_accounts"),
-                rows: otherAccounts.map((account) => ({
-                  testId: `wallet-account-${account.address}`,
+                rows: otherAccounts.map((other) => ({
+                  testId: `wallet-account-${other}`,
                   leading: TokenAvatar(h, {
-                    key: account.address,
-                    account: account.address,
+                    key: other,
+                    account: other,
                     size: "control",
                   }),
-                  title: formatAddress(account.address),
+                  title: formatAddress(other),
                   onPress: AccountModalMessage.PressedAccount({
-                    address: account.address,
+                    address: other,
                   }),
                 })),
               }),

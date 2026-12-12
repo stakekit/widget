@@ -2,7 +2,11 @@ import { Schema, Stream, Predicate } from "effect";
 import { Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { WalletChainSelection } from "../../../../services/wallet/wallet-chain-selection.ts";
+import {
+  WalletChainSelection,
+  WalletChainSelectionState,
+} from "../../../../services/wallet/wallet-chain-selection.ts";
+import type { WalletNetworkRecovery } from "../../../../services/wallet/wallet-choices.ts";
 import { opaque } from "../../../../shared/effect/held-schema.ts";
 import { Notice, Stack } from "../../../../ui/index.ts";
 import {
@@ -12,7 +16,6 @@ import {
 } from "../../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
 import { PageCtaButton } from "../../../widget-shell/views.ts";
-import type { BorrowNetworkRecovery as Recovery } from "../../wallet/index.ts";
 
 /** The Connect button docked at the page's foot, like its other actions. */
 export const borrowConnectCta = <M>(h: Html.H<M>) =>
@@ -22,19 +25,14 @@ export const borrowConnectCta = <M>(h: Html.H<M>) =>
 
 const RecoverySchema = opaque(
   "BorrowNetworkRecovery",
-  (value: unknown): value is Recovery =>
+  (value: unknown): value is WalletNetworkRecovery =>
     Predicate.isObjectOrArray(value) && "_tag" in value
 );
-
-const ChainSelection = Schema.Struct({
-  pendingChainId: Schema.optional(Schema.Number),
-  failedChainId: Schema.optional(Schema.Number),
-});
 
 export const BorrowNetworkRecoveryMessage = UiSchema.TaggedEnum({
   PressedSwitch: {},
   ClosedPicker: {},
-  ChangedSelection: { selection: ChainSelection },
+  ChangedSelection: { selection: WalletChainSelectionState },
 });
 
 /**
@@ -47,7 +45,7 @@ export const BorrowNetworkRecoveryNoDeps = Html.component({
   props: Schema.Struct({ recovery: RecoverySchema }),
   model: Schema.Struct({
     pickerOpen: Schema.Boolean,
-    selection: ChainSelection,
+    selection: WalletChainSelectionState,
   }),
   message: BorrowNetworkRecoveryMessage,
   reads: { instance: WidgetInstanceKey },
@@ -60,7 +58,7 @@ export const BorrowNetworkRecoveryNoDeps = Html.component({
       const [onlyChain] = recovery.chains;
       return recovery.chains.length === 1 && onlyChain !== undefined
         ? $.run(
-            SelectChainHere.make({ chain: onlyChain, addLedgerAccount: false })
+            SelectChainHere.make({ chainId: onlyChain.id, intent: "Recovery" })
           )
         : $.evolve({ pickerOpen: true });
     },

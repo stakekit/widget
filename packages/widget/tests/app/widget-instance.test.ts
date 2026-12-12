@@ -17,7 +17,6 @@ import {
   WidgetInstanceNoDeps,
   WidgetInstanceState,
 } from "../../src/app/widget-instance.ts";
-import type { WalletShare } from "../../src/features/wallet/index.ts";
 import { WalletKey } from "../../src/features/wallet/views.ts";
 import {
   WidgetInstanceKey,
@@ -30,11 +29,8 @@ import {
   standaloneTranslator,
   WidgetTranslation,
 } from "../../src/services/translation/widget-translation.ts";
-import {
-  disconnectedLedgerConnectorState,
-  disconnectedNormalizedWalletState,
-} from "../../src/services/wallet/wallet-state.ts";
 import { instanceSeed, plainConnect } from "../support/instance-seed.ts";
+import { walletShare } from "../support/wallet.ts";
 
 const translator = standaloneTranslator();
 
@@ -48,13 +44,7 @@ const share = (
 });
 
 /** No wallet connected yet, as the wallet scope's owner first shares it. */
-const wallet: WalletShare = {
-  ready: true,
-  connection: disconnectedNormalizedWalletState,
-  ledger: disconnectedLedgerConnectorState,
-  noEnabledNetworks: false,
-  externalProviderChainsEnabled: true,
-};
+const wallet = walletShare();
 
 const timestamp = DateTime.makeUnsafe("2026-12-09T00:00:00.000Z");
 const healthy = { status: "OK", timestamp } as const;

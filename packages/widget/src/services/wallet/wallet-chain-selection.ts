@@ -2,7 +2,8 @@ import {
   Context,
   Effect,
   Layer,
-  type Scope,
+  Option,
+  Schema,
   Semaphore,
   Stream,
   SubscriptionRef,
@@ -14,12 +15,7 @@ import {
   type WalletCommandIdentity,
   walletCommandIdentity,
 } from "./wallet-command-identity.ts";
-import type { Chain } from "./wallet-descriptors.ts";
-import type {
-  WalletIntegrationError,
-  WalletRuntimeInvariantError,
-  WalletSwitchError,
-} from "./wallet-errors.ts";
+import type { WalletRuntimeInvariantError } from "./wallet-errors.ts";
 import {
   makeScopedWalletModalOpening,
   WalletModal,
@@ -28,47 +24,13 @@ import {
 import { WalletService } from "./wallet-service.ts";
 
 /** The wallet's chain selection: a switch in flight or the last that failed. */
-type WalletChainSelectionState = Readonly<{
-  readonly pendingChainId?: number;
-  readonly failedChainId?: number;
-}>;
+export const WalletChainSelectionState = Schema.Struct({
+  pendingChainId: Schema.optional(Schema.Number),
+  failedChainId: Schema.optional(Schema.Number),
+});
 
-type WalletChainSelectionInput = Readonly<{
-  readonly chain: Chain;
-  readonly addLedgerAccount: boolean;
-}>;
-
-/** A selection owned by the Scope that opened it. */
-type ScopedWalletChainSelection = Readonly<{
-  readonly select: (
-    input: WalletChainSelectionInput
-  ) => Effect.Effect<void, WalletRuntimeInvariantError>;
-}>;
-
-type WalletChainSelectionService = Readonly<{
-  /** The current wallet's selection, as it or the wallet changes. */
-  readonly selection: Stream.Stream<
-    WalletChainSelectionState,
-    WalletRuntimeInvariantError
-  >;
-  /**
-   * Selects a chain in the header network dialog. Closing the dialog
-   * interrupts the selection; a selection that lands closes the dialog.
-   */
-  readonly select: (
-    input: WalletChainSelectionInput
-  ) => Effect.Effect<void, WalletRuntimeInvariantError>;
-  /**
-   * Opens chain selection for a surface outside the header network dialog.
-   * Selections made through the handle belong to the caller's Scope: closing
-   * it interrupts a pending selection and clears its state.
-   */
-  readonly openScoped: Effect.Effect<
-    ScopedWalletChainSelection,
-    never,
-    Scope.Scope
-  >;
-}>;
+type Selection = typeof WalletChainSelectionState.Type;
+type Request = Readonly<{ intent: "Picker" | "Recovery"; chainId: number }>;
 
 const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
   function* () {
@@ -79,138 +41,105 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
     // in flight is dropped.
     const switchPermit = yield* Semaphore.make(1);
     const attempt = yield* SubscriptionRef.make<{
-      /** The opening this selection reports for while it lasts. */
       readonly opening: WalletModalOpening;
       readonly owner: WalletCommandIdentity;
-      readonly selection: WalletChainSelectionState;
+      readonly selection: Selection;
     } | null>(null);
     const currentSelection: Effect.Effect<
-      WalletChainSelectionState,
+      Selection,
       WalletRuntimeInvariantError
     > = Effect.gen(function* () {
       const current = yield* SubscriptionRef.get(attempt);
-      const state = yield* wallet.state;
-      if (
-        !current ||
-        !sameWalletCommandIdentity(
-          current.owner,
-          walletCommandIdentity(state.connection)
-        )
-      ) {
-        return {};
-      }
-      return current.selection;
+      if (!current) return {};
+      const { connection } = yield* wallet.state;
+      return sameWalletCommandIdentity(
+        current.owner,
+        walletCommandIdentity(connection)
+      )
+        ? current.selection
+        : {};
     });
 
-    /**
-     * Runs one selection within `opening`: ending the opening interrupts it
-     * and clears its pending or failed state. `onSwitched` runs once the same
-     * connected wallet has landed on the selected chain.
-     */
     const selectIn = (
       opening: WalletModalOpening,
-      input: WalletChainSelectionInput,
+      { intent, chainId }: Request,
       onSwitched: Effect.Effect<void>
     ) =>
       operations
         .run(
           opening.run(
             Effect.gen(function* () {
-              const state = yield* wallet.state;
-              const connection = state.connection;
-              // An unsupported wallet keeps its connector so it can switch
-              // back; only a connected one can add Ledger accounts.
-              const canSwitch =
-                connection.status === "connected" ||
-                (connection.status === "unsupported" &&
-                  !input.addLedgerAccount);
-              if (!canSwitch || !connection.connector) return;
-              const connector = connection.connector;
-              const owner = walletCommandIdentity(connection);
+              const owner = walletCommandIdentity(
+                (yield* wallet.state).connection
+              );
               yield* SubscriptionRef.set(attempt, {
                 opening,
                 owner,
-                selection: { pendingChainId: input.chain.id },
+                selection: { pendingChainId: chainId },
               });
               yield* opening.onEnd(
                 SubscriptionRef.update(attempt, (current) =>
                   current?.opening === opening ? null : current
                 )
               );
-              const operation: Effect.Effect<
-                boolean,
-                | WalletIntegrationError
-                | WalletRuntimeInvariantError
-                | WalletSwitchError
-              > = input.addLedgerAccount
-                ? wallet
-                    .addLedgerAccount({
-                      expected: owner,
-                      targetChain: input.chain,
-                    })
-                    .pipe(Effect.map((outcome) => outcome._tag === "Added"))
-                : wallet
-                    .switchChain({
-                      chainId: input.chain.id,
-                      connector,
-                    })
-                    .pipe(Effect.as(true));
-              yield* operation.pipe(
-                Effect.matchEffect({
-                  onFailure: () =>
-                    SubscriptionRef.set(attempt, {
-                      opening,
-                      owner,
-                      selection: { failedChainId: input.chain.id },
-                    }),
-                  onSuccess: (changed) =>
-                    Effect.gen(function* () {
-                      yield* SubscriptionRef.set(attempt, null);
-                      const after = walletCommandIdentity(
-                        (yield* wallet.state).connection
-                      );
-                      if (
-                        changed &&
-                        after.status === "connected" &&
-                        after.address === owner.address &&
-                        after.connectorUid === owner.connectorUid
-                      )
-                        yield* onSwitched;
-                    }),
-                })
-              );
+              return yield* wallet
+                .selectNetwork({ intent, chainId, expected: owner })
+                .pipe(
+                  Effect.matchEffect({
+                    onFailure: () =>
+                      SubscriptionRef.set(attempt, {
+                        opening,
+                        owner,
+                        selection: { failedChainId: chainId },
+                      }).pipe(Effect.as("Failed" as const)),
+                    onSuccess: (changed) =>
+                      SubscriptionRef.set(attempt, null).pipe(
+                        Effect.andThen(changed ? onSwitched : Effect.void),
+                        Effect.as("Done" as const)
+                      ),
+                  })
+                );
             })
           )
         )
-        .pipe(switchPermit.withPermitsIfAvailable(1), Effect.asVoid);
+        .pipe(switchPermit.withPermitsIfAvailable(1));
 
     return {
       selection: Stream.merge(
         SubscriptionRef.changes(attempt),
         wallet.states
       ).pipe(Stream.mapEffect(() => currentSelection)),
-      openScoped: Effect.map(makeScopedWalletModalOpening, (opening) => ({
-        select: (input: WalletChainSelectionInput) =>
-          selectIn(opening, input, Effect.void),
-      })),
+      /** Only a selection owned by the header opening may close it. */
       select: Effect.fn("WalletChainSelection.select")(function* (
-        input: WalletChainSelectionInput
+        chainId: number
       ) {
         const opening = yield* modal.chainOpen.opening;
-        yield* selectIn(opening, input, modal.closeChain);
+        yield* selectIn(
+          opening,
+          { intent: "Picker", chainId },
+          modal.closeChain
+        );
       }),
-    } satisfies WalletChainSelectionService;
+      /** A local picker or direct recovery owns its selection until interrupted.
+       * Retain any failure until then, without holding the switch permit. */
+      selectScoped: (request: Request) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const opening = yield* makeScopedWalletModalOpening;
+            const outcome = yield* selectIn(opening, request, Effect.void);
+            if (Option.contains(outcome, "Failed")) return yield* Effect.never;
+          })
+        ),
+    } as const;
   }
 );
 
-export class WalletChainSelection extends Context.Service<
-  WalletChainSelection,
-  WalletChainSelectionService
->()(
-  "@stakekit/widget/services/wallet/wallet-chain-selection/WalletChainSelection"
+export class WalletChainSelection extends Context.Service<WalletChainSelection>()(
+  "@stakekit/widget/services/wallet/wallet-chain-selection/WalletChainSelection",
+  { make: makeWalletChainSelection() }
 ) {
   static readonly layer = Layer.effect(
     WalletChainSelection,
-    makeWalletChainSelection()
+    WalletChainSelection.make
   );
 }

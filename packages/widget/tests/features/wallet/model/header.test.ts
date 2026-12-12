@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { headerWalletControls } from "../../../../src/features/wallet/model/header.ts";
-import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
-import { connectedWallet } from "../../../support/wallet.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 const configuration = {
   hideChainSelector: false,
@@ -10,7 +9,7 @@ const configuration = {
   hostProfile: { hidesHeaderWalletControl: false },
 };
 
-const connected = { ready: true, connection: connectedWallet() };
+const connected = walletShare(connectedWallet());
 
 describe("headerWalletControls", () => {
   it("shows the pills and the disconnect button for a connected wallet", () => {
@@ -35,7 +34,7 @@ describe("headerWalletControls", () => {
     expect(
       headerWalletControls({
         placement: "tabs",
-        wallet: { ready: true, connection: disconnectedNormalizedWalletState },
+        wallet: walletShare(),
         configuration,
       })
     ).toEqual(none);

@@ -42,6 +42,9 @@ import {
   WalletBootstrapSource,
   WalletBootstrapSourceReadError,
 } from "../../../src/services/wallet/wallet-bootstrap-source.ts";
+import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-selection.ts";
+import { walletChoices } from "../../../src/services/wallet/wallet-choices.ts";
+import type { WalletSwitchChainInput } from "../../../src/services/wallet/wallet-commands.ts";
 import {
   WalletConnectorSource,
   type WalletListFactory,
@@ -101,6 +104,7 @@ const makeWalletServiceLayer = ({
   connectorSource = WalletConnectorSource.defaultLayer,
   enabledNetworks = Effect.succeed(new Set<WalletNetwork>(["ethereum"])),
   getOpportunity = () => Effect.die("unused"),
+  events = new EventTarget(),
   href = "https://widget.test/?network=ethereum",
   modal = WalletModal.layer,
   solana = emptySolanaPlatform,
@@ -111,6 +115,7 @@ const makeWalletServiceLayer = ({
   readonly connectorSource?: Layer.Layer<WalletConnectorSource>;
   readonly enabledNetworks?: WalletBootstrapSource["Service"]["getEnabledWalletNetworks"];
   readonly getOpportunity?: WalletBootstrapSource["Service"]["getOpportunity"];
+  readonly events?: EventTarget;
   readonly href?: string;
   readonly modal?: Layer.Layer<WalletModal>;
   readonly solana?: SolanaPlatform["Service"];
@@ -139,7 +144,7 @@ const makeWalletServiceLayer = ({
         Layer.succeed(SolanaPlatform, solana),
         Layer.succeed(WagmiPlatform, WagmiPlatform.of(wagmi)),
         TrackingService.layer.pipe(
-          Layer.provide([configLayer, HostEvents.layer(new EventTarget())])
+          Layer.provide([configLayer, HostEvents.layer(events)])
         ),
         modal,
         storageCleanup,
@@ -646,6 +651,160 @@ describe("wallet service contract", () => {
         typedData: { failure: { _tag: "WalletSigningError" } },
       });
     })
+  );
+});
+
+describe("Wallet network selection", () => {
+  const selectionLayer = (
+    core: SubscriptionRef.SubscriptionRef<WalletCoreState>,
+    switchChain: (
+      input: WalletSwitchChainInput
+    ) => Effect.Effect<{ id: number }>,
+    events = new EventTarget()
+  ) =>
+    WalletChainSelection.layer.pipe(
+      Layer.provideMerge(
+        makeWalletServiceLayer({
+          events,
+          wagmi: servingWagmi(makeEvmController({ switchChain }), {
+            current: SubscriptionRef.get(core),
+            states: SubscriptionRef.changes(core),
+          }),
+        })
+      )
+    );
+
+  it.effect(
+    "does not close a replacement account's network dialog after a stale switch",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const connected = { ...connector, switchChain: async () => optimism };
+        const core = yield* SubscriptionRef.make<WalletCoreState>({
+          connection: connection({ connector: connected }),
+          connectors: [connected],
+        });
+        const layer = selectionLayer(core, () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as(optimism)
+          )
+        );
+        yield* Effect.gen(function* () {
+          const selection = yield* WalletChainSelection;
+          const modal = yield* WalletModal;
+          yield* modal.chainOpen.set(true);
+          const pending = yield* Effect.forkChild(
+            selection.select(optimism.id)
+          );
+          yield* Deferred.await(started);
+          yield* changeWallet(
+            core,
+            connection({
+              connector: connected,
+              address: otherAddress,
+              chain: optimism,
+            })
+          );
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(pending);
+          expect(yield* modal.chainOpen.current).toBe(true);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "switches only for host and direct recovery, adds a missing Ledger account for a picker or placeholder",
+    () =>
+      Effect.gen(function* () {
+        const events = new EventTarget();
+        const clicks: string[] = [];
+        events.addEventListener("yield-track", (event) => {
+          const detail = (event as CustomEvent<{ event: string }>).detail;
+          if (detail.event === "Add ledger account clicked")
+            clicks.push(detail.event);
+        });
+        const switchChain = vi.fn((_input: WalletSwitchChainInput) =>
+          Effect.succeed(optimism)
+        );
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const requestAndSwitchAccount = vi.fn(
+          (chain: typeof mainnet | typeof optimism) =>
+            chain.id === mainnet.id
+              ? Effect.succeed(chain)
+              : Deferred.succeed(started, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.as(chain)
+                )
+        );
+        const ledger = {
+          ...connector,
+          id: "ledgerLive",
+          switchChain: async () => optimism,
+          noAccountPlaceholder: ownerAddress,
+          $filteredChains: Stream.succeed([mainnet, optimism]),
+          $accountsOnCurrentChain: Stream.succeed([]),
+          $currentAccountId: Stream.succeed(undefined),
+          $disabledChains: Stream.succeed([mainnet, optimism]),
+          requestAndSwitchAccount,
+        };
+        const core = yield* SubscriptionRef.make<WalletCoreState>({
+          connection: connection({ connector: ledger }),
+          connectors: [ledger],
+        });
+        yield* Effect.gen(function* () {
+          const wallet = yield* WalletService;
+          const modal = yield* WalletModal;
+          const { addAccount } = walletChoices(yield* wallet.state);
+          if (!addAccount)
+            return yield* Effect.die("Expected a placeholder account");
+          yield* modal.chainOpen.set(true);
+          yield* wallet.selectNetwork({ intent: "Host", chainId: optimism.id });
+          yield* wallet.selectNetwork({
+            intent: "Recovery",
+            chainId: optimism.id,
+            expected: addAccount,
+          });
+          yield* wallet.selectNetwork({ intent: "Host", chainId: 137 });
+          expect(switchChain).toHaveBeenCalledTimes(2);
+          expect(switchChain).toHaveBeenCalledWith({
+            connector: ledger,
+            chainId: optimism.id,
+          });
+          expect(requestAndSwitchAccount).not.toHaveBeenCalled();
+          expect(clicks).toEqual([]);
+
+          // The placeholder request doesn't own the header's dialog.
+          yield* wallet.addAccount(addAccount);
+          expect(yield* modal.chainOpen.current).toBe(true);
+          const selection = yield* WalletChainSelection;
+          const pending = yield* Effect.forkChild(
+            selection.select(optimism.id)
+          );
+          yield* Deferred.await(started);
+          yield* changeWallet(
+            core,
+            connection({
+              connector: ledger,
+              address: otherAddress,
+              chain: optimism,
+            })
+          );
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(pending);
+          expect(requestAndSwitchAccount.mock.calls).toEqual([
+            [mainnet],
+            [optimism],
+          ]);
+          expect(clicks).toEqual([
+            "Add ledger account clicked",
+            "Add ledger account clicked",
+          ]);
+          expect(yield* modal.chainOpen.current).toBe(false);
+        }).pipe(Effect.provide(selectionLayer(core, switchChain, events)));
+      })
   );
 });
 

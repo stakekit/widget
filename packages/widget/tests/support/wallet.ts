@@ -5,6 +5,7 @@ import { mainnet } from "viem/chains";
 
 import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
 import type { WalletShare } from "../../src/features/wallet/index.ts";
+import { walletChoices } from "../../src/services/wallet/wallet-choices.ts";
 import type { Chain } from "../../src/services/wallet/wallet-descriptors.ts";
 import {
   disconnectedLedgerConnectorState,
@@ -53,7 +54,10 @@ export const walletShare = (
 ): WalletShare => ({
   ready: true,
   connection,
-  ledger: disconnectedLedgerConnectorState,
+  choices: walletChoices({
+    connection,
+    ledger: disconnectedLedgerConnectorState,
+  }),
   noEnabledNetworks: false,
   externalProviderChainsEnabled: true,
 });

@@ -19,7 +19,6 @@ import { WidgetConfigService } from "../config/widget-config.ts";
 import { WidgetPersistence } from "../persistence/widget-persistence.ts";
 import { ExternalProviderError } from "./external-provider.ts";
 import { areExternalProviderChainsEnabled } from "./internal/adapters/external-provider/index.ts";
-import { isLedgerLiveConnector } from "./internal/adapters/ledger/ledger-live-connector-meta.ts";
 import { SolanaPlatform } from "./internal/platform/solana-platform.ts";
 import { WagmiPlatform } from "./internal/platform/wagmi-platform.ts";
 import { WalletConnectPresentationPlatform } from "./internal/platform/wallet-connect-presentation.ts";
@@ -31,11 +30,11 @@ import {
 } from "./internal/runtime/bootstrap.ts";
 import { installExternalProviderSynchronization } from "./internal/runtime/external-provider-sync.ts";
 import { makeWalletLifecyclePolicy } from "./internal/runtime/lifecycle.ts";
+import { makeNetworkSelection } from "./internal/runtime/network-selection.ts";
 import type { WalletRoutingContext } from "./internal/runtime/router.ts";
 import {
   canRouteWalletPermit,
   routeWalletAccountSwitch,
-  routeWalletLedgerAccountRequest,
   routeWalletMessage,
   routeWalletPermit,
   routeWalletTransaction,
@@ -47,11 +46,6 @@ import {
   isWalletCancellation,
   isWalletRejection,
 } from "./wallet-cancellation.ts";
-import {
-  sameWalletCommandIdentity,
-  type WalletCommandIdentity,
-  walletCommandIdentity,
-} from "./wallet-command-identity.ts";
 import type {
   WalletConnectInput,
   WalletOwnerCheckedInput,
@@ -59,7 +53,6 @@ import type {
   WalletSignMessageInput,
   WalletSignPermitInput,
   WalletSwitchAccountInput,
-  WalletSwitchChainInput,
 } from "./wallet-commands.ts";
 import { isConnectorWithFilteredChains } from "./wallet-connectors.ts";
 import {
@@ -73,7 +66,6 @@ import {
   WalletNotAvailableError,
   WalletOwnerMismatchError,
   WalletRequestCancelledError,
-  type WalletRuntimeInvariantError,
   WalletSigningError,
 } from "./wallet-errors.ts";
 import { WalletModal, type WalletModalOpening } from "./wallet-modal.ts";
@@ -83,15 +75,6 @@ type ConnectRequest = Readonly<{
   readonly connector: ConnectorWithWalletDetails;
   readonly initialChain?: number | undefined;
 }>;
-
-type AddLedgerAccountInput = Readonly<{
-  readonly expected: WalletCommandIdentity;
-  readonly targetChain?: Chain;
-}>;
-
-type AddLedgerAccountOutcome =
-  | Readonly<{ readonly _tag: "Added" }>
-  | Readonly<{ readonly _tag: "RejectedStale" }>;
 
 /** Picker outcome of a failed connect: dismissal, missing wallet or failure. */
 const connectionFailure = (cause: unknown) => {
@@ -120,7 +103,6 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
   const modal = yield* WalletModal;
   const persistence = yield* WidgetPersistence;
   const storageCleanup = yield* WalletStorageCleanup;
-  const accountOperations = yield* makeScopedSerialOperations();
   const connectionOperations = yield* makeScopedSerialOperations();
   const connectionAttempt = yield* SubscriptionRef.make<
     Readonly<{
@@ -273,50 +255,7 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
   });
 
   return {
-    addLedgerAccount: Effect.fn("addLedgerAccount")(function* (
-      input: AddLedgerAccountInput
-    ): Effect.fn.Return<
-      AddLedgerAccountOutcome,
-      WalletIntegrationError | WalletRuntimeInvariantError
-    > {
-      return yield* accountOperations.run(
-        Effect.gen(function* () {
-          const before = yield* state.context;
-          const connection = before.state.connection;
-          if (
-            !sameWalletCommandIdentity(
-              input.expected,
-              walletCommandIdentity(connection)
-            ) ||
-            connection.status !== "connected" ||
-            !isLedgerLiveConnector(connection.connector)
-          ) {
-            return { _tag: "RejectedStale" } as const;
-          }
-
-          const connectorUid = connection.connector.uid;
-          const outcome = yield* routeWalletLedgerAccountRequest(
-            before.routing,
-            input.targetChain
-          );
-          if (outcome._tag === "RejectedUnavailable") {
-            return { _tag: "RejectedStale" } as const;
-          }
-
-          const after = yield* state.context;
-          if (
-            after.state.connection.status !== "connected" ||
-            !isLedgerLiveConnector(after.state.connection.connector) ||
-            after.state.connection.connector.uid !== connectorUid
-          ) {
-            return { _tag: "RejectedStale" } as const;
-          }
-
-          yield* modal.closeChain;
-          return { _tag: "Added" } as const;
-        })
-      );
-    }),
+    ...(yield* makeNetworkSelection(state)),
     connect: Effect.fn("connect")(function* (request: ConnectRequest) {
       const input = yield* connectionInput(request);
       const opening = yield* modal.connectOpen.opening;
@@ -434,13 +373,6 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
     ) {
       return yield* withContext((routing) =>
         routeWalletAccountSwitch(routing, input)
-      );
-    }),
-    switchChain: Effect.fn("switchChain")(function* (
-      input: WalletSwitchChainInput
-    ) {
-      return yield* withContext((routing) =>
-        routing.actions.switchChain(input)
       );
     }),
     /** The Wallet Runtime's chain metadata, independent of the connected account. */

@@ -10,12 +10,3 @@ export const isConnectorWithFilteredChains = (
   connector: Connector
 ): connector is Connector & ConnectorWithFilteredChains =>
   "$filteredChains" in connector && Stream.isStream(connector.$filteredChains);
-
-const connectorsWithoutDisconnect = new Set([
-  "externalProviderConnector",
-  "ledgerLive",
-  "safe",
-]);
-
-export const shouldShowDisconnect = (connector: Connector) =>
-  !connectorsWithoutDisconnect.has(connector.id);

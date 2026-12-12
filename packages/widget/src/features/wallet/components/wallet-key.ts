@@ -11,7 +11,7 @@ export const WalletShareSchema = opaque(
     Predicate.isObjectOrArray(value) &&
     "ready" in value &&
     "connection" in value &&
-    "ledger" in value
+    "choices" in value
 );
 
 /** The shared key of the wallet scope owner's `WalletShare`. */

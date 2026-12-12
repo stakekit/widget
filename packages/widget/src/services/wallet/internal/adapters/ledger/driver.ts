@@ -1,7 +1,7 @@
+import type { Account } from "@ledgerhq/wallet-api-client";
 import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
 
-import type { WalletSwitchAccountInput } from "../../../wallet-commands.ts";
 import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
@@ -74,7 +74,7 @@ export const makeLedgerWalletDriver = ({
 
       return yield* decodeWalletBroadcastResult(signedTx);
     }),
-  switchAccount: ({ account }: WalletSwitchAccountInput) =>
+  switchAccount: (account: Account) =>
     requireLedgerConnector(connector).pipe(
       Effect.flatMap((ledgerConnector) =>
         Effect.try({

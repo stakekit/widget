@@ -5,7 +5,7 @@ import { HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
 import {
-  AddLedgerAccount,
+  AddAccount,
   ConnectButton,
   ConnectWalletState,
   OpenConnectDialog,
@@ -46,12 +46,11 @@ describe("ConnectButton", () => {
         .toHaveText("Add account")
         .click(Locator.tag("button"))
         .expectExact(
-          AddLedgerAccount.make({
-            chain: ledgerPlaceholder.chain,
+          AddAccount.make({
             expected: walletCommandIdentity(ledgerPlaceholder),
           })
         )
-        .resolve(AddLedgerAccount, Component.noop);
+        .resolve(AddAccount, Component.noop);
     })
   );
 });

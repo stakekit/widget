@@ -51,9 +51,7 @@ describe("ChainModal", () => {
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, onTwoChains)
         .send(ChainModalMessage.ChoseChain({ chainId: avalanche.id }))
-        .expectExact(
-          SelectChain.make({ chain: avalanche, addLedgerAccount: false })
-        )
+        .expectExact(SelectChain.make({ chainId: avalanche.id }))
         .resolve(SelectChain, Component.noop)
         .send(ChainModalMessage.ChoseChain({ chainId: mainnet.id }))
         .expectExact(CloseChainDialog)
@@ -80,9 +78,7 @@ describe("ChainModal", () => {
         s.send(ChainModalMessage.CancelledLeave())
           .send(ChainModalMessage.ChoseChain({ chainId: avalanche.id }))
           .send(ChainModalMessage.ConfirmedLeave())
-          .expectExact(
-            SelectChain.make({ chain: avalanche, addLedgerAccount: false })
-          )
+          .expectExact(SelectChain.make({ chainId: avalanche.id }))
           .resolve(SelectChain, Component.noop);
         assert.isNull(s.model.held);
 
@@ -188,7 +184,7 @@ describe("WalletChainPicker", () => {
           )
           .send(WalletChainPickerMessage.ChoseChain({ chainId: avalanche.id }))
           .expectExact(
-            SelectChainHere.make({ chain: avalanche, addLedgerAccount: false })
+            SelectChainHere.make({ chainId: avalanche.id, intent: "Picker" })
           )
           .send(WalletChainPickerMessage.ChoseChain({ chainId: mainnet.id }))
           .emitted(WalletChainPickerEvents.Closed())

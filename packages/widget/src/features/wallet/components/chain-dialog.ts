@@ -12,8 +12,10 @@ import { TrackingService } from "../../../services/tracking/tracking-service.ts"
 import { trackEventDetail } from "../../../services/tracking/types.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { walletChainIcon } from "../../../services/wallet/wallet-chain-icons.ts";
-import { WalletChainSelection } from "../../../services/wallet/wallet-chain-selection.ts";
-import { shouldShowDisconnect } from "../../../services/wallet/wallet-connectors.ts";
+import {
+  WalletChainSelection,
+  WalletChainSelectionState,
+} from "../../../services/wallet/wallet-chain-selection.ts";
 import type { Chain } from "../../../services/wallet/wallet-descriptors.ts";
 import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
@@ -42,31 +44,6 @@ const ChainSchema = opaque(
     Predicate.isObjectOrArray(value) && "id" in value
 );
 
-/** A switch in flight or the last that failed; see `WalletChainSelection`. */
-const ChainSelection = Schema.Struct({
-  pendingChainId: Schema.optional(Schema.Number),
-  failedChainId: Schema.optional(Schema.Number),
-});
-
-type ChainSelection = typeof ChainSelection.Type;
-
-/**
- * The networks a connected wallet can pick, Ledger accounts' networks still
- * without an account last, and those networks' ids.
- */
-const pickableChains = ({ connection, ledger }: WalletShare) => {
-  const disabledChainIds = new Set(ledger.disabledChains.map(({ id }) => id));
-  return {
-    chains: [
-      ...connection.connectorChains.filter(
-        (chain) => !disabledChainIds.has(chain.id)
-      ),
-      ...ledger.disabledChains,
-    ],
-    disabledChainIds,
-  };
-};
-
 /**
  * The network picker (spec §6): the connected network, then the networks
  * and the testnets, filtered by name. It stays open while a chosen network
@@ -79,8 +56,8 @@ const chainSheet = <M>(
     open: boolean;
     chains: ReadonlyArray<Chain>;
     currentChainId: number | null;
-    disabledChainIds: ReadonlySet<number>;
-    selection: ChainSelection;
+    accountRequired: ReadonlySet<number> | undefined;
+    selection: typeof WalletChainSelectionState.Type;
     query: string;
     notice?: View.Content<M> | undefined;
     /** A button under the networks, such as disconnecting the wallet. */
@@ -135,7 +112,7 @@ const chainSheet = <M>(
       }),
       badges: badge === undefined ? undefined : [badge],
       subtitle:
-        options.disabledChainIds.has(chain.id) && !selected && !badge
+        options.accountRequired?.has(chain.id) && !selected && !badge
           ? t("chain_modal.disabled_chain_info")
           : undefined,
     };
@@ -204,12 +181,6 @@ export class CloseChainDialog extends Command.Service<CloseChainDialog>()(
   );
 }
 
-const SelectionArgs = {
-  chain: ChainSchema,
-  /** A Ledger network still without an account adds one. */
-  addLedgerAccount: Schema.Boolean,
-};
-
 /**
  * Selects a network in the header's network dialog: closing the dialog
  * interrupts it, a selection that lands closes the dialog.
@@ -217,35 +188,22 @@ const SelectionArgs = {
 export class SelectChain extends Command.Service<SelectChain>()(
   "@stakekit/widget/features/wallet/SelectChain",
   // The chain switch permit decides whether a repeated selection switches.
-  { args: SelectionArgs, mode: "concurrent" }
+  { args: { chainId: Schema.Number }, mode: "concurrent" }
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const selection = yield* WalletChainSelection;
-      const tracking = yield* TrackingService;
-      return (input) =>
-        (input.addLedgerAccount
-          ? tracking.trackEvent(trackEventDetail("Add ledger account clicked"))
-          : Effect.void
-        ).pipe(Effect.andThen(selection.select(input)), Effect.orDie);
-    })
+    Effect.map(
+      WalletChainSelection,
+      (selection) =>
+        ({ chainId }) =>
+          selection.select(chainId).pipe(Effect.orDie)
+    )
   );
 }
 
-/**
- * Selecting `chainId` in the header's network dialog, for `wallet`; null
- * for a network it cannot pick.
- */
-const selectionOf = (wallet: WalletShare, chainId: number) => {
-  const { chains, disabledChainIds } = pickableChains(wallet);
-  const chain = chains.find(({ id }) => id === chainId);
-  return chain === undefined
-    ? null
-    : SelectChain.make({
-        chain,
-        addLedgerAccount: disabledChainIds.has(chainId),
-      });
-};
+const selectionOf = (wallet: WalletShare, chainId: number) =>
+  wallet.choices.chains.some(({ id }) => id === chainId)
+    ? SelectChain.make({ chainId })
+    : null;
 
 /** Disconnects the wallet; the wallet service closes the network dialog. */
 export class DisconnectWallet extends Command.Service<DisconnectWallet>()(
@@ -268,7 +226,7 @@ const selectionStream = Stream.unwrap(
 
 export const ChainModalMessage = UiSchema.TaggedEnum({
   ChangedOpen: { open: Schema.Boolean },
-  ChangedSelection: { selection: ChainSelection },
+  ChangedSelection: { selection: WalletChainSelectionState },
   ChangedWallet: { chain: Schema.NullOr(ChainSchema) },
   ResolvedIcon: {
     chainId: Schema.Number,
@@ -309,7 +267,7 @@ const ChainModalNoDeps = Html.component({
      */
     following: Schema.Boolean,
     query: Schema.String,
-    selection: ChainSelection,
+    selection: WalletChainSelectionState,
     /** The connected network, when the wallet's connector offers it. */
     chain: Schema.NullOr(ChainSchema),
     /** The connected network's icon, once resolved. */
@@ -328,13 +286,8 @@ const ChainModalNoDeps = Html.component({
   reads: {
     wallet: {
       provider: WalletKey,
-      onChange: ({ connection }) =>
-        ChainModalMessage.ChangedWallet({
-          chain:
-            connection.connectorChains.find(
-              ({ id }) => id === connection.chain?.id
-            ) ?? null,
-        }),
+      onChange: ({ choices }) =>
+        ChainModalMessage.ChangedWallet({ chain: choices.currentChain }),
     },
     instance: WidgetInstanceKey,
   },
@@ -422,18 +375,13 @@ const ChainModalNoDeps = Html.component({
     ];
   },
   view: (h, model) => {
-    const wallet = h.reads.wallet;
-    const { connection } = wallet;
+    const { connection, choices } = h.reads.wallet;
     const { translator } = h.reads.instance;
     const { t } = translator;
     if (connection.network === null || connection.chain === null) {
       return Box(h);
     }
-    const currentChain = connection.connectorChains.find(
-      ({ id }) => id === connection.chain.id
-    );
-    const { chains, disabledChainIds } = pickableChains(wallet);
-    const wrongNetwork = currentChain === undefined;
+    const wrongNetwork = choices.currentChain === null;
     return Stack(h, { direction: "row" }).children(
       PickerTrigger(h, {
         size: h.props.size,
@@ -451,9 +399,9 @@ const ChainModalNoDeps = Html.component({
       chainSheet(h, {
         translator,
         open: model.open,
-        chains,
+        chains: choices.chains,
         currentChainId: connection.chain.id,
-        disabledChainIds,
+        accountRequired: choices.accountRequired,
         selection: model.selection,
         query: model.query,
         notice: wrongNetwork
@@ -463,9 +411,7 @@ const ChainModalNoDeps = Html.component({
             })
           : undefined,
         footer:
-          wrongNetwork &&
-          connection.connector !== null &&
-          shouldShowDisconnect(connection.connector)
+          wrongNetwork && choices.canDisconnect
             ? {
                 label: t("wallet_modal.disconnect"),
                 onPress: ChainModalMessage.PressedDisconnect(),
@@ -504,32 +450,25 @@ export const ChainModal = Component.provide(
  */
 export class SelectChainHere extends Command.Service<SelectChainHere>()(
   "@stakekit/widget/features/wallet/SelectChainHere",
-  { args: SelectionArgs, mode: "switch" }
+  {
+    args: {
+      chainId: Schema.Number,
+      intent: Schema.Literals(["Picker", "Recovery"]),
+    },
+    mode: "switch",
+  }
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const chainSelection = yield* WalletChainSelection;
-      const tracking = yield* TrackingService;
-      return (input) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            if (input.addLedgerAccount) {
-              yield* tracking.trackEvent(
-                trackEventDetail("Add ledger account clicked")
-              );
-            }
-            const handle = yield* chainSelection.openScoped;
-            yield* handle.select(input);
-            // The selection's failed state shows until the picker goes.
-            return yield* Effect.never;
-          })
-        ).pipe(Effect.orDie);
-    })
+    Effect.map(
+      WalletChainSelection,
+      (selection) => (request) =>
+        selection.selectScoped(request).pipe(Effect.orDie)
+    )
   );
 }
 
 export const WalletChainPickerMessage = UiSchema.TaggedEnum({
-  ChangedSelection: { selection: ChainSelection },
+  ChangedSelection: { selection: WalletChainSelectionState },
   ChangedQuery: { query: Schema.String },
   RequestedClose: {},
   ChoseChain: { chainId: Schema.Number },
@@ -548,7 +487,10 @@ export const WalletChainPickerEvents = UiSchema.TaggedEnum({
 const WalletChainPickerNoDeps = Html.component({
   name: "WalletChainPicker",
   props: Schema.Struct({ chains: Schema.Array(ChainSchema) }),
-  model: Schema.Struct({ query: Schema.String, selection: ChainSelection }),
+  model: Schema.Struct({
+    query: Schema.String,
+    selection: WalletChainSelectionState,
+  }),
   message: WalletChainPickerMessage,
   events: WalletChainPickerEvents,
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
@@ -562,13 +504,9 @@ const WalletChainPickerNoDeps = Html.component({
       if (chainId === $.reads.wallet.connection.chain?.id) {
         return $.emit(WalletChainPickerEvents.Closed());
       }
-      const chain = $.props.chains.find(({ id }) => id === chainId);
-      const disabled = $.reads.wallet.ledger.disabledChains.some(
-        ({ id }) => id === chainId
-      );
-      return chain === undefined
-        ? $.model
-        : $.run(SelectChainHere.make({ chain, addLedgerAccount: disabled }));
+      return $.props.chains.some(({ id }) => id === chainId)
+        ? $.run(SelectChainHere.make({ chainId, intent: "Picker" }))
+        : $.model;
     },
   },
   subscriptions: () => [
@@ -587,9 +525,7 @@ const WalletChainPickerNoDeps = Html.component({
       open: true,
       chains: h.props.chains,
       currentChainId: h.reads.wallet.connection.chain?.id ?? null,
-      disabledChainIds: new Set(
-        h.reads.wallet.ledger.disabledChains.map(({ id }) => id)
-      ),
+      accountRequired: h.reads.wallet.choices.accountRequired,
       selection: model.selection,
       query: model.query,
       onQuery: (query) => WalletChainPickerMessage.ChangedQuery({ query }),

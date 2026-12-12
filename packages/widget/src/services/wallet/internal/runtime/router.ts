@@ -2,6 +2,10 @@ import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
 
 import { isEvmWalletNetwork } from "../../../../domain/wallet/network.ts";
+import {
+  sameWalletCommandIdentity,
+  walletCommandIdentity,
+} from "../../wallet-command-identity.ts";
 import type {
   WalletSignBorrowTypedDataInput,
   WalletSignMessageInput,
@@ -235,26 +239,30 @@ export const routeWalletAccountSwitch = Effect.fn("routeWalletAccountSwitch")(
     const { ledgerState, state } = routing;
     if (
       state.status !== "connected" ||
-      state.connector.uid !== input.connector.uid
+      !sameWalletCommandIdentity(input.expected, walletCommandIdentity(state))
     ) {
       return yield* unavailable("account", state);
     }
+    const account = state.ledgerAccounts.find(
+      ({ address }) => address === input.address
+    );
+    if (!account) return yield* unavailable("account", state);
 
     return yield* makeLedgerWalletDriver({
       connector: state.connector,
       currentAccountId: ledgerState.currentAccountId,
-    }).switchAccount(input);
+    }).switchAccount(account);
   }
 );
 
 export const routeWalletLedgerAccountRequest = Effect.fn(
   "routeWalletLedgerAccountRequest"
-)(function* (routing: WalletRoutingContext, targetChain?: Chain) {
+)(function* (routing: WalletRoutingContext, targetChain: Chain) {
   const { state } = routing;
   if (state.status !== "connected" || !isLedgerLiveConnector(state.connector)) {
     return { _tag: "RejectedUnavailable" } as const;
   }
 
-  yield* state.connector.requestAndSwitchAccount(targetChain ?? state.chain);
+  yield* state.connector.requestAndSwitchAccount(targetChain);
   return { _tag: "Added" } as const;
 });

@@ -1,6 +1,7 @@
 import { Schema, Stream, Predicate } from "effect";
 import { Component, Subscription, UiSchema } from "effect/ui";
 
+import { walletChoices } from "../../../services/wallet/wallet-choices.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import {
   disconnectedLedgerConnectorState,
@@ -44,7 +45,10 @@ export const WalletState = Component.define({
   init: () => ({
     ready: false,
     connection: disconnectedNormalizedWalletState,
-    ledger: disconnectedLedgerConnectorState,
+    choices: walletChoices({
+      connection: disconnectedNormalizedWalletState,
+      ledger: disconnectedLedgerConnectorState,
+    }),
     noEnabledNetworks: false,
     externalProviderChainsEnabled: true,
   }),
@@ -53,7 +57,7 @@ export const WalletState = Component.define({
       $.evolve({
         ready: true,
         connection: state.connection,
-        ledger: state.ledger,
+        choices: walletChoices(state),
       }),
     ChangedExternalProviderChains: ($, { enabled }) =>
       $.evolve({ externalProviderChainsEnabled: enabled }),

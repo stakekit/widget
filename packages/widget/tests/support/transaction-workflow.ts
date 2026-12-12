@@ -53,7 +53,7 @@ export type ScriptedWallet = Partial<
     | "signPermit"
     | "signTypedData"
     | "signTransaction"
-    | "switchChain"
+    | "selectNetwork"
   >
 >;
 
@@ -64,7 +64,7 @@ export const makeScriptedWallet = Effect.fn("makeScriptedWallet")(function* (
 ) {
   const state = yield* SubscriptionRef.make(initialState);
   const service = WalletService.of({
-    addLedgerAccount: () => unexpected("addLedgerAccount"),
+    addAccount: () => unexpected("addAccount"),
     connect: () => unexpected("connect"),
     connectionAttempt: Effect.succeed({ _tag: "Idle" }),
     connectionAttempts: Stream.succeed({ _tag: "Idle" }),
@@ -82,7 +82,7 @@ export const makeScriptedWallet = Effect.fn("makeScriptedWallet")(function* (
     state: SubscriptionRef.get(state),
     states: SubscriptionRef.changes(state),
     switchAccount: () => unexpected("switchAccount"),
-    switchChain: () => unexpected("switchChain"),
+    selectNetwork: () => unexpected("selectNetwork"),
     getEvmChain: () => undefined,
     getEvmClient: () => unexpected("getEvmClient"),
     ...script,

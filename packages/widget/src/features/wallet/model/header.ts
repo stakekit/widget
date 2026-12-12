@@ -1,5 +1,4 @@
-import { shouldShowDisconnect } from "../../../services/wallet/wallet-connectors.ts";
-import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
+import type { WalletShare } from "./wallet-share.ts";
 
 /** Which wallet controls a Layout's header shows. */
 export type HeaderWalletControls = Readonly<{
@@ -26,7 +25,7 @@ export const headerWalletControls = ({
   configuration,
 }: Readonly<{
   placement: "row" | "tabs";
-  wallet: Readonly<{ ready: boolean; connection: NormalizedWalletState }>;
+  wallet: WalletShare;
   configuration: Readonly<{
     hideChainSelector: boolean;
     hideAccountAndChainSelector: boolean;
@@ -39,10 +38,7 @@ export const headerWalletControls = ({
     (connection.status === "connected" || connection.status === "connecting");
   // A connecting wallet without a network yet shows no pill.
   const onNetwork = active && connection.network !== null;
-  const disconnect =
-    onNetwork &&
-    connection.connector !== null &&
-    shouldShowDisconnect(connection.connector);
+  const disconnect = onNetwork && wallet.choices.canDisconnect;
   if (placement === "tabs" && configuration.hideAccountAndChainSelector) {
     return { network: false, account: false, disconnect: false };
   }

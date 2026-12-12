@@ -3,7 +3,6 @@ import { Html } from "effect/ui/html";
 
 import { Box, HostSlot } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
-import { walletChainState } from "../model/chain-state.ts";
 import { ChainModal } from "./chain-dialog.ts";
 import { WalletKey } from "./wallet-key.ts";
 
@@ -26,7 +25,7 @@ export const ChainPickerSlot = Html.component({
     const { configuration } = h.reads.instance;
     const shown =
       configuration.hostProfile.hidesHeaderWalletControl &&
-      walletChainState(h.reads.wallet.connection) !== null;
+      h.reads.wallet.choices.host !== null;
     return shown
       ? HostSlot(h, {
           name: "chain-picker",

@@ -163,7 +163,7 @@ describe("The Widget Instance's wallet", () => {
         expect.poll(() => connection()?.status).toBe("connected")
       );
 
-      yield* service.switchChain({ chainId: optimism.id });
+      yield* service.selectNetwork({ intent: "Host", chainId: optimism.id });
       yield* poll(() =>
         expect.poll(() => connection()?.chain?.id).toBe(optimism.id)
       );
