@@ -316,7 +316,7 @@ export const ActivityActionPageNoDeps = Html.component({
             owner: props.owner,
             continuation,
             trail: props.trail ?? null,
-            animateStages: props.placement === "pane",
+            placement: props.placement,
           },
         }),
     };

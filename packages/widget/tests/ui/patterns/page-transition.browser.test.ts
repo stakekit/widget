@@ -30,6 +30,16 @@ const nextPage = (root: Element) =>
 afterEach(() => emulateReducedMotion(""));
 
 describe("PaneTransition", () => {
+  it.live("updates automatic selections without leaving or entering", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(PaneTransitionCases.refresh);
+      byRole(root, "button", "Next page").click();
+      yield* nextFrames;
+      expect(pagesOf(root)).toEqual(["Positions"]);
+      expect(root.querySelector("[data-page]")?.getAnimations()).toEqual([]);
+    })
+  );
+
   it.live(
     "skips the first entrance and keeps the old pane until the latest destination can enter",
     () =>

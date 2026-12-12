@@ -15,7 +15,8 @@ const Mode = Schema.Literals(["wait", "sync"]);
 class PaneSnapshot<M, R> {
   constructor(
     readonly scope: string,
-    readonly content: View.Input<M, R>
+    readonly content: View.Input<M, R>,
+    readonly automatic: boolean
   ) {}
 
   // Only the same transition in the same parent can reuse a render: its
@@ -99,13 +100,15 @@ const PagePresence = Html.component({
   update: {
     ChangedPage: ($, { pageKey, previousPane }) => {
       const { entered, leaving } = $.model;
-      // Under reduced motion the next page swaps in at once.
-      if ($.reads.display?.reducedMotion === true) {
+      // Updating an automatic selection isn't navigation. Entering or
+      // leaving it via an explicit selection still transitions normally.
+      const refresh = previousPane?.automatic && $.props.pane?.automatic;
+      if (refresh || $.reads.display?.reducedMotion === true) {
         return $.set({
           entered: pageKey,
           leaving: [],
           previousPane: null,
-          navigated: true,
+          navigated: false,
         }).emit(TransitionEvents.ExitCompleted());
       }
       // A page coming back while it leaves stays and enters again.
@@ -231,13 +234,16 @@ export const PaneTransition = <M, R = never>(
     key = "pane",
     pageKey,
     content,
+    automatic = false,
   }: Readonly<{
     key?: string;
     pageKey: string;
     content: View.Input<M, R>;
+    /** A data-driven selection, e.g. the newest item in a feed. */
+    automatic?: boolean;
   }>
 ) => {
-  const pane = new PaneSnapshot<M, R>(h.id(key), content);
+  const pane = new PaneSnapshot<M, R>(h.id(key), content, automatic);
   return PagePresence(h, {
     key,
     props: { pageKey, mode: "wait", pane },

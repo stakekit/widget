@@ -95,6 +95,26 @@ describe("Borrow Flow Session", () => {
     })
   );
 
+  it.effect("ignores an action created for a Review that was replaced", () =>
+    Effect.gen(function* () {
+      const s = yield* flowAt(review);
+      s.send(BorrowFlowMessage.PressedConfirm())
+        .keepPending(CreateBorrowAction)
+        .send(BorrowFlowMessage.ChangedRoute({ route: positionReview }))
+        .resolve(CreateBorrowAction, created)
+        .expectNone();
+      assert.isNull(s.model.handoff);
+      assert.isFalse(s.model.confirming);
+      s.send(BorrowFlowMessage.PressedConfirm())
+        .expectExact(
+          CreateBorrowAction.make({ command: withdrawReview.command })
+        )
+        .resolve(CreateBorrowAction, created)
+        .expectExact(Router.Push)
+        .resolve(Router.Push, "navigated");
+    })
+  );
+
   it.effect("refuses another confirmation while the Handoff is held", () =>
     Effect.gen(function* () {
       const s = yield* flowAt(review);

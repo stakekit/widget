@@ -28,6 +28,7 @@ const Pages = Html.component({
   name: "PageTransitionCase",
   props: Schema.Struct({
     variant: Schema.Literals(["rise", "fade", "pane"]),
+    automatic: Schema.optional(Schema.Boolean),
     mode: Schema.Literals(["wait", "sync"]),
   }),
   model: Schema.Struct({ index: Schema.Number, exits: Schema.Number }),
@@ -49,6 +50,7 @@ const Pages = Html.component({
       h.props.variant === "pane"
         ? PaneTransition(h, {
             pageKey: String(index),
+            automatic: h.props.automatic === true,
             content: Card(h).children(
               Text(h, { variant: "heading", as: "h2" }).children(
                 pages[index % pages.length]
@@ -80,9 +82,13 @@ const navigation: Component.Props<typeof Pages> = {
   variant: "pane",
   mode: "wait",
 };
+const refresh: Component.Props<typeof Pages> = {
+  ...navigation,
+  automatic: true,
+};
 export const PaneTransitionCases = Case.make(
   Component.provide(Pages, [DisplayPreferences]),
-  { navigation: { props: navigation } }
+  { navigation: { props: navigation }, refresh: { props: refresh } }
 );
 
 export const PageTransitionCases = Case.make(

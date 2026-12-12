@@ -17,19 +17,19 @@ export const DashboardEarnPage = <M, R>(
     key,
     category,
     flow,
-    intake,
+    review,
     onTokensReady,
   }: Readonly<{
     key: string;
     category: YieldCategory | null;
     flow: View.Input<M, R>;
-    intake: EnterReviewIntake | null | undefined;
+    review: Readonly<{ intake: EnterReviewIntake | null }> | undefined;
     onTokensReady: M;
   }>
 ) =>
   EarnPage(h, {
     key,
-    props: { arrangement: "split", category, intake },
+    props: { arrangement: "split", category, review },
     slots: { flow },
     onEmit: { TokensReady: () => onTokensReady },
   });

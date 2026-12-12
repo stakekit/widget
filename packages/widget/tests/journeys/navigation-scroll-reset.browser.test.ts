@@ -5,37 +5,8 @@ import { setup } from "./staking-flow/setup.ts";
 import { mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
 
-type Frame = Readonly<{
-  readonly scrollY: number;
-  readonly showsEarn: boolean;
-}>;
-
-/** Every frame and scroll until `stop`: the window's scroll and the page. */
-const recordFrames = (root: ParentNode) => {
-  const frames: Frame[] = [];
-  const record = () =>
-    frames.push({
-      scrollY: window.scrollY,
-      showsEarn: root.querySelector('[data-testid="number-input"]') !== null,
-    });
-  const state = { recording: true };
-  const onFrame = () => {
-    record();
-    if (state.recording) requestAnimationFrame(onFrame);
-  };
-  requestAnimationFrame(onFrame);
-  window.addEventListener("scroll", record);
-  return {
-    frames,
-    stop: () => {
-      state.recording = false;
-      window.removeEventListener("scroll", record);
-    },
-  };
-};
-
 describe("Navigation scroll reset", () => {
-  it("scrolls the window to the top with Review, never showing Earn moved", async ({
+  it("keeps the window in place while Dashboard opens Review beside the details", async ({
     worker,
   }) => {
     // Shorter than the Dashboard, so the window scrolls.
@@ -55,18 +26,18 @@ describe("Navigation scroll reset", () => {
     await expect.poll(() => window.scrollY).toBeGreaterThan(0);
     const scrolledTo = window.scrollY;
 
-    const recording = recordFrames(app.root);
-    await userEvent.click(app.getByRole("button", { name: "Stake" }).last());
-    await expect
-      .element(app.getByRole("button", { exact: true, name: "Confirm" }))
-      .toBeInTheDocument();
-    await expect.poll(() => window.scrollY).toBe(0);
-    recording.stop();
-
-    expect(
-      recording.frames.filter(
-        (frame) => frame.showsEarn && frame.scrollY !== scrolledTo
-      )
-    ).toEqual([]);
+    const movements: number[] = [];
+    const record = () => movements.push(window.scrollY);
+    window.addEventListener("scroll", record);
+    try {
+      await userEvent.click(app.getByRole("button", { name: "Stake" }).last());
+      await expect
+        .element(app.getByRole("button", { exact: true, name: "Confirm" }))
+        .toBeInTheDocument();
+      expect(window.scrollY).toBe(scrolledTo);
+      expect(movements.filter((y) => y !== scrolledTo)).toEqual([]);
+    } finally {
+      window.removeEventListener("scroll", record);
+    }
   });
 });

@@ -199,6 +199,8 @@ const BorrowFlowModel = Schema.Struct({
   handoff: Schema.NullOr(Handoff(Schema.toType(Action))),
   nextHandoff: Schema.Number,
   state: Schema.NullOr(WorkflowStateSchema),
+  /** A different collateral can open another Review before creation returns. */
+  reviewId: Schema.Number,
   /** Review's action is being created: a second confirmation waits. */
   confirming: Schema.Boolean,
   /** Why the last confirmation failed, as Review explains it. */
@@ -219,7 +221,7 @@ type BorrowFlowModel = typeof BorrowFlowModel.Type;
 export const BorrowFlowMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: BorrowFlowRoute },
   PressedConfirm: {},
-  CreatedAction: { creation: ActionCreation },
+  CreatedAction: { reviewId: Schema.Number, creation: ActionCreation },
   NavigatedToSteps: { outcome: Router.Outcome },
   ChangedWorkflow: { state: WorkflowStateSchema },
   FailedExecution: {},
@@ -356,8 +358,10 @@ const arrive = (
     route,
     slowStep: null,
     leaving: null,
+    reviewId: model.reviewId + 1,
+    confirming: false,
     ...(page === "Review"
-      ? { confirming: false, failure: null, failed: false }
+      ? { failure: null, failed: false, gasTipOpen: false }
       : {}),
   };
   return { model: next, leave: leave || !ownsSession(owner, next) };
@@ -408,6 +412,7 @@ export const BorrowFlowNoDeps = Html.component({
       {
         route: $.props.route,
         ...startFlowSession(null),
+        reviewId: 0,
         confirming: false,
         failure: null,
         gasTipOpen: false,
@@ -446,11 +451,15 @@ export const BorrowFlowNoDeps = Html.component({
                 command: model.intake.review.command,
               }).pipe(
                 Command.map((creation) =>
-                  BorrowFlowMessage.CreatedAction({ creation })
+                  BorrowFlowMessage.CreatedAction({
+                    reviewId: model.reviewId,
+                    creation,
+                  })
                 )
               )
             );
       case "CreatedAction": {
+        if (message.reviewId !== model.reviewId) return model;
         const { creation } = message;
         if (creation._tag !== "Created") {
           return $.evolve({ confirming: false, failure: creation });

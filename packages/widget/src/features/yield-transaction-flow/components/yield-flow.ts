@@ -473,8 +473,8 @@ const YieldFlowProps = Schema.Struct({
    * page around the flow gives one; none, and the shell offers Back.
    */
   trail: Schema.optional(Schema.NullOr(TransactionFlowTrail)),
-  /** The flow changes stages inside a persistent pane. */
-  animateStages: Schema.optional(Schema.Boolean),
+  /** A pane owns the whole receipt and transitions between stages in place. */
+  placement: Schema.optional(Schema.Literals(["page", "pane"])),
 });
 type YieldFlowProps = typeof YieldFlowProps.Type;
 
@@ -535,7 +535,7 @@ export const YieldFlowNoDeps = Html.component({
         // A different action replaces the entire pane. Its route must not
         // advance the outgoing action's Session or animate a second exit.
         if (
-          $.props.animateStages &&
+          $.props.placement === "pane" &&
           pageOf(route) !== "Outside" &&
           continuedActionOf(route)?.actionId !==
             continuedActionOf($.model.shown)?.actionId
@@ -819,7 +819,8 @@ export const YieldFlowNoDeps = Html.component({
     const { instance, wallet } = h.reads;
     const { configuration, translator } = instance;
     const { t } = translator;
-    if (model.finishing && !h.props.animateStages) return PageContainer(h);
+    const pane = h.props.placement === "pane";
+    if (model.finishing && !pane) return PageContainer(h);
     const trail = h.props.trail ?? null;
     const header = (
       page: "Review" | "Steps" | "Complete",
@@ -835,13 +836,13 @@ export const YieldFlowNoDeps = Html.component({
       );
     const pageKey = pageOf(model.shown);
     const stage = <R>(content: View.Content<YieldFlowMessage, R>) =>
-      h.props.animateStages ? PaneTransition(h, { pageKey, content }) : content;
+      pane ? PaneTransition(h, { pageKey, content }) : content;
     switch (pageKey) {
       case "Review": {
         const { intake } = model;
         if (intake === null || h.props.owner === null) {
           return stage(
-            h.props.animateStages && model.shown._tag === "ActivityAction"
+            pane && model.shown._tag === "ActivityAction"
               ? ReceiptPane(h, { receipt: h.slots.receipt })
               : PageContainer(h)
           );
@@ -865,7 +866,7 @@ export const YieldFlowNoDeps = Html.component({
               translator,
             })
           );
-          return h.props.animateStages
+          return pane
             ? stage(ReceiptPane(h, { receipt: h.slots.receipt, actions }))
             : actions;
         }

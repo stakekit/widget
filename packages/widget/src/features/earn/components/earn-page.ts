@@ -577,6 +577,18 @@ const entrySimulations = perContext((current) =>
 );
 
 /**
+ * Estimates belong to the form. The flow validates its own submitted selection.
+ */
+const simulationArgs = (
+  current: Current & { readonly props: { readonly review?: unknown } },
+  kind: "fee" | "reserve"
+) => {
+  if (current.props.review !== undefined) return undefined;
+  const command = entrySimulations(current)[kind];
+  return command ? { command, intent: "enter" as const } : undefined;
+};
+
+/**
  * A token sheet row: the token, its funded balance and its yields. Each
  * token draws its row once, so neither typing an amount nor a search formats
  * a row again.
@@ -939,8 +951,12 @@ export const EarnPageNoDeps = Html.component({
     arrangement: Schema.Literals(["stacked", "split"]),
     /** A Yield Category the user chose to open Earn on, selected on mount. */
     category: Schema.NullOr(YieldCategorySchema),
-    /** Absent on the form, null on a flow opened without an intake. */
-    intake: Schema.optional(Schema.NullOr(Schema.toType(EnterReviewIntake))),
+    /** The submitted selection through the flow; a reload can lack the intake. */
+    review: Schema.optional(
+      Schema.Struct({
+        intake: Schema.NullOr(Schema.toType(EnterReviewIntake)),
+      })
+    ),
   }),
   slots: ["flow"],
   model: EarnPageModel,
@@ -1121,17 +1137,13 @@ export const EarnPageNoDeps = Html.component({
     feeSimulation: {
       query: ActionSimulation,
       args: (current) => {
-        if (current.props.intake !== undefined) return undefined;
-        const command = entrySimulations(current).fee;
-        return command ? { command, intent: "enter" as const } : undefined;
+        return simulationArgs(current, "fee");
       },
     },
     reserveSimulation: {
       query: ActionSimulation,
       args: (current) => {
-        if (current.props.intake !== undefined) return undefined;
-        const command = entrySimulations(current).reserve;
-        return command ? { command, intent: "enter" as const } : undefined;
+        return simulationArgs(current, "reserve");
       },
     },
     // The validator sheet's search, a pause after typing stops.
@@ -1481,7 +1493,7 @@ export const EarnPageNoDeps = Html.component({
     }
   },
   subscriptions: ({ props }) => [
-    props.intake === undefined && trackPage("Earn"),
+    props.review === undefined && trackPage("Earn"),
     props.category !== null &&
       Subscription.make("category", props.category, (category) =>
         Stream.make(Msg.RequestedCategory({ category }))
@@ -1504,7 +1516,7 @@ export const EarnPageNoDeps = Html.component({
     const locale = translator.language;
     const { earnPresentation } = configuration.hostProfile;
     const split = h.props.arrangement === "split";
-    const { intake } = h.props;
+    const { review } = h.props;
     const selectionPane = <P, S, B = never, T = never>(parts: {
       primary: View.Input<typeof Msg.Type, P>;
       secondary: View.Input<typeof Msg.Type, S>;
@@ -1516,19 +1528,19 @@ export const EarnPageNoDeps = Html.component({
         SplitView(h, {
           secondaryLabel: t("split_view.details"),
           primary: PaneTransition(h, {
-            pageKey: intake === undefined ? "entry" : "flow",
+            pageKey: review === undefined ? "entry" : "flow",
             content: parts.primary,
           }),
           secondary: parts.secondary,
         }).key("split"),
         parts.sheet
       );
-    if (intake !== undefined) {
+    if (review !== undefined) {
       return selectionPane({
         primary: Stack(h, { gap: 8, grow: true }).children(h.slots.flow),
         secondary: EarnPaneDetails(h, {
           key: "selection",
-          props: { intake },
+          props: { intake: review.intake },
         }),
       });
     }

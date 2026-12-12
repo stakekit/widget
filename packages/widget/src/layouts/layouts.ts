@@ -374,7 +374,7 @@ const yieldFlowPage = <M>(
       route: flowRoute,
       owner,
       trail: pane?.trail ?? null,
-      animateStages: pane !== undefined,
+      placement: pane === undefined ? "page" : "pane",
     },
   });
 };
@@ -835,7 +835,7 @@ const dashboardEarnPage = (
   DashboardEarnPage(h, {
     key: "earn-form",
     category: route._tag === "Earn" ? (route.search.category ?? null) : null,
-    intake: route._tag === "Earn" ? undefined : intake,
+    review: route._tag === "Earn" ? undefined : { intake },
     flow: yieldFlowPage(h, pageOptions, leavingFlow ?? route, owner, { trail }),
     onTokensReady: DashboardMessage.EarnTokensReady(),
   });
@@ -952,7 +952,8 @@ export const DashboardLayoutNoDeps = Html.component({
     earnVisit: Schema.Number,
     /** What the Earn flow's Review started from, for its details. */
     earnFlowIntake: Schema.NullOr(Schema.toType(EnterReviewIntake)),
-    /** The departing flow's slot is placed until its pane has faded out. */
+    /** The previous route supplies the flow slot during Back's exit.
+     * The outlet unmounts on exit; the next navigation drops the route. */
     leavingFlow: Schema.NullOr(DashboardRoute),
     /** Manage's positions with an action to take, for its tab. */
     pendingActionsCount: Schema.Number,
@@ -1053,12 +1054,11 @@ export const DashboardLayoutNoDeps = Html.component({
             ? (route.search.intake ?? null)
             : $.model.earnFlowIntake,
       });
-      const scrolled = change.scrollNow
-        ? next.run(ScrollToTop.make().pipe(Command.asNoop))
-        : next;
+      // Split navigation changes only one pane. Moving the host window
+      // would also move the pane that stayed, especially when stacked.
       return change.leftEarn
-        ? scrolled.send(MountAnimationKey, completedMountAnimationStep("all"))
-        : scrolled;
+        ? next.send(MountAnimationKey, completedMountAnimationStep("all"))
+        : next;
     },
     ChangedWallet: ($, { scope }) => {
       const guard = guardWalletScope(

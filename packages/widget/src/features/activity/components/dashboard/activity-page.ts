@@ -70,6 +70,7 @@ export const DashboardActivityPage = Html.component({
       const key = actionKey(shown.target);
       return PaneTransition(h, {
         pageKey: key,
+        automatic: action === null,
         content: Stack(h, { grow: true })
           .attr(
             "data-testid",

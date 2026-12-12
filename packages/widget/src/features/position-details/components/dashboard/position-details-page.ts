@@ -71,21 +71,22 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
     // gap between the right side's cards.
     const pane = () => Stack(h, { grow: true, gap: 16 });
 
+    const actionsPane = () =>
+      PaneTransition(h, {
+        pageKey: flowActive ? "flow" : "actions",
+        content: pane().children(
+          ...head,
+          Stack(h, { grow: true, gap: 32, justify: "between" }).children(
+            flowActive
+              ? h.slots.flow
+              : positionActionsOf(h, h.props, model, h.reads.wallet, "pane")
+          )
+        ),
+      });
+
     return SplitView(h, {
       secondaryLabel: t("split_view.details"),
-      primary: showsActions
-        ? PaneTransition(h, {
-            pageKey: flowActive ? "flow" : "actions",
-            content: pane().children(
-              ...head,
-              Stack(h, { grow: true, gap: 32, justify: "between" }).children(
-                flowActive
-                  ? h.slots.flow
-                  : positionActionsOf(h, h.props, model, h.reads.wallet, "pane")
-              )
-            ),
-          })
-        : undefined,
+      primary: showsActions ? actionsPane() : undefined,
       secondary: pane().children(
         ...(showsActions ? [] : head),
         sources.page._tag === "Failed"
