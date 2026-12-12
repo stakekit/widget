@@ -3,8 +3,10 @@ import type { KnipConfig } from "knip";
 export default {
   entry: [
     "vite/*.ts!",
+    // `@stakekit/widget/react`: declarations only, so no build entry reads it.
+    "src/react.ts!",
     "tests/**/*.test.ts",
-    "tests/package-types/*.ts",
+    "tests/package-types/*.{ts,tsx}",
     // Copied with the journeys (02); the Query and Play tests of later issues
     // read the rest of them.
     "tests/fixtures/*.ts",

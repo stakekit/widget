@@ -1156,7 +1156,7 @@ export const EarnPageNoDeps = Html.component({
         if (amount === null) return $.model;
         return changeIntent((intent) =>
           setMaxAmount(intent, amount.toString(10))
-        ).run(trackEvent("earnPageMaxClicked"));
+        ).run(trackEvent("Earn page max clicked"));
       }
       case "PressedMin": {
         const entry = entryOf(current);
@@ -1164,7 +1164,7 @@ export const EarnPageNoDeps = Html.component({
         if (!entry.canFillMin || amount === null) return $.model;
         return changeIntent((intent) =>
           setAmount(intent, amount.toString(10))
-        ).run(trackEvent("earnPageMinClicked"));
+        ).run(trackEvent("Earn page min clicked"));
       }
       case "ToggledBalancePrecision":
         return $.evolve({ balanceExpanded: !$.model.balanceExpanded });
@@ -1182,14 +1182,14 @@ export const EarnPageNoDeps = Html.component({
           validatorsViewMore: false,
         });
         return $.model.sheet === "validator"
-          ? closed.run(trackEvent("selectValidatorModalClosed"))
+          ? closed.run(trackEvent("Select validator modal closed"))
           : closed;
       }
       case "SearchedValidator":
         return $.evolve({ validatorSearch: message.value });
       case "PressedViewAllValidators": {
         const viewed = $.evolve({ validatorsViewMore: true }).run(
-          trackEvent("selectValidatorViewMoreClicked")
+          trackEvent("Select validator view more clicked")
         );
         return validatorSheetOf(current).pages === "directory"
           ? viewed.loadMore("directoryValidators")
@@ -1223,7 +1223,7 @@ export const EarnPageNoDeps = Html.component({
             validator,
           })
         ).run(
-          trackEvent("validatorSelected", {
+          trackEvent("Validator selected", {
             validatorName: validator.name,
             validatorAddress: validator.address,
           })
@@ -1233,7 +1233,7 @@ export const EarnPageNoDeps = Html.component({
           ? changed
           : changed
               .evolve({ sheet: null, validatorsViewMore: false })
-              .run(trackEvent("selectValidatorModalClosed"));
+              .run(trackEvent("Select validator modal closed"));
       }
       case "RemovedValidator": {
         const { view } = resolved(current);
@@ -1249,7 +1249,7 @@ export const EarnPageNoDeps = Html.component({
             validatorKey: validator.key,
           })
         ).run(
-          trackEvent("validatorRemoved", {
+          trackEvent("Validator removed", {
             validatorName: validator.name,
             validatorAddress: validator.address,
           })
@@ -1285,7 +1285,7 @@ export const EarnPageNoDeps = Html.component({
         const key = tokenString(option.token);
         return changeIntent((intent) => selectToken(intent, key))
           .evolve({ sheet: null })
-          .run(trackEvent("tokenSelected", { token: option.token.symbol }));
+          .run(trackEvent("Token selected", { token: option.token.symbol }));
       }
       case "SelectedYield": {
         const item = resolved(current).view.resources.yields.items.find(
@@ -1433,7 +1433,7 @@ export const EarnPageNoDeps = Html.component({
     }
   },
   subscriptions: ({ props }) => [
-    trackPage("earn"),
+    trackPage("Earn"),
     props.category !== null &&
       Subscription.make("category", props.category, (category) =>
         Stream.make(Msg.RequestedCategory({ category }))
@@ -2660,9 +2660,9 @@ export const EarnPageNoDeps = Html.component({
 
 /** What opening each sheet reports; the provider sheet reports nothing. */
 const sheetOpenedEvents = {
-  token: "selectTokenModalOpened",
-  yield: "selectYieldModalOpened",
-  validator: "selectValidatorModalOpened",
+  token: "Select token modal opened",
+  yield: "Select yield modal opened",
+  validator: "Select validator modal opened",
   provider: null,
 } as const satisfies Record<typeof Sheet.Type, string | null>;
 

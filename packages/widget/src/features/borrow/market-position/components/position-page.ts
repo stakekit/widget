@@ -573,7 +573,7 @@ export const BorrowPositionPageNoDeps = Html.component({
       }
     }
   },
-  subscriptions: () => [trackPage("positionDetails")],
+  subscriptions: () => [trackPage("Position details")],
   view: (h, model) => {
     const { configuration, translator } = h.reads.instance;
     const { t } = translator;

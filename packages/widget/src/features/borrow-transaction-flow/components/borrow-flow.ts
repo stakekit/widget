@@ -561,7 +561,7 @@ export const BorrowFlowNoDeps = Html.component({
               )
             );
       case "PressedTerms":
-        return $.run(trackEvent("termsClicked"));
+        return $.run(trackEvent("Terms clicked"));
       case "ToggledGasTip":
         return $.evolve({ gasTipOpen: message.open });
     }
@@ -618,8 +618,8 @@ export const BorrowFlowNoDeps = Html.component({
         slowStepSubscription(getInFlightTransactionStepId(rows), (stepId) =>
           BorrowFlowMessage.WentSlow({ stepId })
         ),
-      page === "Review" && trackPage("borrowReview"),
-      page === "Steps" && trackPage("borrowSteps"),
+      page === "Review" && trackPage("Borrow review"),
+      page === "Steps" && trackPage("Borrow steps"),
     ];
   },
   view: (h, model) => {

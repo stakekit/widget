@@ -58,7 +58,7 @@ export type SKYieldProviderOrder = Partial<
  * Each top-level string, boolean or enum also has a kebab-case attribute
  * (`apiKey` is `api-key`). Writes within one task are checked together.
  */
-export type YieldWidgetConfiguration = {
+type ConfigurationFields = {
   /** StakeKit API key. Read at mount; replace the element to change it. */
   apiKey: string;
   /** StakeKit API base URL. Read at mount; replace the element to change it. */
@@ -186,3 +186,59 @@ export type YieldWidgetConfiguration = {
   /** Host integration preset. Defaults to `"default"`. */
   variant?: SKHostVariant;
 };
+
+type BorrowMode =
+  | { borrowEnabled?: false }
+  | {
+      borrowEnabled: true;
+      layout: "dashboard";
+      yieldGrouping?: "category";
+      externalProviders?: SKBorrowExternalProviders;
+    };
+
+type WalletMode =
+  | { externalProviders?: never }
+  | {
+      variant?: Exclude<SKHostVariant, "finery">;
+      institutionalWallets?: false;
+    };
+
+/** Complete Host Configuration. Borrow and wallet choices are checked together. */
+export type YieldWidgetConfiguration = ConfigurationFields &
+  BorrowMode &
+  WalletMode;
+
+/** These fields are captured once per Widget Instance (ADR 0004). */
+export const mountFixedFields = [
+  "apiKey",
+  "baseUrl",
+  "borrowApiUrl",
+  "borrowEnabled",
+  "yieldsApiUrl",
+] as const satisfies ReadonlyArray<keyof ConfigurationFields>;
+
+export const walletTopologyFields = [
+  "chainIconMapping",
+  "disableInjectedProviderDiscovery",
+  "institutionalWallets",
+  "isSafe",
+  "mapWalletFn",
+  "tonConnectManifestUrl",
+  "walletPolicy",
+] as const satisfies ReadonlyArray<keyof ConfigurationFields>;
+
+type FixedField =
+  | (typeof mountFixedFields)[number]
+  | (typeof walletTopologyFields)[number];
+
+/**
+ * A patch of live fields. Explicit `undefined` unsets an option. An existing
+ * host wallet can be replaced, not added or removed.
+ */
+export type YieldWidgetUpdate = {
+  [
+    Key in Exclude<keyof ConfigurationFields, FixedField | "externalProviders">
+  ]?: ConfigurationFields[Key] | undefined;
+} & {
+  externalProviders?: SKExternalProviders | SKBorrowExternalProviders;
+} & Partial<Record<FixedField, never>>;

@@ -313,7 +313,7 @@ export const positionDetailsPageSubscriptions =
     );
     return [
       yieldName !== undefined &&
-        trackPageOf("positionDetails", props.integrationId, {
+        trackPageOf(props.integrationId, "Position details", {
           yield: yieldName,
         }),
       Subscription.make("clock", clockInterval, (interval) =>

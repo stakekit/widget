@@ -26,6 +26,10 @@ export const declarationSpecifiers = (
     ) {
       specifiers.add(node.moduleSpecifier.text);
     }
+    // A module augmentation depends on its target just like a type import.
+    if (ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name)) {
+      specifiers.add(node.name.text);
+    }
     if (
       ts.isImportTypeNode(node) &&
       ts.isLiteralTypeNode(node.argument) &&

@@ -321,7 +321,7 @@ export const BorrowEntryPageNoDeps = Html.component({
           type: "collateralAmount/set",
           amount: current.projection.collateralMaxAmount,
         }).run(
-          trackEvent("borrowPageMaxClicked", {
+          trackEvent("Borrow page max clicked", {
             collateralTokenAddress:
               current.selectedCollateralToken?.token.address,
             collateralTokenSymbol:
@@ -343,7 +343,7 @@ export const BorrowEntryPageNoDeps = Html.component({
         return changeForm({ type: "market/select", marketId: message.marketId })
           .evolve({ sheet: null, query: "" })
           .run(
-            trackEvent("borrowMarketSelected", { marketId: message.marketId })
+            trackEvent("Borrow market selected", { marketId: message.marketId })
           );
       case "ChoseCollateral": {
         const current = view();
@@ -360,7 +360,7 @@ export const BorrowEntryPageNoDeps = Html.component({
         })
           .evolve({ sheet: null, query: "" })
           .run(
-            trackEvent("borrowCollateralSelected", {
+            trackEvent("Borrow collateral selected", {
               collateralTokenAddress: collateralToken.token.address,
               collateralTokenSymbol: collateralToken.token.symbol,
               marketId: current.selectedMarket?.id,
@@ -429,7 +429,7 @@ export const BorrowEntryPageNoDeps = Html.component({
           ).pipe(Command.asNoop)
         ).run(
           trackEvent(
-            "borrowReviewClicked",
+            "Borrow review clicked",
             getBorrowReviewTrackingProperties(preparation.review)
           )
         );
@@ -439,7 +439,7 @@ export const BorrowEntryPageNoDeps = Html.component({
     }
   },
   // The form's page view; a flow reports its own pages.
-  subscriptions: ({ props }) => [props.flow === null && trackPage("borrow")],
+  subscriptions: ({ props }) => [props.flow === null && trackPage("Borrow")],
   view: (h, model) => {
     const { instance, wallet } = h.reads;
     const { configuration, translator } = instance;

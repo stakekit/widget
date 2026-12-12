@@ -27,8 +27,13 @@
     "./define": {
       "types": "./dist/types/define.d.ts",
       "default": "./dist/yield-widget.js"
-    }
+    },
+    "./react": {
+      "types": "./dist/types/react.d.ts"
+    },
+    "./custom-elements.json": "./dist/custom-elements.json"
   },
+  "customElements": "./dist/custom-elements.json",
   "files": [
     "dist",
     "MIGRATION.md",
@@ -46,7 +51,7 @@
     "gen:yield-providers": "tsx scripts/yield-providers/generate-yield-provider-ids.ts",
     "build": "rm -rf dist && pnpm build:package && pnpm build:types && pnpm check:stylex-css && pnpm check:bundle-size && pnpm check:package-types && pnpm check:host-bundlers && pnpm build:website",
     "build:package": "vite build -c vite/vite.config.package.ts",
-    "build:types": "tsx scripts/declarations/emit-declarations.ts",
+    "build:types": "tsx scripts/declarations/emit-declarations.ts && tsx scripts/custom-elements/emit-custom-elements-manifest.ts",
     "build:website": "vite build -c vite/vite.config.playground.ts",
     "check:stylex-css": "tsx scripts/styles/check-stylex-css.ts",
     "check:bundle-size": "tsx scripts/bundle-size/check-entry-size.ts",

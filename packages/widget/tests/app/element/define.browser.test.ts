@@ -18,7 +18,7 @@ describe("defineYieldWidget", () => {
     );
     element.setAttribute("language", "fr");
     // Own properties of the element before its upgrade.
-    element.apiKey = "key";
+    element.config = { apiKey: "key", language: "fr", layout: "compact" };
     element.layout = "dashboard";
     document.body.append(element);
     expect(element.shadowRoot).toBeNull();
@@ -33,6 +33,7 @@ describe("defineYieldWidget", () => {
     expect(
       root?.querySelector<HTMLElement>("[part~=frame]")?.dataset.layout
     ).toBe("Dashboard");
+    expect(Object.hasOwn(element, "config")).toBe(false);
     expect(Object.hasOwn(element, "layout")).toBe(false);
     expect(element.layout).toBe("dashboard");
     expect(events).toEqual([]);

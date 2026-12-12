@@ -518,11 +518,11 @@ export const CompactLayoutNoDeps = Html.component({
       $.send(MountAnimationKey, completedMountAnimationStep("earnPage")),
     EarnTokensReady: ($) => $.evolve({ earnTokensReady: true }),
     SelectedTab: ($, { tab }) =>
-      $.run(trackEvent("tabClicked", { selected: tab })).run(
+      $.run(trackEvent("Tab clicked", { selected: tab })).run(
         Router.push(CompactRoute, tabRoutes[tab]).pipe(Command.asNoop)
       ),
     PressedBack: ($) =>
-      $.run(trackEvent("backClicked")).run(
+      $.run(trackEvent("Back clicked")).run(
         Router.Back.make().pipe(Command.asNoop)
       ),
     ExitedPages: ($) => {
@@ -1036,7 +1036,7 @@ export const DashboardLayoutNoDeps = Html.component({
         : left;
     },
     SelectedTab: ($, { tab }) =>
-      $.run(trackEvent("tabClicked", { selected: tab })).run(
+      $.run(trackEvent("Tab clicked", { selected: tab })).run(
         Router.push(
           DashboardRoute,
           isSection(tab)

@@ -13,6 +13,7 @@ import {
 import { WalletKey } from "../../../../src/features/wallet/components/wallet-key.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { walletCommandIdentity } from "../../../../src/services/wallet/wallet-command-identity.ts";
+import { decliningHostWallet } from "../../../support/host-wallet.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
@@ -81,7 +82,7 @@ describe("ConnectWalletState", () => {
           externalProviders: {
             type: "generic",
             currentAddress: "0x0000000000000000000000000000000000000001",
-            provider: {},
+            provider: decliningHostWallet,
           },
         })
       )

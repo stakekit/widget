@@ -26,14 +26,14 @@ const share: Effect.Effect<WidgetInstanceShare> = Effect.map(
 );
 
 const tracked = (
-  event: "termsModalOpened" | "termsModalAccepted" | "termsModalDeclined"
-) => TrackEvent.make({ event, properties: undefined });
+  event: "Terms modal opened" | "Terms modal accepted" | "Terms modal declined"
+) => TrackEvent.make({ detail: { event, properties: {} } });
 
 /** The dialog as it opens: "Terms modal opened" recorded. */
 const opened = Effect.gen(function* () {
   const s = yield* Story.make(TermsDialog, {});
   s.shared(WidgetInstanceKey, yield* share)
-    .expectExact(tracked("termsModalOpened"))
+    .expectExact(tracked("Terms modal opened"))
     .resolve(TrackEvent, Component.noop);
   assert.deepStrictEqual(s.pending, []);
   return s;
@@ -52,7 +52,7 @@ describe("TermsDialog", () => {
         s.send({ _tag: "ToggledAgreement", agreed: true });
         assert.isTrue(s.model.agreed);
         s.send({ _tag: "PressedAccept" })
-          .expectExact(tracked("termsModalAccepted"), AcknowledgeTerms.make())
+          .expectExact(tracked("Terms modal accepted"), AcknowledgeTerms.make())
           .resolve(TrackEvent, Component.noop)
           .resolve(AcknowledgeTerms, Component.noop);
         assert.deepStrictEqual(s.pending, []);
@@ -64,7 +64,7 @@ describe("TermsDialog", () => {
       const s = yield* opened;
 
       s.send({ _tag: "RequestedClose" })
-        .expectExact(tracked("termsModalDeclined"), AcknowledgeTerms.make())
+        .expectExact(tracked("Terms modal declined"), AcknowledgeTerms.make())
         .resolve(TrackEvent, Component.noop)
         .resolve(AcknowledgeTerms, Component.noop);
       assert.deepStrictEqual(s.pending, []);

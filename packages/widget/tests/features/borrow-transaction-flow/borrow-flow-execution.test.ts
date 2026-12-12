@@ -58,7 +58,7 @@ describe("Borrow flow", () => {
             yield* fillForm(play);
             yield* play.click(reviewBorrow);
             yield* play.expect(confirm).toHaveCount(1);
-            assert.include(yield* tracked, "borrowReviewClicked");
+            assert.include(yield* tracked, "Borrow review clicked");
 
             // While the action is created, Confirm waits (the Session's
             // rule refusing a second confirmation is its Story's).

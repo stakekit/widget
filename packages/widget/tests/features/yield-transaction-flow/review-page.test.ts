@@ -134,8 +134,10 @@ describe("Yield Review", () => {
 
         s.send(ReviewMessage.PressedConfirm()).expectExact(
           TrackEvent.make({
-            event: "unstakeClicked",
-            properties: { yieldId: stake.id, amount: "1.5" },
+            detail: {
+              event: "Unstake clicked",
+              properties: { yieldId: stake.id, amount: "1.5" },
+            },
           })
         );
         s.emitted(

@@ -1,57 +1,26 @@
 import type {
-  SKTrackEvent,
-  SKTrackPage,
-  YieldWidgetConfiguration,
-} from "./types.js";
+  ConfigurationIssue,
+  HostEventDetails,
+} from "../domain/host-events/contract.js";
+import type { YieldWidgetConfiguration, YieldWidgetUpdate } from "./types.js";
 
 /** A Host Configuration value the widget ignored, rejected or dropped. */
-export type YieldWidgetConfigurationIssue = {
-  /** The field, dotted for a nested value (`appearance.colors.light.accent`). */
-  readonly path: string;
-  readonly message: string;
-};
+export type YieldWidgetConfigurationIssue = ConfigurationIssue;
 
 /** The help content `openHelp` shows. */
 export type YieldWidgetHelpType = "getInTouch" | "whatIsStakeKit";
 
 /**
- * The events `<yield-widget>` dispatches, by name. Each is a `CustomEvent`
- * that bubbles and crosses shadow roots.
+ * The events `<yield-widget>` dispatches, by name, each a `CustomEvent` with
+ * the `detail` the widget dispatches it with. Each bubbles and crosses shadow
+ * roots. Narrow `yield-track` on `detail.event`, and `yield-page-view` on
+ * `detail.page`, to read their `properties`.
  */
-export interface YieldWidgetEventMap {
-  /** A tracked widget event, with today's display names. */
-  "yield-track": CustomEvent<{
-    readonly event: SKTrackEvent;
-    readonly properties: Readonly<Record<string, unknown>>;
-  }>;
-  /** A tracked widget page. */
-  "yield-page-view": CustomEvent<{
-    readonly page: SKTrackPage;
-    readonly properties: Readonly<Record<string, unknown>>;
-  }>;
-  /** The initial mount animation finished. */
-  "yield-mount-animation-complete": CustomEvent<null>;
-  /**
-   * The chain the connected wallet is on and the chains it can switch to, for
-   * a host picker in the `chain-picker` slot. Dispatched when either changes.
-   */
-  "yield-chain-state": CustomEvent<{
-    readonly selectedChainId: number;
-    readonly chainIds: ReadonlyArray<number>;
-  }>;
-  /**
-   * The Host Configuration was rejected, or a change cannot apply. A rejected
-   * initial configuration shows the widget-unavailable notice; a rejected
-   * update keeps what applied before.
-   */
-  "yield-config-error": CustomEvent<{
-    readonly issues: ReadonlyArray<YieldWidgetConfigurationIssue>;
-  }>;
-  /** A value was dropped or a change was ignored; the rest applies. */
-  "yield-config-warning": CustomEvent<YieldWidgetConfigurationIssue>;
-  /** The widget failed, or does not render (a second widget on the page). */
-  "yield-error": CustomEvent<{ readonly message: string }>;
-}
+export type YieldWidgetEventMap = {
+  -readonly [Type in keyof HostEventDetails]: CustomEvent<
+    HostEventDetails[Type]
+  >;
+};
 
 type Listener<K extends keyof YieldWidgetEventMap> = (
   this: YieldWidgetElement,
@@ -67,12 +36,20 @@ type ConfigurationProperties = {
 
 /**
  * `<yield-widget>`: the widget as a custom element. Set the Host
- * Configuration as properties or attributes, listen to `yield-*` events, and
- * fill the `chain-picker` and `footer` slots. Style the frame through
- * `::part(frame)`.
+ * Configuration through `config`, properties or attributes and listen to `yield-*` events.
+ *
+ * @slot chain-picker - Replaces the network picker for Zerion while the connected wallet can switch chains. Read `yield-chain-state`; call `switchChain`.
+ * @slot footer - Host content below the widget's frame.
+ * @csspart frame - The widget's rounded canvas, its only styling hook.
  */
 export interface YieldWidgetElement
   extends HTMLElement, ConfigurationProperties {
+  /** A shallow snapshot of requested fields, including writes awaiting validation. */
+  get config(): Readonly<Partial<ConfigurationProperties>>;
+  /** Replaces every field; set a complete configuration, including the API key. */
+  set config(value: YieldWidgetConfiguration);
+  /** Patches only the supplied live fields, in the same batch as property writes. */
+  update(patch: YieldWidgetUpdate): void;
   /** Switches the connected wallet to `chainId`, one of `yield-chain-state`'s `chainIds`. */
   switchChain(chainId: number): void;
   /** Opens the widget's help dialog. */

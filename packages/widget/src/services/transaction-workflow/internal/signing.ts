@@ -13,6 +13,7 @@ import {
 import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../tracking/tracking-service.ts";
+import { trackEventDetail } from "../../tracking/types.ts";
 import type {
   WalletOwnerMismatchError,
   WalletRuntimeInvariantError,
@@ -391,11 +392,13 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
       Match.exhaustive
     );
 
-    yield* tracking.trackEvent("txSigned", {
-      network,
-      txId: source.transaction.id,
-      yieldId: getCurrentWorkflowTrackingYieldId(current),
-    });
+    yield* tracking.trackEvent(
+      trackEventDetail("Transaction signed", {
+        network,
+        txId: source.transaction.id,
+        yieldId: getCurrentWorkflowTrackingYieldId(current),
+      })
+    );
 
     return withSignedTransaction(context, signed);
   });

@@ -6,8 +6,8 @@ import {
 } from "@angular/core";
 import {
   EvmChainIds,
-  type SKAppearance,
   type SupportedSKChainIds,
+  type YieldWidgetConfiguration,
   type YieldWidgetElement,
   type YieldWidgetEventMap,
 } from "@stakekit/widget";
@@ -40,10 +40,7 @@ type ChainState = YieldWidgetEventMap["yield-chain-state"]["detail"];
     </label>
     <yield-widget
       #widget
-      [apiKey]="apiKey"
-      layout="dashboard"
-      [appearance]="appearance"
-      [externalProviders]="wallet()"
+      [config]="config()"
       (yield-chain-state)="onChainState($event)"
       (yield-track)="log('track', $event)"
       (yield-page-view)="log('page view', $event)"
@@ -59,15 +56,18 @@ type ChainState = YieldWidgetEventMap["yield-chain-state"]["detail"];
   `,
 })
 export class App {
-  readonly apiKey = SK_API_KEY;
-  readonly appearance: SKAppearance = { colorScheme: "dark" };
   // The host wallet follows the chain the widget switches it to.
   private readonly walletChain = signal<SupportedSKChainIds>(
     EvmChainIds.Ethereum
   );
-  readonly wallet = computed(() =>
-    demoWallet(this.walletChain(), (chainId) => this.walletChain.set(chainId))
-  );
+  readonly config = computed<YieldWidgetConfiguration>(() => ({
+    apiKey: SK_API_KEY,
+    layout: "dashboard",
+    appearance: { colorScheme: "dark" },
+    externalProviders: demoWallet(this.walletChain(), (chainId) =>
+      this.walletChain.set(chainId)
+    ),
+  }));
   readonly chainState = signal<ChainState | null>(null);
 
   selectNetwork(widget: YieldWidgetElement, event: Event) {

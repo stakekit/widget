@@ -2,8 +2,8 @@
 
 Version 1.0 replaces the React component `SKApp` and the bundled renderer
 `renderSKWidget` with one custom element, `<yield-widget>`. React, Angular,
-Vue and plain pages all use the same element: you set the configuration as
-properties or attributes, listen to `yield-*` DOM events, call two methods,
+Vue and plain pages all use the same element: you set `config` or individual
+properties or attributes, listen to `yield-*` DOM events, call three methods,
 and fill two slots. The widget renders into the element's own (open) shadow
 root, so it ships no stylesheet to import and page CSS no longer reaches its
 insides.
@@ -45,8 +45,10 @@ pnpm add @stakekit/widget@^1
 | `@stakekit/widget/define`                      | Defines `<yield-widget>` when imported. Its types register the element in `HTMLElementTagNameMap`, so `document.querySelector("yield-widget")` is typed.                                                    |
 | `dist/yield-widget.js` (a file in the package) | The same as `/define`, as a file for a `<script type="module">` from a CDN. Its chunks load from beside it.                                                                                                 |
 
-The package has no React peer dependency and ships no framework wrappers or
-React types.
+The widget has no React runtime dependency or framework wrappers. React 19
+hosts can opt into JSX declarations with a type-only import of
+`@stakekit/widget/react`. Editors can discover the Custom Elements Manifest
+through the package's `customElements` field.
 
 Import `/define` (or call `defineYieldWidget()`) before your framework renders
 `<yield-widget>`. Once the element is defined, frameworks set your values as
@@ -98,6 +100,40 @@ A removed property set on the element (such as `theme` or `tracking`) is
 ignored without a warning: search your code for each name in the table above.
 
 ## Configuration
+
+Prefer `config` for a complete Host Configuration. TypeScript checks the
+whole object, including relationships between fields. Use `update()` for
+live changes; its argument is `YieldWidgetUpdate`.
+
+```ts
+import "@stakekit/widget/define";
+import type { YieldWidgetConfiguration } from "@stakekit/widget";
+
+const widget = document.createElement("yield-widget");
+const config = {
+  apiKey: "your-api-key",
+  layout: "dashboard",
+  borrowEnabled: true,
+} satisfies YieldWidgetConfiguration;
+widget.config = config;
+document.body.append(widget);
+widget.update({ language: "fr" });
+```
+
+- Borrow needs `layout: "dashboard"` and `yieldGrouping: "category"` (the
+  dashboard default). If you supply a wallet, it must implement
+  `SKBorrowWallet`. The widget checks every required wallet method when it
+  receives a provider and reports missing or non-callable methods by path.
+- Neither `institutionalWallets: true` nor `variant: "finery"` can be combined
+  with `externalProviders`.
+- `config` replaces all requested values, including those supplied by
+  attributes. `update()` replaces only the fields it names, not individual
+  keys inside them. Properties, attributes and objects share one batch; later
+  writes win. On upgrade, existing attributes apply first, then `config`, then
+  individual properties set before definition.
+- Reading `config` returns a shallow snapshot of requested fields, not
+  resolved defaults. A rejected batch after mount rolls back to the last
+  accepted inputs. Ignored changes still trigger the read-time rules below.
 
 Every field of `YieldWidgetConfiguration` is a property of the element, named
 as the old prop was (`apiKey`, `appearance`, `externalProviders`,
@@ -177,17 +213,20 @@ Each event is a `CustomEvent` that bubbles and crosses shadow roots.
 | `yield-config-warning`           | `{ path, message }`                                            | A value was dropped or a change ignored; the rest applies. Also sent for a `switchChain` or `openHelp` argument the widget cannot use. A configuration warning is sent once per widget. |
 | `yield-error`                    | `{ message }`                                                  | The widget failed, or does not render (a second widget on the page).                                                                                                                    |
 
-`properties` is always an object. Listen before the element is defined, or
+`properties` is always an object. Narrow `detail.event` or `detail.page`
+to use the corresponding properties, for example `detail.properties.address`
+when `detail.event === "Connected wallet"`. Listen before the element is defined, or
 before you append it, to catch the first events.
 
 ## Methods
 
 | Method                                             | Replaces                       | Notes                                                                                                                                    |
 | -------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `update(patch: YieldWidgetUpdate)`                 | `rerender(props)`              | Patches live fields. To change settings captured at mount or wallet startup, replace the element.                                        |
 | `switchChain(chainId: number)`                     | `chainModal`'s `onSwitchChain` | Switches the connected wallet to one of `yield-chain-state`'s `chainIds`. Any other chain is a `yield-config-warning`.                   |
 | `openHelp(type: "getInTouch" \| "whatIsStakeKit")` | `HelpModal`                    | Opens the help dialog inside the widget and dispatches `yield-track` `"Help modal opened"`. Any other value is a `yield-config-warning`. |
 
-Both run after any configuration writes of the same task.
+`switchChain` and `openHelp` run after configuration writes queued before them.
 
 ## Slots and styling
 
@@ -317,7 +356,9 @@ need.
 
 React 19 sets a defined custom element's props as properties and attaches
 `on<event-name>` props as event listeners. Import `/define` before the first
-render:
+render. Replace any local JSX declaration with the type-only `/react` import.
+Pass either `config` or individual fields, not both. Keep the configuration
+object stable between changes:
 
 ```tsx
 // Defines <yield-widget> on import, before React renders it, so React sets
@@ -329,6 +370,7 @@ import {
   type YieldWidgetElement,
   type YieldWidgetEventMap,
 } from "@stakekit/widget";
+import type {} from "@stakekit/widget/react";
 import { useMemo, useRef, useState } from "react";
 
 import { demoWallet } from "./demo-wallet.ts";
@@ -342,8 +384,14 @@ export const App = () => {
   );
   const [chainState, setChainState] = useState<ChainState | null>(null);
   // The host wallet follows the chain the widget switches it to.
-  const wallet = useMemo(
-    () => demoWallet(walletChain, setWalletChain),
+  const config = useMemo(
+    () =>
+      ({
+        apiKey: import.meta.env.VITE_API_KEY ?? "",
+        layout: "dashboard",
+        appearance: { colorScheme: "dark" },
+        externalProviders: demoWallet(walletChain, setWalletChain),
+      }) as const,
     [walletChain]
   );
 
@@ -366,10 +414,7 @@ export const App = () => {
       </label>
       <yield-widget
         ref={widget}
-        apiKey={import.meta.env.VITE_API_KEY ?? ""}
-        layout="dashboard"
-        appearance={{ colorScheme: "dark" }}
-        externalProviders={wallet}
+        config={config}
         onyield-chain-state={(event) => setChainState(event.detail)}
         onyield-track={(event) => console.log("track", event.detail)}
         onyield-page-view={(event) => console.log("page view", event.detail)}
@@ -385,40 +430,6 @@ export const App = () => {
     </main>
   );
 };
-```
-
-The package ships no React types. To type `<yield-widget>` in JSX, add this
-file to your app (inside your `tsconfig.json`'s `include`):
-
-```ts
-// Types `<yield-widget>` in React 19 JSX: its Host Configuration as
-// properties and its events as `on<event>` props. The widget ships no React
-// types; copy this file into your app.
-import type {
-  YieldWidgetConfiguration,
-  YieldWidgetElement,
-  YieldWidgetEventMap,
-} from "@stakekit/widget";
-import type { DetailedHTMLProps, HTMLAttributes } from "react";
-
-type YieldWidgetEventProps = {
-  [Type in keyof YieldWidgetEventMap as `on${Type}`]?: (
-    event: YieldWidgetEventMap[Type]
-  ) => void;
-};
-
-declare module "react" {
-  namespace JSX {
-    interface IntrinsicElements {
-      "yield-widget": DetailedHTMLProps<
-        HTMLAttributes<YieldWidgetElement>,
-        YieldWidgetElement
-      > &
-        YieldWidgetConfiguration &
-        YieldWidgetEventProps;
-    }
-  }
-}
 ```
 
 React 18 passes JSX props to a custom element as attributes and does not
@@ -444,7 +455,7 @@ export const Widget = dynamic(
 
 `widget.tsx` is the [React 19](#react-19) component above, with
 `"use client";` as its first line and `process.env.NEXT_PUBLIC_API_KEY` for
-the API key. Add the same JSX type file.
+the API key. Keep both the `/define` and `/react` imports.
 
 ### Angular
 
@@ -472,8 +483,8 @@ import {
 } from "@angular/core";
 import {
   EvmChainIds,
-  type SKAppearance,
   type SupportedSKChainIds,
+  type YieldWidgetConfiguration,
   type YieldWidgetElement,
   type YieldWidgetEventMap,
 } from "@stakekit/widget";
@@ -506,10 +517,7 @@ type ChainState = YieldWidgetEventMap["yield-chain-state"]["detail"];
     </label>
     <yield-widget
       #widget
-      [apiKey]="apiKey"
-      layout="dashboard"
-      [appearance]="appearance"
-      [externalProviders]="wallet()"
+      [config]="config()"
       (yield-chain-state)="onChainState($event)"
       (yield-track)="log('track', $event)"
       (yield-page-view)="log('page view', $event)"
@@ -525,15 +533,18 @@ type ChainState = YieldWidgetEventMap["yield-chain-state"]["detail"];
   `,
 })
 export class App {
-  readonly apiKey = SK_API_KEY;
-  readonly appearance: SKAppearance = { colorScheme: "dark" };
   // The host wallet follows the chain the widget switches it to.
   private readonly walletChain = signal<SupportedSKChainIds>(
     EvmChainIds.Ethereum
   );
-  readonly wallet = computed(() =>
-    demoWallet(this.walletChain(), (chainId) => this.walletChain.set(chainId))
-  );
+  readonly config = computed<YieldWidgetConfiguration>(() => ({
+    apiKey: SK_API_KEY,
+    layout: "dashboard",
+    appearance: { colorScheme: "dark" },
+    externalProviders: demoWallet(this.walletChain(), (chainId) =>
+      this.walletChain.set(chainId)
+    ),
+  }));
   readonly chainState = signal<ChainState | null>(null);
 
   selectNetwork(widget: YieldWidgetElement, event: Event) {
@@ -674,7 +685,9 @@ import type { EmitFn, HTMLAttributes, PublicProps } from "vue";
 declare module "vue" {
   interface GlobalComponents {
     "yield-widget": new () => YieldWidgetElement & {
-      $props: HTMLAttributes & Partial<YieldWidgetConfiguration> & PublicProps;
+      $props: HTMLAttributes &
+        PublicProps &
+        (YieldWidgetConfiguration | { config: YieldWidgetConfiguration });
       $emit: EmitFn<{
         [Type in keyof YieldWidgetEventMap]: (
           event: YieldWidgetEventMap[Type]
@@ -695,7 +708,7 @@ With a bundler, write the markup and set the rest from a module:
     Wallet network
     <select id="wallet-network"></select>
   </label>
-  <yield-widget layout="dashboard">
+  <yield-widget>
     <button slot="footer" type="button" id="contact-support">
       Contact support
     </button>
@@ -718,13 +731,15 @@ if (!widget || !networks || !support) throw new Error("Missing host markup");
 
 // The host wallet follows the chain the widget switches it to.
 const connectWallet = (chainId: SupportedSKChainIds) => {
-  widget.externalProviders = demoWallet(chainId, connectWallet);
+  widget.update({ externalProviders: demoWallet(chainId, connectWallet) });
 };
 
-// Writes in one task are checked together, as one Host Configuration.
-widget.apiKey = import.meta.env.VITE_API_KEY ?? "";
-widget.appearance = { colorScheme: "dark" };
-connectWallet(EvmChainIds.Ethereum);
+widget.config = {
+  apiKey: import.meta.env.VITE_API_KEY ?? "",
+  layout: "dashboard",
+  appearance: { colorScheme: "dark" },
+  externalProviders: demoWallet(EvmChainIds.Ethereum, connectWallet),
+};
 
 widget.addEventListener("yield-chain-state", ({ detail }) => {
   networks.replaceChildren(

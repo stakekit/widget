@@ -21,6 +21,10 @@ import {
   SubstrateChainIds,
   type SupportedSKChainIds,
 } from "../../domain/wallet/chain-ids.ts";
+import type {
+  SKBorrowWallet,
+  SKWallet,
+} from "../../domain/wallet/host-wallet.ts";
 import {
   type AppearanceDecodeWarning,
   decodeAppearance,
@@ -224,10 +228,6 @@ type TokenIconMapper = Extract<
   NonNullable<LegacyWidgetConfig["tokenIconMapping"]>,
   (...args: never[]) => unknown
 >;
-type ExternalProviderSettings = Readonly<{
-  provider?: ExternalProviderSnapshot["provider"];
-}>;
-
 /** Host Configuration fields keyed by network. */
 type NetworkKeyedField =
   | "chainIconMapping"
@@ -478,64 +478,70 @@ const projectValues = (host: Readonly<Record<string, unknown>>) => ({
       : host.tokenIconMapping,
 });
 
-const decodeFailure = (
-  cause: Schema.SchemaError
-): Result.Result<never, InvalidHostConfiguration> =>
-  Result.fail(
-    new InvalidHostConfiguration({
-      cause,
-      issuePaths: issuePaths(cause),
-      issues: ["host-configuration-decode-failed"],
-    })
-  );
+const providerPath = "externalProviders.provider";
+const walletMethods = [
+  "sendTransaction",
+  "signMessage",
+  "signZamaPermit",
+  "switchChain",
+] as const;
+const borrowMethods = ["sendBorrowTransaction", "signTypedData"] as const;
 
-const combineExternalProvider = (
-  values: HostConfigurationValueData["externalProviders"],
-  settings: ExternalProviderSettings | undefined,
+/** Inspect methods on the original receiver, including prototype methods. */
+const hasMethods = <Key extends keyof SKBorrowWallet>(
+  provider: object,
+  keys: ReadonlyArray<Key>,
+  missing: string[]
+): provider is Pick<SKBorrowWallet, Key> => {
+  const before = missing.length;
+  for (const key of keys) {
+    const method: unknown = Reflect.get(provider, key);
+    if (key === "signZamaPermit" && method === undefined) continue;
+    if (typeof method !== "function") missing.push(`${providerPath}.${key}`);
+  }
+  return missing.length === before;
+};
+
+type WalletCapability =
+  | { borrow: false; provider: SKWallet }
+  | { borrow: true; provider: SKBorrowWallet };
+
+/** Function capabilities are opaque to the data decode. Collect all missing
+ * methods in one pass without copying a class instance or losing its `this`. */
+const walletCapability = (
+  input: unknown,
   borrow: boolean
-): Result.Result<
-  ExternalProviderSnapshot | undefined,
-  InvalidHostConfiguration
-> => {
-  if (!values) return Result.succeed(undefined);
-  if (!settings?.provider) {
+): Result.Result<WalletCapability, InvalidHostConfiguration> => {
+  const provider = Predicate.hasProperty(input, "provider")
+    ? input.provider
+    : undefined;
+  if (
+    typeof provider !== "object" ||
+    provider === null ||
+    Array.isArray(provider)
+  ) {
     return Result.fail(
       new InvalidHostConfiguration({
-        cause: new Schema.SchemaError(new SchemaIssue.MissingKey(undefined)),
-        issuePaths: ["externalProviders.provider"],
+        issuePaths: [providerPath],
         issues: ["host-configuration-decode-failed"],
       })
     );
   }
-
-  const common = {
-    currentAddress: values.currentAddress,
-    ...(values.currentChain === undefined
-      ? {}
-      : { currentChain: values.currentChain }),
-    ...(values.initToken === undefined ? {} : { initToken: values.initToken }),
-    ...(values.supportedChainIds
-      ? { supportedChainIds: [...values.supportedChainIds] }
-      : {}),
-    type: values.type,
-  };
-  const { provider } = settings;
-
-  if (!borrow) return Result.succeed({ ...common, borrow: false, provider });
-
-  // Script hosts are untyped: confirm the provider carries the Borrow
-  // callbacks before Borrow can depend on them.
-  return Predicate.hasProperty(provider, "sendBorrowTransaction") &&
-    typeof provider.sendBorrowTransaction === "function" &&
-    Predicate.hasProperty(provider, "signTypedData") &&
-    typeof provider.signTypedData === "function"
-    ? Result.succeed({ ...common, borrow: true, provider })
-    : Result.fail(
-        new InvalidHostConfiguration({
-          issuePaths: ["externalProviders.provider"],
-          issues: ["borrow-provider-capability-missing"],
-        })
-      );
+  const missing: string[] = [];
+  const staking = hasMethods(provider, walletMethods, missing);
+  const borrowing = borrow && hasMethods(provider, borrowMethods, missing);
+  if (staking && borrowing) return Result.succeed({ borrow: true, provider });
+  if (staking && !borrow) return Result.succeed({ borrow: false, provider });
+  return Result.fail(
+    new InvalidHostConfiguration({
+      issuePaths: missing,
+      issues: [
+        staking
+          ? "borrow-provider-capability-missing"
+          : "host-configuration-decode-failed",
+      ],
+    })
+  );
 };
 
 /** The Layout a decoded Host Configuration selects. */
@@ -544,9 +550,10 @@ export const hostLayout = (configuration: {
 }): WidgetLayout =>
   configuration.layout === "dashboard" ? "Dashboard" : "Compact";
 
+/** The cross-field issues; a Borrow wallet's missing callbacks name their own paths. */
 type SemanticHostConfigurationIssue = Exclude<
   InvalidHostConfigurationIssue,
-  "host-configuration-decode-failed"
+  "borrow-provider-capability-missing" | "host-configuration-decode-failed"
 >;
 
 const semanticIssues = (
@@ -581,7 +588,6 @@ const semanticIssues = (
 };
 
 const semanticIssuePath: Record<SemanticHostConfigurationIssue, string> = {
-  "borrow-provider-capability-missing": "externalProviders.provider",
   "borrow-requires-category-grouping": "yieldGrouping",
   "borrow-requires-dashboard": "layout",
   "institutional-wallets-with-external-provider": "externalProviders",
@@ -600,19 +606,24 @@ export const decodeHostConfiguration = (
     projectValues(host),
     { errors: "all" }
   );
-  if (Result.isFailure(decoded)) return decodeFailure(decoded.failure);
-  const values = decoded.success;
-
-  const externalProviders = combineExternalProvider(
-    values.externalProviders,
-    Predicate.isObject(host.externalProviders)
-      ? host.externalProviders
-      : undefined,
-    values.borrowEnabled === true
-  );
-  if (Result.isFailure(externalProviders)) {
-    return Result.fail(externalProviders.failure);
+  const wallet = Predicate.isObject(host.externalProviders)
+    ? walletCapability(host.externalProviders, host.borrowEnabled === true)
+    : undefined;
+  if (Result.isFailure(decoded)) {
+    const paths = issuePaths(decoded.failure);
+    return Result.fail(
+      new InvalidHostConfiguration({
+        cause: decoded.failure,
+        issuePaths:
+          wallet && Result.isFailure(wallet)
+            ? [...paths, ...wallet.failure.issuePaths]
+            : paths,
+        issues: ["host-configuration-decode-failed"],
+      })
+    );
   }
+  if (wallet && Result.isFailure(wallet)) return Result.fail(wallet.failure);
+  const values = decoded.success;
 
   const appearance = decodeWidgetAppearance(values.appearance);
   const chainIcons = keepNetworkEntries(
@@ -640,7 +651,10 @@ export const decodeHostConfiguration = (
     appearance: appearance.appearance,
     chainIconMapping:
       functionOf<ChainIconMapper>(host.chainIconMapping) ?? chainIcons.entries,
-    externalProviders: externalProviders.success,
+    externalProviders:
+      values.externalProviders && wallet
+        ? { ...values.externalProviders, ...wallet.success }
+        : undefined,
     mapWalletFn: functionOf(host.mapWalletFn),
     preferredTokenYieldsPerNetwork: preferredTokenYields.entries,
     tokenIconMapping:

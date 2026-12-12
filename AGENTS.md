@@ -150,7 +150,9 @@ browser command (`tests/support/emulated-media.ts`), never through `cdp()`.
 - A change hosts must act on or will notice goes into the README's Upgrading
   section in the same change (`docs/releases.md`).
 - Treat `.repos/` as read-only reference material and never import from it.
-  React appears only in the example hosts (`packages/examples/with-vite`,
+  React types are allowed only in the opt-in `/react` JSX declaration and
+  its packed consumers (ADR 0007) outside the following hosts.
+  React runs only in the example hosts (`packages/examples/with-vite`,
   `with-nextjs`) and in the widget's test host pages
   (`tests/journeys/support/react-hosts`) that place the widget inside React
   dialog libraries; those pages use `createElement`, so the widget compiles no

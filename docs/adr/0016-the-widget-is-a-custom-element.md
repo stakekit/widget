@@ -9,13 +9,16 @@ host's.
 
 The element is the whole host contract:
 
-- **Configuration** arrives as one property per Host Configuration field and a
-  kebab-case attribute for each top-level scalar. Writes within one task are
-  checked as one Widget Configuration (ADR 0004 read tiers apply).
+- **Configuration** arrives as a complete `config` object, individual Host
+  Configuration properties or kebab-case attributes for top-level scalars.
+  `config` replaces all fields; `update()` patches only named live fields.
+  They share one store. Later writes win within a batch checked as one
+  Widget Configuration (ADR 0004 read tiers apply). The complete object lets
+  TypeScript check cross-field rules that independent writes cannot express.
 - **Notifications** are DOM events prefixed `yield-`; request-and-reply stays as
   function properties (external provider wallets, `mapWalletFn`, icon mapping
   functions).
-- **Imperative requests** are methods: `switchChain`, `openHelp`.
+- **Imperative requests** are methods: `update`, `switchChain`, `openHelp`.
 - **Host content** goes into named slots: `chain-picker`, `footer`.
 - **Host styling** reaches only `::part(frame)`; everything else is
   `appearance` (ADR 0015).

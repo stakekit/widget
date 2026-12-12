@@ -324,14 +324,14 @@ export const stepsRows = (
 /** How Steps and Complete are tracked: the journey the Execution runs. */
 export const trackedPages = {
   Steps: {
-    Enter: "stakingSteps",
-    Exit: "unstakeSteps",
-    Manage: "pendingActionSteps",
+    Enter: "Staking steps",
+    Exit: "Unstake steps",
+    Manage: "Pending action steps",
   },
   Complete: {
-    Enter: "stakeComplete",
-    Exit: "unstakeComplete",
-    Manage: "pendingActionCompelete",
+    Enter: "Stake complete",
+    Exit: "Unstake complete",
+    Manage: "Pending action complete",
   },
 } as const;
 

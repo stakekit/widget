@@ -157,7 +157,7 @@ export const HelpDialog = Html.component({
     const started = $.set({ regionName: null });
     return $.props.open
       ? started.run(
-          trackEvent("helpModalOpened", { modal: $.props.trackedTitle })
+          trackEvent("Help modal opened", { modal: $.props.trackedTitle })
         )
       : started;
   },

@@ -10,6 +10,23 @@ import {
   decodeHostConfiguration,
   InvalidHostConfiguration,
 } from "../../../src/services/config/host-decode.ts";
+import {
+  decliningHostWallet,
+  InstanceWallet,
+} from "../../support/host-wallet.ts";
+
+const withProvider = (provider: unknown, borrowEnabled = false) =>
+  decodeHostConfiguration({
+    apiKey: "api-key",
+    borrowEnabled,
+    layout: "dashboard",
+    externalProviders: {
+      currentAddress: "0xWallet",
+      provider,
+      type: "generic",
+    },
+    variant: "default",
+  });
 
 describe("decodeHostConfiguration", () => {
   it("rejects an empty API key", () => {
@@ -49,41 +66,48 @@ describe("decodeHostConfiguration", () => {
   it.each([
     {
       missing: "sendBorrowTransaction",
-      provider: {
-        sendTransaction: async () => "hash",
-        signMessage: async () => "signature",
-        signTypedData: async () => "typed-signature",
-        switchChain: async () => {},
-      },
+      provider: { ...decliningHostWallet, signTypedData: async () => {} },
     },
     {
       missing: "signTypedData",
       provider: {
-        sendBorrowTransaction: async () => ({ txHash: "hash" }),
-        sendTransaction: async () => "hash",
-        signMessage: async () => "signature",
-        switchChain: async () => {},
+        ...decliningHostWallet,
+        sendBorrowTransaction: async () => {},
+        signTypedData: "not a function",
       },
     },
   ])(
     "rejects Borrow when the external provider has no $missing",
-    ({ provider }) => {
-      const result = decodeHostConfiguration({
-        apiKey: "api-key",
-        borrowEnabled: true,
-        layout: "dashboard",
-        externalProviders: {
-          currentAddress: "0xWallet",
-          provider,
-          type: "generic",
-        },
-        variant: "default",
-      });
+    ({ missing, provider }) => {
+      const result = withProvider(provider, true);
 
       expect(Result.isFailure(result)).toBe(true);
       if (Result.isFailure(result)) {
         expect(result.failure.issues).toEqual([
           "borrow-provider-capability-missing",
+        ]);
+        expect(result.failure.issuePaths).toEqual([
+          `externalProviders.provider.${missing}`,
+        ]);
+      }
+    }
+  );
+
+  it.each([
+    { borrowEnabled: false, provider: "invalid" },
+    { borrowEnabled: true, provider: null },
+    { borrowEnabled: false, provider: 42 },
+    { borrowEnabled: true, provider: async () => {} },
+  ])(
+    "rejects a provider that is not a wallet object ($provider)",
+    ({ borrowEnabled, provider }) => {
+      const result = withProvider(provider, borrowEnabled);
+
+      expect(Result.isFailure(result)).toBe(true);
+      if (Result.isFailure(result)) {
+        expect(result.failure).toBeInstanceOf(InvalidHostConfiguration);
+        expect(result.failure.issues).toEqual([
+          "host-configuration-decode-failed",
         ]);
         expect(result.failure.issuePaths).toEqual([
           "externalProviders.provider",
@@ -92,26 +116,64 @@ describe("decodeHostConfiguration", () => {
     }
   );
 
-  it("rejects Borrow with a primitive external provider", () => {
+  it("names every wallet function an untyped host left out or mistyped", () => {
     const result = decodeHostConfiguration({
       apiKey: "api-key",
-      borrowEnabled: true,
-      layout: "dashboard",
       externalProviders: {
         currentAddress: "0xWallet",
-        provider: "invalid",
+        provider: {
+          sendTransaction: async () => ({ type: "cancelled" }),
+          signMessage: "sign",
+          signZamaPermit: { sign: async () => ({ type: "cancelled" }) },
+        },
         type: "generic",
       },
+      language: "de",
       variant: "default",
     });
 
     expect(Result.isFailure(result)).toBe(true);
     if (Result.isFailure(result)) {
-      expect(result.failure).toBeInstanceOf(InvalidHostConfiguration);
       expect(result.failure.issues).toEqual([
-        "borrow-provider-capability-missing",
+        "host-configuration-decode-failed",
       ]);
-      expect(result.failure.issuePaths).toEqual(["externalProviders.provider"]);
+      expect([...result.failure.issuePaths].sort()).toEqual([
+        "externalProviders.provider.signMessage",
+        "externalProviders.provider.signZamaPermit",
+        "externalProviders.provider.switchChain",
+        "language",
+      ]);
+    }
+  });
+
+  it("keeps a class instance wallet whose methods read its private state", async () => {
+    const wallet = new InstanceWallet();
+
+    const result = withProvider(wallet, true);
+
+    expect(Result.isSuccess(result)).toBe(true);
+    if (Result.isSuccess(result)) {
+      const decoded = result.success.configuration.externalProviders;
+      expect(decoded?.borrow).toBe(true);
+      expect(decoded?.provider).toBe(wallet);
+      await decoded?.provider.switchChain(10);
+      expect(wallet.chains).toEqual([10]);
+    }
+  });
+
+  it("accepts a wallet without signZamaPermit or with it unset", () => {
+    for (const provider of [
+      decliningHostWallet,
+      { ...decliningHostWallet, signZamaPermit: undefined },
+    ]) {
+      const result = withProvider(provider);
+
+      expect(Result.isSuccess(result)).toBe(true);
+      if (Result.isSuccess(result)) {
+        expect(result.success.configuration.externalProviders?.provider).toBe(
+          provider
+        );
+      }
     }
   });
 
@@ -184,7 +246,7 @@ describe("decodeHostConfiguration", () => {
         apiKey: "api-key",
         externalProviders: {
           currentAddress: "0xWallet",
-          provider: {},
+          provider: decliningHostWallet,
           type: "generic",
         },
         ...settings,

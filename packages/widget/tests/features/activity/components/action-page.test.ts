@@ -76,7 +76,7 @@ const props = {
   route: details,
   owner: scope,
 };
-const pageView = 'track-page:"stakeReview","null"';
+const pageView = 'track-page:"Stake review","null"';
 const receipt = Locator.testId("activity-details-receipt");
 
 /** An action's details for a connected wallet whose feed loaded. */

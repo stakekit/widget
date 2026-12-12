@@ -1,9 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 
+import type { ConfigurationIssue } from "../../../src/domain/host-events/contract.ts";
 import { checkHostConfiguration } from "../../../src/services/config/host-configuration.ts";
 import { hostWalletGuard } from "../../../src/services/config/host-wallet.ts";
-import type { ConfigurationIssue } from "../../../src/services/host-events/host-events.ts";
 import {
   ExternalProvider,
   ExternalProviderError,

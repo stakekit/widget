@@ -61,7 +61,7 @@ const page = (component: typeof CompactPage) =>
   });
 
 const positionLost = `position-lost:"${props.integrationId}/default"`;
-const pageView = `track-page:"positionDetails","${props.integrationId}"`;
+const pageView = `track-page:"Position details","${props.integrationId}"`;
 const skeleton = Locator.testId("position-details-skeleton");
 const summary = Locator.testId("position-summary");
 

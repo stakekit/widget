@@ -24,13 +24,18 @@ The public-api layer may depend on a Domain Module only through that Module's
 catalogues remain private unless their complete shape is intentionally a host
 contract.
 
-Published declarations use the normal TypeScript declaration graph and expose
-no external package: `effect` and every other dependency are bundled into the
+The root and `/define` declarations use the normal TypeScript declaration graph
+and expose no external package: `effect` and every other dependency are bundled into the
 element's build and stay out of the declarations, so hosts install nothing to
 resolve types. A Domain contract that publishes a value derived from an Effect
 schema exposes it from a types-only module. Packed consumers compile the root
 entry under Bundler and NodeNext resolution, and an executable
 declaration-graph check enforces that no external package is referenced.
+
+The opt-in `/react` declaration alone may augment `react`. React 19 hosts
+supply their own JSX types; the widget ships no wrapper or React runtime.
+Packed consumers check both the opt-in and the absence of JSX augmentation
+without it.
 
 Dependency-cruiser derives every Module rule from the Module map
 (`scripts/architecture/module-map.ts`) and restricts direct imports from

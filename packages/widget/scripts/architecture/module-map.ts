@@ -92,7 +92,11 @@ export const interfaceRoles = ["index", "pages", "views"] as const;
 export const featureTiers = ["components", "model"] as const;
 
 /** The package entries; nothing under `src` imports them. */
-export const entryPaths = ["src/index.ts", "src/define.ts"] as const;
+export const entryPaths = [
+  "src/index.ts",
+  "src/define.ts",
+  "src/react.ts",
+] as const;
 
 /** A regular expression source matching a Module root directory, unanchored. */
 export const moduleRootPattern = `src/(?:${moduleLayers.join("|")})/[^/]+`;

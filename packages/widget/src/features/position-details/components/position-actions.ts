@@ -873,7 +873,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       : runPendingAction(
           offer,
           selection,
-          trackEvent("validatorsSubmitted", {
+          trackEvent("Validators submitted", {
             type: offer.pendingAction.type,
             validators: selection.chosen.map(({ address }) => address),
             yieldId: $.props.integrationId,
@@ -907,7 +907,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       });
     case "PressedExitMax":
       return $.evolve({ exit: { ...$.model.exit, useMax: true } }).run(
-        trackEvent("positionDetailsPageMaxClicked", {
+        trackEvent("Position details page max clicked", {
           yieldId: $.props.integrationId,
         })
       );
@@ -935,7 +935,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     }
     case "OpenedReceiveTokens":
       return $.evolve({ receiveTokensOpen: true }).run(
-        trackEvent("exitReceiveTokenModalOpened")
+        trackEvent("Exit receive token modal opened")
       );
     case "ClosedReceiveTokens":
       return $.evolve({ receiveTokensOpen: false, receiveTokenSearch: "" });
@@ -960,7 +960,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         : $.evolve({
             enter: { ...$.model.enter, amount: max.toString(10), useMax: true },
           }).run(
-            trackEvent("positionDetailsPageMaxClicked", {
+            trackEvent("Position details page max clicked", {
               yieldId: $.props.integrationId,
             })
           );
@@ -977,7 +977,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
               useMax: false,
             },
           }).run(
-            trackEvent("positionDetailsPageMinClicked", {
+            trackEvent("Position details page min clicked", {
               yieldId: $.props.integrationId,
             })
           );
@@ -1105,7 +1105,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         : runPendingAction(
             offer,
             null,
-            trackEvent("pendingActionClicked", {
+            trackEvent("Pending action clicked", {
               type: offer.pendingAction.type,
               yieldId: $.props.integrationId,
             })

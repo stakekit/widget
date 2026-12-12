@@ -9,6 +9,7 @@ import {
 import { BorrowOperations, YieldOperations } from "../../api/operations.ts";
 import { EvmRpc } from "../../evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../tracking/tracking-service.ts";
+import { trackEventDetail } from "../../tracking/types.ts";
 import {
   type DirectTransactionLedger,
   TransactionSubmissionError,
@@ -233,11 +234,13 @@ export const makeSubmitCurrent = Effect.gen(function* () {
       },
     });
 
-    yield* tracking.trackEvent("txSubmitted", {
-      network: source.transaction.network,
-      txId: source.transaction.id,
-      yieldId: getCurrentWorkflowTrackingYieldId(current),
-    });
+    yield* tracking.trackEvent(
+      trackEventDetail("Transaction submitted", {
+        network: source.transaction.network,
+        txId: source.transaction.id,
+        yieldId: getCurrentWorkflowTrackingYieldId(current),
+      })
+    );
 
     return { context: updated, submission };
   });

@@ -20,9 +20,9 @@ const recordingTracking = () => {
   const layer = Layer.succeed(
     TrackingService,
     TrackingService.of({
-      trackEvent: (event, properties?: unknown) =>
+      trackEvent: ({ event, properties }) =>
         Effect.sync(() => sent.push([event, properties])),
-      trackPageView: (page, properties?: unknown) =>
+      trackPageView: ({ page, properties }) =>
         Effect.sync(() => sent.push([page, properties])),
     })
   );
@@ -49,10 +49,13 @@ const PositionPage = Html.component({
     Rendered: ($) => $.evolve({ renders: (renders) => renders + 1 }),
     LoadedYield: ($, { name }) => $.evolve({ yieldName: () => name }),
     PressedTab: ($) =>
-      $.run(trackEvent("tabClicked", { selected: "positions" })),
+      $.run(trackEvent("Tab clicked", { selected: "positions" })),
   },
   subscriptions: ({ model }) => [
-    trackPage("positionDetails", { yield: model.yieldName }),
+    trackPage(
+      "Position details",
+      model.yieldName === undefined ? {} : { yield: model.yieldName }
+    ),
   ],
   view: (h, { renders }) => h.p.children(String(renders)),
 });
@@ -75,15 +78,13 @@ layer(tracking.layer.pipe(Layer.provideMerge(TestHost.layer())))(
           root.send(PageMessage.Rendered());
           root.send(PageMessage.Rendered());
           yield* TestHost.settle;
-          assert.deepStrictEqual(tracking.sent(), [
-            ["positionDetails", { yield: undefined }],
-          ]);
+          assert.deepStrictEqual(tracking.sent(), [["Position details", {}]]);
 
           root.send(PageMessage.LoadedYield({ name: "Ethereum" }));
           yield* TestHost.settle;
           assert.deepStrictEqual(tracking.sent(), [
-            ["positionDetails", { yield: undefined }],
-            ["positionDetails", { yield: "Ethereum" }],
+            ["Position details", {}],
+            ["Position details", { yield: "Ethereum" }],
           ]);
         })
     );
@@ -104,7 +105,7 @@ layer(events.layer.pipe(Layer.provideMerge(TestHost.layer())))(
         yield* TestHost.settle;
 
         assert.deepStrictEqual(events.sent().slice(1), [
-          ["tabClicked", { selected: "positions" }],
+          ["Tab clicked", { selected: "positions" }],
         ]);
       })
     );
@@ -126,7 +127,7 @@ const SubjectPage = Html.component({
     Moved: ($, { yieldId }) => $.evolve({ yieldId: () => yieldId }),
   },
   subscriptions: ({ model }) => [
-    trackPageOf("positionDetails", model.yieldId, { yield: model.yieldName }),
+    trackPageOf(model.yieldId, "Position details", { yield: model.yieldName }),
   ],
   view: (h) => h.p.children("page"),
 });
@@ -144,14 +145,14 @@ layer(subjects.layer.pipe(Layer.provideMerge(TestHost.layer())))(
         root.send({ _tag: "Renamed", name: "Ether" });
         yield* TestHost.settle;
         assert.deepStrictEqual(subjects.sent(), [
-          ["positionDetails", { yield: "Ethereum" }],
+          ["Position details", { yield: "Ethereum" }],
         ]);
 
         root.send({ _tag: "Moved", yieldId: "b" });
         yield* TestHost.settle;
         assert.deepStrictEqual(subjects.sent(), [
-          ["positionDetails", { yield: "Ethereum" }],
-          ["positionDetails", { yield: "Ether" }],
+          ["Position details", { yield: "Ethereum" }],
+          ["Position details", { yield: "Ether" }],
         ]);
       })
     );

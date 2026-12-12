@@ -5,6 +5,7 @@ import {
   type HostConfiguration,
   type MountedConfiguration,
 } from "../../../src/services/config/host-configuration.ts";
+import { decliningHostWallet } from "../../support/host-wallet.ts";
 
 /** A document without init params, outside Ledger Live. */
 const connect = { href: "https://host.test/", isLedgerLive: false };
@@ -22,7 +23,11 @@ const accepted = (
   };
 };
 
-const provider = { provider: {}, type: "generic", currentAddress: "0xabc" };
+const provider = {
+  provider: decliningHostWallet,
+  type: "generic",
+  currentAddress: "0xabc",
+};
 
 describe("checkHostConfiguration", () => {
   it("accepts a Host Configuration and decodes it", () => {
@@ -62,6 +67,33 @@ describe("checkHostConfiguration", () => {
     ).toEqual({
       _tag: "Rejected",
       issues: [{ path: "layout", message: 'Borrow needs layout "dashboard"' }],
+    });
+  });
+
+  it("names each Borrow function the external provider lacks", () => {
+    expect(
+      checkHostConfiguration(
+        {
+          apiKey: "key",
+          borrowEnabled: true,
+          externalProviders: provider,
+          layout: "dashboard",
+        },
+        undefined,
+        connect
+      )
+    ).toEqual({
+      _tag: "Rejected",
+      issues: [
+        {
+          path: "externalProviders.provider.sendBorrowTransaction",
+          message: "Borrow needs this external provider function",
+        },
+        {
+          path: "externalProviders.provider.signTypedData",
+          message: "Borrow needs this external provider function",
+        },
+      ],
     });
   });
 

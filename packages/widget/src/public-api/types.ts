@@ -25,6 +25,7 @@ export type {
   SKTranslationTree,
   SKYieldProviderOrder,
   YieldWidgetConfiguration,
+  YieldWidgetUpdate,
 } from "../domain/configuration/contract.js";
 export type { SKTrackEvent, SKTrackPage } from "../domain/tracking/contract.js";
 export type {

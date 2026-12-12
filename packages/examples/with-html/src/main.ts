@@ -11,13 +11,15 @@ if (!widget || !networks || !support) throw new Error("Missing host markup");
 
 // The host wallet follows the chain the widget switches it to.
 const connectWallet = (chainId: SupportedSKChainIds) => {
-  widget.externalProviders = demoWallet(chainId, connectWallet);
+  widget.update({ externalProviders: demoWallet(chainId, connectWallet) });
 };
 
-// Writes in one task are checked together, as one Host Configuration.
-widget.apiKey = import.meta.env.VITE_API_KEY ?? "";
-widget.appearance = { colorScheme: "dark" };
-connectWallet(EvmChainIds.Ethereum);
+widget.config = {
+  apiKey: import.meta.env.VITE_API_KEY ?? "",
+  layout: "dashboard",
+  appearance: { colorScheme: "dark" },
+  externalProviders: demoWallet(EvmChainIds.Ethereum, connectWallet),
+};
 
 widget.addEventListener("yield-chain-state", ({ detail }) => {
   networks.replaceChildren(

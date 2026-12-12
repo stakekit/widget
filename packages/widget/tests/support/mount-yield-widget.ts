@@ -12,11 +12,11 @@ import {
   walletsTestSeam,
   type YieldWidgetElement,
 } from "../../src/app/element/yield-widget-element.ts";
-import type { HostInput } from "../../src/services/config/host-configuration.ts";
 import type {
   HostEventDetails,
   HostEventType,
-} from "../../src/services/host-events/host-events.ts";
+} from "../../src/domain/host-events/contract.ts";
+import type { HostInput } from "../../src/services/config/host-configuration.ts";
 import type { WalletListFactory } from "../../src/services/wallet/wallet-connector-source.ts";
 
 const hostEventTypes = [

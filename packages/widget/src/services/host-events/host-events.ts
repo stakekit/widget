@@ -1,50 +1,9 @@
 import { Context, Effect, Layer } from "effect";
 
 import type {
-  SKTrackEvent,
-  SKTrackPage,
-} from "../../domain/tracking/contract.ts";
-
-/** A Host Configuration value the widget ignored, rejected or dropped. */
-export type ConfigurationIssue = Readonly<{
-  /** The field, dotted for a nested value (`appearance.colors.light.accent`). */
-  path: string;
-  message: string;
-}>;
-
-export type ChainState = Readonly<{
-  selectedChainId: number;
-  chainIds: ReadonlyArray<number>;
-}>;
-
-/**
- * Every notification the element dispatches to its host, by DOM event name,
- * with its `detail` (spec §2). `public-api/element.ts` publishes the same map
- * as `YieldWidgetEventMap`; the entry's type annotation checks they agree.
- */
-export type HostEventDetails = {
-  /** Today's tracking event display names and properties. */
-  "yield-track": Readonly<{
-    event: SKTrackEvent;
-    properties: Readonly<Record<string, unknown>>;
-  }>;
-  "yield-page-view": Readonly<{
-    page: SKTrackPage;
-    properties: Readonly<Record<string, unknown>>;
-  }>;
-  "yield-mount-animation-complete": null;
-  "yield-chain-state": ChainState;
-  /** A rejected Host Configuration, or a change the widget cannot apply. */
-  "yield-config-error": Readonly<{
-    issues: ReadonlyArray<ConfigurationIssue>;
-  }>;
-  /** A dropped value or an ignored change; the rest applies. */
-  "yield-config-warning": ConfigurationIssue;
-  /** The widget failed, or refused to render. */
-  "yield-error": Readonly<{ message: string }>;
-};
-
-export type HostEventType = keyof HostEventDetails;
+  HostEventDetails,
+  HostEventType,
+} from "../../domain/host-events/contract.ts";
 
 /**
  * Dispatches a host event on `target` (the element): a `CustomEvent` that

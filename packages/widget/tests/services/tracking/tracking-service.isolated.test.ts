@@ -21,7 +21,7 @@ vi.mock("../../../src/services/tracking/tracking-variants.ts", () => ({
 }));
 
 const transaction = (txId: string) => ({
-  network: "ethereum",
+  network: "ethereum" as const,
   txId,
   yieldId: "ethereum-eth-lido-staking",
 });
@@ -52,13 +52,18 @@ describe("tracking service", () => {
 
         yield* TrackingService.use((tracking) =>
           Effect.gen(function* () {
-            yield* tracking.trackEvent("txSigned", transaction("first"));
-            // Declared but never sent to the host (spec §2).
-            yield* tracking.trackEvent("yieldSelected");
-            yield* tracking.trackPageView("positionDetails", {
-              yield: "Test yield",
+            yield* tracking.trackEvent({
+              event: "Transaction signed",
+              properties: transaction("first"),
             });
-            yield* tracking.trackPageView("positions");
+            yield* tracking.trackPageView({
+              page: "Position details",
+              properties: { yield: "Test yield" },
+            });
+            yield* tracking.trackPageView({
+              page: "Positions",
+              properties: {},
+            });
           })
         ).pipe(Effect.provide(layer));
 
@@ -88,9 +93,15 @@ describe("tracking service", () => {
 
       yield* TrackingService.use((tracking) =>
         Effect.all([
-          tracking.trackEvent("txSigned", transaction("first")),
-          tracking.trackEvent("txSubmitted", transaction("second")),
-          tracking.trackPageView("positions"),
+          tracking.trackEvent({
+            event: "Transaction signed",
+            properties: transaction("first"),
+          }),
+          tracking.trackEvent({
+            event: "Transaction submitted",
+            properties: transaction("second"),
+          }),
+          tracking.trackPageView({ page: "Positions", properties: {} }),
         ])
       ).pipe(Effect.provide(layer));
 
@@ -105,7 +116,10 @@ describe("tracking service", () => {
         "Transaction submitted",
         transaction("second")
       );
-      expect(variantTracking.trackPageView).toHaveBeenCalledWith("Positions");
+      expect(variantTracking.trackPageView).toHaveBeenCalledWith(
+        "Positions",
+        {}
+      );
     })
   );
 });

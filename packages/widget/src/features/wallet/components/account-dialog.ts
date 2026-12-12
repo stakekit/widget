@@ -9,6 +9,7 @@ import {
 } from "../../../queries/gas-token-balances/gas-token-balances.ts";
 import { explorerAddressUrl } from "../../../services/evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
+import { trackEventDetail } from "../../../services/tracking/types.ts";
 import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
 import { walletChainIcon } from "../../../services/wallet/wallet-chain-icons.ts";
 import { WalletClipboard } from "../../../services/wallet/wallet-clipboard.ts";
@@ -85,7 +86,8 @@ export class TrackAccountDialog extends Command.Service<TrackAccountDialog>()(
   static readonly layer = this.toLayer(
     Effect.map(
       TrackingService,
-      (tracking) => () => tracking.trackEvent("accountModalOpened")
+      (tracking) => () =>
+        tracking.trackEvent(trackEventDetail("Account modal opened"))
     )
   );
 }

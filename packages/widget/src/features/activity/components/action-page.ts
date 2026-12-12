@@ -110,9 +110,9 @@ const Msg = ActionPageMessage;
 
 /** What Review an action's details are reported as, by its intent. */
 const reviewPageByIntent = {
-  enter: "stakeReview",
-  exit: "unstakeReview",
-  manage: "pendingActionReview",
+  enter: "Stake review",
+  exit: "Unstake review",
+  manage: "Pending action review",
 } as const;
 
 /** How often the presentation clock ticks: a wait to continue runs out. */
@@ -341,7 +341,7 @@ export const ActivityActionPageNoDeps = Html.component({
       }),
     PressedExplorer: ($, { url }) =>
       $.run(OpenExplorer.make({ url }).pipe(Command.asNoop)).run(
-        trackEvent("viewTxClicked")
+        trackEvent("View transaction clicked")
       ),
     PressedRetry: ($) =>
       $.props.owner === null

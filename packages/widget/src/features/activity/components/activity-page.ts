@@ -316,7 +316,7 @@ export const ActivityPageNoDeps = Html.component({
       $.run(navigation.Earn.push().pipe(Command.asNoop)),
   },
   subscriptions: ({ queries }) => [
-    trackPage("activity"),
+    trackPage("Activity"),
     Subscription.make("clock", clockInterval, (interval) =>
       Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
         Stream.map((now) => Msg.Ticked({ now }))

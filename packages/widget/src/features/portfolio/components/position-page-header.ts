@@ -27,7 +27,7 @@ export const PositionPageHeader = Html.component({
 }).make({
   init: () => null,
   update: ($) =>
-    $.run(trackEvent("backClicked")).run(
+    $.run(trackEvent("Back clicked")).run(
       $.props.back === "History"
         ? Router.Back.make().pipe(Command.asNoop)
         : Router.push(PositionsRoute, PositionsRoute.Positions()).pipe(

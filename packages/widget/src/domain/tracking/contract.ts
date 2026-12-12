@@ -1,1 +1,8 @@
-export type { SKTrackEvent, SKTrackPage } from "./host-tracking.js";
+export type {
+  SKTrackEvent,
+  SKTrackEventDetail,
+  SKTrackEventProperties,
+  SKTrackPage,
+  SKTrackPageDetail,
+  SKTrackPageProperties,
+} from "./host-tracking.js";

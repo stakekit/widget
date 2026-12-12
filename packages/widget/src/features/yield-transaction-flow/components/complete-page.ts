@@ -103,7 +103,7 @@ export const CompletePage = Html.component({
     PressedViewPosition: ($, { balanceId }) =>
       $.emit(CompleteEvents.ViewPosition({ balanceId })),
     // The explorer link opens the transaction itself; the visit is recorded.
-    OpenedTransaction: ($) => $.run(trackEvent("viewTxClicked")),
+    OpenedTransaction: ($) => $.run(trackEvent("View transaction clicked")),
   },
   subscriptions: ({ props }) => [
     trackPage(trackedPages.Complete[trackedTag(props.flow)]),

@@ -46,6 +46,7 @@ describe("public external providers", () => {
     expectTypeOf({
       apiKey: "key",
       borrowEnabled: true,
+      layout: "dashboard",
       externalProviders: {
         ...externalProvider,
         provider: { ...provider, ...borrow, signZamaPermit },
@@ -162,6 +163,7 @@ const publishedRootExports = [
   "YieldWidgetElementConstructor",
   "YieldWidgetEventMap",
   "YieldWidgetHelpType",
+  "YieldWidgetUpdate",
   "defineYieldWidget",
 ];
 

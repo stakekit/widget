@@ -8,7 +8,7 @@ import type {
  * decided there from `borrowEnabled`, never from host-provided flags.
  */
 export type ExternalProviderSnapshot =
-  | (Readonly<Omit<SKExternalProviders, "provider">> & {
+  | (Omit<SKBorrowExternalProviders, "provider"> & {
       readonly borrow: false;
       readonly provider:
         | SKExternalProviders["provider"]

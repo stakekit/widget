@@ -10,17 +10,24 @@ import {
 } from "../../scripts/declarations/declaration-graph.ts";
 
 describe("declaration graph", () => {
-  it("collects import, export, and type-query specifiers", () => {
+  it("collects imports, exports, type queries and module augmentations", () => {
     const specifiers = declarationSpecifiers(
       "entry.d.ts",
       `
         import type { Foo } from "./foo";
         export { Bar } from "./bar";
         type Baz = import("./baz").Baz;
+        declare module "react" { namespace JSX { interface IntrinsicElements {} } }
+        declare global { interface HTMLElementTagNameMap {} }
       `
     );
 
-    expect([...specifiers].sort()).toEqual(["./bar", "./baz", "./foo"]);
+    expect([...specifiers].sort()).toEqual([
+      "./bar",
+      "./baz",
+      "./foo",
+      "react",
+    ]);
   });
 
   it("resolves an extensionless specifier to its .d.ts file", async () => {

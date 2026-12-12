@@ -79,9 +79,9 @@ describe("Wallet lifecycle policy", () => {
       });
 
       expect(trackEvent).toHaveBeenCalledTimes(2);
-      expect(trackEvent).toHaveBeenLastCalledWith("connectedWallet", {
-        address: secondAddress,
-        network: "ethereum",
+      expect(trackEvent).toHaveBeenLastCalledWith({
+        event: "Connected wallet",
+        properties: { address: secondAddress, network: "ethereum" },
       });
       expect(disconnect).not.toHaveBeenCalled();
     })

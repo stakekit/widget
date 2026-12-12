@@ -121,9 +121,9 @@ export const BorrowCompletePage = Html.component({
     Refreshed: ($) => $.evolve({ refreshed: true }),
     PressedDone: ($) => $.emit(CompleteEvents.Done()),
     PressedViewPosition: ($) => $.emit(CompleteEvents.ViewPosition()),
-    OpenedTransaction: ($) => $.run(trackEvent("viewTxClicked")),
+    OpenedTransaction: ($) => $.run(trackEvent("View transaction clicked")),
   },
-  subscriptions: () => [trackPage("borrowComplete")],
+  subscriptions: () => [trackPage("Borrow complete")],
   view: (h, model) => {
     const { configuration, translator } = h.reads.instance;
     const { t, language: locale } = translator;

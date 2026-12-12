@@ -328,10 +328,12 @@ describe("Split Earn page validator sheet", () => {
 
         s.click(Locator.testId("beta")).expectExact(
           TrackEvent.make({
-            event: "validatorSelected",
-            properties: {
-              validatorName: "beta",
-              validatorAddress: beta.address,
+            detail: {
+              event: "Validator selected",
+              properties: {
+                validatorName: "beta",
+                validatorAddress: beta.address,
+              },
             },
           })
         );

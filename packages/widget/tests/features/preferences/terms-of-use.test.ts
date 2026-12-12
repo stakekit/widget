@@ -11,6 +11,10 @@ import {
 import { TestHost } from "effect/ui/testing";
 
 import { WidgetInstanceState } from "../../../src/app/widget-instance.ts";
+import type {
+  SKTrackEvent,
+  SKTrackEventDetail,
+} from "../../../src/domain/tracking/contract.ts";
 import {
   HelpRequest,
   HelpRequestKey,
@@ -21,7 +25,6 @@ import { WidgetConfigService } from "../../../src/services/config/widget-config.
 import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
 import { GeoBlockService } from "../../../src/services/geoblocking.ts";
 import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence.ts";
-import type { TrackEventKey } from "../../../src/services/tracking/types.ts";
 import {
   standaloneTranslator,
   WidgetTranslation,
@@ -51,7 +54,7 @@ const tosAccepted = "sk-widget@1//tosAccepted";
  */
 const utilaModals = (
   store: KeyValueStore.KeyValueStore,
-  tracked: Ref.Ref<ReadonlyArray<TrackEventKey>>
+  tracked: Ref.Ref<ReadonlyArray<SKTrackEvent>>
 ) =>
   Effect.gen(function* () {
     const seed = yield* instanceSeed({ apiKey: "key", variant: "utila" });
@@ -76,8 +79,8 @@ const utilaModals = (
           Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore, store))
         ),
         TrackEvent.toLayer(
-          Effect.succeed(({ event }: { event: TrackEventKey }) =>
-            Ref.update(tracked, (events) => [...events, event])
+          Effect.succeed(({ detail }: { detail: SKTrackEventDetail }) =>
+            Ref.update(tracked, (events) => [...events, detail.event])
           )
         )
       )
@@ -96,7 +99,7 @@ describe("Terms of use", () => {
     () =>
       Effect.gen(function* () {
         const store = yield* KeyValueStore.KeyValueStore;
-        const tracked = yield* Ref.make<ReadonlyArray<TrackEventKey>>([]);
+        const tracked = yield* Ref.make<ReadonlyArray<SKTrackEvent>>([]);
         const play = yield* utilaModals(store, tracked);
 
         yield* play.expect(dialog).toExist();
@@ -110,8 +113,8 @@ describe("Terms of use", () => {
         yield* play.expect(dialog).toBeAbsent();
         assert.strictEqual(yield* store.get(tosAccepted), "true");
         assert.deepStrictEqual(yield* Ref.get(tracked), [
-          "termsModalOpened",
-          "termsModalAccepted",
+          "Terms modal opened",
+          "Terms modal accepted",
         ]);
 
         // Mounted again on this device, nothing asks.
@@ -123,7 +126,7 @@ describe("Terms of use", () => {
   it.effect("closing the terms acknowledges them too, as before", () =>
     Effect.gen(function* () {
       const store = yield* KeyValueStore.KeyValueStore;
-      const tracked = yield* Ref.make<ReadonlyArray<TrackEventKey>>([]);
+      const tracked = yield* Ref.make<ReadonlyArray<SKTrackEvent>>([]);
       const play = yield* utilaModals(store, tracked);
 
       yield* play.click(HtmlLocator.role("button", { name: "Close" }));
@@ -131,8 +134,8 @@ describe("Terms of use", () => {
       yield* play.expect(dialog).toBeAbsent();
       assert.strictEqual(yield* store.get(tosAccepted), "true");
       assert.deepStrictEqual(yield* Ref.get(tracked), [
-        "termsModalOpened",
-        "termsModalDeclined",
+        "Terms modal opened",
+        "Terms modal declined",
       ]);
     }).pipe(Effect.provide(environment))
   );
@@ -143,7 +146,7 @@ describe("Terms of use", () => {
       yield* store.set(tosAccepted, JSON.stringify("not-a-boolean"));
       const play = yield* utilaModals(
         store,
-        yield* Ref.make<ReadonlyArray<TrackEventKey>>([])
+        yield* Ref.make<ReadonlyArray<SKTrackEvent>>([])
       );
 
       yield* play.expect(dialog).toBeAbsent();
@@ -170,7 +173,7 @@ describe("Terms of use", () => {
       );
       const play = yield* utilaModals(
         store,
-        yield* Ref.make<ReadonlyArray<TrackEventKey>>([])
+        yield* Ref.make<ReadonlyArray<SKTrackEvent>>([])
       );
 
       yield* play.click(agree);

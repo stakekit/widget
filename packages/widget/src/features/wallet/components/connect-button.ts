@@ -3,6 +3,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
+import { trackEventDetail } from "../../../services/tracking/types.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import {
   WalletCommandIdentity,
@@ -27,7 +28,7 @@ export class OpenConnectDialog extends Command.Service<OpenConnectDialog>()(
       const tracking = yield* TrackingService;
       return () =>
         tracking
-          .trackEvent("connectWalletClicked")
+          .trackEvent(trackEventDetail("Connect wallet clicked"))
           .pipe(Effect.andThen(modal.openConnect));
     })
   );
@@ -58,7 +59,7 @@ export class AddLedgerAccount extends Command.Service<AddLedgerAccount>()(
       const tracking = yield* TrackingService;
       return ({ chain, expected }) =>
         tracking
-          .trackEvent("addLedgerAccountClicked")
+          .trackEvent(trackEventDetail("Add ledger account clicked"))
           .pipe(
             Effect.andThen(
               wallet.addLedgerAccount({ expected, targetChain: chain })

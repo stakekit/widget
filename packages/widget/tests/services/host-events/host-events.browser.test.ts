@@ -1,10 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import {
-  type HostEventDetails,
-  HostEvents,
-} from "../../../src/services/host-events/host-events.ts";
+import type { HostEventDetails } from "../../../src/domain/host-events/contract.ts";
+import { HostEvents } from "../../../src/services/host-events/host-events.ts";
 
 const details: HostEventDetails = {
   "yield-track": {
@@ -12,8 +10,8 @@ const details: HostEventDetails = {
     properties: { modal: "Get in touch" },
   },
   "yield-page-view": {
-    page: "Earn",
-    properties: { yieldId: "ethereum-eth-lido-staking" },
+    page: "Position details",
+    properties: { yield: "Ethereum" },
   },
   "yield-mount-animation-complete": null,
   "yield-chain-state": { selectedChainId: 1, chainIds: [1, 10] },

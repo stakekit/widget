@@ -57,6 +57,7 @@ export type {
   TonTx,
   TronTx,
   YieldWidgetConfiguration,
+  YieldWidgetUpdate,
 } from "./public-api/types.js";
 export {
   EvmChainIds,

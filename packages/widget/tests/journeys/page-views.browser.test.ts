@@ -66,13 +66,7 @@ const mountRecording = async (
   return { app, views };
 };
 
-const view = (
-  page: PageView["page"],
-  properties: PageView["properties"] = {}
-) => ({
-  page,
-  properties,
-});
+const view = (page: PageView["page"]): PageView => ({ page, properties: {} });
 
 /** The pages visited: each view once, in the order first reported. */
 const visits = (views: ReadonlyArray<PageView>) => {
@@ -241,7 +235,10 @@ describe.each(layouts)("Page views in the %s Layout", (layout) => {
           [
             view("Earn"),
             view("Positions"),
-            view("Position details", { yield: "Trust USDA Earn" }),
+            {
+              page: "Position details",
+              properties: { yield: "Trust USDA Earn" },
+            },
             view("Unstake review"),
             view("Unstake steps"),
             view("Unstake complete"),
@@ -404,7 +401,9 @@ describe("Dashboard page views", () => {
 
     await expect
       .poll(() => views.filter(({ page }) => page === "Position details"))
-      .toEqual([view("Position details", { yield: "Trust USDA Earn" })]);
+      .toEqual([
+        { page: "Position details", properties: { yield: "Trust USDA Earn" } },
+      ]);
   });
 });
 

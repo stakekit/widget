@@ -1,7 +1,11 @@
 import { Equal, Result } from "effect";
 
-import type { YieldWidgetConfiguration } from "../../domain/configuration/contract.ts";
-import type { ConfigurationIssue } from "../host-events/host-events.ts";
+import {
+  mountFixedFields,
+  walletTopologyFields,
+  type YieldWidgetConfiguration,
+} from "../../domain/configuration/contract.ts";
+import type { ConfigurationIssue } from "../../domain/host-events/contract.ts";
 import {
   decodeHostConfiguration,
   type HostConfigurationWarning,
@@ -71,8 +75,8 @@ export type HostInput = Readonly<
 >;
 
 /**
- * What a Widget Instance mounted with: the Host Configuration, its Widget
- * Configuration and the init params decoded when the element connected.
+ * Last accepted host fields and the original Widget Configuration and init
+ * params. Fixed fields keep their mount values; wallet details stay live.
  */
 export type MountedConfiguration = Readonly<{
   host: HostInput;
@@ -99,32 +103,6 @@ export type ConfigurationCheck =
     }>;
 
 /**
- * Read at mount (ADR 0004): the Application API Identity and Borrow
- * enablement. A later change keeps the mount value.
- */
-const mountFixedFields = [
-  "apiKey",
-  "baseUrl",
-  "borrowApiUrl",
-  "borrowEnabled",
-  "yieldsApiUrl",
-] as const satisfies ReadonlyArray<HostConfigurationField>;
-
-/**
- * Read at Wallet Bootstrap: the host fields of today's Wallet Topology
- * (`WidgetWalletSnapshot`). A later change keeps the mount value.
- */
-const walletTopologyFields = [
-  "chainIconMapping",
-  "disableInjectedProviderDiscovery",
-  "institutionalWallets",
-  "isSafe",
-  "mapWalletFn",
-  "tonConnectManifestUrl",
-  "walletPolicy",
-] as const satisfies ReadonlyArray<HostConfigurationField>;
-
-/**
  * Host Profile fields of the Wallet Topology: a `variant` change that changes
  * one keeps the wallets the Widget started with.
  */
@@ -145,15 +123,10 @@ const walletTopologyMessage =
 
 type SemanticIssue = Exclude<
   InvalidHostConfigurationIssue,
-  "host-configuration-decode-failed"
+  "borrow-provider-capability-missing" | "host-configuration-decode-failed"
 >;
 
 const semanticIssues: Record<SemanticIssue, ConfigurationIssue> = {
-  "borrow-provider-capability-missing": {
-    path: "externalProviders.provider",
-    message:
-      "Borrow needs an external provider with sendBorrowTransaction and signTypedData",
-  },
   "borrow-requires-category-grouping": {
     path: "yieldGrouping",
     message: 'Borrow needs yieldGrouping "category"',
@@ -172,9 +145,20 @@ const semanticIssues: Record<SemanticIssue, ConfigurationIssue> = {
 const issuesOf = (
   error: InvalidHostConfiguration
 ): ReadonlyArray<ConfigurationIssue> => {
-  const semantic = error.issues.flatMap((issue) =>
-    issue === "host-configuration-decode-failed" ? [] : [semanticIssues[issue]]
-  );
+  const semantic = error.issues.flatMap((issue) => {
+    switch (issue) {
+      case "host-configuration-decode-failed":
+        return [];
+      // Its paths name each Borrow callback the external provider lacks.
+      case "borrow-provider-capability-missing":
+        return error.issuePaths.map((path) => ({
+          path,
+          message: "Borrow needs this external provider function",
+        }));
+      default:
+        return [semanticIssues[issue]];
+    }
+  });
   return semantic.length === 0
     ? error.issuePaths.map((path) => ({ path, message: "invalid value" }))
     : semantic;
@@ -211,7 +195,7 @@ const warningOf = (warning: HostConfigurationWarning): ConfigurationIssue => {
  *
  * - a changed mount-fixed or Wallet Topology field keeps its mount value, with
  *   a warning;
- * - adding or removing `externalProviders` is an error, and the mount value
+ * - adding or removing `externalProviders` is an error, and the last value
  *   stays;
  * - an invalid update is rejected whole; the caller keeps what it applied.
  *

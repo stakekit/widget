@@ -3,8 +3,8 @@
 `@stakekit/widget` is the Yield.xyz widget for staking, yield and borrowing
 journeys, delivered as one custom element, `<yield-widget>`. React, Angular,
 Vue and plain pages embed it the same way: set its configuration as
-properties or attributes, listen to its `yield-*` DOM events, call its two
-methods and fill its two slots. It renders into its own open shadow root with
+a `config` object or individual properties and attributes, listen to `yield-*`
+DOM events and fill its two slots. It renders into its own open shadow root with
 [Effect UI](https://effect.website), so it brings no framework into the host
 and ships no stylesheet to import.
 
@@ -19,7 +19,8 @@ pnpm add @stakekit/widget
 
 | Entry                     | What it does                                                                                                                                                              |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@stakekit/widget`        | No side effects: types, the chain and yield constants, the `YieldWidgetElement` class and `defineYieldWidget()`, which defines the element.                               |
+| `@stakekit/widget`        | No side effects: types including `YieldWidgetElement`, the chain and yield constants and `defineYieldWidget()`, which defines the element.                                |
+| `@stakekit/widget/react`  | Opt-in React 19 JSX declarations only. Import with `import type {} from "@stakekit/widget/react"` alongside `/define`.                                                    |
 | `@stakekit/widget/define` | Defines `<yield-widget>` when imported, and types `document.querySelector("yield-widget")`.                                                                               |
 | `dist/yield-widget.js`    | The same as `/define`, as a file for a `<script type="module">` from a CDN (`https://unpkg.com/@stakekit/widget@1/dist/yield-widget.js`). Its chunks load from beside it. |
 
@@ -30,7 +31,7 @@ browsers: Safari 17, Chrome 114, Firefox 125 and later.
 ## Quick start
 
 ```html
-<yield-widget layout="dashboard">
+<yield-widget>
   <button slot="footer" type="button" id="contact-support">
     Contact support
   </button>
@@ -42,11 +43,16 @@ browsers: Safari 17, Chrome 114, Firefox 125 and later.
 import "@stakekit/widget/define";
 
 const widget = document.querySelector("yield-widget")!;
-widget.apiKey = "your-api-key";
-widget.appearance = { colorScheme: "dark" };
-widget.addEventListener("yield-track", (event) => {
-  console.log(event.detail.event, event.detail.properties);
+widget.addEventListener("yield-track", ({ detail }) => {
+  if (detail.event === "Connected wallet") {
+    console.log(detail.properties.address);
+  }
 });
+widget.config = {
+  apiKey: "your-api-key",
+  layout: "dashboard",
+  appearance: { colorScheme: "dark" },
+};
 document
   .querySelector("#contact-support")!
   .addEventListener("click", () => widget.openHelp("getInTouch"));
@@ -56,6 +62,8 @@ Complete hosts, built and loaded in a browser by the repository's checks, live
 in [`packages/examples`](packages/examples): Vite with React 19, Next.js,
 Angular, plain HTML and a CDN script. `MIGRATION.md` walks through each,
 with the JSX typing for React 19 and the settings Angular and Vue need.
+The package's `customElements` entry points editors at its Custom Elements
+Manifest for tag, attribute, property, method, event, slot and CSS part hints.
 
 Only one `<yield-widget>` per document runs at a time: a second one shows a
 notice and dispatches `yield-error`. Remove the first before adding another.
@@ -63,7 +71,21 @@ The widget does not render on the server; load the definition on the client.
 
 ## Configuration
 
-`YieldWidgetConfiguration` lists every field. Each field is a property of the
+For TypeScript, assign a complete `widget.config` or use `satisfies
+YieldWidgetConfiguration` when building the object separately. This checks
+combinations that separate property assignments cannot: Borrow requires the
+dashboard, category grouping (the dashboard default) and, if supplied, a
+Borrow-capable wallet. Institutional wallets and Finery exclude host wallets.
+
+`widget.update({ language: "fr" })` patches only the supplied live fields
+(`YieldWidgetUpdate`). Pass `undefined` to unset one. Nested values such as
+`appearance` are replaced, not merged. Assigning `config` again replaces
+**all** requested fields, including those set through attributes. In a batch,
+later writes win. Reading `config` gives a shallow snapshot of the request,
+not the widget's resolved defaults. Use the error and warning events to
+detect rejected or ignored settings.
+
+Each field is also a property of the
 element; each top-level string, boolean or enum field is also a kebab-case
 attribute (`apiKey` is `api-key`). Objects, arrays and functions are
 properties only.
@@ -112,6 +134,7 @@ those exports over copying their shapes into host code.
 Every event bubbles and crosses shadow roots; `YieldWidgetEventMap` types
 them. Listen before you append the element to catch the first ones.
 
+- `update(patch)` changes [live configuration](#configuration).
 - `switchChain(chainId)` switches the connected wallet to one of
   `yield-chain-state`'s `chainIds`.
 - `openHelp("getInTouch" | "whatIsStakeKit")` opens the help dialog.
@@ -332,9 +355,14 @@ attributes and test ids are not part of the contract.
 ## Upgrading
 
 From `0.0.x` to `1.0`: [`MIGRATION.md`](packages/widget/MIGRATION.md) lists
-every removed or changed item with its replacement, the host snippets, and the
-changes your users will notice. Later changes hosts must act on or will notice
-are documented here, in the release that makes them.
+every removed or changed item with its replacement. Use `config` for complete
+settings and `update()` for live changes. Existing individual properties and
+attributes still work. Fix incompatible Borrow and wallet combinations flagged
+by TypeScript. Missing or non-callable wallet methods now report
+`yield-config-error` during configuration. For `yield-track` and
+`yield-page-view`, narrow `detail.event` or `detail.page` before reading the
+corresponding `detail.properties` fields. In React 19, replace any local
+`yield-widget` JSX declaration with the type-only `/react` import.
 
 ## Development
 

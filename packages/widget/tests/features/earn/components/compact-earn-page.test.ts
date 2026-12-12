@@ -21,7 +21,6 @@ import { MountAnimationKey } from "../../../../src/features/mount-animation/inde
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
-import type { TrackEventKey } from "../../../../src/services/tracking/types.ts";
 import {
   yieldApiValidatorFixture,
   yieldApiYieldDtoFixture,
@@ -78,11 +77,12 @@ const catalogOf = (...yields: ReadonlyArray<typeof ethStaking>) => [
 ];
 
 /** The page reported that a sheet opened. */
-const opened = (event: TrackEventKey) =>
-  TrackEvent.make({ event, properties: undefined });
+const opened = (
+  event: "Select yield modal opened" | "Select validator modal opened"
+) => TrackEvent.make({ detail: { event, properties: {} } });
 
 const percent = Locator.testId("estimated-reward__percent");
-const pageView = `track-page:"earn","null"`;
+const pageView = `track-page:"Earn","null"`;
 
 /**
  * The page with no wallet connected and its mount animation done, the
@@ -187,7 +187,7 @@ describe("Compact Earn page", () => {
     Effect.gen(function* () {
       const s = yield* loadedScene(ethStaking, ethLending);
       s.click(Locator.testId("select-opportunity"))
-        .expectExact(opened("selectYieldModalOpened"))
+        .expectExact(opened("Select yield modal opened"))
         .resolve(TrackEvent, Component.noop);
     })
   );
@@ -205,7 +205,7 @@ describe("Compact Earn page validators", () => {
         .expect(Locator.text("Select validator"))
         .toExist()
         .click(HtmlLocator.role("button", { name: "Change" }))
-        .expectExact(opened("selectValidatorModalOpened"))
+        .expectExact(opened("Select validator modal opened"))
         .resolve(TrackEvent, Component.noop);
     })
   );
@@ -220,7 +220,7 @@ describe("Compact Earn page validators", () => {
         .expect(Locator.text("Validator A"))
         .toExist()
         .click(Locator.testId("select-validator-plus"))
-        .expectExact(opened("selectValidatorModalOpened"))
+        .expectExact(opened("Select validator modal opened"))
         .resolve(TrackEvent, Component.noop);
     })
   );

@@ -1,14 +1,17 @@
 "use client";
 
 // Defines <yield-widget> on import, before React renders it, so React sets
-// the Host Configuration as properties.
+// `config` as a property.
 import "@stakekit/widget/define";
 import {
   EvmChainIds,
   type SupportedSKChainIds,
+  type YieldWidgetConfiguration,
   type YieldWidgetElement,
   type YieldWidgetEventMap,
 } from "@stakekit/widget";
+// Types <yield-widget> in React's JSX: its props, ref and `yield-*` events.
+import type {} from "@stakekit/widget/react";
 import { useMemo, useRef, useState } from "react";
 
 import { demoWallet } from "./demo-wallet.ts";
@@ -25,6 +28,17 @@ export const Widget = () => {
   const wallet = useMemo(
     () => demoWallet(walletChain, setWalletChain),
     [walletChain]
+  );
+  // A new object is a new configuration: memoize it, so a render the
+  // widget's own events cause keeps it.
+  const config = useMemo(
+    (): YieldWidgetConfiguration => ({
+      apiKey: process.env.NEXT_PUBLIC_API_KEY ?? "",
+      layout: "dashboard",
+      appearance: { colorScheme: "dark" },
+      externalProviders: wallet,
+    }),
+    [wallet]
   );
 
   return (
@@ -46,10 +60,7 @@ export const Widget = () => {
       </label>
       <yield-widget
         ref={widget}
-        apiKey={process.env.NEXT_PUBLIC_API_KEY ?? ""}
-        layout="dashboard"
-        appearance={{ colorScheme: "dark" }}
-        externalProviders={wallet}
+        config={config}
         onyield-chain-state={(event) => setChainState(event.detail)}
         onyield-track={(event) => console.log("track", event.detail)}
         onyield-page-view={(event) => console.log("page view", event.detail)}

@@ -624,7 +624,7 @@ export const YieldFlowNoDeps = Html.component({
       // An unguarded Execution ends on the way out without asking.
       case "NavigatedExit":
         return message.outcome === "navigated" && $.model.exit === "Cancel"
-          ? $.evolve({ exit: null }).run(trackEvent("actionStepsCancelled"))
+          ? $.evolve({ exit: null }).run(trackEvent("Action steps cancelled"))
           : $.model;
       case "RequestedLeave":
         // A wallet that no longer owns the flow leaves it without asking.
@@ -655,7 +655,7 @@ export const YieldFlowNoDeps = Html.component({
             : Router.Retry.make({ attempt: leaving }).pipe(Command.asNoop)
         );
         return exit === "Cancel"
-          ? left.run(trackEvent("actionStepsCancelled"))
+          ? left.run(trackEvent("Action steps cancelled"))
           : left;
       }
       case "CancelledLeave":
@@ -697,7 +697,7 @@ export const YieldFlowNoDeps = Html.component({
         return handed === null ? $.model : $.set(handed.model).run(handed.push);
       }
       case "PressedContinuationTerms":
-        return $.run(trackEvent("termsClicked"));
+        return $.run(trackEvent("Terms clicked"));
       case "ViewedPosition":
         return $.model.subject === null
           ? $.model

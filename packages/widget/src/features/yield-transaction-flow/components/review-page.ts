@@ -276,9 +276,9 @@ const ReviewModel = Schema.Struct({
 const clockInterval = "1 minute";
 
 const trackedPages = {
-  Enter: "stakeReview",
-  Exit: "unstakeReview",
-  Manage: "pendingActionReview",
+  Enter: "Stake review",
+  Exit: "Unstake review",
+  Manage: "Pending action review",
 } as const;
 
 /**
@@ -512,7 +512,7 @@ export const ReviewPage = Html.component({
             const amount = flow.intake.request.arguments?.amount;
             return flow._tag === "Exit"
               ? confirmed.run(
-                  trackEvent("unstakeClicked", {
+                  trackEvent("Unstake clicked", {
                     yieldId: flow.intake.request.yieldId,
                     ...(amount ? { amount } : {}),
                   })
@@ -527,7 +527,7 @@ export const ReviewPage = Html.component({
         return $.model;
       }
       case "PressedTerms":
-        return $.run(trackEvent("termsClicked"));
+        return $.run(trackEvent("Terms clicked"));
       case "PressedKycVerify": {
         const gate = kyc();
         const verification = gate === null ? null : kycVerification(gate.gate);

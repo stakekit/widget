@@ -3,6 +3,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
+import { trackEventDetail } from "../../../services/tracking/types.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import { IconButton, Stack } from "../../../ui/index.ts";
 import {
@@ -41,7 +42,7 @@ export class DisconnectFromHeader extends Command.Service<DisconnectFromHeader>(
       const tracking = yield* TrackingService;
       return () =>
         tracking
-          .trackEvent("widgetDisconnectClicked")
+          .trackEvent(trackEventDetail("Widget disconnect clicked"))
           .pipe(Effect.andThen(wallet.logout), Effect.orDie);
     })
   );

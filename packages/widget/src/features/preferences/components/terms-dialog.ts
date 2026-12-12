@@ -184,15 +184,15 @@ const TermsDialogNoDeps = Html.component({
   message: TermsDialogMessage,
   reads: { instance: WidgetInstanceKey },
 }).make({
-  init: ($) => $.set({ agreed: false }).run(trackEvent("termsModalOpened")),
+  init: ($) => $.set({ agreed: false }).run(trackEvent("Terms modal opened")),
   update: {
     ToggledAgreement: ($, { agreed }) => $.evolve({ agreed }),
     PressedAccept: ($) =>
       $.model.agreed
-        ? $.run(trackEvent("termsModalAccepted")).run(acknowledge)
+        ? $.run(trackEvent("Terms modal accepted")).run(acknowledge)
         : $,
     RequestedClose: ($) =>
-      $.run(trackEvent("termsModalDeclined")).run(acknowledge),
+      $.run(trackEvent("Terms modal declined")).run(acknowledge),
   },
   view: (h, { agreed }) => {
     const { translator } = h.reads.instance;

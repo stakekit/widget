@@ -166,7 +166,7 @@ export const positionsPageUpdate = positionsPage.update({
 });
 
 export const positionsPageSubscriptions = positionsPage.subscriptions(() => [
-  trackPage("positions"),
+  trackPage("Positions"),
   Subscription.make("clock", clockInterval, (interval) =>
     Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
       Stream.map((now) => PositionsPageMessage.Ticked({ now }))

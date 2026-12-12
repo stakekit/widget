@@ -35,7 +35,10 @@ import { HttpResponse, http } from "msw";
 import { type Browser, chromium } from "playwright";
 import { runnerImport } from "vite";
 
-import type { YieldWidgetElement } from "../../src/public-api/element.ts";
+import type {
+  YieldWidgetElement,
+  YieldWidgetEventMap,
+} from "../../src/public-api/element.ts";
 import type * as ApiRoutes from "../../tests/mocks/api-routes.ts";
 import type * as MockHandlers from "../../tests/mocks/handlers.ts";
 import { packageRoot, repositoryRoot } from "../paths.ts";
@@ -264,7 +267,12 @@ const eventually = async <A>(
   }
 };
 
-type RecordedEvent = { readonly type: string; readonly detail: unknown };
+type RecordedEvent = {
+  [Type in keyof YieldWidgetEventMap]: {
+    readonly type: Type;
+    readonly detail: YieldWidgetEventMap[Type]["detail"];
+  };
+}[keyof YieldWidgetEventMap];
 
 // Hands every `yield-*` event the element dispatches (they bubble and cross
 // the shadow root) to `recordYieldWidgetEvent`, before the page's own
@@ -278,7 +286,7 @@ const recordWidgetEvents = () => {
     "yield-mount-animation-complete",
     "yield-page-view",
     "yield-track",
-  ]) {
+  ] satisfies ReadonlyArray<keyof YieldWidgetEventMap>) {
     document.addEventListener(type, (event) => {
       const record: unknown = Reflect.get(window, "recordYieldWidgetEvent");
       if (typeof record === "function") {
@@ -427,6 +435,22 @@ const checkHost = async (
       { options: ["1", "10"], value: "1" }
     );
 
+    await eventually(
+      "yield-track after wallet connection",
+      () => {
+        for (const event of events) {
+          if (
+            event.type === "yield-track" &&
+            event.detail.event === "Connected wallet"
+          ) {
+            return event.detail.properties.address.toLowerCase();
+          }
+        }
+        return undefined;
+      },
+      "0xd8da6bf26964af9d7eed9e03e53415d37aa96045"
+    );
+
     // Picking a network calls `switchChain`, which answers with
     // `yield-chain-state`.
     await networks.selectOption("10");
@@ -463,7 +487,7 @@ const checkHost = async (
         events.findLast(
           (event) =>
             event.type === "yield-track" &&
-            JSON.stringify(event.detail).includes("Help modal opened")
+            event.detail.event === "Help modal opened"
         )?.detail,
       { event: "Help modal opened", properties: { modal: "Need help?" } }
     );

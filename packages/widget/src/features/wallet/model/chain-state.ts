@@ -1,4 +1,4 @@
-import type { ChainState } from "../../../services/host-events/host-events.ts";
+import type { ChainState } from "../../../domain/host-events/contract.ts";
 import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 
 /**

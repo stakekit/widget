@@ -1,10 +1,10 @@
+import type { HostEventDetails } from "../../../src/domain/host-events/contract.ts";
 /**
  * The `<yield-widget>` public contract the journeys are written against
  * (spec §2): Host Configuration properties, `yield-*` events, slots and
  * methods.
  */
 import type { YieldWidgetConfiguration } from "../../../src/public-api/types.ts";
-import type { HostEventDetails } from "../../../src/services/host-events/host-events.ts";
 
 export type {
   SKBorrowSignatureResult,

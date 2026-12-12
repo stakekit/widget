@@ -40,6 +40,95 @@ afterEach(() => {
 });
 
 describe("Host Configuration properties and attributes", () => {
+  it("replaces earlier fields, then batches patches and direct writes in order", async () => {
+    const widget = await mountYieldWidget(
+      { hideGasFee: true },
+      {
+        setup(element) {
+          element.config = { ...base, layout: "dashboard", language: "en" };
+          element.update({ language: "fr" });
+          element.setAttribute("layout", "compact");
+        },
+      }
+    );
+    const { element } = widget;
+    expect(element.hideGasFee).toBeUndefined();
+    const snapshot = element.config;
+    expect(widget.frame()?.dataset.layout).toBe("Compact");
+    expect(
+      widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
+    ).toBe("fr");
+
+    element.config = { ...base, layout: "dashboard" };
+    element.update({ hideGasFee: true });
+    element.hideGasFee = false;
+    await settle();
+    expect(snapshot.language).toBe("fr");
+    expect(element.language).toBeUndefined();
+    expect(element.hideGasFee).toBe(false);
+    expect(widget.frame()?.dataset.layout).toBe("Dashboard");
+
+    element.update({ layout: undefined });
+    await settle();
+    expect(widget.frame()?.dataset.layout).toBe("Compact");
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
+  });
+
+  it("rejects a bad patch atomically without poisoning the next patch", async () => {
+    const widget = await mountYieldWidget({
+      ...base,
+      layout: "dashboard",
+      borrowEnabled: true,
+      language: "en",
+    });
+    widget.element.update({ layout: "compact", language: "fr" });
+    await settle();
+    expect(ofType(widget.events, "yield-config-error")).toEqual([
+      {
+        issues: [
+          { path: "layout", message: 'Borrow needs layout "dashboard"' },
+        ],
+      },
+    ]);
+    const language = () =>
+      widget.root.querySelector("[data-sk-root]")?.getAttribute("lang");
+    expect(language()).toBe("en");
+    widget.element.update({ language: "fr" });
+    await settle();
+    expect(language()).toBe("fr");
+    expect(widget.frame()?.dataset.layout).toBe("Dashboard");
+  });
+
+  it("rejects fixed fields in untyped patches even before the first flush", async () => {
+    const widget = await mountYieldWidget(base, {
+      setup(element) {
+        // @ts-expect-error A script host can pass fields that typed patches exclude.
+        element.update({ apiKey: "other" });
+      },
+    });
+    expect(widget.element.apiKey).toBe("key");
+    expect(
+      ofType(widget.events, "yield-config-error")[0]?.issues[0]?.path
+    ).toBe("apiKey");
+  });
+
+  it("reports malformed configuration from a script host and recovers", async () => {
+    const widget = await mountYieldWidget(
+      {},
+      {
+        setup(element) {
+          Reflect.set(element, "config", null);
+        },
+      }
+    );
+    expect(
+      ofType(widget.events, "yield-config-error")[0]?.issues[0]?.path
+    ).toBe("config");
+    widget.element.config = base;
+    await settle();
+    expect(widget.frame()?.dataset.layout).toBe("Compact");
+  });
+
   it("renders from properties and kebab-case attributes", async () => {
     const widget = await mountYieldWidget(base, {
       setup: (element) => {
@@ -162,6 +251,29 @@ describe("Host Configuration properties and attributes", () => {
     ]);
     // The host reads back what it wrote.
     expect(widget.element.apiKey).toBe("another");
+  });
+
+  it("keeps the latest host wallet when a replacement omits it", async () => {
+    const widget = await mountYieldWidget({ ...base, externalProviders });
+    const current = {
+      type: "generic",
+      provider: wallet,
+      currentAddress: "",
+    } as const;
+    widget.element.update({ externalProviders: current });
+    await settle();
+    widget.element.config = base;
+    await settle();
+    expect(
+      ofType(widget.events, "yield-config-error")[0]?.issues[0]?.path
+    ).toBe("externalProviders");
+    expect(widget.element.externalProviders).toBe(current);
+    widget.element.update({ language: "fr" });
+    await settle();
+    expect(ofType(widget.events, "yield-config-error")).toHaveLength(1);
+    expect(
+      widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
+    ).toBe("fr");
   });
 
   it("refuses to add externalProviders after mount", async () => {

@@ -1643,8 +1643,8 @@ describe("held broadcast hash registration", () => {
             }),
             // The wallet has broadcast; the workflow is still reporting it.
             tracking: {
-              trackEvent: (event) =>
-                event === "txSigned"
+              trackEvent: ({ event }) =>
+                event === "Transaction signed"
                   ? Deferred.succeed(reportingSignature, undefined).pipe(
                       Effect.andThen(Effect.never)
                     )

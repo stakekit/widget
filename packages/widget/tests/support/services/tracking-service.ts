@@ -1,62 +1,27 @@
 import { Effect, Layer, Ref } from "effect";
 
-import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
 import type {
-  AnyTrackEventProperties,
-  AnyTrackPageProperties,
-  TrackEventKey,
-  TrackPageKey,
-} from "../../../src/services/tracking/types.ts";
-
-export type TrackedEvent = Readonly<{
-  readonly event: TrackEventKey;
-  readonly properties?: AnyTrackEventProperties;
-}>;
-
-export type TrackedPageView = Readonly<{
-  readonly page: TrackPageKey;
-  readonly properties?: AnyTrackPageProperties;
-}>;
+  SKTrackEventDetail,
+  SKTrackPageDetail,
+} from "../../../src/domain/tracking/contract.ts";
+import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
 
 export type TestTrackingOptions = Readonly<{
-  readonly trackEvent?: (
-    event: TrackEventKey,
-    properties?: AnyTrackEventProperties
-  ) => Effect.Effect<void>;
+  readonly trackEvent?: (detail: SKTrackEventDetail) => Effect.Effect<void>;
 }>;
 
 export const makeTestTracking = Effect.fn("makeTestTracking")(function* (
   options: TestTrackingOptions = {}
 ) {
-  const events = yield* Ref.make<ReadonlyArray<TrackedEvent>>([]);
-  const pageViews = yield* Ref.make<ReadonlyArray<TrackedPageView>>([]);
-  const trackEvent = Effect.fn("makeTestTracking.trackEvent")(function* (
-    event: TrackEventKey,
-    properties?: AnyTrackEventProperties
-  ) {
-    yield* Ref.update(events, (current) => [
-      ...current,
-      properties === undefined ? { event } : { event, properties },
-    ]);
-    if (!options.trackEvent) return;
-    if (properties === undefined) {
-      yield* options.trackEvent(event);
-      return;
-    }
-    yield* options.trackEvent(event, properties);
-  });
-  const trackPageView = Effect.fn("makeTestTracking.trackPageView")(function* (
-    page: TrackPageKey,
-    properties?: AnyTrackPageProperties
-  ) {
-    yield* Ref.update(pageViews, (current) => [
-      ...current,
-      properties === undefined ? { page } : { page, properties },
-    ]);
-  });
+  const events = yield* Ref.make<ReadonlyArray<SKTrackEventDetail>>([]);
+  const pageViews = yield* Ref.make<ReadonlyArray<SKTrackPageDetail>>([]);
   const service = TrackingService.of({
-    trackEvent,
-    trackPageView,
+    trackEvent: (detail) =>
+      Ref.update(events, (current) => [...current, detail]).pipe(
+        Effect.andThen(options.trackEvent?.(detail) ?? Effect.void)
+      ),
+    trackPageView: (detail) =>
+      Ref.update(pageViews, (current) => [...current, detail]),
   });
 
   return {

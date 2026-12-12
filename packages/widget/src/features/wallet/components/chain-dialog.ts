@@ -9,6 +9,7 @@ import {
 import { Html } from "effect/ui/html";
 
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
+import { trackEventDetail } from "../../../services/tracking/types.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { walletChainIcon } from "../../../services/wallet/wallet-chain-icons.ts";
 import { WalletChainSelection } from "../../../services/wallet/wallet-chain-selection.ts";
@@ -188,7 +189,7 @@ export class OpenChainDialog extends Command.Service<OpenChainDialog>()(
       const tracking = yield* TrackingService;
       return () =>
         tracking
-          .trackEvent("chainModalOpened")
+          .trackEvent(trackEventDetail("Chain modal opened"))
           .pipe(Effect.andThen(modal.chainOpen.set(true)));
     })
   );
@@ -224,7 +225,7 @@ export class SelectChain extends Command.Service<SelectChain>()(
       const tracking = yield* TrackingService;
       return (input) =>
         (input.addLedgerAccount
-          ? tracking.trackEvent("addLedgerAccountClicked")
+          ? tracking.trackEvent(trackEventDetail("Add ledger account clicked"))
           : Effect.void
         ).pipe(Effect.andThen(selection.select(input)), Effect.orDie);
     })
@@ -512,7 +513,9 @@ export class SelectChainHere extends Command.Service<SelectChainHere>()(
         Effect.scoped(
           Effect.gen(function* () {
             if (input.addLedgerAccount) {
-              yield* tracking.trackEvent("addLedgerAccountClicked");
+              yield* tracking.trackEvent(
+                trackEventDetail("Add ledger account clicked")
+              );
             }
             const handle = yield* chainSelection.openScoped;
             yield* handle.select(input);

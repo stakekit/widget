@@ -6,6 +6,7 @@
  */
 import { Effect, Layer, PubSub, Ref, Stream, SubscriptionRef } from "effect";
 
+import type { SKTrackEventDetail } from "../../src/domain/tracking/contract.ts";
 import type { WalletScopeKey } from "../../src/domain/wallet/wallet-scope.ts";
 import {
   BorrowOperations,
@@ -17,10 +18,6 @@ import {
 } from "../../src/services/events/widget-domain-events.ts";
 import { EvmRpc } from "../../src/services/evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../src/services/tracking/tracking-service.ts";
-import type {
-  AnyTrackEventProperties,
-  TrackEventKey,
-} from "../../src/services/tracking/types.ts";
 import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import { WalletService } from "../../src/services/wallet/wallet-service.ts";
 import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
@@ -116,11 +113,6 @@ const makeDomainEvents = Effect.fn("makeDomainEvents")(function* () {
   } as const;
 });
 
-export type TrackedEvent = Readonly<{
-  event: TrackEventKey;
-  properties?: AnyTrackEventProperties;
-}>;
-
 export type TransactionWorkflowKitOptions = Readonly<{
   wallet: WalletState;
   signing?: ScriptedWallet;
@@ -139,18 +131,15 @@ export const makeTransactionWorkflowKit = Effect.fn(
 )(function* (options: TransactionWorkflowKitOptions) {
   const events = yield* makeDomainEvents();
   const wallet = yield* makeScriptedWallet(options.wallet, options.signing);
-  const tracked = yield* Ref.make<ReadonlyArray<TrackedEvent>>([]);
+  const tracked = yield* Ref.make<ReadonlyArray<SKTrackEventDetail>>([]);
   const dependencies = Layer.mergeAll(
     events.layer,
     wallet.layer,
     Layer.succeed(
       TrackingService,
       TrackingService.of({
-        trackEvent: (event, ...[properties]) =>
-          Ref.update(tracked, (current) => [
-            ...current,
-            properties === undefined ? { event } : { event, properties },
-          ]),
+        trackEvent: (detail) =>
+          Ref.update(tracked, (current) => [...current, detail]),
         trackPageView: () => Effect.void,
       })
     ),

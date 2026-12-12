@@ -19,7 +19,7 @@ const recordedTracking = Effect.map(
     layer: Layer.succeed(
       TrackingService,
       TrackingService.of({
-        trackEvent: (event, ..._properties) =>
+        trackEvent: ({ event }) =>
           Ref.update(tracked, (events) => [...events, event]),
         trackPageView: () => Effect.void,
       })
@@ -46,7 +46,7 @@ describe("OpenConnectDialog", () => {
       );
 
       assert.deepStrictEqual(yield* Ref.get(tracking.tracked), [
-        "connectWalletClicked",
+        "Connect wallet clicked",
       ]);
     })
   );
@@ -88,7 +88,7 @@ describe("AddLedgerAccount", () => {
         },
       ]);
       assert.deepStrictEqual(yield* Ref.get(tracking.tracked), [
-        "addLedgerAccountClicked",
+        "Add ledger account clicked",
       ]);
     })
   );
