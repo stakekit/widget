@@ -2,8 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { HtmlScene } from "effect/ui/html/testing";
 
-import { EarnFlowDetails } from "../../../../src/features/earn/components/dashboard/earn-flow-details.ts";
 import { EarnDetails } from "../../../../src/features/earn/components/earn-details.ts";
+import { EarnPaneDetails } from "../../../../src/features/earn/components/earn-pane-details.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { childOf } from "../../../support/child-locator.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
@@ -24,7 +24,7 @@ describe("Dashboard Earn flow details", () => {
     "describes the Yield the flow's intake names, read for itself",
     () =>
       Effect.gen(function* () {
-        const s = yield* HtmlScene.make(EarnFlowDetails, {
+        const s = yield* HtmlScene.make(EarnPaneDetails, {
           intake: enterIntake(),
         });
         s.shared(WidgetInstanceKey, yield* instanceShare())
@@ -41,7 +41,7 @@ describe("Dashboard Earn flow details", () => {
 
   it.effect("describes nothing before an intake, as on a reload", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(EarnFlowDetails, { intake: null });
+      const s = yield* HtmlScene.make(EarnPaneDetails, { intake: null });
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .keepPending("campaigns")
         .keepPending("providers");

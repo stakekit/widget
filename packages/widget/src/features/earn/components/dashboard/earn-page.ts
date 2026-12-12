@@ -1,6 +1,8 @@
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import type { EnterReviewIntake } from "../../../../domain/yield-flow/enter-review-intake.ts";
 import { EarnPage } from "../earn-page.ts";
 
 /**
@@ -9,20 +11,25 @@ import { EarnPage } from "../earn-page.ts";
  * selects; `key` tells each opening apart, so a category tab replays the
  * page's entrance.
  */
-export const DashboardEarnPage = <M>(
+export const DashboardEarnPage = <M, R>(
   h: Html.H<M>,
   {
     key,
     category,
+    flow,
+    intake,
     onTokensReady,
   }: Readonly<{
     key: string;
     category: YieldCategory | null;
+    flow: View.Input<M, R>;
+    intake: EnterReviewIntake | null | undefined;
     onTokensReady: M;
   }>
 ) =>
   EarnPage(h, {
     key,
-    props: { arrangement: "split", category },
+    props: { arrangement: "split", category, intake },
+    slots: { flow },
     onEmit: { TokensReady: () => onTokensReady },
   });

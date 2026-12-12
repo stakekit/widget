@@ -17,6 +17,7 @@ import {
   Router,
   Subscription,
   UiSchema,
+  type View,
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -51,7 +52,7 @@ import {
   Token,
   tokenString,
 } from "../../../domain/token/token.ts";
-import type { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
+import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
 import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
 import {
@@ -125,6 +126,7 @@ import {
   IconButton,
   MorphoMark,
   Notice,
+  PaneTransition,
   PickerTrigger,
   RichText,
   Select,
@@ -237,9 +239,9 @@ import {
   formatEstimatedRewards,
 } from "../model/entry-figure.ts";
 import { getYieldPercent } from "../model/yield-percent.ts";
-import { EarnDetails } from "./earn-details.ts";
 import { changedEarnIntent, EarnEntryKey } from "./earn-entry-key.ts";
 import { earnEntryGates, kycRequired } from "./earn-gates.ts";
+import { EarnPaneDetails } from "./earn-pane-details.ts";
 import {
   categoryCatalogQueries,
   earnEntryStateOf,
@@ -937,7 +939,10 @@ export const EarnPageNoDeps = Html.component({
     arrangement: Schema.Literals(["stacked", "split"]),
     /** A Yield Category the user chose to open Earn on, selected on mount. */
     category: Schema.NullOr(YieldCategorySchema),
+    /** Absent on the form, null on a flow opened without an intake. */
+    intake: Schema.optional(Schema.NullOr(Schema.toType(EnterReviewIntake))),
   }),
+  slots: ["flow"],
   model: EarnPageModel,
   message: EarnPageMessage,
   events: EarnPageEvents,
@@ -1116,6 +1121,7 @@ export const EarnPageNoDeps = Html.component({
     feeSimulation: {
       query: ActionSimulation,
       args: (current) => {
+        if (current.props.intake !== undefined) return undefined;
         const command = entrySimulations(current).fee;
         return command ? { command, intent: "enter" as const } : undefined;
       },
@@ -1123,6 +1129,7 @@ export const EarnPageNoDeps = Html.component({
     reserveSimulation: {
       query: ActionSimulation,
       args: (current) => {
+        if (current.props.intake !== undefined) return undefined;
         const command = entrySimulations(current).reserve;
         return command ? { command, intent: "enter" as const } : undefined;
       },
@@ -1474,7 +1481,7 @@ export const EarnPageNoDeps = Html.component({
     }
   },
   subscriptions: ({ props }) => [
-    trackPage("Earn"),
+    props.intake === undefined && trackPage("Earn"),
     props.category !== null &&
       Subscription.make("category", props.category, (category) =>
         Stream.make(Msg.RequestedCategory({ category }))
@@ -1497,6 +1504,34 @@ export const EarnPageNoDeps = Html.component({
     const locale = translator.language;
     const { earnPresentation } = configuration.hostProfile;
     const split = h.props.arrangement === "split";
+    const { intake } = h.props;
+    const selectionPane = <P, S, B = never, T = never>(parts: {
+      primary: View.Input<typeof Msg.Type, P>;
+      secondary: View.Input<typeof Msg.Type, S>;
+      banner?: View.Input<typeof Msg.Type, B>;
+      sheet?: View.Input<typeof Msg.Type, T>;
+    }) =>
+      Stack(h, { gap: 16, grow: true }).children(
+        parts.banner,
+        SplitView(h, {
+          secondaryLabel: t("split_view.details"),
+          primary: PaneTransition(h, {
+            pageKey: intake === undefined ? "entry" : "flow",
+            content: parts.primary,
+          }),
+          secondary: parts.secondary,
+        }).key("split"),
+        parts.sheet
+      );
+    if (intake !== undefined) {
+      return selectionPane({
+        primary: Stack(h, { gap: 8, grow: true }).children(h.slots.flow),
+        secondary: EarnPaneDetails(h, {
+          key: "selection",
+          props: { intake },
+        }),
+      });
+    }
     const { view } = resolved(current);
     const entry = entryOf(current);
     const tokenSelection = earnTokenSelection({
@@ -2613,35 +2648,35 @@ export const EarnPageNoDeps = Html.component({
     const splitPage = () => {
       const { offerBanner, kycGate, kycModal, tron, metaInfo, callToAction } =
         pageParts();
-      return Stack(h, { gap: 16, grow: true }).children(
-        offerBanner,
-        SplitView(h, {
-          secondaryLabel: t("split_view.details"),
-          primary: Stack(h, { gap: 16, grow: true }).children(
-            Stack(h, { gap: 12 }).children(
-              amountSection(),
-              campaignNotice(),
-              yieldSection(),
-              kycGate,
-              kycModal,
-              tron
-            ),
-            earnPresentation.condensed && Divider(h),
-            metaInfo,
-            callToAction
-          ),
-          secondary: EarnDetails(h, {
-            key: "details",
-            props: {
+      return selectionPane({
+        banner: offerBanner,
+        sheet: tokenSheet(),
+        secondary: EarnPaneDetails(h, {
+          key: "selection",
+          props: {
+            intake: null,
+            entry: {
               yieldDto: entry.selectedStake,
               selectedValidators: [...entry.selectedValidators.values()],
               loading: entry.appLoading || yieldSelection.isLoading,
             },
-            slots: { providers: detailsProviders() },
-          }),
+          },
+          slots: { providers: detailsProviders() },
         }),
-        tokenSheet()
-      );
+        primary: Stack(h, { gap: 16, grow: true }).children(
+          Stack(h, { gap: 12 }).children(
+            amountSection(),
+            campaignNotice(),
+            yieldSection(),
+            kycGate,
+            kycModal,
+            tron
+          ),
+          earnPresentation.condensed && Divider(h),
+          metaInfo,
+          callToAction
+        ),
+      });
     };
 
     const stackedPage = () => {

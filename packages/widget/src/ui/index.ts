@@ -60,7 +60,7 @@ export { Entrance } from "./patterns/entrance.ts";
 export { FlowSteps } from "./patterns/flow-steps.ts";
 export { ListSkeleton } from "./patterns/list-skeleton.ts";
 export { PageHeader } from "./patterns/page-header.ts";
-export { PageTransition } from "./patterns/page-transition.ts";
+export { PageTransition, PaneTransition } from "./patterns/page-transition.ts";
 export { PickerTrigger } from "./patterns/picker-trigger.ts";
 export { PositionSummary } from "./patterns/position-summary.ts";
 export { ReviewSummary } from "./patterns/review-summary.ts";

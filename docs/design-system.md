@@ -52,7 +52,7 @@ Only the Design System draws elements (`h.*`) and uses StyleX, Effect UI's kit
   `Tooltip`, `TooltipGroup`, `VirtualList`.
 - **Patterns**: `ActionCard`, `AmountPanel`, `AssetHeader`, `CompleteSummary`,
   `EmptyState`, `Entrance`, `ErrorState`, `FlowSteps`, `ListSkeleton`,
-  `PageHeader`, `PageTransition`, `PickerTrigger`, `PositionSummary`,
+  `PageHeader`, `PageTransition`, `PaneTransition`, `PickerTrigger`, `PositionSummary`,
   `ReviewSummary`, `SelectSheet`, `SplitView`, `StandIn`, `WidgetFrame`.
 - **Artwork**: `Logo`, `MorphoMark`, `Spot`.
 - **Option types**: `Tone`, `TypeRole`, `FixedIconName`, `TabOption`,
@@ -160,6 +160,13 @@ One look per concept:
   moving off a jailed validator, tints in `warning` instead and says why.
   The screen's own call to action (Unstake) then steps down to secondary,
   so one fill leads. A figure paid out to the user reads in `success`.
+- **Pane navigation.** In a Dashboard split, only the pane changing page
+  fades out and back in (`PaneTransition`), also when stacked. Its first
+  appearance belongs to the parent page. The other pane stays interactive
+  and keeps its scroll, chart periods and open sections. Data refreshes
+  do not replay navigation. A flow keeps its session above the transition
+  between stages. Borrow's About, Market stats and Protocol use framed
+  disclosures like Earn's About.
 - **Back navigation.** A page has one way back, set by the Layout. In the
   Dashboard every page nested under a tab (a yield or borrow position, an
   Earn, Borrow or Activity flow's Review, Steps and Complete) leads with a

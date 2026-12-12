@@ -293,6 +293,8 @@ type PositionActionsModel = typeof PositionActionsModel.Type;
 const PositionActionsProps = Schema.Struct({
   integrationId: YieldId,
   balanceId: BalanceDataKey,
+  /** In a split pane, only the selected amount form transitions. */
+  transitionTabs: Schema.Boolean,
   /** The page's presentation clock; null until it first ticked. */
   now: Schema.NullOr(Schema.DateTimeUtc),
   /** A deep-linked pending action whose validators are to be chosen. */
@@ -2037,6 +2039,7 @@ const positionActionsView = (h: H, current: ViewCurrent) => {
           value: action,
           onChange: (value) => Msg.SelectedAction({ action: value }),
           label: t("position_details.actions_label"),
+          transitionContent: current.props.transitionTabs,
           content: form,
         })
       : form;

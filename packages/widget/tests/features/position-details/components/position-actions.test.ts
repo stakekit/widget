@@ -156,6 +156,7 @@ const jailedPosition = Schema.decodeSync(EarnPosition)({
 const props: Component.Props<typeof PositionActions> = {
   integrationId: stakingYield.id,
   balanceId: "default",
+  transitionTabs: false,
   now: null,
   selectValidator: null,
   revealing: false,

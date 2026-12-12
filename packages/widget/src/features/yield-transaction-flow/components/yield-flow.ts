@@ -16,6 +16,7 @@ import {
   Router,
   Subscription,
   UiSchema,
+  type View,
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -35,7 +36,13 @@ import {
 } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
 import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
-import { ErrorState, Spinner, Stack } from "../../../ui/index.ts";
+import {
+  Card,
+  ErrorState,
+  PaneTransition,
+  Spinner,
+  Stack,
+} from "../../../ui/index.ts";
 import { PendingApprovalsNotice } from "../../preferences/views.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import {
@@ -466,12 +473,34 @@ const YieldFlowProps = Schema.Struct({
    * page around the flow gives one; none, and the shell offers Back.
    */
   trail: Schema.optional(Schema.NullOr(TransactionFlowTrail)),
+  /** The flow changes stages inside a persistent pane. */
+  animateStages: Schema.optional(Schema.Boolean),
 });
 type YieldFlowProps = typeof YieldFlowProps.Type;
+
+/** The same receipt card with or without a continuation's controls. */
+export const ReceiptPane = <M, R = never>(
+  h: Html.H<M>,
+  {
+    receipt,
+    actions,
+  }: Readonly<{
+    receipt: View.Input<M, R>;
+    actions?: View.Input<M, R>;
+  }>
+) =>
+  PageContainer(h, { testId: "activity-details" }).children(
+    Card(h, {
+      grow: true,
+      padding: 24,
+      testId: "activity-details-receipt",
+    }).children(Stack(h, { gap: 20 }).children(receipt, actions))
+  );
 
 export const YieldFlowNoDeps = Html.component({
   name: "YieldFlow",
   props: YieldFlowProps,
+  slots: ["receipt"],
   model: YieldFlowModel,
   message: YieldFlowMessage,
   reads: { instance: WidgetInstanceKey, wallet: WalletKey },
@@ -503,6 +532,16 @@ export const YieldFlowNoDeps = Html.component({
     switch (message._tag) {
       case "ChangedRoute": {
         const { route } = message;
+        // A different action replaces the entire pane. Its route must not
+        // advance the outgoing action's Session or animate a second exit.
+        if (
+          $.props.animateStages &&
+          pageOf(route) !== "Outside" &&
+          continuedActionOf(route)?.actionId !==
+            continuedActionOf($.model.shown)?.actionId
+        ) {
+          return $.model;
+        }
         // Back from Complete: the flow is done, so it goes on to where it
         // started instead of a Review that could send it again.
         if (
@@ -780,7 +819,7 @@ export const YieldFlowNoDeps = Html.component({
     const { instance, wallet } = h.reads;
     const { configuration, translator } = instance;
     const { t } = translator;
-    if (model.finishing) return PageContainer(h);
+    if (model.finishing && !h.props.animateStages) return PageContainer(h);
     const trail = h.props.trail ?? null;
     const header = (
       page: "Review" | "Steps" | "Complete",
@@ -794,15 +833,24 @@ export const YieldFlowNoDeps = Html.component({
           Spinner(h, { size: "lg", label: t("transaction_steps.starting") })
         )
       );
-    switch (pageOf(model.shown)) {
+    const pageKey = pageOf(model.shown);
+    const stage = <R>(content: View.Content<YieldFlowMessage, R>) =>
+      h.props.animateStages ? PaneTransition(h, { pageKey, content }) : content;
+    switch (pageKey) {
       case "Review": {
         const { intake } = model;
-        if (intake === null || h.props.owner === null) return PageContainer(h);
+        if (intake === null || h.props.owner === null) {
+          return stage(
+            h.props.animateStages && model.shown._tag === "ActivityAction"
+              ? ReceiptPane(h, { receipt: h.slots.receipt })
+              : PageContainer(h)
+          );
+        }
         // A continuation's Review is the action's receipt, which Activity
         // draws: the flow adds its call to continue under it.
         if (intake._tag === "Continue") {
           const label = t("activity.review.continue");
-          return Stack(h, { gap: 12 }).children(
+          const actions = Stack(h, { gap: 12 }).children(
             PageCtaButton(h, {
               cta: {
                 label,
@@ -817,6 +865,9 @@ export const YieldFlowNoDeps = Html.component({
               translator,
             })
           );
+          return h.props.animateStages
+            ? stage(ReceiptPane(h, { receipt: h.slots.receipt, actions }))
+            : actions;
         }
         const review = ReviewPage(h, {
           key: YieldFlowRoute.print(model.shown),
@@ -830,26 +881,30 @@ export const YieldFlowNoDeps = Html.component({
               }),
           },
         });
-        return trail === null
-          ? review
-          : Stack(h, { gap: 24, grow: true }).children(
-              header("Review", YieldFlowMessage.PressedTrailBack()),
-              review
-            );
+        return stage(
+          trail === null
+            ? review
+            : Stack(h, { gap: 24, grow: true }).children(
+                header("Review", YieldFlowMessage.PressedTrailBack()),
+                review
+              )
+        );
       }
       case "Steps": {
         const { intake, subject, handoff, state } = model;
         if (model.failed) {
-          return PageContainer(h, { testId: "yield-steps" }).children(
-            ErrorState(h, {
-              title: t("transaction_steps.execution_unavailable.title"),
-              body: t("transaction_steps.execution_unavailable.description"),
-              action: {
-                label: t("shared.continue"),
-                onPress: YieldFlowMessage.PressedLeaveUnavailable(),
-              },
-              fill: true,
-            })
+          return stage(
+            PageContainer(h, { testId: "yield-steps" }).children(
+              ErrorState(h, {
+                title: t("transaction_steps.execution_unavailable.title"),
+                body: t("transaction_steps.execution_unavailable.description"),
+                action: {
+                  label: t("shared.continue"),
+                  onPress: YieldFlowMessage.PressedLeaveUnavailable(),
+                },
+                fill: true,
+              })
+            )
           );
         }
         if (
@@ -858,14 +913,14 @@ export const YieldFlowNoDeps = Html.component({
           handoff === null ||
           state === null
         ) {
-          return starting();
+          return stage(starting());
         }
         const steps = getYieldTransactionStepsView(state, {
           plannedStepTypes: plannedStepsOf(handoff.source),
           yieldId: subject.yieldDto.id,
         });
         const presentation = { t, locale: translator.language };
-        return TransactionFlowStepsPage(h, {
+        const content = TransactionFlowStepsPage(h, {
           translator,
           header: header("Steps", YieldFlowMessage.PressedExit()),
           title: t("steps.title"),
@@ -900,6 +955,7 @@ export const YieldFlowNoDeps = Html.component({
             onStay: YieldFlowMessage.CancelledLeave(),
           },
         });
+        return stage(content);
       }
       case "Complete": {
         const { intake, subject, state } = model;
@@ -909,7 +965,7 @@ export const YieldFlowNoDeps = Html.component({
           state === null ||
           h.props.owner === null
         ) {
-          return starting();
+          return stage(starting());
         }
         const complete = CompletePage(h, {
           key: "complete",
@@ -927,12 +983,14 @@ export const YieldFlowNoDeps = Html.component({
               YieldFlowMessage.ViewedPosition({ balanceId }),
           },
         });
-        return trail === null
-          ? complete
-          : Stack(h, { gap: 24, grow: true }).children(
-              header("Complete", YieldFlowMessage.FinishedFlow()),
-              complete
-            );
+        return stage(
+          trail === null
+            ? complete
+            : Stack(h, { gap: 24, grow: true }).children(
+                header("Complete", YieldFlowMessage.FinishedFlow()),
+                complete
+              )
+        );
       }
       case "Outside":
         return PageContainer(h);

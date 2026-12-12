@@ -28,13 +28,15 @@ const tabList = (
   h: Html.H<Changed<Page>>,
   value: Page,
   set: (value: Page) => Changed<Page>,
-  trailing?: boolean
+  trailing?: boolean,
+  transitionContent = false
 ) =>
   Tabs(h, {
     tabs,
     value,
     onChange: set,
     label: "Sections",
+    transitionContent,
     content: Text(h).children(`The ${value} page`),
     trailing: trailing === true && Badge(h, { label: "Ethereum" }),
   });
@@ -43,6 +45,10 @@ export const TabsCases = controlledCases("Tabs", Schema.Literals(pages), {
   underline: {
     initial: "earn",
     view: (h, value, set) => tabList(h, value, set),
+  },
+  transitioningPanel: {
+    initial: "earn",
+    view: (h, value, set) => tabList(h, value, set, false, true),
   },
   underlineFullRowRule: {
     initial: "positions",

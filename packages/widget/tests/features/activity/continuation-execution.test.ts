@@ -144,7 +144,8 @@ const activityScenario = scenarioOver(activityQueries);
  * details, which run its continuation through its Steps and Complete.
  */
 const openWaitingStake = Effect.fn("openWaitingStake")(function* (
-  answers: ReadonlyArray<WalletAnswer> = []
+  answers: ReadonlyArray<WalletAnswer> = [],
+  placement: "page" | "pane" = "page"
 ) {
   const workflows = yield* scriptedWorkflows(answers, scope);
   const seed = yield* instanceSeed({ apiKey: "key" });
@@ -160,6 +161,7 @@ const openWaitingStake = Effect.fn("openWaitingStake")(function* (
               target: { _tag: "yield", actionId: route.params.actionId },
               route,
               owner: scope,
+              placement,
             },
           });
         case "Activity":
@@ -188,16 +190,19 @@ const confirmLeave = Locator.inside(
 );
 
 describe("Continuing an Activity action", () => {
-  it.effect(
-    "hands a fresh action off to Steps and reaches Complete, signing only what waits",
-    () =>
+  it.effect.each(["page", "pane"] as const)(
+    "hands a fresh action off from the receipt to Complete once, signing only what waits (%s)",
+    (placement) =>
       activityScenario((history) =>
         Effect.gen(function* () {
-          const { play, requests, previews, started } =
-            yield* openWaitingStake();
+          const { play, requests, previews, started } = yield* openWaitingStake(
+            [],
+            placement
+          );
 
-          yield* play.click(continueButton);
+          yield* play.click(Locator.inside(receipt, continueButton));
           yield* play.expect(complete).toHaveCount(1);
+          yield* play.expect(receipt).toBeAbsent();
           // The action itself runs: nothing is previewed, the confirmed
           // approval is not asked for again.
           assert.deepStrictEqual(yield* requests, ["transaction-1"]);

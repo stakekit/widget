@@ -13,7 +13,6 @@ import {
   CompactEarnPage,
   DashboardEarnPage,
   EarnCategories,
-  EarnFlowDetails,
 } from "../features/earn/pages.ts";
 import {
   completedMountAnimationStep,
@@ -52,7 +51,6 @@ import { walletScopeFromState } from "../services/wallet/wallet-scope-adapter.ts
 import {
   Box,
   PageTransition,
-  SplitView,
   Stack,
   type TabOption,
   Tabs,
@@ -357,7 +355,7 @@ const yieldFlowPage = <M>(
   pageOptions: LazyPageOptions<M>,
   route: CompactRoute | DashboardRoute,
   owner: WalletScopeKey | null,
-  trail: TransactionFlowTrail | null = null
+  pane?: { readonly trail: TransactionFlowTrail | null }
 ) => {
   const flowRoute = yieldFlowRouteOf(route);
   if (flowRoute === null) return null;
@@ -372,7 +370,12 @@ const yieldFlowPage = <M>(
       "transaction_steps.page_title.steps",
       "flow"
     ),
-    props: { route: flowRoute, owner, trail },
+    props: {
+      route: flowRoute,
+      owner,
+      trail: pane?.trail ?? null,
+      animateStages: pane !== undefined,
+    },
   });
 };
 
@@ -786,7 +789,8 @@ const dashboardPositionPage = (
   h: Html.H<DashboardMessage>,
   pageOptions: LazyPageOptions<DashboardMessage>,
   route: DashboardRoute,
-  owner: WalletScopeKey | null
+  owner: WalletScopeKey | null,
+  leavingFlow: DashboardRoute | null
 ) => {
   const position = positionOf(route, "Dashboard");
   return (
@@ -798,7 +802,9 @@ const dashboardPositionPage = (
       ),
       props: position,
       slots: {
-        flow: yieldFlowPage(h, pageOptions, route, owner),
+        flow: yieldFlowPage(h, pageOptions, leavingFlow ?? route, owner, {
+          trail: null,
+        }),
       },
     })
   );
@@ -817,31 +823,22 @@ const dashboardEarnPage = (
     owner,
     intake,
     trail,
-    detailsLabel,
+    leavingFlow,
   }: Readonly<{
     route: DashboardRoute;
     owner: WalletScopeKey | null;
     intake: EnterReviewIntake | null;
     trail: (typeof tabLabelKeys)[DashboardTab];
-    detailsLabel: string;
+    leavingFlow: DashboardRoute | null;
   }>
 ) =>
-  route._tag === "Earn"
-    ? DashboardEarnPage(h, {
-        key: "earn-form",
-        category: route.search.category ?? null,
-        onTokensReady: DashboardMessage.EarnTokensReady(),
-      })
-    : SplitView(h, {
-        secondaryLabel: detailsLabel,
-        primary: Stack(h, { gap: 8, grow: true }).children(
-          yieldFlowPage(h, pageOptions, route, owner, trail)
-        ),
-        secondary: EarnFlowDetails(h, {
-          key: "flow-details",
-          props: { intake },
-        }),
-      });
+  DashboardEarnPage(h, {
+    key: "earn-form",
+    category: route._tag === "Earn" ? (route.search.category ?? null) : null,
+    intake: route._tag === "Earn" ? undefined : intake,
+    flow: yieldFlowPage(h, pageOptions, leavingFlow ?? route, owner, { trail }),
+    onTokensReady: DashboardMessage.EarnTokensReady(),
+  });
 
 /**
  * The Activity tab: once the wallet has activity, the list beside the
@@ -955,6 +952,8 @@ export const DashboardLayoutNoDeps = Html.component({
     earnVisit: Schema.Number,
     /** What the Earn flow's Review started from, for its details. */
     earnFlowIntake: Schema.NullOr(Schema.toType(EnterReviewIntake)),
+    /** The departing flow's slot is placed until its pane has faded out. */
+    leavingFlow: Schema.NullOr(DashboardRoute),
     /** Manage's positions with an action to take, for its tab. */
     pendingActionsCount: Schema.Number,
     earnTokensReady: Schema.Boolean,
@@ -987,6 +986,7 @@ export const DashboardLayoutNoDeps = Html.component({
       categories: { available: [], selected: null },
       pendingCategory: null,
       earnVisit: 0,
+      leavingFlow: null,
       earnFlowIntake:
         route._tag === "EarnReview" ? (route.search.intake ?? null) : null,
       pendingActionsCount: 0,
@@ -1027,8 +1027,16 @@ export const DashboardLayoutNoDeps = Html.component({
       // An accepted category tab opens Earn anew on its category.
       const category =
         route._tag === "Earn" ? (route.search.category ?? null) : null;
+      const previous = $.model.route;
+      const returning =
+        dashboardPages[previous._tag] === dashboardPages[route._tag] &&
+        yieldFlowRouteOf(previous) !== null &&
+        yieldFlowRouteOf(route) === null &&
+        (category === null || category === $.model.categories.selected);
       const earnVisit =
-        category === null ? $.model.earnVisit : $.model.earnVisit + 1;
+        category === null || returning
+          ? $.model.earnVisit
+          : $.model.earnVisit + 1;
       const next = $.evolve({
         route,
         scroll: change.scroll ? "pending" : $.model.scroll,
@@ -1037,8 +1045,9 @@ export const DashboardLayoutNoDeps = Html.component({
           [dashboardPageKey(route, earnVisit)]: route,
         },
         walletOwner: guard.owner,
-        pendingCategory: category,
+        pendingCategory: returning ? null : category,
         earnVisit,
+        leavingFlow: returning ? previous : null,
         earnFlowIntake:
           route._tag === "EarnReview"
             ? (route.search.intake ?? null)
@@ -1226,7 +1235,7 @@ export const DashboardLayoutNoDeps = Html.component({
             owner,
             intake: model.earnFlowIntake,
             trail: tabLabelKeys[earnTab],
-            detailsLabel: t("split_view.details"),
+            leavingFlow: model.leavingFlow,
           });
         }
         const borrowPosition = borrowPositionParamsOf(shown);
@@ -1247,7 +1256,13 @@ export const DashboardLayoutNoDeps = Html.component({
               },
             });
           case "position-details":
-            return dashboardPositionPage(h, pageOptions, shown, owner);
+            return dashboardPositionPage(
+              h,
+              pageOptions,
+              shown,
+              owner,
+              model.leavingFlow
+            );
           case "borrow-position":
             return (
               borrowPosition !== null &&

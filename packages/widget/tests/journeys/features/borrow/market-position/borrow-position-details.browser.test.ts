@@ -419,7 +419,13 @@ describe("Borrow position details", () => {
     ).toBeLessThan(alert.element().getBoundingClientRect().top);
 
     // From Withdraw, Repay chooses Repay and focuses its amount.
+    const details = app.getByTestId("borrow-position-details-disclosure");
+    const detailsButton = details.element();
+    await details.click();
     await app.getByRole("tab", { name: "Withdraw", exact: true }).click();
+    await expect
+      .element(app.getByRole("button", { name: "Review withdrawal" }))
+      .toBeInTheDocument();
     await alert.getByRole("button", { name: "Repay" }).click();
 
     await expect
@@ -439,6 +445,18 @@ describe("Borrow position details", () => {
 
     await expect.element(amount).toHaveFocus();
     await expect.element(amount).toHaveValue("10");
+
+    // From Review the alert opens a link to the action in the same position.
+    await app.getByRole("button", { name: "Review repayment" }).click();
+    await expect
+      .element(app.getByTestId("transaction-flow-back"))
+      .toBeInTheDocument();
+    expect(details.element()).toBe(detailsButton);
+    await expect.element(details).toHaveAttribute("aria-expanded", "false");
+    await alert.getByRole("button", { name: "Repay" }).click();
+    await expect.element(amount).toHaveValue("10");
+    expect(details.element()).toBe(detailsButton);
+    await expect.element(details).toHaveAttribute("aria-expanded", "false");
 
     await app.unmount();
   });
@@ -711,6 +729,9 @@ describe("Borrow position details", () => {
     await userEvent.click(app.getByText("Manage"));
     await userEvent.click(app.getByText("WETH/USDC"));
     await app.getByRole("tab", { name: "Withdraw", exact: true }).click();
+    await expect
+      .element(app.getByRole("button", { name: "Review withdrawal" }))
+      .toBeInTheDocument();
     await userEvent.click(app.getByTestId("number-input"));
     await userEvent.keyboard("0.1");
     await app.getByRole("button", { name: "Review withdrawal" }).click();

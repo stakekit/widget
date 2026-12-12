@@ -66,7 +66,10 @@ import {
   PageHeaderBackCases,
   PageHeaderCases,
 } from "./patterns/page-header.cases.ts";
-import { PageTransitionCases } from "./patterns/page-transition.cases.ts";
+import {
+  PageTransitionCases,
+  PaneTransitionCases,
+} from "./patterns/page-transition.cases.ts";
 import {
   PickerTriggerCases,
   PickerTriggerPressCases,
@@ -169,6 +172,7 @@ export const designSystemCases: ReadonlyArray<GalleryCase> = [
   ...partCases("WidgetFrame", WidgetFrameCases),
   ...partCases("WidgetFrame", WidgetFrameMotionCases),
   ...partCases("PageTransition", PageTransitionCases),
+  ...partCases("PaneTransition", PaneTransitionCases),
   ...partCases("Entrance", EntranceCases),
   ...partCases("PageHeader", PageHeaderCases),
   ...partCases("PageHeader", PageHeaderBackCases),

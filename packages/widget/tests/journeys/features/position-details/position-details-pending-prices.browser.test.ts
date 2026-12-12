@@ -50,7 +50,11 @@ describe("Position details while prices are pending", () => {
     await userEvent.click(
       app.getByRole("tab", { name: "Deposit", exact: true })
     );
-    await userEvent.click(app.getByRole("textbox", { name: "Amount" }));
+    await userEvent.click(
+      app
+        .getByTestId("position-details-enter-amount")
+        .getByRole("textbox", { name: "Amount" })
+    );
     await userEvent.keyboard("10");
 
     // The typed amount's fiat needs prices: a placeholder holds its place.

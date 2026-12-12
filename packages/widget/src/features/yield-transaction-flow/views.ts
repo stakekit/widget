@@ -1,1 +1,5 @@
-export { YieldFlow, YieldFlowRoute } from "./components/yield-flow.ts";
+export {
+  ReceiptPane,
+  YieldFlow,
+  YieldFlowRoute,
+} from "./components/yield-flow.ts";

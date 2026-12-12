@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 import { Component } from "effect/ui";
 
-import { SplitView, Stack } from "../../../../ui/index.ts";
+import { PaneTransition, SplitView, Stack } from "../../../../ui/index.ts";
 import { PositionPageHeader } from "../../../portfolio/views.ts";
 import { resolvePositionDetailsPageLayout } from "../../model/hub.ts";
 import {
@@ -74,14 +74,17 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
     return SplitView(h, {
       secondaryLabel: t("split_view.details"),
       primary: showsActions
-        ? pane().children(
-            ...head,
-            Stack(h, { grow: true, gap: 32, justify: "between" }).children(
-              flowActive
-                ? h.slots.flow
-                : positionActionsOf(h, h.props, model, h.reads.wallet)
-            )
-          )
+        ? PaneTransition(h, {
+            pageKey: flowActive ? "flow" : "actions",
+            content: pane().children(
+              ...head,
+              Stack(h, { grow: true, gap: 32, justify: "between" }).children(
+                flowActive
+                  ? h.slots.flow
+                  : positionActionsOf(h, h.props, model, h.reads.wallet, "pane")
+              )
+            ),
+          })
         : undefined,
       secondary: pane().children(
         ...(showsActions ? [] : head),

@@ -104,6 +104,26 @@ describe("Dashboard Activity split view", () => {
       })
   );
 
+  it.effect("keeps the continuation when a filter shows no actions", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(DashboardActivityPage, {
+        ...props,
+        action: {
+          ...picked,
+          route: YieldFlowRoute.ActivityActionSteps({ params }),
+        },
+      });
+      s.childEmit(ActivityPage, "activity", { _tag: "Listed", newest })
+        .childEmit(ActivityPage, "activity", { _tag: "Listed", newest: null })
+        .expect(list)
+        .toExist()
+        .expect(executionPanel)
+        .toExist()
+        .expect(childOf(ActivityActionPage, "activity:a2"))
+        .toExist();
+    })
+  );
+
   it.effect("shows the list alone without a wallet", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(DashboardActivityPage, {

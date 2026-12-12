@@ -252,6 +252,7 @@ export const borrowPositionDetails = <M>(
     );
   return Disclosure(h, {
     key: "borrow-position-details",
+    framed: true,
     title: t("position_details.details"),
     testId: "borrow-position-details-disclosure",
     open,
@@ -310,7 +311,7 @@ export const borrowPositionInfoSkeleton = <M>(
   h: Html.H<M>,
   { t }: Translator
 ) =>
-  Stack(h, { gap: 24 })
+  Stack(h, { gap: 16 })
     .attr("aria-busy", "true")
     .children(
       PositionSummary(h, {

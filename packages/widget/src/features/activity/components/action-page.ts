@@ -4,8 +4,8 @@
  * next transaction continues from here: the Yield flow, bound to the page
  * under one key across the action's details, Steps and Complete, takes the
  * action as its intake and adds its call to continue under the receipt.
- * Bound, it keeps its Session as its placement moves from under the receipt
- * to the page itself.
+ * Bound, it keeps its Session when it takes over the page. In a pane the
+ * receipt fills its Review slot so the whole stage can leave together.
  */
 import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -46,7 +46,7 @@ import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageContainer } from "../../widget-shell/views.ts";
 import type { ContinuationIntake } from "../../yield-transaction-flow/index.ts";
-import { YieldFlow } from "../../yield-transaction-flow/views.ts";
+import { ReceiptPane, YieldFlow } from "../../yield-transaction-flow/views.ts";
 import { projectActivityActionDetails } from "../model/activity-action-details.ts";
 import {
   type ActivityActionItem,
@@ -316,6 +316,7 @@ export const ActivityActionPageNoDeps = Html.component({
             owner: props.owner,
             continuation,
             trail: props.trail ?? null,
+            animateStages: props.placement === "pane",
           },
         }),
     };
@@ -401,8 +402,10 @@ export const ActivityActionPageNoDeps = Html.component({
     const { t, language: locale } = translator;
     const { route, target, owner } = h.props;
 
-    // Steps and Complete are the continuation's alone, bound on them.
-    if (runsContinuation(route)) {
+    // In a pane the flow draws the entire Review, so the receipt and its
+    // call to continue leave together while the Session advances to Steps.
+    const pane = h.props.placement === "pane";
+    if (!pane && runsContinuation(route)) {
       return h.children.flow() ?? PageContainer(h);
     }
 
@@ -447,7 +450,6 @@ export const ActivityActionPageNoDeps = Html.component({
           timeZone: DateTime.zoneMakeLocal(),
         },
       });
-      const continuation = continuationOf(item, model.now);
       return Receipt(h, {
         actions: {
           onOpen: (url) => Msg.PressedExplorer({ url }),
@@ -462,18 +464,25 @@ export const ActivityActionPageNoDeps = Html.component({
             ? "ETHENA_USDE"
             : undefined,
         view,
-        children: Stack(h, { gap: 12 }).children(
-          view.continuationUnavailable &&
-            Notice(h, {
-              tone: "neutral",
-              body: t("activity.details.continuation_unavailable"),
-            }),
-          route?._tag === "ActivityAction" &&
-            (continuation !== null || model.continued) &&
-            h.children.flow()
-        ),
+        children:
+          (!pane || view.continuationUnavailable) &&
+          Stack(h, { gap: 12 }).children(
+            view.continuationUnavailable &&
+              Notice(h, {
+                tone: "neutral",
+                body: t("activity.details.continuation_unavailable"),
+              }),
+            !pane && route?._tag === "ActivityAction" && h.children.flow()
+          ),
       });
     })();
+    if (pane) {
+      const flow = h.children.flow({ slots: { receipt: content } });
+      if (flow !== null) return flow;
+      if (item !== null && model.now !== null) {
+        return ReceiptPane(h, { receipt: content });
+      }
+    }
     return PageContainer(h, { testId: "activity-details" }).children(content);
   },
 });

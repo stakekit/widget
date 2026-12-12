@@ -74,6 +74,7 @@ export const borrowMarketDetails = <M>(
   const section = (id: DetailsSection, title: string, content: View.Input<M>) =>
     Disclosure(h, {
       key: `borrow-details-${id}`,
+      framed: true,
       title,
       content,
       open: !sections.closed.includes(id),

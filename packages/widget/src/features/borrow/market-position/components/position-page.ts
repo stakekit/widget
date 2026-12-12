@@ -30,6 +30,7 @@ import { toPresentable } from "../../../../shared/effect/async-result.ts";
 import {
   EmptyState,
   ErrorState,
+  PaneTransition,
   SplitView,
   Stack,
   Tabs,
@@ -577,7 +578,7 @@ export const BorrowPositionPageNoDeps = Html.component({
   view: (h, model) => {
     const { configuration, translator } = h.reads.instance;
     const { t } = translator;
-    const { marketId } = h.props;
+    const { marketId, flow } = h.props;
     const walletView = projectBorrowWalletView(
       h.reads.wallet.connection,
       configuration.initialChain
@@ -602,28 +603,8 @@ export const BorrowPositionPageNoDeps = Html.component({
       },
     });
 
-    // A flow heads its pages itself, in place of the trail and the actions.
-    const flowPage =
-      h.props.flow !== null &&
-      BorrowFlow(h, {
-        key: "flow:MarketPosition",
-        props: {
-          route: h.props.flow,
-          owner: walletScopeFromState(h.reads.wallet.connection),
-        },
-      });
-
-    // A position that failed to load with no flow running has no actions
-    // to offer: one error, with its retry, takes the whole page under the
-    // trail.
-    if (shown._tag === "Failed" && h.props.flow !== null) {
-      return SplitView(h, {
-        secondaryLabel: t("split_view.details"),
-        primary: Stack(h, { gap: 16 }).children(flowPage),
-        secondary: Stack(h, { grow: true, gap: 16 }).children(loadFailed),
-      });
-    }
-    if (shown._tag === "Failed") {
+    // Without a flow the error and its retry take the whole page.
+    if (shown._tag === "Failed" && flow === null) {
       return SplitView(h, {
         secondaryLabel: t("split_view.details"),
         secondary: Stack(h, { grow: true, gap: 16 }).children(
@@ -634,9 +615,12 @@ export const BorrowPositionPageNoDeps = Html.component({
     }
 
     const content = () => {
+      if (shown._tag === "Failed") {
+        return { actions: null, info: loadFailed };
+      }
       if (shown._tag === "Loading") {
         return {
-          actions: borrowPositionActionsSkeleton(h),
+          actions: flow === null && borrowPositionActionsSkeleton(h),
           info: borrowPositionInfoSkeleton(h, translator),
         };
       }
@@ -654,7 +638,7 @@ export const BorrowPositionPageNoDeps = Html.component({
       });
       const actions = getBorrowPositionActions({ position, t });
       return {
-        actions: [
+        actions: flow === null && [
           borrowPositionHeader(h, {
             configuration,
             translator,
@@ -685,11 +669,20 @@ export const BorrowPositionPageNoDeps = Html.component({
 
     return SplitView(h, {
       secondaryLabel: t("split_view.details"),
-      primary:
-        h.props.flow === null
-          ? Stack(h, { gap: 16 }).children(header, actions)
-          : Stack(h, { gap: 16 }).children(flowPage),
-      secondary: Stack(h, { gap: 24 }).children(info),
+      primary: PaneTransition(h, {
+        pageKey: flow === null ? "actions" : "flow",
+        content:
+          flow === null
+            ? Stack(h, { gap: 16 }).children(header, actions)
+            : BorrowFlow(h, {
+                key: "flow:MarketPosition",
+                props: {
+                  route: flow,
+                  owner: walletScopeFromState(h.reads.wallet.connection),
+                },
+              }),
+      }),
+      secondary: Stack(h, { gap: 16 }).children(info),
     });
   },
 });
@@ -832,6 +825,7 @@ const actionsPane = (
   if (actions.length === 1) return panel;
   return Tabs(h, {
     key: "borrow-position-actions",
+    transitionContent: true,
     tabs: actions.map((candidate) => ({
       value: candidate.id,
       label: candidate.label,

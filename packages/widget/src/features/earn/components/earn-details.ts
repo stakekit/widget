@@ -260,6 +260,12 @@ const historyArgs = (
     ? undefined
     : { yieldId: yieldDto.id, period, interval: intervalOf(period) };
 
+export const EarnDetailsProps = Schema.Struct({
+  yieldDto: Schema.NullOr(YieldDto),
+  selectedValidators: Schema.Array(Validator),
+  loading: Schema.Boolean,
+});
+
 /**
  * The details of a Yield beside the Dashboard's Earn form or its flow: the
  * Yield's header, its leading facts as metrics, the provider and validators
@@ -270,11 +276,7 @@ const historyArgs = (
  */
 export const EarnDetails = Html.component({
   name: "EarnDetails",
-  props: Schema.Struct({
-    yieldDto: Schema.NullOr(YieldDto),
-    selectedValidators: Schema.Array(Validator),
-    loading: Schema.Boolean,
-  }),
+  props: EarnDetailsProps,
   slots: ["providers"],
   model: Schema.Struct({
     now: Schema.NullOr(Schema.DateTimeUtc),

@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { Schema } from "effect";
+import { Schema, SchemaGetter } from "effect";
 import { UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -10,16 +10,50 @@ import { motion, motionTravel } from "../tokens/motion.stylex.ts";
 
 const Mode = Schema.Literals(["wait", "sync"]);
 
+// A pane's previous render is a runtime handle, not serializable app state.
+// Only a leaving pane needs it; a whole page draws from its retained route.
+class PaneSnapshot<M, R> {
+  constructor(
+    readonly scope: string,
+    readonly content: View.Input<M, R>
+  ) {}
+
+  // Only the same transition in the same parent can reuse a render: its
+  // messages and child requirements still belong to that caller.
+  owns(
+    previous: PaneSnapshot<unknown, unknown> | null
+  ): previous is PaneSnapshot<M, R> {
+    return previous?.scope === this.scope;
+  }
+}
+
+const PaneContent = Schema.declare<PaneSnapshot<unknown, unknown>>(
+  (value): value is PaneSnapshot<unknown, unknown> =>
+    value instanceof PaneSnapshot,
+  {
+    toCodecJson: () =>
+      Schema.link<PaneSnapshot<unknown, unknown>>()(Schema.Literal("<pane>"), {
+        decode: SchemaGetter.forbidden(() => "A pane belongs to its view"),
+        encode: SchemaGetter.transform(() => "<pane>" as const),
+      }),
+  }
+);
+
 const TransitionModel = Schema.Struct({
   /** The page in place; `null` while a page leaves before it in `wait`. */
   entered: Schema.NullOr(Schema.String),
   /** The pages still leaving, oldest first. */
   leaving: Schema.Array(Schema.String),
+  previousPane: Schema.NullOr(PaneContent),
+  navigated: Schema.Boolean,
 });
 type TransitionModel = typeof TransitionModel.Type;
 
 const TransitionMessage = UiSchema.TaggedEnum({
-  ChangedPage: { pageKey: Schema.String },
+  ChangedPage: {
+    pageKey: Schema.String,
+    previousPane: Schema.NullOr(PaneContent),
+  },
   Left: { pageKey: Schema.String },
 });
 
@@ -37,7 +71,11 @@ const PageRef = Html.ref("PageTransitionPage", "div");
  */
 const PagePresence = Html.component({
   name: "PageTransition",
-  props: Schema.Struct({ pageKey: Schema.String, mode: Mode }),
+  props: Schema.Struct({
+    pageKey: Schema.String,
+    mode: Mode,
+    pane: Schema.optionalKey(PaneContent),
+  }),
   model: TransitionModel,
   message: TransitionMessage,
   events: TransitionEvents,
@@ -45,19 +83,30 @@ const PagePresence = Html.component({
   // it is shared, CSS alone holds motion under reduced motion.
   reads: { display: { provider: DisplayPreferences, optional: true } },
 }).make({
-  init: ($) => ({ entered: $.props.pageKey, leaving: [] }),
+  init: ($) => ({
+    entered: $.props.pageKey,
+    leaving: [],
+    previousPane: null,
+    navigated: false,
+  }),
   onPropsChange: (props, previous) =>
     props.pageKey === previous.pageKey
       ? undefined
-      : TransitionMessage.ChangedPage({ pageKey: props.pageKey }),
+      : TransitionMessage.ChangedPage({
+          pageKey: props.pageKey,
+          previousPane: previous.pane ?? null,
+        }),
   update: {
-    ChangedPage: ($, { pageKey }) => {
+    ChangedPage: ($, { pageKey, previousPane }) => {
       const { entered, leaving } = $.model;
       // Under reduced motion the next page swaps in at once.
       if ($.reads.display?.reducedMotion === true) {
-        return $.set({ entered: pageKey, leaving: [] }).emit(
-          TransitionEvents.ExitCompleted()
-        );
+        return $.set({
+          entered: pageKey,
+          leaving: [],
+          previousPane: null,
+          navigated: true,
+        }).emit(TransitionEvents.ExitCompleted());
       }
       // A page coming back while it leaves stays and enters again.
       const stillLeaving = leaving.filter((key) => key !== pageKey);
@@ -66,11 +115,14 @@ const PagePresence = Html.component({
           entered:
             $.props.mode === "wait" && stillLeaving.length > 0 ? null : pageKey,
           leaving: stillLeaving,
+          previousPane: stillLeaving.length > 0 ? $.model.previousPane : null,
         });
       }
       const next: TransitionModel = {
         entered: $.props.mode === "wait" ? null : pageKey,
         leaving: [...stillLeaving, entered],
+        previousPane,
+        navigated: true,
       };
       return $.set(next).run(
         HtmlCommand.waitForAnimations(PageRef.at(entered), () =>
@@ -86,10 +138,14 @@ const PagePresence = Html.component({
       return $.set({
         entered: entered ?? $.props.pageKey,
         leaving: [],
+        previousPane: null,
+        navigated: true,
       }).emit(TransitionEvents.ExitCompleted());
     },
   },
-  parts: (p, { entered, leaving }) => ({
+  parts: (p, { entered, leaving, previousPane, navigated }) => ({
+    previousPane,
+    navigated,
     /** The pages to draw, in document order: the leaving ones first. */
     pages: [
       ...leaving.map((pageKey) => ({ pageKey, leaving: true })),
@@ -163,6 +219,44 @@ export const PageTransition = <M, R = never>(
         )
       ),
   });
+
+/**
+ * A single column's navigation. Its first render enters with the surrounding
+ * page. Only a new destination fades it out; data updates patch it in place.
+ * Keep the owner of a multi-step flow above this boundary.
+ */
+export const PaneTransition = <M, R = never>(
+  h: Html.H<M>,
+  {
+    key = "pane",
+    pageKey,
+    content,
+  }: Readonly<{
+    key?: string;
+    pageKey: string;
+    content: View.Input<M, R>;
+  }>
+) => {
+  const pane = new PaneSnapshot<M, R>(h.id(key), content);
+  return PagePresence(h, {
+    key,
+    props: { pageKey, mode: "wait", pane },
+    view: ({ pages, page, previousPane, navigated }) =>
+      h.div.pipe(sx(styles.fill)).children(
+        ...pages.map((shown) =>
+          page(h.div.key(shown.pageKey), shown.pageKey, shown.leaving)
+            .pipe(
+              sx([
+                styles.fill,
+                navigated &&
+                  (shown.leaving ? leaveStyles.fade : enterStyles.fade),
+              ])
+            )
+            .children(pane.owns(previousPane) ? previousPane.content : content)
+        )
+      ),
+  });
+};
 
 const riseIn = stylex.keyframes({
   from: { opacity: 0, transform: motionTravel.pageRise },

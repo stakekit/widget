@@ -11,7 +11,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { WalletScopeKeySchema } from "../../../../domain/wallet/wallet-scope.ts";
-import { Grid, Stack } from "../../../../ui/index.ts";
+import { Grid, PaneTransition, Stack } from "../../../../ui/index.ts";
 import { TransactionFlowTrail } from "../../../transaction-flow/views.ts";
 import { ActivityTarget } from "../../model/activity-action.ts";
 import { ActivityActionPage, ContinuationRoute } from "../action-page.ts";
@@ -59,12 +59,37 @@ export const DashboardActivityPage = Html.component({
   },
   view: (h, { newest }) => {
     const { action, owner, trail } = h.props;
-    const split = owner !== null && newest !== null;
-    const shown: ActivityRouteAction | null =
-      action ?? (newest === null ? null : { target: newest, route: null });
     const execution =
-      shown?.route?._tag === "ActivityActionSteps" ||
-      shown?.route?._tag === "ActivityActionComplete";
+      action?.route?._tag === "ActivityActionSteps" ||
+      action?.route?._tag === "ActivityActionComplete";
+    // Filtering the list must not unmount a running continuation.
+    const selected =
+      action ?? (newest === null ? null : { target: newest, route: null });
+    const split = owner !== null && (newest !== null || execution);
+    const details = (shown: ActivityRouteAction) => {
+      const key = actionKey(shown.target);
+      return PaneTransition(h, {
+        pageKey: key,
+        content: Stack(h, { grow: true })
+          .attr(
+            "data-testid",
+            execution ? "activity-execution-panel" : "activity-details-panel"
+          )
+          .children(
+            ActivityActionPage(h, {
+              key,
+              props: {
+                target: shown.target,
+                route: shown.route,
+                owner,
+                trail,
+                placement: "pane",
+                selectedByDefault: action === null,
+              },
+            })
+          ),
+      });
+    };
     // One tree shape with and without the details: the list stays mounted.
     return Grid(h, {
       grow: true,
@@ -80,26 +105,7 @@ export const DashboardActivityPage = Html.component({
           },
         })
       ),
-      split &&
-        shown !== null &&
-        Stack(h, { grow: true })
-          .attr(
-            "data-testid",
-            execution ? "activity-execution-panel" : "activity-details-panel"
-          )
-          .children(
-            ActivityActionPage(h, {
-              key: actionKey(shown.target),
-              props: {
-                target: shown.target,
-                route: shown.route,
-                owner,
-                trail,
-                placement: "pane",
-                selectedByDefault: action === null,
-              },
-            })
-          )
+      split && selected !== null && details(selected)
     );
   },
 });

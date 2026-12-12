@@ -342,7 +342,8 @@ export const positionActionsOf = (
   h: Html.H<PositionDetailsMessage>,
   props: PositionDetailsProps,
   model: PositionDetailsModel,
-  wallet: WalletShare
+  wallet: WalletShare,
+  placement: "inline" | "pane" = "inline"
 ) => {
   const scope = walletScope(wallet);
   const owner = scope === null ? null : walletScopeOwnerArgs(scope);
@@ -354,6 +355,7 @@ export const positionActionsOf = (
     props: {
       integrationId: props.integrationId,
       balanceId: props.balanceId,
+      transitionTabs: placement === "pane",
       now: model.now,
       selectValidator: props.selectValidator,
       revealing: model.reveal === "revealing",

@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { userEvent } from "vitest/browser";
 
-import { PageTransitionCases } from "../../../src/ui/patterns/page-transition.cases.ts";
+import {
+  PageTransitionCases,
+  PaneTransitionCases,
+} from "../../../src/ui/patterns/page-transition.cases.ts";
 import { emulateMediaFeature } from "../../support/emulated-media.ts";
 import { byRole, mountCase } from "../../support/mount-view.ts";
 
@@ -25,6 +28,28 @@ const nextPage = (root: Element) =>
   step(() => userEvent.click(byRole(root, "button", "Next page")));
 
 afterEach(() => emulateReducedMotion(""));
+
+describe("PaneTransition", () => {
+  it.live(
+    "skips the first entrance and keeps the old pane until the latest destination can enter",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(PaneTransitionCases.navigation);
+        const pane = root.querySelector("[data-page]");
+        expect(pane?.getAnimations()).toEqual([]);
+        const next = byRole(root, "button", "Next page");
+        next.click();
+        yield* nextFrames;
+        expect(pagesOf(root)).toEqual(["Earn"]);
+        expect(pane?.hasAttribute("inert")).toBe(true);
+        next.click();
+        yield* step(() =>
+          expect.poll(() => pagesOf(root)).toEqual(["Activity"])
+        );
+        expect(root.querySelector("[data-leaving]")).toBeNull();
+      })
+  );
+});
 
 describe("PageTransition", () => {
   it.live("keeps the leaving page, inert, until its exit ends", () =>

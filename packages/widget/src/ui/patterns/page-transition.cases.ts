@@ -3,7 +3,14 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Case } from "effect/ui/testing";
 
-import { Button, Card, PageTransition, Stack, Text } from "../index.ts";
+import {
+  Button,
+  Card,
+  PageTransition,
+  PaneTransition,
+  Stack,
+  Text,
+} from "../index.ts";
 import { DisplayPreferences } from "../theme/display-preferences.ts";
 
 const pages = ["Earn", "Positions", "Activity"] as const;
@@ -20,7 +27,7 @@ const PagesMessage = UiSchema.TaggedEnum({
 const Pages = Html.component({
   name: "PageTransitionCase",
   props: Schema.Struct({
-    variant: Schema.Literals(["rise", "fade"]),
+    variant: Schema.Literals(["rise", "fade", "pane"]),
     mode: Schema.Literals(["wait", "sync"]),
   }),
   model: Schema.Struct({ index: Schema.Number, exits: Schema.Number }),
@@ -37,17 +44,27 @@ const Pages = Html.component({
         label: "Next page",
         onPress: PagesMessage.ClickedNextPage(),
       }),
-      Text(h, { as: "p", tone: "muted" }).children(`Exits: ${exits}`),
-      PageTransition(h, {
-        pageKey: pages[index % pages.length] ?? "Earn",
-        variant: h.props.variant,
-        mode: h.props.mode,
-        onExitComplete: PagesMessage.ExitedPage(),
-        page: (key) =>
-          Card(h).children(
-            Text(h, { variant: "heading", as: "h2" }).children(key)
-          ),
-      })
+      h.props.variant !== "pane" &&
+        Text(h, { as: "p", tone: "muted" }).children(`Exits: ${exits}`),
+      h.props.variant === "pane"
+        ? PaneTransition(h, {
+            pageKey: String(index),
+            content: Card(h).children(
+              Text(h, { variant: "heading", as: "h2" }).children(
+                pages[index % pages.length]
+              )
+            ),
+          })
+        : PageTransition(h, {
+            pageKey: pages[index % pages.length] ?? "Earn",
+            variant: h.props.variant,
+            mode: h.props.mode,
+            onExitComplete: PagesMessage.ExitedPage(),
+            page: (key) =>
+              Card(h).children(
+                Text(h, { variant: "heading", as: "h2" }).children(key)
+              ),
+          })
     ),
 });
 
@@ -58,6 +75,15 @@ const fadeAfterExit: Component.Props<typeof Pages> = {
   variant: "fade",
   mode: "wait",
 };
+
+const navigation: Component.Props<typeof Pages> = {
+  variant: "pane",
+  mode: "wait",
+};
+export const PaneTransitionCases = Case.make(
+  Component.provide(Pages, [DisplayPreferences]),
+  { navigation: { props: navigation } }
+);
 
 export const PageTransitionCases = Case.make(
   Component.provide(Pages, [DisplayPreferences]),

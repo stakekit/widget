@@ -387,6 +387,10 @@ describe("Borrow dashboard tab", () => {
 
     await userEvent.click(app.getByTestId("number-input").last());
     await userEvent.keyboard("0.5");
+    const stats = app.getByRole("button", { name: "Market stats" });
+    const statsButton = stats.element();
+    await stats.click();
+
     // Collateral alone opens a supply-only action.
     await expect
       .element(app.getByRole("button", { name: "Review supply" }))
@@ -400,6 +404,22 @@ describe("Borrow dashboard tab", () => {
     await expect.element(app.getByText("25 USDC")).toBeInTheDocument();
     await expect.element(app.getByText("0.5 WETH")).toBeInTheDocument();
     expect(app.root.textContent).not.toContain("aave-v3-ethereum-usdc");
+
+    // The same disclosure is still usable beside Review, and its new
+    // state survives Back along with the amounts on the form.
+    expect(stats.element()).toBe(statsButton);
+    await expect.element(stats).toHaveAttribute("aria-expanded", "false");
+    await stats.click();
+    await expect.element(stats).toHaveAttribute("aria-expanded", "true");
+    await app.getByTestId("transaction-flow-back").click();
+    await expect
+      .element(app.getByRole("button", { name: "Review borrow" }))
+      .toBeEnabled();
+    expect(stats.element()).toBe(statsButton);
+    await expect.element(stats).toHaveAttribute("aria-expanded", "true");
+    await expect
+      .element(app.getByTestId("number-input").first())
+      .toHaveValue("25");
 
     await app.unmount();
   });

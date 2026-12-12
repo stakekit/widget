@@ -15,7 +15,6 @@ import {
   Badge,
   Box,
   Button,
-  Card,
   CopyButton,
   DetailList,
   DetailRow,
@@ -262,10 +261,7 @@ export const Receipt = <M, R = never>(
     configuration: WidgetConfig;
     /** The transactions whose raw error shows. */
     openErrors: ReadonlyArray<string>;
-    /**
-     * Where it sits: on the page itself, or in a pane of its own beside the
-     * Activity list, as a card reaching the pane's foot.
-     */
+    /** A pane supplies its own card around the receipt and its actions. */
     placement?: "page" | "pane";
     t: TFunction;
     typeContext: "ETHENA_USDE" | undefined;
@@ -405,10 +401,6 @@ export const Receipt = <M, R = never>(
     children
   );
   return placement === "pane"
-    ? Card(h, {
-        grow: true,
-        padding: 24,
-        testId: "activity-details-receipt",
-      }).children(body)
+    ? body
     : Stack(h).attr("data-testid", "activity-details-receipt").children(body);
 };

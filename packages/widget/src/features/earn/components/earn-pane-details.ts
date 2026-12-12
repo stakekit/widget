@@ -3,36 +3,40 @@ import { AsyncResult } from "effect/reactivity";
 import { Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { EarnValidator } from "../../../../domain/earn/validator.ts";
-import { isYieldValidatorSelectionRequired } from "../../../../domain/earn/yield.ts";
-import { ProviderId } from "../../../../domain/identity/identifiers.ts";
-import { EnterReviewIntake } from "../../../../domain/yield-flow/enter-review-intake.ts";
+import {
+  type EarnValidator,
+  validatorAddressIdentity,
+} from "../../../domain/earn/validator.ts";
+import { isYieldValidatorSelectionRequired } from "../../../domain/earn/yield.ts";
+import { ProviderId } from "../../../domain/identity/identifiers.ts";
+import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
 import {
   earningCampaigns,
   liveCampaignRate,
   ProjectCampaigns,
-} from "../../../../queries/project-campaigns/project-campaigns.ts";
+} from "../../../queries/project-campaigns/project-campaigns.ts";
 import {
   ValidatorsAtAddresses,
   validatorsAtAddressesArgs,
-} from "../../../../queries/validator-directory/validator-directory.ts";
+} from "../../../queries/validator-directory/validator-directory.ts";
 import {
   enrichedYieldOpportunity,
   YieldOpportunity,
-} from "../../../../queries/yield-opportunity/yield-opportunity.ts";
-import { YieldProviders } from "../../../../queries/yield-provider/yield-provider.ts";
-import { Stack } from "../../../../ui/index.ts";
-import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
-import { EarnDetails } from "../earn-details.ts";
+} from "../../../queries/yield-opportunity/yield-opportunity.ts";
+import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
+import { Stack } from "../../../ui/index.ts";
+import { WidgetInstanceKey } from "../../widget-instance/index.ts";
+import { EarnDetails, EarnDetailsProps } from "./earn-details.ts";
 import {
   providerCard,
   providerCardItems,
   providerMetaLine,
   providerOptionCardItem,
-} from "../provider-cards.ts";
+} from "./provider-cards.ts";
 
-const EarnFlowDetailsMessage = UiSchema.TaggedEnum({
+const Msg = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
+  ChangedIntake: { preview: Schema.NullOr(EarnDetailsProps) },
 });
 
 /** The validators an entry's request names. */
@@ -45,23 +49,27 @@ const requestValidators = (intake: EnterReviewIntake) => {
 };
 
 /**
- * Beside a started Earn flow, the details of what it executes against: the
- * Yield, provider option and validators its intake names, read for
- * themselves. It never follows the Earn form's live selection, and nothing
- * here can change them. Before an intake (a reload of the flow) it shows
- * none.
+ * One details pane for the entry and its flow. Capture the matching selection
+ * on the way into Review, before the entry owner can reset it. The flow's
+ * own reads can refresh it but never substitute a different selection.
  */
-export const EarnFlowDetails = Html.component({
-  name: "EarnFlowDetails",
+export const EarnPaneDetails = Html.component({
+  name: "EarnPaneDetails",
   props: Schema.Struct({
+    entry: Schema.optionalKey(EarnDetailsProps),
     intake: Schema.NullOr(Schema.toType(EnterReviewIntake)),
   }),
-  model: Schema.Struct({ now: Schema.NullOr(Schema.DateTimeUtc) }),
-  message: EarnFlowDetailsMessage,
+  slots: ["providers"],
+  model: Schema.Struct({
+    now: Schema.NullOr(Schema.DateTimeUtc),
+    preview: Schema.NullOr(EarnDetailsProps),
+  }),
+  message: Msg,
   reads: { instance: WidgetInstanceKey },
   queries: {
     opportunity: {
       query: YieldOpportunity,
+      dropPrevious: true,
       args: ({ props }) =>
         props.intake === null
           ? undefined
@@ -85,22 +93,43 @@ export const EarnFlowDetails = Html.component({
     },
   },
 }).make({
-  init: () => ({ now: null }),
-  update: { Ticked: ($, { now }) => $.evolve({ now }) },
-  subscriptions: () => [
-    Subscription.make(
-      "presentation-clock",
-      Stream.fromEffectSchedule(DateTime.now, Schedule.spaced("1 minute")).pipe(
-        Stream.map((now) => EarnFlowDetailsMessage.Ticked({ now }))
-      )
-    ),
+  init: () => ({ now: null, preview: null }),
+  onPropsChange: ({ intake }, previous) => {
+    if (intake === previous.intake) return undefined;
+    const { entry } = previous;
+    const preview =
+      intake !== null && entry?.yieldDto?.id === intake.request.yieldId
+        ? entry
+        : null;
+    return Msg.ChangedIntake({ preview });
+  },
+  update: {
+    ChangedIntake: ($, { preview }) => $.evolve({ preview }),
+    Ticked: ($, { now }) => $.evolve({ now }),
+  },
+  subscriptions: ({ props }) => [
+    props.intake !== null &&
+      Subscription.make(
+        "presentation-clock",
+        Stream.fromEffectSchedule(
+          DateTime.now,
+          Schedule.spaced("1 minute")
+        ).pipe(Stream.map((now) => Msg.Ticked({ now })))
+      ),
   ],
   view: (h, model) => {
     const { translator } = h.reads.instance;
-    const { intake } = h.props;
+    const { entry, intake } = h.props;
+    if (entry !== undefined) {
+      return EarnDetails(h, {
+        key: "details",
+        props: entry,
+        slots: { providers: h.slots.providers },
+      });
+    }
     const providers = h.queries.providers ?? AsyncResult.initial(true);
     const campaigns = h.queries.campaigns ?? AsyncResult.initial(true);
-    const yieldDto =
+    const refreshed =
       intake === null
         ? null
         : Option.getOrNull(
@@ -116,7 +145,8 @@ export const EarnFlowDetails = Html.component({
               )
             )
           );
-    const validators: ReadonlyArray<EarnValidator> = (
+    const yieldDto = refreshed ?? model.preview?.yieldDto ?? null;
+    const loaded: ReadonlyArray<EarnValidator> = (
       h.queries.validators ?? []
     ).flatMap(({ result }) =>
       Option.getOrElse(
@@ -124,6 +154,18 @@ export const EarnFlowDetails = Html.component({
         (): ReadonlyArray<EarnValidator> => []
       )
     );
+    const validators =
+      intake === null
+        ? []
+        : requestValidators(intake).flatMap((address) => {
+            const matches = (validator: EarnValidator) =>
+              validatorAddressIdentity(validator.address) ===
+              validatorAddressIdentity(address);
+            const validator =
+              loaded.find(matches) ??
+              model.preview?.selectedValidators.find(matches);
+            return validator ? [validator] : [];
+          });
     const option = intake?.selectedProviderOption ?? null;
     const optionProvider =
       option === null

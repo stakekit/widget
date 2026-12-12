@@ -5,6 +5,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Tabs as KitTabs } from "effect/ui/kit";
 
+import { PaneTransition } from "../patterns/page-transition.ts";
 import { VisuallyHidden } from "../primitives/visually-hidden.ts";
 import { sx } from "../sx.ts";
 import { borderWidth } from "../tokens/border.stylex.ts";
@@ -154,6 +155,7 @@ export const Tabs = <M, const T extends string, R = never>(
     onIntent,
     label,
     content,
+    transitionContent = false,
     trailing,
   }: Readonly<{
     /** Tells sibling tab lists apart under one parent. */
@@ -167,6 +169,8 @@ export const Tabs = <M, const T extends string, R = never>(
     label: string;
     /** The selected tab's content, in a panel the selected tab controls. */
     content?: View.Input<M, R>;
+    /** Fade between action forms without moving or replacing the tab list. */
+    transitionContent?: boolean;
     /**
      * Controls at the end of the tabs' row, such as a wallet's network and
      * account. From the `md` container size they keep the row and the tabs
@@ -262,8 +266,17 @@ export const Tabs = <M, const T extends string, R = never>(
           content !== undefined &&
             parts
               .panel({ element: h.div, value })
-              ?.pipe(sx([styles.panel, focusRingStyles.visible]))
-              .children(content)
+              ?.key(transitionContent ? "panel" : value)
+              .pipe(sx([styles.panel, focusRingStyles.visible]))
+              .children(
+                transitionContent
+                  ? PaneTransition(h, {
+                      key: `panel:${key}`,
+                      pageKey: value,
+                      content,
+                    })
+                  : content
+              )
         );
     },
   });

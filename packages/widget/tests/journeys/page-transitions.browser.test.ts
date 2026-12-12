@@ -1,6 +1,8 @@
-import { userEvent } from "vitest/browser";
+import { http } from "msw";
+import { page, userEvent } from "vitest/browser";
 
 import { formatAddress } from "../../src/shared/lib/general.ts";
+import { yieldApiRoute } from "../mocks/api-routes.ts";
 import { setup } from "./staking-flow/setup.ts";
 import { enableAnimations, mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
@@ -136,6 +138,58 @@ describe("Page transitions", () => {
       recording.frames.filter((recorded) => recorded.frame !== frame)
     ).toEqual([]);
     await expect.element(app.getByTestId("number-input")).toHaveValue("0.1");
+  });
+
+  it("Dashboard: only the form leaves for Review and Back keeps the same collapsed About", async ({
+    worker,
+  }) => {
+    await page.viewport(1280, 1000);
+    const app = await earnWithAmount(worker, "dashboard");
+    const about = app.getByTestId("yield-facts");
+    await userEvent.click(about);
+    await expect.element(about).toHaveAttribute("aria-expanded", "false");
+    const trigger = about.element();
+    const form = app.getByTestId("number-input").element();
+    const details = app.getByRole("region", { name: "Details" }).element();
+    const gate = Promise.withResolvers<void>();
+    worker.use(
+      http.get(
+        yieldApiRoute("/v1/yields/avalanche-avax-liquid-staking"),
+        async () => {
+          await gate.promise;
+          return undefined;
+        }
+      )
+    );
+    const stillHere = () => {
+      expect(app.getByRole("region", { name: "Details" }).element()).toBe(
+        details
+      );
+      expect(about.element()).toBe(trigger);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(trigger.closest("[data-leaving]")).toBeNull();
+    };
+
+    await userEvent.click(app.getByRole("button", { name: "Stake" }).last());
+    try {
+      await expect.poll(() => form.closest("[data-leaving]")).not.toBeNull();
+      await expect
+        .element(app.getByTestId("number-input"))
+        .not.toBeInTheDocument();
+      stillHere();
+    } finally {
+      gate.resolve();
+    }
+    const confirm = app.getByRole("button", { name: "Confirm", exact: true });
+    await expect.element(confirm).toBeEnabled();
+    stillHere();
+
+    const review = confirm.element();
+    await userEvent.click(app.getByRole("button", { name: "Back" }));
+    await expect.poll(() => review.closest("[data-leaving]")).not.toBeNull();
+    await expect.element(app.getByTestId("number-input")).toHaveValue("0.1");
+    stillHere();
+    await page.viewport(800, 900);
   });
 
   it("Dashboard: a tab's page fades out still showing its content", async ({

@@ -26,7 +26,13 @@ import {
   formatNumber,
   formatTokenAmount,
 } from "../../../../shared/lib/number-format.ts";
-import { EmptyState, Notice, SplitView, Stack } from "../../../../ui/index.ts";
+import {
+  EmptyState,
+  Notice,
+  PaneTransition,
+  SplitView,
+  Stack,
+} from "../../../../ui/index.ts";
 import { getBorrowReviewTrackingProperties } from "../../../borrow-transaction-flow/index.ts";
 import {
   BorrowFlow,
@@ -450,37 +456,23 @@ export const BorrowEntryPageNoDeps = Html.component({
     );
     const borrowScope = borrowScopeOf(configuration, wallet);
     const { flow } = h.props;
-    if (flow !== null) {
-      return SplitView(h, {
-        secondaryLabel: t("split_view.details"),
-        primary: Stack(h, { gap: 8, grow: true }).children(
-          BorrowFlow(h, {
-            key: "flow:BorrowEntry",
-            props: {
-              route: flow,
-              owner: walletScopeFromState(wallet.connection),
-            },
-          })
-        ),
-        secondary: flowDetails(h, {
-          configuration,
-          translator,
-          intake: model.flowIntake,
-          queries: h.queries,
-          sections: {
-            closed: model.closedSections,
-            onToggle: (section, open) =>
-              BorrowPageMessage.ToggledDetails({ section, open }),
-          },
-        }),
-      });
-    }
     const view =
-      walletView.status === "ready" && borrowScope !== undefined
+      flow === null &&
+      walletView.status === "ready" &&
+      borrowScope !== undefined
         ? entryView(borrowScope, h.reads, h.queries)
         : null;
 
     const primary = () => {
+      if (flow !== null) {
+        return BorrowFlow(h, {
+          key: "flow:BorrowEntry",
+          props: {
+            route: flow,
+            owner: walletScopeFromState(wallet.connection),
+          },
+        });
+      }
       if (view !== null) {
         return borrowForm(h, { configuration, translator, model, view });
       }
@@ -503,16 +495,26 @@ export const BorrowEntryPageNoDeps = Html.component({
       }
     };
     const details = () => {
+      const sections = {
+        closed: model.closedSections,
+        onToggle: (section: typeof DetailsSectionSchema.Type, open: boolean) =>
+          BorrowPageMessage.ToggledDetails({ section, open }),
+      };
+      if (flow !== null) {
+        return flowDetails(h, {
+          configuration,
+          translator,
+          intake: borrowEntryReviewIntakeOf(flow) ?? model.flowIntake,
+          queries: h.queries,
+          sections,
+        });
+      }
       if (view !== null) {
         return borrowEntryDetails(h, {
           configuration,
           translator,
           view,
-          sections: {
-            closed: model.closedSections,
-            onToggle: (section, open) =>
-              BorrowPageMessage.ToggledDetails({ section, open }),
-          },
+          sections,
           onRetry: BorrowPageMessage.PressedRetryCatalog(),
         });
       }
@@ -526,7 +528,10 @@ export const BorrowEntryPageNoDeps = Html.component({
 
     return SplitView(h, {
       secondaryLabel: t("split_view.details"),
-      primary: Stack(h, { gap: 8, grow: true }).children(primary()),
+      primary: PaneTransition(h, {
+        pageKey: flow === null ? "form" : "flow",
+        content: Stack(h, { gap: 8, grow: true }).children(primary()),
+      }),
       secondary: details(),
     });
   },

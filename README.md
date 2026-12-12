@@ -371,6 +371,10 @@ a screen. If it fails to load, they can select **Try again**. If you serve
 it, not just the entry file. If you bundle `@stakekit/widget/define`, deploy
 all the chunks your bundler emits.
 
+In the Dashboard, navigating within a split page now fades just the pane
+that changes. The other pane keeps its scroll position and open sections.
+Borrow market details use the same cards as Earn. No host changes are needed.
+
 ## Development
 
 This repository uses the pnpm version pinned by mise:

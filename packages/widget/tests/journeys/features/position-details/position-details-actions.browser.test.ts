@@ -1,6 +1,6 @@
 import { userEvent } from "vitest/browser";
 
-import { mountWidget } from "../../support/mount-widget.ts";
+import { enableAnimations, mountWidget } from "../../support/mount-widget.ts";
 import { describe, expect, it } from "../../support/test-extend.ts";
 import { setup } from "../../trust-incentive-apy/setup.ts";
 
@@ -35,15 +35,24 @@ describe("Position details actions", () => {
     await expect.element(deposit).toHaveAttribute("aria-selected", "false");
     expect(app.getByRole("button", { name: "Deposit" }).query()).toBeNull();
     const path = window.location.pathname;
+    const summary = app.getByTestId("position-summary").element();
+    const exit = app.getByRole("textbox", { name: "Amount" }).element();
+    enableAnimations();
+    await expect
+      .poll(() => matchMedia("(prefers-reduced-motion: reduce)").matches)
+      .toBe(false);
 
     await userEvent.click(deposit);
 
+    await expect.poll(() => exit.closest("[data-leaving]")).not.toBeNull();
+    expect(tabs.element().closest("[data-leaving]")).toBeNull();
     await expect.element(deposit).toHaveAttribute("aria-selected", "true");
     await expect.element(withdraw).toHaveAttribute("aria-selected", "false");
     await expect
       .element(app.getByTestId("position-details-enter-amount"))
       .toBeInTheDocument();
     expect(window.location.pathname).toBe(path);
+    expect(app.getByTestId("position-summary").element()).toBe(summary);
 
     // Depositing more than the wallet holds says so.
     await userEvent.click(app.getByRole("textbox", { name: "Amount" }));
