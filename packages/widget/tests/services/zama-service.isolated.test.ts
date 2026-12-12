@@ -7,7 +7,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { decodeFunctionData, erc20Abi } from "viem";
+import { createClient, custom, decodeFunctionData, erc20Abi } from "viem";
 import { sepolia } from "viem/chains";
 import { vi } from "vitest";
 
@@ -133,12 +133,15 @@ const makeLayer = Effect.fn("makeZamaTestLayer")(function* (options: {
   readonly apiKey?: string;
   readonly canSignPermit?: boolean;
   readonly state?: SubscriptionRef.SubscriptionRef<WalletState>;
-  readonly getClient?: (input: { readonly chainId: number }) => {
-    readonly request: (args: unknown) => Promise<unknown>;
-  };
-  readonly wagmiChains?: ReadonlyArray<{ readonly id: number }>;
+  readonly request?: (args: unknown) => Promise<unknown>;
   readonly signPermit?: (input: unknown) => Effect.Effect<WalletSignature>;
 }) {
+  const rpc = options.request
+    ? createClient({
+        chain: sepolia,
+        transport: custom({ request: options.request }),
+      })
+    : undefined;
   const wallet = yield* makeTestWallet({
     canSignPermit: Effect.succeed(options.canSignPermit ?? true),
     state:
@@ -146,10 +149,9 @@ const makeLayer = Effect.fn("makeZamaTestLayer")(function* (options: {
       (yield* SubscriptionRef.make<WalletState>(
         makeConnectedWalletState(scope)
       )),
-    wagmiConfig: {
-      chains: options.wagmiChains ?? [],
-      getClient: options.getClient,
-    } as never,
+    getEvmChain: (chainId) =>
+      rpc?.chain.id === chainId ? rpc.chain : undefined,
+    ...(rpc ? { getEvmClient: () => Effect.succeed(rpc) } : {}),
     ...(options.signPermit ? { signPermit: options.signPermit } : {}),
   });
   const events = yield* makeTestDomainEvents();
@@ -493,13 +495,10 @@ describe("ZamaService", () => {
         );
 
         const own = yield* makeLayer({
-          getClient: () => ({
-            request: async (args) => {
-              forwarded.push(args);
-              return "0xaa36a7";
-            },
-          }),
-          wagmiChains: [sepolia],
+          request: async (args) => {
+            forwarded.push(args);
+            return "0xaa36a7";
+          },
         });
         yield* reveal.pipe(Effect.provide(own.layer));
         const network = sdk.configs.at(-1)?.chains[0]?.network as {

@@ -11,7 +11,6 @@ import { isMobileWalletEnvironment } from "../../../browser-environment.ts";
 import type {
   CreateWalletDescriptor,
   CreateWalletOptions,
-  ReleasableListeners,
   WalletDescriptor,
 } from "../../../wallet-descriptors.ts";
 import { WalletIntegrationError } from "../../../wallet-errors.ts";
@@ -29,6 +28,7 @@ import metaMaskWalletIcon from "./icons/meta-mask.svg";
 import walletConnectIcon from "./icons/wallet-connect.svg";
 import { failWhenProviderMissing } from "./injected-availability.ts";
 import {
+  type ReleasableListeners,
   type WalletConnectConnectorFn,
   type WalletConnectConnectorParameters,
   walletConnectConnector,

@@ -9,7 +9,6 @@ import type {
 } from "../../../src/public-api/types.ts";
 import { selectWidgetBootstrapSnapshot } from "../../../src/services/config/widget-bootstrap-snapshot.ts";
 import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
-import { makeDefaultConfig } from "../../../src/services/wallet/default-wagmi-config.ts";
 import type { WalletBootstrapResult } from "../../../src/services/wallet/internal/runtime/bootstrap.ts";
 import { installExternalProviderSynchronization } from "../../../src/services/wallet/internal/runtime/external-provider-sync.ts";
 import type {
@@ -22,7 +21,10 @@ import {
   getTestWidgetConfig,
   widgetConfigLayer,
 } from "../../support/widget-config.ts";
-import { makeWalletTestController } from "./wallet-test-controller.ts";
+import {
+  makeDefaultConfig,
+  makeWalletTestController,
+} from "./wallet-test-controller.ts";
 
 const firstAddress = "0x0000000000000000000000000000000000000001";
 const secondAddress = "0x0000000000000000000000000000000000000002";

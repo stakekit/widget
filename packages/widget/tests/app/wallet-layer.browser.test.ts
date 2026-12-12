@@ -4,18 +4,18 @@
  * the API is mocked; the wallet is wagmi's mock connector.
  */
 import { describe, expect, it } from "@effect/vitest";
-import { connect, disconnect, switchChain } from "@wagmi/core/actions";
 import {
   Array as EArray,
   Context,
   Effect,
   Exit,
   Layer,
+  Option,
   Scope,
   Stream,
 } from "effect";
 import { HttpResponse, http } from "msw";
-import { optimism } from "viem/chains";
+import { mainnet, optimism } from "viem/chains";
 import { afterAll, afterEach, beforeAll } from "vitest";
 
 import { instanceLayer, walletLayer } from "../../src/app/instance-layer.ts";
@@ -130,7 +130,7 @@ describe("The Widget Instance's wallet", () => {
       })
   );
 
-  it.live("follows the wallet actions run on its own wagmi config", () =>
+  it.live("reports logout, reconnect and switching on its own wallet", () =>
     Effect.gen(function* () {
       enabledNetworks(["ethereum", "optimism"]);
       const scope = yield* Scope.make();
@@ -142,7 +142,10 @@ describe("The Widget Instance's wallet", () => {
         scope
       );
       const connection = yield* watchConnection(service, scope);
-      const config = service.wagmiConfig;
+      const connectors = Option.getOrThrow(
+        yield* Stream.runHead(service.connectors)
+      );
+      const connector = EArray.getUnsafe(connectors, 0);
 
       yield* poll(() =>
         expect
@@ -150,21 +153,17 @@ describe("The Widget Instance's wallet", () => {
           .toMatchObject({ address: account, status: "connected" })
       );
 
-      yield* Effect.promise(() => disconnect(config));
+      yield* service.logout;
       yield* poll(() =>
         expect.poll(() => connection()?.status).toBe("disconnected")
       );
 
-      yield* Effect.promise(() =>
-        connect(config, { connector: EArray.getUnsafe(config.connectors, 0) })
-      );
+      yield* service.connect({ connector });
       yield* poll(() =>
         expect.poll(() => connection()?.status).toBe("connected")
       );
 
-      yield* Effect.promise(() =>
-        switchChain(config, { chainId: optimism.id })
-      );
+      yield* service.switchChain({ chainId: optimism.id });
       yield* poll(() =>
         expect.poll(() => connection()?.chain?.id).toBe(optimism.id)
       );
@@ -207,6 +206,10 @@ describe("The Widget Instance's wallet", () => {
         const service = yield* buildWallet(source, scope);
         expect((yield* service.state).connection.status).toBe("disconnected");
         expect(service.enabledNetworks.size).toBe(0);
+        expect(service.getEvmChain(mainnet.id)).toBeUndefined();
+        expect(
+          Exit.isFailure(yield* Effect.exit(service.getEvmClient(mainnet.id)))
+        ).toBe(true);
       })
   );
 });

@@ -7,7 +7,9 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import type { Client, Transport } from "viem";
 
+import type { EvmChainIds } from "../../domain/wallet/chain-ids.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
@@ -59,6 +61,7 @@ import type {
   WalletSwitchAccountInput,
   WalletSwitchChainInput,
 } from "./wallet-commands.ts";
+import { isConnectorWithFilteredChains } from "./wallet-connectors.ts";
 import {
   type Chain,
   type ConnectorWithWalletDetails,
@@ -66,7 +69,7 @@ import {
 } from "./wallet-descriptors.ts";
 import {
   WalletBroadcastError,
-  type WalletIntegrationError,
+  WalletIntegrationError,
   WalletNotAvailableError,
   WalletOwnerMismatchError,
   WalletRequestCancelledError,
@@ -75,6 +78,11 @@ import {
 } from "./wallet-errors.ts";
 import { WalletModal, type WalletModalOpening } from "./wallet-modal.ts";
 import type { WalletSignTransactionInput } from "./wallet-transactions.ts";
+
+type ConnectRequest = Readonly<{
+  readonly connector: ConnectorWithWalletDetails;
+  readonly initialChain?: number | undefined;
+}>;
 
 type AddLedgerAccountInput = Readonly<{
   readonly expected: WalletCommandIdentity;
@@ -247,6 +255,23 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
     Duration.zero
   );
 
+  // Request the host's initial chain only when supported. Family connectors
+  // publish their own routing choices; otherwise use the enabled EVM chains.
+  const connectionInput = Effect.fn("connectionInput")(function* ({
+    connector,
+    initialChain,
+  }: ConnectRequest): Effect.fn.Return<WalletConnectInput> {
+    if (initialChain === undefined) return { connector };
+    const chains = isConnectorWithFilteredChains(connector)
+      ? yield* Stream.runHead(connector.$filteredChains).pipe(
+          Effect.map(Option.getOrUndefined)
+        )
+      : bootstrap.controller.evmConfig.evmChains;
+    return chains?.some(({ id }) => id === initialChain)
+      ? { connector, chainId: initialChain }
+      : { connector };
+  });
+
   return {
     addLedgerAccount: Effect.fn("addLedgerAccount")(function* (
       input: AddLedgerAccountInput
@@ -292,7 +317,8 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
         })
       );
     }),
-    connect: Effect.fn("connect")(function* (input: WalletConnectInput) {
+    connect: Effect.fn("connect")(function* (request: ConnectRequest) {
+      const input = yield* connectionInput(request);
       const opening = yield* modal.connectOpen.opening;
       const previous = yield* SubscriptionRef.get(connectionAttempt);
       if (previous._tag === "Pending" && previous.opening === opening) return;
@@ -417,7 +443,23 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
         routing.actions.switchChain(input)
       );
     }),
-    wagmiConfig: bootstrap.controller.wagmiConfig,
+    /** The Wallet Runtime's chain metadata, independent of the connected account. */
+    getEvmChain: (chainId: EvmChainIds) =>
+      bootstrap.controller.wagmiConfig.chains.find(({ id }) => id === chainId),
+    /** The configured RPC transport, not the connected wallet's signer. */
+    getEvmClient: (
+      chainId: EvmChainIds
+    ): Effect.Effect<Client<Transport, Chain>, WalletIntegrationError> =>
+      Effect.try({
+        try: () =>
+          bootstrap.controller.wagmiConfig.getClient<number>({ chainId }),
+        catch: (cause) =>
+          new WalletIntegrationError({
+            cause,
+            message: `Could not get the RPC client for chain ${chainId}`,
+            operation: "evm-client",
+          }),
+      }),
   } as const;
 });
 

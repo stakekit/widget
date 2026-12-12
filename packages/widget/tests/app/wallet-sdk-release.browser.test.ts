@@ -1,63 +1,24 @@
 /**
- * `releaseWalletSdks` (issue 34): what a closed Widget Instance's wallets
+ * Wallet SDK lifetime (issue 34): what a closed Widget Instance's wallets
  * leave on page-wide SDK state is let go. Chromium only: whether wagmi
  * still holds the connectors is seen through a forced garbage collection.
  */
 import { describe, expect, it } from "@effect/vitest";
 import { mock } from "@wagmi/connectors";
-import { type CreateConnectorFn, createConfig, http } from "@wagmi/core";
 import { getConnectors } from "@wagmi/core/actions";
-import { Effect } from "effect";
+import { Effect, Exit, Scope } from "effect";
 import { mainnet } from "viem/chains";
 import { vi } from "vitest";
 import { cdp } from "vitest/browser";
 
-import { releaseWalletSdks } from "../../src/app/wallet-sdk-release.ts";
-import { createEvmWallets } from "../../src/services/wallet/internal/adapters/evm/wallets.ts";
-import { connectorsForWallets } from "../../src/services/wallet/wallet-descriptors.ts";
-import { runWalletEffect } from "../support/run-wallet-effect.ts";
+import { acquireWagmiConfig } from "../../src/services/wallet/internal/platform/scoped-wagmi-config.ts";
 import {
   type FakeEvmProvider,
   makeFakeEvmProvider,
+  mountEvmWallets,
 } from "../support/wallet-connect-evm-provider.ts";
 
 const account = "0x1111111111111111111111111111111111111111";
-
-/** wagmi's mock connector with `type` and the provider `getProvider` gives. */
-const connectorOf =
-  (type: string, getProvider: () => Promise<unknown>): CreateConnectorFn =>
-  (config) => ({
-    ...mock({ accounts: [account] })(config),
-    id: `${type}-connector`,
-    type,
-    getProvider,
-  });
-
-/** One Widget Instance's EVM WalletConnect wallets over the page's provider. */
-const walletsOf = (provider: FakeEvmProvider) => {
-  const wallets = createEvmWallets({
-    walletConnectPresentation: {
-      connect: ({ connection }) => connection.effect,
-    },
-    runWalletEffect,
-    walletConnectProvider: async () => provider,
-  });
-  return configOf(
-    connectorsForWallets(
-      [
-        {
-          groupName: "Ethereum",
-          wallets: [
-            wallets.metaMaskWallet,
-            wallets.walletConnectWallet,
-            wallets.ledgerWallet,
-          ],
-        },
-      ],
-      { appName: "StakeKit", projectId: "project-id" }
-    )
-  );
-};
 
 /** The listeners an instance's setup added to `provider` beyond `before`. */
 const listenersAfterSetup = (
@@ -75,15 +36,6 @@ const listenersAfterSetup = (
     })
   );
 
-const configOf = (connectors: Array<CreateConnectorFn>) =>
-  createConfig({
-    chains: [mainnet],
-    connectors,
-    transports: { [mainnet.id]: http() },
-    storage: null,
-    multiInjectedProviderDiscovery: false,
-  });
-
 /**
  * Collects twice, each in its own task: a `WeakRef` keeps its target alive
  * until the task that created or read it ends.
@@ -98,27 +50,38 @@ const collectGarbage = async () => {
   }
 };
 
-describe("releaseWalletSdks", () => {
-  it.live("drops only this instance's listeners", () =>
-    Effect.gen(function* () {
-      // The page's provider, shared by two instances mounted one after
-      // the other.
-      const provider = makeFakeEvmProvider({ accounts: [account] });
-      const first = walletsOf(provider);
-      const firstListeners = yield* listenersAfterSetup(provider, []);
-      const second = walletsOf(provider);
-      const secondListeners = yield* listenersAfterSetup(
-        provider,
-        firstListeners
-      );
+describe("wallet SDK lifetime", () => {
+  it.live(
+    "drops only this instance's listeners and keeps the page session",
+    () =>
+      Effect.gen(function* () {
+        const provider = makeFakeEvmProvider({ accounts: [account] });
+        yield* Effect.promise(() =>
+          provider.connect({ optionalChains: [mainnet.id] })
+        );
+        const evmProvider = async () => provider;
+        const owner = yield* Effect.scope;
+        const first = yield* Scope.fork(owner);
+        const second = yield* Scope.fork(owner);
+        yield* mountEvmWallets(evmProvider, [mainnet]).pipe(
+          Scope.provide(first)
+        );
+        const firstListeners = yield* listenersAfterSetup(provider, []);
+        yield* mountEvmWallets(evmProvider, [mainnet]).pipe(
+          Scope.provide(second)
+        );
+        const secondListeners = yield* listenersAfterSetup(
+          provider,
+          firstListeners
+        );
 
-      yield* releaseWalletSdks(first);
-
-      expect(provider.listeners()).toEqual(secondListeners);
-      expect(secondListeners).not.toEqual([]);
-      yield* releaseWalletSdks(second);
-      expect(provider.listeners()).toEqual([]);
-    })
+        yield* Scope.close(first, Exit.void);
+        expect(provider.listeners()).toEqual(secondListeners);
+        expect(secondListeners).not.toEqual([]);
+        yield* Scope.close(second, Exit.void);
+        expect(provider.listeners()).toEqual([]);
+        expect(provider.accounts).toEqual([account]);
+      })
   );
 
   // Live: the collection waits for real macrotasks.
@@ -126,11 +89,16 @@ describe("releaseWalletSdks", () => {
     Effect.gen(function* () {
       // A closed instance's config, read through `getConnectors` as the
       // wallet services read it; the test keeps only a weak reference.
-      const connector = yield* Effect.suspend(() => {
-        const config = configOf([connectorOf("injected", async () => ({}))]);
-        const returned = new WeakRef(getConnectors(config)[0]!);
-        return releaseWalletSdks(config).pipe(Effect.as(returned));
-      });
+      const connector = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const config = yield* acquireWagmiConfig({
+            chains: [mainnet],
+            connectors: [mock({ accounts: [account] })],
+            storage: null,
+          });
+          return new WeakRef(getConnectors(config)[0]!);
+        })
+      );
 
       yield* Effect.promise(collectGarbage);
 

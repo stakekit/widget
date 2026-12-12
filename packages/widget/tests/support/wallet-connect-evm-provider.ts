@@ -1,7 +1,14 @@
+import type { Chain } from "viem";
+
 import type {
+  WalletConnectConnectorParameters,
   WalletConnectEvmProvider,
   WalletConnectEvmProviderEvents,
 } from "../../src/services/wallet/internal/adapters/evm/wallet-connect-connector.ts";
+import { createEvmWallets } from "../../src/services/wallet/internal/adapters/evm/wallets.ts";
+import { acquireWagmiConfig } from "../../src/services/wallet/internal/platform/scoped-wagmi-config.ts";
+import { connectorsForWallets } from "../../src/services/wallet/wallet-descriptors.ts";
+import { runWalletEffect } from "./run-wallet-effect.ts";
 
 type Events = WalletConnectEvmProviderEvents;
 type Listeners = {
@@ -78,4 +85,35 @@ export const makeFakeEvmProvider = ({
       Object.values(listeners).flatMap((eventListeners) => [...eventListeners]),
   };
   return provider;
+};
+
+/** One Wallet Runtime's connectors over the page's WalletConnect provider. */
+export const mountEvmWallets = (
+  evmProvider: WalletConnectConnectorParameters["provider"],
+  chains: readonly [Chain, ...Array<Chain>]
+) => {
+  const wallets = createEvmWallets({
+    walletConnectPresentation: {
+      connect: ({ connection }) => connection.effect,
+    },
+    runWalletEffect,
+    walletConnectProvider: evmProvider,
+  });
+  return acquireWagmiConfig({
+    chains,
+    connectors: connectorsForWallets(
+      [
+        {
+          groupName: "Ethereum",
+          wallets: [
+            wallets.metaMaskWallet,
+            wallets.walletConnectWallet,
+            wallets.ledgerWallet,
+          ],
+        },
+      ],
+      { appName: "StakeKit", projectId: "project-id" }
+    ),
+    storage: null,
+  });
 };

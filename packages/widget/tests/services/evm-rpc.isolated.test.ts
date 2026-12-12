@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import {
+  createClient,
+  http,
   HttpRequestError,
   InvalidInputRpcError,
   TransactionNotFoundError,
@@ -36,13 +38,16 @@ const owner = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"
 );
 
+const client = createClient({ chain: mainnet, transport: http() });
+
 const provideEvmRpc = <A, E>(effect: Effect.Effect<A, E, EvmRpc>) =>
   Effect.gen(function* () {
     const wallet = yield* makeTestWallet({
       initialState: makeConnectedWalletState(
         new WalletScopeKey({ address: owner, network: "ethereum" })
       ),
-      wagmiConfig: { chains: [], getClient: () => ({}) } as never,
+      getEvmChain: (chainId) => (chainId === mainnet.id ? mainnet : undefined),
+      getEvmClient: () => Effect.succeed(client),
     });
     return yield* effect.pipe(
       Effect.provide(EvmRpc.layer.pipe(Layer.provide(wallet.layer)))

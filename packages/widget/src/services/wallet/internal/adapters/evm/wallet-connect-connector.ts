@@ -19,7 +19,6 @@ import {
   UserRejectedRequestError,
 } from "viem";
 
-import type { ReleasableListeners } from "../../../wallet-descriptors.ts";
 import type {
   EvmProviderOptions,
   WalletConnectMetadata,
@@ -117,6 +116,11 @@ const userRejected = (cause: unknown) =>
   new UserRejectedRequestError(
     cause instanceof Error ? cause : new Error(messageOf(cause))
   );
+
+/** Remove this instance's provider listeners and prevent setup adding more. */
+export type ReleasableListeners = {
+  readonly releaseListeners: () => void;
+};
 
 type Properties = {
   connect<withCapabilities extends boolean = false>(parameters?: {

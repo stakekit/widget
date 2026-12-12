@@ -21,7 +21,6 @@ import { WalletScopeOwnerKey } from "../../../src/domain/wallet/wallet-scope.ts"
 import { HostEvents } from "../../../src/services/host-events/host-events.ts";
 import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence.ts";
 import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
-import { makeDefaultConfig } from "../../../src/services/wallet/default-wagmi-config.ts";
 import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
 import {
   SolanaPlatform,
@@ -60,7 +59,10 @@ import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-
 import { yieldApiYieldFixture } from "../../fixtures/index.ts";
 import { stubWalletModal } from "../../support/wallet-modal.ts";
 import { widgetConfigLayer } from "../../support/widget-config.ts";
-import { makeWalletTestController } from "./wallet-test-controller.ts";
+import {
+  makeDefaultConfig,
+  makeWalletTestController,
+} from "./wallet-test-controller.ts";
 
 // ---------------------------------------------------------------------------
 // WalletService harness: real WalletService.layer, narrow platform stubs.
@@ -961,7 +963,11 @@ describe("WalletService acquisition", () => {
 
       const wallet = yield* Deferred.await(acquired);
       const state = yield* wallet.state;
-      expect(wallet.wagmiConfig).toBe(wagmiConfig);
+      expect(wallet.getEvmChain(mainnet.id)?.id).toBe(mainnet.id);
+      expect(wallet.getEvmChain(optimism.id)).toBeUndefined();
+      expect((yield* wallet.getEvmClient(mainnet.id)).chain.id).toBe(
+        mainnet.id
+      );
       expect(state.connection.status).toBe("disconnected");
       expect(state.ledger).toEqual({
         accounts: [],

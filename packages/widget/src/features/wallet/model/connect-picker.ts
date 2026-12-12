@@ -1,9 +1,6 @@
-import type { Connector } from "@wagmi/core";
-import { Effect, Option, Stream, Predicate } from "effect";
+import { Predicate, Stream } from "effect";
 
-import { EvmChainIds } from "../../../domain/wallet/chain-ids.ts";
 import { evmChainGroup } from "../../../services/wallet/evm-chain-group.ts";
-import { isConnectorWithFilteredChains } from "../../../services/wallet/wallet-connectors.ts";
 import {
   type ConnectorWithWalletDetails,
   type WalletAvailability,
@@ -356,34 +353,3 @@ export const connectPickerSessions = <A, E, R>(
       }
     )
   );
-
-const evmChainIds = new Set<number>(Object.values(EvmChainIds));
-
-/**
- * Chain to request when connecting `connector`: the host's initial chain when
- * the connector supports it, otherwise none so the wallet keeps its current
- * chain. Family connectors publish their chains; wagmi's EVM wallets support
- * the enabled EVM chains.
- */
-export const connectionChainId = Effect.fn("connectionChainId")(function* ({
-  connector,
-  enabledChains,
-  initialChain,
-}: {
-  readonly connector: Connector;
-  readonly enabledChains: ReadonlyArray<{ readonly id: number }>;
-  readonly initialChain: number | undefined;
-}) {
-  if (initialChain === undefined) return undefined;
-
-  const chains: ReadonlyArray<{ readonly id: number }> =
-    isConnectorWithFilteredChains(connector)
-      ? yield* Stream.runHead(connector.$filteredChains).pipe(
-          Effect.map(Option.getOrElse(() => []))
-        )
-      : enabledChains.filter((chain) => evmChainIds.has(chain.id));
-
-  return chains.some((chain) => chain.id === initialChain)
-    ? initialChain
-    : undefined;
-});

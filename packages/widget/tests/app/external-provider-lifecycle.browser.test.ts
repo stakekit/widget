@@ -1,13 +1,21 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { Connector } from "@wagmi/core";
-import { getConnection } from "@wagmi/core/actions";
 /**
  * The host's External Provider through the Widget Instance's wallet services
  * (`walletLayer` over `instanceLayer`), built as the Widget Instance builds
  * them: each build is one wallet runtime generation. A Host Configuration
  * update reaches them as the element applies it. Only the API is mocked.
  */
-import { Context, Effect, Exit, Layer, Scope, Stream, Struct } from "effect";
+import {
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Scope,
+  Stream,
+  Struct,
+} from "effect";
 import { HttpResponse, http } from "msw";
 import { avalanche, base, mainnet, optimism } from "viem/chains";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
@@ -86,11 +94,11 @@ type MountedWallet = Readonly<{
   /** Every connected identity the wallet reported, in order. */
   connectedIdentities: Array<ConnectedIdentity>;
   /** The real External Provider connector of this generation. */
-  connector: () => Connector;
-  account: () => Readonly<{
+  connector: Connector;
+  account: () => Promise<{
     address: string | undefined;
-    chainId: number | undefined;
-    status: string;
+    chainId: number;
+    authorized: boolean;
   }>;
   /** Applies the host's new External Provider, as the element does. */
   updateProvider: (next: SKExternalProviders) => Effect.Effect<void>;
@@ -153,6 +161,12 @@ const mountWallet = Effect.fn("mountWallet")(function* (
       latest.chainsEnabled = enabled;
     })
   ).pipe(Effect.forkIn(scope));
+  const connectors = yield* Stream.runHead(service.connectors);
+  const connector = Option.getOrThrow(connectors).find(
+    (candidate) => candidate.id === "externalProviderConnector"
+  );
+  if (!connector)
+    throw new Error("Expected the real external provider connector");
   let mounted = {
     host: host(initialProvider),
     configuration: seed.configuration,
@@ -162,18 +176,12 @@ const mountWallet = Effect.fn("mountWallet")(function* (
     wallet: () => latest.wallet,
     chainsEnabled: () => latest.chainsEnabled,
     connectedIdentities,
-    connector: () => {
-      const connector = service.wagmiConfig.connectors.find(
-        (candidate) => candidate.id === "externalProviderConnector"
-      );
-      if (!connector)
-        throw new Error("Expected the real external provider connector");
-      return connector;
-    },
-    account: () => {
-      const { address, chainId, status } = getConnection(service.wagmiConfig);
-      return { address, chainId, status };
-    },
+    connector,
+    account: async () => ({
+      address: (await connector.getAccounts())[0],
+      chainId: await connector.getChainId(),
+      authorized: await connector.isAuthorized(),
+    }),
     updateProvider: (next) =>
       Effect.suspend(() => {
         const check = checkHostConfiguration(host(next), mounted, plainConnect);
@@ -201,8 +209,8 @@ const waitForIdentity = (
 ) =>
   poll(() =>
     expect
-      .poll(() => ({
-        account: mounted.account(),
+      .poll(async () => ({
+        account: await mounted.account(),
         wallet: {
           address: mounted.wallet()?.address,
           chainId: mounted.wallet()?.chain?.id,
@@ -210,7 +218,7 @@ const waitForIdentity = (
         },
       }))
       .toEqual({
-        account: { address, chainId, status: "connected" },
+        account: { address, chainId, authorized: true },
         wallet: { address, chainId, status: "connected" },
       })
   );
@@ -218,15 +226,13 @@ const waitForIdentity = (
 const waitForDisconnected = (mounted: MountedWallet) =>
   poll(() =>
     expect
-      .poll(() => ({
-        accountAddress: mounted.account().address,
-        accountStatus: mounted.account().status,
+      .poll(async () => ({
+        account: await mounted.account(),
         walletAddress: mounted.wallet()?.address,
         walletStatus: mounted.wallet()?.status,
       }))
-      .toEqual({
-        accountAddress: undefined,
-        accountStatus: "disconnected",
+      .toMatchObject({
+        account: { address: undefined, authorized: false },
         walletAddress: null,
         walletStatus: "disconnected",
       })
@@ -273,7 +279,7 @@ describe("external provider runtime generations", () => {
         yield* waitForIdentity(first, firstAddress, mainnet.id);
         yield* first.updateProvider(externalProvider("", mainnet.id));
         yield* waitForDisconnected(first);
-        const oldConnector = first.connector();
+        const oldConnector = first.connector;
         const connect = oldConnector.connect.bind(oldConnector);
         const release = Promise.withResolvers<void>();
         const completed = Promise.withResolvers<void>();
@@ -318,15 +324,15 @@ describe("external provider runtime generations", () => {
           externalProvider(firstAddress, mainnet.id, [mainnet.id, optimism.id])
         );
         yield* waitForIdentity(mounted, firstAddress, mainnet.id);
-        const connect = vi.spyOn(mounted.connector(), "connect");
+        const connect = vi.spyOn(mounted.connector, "connect");
 
         yield* mounted.updateProvider(
           externalProvider(firstAddress, mainnet.id, [optimism.id])
         );
         yield* poll(() =>
           expect
-            .poll(() => ({
-              account: mounted.account(),
+            .poll(async () => ({
+              account: await mounted.account(),
               wallet: {
                 address: mounted.wallet()?.address,
                 chainId: mounted.wallet()?.chain?.id,
@@ -338,7 +344,7 @@ describe("external provider runtime generations", () => {
               account: {
                 address: firstAddress,
                 chainId: mainnet.id,
-                status: "connected",
+                authorized: true,
               },
               wallet: {
                 address: firstAddress,
@@ -550,7 +556,7 @@ describe("external provider runtime generations", () => {
         yield* mounted.updateProvider(externalProvider("", mainnet.id, chains));
         yield* waitForDisconnected(mounted);
         mounted.connectedIdentities.length = 0;
-        const connector = mounted.connector();
+        const connector = mounted.connector;
         const connect = connector.connect.bind(connector);
         const release = Promise.withResolvers<void>();
         const failed = Promise.withResolvers<void>();
@@ -611,7 +617,7 @@ describe("external provider runtime generations", () => {
                 identity.chainId === chainId
             )
           ).toBe(true);
-          retiredConnectors.push(mounted.connector());
+          retiredConnectors.push(mounted.connector);
           yield* mounted.unmount;
         }
       })
@@ -626,7 +632,7 @@ describe("external provider runtime generations", () => {
           externalProvider(firstAddress, mainnet.id, chains)
         );
         yield* waitForIdentity(first, firstAddress, mainnet.id);
-        const oldConnector = first.connector();
+        const oldConnector = first.connector;
         yield* first.updateProvider(
           externalProvider(secondAddress, optimism.id, chains)
         );

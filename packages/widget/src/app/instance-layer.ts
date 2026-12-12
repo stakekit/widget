@@ -1,8 +1,5 @@
-import { createConfig, http } from "@wagmi/core";
 import { Effect, Layer, Option, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
-import { createClient } from "viem";
-import { mainnet } from "viem/chains";
 
 import { TrackEvent } from "../features/tracking/views.ts";
 import { ActionSimulation } from "../queries/action-simulation/action-simulation.ts";
@@ -61,11 +58,10 @@ import { TrackingService } from "../services/tracking/tracking-service.ts";
 import { TransactionExecutions } from "../services/transaction-workflow/transaction-executions.ts";
 import { TransactionWorkflowService } from "../services/transaction-workflow/transaction-workflow-service.ts";
 import { WidgetTranslation } from "../services/translation/widget-translation.ts";
-import { omitEnsUniversalResolver } from "../services/wallet/default-wagmi-config.ts";
 import { WalletChainSelection } from "../services/wallet/wallet-chain-selection.ts";
 import { WalletClipboard } from "../services/wallet/wallet-clipboard.ts";
-import type { Chain } from "../services/wallet/wallet-descriptors.ts";
 import {
+  WalletIntegrationError,
   WalletOwnerMismatchError,
   WalletSwitchError,
 } from "../services/wallet/wallet-errors.ts";
@@ -77,7 +73,6 @@ import {
 } from "../services/wallet/wallet-state.ts";
 import { RevealedBalances } from "../services/zama/revealed-balances.ts";
 import { ZamaService } from "../services/zama/zama-service.ts";
-import { walletSdkReleaseLayer } from "./wallet-sdk-release.ts";
 
 /**
  * The services of one Widget Instance (spec §4), built once when it mounts:
@@ -152,7 +147,6 @@ export const instanceLayer = (() => {
  * to enable. The Layout keeps working behind the geo-block notice.
  */
 const noWallet = Layer.sync(WalletService, () => {
-  const chains: [Chain, ...Chain[]] = [omitEnsUniversalResolver(mainnet)];
   const state = {
     connection: disconnectedNormalizedWalletState,
     ledger: disconnectedLedgerConnectorState,
@@ -188,14 +182,14 @@ const noWallet = Layer.sync(WalletService, () => {
           target: chainId,
         })
       ),
-    wagmiConfig: createConfig({
-      // Wagmi needs one chain; no connector uses it.
-      chains,
-      client: ({ chain }) => createClient({ chain, transport: http() }),
-      connectors: [],
-      multiInjectedProviderDiscovery: false,
-      storage: null,
-    }),
+    getEvmChain: () => undefined,
+    getEvmClient: () =>
+      Effect.fail(
+        new WalletIntegrationError({
+          message: "No wallet",
+          operation: "evm-client",
+        })
+      ),
   });
 });
 
@@ -235,7 +229,6 @@ export const walletLayer = (() => {
     zama,
     WalletChainSelection.layer.pipe(Layer.provide(wallet)),
     workflows,
-    TransactionExecutions.layer.pipe(Layer.provide(workflows)),
-    walletSdkReleaseLayer.pipe(Layer.provide(wallet))
+    TransactionExecutions.layer.pipe(Layer.provide(workflows))
   );
 })();

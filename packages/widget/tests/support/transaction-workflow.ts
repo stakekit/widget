@@ -83,7 +83,8 @@ export const makeScriptedWallet = Effect.fn("makeScriptedWallet")(function* (
     states: SubscriptionRef.changes(state),
     switchAccount: () => unexpected("switchAccount"),
     switchChain: () => unexpected("switchChain"),
-    wagmiConfig: {} as WalletService["Service"]["wagmiConfig"],
+    getEvmChain: () => undefined,
+    getEvmClient: () => unexpected("getEvmClient"),
     ...script,
   });
   return {

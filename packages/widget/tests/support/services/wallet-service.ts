@@ -19,7 +19,8 @@ export type TestWalletBehaviorOptions = Readonly<{
   readonly signTransaction?: TestWalletService["signTransaction"];
   readonly switchAccount?: TestWalletService["switchAccount"];
   readonly switchChain?: TestWalletService["switchChain"];
-  readonly wagmiConfig?: TestWalletService["wagmiConfig"];
+  readonly getEvmChain?: TestWalletService["getEvmChain"];
+  readonly getEvmClient?: TestWalletService["getEvmClient"];
 }>;
 
 export type TestWalletOptions = TestWalletBehaviorOptions &
@@ -74,8 +75,9 @@ export const makeTestWallet = Effect.fn("makeTestWallet")(function* (
       options.switchAccount ?? (() => unexpectedWalletCommand("switchAccount")),
     switchChain:
       options.switchChain ?? (() => unexpectedWalletCommand("switchChain")),
-    wagmiConfig:
-      options.wagmiConfig ?? ({} as TestWalletService["wagmiConfig"]),
+    getEvmChain: options.getEvmChain ?? (() => undefined),
+    getEvmClient:
+      options.getEvmClient ?? (() => unexpectedWalletCommand("getEvmClient")),
   });
 
   return {

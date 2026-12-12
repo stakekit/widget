@@ -25,7 +25,6 @@ import {
   type ConnectPickerRow,
   type ConnectPickerSection,
   type ConnectPickerState,
-  connectionChainId,
   connectPickerEcosystems,
   connectPickerSections,
   connectPickerSessions,
@@ -88,22 +87,7 @@ export class ConnectWallet extends Command.Service<ConnectWallet>()(
   }
 ) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      WalletService,
-      (wallet) =>
-        ({ connector, initialChain }) =>
-          Effect.gen(function* () {
-            const chainId = yield* connectionChainId({
-              connector,
-              enabledChains: wallet.wagmiConfig.chains,
-              initialChain,
-            });
-            yield* wallet.connect({
-              ...(chainId === undefined ? {} : { chainId }),
-              connector,
-            });
-          })
-    )
+    Effect.map(WalletService, (wallet) => wallet.connect)
   );
 }
 
