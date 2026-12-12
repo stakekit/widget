@@ -5,18 +5,11 @@
 import { access } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import ts from "typescript";
+import * as ts from "typescript/ast";
 
 export const declarationSpecifiers = (
-  path: string,
-  sourceText: string
+  source: ts.SourceFile
 ): ReadonlySet<string> => {
-  const source = ts.createSourceFile(
-    path,
-    sourceText,
-    ts.ScriptTarget.Latest,
-    true
-  );
   const specifiers = new Set<string>();
   const visit = (node: ts.Node) => {
     if (
@@ -37,7 +30,7 @@ export const declarationSpecifiers = (
     ) {
       specifiers.add(node.argument.literal.text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   for (const reference of source.typeReferenceDirectives) {

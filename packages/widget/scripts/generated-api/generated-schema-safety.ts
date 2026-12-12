@@ -2,10 +2,19 @@
  * OpenAPI and generated-source checks shared by `gen:api` and the schema
  * safety script.
  */
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import ts from "typescript";
+import type { Expression, Node, SourceFile } from "typescript/ast";
+import {
+  isArrayLiteralExpression,
+  isCallExpression,
+  isExpression,
+  isObjectLiteralExpression,
+  isPropertyAccessExpression,
+  isPropertyAssignment,
+  isStringLiteral,
+} from "typescript/ast/is";
+import type { API } from "typescript/sync";
 
 import { packageRoot } from "../paths.ts";
 
@@ -67,12 +76,12 @@ export const normalizeOpenApiUnionObjects = (document: unknown): number => {
 export const normalizeGeneratedTypeOnlySource = (sourceText: string): string =>
   sourceText.replaceAll("Schema.Json", "unknown");
 
-const unwrapSchemaMember = (expression: ts.Expression): ts.Expression => {
+const unwrapSchemaMember = (expression: Expression): Expression => {
   let current = expression;
 
   while (
-    ts.isCallExpression(current) &&
-    ts.isPropertyAccessExpression(current.expression) &&
+    isCallExpression(current) &&
+    isPropertyAccessExpression(current.expression) &&
     (current.expression.name.text === "annotate" ||
       current.expression.name.text === "pipe")
   ) {
@@ -82,19 +91,19 @@ const unwrapSchemaMember = (expression: ts.Expression): ts.Expression => {
   return current;
 };
 
-const schemaMemberName = (expression: ts.Expression): string | undefined => {
+const schemaMemberName = (expression: Expression): string | undefined => {
   const current = unwrapSchemaMember(expression);
 
   if (
-    ts.isPropertyAccessExpression(current) &&
+    isPropertyAccessExpression(current) &&
     current.expression.getText() === "Schema"
   ) {
     return current.name.text;
   }
 
   if (
-    ts.isCallExpression(current) &&
-    ts.isPropertyAccessExpression(current.expression) &&
+    isCallExpression(current) &&
+    isPropertyAccessExpression(current.expression) &&
     current.expression.expression.getText() === "Schema"
   ) {
     return current.expression.name.text;
@@ -103,29 +112,29 @@ const schemaMemberName = (expression: ts.Expression): string | undefined => {
   return undefined;
 };
 
-const isEmptyStruct = (expression: ts.Expression): boolean => {
+const isEmptyStruct = (expression: Expression): boolean => {
   const current = unwrapSchemaMember(expression);
-  if (!ts.isCallExpression(current)) return false;
-  if (!ts.isPropertyAccessExpression(current.expression)) return false;
+  if (!isCallExpression(current)) return false;
+  if (!isPropertyAccessExpression(current.expression)) return false;
   if (current.expression.expression.getText() !== "Schema") return false;
   if (current.expression.name.text !== "Struct") return false;
 
   const fields = current.arguments[0];
   return (
     fields !== undefined &&
-    ts.isObjectLiteralExpression(fields) &&
+    isObjectLiteralExpression(fields) &&
     fields.properties.length === 0
   );
 };
 
-const isOneOfOptions = (expression: ts.Expression | undefined): boolean => {
-  if (!expression || !ts.isObjectLiteralExpression(expression)) return false;
+const isOneOfOptions = (expression: Expression | undefined): boolean => {
+  if (!expression || !isObjectLiteralExpression(expression)) return false;
 
   return expression.properties.some(
     (property) =>
-      ts.isPropertyAssignment(property) &&
+      isPropertyAssignment(property) &&
       property.name.getText() === "mode" &&
-      ts.isStringLiteral(property.initializer) &&
+      isStringLiteral(property.initializer) &&
       property.initializer.text === "oneOf"
   );
 };
@@ -140,35 +149,27 @@ const overlappingPrimitiveMembers = new Set([
 ]);
 
 export const findUnsafeGeneratedSchemaUnions = (
-  sourceText: string,
-  fileName = "generated-schema.ts"
+  sourceFile: SourceFile
 ): ReadonlyArray<GeneratedSchemaIssue> => {
-  const sourceFile = ts.createSourceFile(
-    fileName,
-    sourceText,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS
-  );
   const issues: GeneratedSchemaIssue[] = [];
 
-  const visit = (node: ts.Node): void => {
+  const visit = (node: Node): void => {
     if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
+      isCallExpression(node) &&
+      isPropertyAccessExpression(node.expression) &&
       node.expression.expression.getText() === "Schema" &&
       node.expression.name.text === "Union"
     ) {
       const membersArgument = node.arguments[0];
-      if (membersArgument && ts.isArrayLiteralExpression(membersArgument)) {
-        const members = [...membersArgument.elements];
+      if (membersArgument && isArrayLiteralExpression(membersArgument)) {
+        const members = membersArgument.elements;
         const emptyStruct = members.find(
-          (member): member is ts.Expression =>
-            ts.isExpression(member) && isEmptyStruct(member)
+          (member): member is Expression =>
+            isExpression(member) && isEmptyStruct(member)
         );
         const hasOverlappingPrimitive = members.some(
           (member) =>
-            ts.isExpression(member) &&
+            isExpression(member) &&
             overlappingPrimitiveMembers.has(schemaMemberName(member) ?? "")
         );
 
@@ -189,7 +190,7 @@ export const findUnsafeGeneratedSchemaUnions = (
       }
     }
 
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
 
   visit(sourceFile);
@@ -203,21 +204,16 @@ const generatedSchemaFiles = [
 ];
 
 /** Fails when a generated schema file has an unsafe `Schema.Union` member. */
-export const assertGeneratedSchemasSafe = async (): Promise<void> => {
-  const diagnostics = (
-    await Promise.all(
-      generatedSchemaFiles.map(async (relativePath) => {
-        const sourceText = await readFile(
-          path.join(packageRoot, relativePath),
-          "utf8"
-        );
-        return findUnsafeGeneratedSchemaUnions(sourceText, relativePath).map(
-          (issue) =>
-            `${relativePath}:${issue.line}:${issue.column} ${issue.message}`
-        );
-      })
-    )
-  ).flat();
+export const assertGeneratedSchemasSafe = (api: API): void => {
+  const diagnostics = generatedSchemaFiles.flatMap((relativePath) => {
+    using file = api.createSourceFileFromFile(
+      path.join(packageRoot, relativePath)
+    );
+    return findUnsafeGeneratedSchemaUnions(file.sourceFile).map(
+      (issue) =>
+        `${relativePath}:${issue.line}:${issue.column} ${issue.message}`
+    );
+  });
 
   if (diagnostics.length > 0) {
     throw new Error(

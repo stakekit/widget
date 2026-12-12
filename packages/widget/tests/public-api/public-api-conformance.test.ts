@@ -1,7 +1,13 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import ts from "typescript";
+import { SyntaxKind } from "typescript/ast";
+import {
+  isExportDeclaration,
+  isNamedExports,
+  isTypeAliasDeclaration,
+  isVariableStatement,
+} from "typescript/ast/is";
+import { API } from "typescript/sync";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { packageRoot } from "../../scripts/paths.ts";
@@ -168,31 +174,28 @@ const publishedRootExports = [
 ];
 
 /** The names `src/index.ts` exports, and whether any is a wildcard. */
-const rootExports = async () => {
-  const path = join(packageRoot, "src", "index.ts");
-  const source = ts.createSourceFile(
-    path,
-    await readFile(path, "utf8"),
-    ts.ScriptTarget.ESNext,
-    true
+const rootExports = () => {
+  using api = new API();
+  using lease = api.createSourceFileFromFile(
+    join(packageRoot, "src", "index.ts")
   );
+  const source = lease.sourceFile;
   const names = new Set<string>();
   let wildcard = false;
   for (const statement of source.statements) {
-    if (ts.isExportDeclaration(statement)) {
+    if (isExportDeclaration(statement)) {
       const clause = statement.exportClause;
       if (clause === undefined) wildcard = true;
-      else if (ts.isNamedExports(clause)) {
+      else if (isNamedExports(clause)) {
         for (const element of clause.elements) names.add(element.name.text);
       } else wildcard = true;
     } else if (
-      (ts.isVariableStatement(statement) ||
-        ts.isTypeAliasDeclaration(statement)) &&
+      (isVariableStatement(statement) || isTypeAliasDeclaration(statement)) &&
       statement.modifiers?.some(
-        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword
+        (modifier) => modifier.kind === SyntaxKind.ExportKeyword
       )
     ) {
-      if (ts.isTypeAliasDeclaration(statement)) names.add(statement.name.text);
+      if (isTypeAliasDeclaration(statement)) names.add(statement.name.text);
       else {
         for (const declaration of statement.declarationList.declarations) {
           names.add(declaration.name.getText(source));
@@ -204,8 +207,8 @@ const rootExports = async () => {
 };
 
 describe("root entry", () => {
-  it("exports every published name explicitly", async () => {
-    const { names, wildcard } = await rootExports();
+  it("exports every published name explicitly", () => {
+    const { names, wildcard } = rootExports();
 
     expect(names).toStrictEqual([...publishedRootExports].sort());
     expect(wildcard).toBe(false);

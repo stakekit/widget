@@ -1,3 +1,4 @@
+import { API } from "typescript/sync";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,6 +6,12 @@ import {
   normalizeGeneratedTypeOnlySource,
   normalizeOpenApiUnionObjects,
 } from "../../scripts/generated-api/generated-schema-safety.ts";
+
+const schemaIssues = (source: string) => {
+  using api = new API();
+  using file = api.createSourceFile("generated.ts", source);
+  return findUnsafeGeneratedSchemaUnions(file.sourceFile);
+};
 
 describe("generated schema safety", () => {
   it("opens unbounded object members in OpenAPI unions", () => {
@@ -56,7 +63,7 @@ describe("generated schema safety", () => {
       )
     `;
 
-    expect(findUnsafeGeneratedSchemaUnions(source)).toEqual([
+    expect(schemaIssues(source)).toEqual([
       expect.objectContaining({ line: 5 }),
     ]);
   });
@@ -70,7 +77,7 @@ describe("generated schema safety", () => {
       const emptyResult = Schema.Union([Schema.Struct({}), Schema.Null])
     `;
 
-    expect(findUnsafeGeneratedSchemaUnions(source)).toEqual([]);
+    expect(schemaIssues(source)).toEqual([]);
   });
 
   it("keeps type-only clients independent from runtime Schema imports", () => {

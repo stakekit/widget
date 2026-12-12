@@ -6,7 +6,18 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import ts from "typescript";
+import { SyntaxKind } from "typescript/ast";
+import { isSetAccessorDeclaration } from "typescript/ast/is";
+import {
+  API,
+  ModuleKind,
+  ModuleResolutionKind,
+  ScriptTarget,
+  SymbolFlags,
+  TypeFormatFlags,
+  type Symbol,
+  type Type,
+} from "typescript/sync";
 
 import pkg from "../../package.json" with { type: "json" };
 import { attributes } from "../../src/app/element/attributes.ts";
@@ -18,28 +29,25 @@ const rootModule = pkg.exports["."].default;
 const defineModule = pkg.exports["./define"].default;
 const entry = join(packageRoot, pkg.exports["."].types);
 
-const program = ts.createProgram({
-  rootNames: [entry],
-  options: {
-    exactOptionalPropertyTypes: true,
-    lib: ["lib.es2022.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    noEmit: true,
-    strict: true,
-    target: ts.ScriptTarget.ES2022,
-    types: [],
-  },
+using api = new API({ cwd: packageRoot });
+using program = api.createProgram([entry], {
+  exactOptionalPropertyTypes: true,
+  lib: ["lib.es2022.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+  module: ModuleKind.ESNext,
+  moduleResolution: ModuleResolutionKind.Bundler,
+  noEmit: true,
+  strict: true,
+  target: ScriptTarget.ES2022,
+  types: [],
 });
-const checker = program.getTypeChecker();
-const rootFile = program.getSourceFile(entry);
-const rootSymbol = rootFile && checker.getSymbolAtLocation(rootFile);
+const { checker } = program.getProject();
+const rootSymbol = checker.getSymbolOfSourceFile(entry);
 if (!rootSymbol) throw new Error(`Missing declaration entry ${entry}.`);
 
 const rootExports = checker.getExportsOfModule(rootSymbol).map((symbol) => ({
   name: symbol.name,
   symbol:
-    symbol.flags & ts.SymbolFlags.Alias
+    symbol.flags & SymbolFlags.Alias
       ? checker.getAliasedSymbol(symbol)
       : symbol,
 }));
@@ -51,35 +59,32 @@ const contract = (name: string) => {
 };
 
 const element = contract(className);
+const elementSymbol = element.getSymbol();
+if (!elementSymbol) throw new Error(`Missing symbol of ${className}.`);
 const constructor = contract("YieldWidgetElementConstructor");
 const eventMap = contract("YieldWidgetEventMap");
-const dom = checker.resolveName(
-  "HTMLElement",
-  undefined,
-  ts.SymbolFlags.Type,
-  false
-);
+const dom = checker.resolveName("HTMLElement", SymbolFlags.Type);
 if (!dom) throw new Error("Missing DOM declarations.");
 const htmlElement = checker.getDeclaredTypeOfSymbol(dom);
 const members = element
   .getProperties()
   .filter(({ name }) => !htmlElement.getProperty(name));
 
-const text = (type: ts.Type) => ({
+const text = (type: Type) => ({
   text: checker.typeToString(
     type,
     undefined,
-    ts.TypeFormatFlags.NoTruncation |
-      ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope
+    TypeFormatFlags.NoTruncation |
+      TypeFormatFlags.UseAliasDefinedOutsideCurrentScope
   ),
 });
 
-const describe = (symbol: ts.Symbol) => ({
+const describe = (symbol: Symbol) => ({
   name: symbol.name,
-  description: ts.displayPartsToString(symbol.getDocumentationComment(checker)),
+  description: symbol.getDocumentationComment(checker),
 });
 
-const property = (symbol: ts.Symbol) => ({
+const property = (symbol: Symbol) => ({
   ...describe(symbol),
   type: text(checker.getTypeOfSymbol(symbol)),
 });
@@ -88,11 +93,16 @@ const attributeByField = new Map<string, string>(
   Object.entries(attributes).map(([name, { field }]) => [field, name] as const)
 );
 const fields = members
-  .filter((member) => !(member.flags & ts.SymbolFlags.Method))
+  .filter((member) => !(member.flags & SymbolFlags.Method))
   .map((member) => {
     // `config` reads a partial snapshot but accepts a complete configuration.
-    const setter = member.declarations?.find(ts.isSetAccessorDeclaration);
-    const input = setter?.parameters[0]?.type;
+    const setter = member.declarations
+      .find(({ kind }) => kind === SyntaxKind.SetAccessor)
+      ?.resolve();
+    const input =
+      setter && isSetAccessorDeclaration(setter)
+        ? setter.parameters[0]?.type
+        : undefined;
     const type = input
       ? checker.getTypeFromTypeNode(input)
       : checker.getTypeOfSymbol(member);
@@ -105,14 +115,14 @@ const fields = members
   });
 
 const methods = members
-  .filter((member) => member.flags & ts.SymbolFlags.Method)
+  .filter((member) => member.flags & SymbolFlags.Method)
   .map((member) => {
     const [signature] = checker.getTypeOfSymbol(member).getCallSignatures();
     if (!signature) throw new Error(`Missing signature for ${member.name}.`);
     return {
       kind: "method",
       ...describe(member),
-      parameters: signature.parameters.map(property),
+      parameters: signature.getParameters().map(property),
       return: { type: text(signature.getReturnType()) },
     };
   });
@@ -140,17 +150,17 @@ const attributeEntries = Array.from(attributeByField, ([fieldName, name]) => {
 
 /** `@slot name - description` and `@csspart name - description`. */
 const documented = (tag: string) =>
-  element.symbol
+  elementSymbol
     .getJsDocTags(checker)
     .filter(({ name }) => name === tag)
-    .map(({ text }) => {
-      const [name, description] = ts.displayPartsToString(text).split(" - ");
+    .map(({ text = "" }) => {
+      const [name, description] = text.split(" - ");
       if (!name || !description) throw new Error(`Invalid @${tag} tag.`);
       return { name, description };
     });
 
 const rootDeclarations = rootExports
-  .filter(({ symbol }) => symbol.flags & ts.SymbolFlags.Value)
+  .filter(({ symbol }) => symbol.flags & SymbolFlags.Value)
   .map(({ name, symbol }) => {
     const [signature] = checker.getTypeOfSymbol(symbol).getCallSignatures();
     const declaration = { ...describe(symbol), name };
@@ -173,7 +183,7 @@ const manifest = {
       declarations: [
         {
           kind: "class",
-          ...describe(element.symbol),
+          ...describe(elementSymbol),
           customElement: true,
           tagName,
           superclass: { name: "HTMLElement", package: "global:" },

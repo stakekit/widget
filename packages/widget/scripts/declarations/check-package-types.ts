@@ -12,7 +12,7 @@
  *   JSX has no such element.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   copyFile,
   mkdir,
@@ -31,7 +31,6 @@ import { installPackedPackage } from "../pack.ts";
 import { packageRoot } from "../paths.ts";
 
 const require = createRequire(import.meta.url);
-const tsc = require.resolve("typescript/lib/tsc.js");
 
 const resolutions = ["Bundler", "NodeNext"] as const;
 const reactConsumers = ["react-consumer.tsx", "react-opt-out.tsx"] as const;
@@ -69,14 +68,10 @@ const typeCheck = async (
   console.log(
     `[package-types] type-check ${file} with ${resolution} resolution`
   );
-  const result = spawnSync(
-    process.execPath,
-    [tsc, "--project", project, "--pretty", "false"],
-    { cwd: consumer, stdio: "inherit" }
-  );
-  if (result.status !== 0) {
-    throw new Error(`${file} with ${resolution} resolution failed`);
-  }
+  execFileSync("tsc", ["--project", project, "--pretty", "false"], {
+    cwd: consumer,
+    stdio: "inherit",
+  });
 };
 
 const root = await mkdtemp(join(tmpdir(), "yield-widget-package-types-"));

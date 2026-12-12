@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { API } from "typescript/sync";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,7 +12,8 @@ import {
 
 describe("declaration graph", () => {
   it("collects imports, exports, type queries and module augmentations", () => {
-    const specifiers = declarationSpecifiers(
+    using api = new API();
+    using declaration = api.createSourceFile(
       "entry.d.ts",
       `
         import type { Foo } from "./foo";
@@ -22,7 +24,7 @@ describe("declaration graph", () => {
       `
     );
 
-    expect([...specifiers].sort()).toEqual([
+    expect([...declarationSpecifiers(declaration.sourceFile)].sort()).toEqual([
       "./bar",
       "./baz",
       "./foo",

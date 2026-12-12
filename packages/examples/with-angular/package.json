@@ -21,6 +21,6 @@
     "@angular/cli": "catalog:",
     "@angular/compiler-cli": "catalog:",
     "serve": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:angular"
   }
 }

@@ -11,7 +11,7 @@
     "@stakekit/widget": "workspace:*"
   },
   "devDependencies": {
-    "@typescript/native": "catalog:",
+    "typescript": "catalog:",
     "vite": "catalog:"
   }
 }

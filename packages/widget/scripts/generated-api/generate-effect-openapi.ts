@@ -12,7 +12,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import ts from "typescript";
+import { isTypeAliasDeclaration } from "typescript/ast/is";
+import { API } from "typescript/sync";
 import { parse, stringify } from "yaml";
 
 import { repositoryRoot, packageRoot } from "../paths.ts";
@@ -539,16 +540,16 @@ const extractSchemaOnlyOutput = (output: string, specName: string) => {
 
 // openapigen emits declarations without semicolons, so locate the alias by
 // syntax rather than by text.
-const extractNetworksTypeDeclaration = (output: string, specName: string) => {
-  const source = ts.createSourceFile(
-    "generated.ts",
-    output,
-    ts.ScriptTarget.Latest,
-    true
-  );
+const extractNetworksTypeDeclaration = (
+  api: API,
+  output: string,
+  specName: string
+) => {
+  using lease = api.createSourceFile("generated.ts", output);
+  const { sourceFile: source } = lease;
   const declaration = source.statements.find(
-    (statement): statement is ts.TypeAliasDeclaration =>
-      ts.isTypeAliasDeclaration(statement) && statement.name.text === "Networks"
+    (statement) =>
+      isTypeAliasDeclaration(statement) && statement.name.text === "Networks"
   );
 
   if (!declaration) {
@@ -560,7 +561,7 @@ const extractNetworksTypeDeclaration = (output: string, specName: string) => {
   return `${declaration.getText(source)}\n`;
 };
 
-const generateSpec = async (spec: SpecConfig, tempDir: string) => {
+const generateSpec = async (api: API, spec: SpecConfig, tempDir: string) => {
   const specPath = path.join(tempDir, spec.specFileName);
   const schemaSpecPath = path.join(tempDir, `schema-${spec.specFileName}`);
   const patchPath = path.join(tempDir, `${spec.specFileName}.patch.json`);
@@ -610,10 +611,8 @@ const generateSpec = async (spec: SpecConfig, tempDir: string) => {
       : normalizeGeneratedTypeOnlySource(stdout);
 
     if (output.schemaOnly) {
-      const issues = findUnsafeGeneratedSchemaUnions(
-        generatedOutput,
-        path.relative(packageRoot, output.outputPath)
-      );
+      using file = api.createSourceFile(output.outputPath, generatedOutput);
+      const issues = findUnsafeGeneratedSchemaUnions(file.sourceFile);
       if (issues.length > 0) {
         throw new Error(
           `${spec.name} generated unsafe schema unions:\n${issues
@@ -626,7 +625,7 @@ const generateSpec = async (spec: SpecConfig, tempDir: string) => {
     // Extract before writing so a missing declaration leaves no partial output.
     const networksDeclaration =
       spec.networksOutputPath && !output.schemaOnly
-        ? extractNetworksTypeDeclaration(stdout, spec.name)
+        ? extractNetworksTypeDeclaration(api, stdout, spec.name)
         : undefined;
 
     await writeFile(
@@ -655,10 +654,12 @@ const main = async () => {
     );
   }
 
+  // One compiler parses every generated file this run checks.
+  using api = new API();
   const tempDir = await mkdtemp(path.join(tmpdir(), "stakekit-openapi-"));
   try {
     for (const spec of selectedSpecs) {
-      await generateSpec(spec, tempDir);
+      await generateSpec(api, spec, tempDir);
     }
 
     await run(
@@ -676,7 +677,7 @@ const main = async () => {
     await rm(tempDir, { force: true, recursive: true });
   }
 
-  await assertGeneratedSchemasSafe();
+  assertGeneratedSchemasSafe(api);
 };
 
 main().catch((error: unknown) => {

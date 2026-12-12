@@ -11,12 +11,11 @@
  * Entries reference only public-api types. The only external dependency
  * allowed anywhere in the graph is React's JSX in the opt-in `react.d.ts`.
  */
-import { spawnSync } from "node:child_process";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { rename, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-import ts from "typescript";
+import { API, formatDiagnostics } from "typescript/sync";
 
 import { packageRoot } from "../paths.ts";
 import {
@@ -32,37 +31,28 @@ const buildRoot = join(packageRoot, "dist/types-build");
 await rm(typesRoot, { recursive: true, force: true });
 await rm(buildRoot, { recursive: true, force: true });
 
-const tsc = createRequire(import.meta.url).resolve("typescript/lib/tsc.js");
 // The incremental cache survives the clean above. Always emit every contract.
-const emitted = spawnSync(
-  process.execPath,
-  [tsc, "--build", join(packageRoot, "tsconfig.build.json"), "--force"],
-  { cwd: packageRoot, stdio: "inherit" }
-);
-if (emitted.status !== 0) {
-  throw new Error("tsc could not emit the public-api declarations.");
-}
+execFileSync("tsc", ["--build", "tsconfig.build.json", "--force"], {
+  cwd: packageRoot,
+  stdio: "inherit",
+});
 
 // `rootDir` is `src`: `public-api/` and the modules its declarations read.
 await rename(buildRoot, typesRoot);
 
+using api = new API();
 for (const entry of entries) {
   const sourcePath = join(packageRoot, "src", `${entry}.ts`);
-  const { diagnostics = [], outputText } = ts.transpileDeclaration(
-    await readFile(sourcePath, "utf8"),
+  const { diagnostics = [], outputText } = api.transpileDeclarationFromFile(
+    sourcePath,
     {
       compilerOptions: { declaration: true, isolatedDeclarations: true },
-      fileName: sourcePath,
       reportDiagnostics: true,
     }
   );
   if (diagnostics.length > 0) {
     throw new Error(
-      `src/${entry}.ts must state every public type explicitly:\n${diagnostics
-        .map((diagnostic) =>
-          ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")
-        )
-        .join("\n")}`
+      `src/${entry}.ts must state every public type explicitly:\n${formatDiagnostics(diagnostics, api)}`
     );
   }
   await writeFile(join(typesRoot, `${entry}.d.ts`), outputText);
@@ -74,8 +64,8 @@ const visited = new Set<string>();
 for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
   if (visited.has(file)) continue;
   visited.add(file);
-  const text = await readFile(file, "utf8");
-  for (const specifier of declarationSpecifiers(file, text)) {
+  using declaration = api.createSourceFileFromFile(file);
+  for (const specifier of declarationSpecifiers(declaration.sourceFile)) {
     if (file === reactEntry && specifier === "react") continue;
     if (!specifier.startsWith(".")) {
       throw new Error(
