@@ -1,4 +1,4 @@
-import { Schema, Stream } from "effect";
+import { Schema, Stream, Predicate } from "effect";
 import { Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -23,7 +23,7 @@ export const borrowConnectCta = <M>(h: Html.H<M>) =>
 const RecoverySchema = opaque(
   "BorrowNetworkRecovery",
   (value: unknown): value is Recovery =>
-    typeof value === "object" && value !== null && "_tag" in value
+    Predicate.isObjectOrArray(value) && "_tag" in value
 );
 
 const ChainSelection = Schema.Struct({

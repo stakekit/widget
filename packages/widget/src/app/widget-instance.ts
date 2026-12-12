@@ -1,4 +1,4 @@
-import { Effect, Equal, Layer, Schema, Stream } from "effect";
+import { Effect, Equal, Layer, Schema, Stream, Predicate } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -49,8 +49,7 @@ export type InstanceSeed = Readonly<{
 export const InstanceSeedSchema = opaque(
   "InstanceSeed",
   (value: unknown): value is InstanceSeed =>
-    typeof value === "object" &&
-    value !== null &&
+    Predicate.isObjectOrArray(value) &&
     "service" in value &&
     "configuration" in value &&
     "initParams" in value
@@ -59,14 +58,13 @@ export const InstanceSeedSchema = opaque(
 /** A Widget Configuration, which holds the host's callbacks. */
 export const WidgetConfigSchema = opaque(
   "WidgetConfig",
-  (value: unknown): value is WidgetConfig =>
-    typeof value === "object" && value !== null
+  (value: unknown): value is WidgetConfig => Predicate.isObjectOrArray(value)
 );
 
 export const TranslatorSchema = opaque(
   "Translator",
   (value: unknown): value is Translator =>
-    typeof value === "object" && value !== null && "t" in value
+    Predicate.isObjectOrArray(value) && "t" in value
 );
 
 const ChainStateSchema = Schema.Struct({
@@ -295,7 +293,7 @@ const WidgetInstanceStateMessage = UiSchema.TaggedEnum({
     geoBlock: held(
       "GeoBlockState",
       (value: unknown): value is WidgetInstanceShare["geoBlock"] =>
-        value === false || (typeof value === "object" && value !== null),
+        value === false || Predicate.isObjectOrArray(value),
       GeoBlockState
     ),
   },

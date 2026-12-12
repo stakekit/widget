@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Schema, Stream, Predicate } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -35,16 +35,13 @@ import { WalletIcon } from "./wallet-icon.ts";
 const ConnectorSchema = opaque(
   "Connector",
   (value: unknown): value is ConnectorWithWalletDetails =>
-    typeof value === "object" && value !== null && "uid" in value
+    Predicate.isObjectOrArray(value) && "uid" in value
 );
 
 const PickerSchema = opaque(
   "ConnectPickerState",
   (value: unknown): value is ConnectPickerState<ConnectPickerEcosystem> =>
-    typeof value === "object" &&
-    value !== null &&
-    "open" in value &&
-    "rows" in value
+    Predicate.isObjectOrArray(value) && "open" in value && "rows" in value
 );
 
 /** The latest connection attempt from the picker; see `WalletService`. */

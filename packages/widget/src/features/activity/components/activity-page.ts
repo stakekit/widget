@@ -3,7 +3,15 @@
  * header per day, a page at a time, filtered by category with the chips the
  * shell keeps the choice of. Opening an action shows its details.
  */
-import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
+import {
+  DateTime,
+  Effect,
+  Option,
+  Schedule,
+  Schema,
+  Stream,
+  Predicate,
+} from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import {
   Command,
@@ -123,7 +131,7 @@ export class ReloadActivity extends Command.Service<ReloadActivity>()(
 const FeedArgs = held(
   "ActivityHistoryArgs",
   (value: unknown): value is Query.Args<typeof ActivityHistory> =>
-    typeof value === "object" && value !== null && "owner" in value,
+    Predicate.isObjectOrArray(value) && "owner" in value,
   ActivityHistoryArgs
 );
 

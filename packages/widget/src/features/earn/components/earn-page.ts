@@ -1,5 +1,14 @@
 import type BigNumber from "bignumber.js";
-import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
+import {
+  DateTime,
+  Effect,
+  Option,
+  Schedule,
+  Schema,
+  Stream,
+  Predicate,
+} from "effect";
+import { memoize } from "effect/Function";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import {
   Command,
@@ -250,10 +259,7 @@ import {
 const SettledSelectionSchema = opaque(
   "SettledSelection",
   (value: unknown): value is SettledSelection =>
-    typeof value === "object" &&
-    value !== null &&
-    "view" in value &&
-    "owner" in value
+    Predicate.isObjectOrArray(value) && "view" in value && "owner" in value
 );
 
 const Sheet = Schema.Literals(["token", "yield", "validator", "provider"]);
@@ -387,25 +393,17 @@ type Current = Readonly<{
  * so what they derive from `Current` is computed once for all of them.
  */
 const perContext = <A>(derive: (current: Current) => A) => {
-  const derived = new WeakMap<
-    object,
-    Readonly<{ current: Current; value: A }>
-  >();
-  return (current: Current): A => {
-    const found = derived.get(current.queries);
-    if (
-      found !== undefined &&
-      found.current.model === current.model &&
-      found.current.reads.instance === current.reads.instance &&
-      found.current.reads.wallet === current.reads.wallet &&
-      found.current.reads.earnEntry === current.reads.earnEntry
-    ) {
-      return found.value;
-    }
-    const value = derive(current);
-    derived.set(current.queries, { current, value });
-    return value;
-  };
+  const cached = identityMemo(
+    (
+      queries: Current["queries"],
+      model: EarnPageModel,
+      instance: WidgetInstanceShare,
+      wallet: WalletShare,
+      earnEntry: EarnEntryState | null
+    ) => derive({ queries, model, reads: { instance, wallet, earnEntry } })
+  );
+  return ({ queries, model, reads }: Current) =>
+    cached(queries, model, reads.instance, reads.wallet, reads.earnEntry);
 };
 
 const resolutionsOf = perContext(
@@ -456,7 +454,7 @@ const ownerArgs = ({ reads }: Current) => {
 
 const campaignsLoading: EarnQueryResults["campaigns"] =
   AsyncResult.initial(true);
-const campaignsByYieldMemo = identityMemo(loadedCampaignsByYield);
+const campaignsByYieldMemo = memoize(loadedCampaignsByYield);
 
 /**
  * The project's campaigns by yield, as far as they have loaded; the same
@@ -852,7 +850,7 @@ const yieldSheetView = (
 };
 
 /** The prices request of the balances to price; the same for the same tokens. */
-const balancePricesArgs = identityMemo((tokenList: ReadonlyArray<Token>) =>
+const balancePricesArgs = memoize((tokenList: ReadonlyArray<Token>) =>
   tokenPricesArgs({ currency: config.currency, tokenList })
 );
 
@@ -2258,9 +2256,7 @@ export const EarnPageNoDeps = Html.component({
           : t("details.validator_meta.staked", {
               amount: `${stakedFigure} ${selected.token.symbol}`,
             });
-      return [commission, staked]
-        .filter((part): part is string => part !== null)
-        .join(" · ");
+      return [commission, staked].filter(Predicate.isNotNull).join(" · ");
     };
 
     const changeValidators = () =>

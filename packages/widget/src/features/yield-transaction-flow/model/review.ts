@@ -4,7 +4,7 @@
  * and KYC. Pure: the Review component feeds it its queries and Model.
  */
 import type BigNumber from "bignumber.js";
-import { Result, Schema } from "effect";
+import { Result, Schema, Predicate } from "effect";
 import { toLowerCase } from "effect/String";
 import type { TFunction } from "i18next";
 
@@ -76,7 +76,6 @@ import {
   getUnlockPeriodFact,
   localizeReviewFee,
   type ReviewFact,
-  type ReviewFee,
 } from "./review-facts.ts";
 
 /**
@@ -767,7 +766,7 @@ export const reviewView = (input: ReviewInput): ReviewView => {
             ]
           : null,
     }),
-  ].filter((fact): fact is ReviewFact => fact !== null);
+  ].filter(Predicate.isNotNull);
 
   const gasToken = yieldDto.mechanics.gasFeeToken;
   const fee = formatFeeWithUsd({
@@ -778,11 +777,7 @@ export const reviewView = (input: ReviewInput): ReviewView => {
   });
   // An entry's protocol fees wait for its preview, as the old Review did.
   const loading = gasCheckLoading || (flow._tag === "Enter" && previewLoading);
-  const configFees = loading
-    ? []
-    : details.fees.filter(
-        (configFee): configFee is ReviewFee => configFee !== null
-      );
+  const configFees = loading ? [] : details.fees.filter(Predicate.isNotNull);
   const gasRow: ReviewFeeRow = loading
     ? {
         label: t("review.estimated_gas_fee"),

@@ -1,4 +1,4 @@
-import { Effect, Exit, Layer, Scope } from "effect";
+import { Effect, Exit, Layer, Scope, Predicate } from "effect";
 import type { Renderer } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
 
@@ -100,10 +100,7 @@ export const externalNavigationTestSeam: unique symbol = Symbol.for(
 const isExternalNavigation = (
   value: unknown
 ): value is ExternalNavigation["Service"] =>
-  typeof value === "object" &&
-  value !== null &&
-  "assign" in value &&
-  "openTab" in value;
+  Predicate.isObjectOrArray(value) && "assign" in value && "openTab" in value;
 
 /**
  * The element's `ExternalNavigation`: the harness's, when one was set under

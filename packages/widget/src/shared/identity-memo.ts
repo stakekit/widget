@@ -1,11 +1,14 @@
+import { Equivalence } from "effect";
+
+const sameArgs = Equivalence.Array(Equivalence.strictEqual<unknown>());
+
 /**
- * `fn` remembering its last result per first argument: called again with
- * the same arguments (compared by identity), it returns that result without
- * computing it again. For pure derivations of immutable values, such as
- * query results, that render after render receive the same values.
+ * Keep only the last argument list and result per first object, so changing
+ * a search or a price doesn't retain every previous value. For a single
+ * object use `memoize` from `effect/Function`.
  */
 export const identityMemo = <
-  const Args extends readonly [object, ...ReadonlyArray<unknown>],
+  const Args extends readonly [object, unknown, ...ReadonlyArray<unknown>],
   A,
 >(
   fn: (...args: Args) => A
@@ -16,7 +19,7 @@ export const identityMemo = <
   >();
   return (...args: Args): A => {
     const found = last.get(args[0]);
-    if (found?.args.every((arg, index) => arg === args[index])) {
+    if (found !== undefined && sameArgs(found.args, args)) {
       return found.result;
     }
     const result = fn(...args);

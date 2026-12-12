@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import type { Html } from "effect/ui/html";
 
 import type {
@@ -90,7 +91,7 @@ export const RewardRateBreakdown = <M>(
       ),
       value: campaignValue,
     },
-  ].filter((row): row is Row => typeof row === "object" && row !== null);
+  ].filter((row): row is Row => Predicate.isObjectOrArray(row));
   if (rows.length < 2) return null;
   const rowTestId = (id: string) =>
     testId === undefined ? undefined : `${testId}__${id}`;

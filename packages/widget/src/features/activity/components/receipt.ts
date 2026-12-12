@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import { capitalize, toLowerCase } from "effect/String";
 /**
  * An action's receipt: what happened and its amount, its facts, and the
@@ -144,7 +145,7 @@ const transactionRow = <M>(
     detailsId,
     errorReason === null ? null : errorId,
   ]
-    .filter((part) => part !== null)
+    .filter(Predicate.isNotNull)
     .join(" ");
 
   return Stack(h, { direction: "row", align: "start", gap: 12 })

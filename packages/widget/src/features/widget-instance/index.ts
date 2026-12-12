@@ -1,4 +1,4 @@
-import type { Stream } from "effect";
+import { type Stream, Predicate } from "effect";
 import { Component } from "effect/ui";
 
 import type { InitParams } from "../../services/config/init-params.ts";
@@ -28,8 +28,7 @@ export type WidgetInstanceShare = Readonly<{
 export const WidgetInstanceShareSchema = opaque(
   "WidgetInstanceShare",
   (value: unknown): value is WidgetInstanceShare =>
-    typeof value === "object" &&
-    value !== null &&
+    Predicate.isObjectOrArray(value) &&
     "configuration" in value &&
     "initParams" in value &&
     "translator" in value &&

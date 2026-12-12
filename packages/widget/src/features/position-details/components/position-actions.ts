@@ -9,7 +9,7 @@
  * hands its Review the intake it built, in Review's search: the page only
  * navigates; the flow previews and runs it.
  */
-import { DateTime, Option, Schema } from "effect";
+import { DateTime, Option, Schema, Predicate } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { toLowerCase } from "effect/String";
 import { Command, Component, Route, Router, UiSchema } from "effect/ui";
@@ -1539,7 +1539,7 @@ const exitNotesView = (
   const lines = [
     selection?.confidentialExit ? null : meta.withdrawnTime,
     meta.withdrawnNotAvailable,
-  ].filter((line) => line !== null);
+  ].filter(Predicate.isNotNull);
   return Stack(h, { gap: 8 }).children(
     receiveNote !== null &&
       Stack(h)

@@ -4,7 +4,7 @@
  * is the action's receipt, so nothing is previewed: Confirm hands off the
  * action itself. Its Steps and Complete read as the action's intent does.
  */
-import { Schema } from "effect";
+import { Schema, Predicate } from "effect";
 import { toLowerCase } from "effect/String";
 import type { TFunction } from "i18next";
 
@@ -57,8 +57,7 @@ export type ContinuationIntake = Readonly<{
 export const ContinuationIntake = held(
   "ContinuationIntake",
   (value: unknown): value is ContinuationIntake =>
-    typeof value === "object" &&
-    value !== null &&
+    Predicate.isObjectOrArray(value) &&
     "action" in value &&
     "yieldDto" in value &&
     "validators" in value &&

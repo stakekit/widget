@@ -5,7 +5,7 @@
  * `withRevealedBalances`, valuing only the Yields `revealedYieldIds` names
  * (their `YieldOpportunity` and one `TokenPrices` read).
  */
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Schema, Stream, Predicate } from "effect";
 import { Query } from "effect/ui";
 
 import {
@@ -58,7 +58,7 @@ export class RevealedValues extends Query.StreamService<RevealedValues>()(
     success: held(
       "RevealedBalances",
       (value: unknown): value is RevealedBalancesValues =>
-        typeof value === "object" && value !== null && "tokenBalances" in value,
+        Predicate.isObjectOrArray(value) && "tokenBalances" in value,
       Schema.Struct({
         handles: Handles,
         tokenBalances: Schema.HashMap(

@@ -1,4 +1,4 @@
-import { Schema, Stream } from "effect";
+import { Schema, Stream, Predicate } from "effect";
 import { Component, Subscription } from "effect/ui";
 
 import { WalletAddress } from "../../../domain/identity/identifiers.ts";
@@ -20,8 +20,7 @@ export const EarnEntryShare = Schema.NullOr(
   opaque(
     "EarnEntryState",
     (value: unknown): value is EarnEntryState =>
-      typeof value === "object" &&
-      value !== null &&
+      Predicate.isObjectOrArray(value) &&
       "intent" in value &&
       "initializationPhase" in value
   )
@@ -30,7 +29,7 @@ export const EarnEntryShare = Schema.NullOr(
 const EarnEntryIntentSchema = opaque(
   "EarnEntryIntent",
   (value: unknown): value is EarnEntryIntent =>
-    typeof value === "object" && value !== null && "stakeAmount" in value
+    Predicate.isObjectOrArray(value) && "stakeAmount" in value
 );
 
 /** The user changed Earn's selection or amount: the entry takes `intent`. */

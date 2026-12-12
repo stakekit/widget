@@ -1,4 +1,12 @@
-import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
+import {
+  DateTime,
+  Effect,
+  Option,
+  Schedule,
+  Schema,
+  Stream,
+  Predicate,
+} from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -88,7 +96,7 @@ const CampaignRewardsSectionNoDeps = Html.component({
     yieldDto: held(
       "EarnYield",
       (value: unknown): value is EarnYieldWithProvider =>
-        typeof value === "object" && value !== null && "rewardRate" in value,
+        Predicate.isObjectOrArray(value) && "rewardRate" in value,
       Schema.toType(EarnYieldWithProvider)
     ),
     owner: WalletScopeOwnerArgs,

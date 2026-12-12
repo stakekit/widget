@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema, Predicate } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -46,7 +46,7 @@ export class AddLedgerAccount extends Command.Service<AddLedgerAccount>()(
       chain: opaque(
         "Chain",
         (value: unknown): value is Chain =>
-          typeof value === "object" && value !== null && "id" in value
+          Predicate.isObjectOrArray(value) && "id" in value
       ),
       expected: WalletCommandIdentity,
     },

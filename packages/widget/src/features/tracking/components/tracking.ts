@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Schema, Stream, Predicate } from "effect";
 import { Command, Subscription } from "effect/ui";
 
 import type { SKTrackEventDetail } from "../../../domain/tracking/contract.ts";
@@ -18,7 +18,7 @@ import { held } from "../../../shared/effect/held-schema.ts";
 const TrackEventDetailSchema = held(
   "TrackEventDetail",
   (value: unknown): value is SKTrackEventDetail =>
-    typeof value === "object" && value !== null,
+    Predicate.isObjectOrArray(value),
   Schema.Struct({
     event: Schema.String,
     properties: Schema.Record(

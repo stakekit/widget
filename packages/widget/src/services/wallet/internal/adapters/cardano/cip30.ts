@@ -1,4 +1,4 @@
-import { Effect, Result, Schema } from "effect";
+import { Effect, Result, Schema, Predicate } from "effect";
 
 import {
   WalletIntegrationError,
@@ -44,7 +44,7 @@ export type InjectedCardanoWallet = Readonly<{
 const injectedCardano = (): object | undefined => {
   if (typeof window === "undefined") return undefined;
   const cardano = window.cardano;
-  return typeof cardano === "object" && cardano !== null ? cardano : undefined;
+  return Predicate.isObjectOrArray(cardano) ? cardano : undefined;
 };
 
 const injectedProvider = (id: string): Cip30Provider | undefined => {

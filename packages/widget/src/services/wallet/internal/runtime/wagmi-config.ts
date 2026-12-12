@@ -1,6 +1,6 @@
 import type { Connection } from "@solana/web3.js";
 import { type Connector, createConfig, http } from "@wagmi/core";
-import { Array as EArray, Effect, FiberSet, Struct } from "effect";
+import { Array as EArray, Effect, FiberSet, Struct, Predicate } from "effect";
 import { createStore, type Store as MipdStore } from "mipd";
 import { createClient } from "viem";
 import { type Chain, mainnet } from "viem/chains";
@@ -392,7 +392,7 @@ export const buildWagmiConfig = (
             groupName: "Other",
             wallets: evmConfig.institutionalWallets.otherWallets,
           },
-          ...misc.connectors.filter((value) => value !== null),
+          ...misc.connectors.filter(Predicate.isNotNull),
         ];
       }
 
@@ -420,7 +420,7 @@ export const buildWagmiConfig = (
         substrate.connector,
         ...misc.connectors,
       ]
-        .filter((value): value is WalletList[number] => value !== null)
+        .filter(Predicate.isNotNull)
         .filter((value) => value.wallets.length > 0);
     })();
     const walletList = customizeWalletList(rawWalletList);

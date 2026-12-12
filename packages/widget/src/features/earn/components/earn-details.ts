@@ -1,4 +1,13 @@
-import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
+import {
+  DateTime,
+  Effect,
+  Option,
+  Schedule,
+  Schema,
+  Stream,
+  Predicate,
+} from "effect";
+import { memoize } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
 import { type Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -29,7 +38,6 @@ import {
   settleDelayedBusy,
 } from "../../../shared/delayed-busy.ts";
 import { held } from "../../../shared/effect/held-schema.ts";
-import { identityMemo } from "../../../shared/identity-memo.ts";
 import {
   Card,
   EmptyState,
@@ -76,19 +84,13 @@ import {
 const YieldDto = held(
   "EarnYield",
   (value: unknown): value is EarnYieldWithProvider =>
-    typeof value === "object" &&
-    value !== null &&
-    "id" in value &&
-    "mechanics" in value,
+    Predicate.isObjectOrArray(value) && "id" in value && "mechanics" in value,
   Schema.toType(EarnYieldWithProvider)
 );
 const Validator = held(
   "EarnValidator",
   (value: unknown): value is EarnValidator =>
-    typeof value === "object" &&
-    value !== null &&
-    "address" in value &&
-    "key" in value,
+    Predicate.isObjectOrArray(value) && "address" in value && "key" in value,
   Schema.toType(EarnValidator)
 );
 
@@ -134,11 +136,11 @@ type HistoryPage = Readonly<{
   items: ReadonlyArray<unknown>;
 }>;
 
-const ratePoints = identityMemo(
+const ratePoints = memoize(
   (items: ReadonlyArray<RateHistoryItem>): ReadonlyArray<HistoryPoint> =>
     toHistoryPoints(items, toRewardRateHistoryChartPoint)
 );
-const tvlPoints = identityMemo(
+const tvlPoints = memoize(
   (items: ReadonlyArray<TvlHistoryItem>): ReadonlyArray<HistoryPoint> =>
     toHistoryPoints(items, toTvlHistoryChartPoint)
 );

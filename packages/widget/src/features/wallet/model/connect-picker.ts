@@ -1,5 +1,5 @@
 import type { Connector } from "@wagmi/core";
-import { Effect, Option, Stream } from "effect";
+import { Effect, Option, Stream, Predicate } from "effect";
 
 import { EvmChainIds } from "../../../domain/wallet/chain-ids.ts";
 import { evmChainGroup } from "../../../services/wallet/evm-chain-group.ts";
@@ -215,7 +215,7 @@ const toCandidate = (
 const projectEcosystems = (
   candidates: ReadonlyArray<Candidate | undefined>
 ): ReadonlyArray<ConnectPickerEcosystem> => {
-  const visible = candidates.filter((candidate) => candidate !== undefined);
+  const visible = candidates.filter(Predicate.isNotUndefined);
   const preferred = new Map<string, Candidate>();
 
   for (const candidate of visible) {

@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import { Schema } from "effect";
+import { memoize } from "effect/Function";
 import { UiSchema, type View } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 
@@ -436,20 +437,13 @@ const badgesOf = <M>(
  * The options as the keys move through them; the same options give the same
  * list, so a sheet over many options compares none again as its owner draws.
  */
-const keyOptions = new WeakMap<
-  ReadonlyArray<SelectSheetOption<unknown>>,
-  ReadonlyArray<typeof SheetOption.Type>
->();
-const keyOptionsOf = <M>(options: ReadonlyArray<SelectSheetOption<M>>) => {
-  const found = keyOptions.get(options);
-  if (found !== undefined) return found;
-  const keyed = options.map((option) => ({
-    id: option.id,
-    disabled: option.disabled === true,
-  }));
-  keyOptions.set(options, keyed);
-  return keyed;
-};
+const keyOptionsOf = memoize(
+  (options: ReadonlyArray<SelectSheetOption<unknown>>) =>
+    options.map((option) => ({
+      id: option.id,
+      disabled: option.disabled === true,
+    }))
+);
 
 /**
  * A sheet to choose one of many options, such as a token, a yield or a

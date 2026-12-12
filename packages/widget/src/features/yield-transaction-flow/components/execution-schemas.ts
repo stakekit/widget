@@ -4,6 +4,8 @@
  * the Handoff's source and the Session's ledger. Checked by shape only; the
  * DevTools show them by name.
  */
+import { Predicate } from "effect";
+
 import type { ConfidentialPreparation } from "../../../domain/earn/confidential-vault.ts";
 import type {
   DirectTransactionLedger,
@@ -13,36 +15,36 @@ import { opaque } from "../../../shared/effect/held-schema.ts";
 import type { ExecutionSubject } from "../model/execution-view.ts";
 import type { ExecutionSource } from "../model/workflow-input.ts";
 
-const isObject = (value: unknown): value is object =>
-  typeof value === "object" && value !== null;
-
 export const WorkflowStateSchema = opaque(
   "TransactionWorkflowState",
   (value: unknown): value is TransactionWorkflowState =>
-    isObject(value) && "_tag" in value && "context" in value
+    Predicate.isObjectOrArray(value) && "_tag" in value && "context" in value
 );
 
 export const ExecutionSubjectSchema = opaque(
   "ExecutionSubject",
   (value: unknown): value is ExecutionSubject =>
-    isObject(value) && "yieldDto" in value && "validators" in value
+    Predicate.isObjectOrArray(value) &&
+    "yieldDto" in value &&
+    "validators" in value
 );
 
 export const ExecutionSourceSchema = opaque(
   "ExecutionSource",
   (value: unknown): value is ExecutionSource =>
-    isObject(value) &&
+    Predicate.isObjectOrArray(value) &&
     "_tag" in value &&
     (value._tag === "Action" || value._tag === "Prepare")
 );
 
 export const LedgerSchema = opaque(
   "DirectTransactionLedger",
-  (value: unknown): value is DirectTransactionLedger => isObject(value)
+  (value: unknown): value is DirectTransactionLedger =>
+    Predicate.isObjectOrArray(value)
 );
 
 export const ConfidentialPreparationSchema = opaque(
   "ConfidentialPreparation",
   (value: unknown): value is ConfidentialPreparation =>
-    isObject(value) && "_tag" in value
+    Predicate.isObjectOrArray(value) && "_tag" in value
 );

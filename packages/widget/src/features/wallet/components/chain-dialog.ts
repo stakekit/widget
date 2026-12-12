@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Schema, Stream, Predicate } from "effect";
 import {
   Command,
   Component,
@@ -39,7 +39,7 @@ import { WalletKey } from "./wallet-key.ts";
 const ChainSchema = opaque(
   "Chain",
   (value: unknown): value is Chain =>
-    typeof value === "object" && value !== null && "id" in value
+    Predicate.isObjectOrArray(value) && "id" in value
 );
 
 /** A switch in flight or the last that failed; see `WalletChainSelection`. */

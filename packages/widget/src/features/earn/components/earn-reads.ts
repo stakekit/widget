@@ -1,5 +1,6 @@
 import type BigNumber from "bignumber.js";
 import { type DateTime, Option } from "effect";
+import { memoize } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
 
 import type { ActionSimulation } from "../../../domain/earn/action-models.ts";
@@ -185,16 +186,15 @@ const enrichedYields = identityMemo(
 );
 
 /** The wallet's balances by token; the same balances map to the same Map. */
-const balancesByToken = identityMemo(
+const balancesByToken = memoize(
   (balances: ReadonlyArray<TokenBalance>): ReadonlyMap<string, BigNumber> =>
     new Map(
       balances.map((balance) => [tokenString(balance.token), balance.amount])
     )
 );
 
-const positionsData = identityMemo(
-  (positions: typeof EarnPositionsResponse.Type) =>
-    toPositionsData(positions.items)
+const positionsData = memoize((positions: typeof EarnPositionsResponse.Type) =>
+  toPositionsData(positions.items)
 );
 
 // A funded token offered only for display could outrank the enterable ones.

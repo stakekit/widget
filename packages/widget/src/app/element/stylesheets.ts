@@ -1,4 +1,5 @@
-import { Option, Schema } from "effect";
+import { Option, Schema, Predicate } from "effect";
+import { memoize } from "effect/Function";
 
 /**
  * The split StyleX output (spec §6). The package build replaces these two
@@ -24,7 +25,6 @@ const decodePageCss = Schema.decodeUnknownOption(
   Schema.fromJsonString(PageCss)
 );
 
-const sheets = new WeakMap<Document, CSSStyleSheet>();
 const pages = new WeakSet<Document>();
 
 /**
@@ -37,7 +37,7 @@ type DevShadowStyles = Readonly<{
 }>;
 
 const isDevShadowStyles = (value: unknown): value is DevShadowStyles =>
-  typeof value === "object" && value !== null && "sheetFor" in value;
+  Predicate.isObjectOrArray(value) && "sheetFor" in value;
 
 const devShadowStyles = (): DevShadowStyles | undefined => {
   if (!import.meta.env.DEV) return undefined;
@@ -49,16 +49,13 @@ const devShadowStyles = (): DevShadowStyles | undefined => {
 };
 
 /** The shadow part: one constructable sheet per document, shared by its roots. */
-export const shadowSheet = (document: Document): CSSStyleSheet => {
-  const existing = sheets.get(document);
-  if (existing) return existing;
+export const shadowSheet = memoize((document: Document): CSSStyleSheet => {
   const dev = devShadowStyles();
   const view = document.defaultView ?? globalThis;
   const sheet = dev?.sheetFor(document) ?? new view.CSSStyleSheet();
   if (dev === undefined) sheet.replaceSync(shadowCss);
-  sheets.set(document, sheet);
   return sheet;
-};
+});
 
 /**
  * The page part, once per document: `@property` registrations, which a

@@ -12,6 +12,7 @@ import {
   Semaphore,
   Stream,
   SubscriptionRef,
+  Predicate,
 } from "effect";
 import { UserRejectedRequestError } from "viem";
 
@@ -145,7 +146,7 @@ export const makeWalletConnectPresentation = Effect.fn(
       const pending: PendingConnection<A> = {
         fiber,
         uris: SubscriptionRef.changes(latestUri).pipe(
-          Stream.filter((uri): uri is string => uri !== undefined),
+          Stream.filter(Predicate.isNotUndefined),
           Stream.changes
         ),
       };

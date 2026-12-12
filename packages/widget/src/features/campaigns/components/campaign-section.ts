@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, Predicate } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
@@ -58,13 +58,13 @@ export const CampaignSection = Html.component({
     yieldDto: held(
       "EarnYield",
       (value: unknown): value is EarnYieldWithProvider =>
-        typeof value === "object" && value !== null && "rewardRate" in value,
+        Predicate.isObjectOrArray(value) && "rewardRate" in value,
       Schema.toType(EarnYieldWithProvider)
     ),
     view: opaque(
       "YieldCampaignView",
       (value: unknown): value is YieldCampaignView =>
-        typeof value === "object" && value !== null && "lifecycle" in value
+        Predicate.isObjectOrArray(value) && "lifecycle" in value
     ),
     defaultOpen: Schema.Boolean,
   }),

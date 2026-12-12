@@ -1,4 +1,11 @@
-import { Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
+import {
+  Effect,
+  Layer,
+  Schema,
+  Stream,
+  SubscriptionRef,
+  Predicate,
+} from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -12,7 +19,7 @@ import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 const RichErrorSchema = held(
   "RichError",
   (value: unknown): value is RichError =>
-    typeof value === "object" && value !== null && "message" in value,
+    Predicate.isObjectOrArray(value) && "message" in value,
   RichError
 );
 

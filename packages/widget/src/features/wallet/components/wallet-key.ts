@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import { Component } from "effect/ui";
 
 import { opaque } from "../../../shared/effect/held-schema.ts";
@@ -7,8 +8,7 @@ import type { WalletShare } from "../model/wallet-share.ts";
 export const WalletShareSchema = opaque(
   "WalletShare",
   (value: unknown): value is WalletShare =>
-    typeof value === "object" &&
-    value !== null &&
+    Predicate.isObjectOrArray(value) &&
     "ready" in value &&
     "connection" in value &&
     "ledger" in value

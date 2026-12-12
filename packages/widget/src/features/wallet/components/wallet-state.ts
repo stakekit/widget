@@ -1,4 +1,4 @@
-import { Schema, Stream } from "effect";
+import { Schema, Stream, Predicate } from "effect";
 import { Component, Subscription, UiSchema } from "effect/ui";
 
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
@@ -13,8 +13,7 @@ import { WalletKey, WalletShareSchema } from "./wallet-key.ts";
 const WalletServiceStateSchema = opaque(
   "WalletServiceState",
   (value: unknown): value is WalletServiceState =>
-    typeof value === "object" &&
-    value !== null &&
+    Predicate.isObjectOrArray(value) &&
     "connection" in value &&
     "ledger" in value
 );

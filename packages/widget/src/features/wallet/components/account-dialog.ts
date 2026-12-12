@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Schema, Stream, Predicate } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -52,8 +52,7 @@ import { WalletKey } from "./wallet-key.ts";
 const SwitchAccountInputSchema = opaque(
   "WalletSwitchAccountInput",
   (value: unknown): value is WalletSwitchAccountInput =>
-    typeof value === "object" &&
-    value !== null &&
+    Predicate.isObjectOrArray(value) &&
     "account" in value &&
     "connector" in value
 );

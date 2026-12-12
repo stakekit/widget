@@ -4,7 +4,9 @@ import {
   SchemaGetter,
   SchemaParser,
   type SchemaAST,
+  Predicate,
 } from "effect";
+import { memoize } from "effect/Function";
 import { Query } from "effect/ui";
 
 import {
@@ -65,7 +67,6 @@ export const priceRequestKeys = ({
   capacity: number;
   hash?: (text: string, seed: number) => number;
 }>) => {
-  const keys = new WeakMap<PriceRequest, string>();
   const digests = new Map<string, Digested>();
   const released = new FinalizationRegistry<
     Readonly<{ digest: string; request: WeakRef<PriceRequest> }>
@@ -92,13 +93,7 @@ export const priceRequestKeys = ({
     return digest;
   };
   return {
-    encode: (request: PriceRequest): string => {
-      const found = keys.get(request);
-      if (found !== undefined) return found;
-      const key = keyOf(request);
-      keys.set(request, key);
-      return key;
-    },
+    encode: memoize(keyOf),
     /** The live request a digest stands for, if any. */
     decode: (key: string): PriceRequest | undefined => {
       for (const ref of digests.get(key)?.requests ?? []) {
@@ -121,8 +116,7 @@ const requestKeys = priceRequestKeys({ capacity: 256 });
  */
 const PriceRequestArgs = Schema.declare(
   (input): input is PriceRequest =>
-    typeof input === "object" &&
-    input !== null &&
+    Predicate.isObjectOrArray(input) &&
     "currency" in input &&
     "tokenList" in input &&
     Array.isArray(input.tokenList),

@@ -1,4 +1,5 @@
 import type BigNumber from "bignumber.js";
+import { Predicate } from "effect";
 import type { TFunction } from "i18next";
 
 import {
@@ -244,7 +245,7 @@ export const getCampaignRewardsSectionModel = (
     notices: [
       getQualificationNotice(state, yieldToken, t, locale),
       getStageNotice(view.stage, t),
-    ].filter((notice): notice is RewardsNotice => notice !== null),
+    ].filter(Predicate.isNotNull),
     compoundNote: paidIntoPosition
       ? t("campaign.rewards.compound_payouts", {
           symbol: rewards.rewardToken.symbol,

@@ -1,11 +1,10 @@
 import { Schema } from "effect";
+import { memoize } from "effect/Function";
 
 import type { ConfigurationIssue } from "../../domain/host-events/contract.ts";
 import type { WidgetConfig } from "./widget-config-model.ts";
 
-type HostWallets = NonNullable<WidgetConfig["externalProviders"]>;
-
-type HostWallet = HostWallets["provider"];
+type HostWallet = NonNullable<WidgetConfig["externalProviders"]>["provider"];
 
 /**
  * The host wallet calls whose bare-string result this major removes (spec
@@ -51,25 +50,10 @@ export const hostWalletGuard = (
         });
     },
   };
-  // Each host wallet's guard, by the wallet type of its configuration.
-  const plain = new WeakMap<
-    Extract<HostWallets, { borrow: false }>["provider"],
-    Extract<HostWallets, { borrow: false }>["provider"]
-  >();
-  const borrow = new WeakMap<
-    Extract<HostWallets, { borrow: true }>["provider"],
-    Extract<HostWallets, { borrow: true }>["provider"]
-  >();
-  const guard = <Wallet extends HostWallet>(
-    guarded: WeakMap<Wallet, Wallet>,
-    wallet: Wallet
-  ): Wallet => {
-    const known = guarded.get(wallet);
-    if (known !== undefined) return known;
-    const proxy = new Proxy<Wallet>(wallet, handler);
-    guarded.set(wallet, proxy);
-    return proxy;
-  };
+  const guard = <Wallet extends HostWallet>(wallet: Wallet) =>
+    new Proxy<Wallet>(wallet, handler);
+  const guardPlain = memoize(guard);
+  const guardBorrow = memoize(guard);
   return (configuration) => {
     const { externalProviders } = configuration;
     if (externalProviders === undefined) return configuration;
@@ -79,11 +63,11 @@ export const hostWalletGuard = (
       externalProviders: externalProviders.borrow
         ? {
             ...externalProviders,
-            provider: guard(borrow, externalProviders.provider),
+            provider: guardBorrow(externalProviders.provider),
           }
         : {
             ...externalProviders,
-            provider: guard(plain, externalProviders.provider),
+            provider: guardPlain(externalProviders.provider),
           },
     };
   };
