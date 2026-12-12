@@ -173,6 +173,15 @@ const jailedProps: Component.Props<typeof PositionActions> = {
   balanceId: BalanceDataKey.make(`validator::${jailed.address}`),
 };
 
+const connectedOn = (integration: typeof stakingYield) =>
+  walletShare({
+    ...connectedWallet(),
+    network:
+      integration.network === "ethereum-sepolia"
+        ? "ethereum-sepolia"
+        : "ethereum",
+  });
+
 /** The actions with a connected wallet, the position loaded. */
 const actions = (
   input: Component.Props<typeof PositionActions>,
@@ -184,7 +193,7 @@ const actions = (
     const s = yield* Story.make(PositionActions, input);
     return s
       .shared(WidgetInstanceKey, yield* instanceShare())
-      .shared(WalletKey, walletShare(connectedWallet()))
+      .shared(WalletKey, connectedOn(integration))
       .loaded("opportunity", integration)
       .loaded("providers", new Map())
       .loaded("campaigns", campaigns)
@@ -193,7 +202,7 @@ const actions = (
       .keepPending("prices")
       .keepPending("rewardsSummary")
       .keepPending("tokenBalances")
-      .keepPending("enterPrices");
+      .keepPending("entryPrices");
   });
 
 /** The shell receives the edit for this wallet, not a transaction or live quote. */
@@ -210,7 +219,10 @@ const savedDraft = <
     throw new Error("Missing position draft");
   assert.deepStrictEqual(message.draft.owner, {
     address: owner.toLowerCase(),
-    network: "ethereum",
+    network:
+      message.draft.integrationId === vault.id
+        ? "ethereum-sepolia"
+        : "ethereum",
   });
   s.sent(PositionDraftKey, message as never);
   return s;
@@ -423,12 +435,12 @@ describe("PositionActions entering further", () => {
         );
         s.keepPending("campaignRewards")
           .loaded("tokenBalances", tenOfYieldToken)
-          .keepPending("enterReserve")
+          .keepPending("reserveSimulation")
           .send(Msg.SelectedAction({ action: "enter" }))
           .pipe(savedDraft)
           .send(Msg.ChangedEnterAmount({ value: "1" }))
           .pipe(savedDraft)
-          .keepPending("enterFee")
+          .keepPending("feeSimulation")
           .send(Msg.PressedEnter());
         // This position's Stake Review, with the entry as its intake.
         assert.deepStrictEqual(pushed(s)?.params, {
@@ -477,16 +489,20 @@ describe("PositionActions entering further", () => {
           chainId: EvmChainIds.EthereumSepolia,
         });
         assert.strictEqual(s.model.tokenReveal, "revealing");
-        s.resolve(ConfidentialEntryBalance, false);
+        s.resolve(ConfidentialEntryBalance, "declined");
+        assert.strictEqual(s.model.tokenReveal, "idle");
+        s.send(Msg.PressedRevealTokenBalance())
+          .expectExact(ConfidentialEntryBalance)
+          .resolve(ConfidentialEntryBalance, "failed");
         assert.strictEqual(s.model.tokenReveal, "failed");
         s.send(Msg.PressedRevealTokenBalance())
           .expectExact(ConfidentialEntryBalance)
-          .resolve(ConfidentialEntryBalance, true)
+          .resolve(ConfidentialEntryBalance, "revealed")
           .send(Msg.PressedHideTokenBalance())
           .expectExact(ConfidentialEntryBalance);
         assert.deepInclude(s.pending.at(-1)?.command.args, { chainId: null });
         assert.strictEqual(s.model.tokenReveal, "idle");
-        s.resolve(ConfidentialEntryBalance, false);
+        s.resolve(ConfidentialEntryBalance, "hidden");
         assert.strictEqual(s.model.tokenReveal, "idle");
       })
   );
@@ -502,7 +518,7 @@ const view = (
     const s = yield* HtmlScene.make(PositionActions, input);
     return s
       .shared(WidgetInstanceKey, yield* instanceShare(host))
-      .shared(WalletKey, walletShare(connectedWallet()))
+      .shared(WalletKey, connectedOn(integration))
       .loaded("opportunity", integration)
       .loaded("providers", new Map())
       .loaded("handles", new Map());
@@ -543,7 +559,7 @@ describe("PositionActions view", () => {
         .keepPending("positions")
         .keepPending("rewardsSummary")
         .keepPending("tokenBalances")
-        .keepPending("enterPrices")
+        .keepPending("entryPrices")
         .expect(Locator.testId("position-details-skeleton"))
         .toExist();
     })
@@ -660,7 +676,7 @@ describe("PositionActions view", () => {
           .keepPending("prices")
           .keepPending("rewardsSummary")
           .loaded("tokenBalances", [])
-          .keepPending("enterPrices")
+          .keepPending("entryPrices")
           .keepPending("revealed")
           .expect(Locator.text("•••• cUSDC"))
           .toExist()
@@ -670,7 +686,7 @@ describe("PositionActions view", () => {
           .expectExact(ConfidentialEntryBalance)
           .expect(button("Revealing…"))
           .toBeDisabled()
-          .resolve(ConfidentialEntryBalance, true)
+          .resolve(ConfidentialEntryBalance, "revealed")
           .loaded("revealed", {
             handles: new Map(),
             tokenBalances: HashMap.make([
@@ -702,8 +718,8 @@ describe("PositionActions view", () => {
         .keepPending("rewardsSummary")
         .keepPending("campaignRewards")
         .loaded("tokenBalances", tenOfYieldToken)
-        .keepPending("enterPrices")
-        .keepPending("enterReserve")
+        .keepPending("entryPrices")
+        .keepPending("reserveSimulation")
         .expect(Locator.text("Extra campaign rewards"))
         .toExist();
     })
@@ -820,7 +836,7 @@ describe("PositionActions validators under a Validator Policy", () => {
           .keepPending("prices")
           .keepPending("rewardsSummary")
           .keepPending("tokenBalances")
-          .keepPending("enterPrices")
+          .keepPending("entryPrices")
           .keepPending("exitFee")
       )
     );

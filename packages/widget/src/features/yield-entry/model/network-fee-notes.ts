@@ -5,7 +5,11 @@ import {
   formatUsd,
 } from "../../../shared/lib/number-format.ts";
 import type { AmountPanelNote } from "../../../ui/index.ts";
-import type { MaxGasReserveNote, NetworkFeeNote } from "./network-fee.ts";
+import {
+  getNetworkFeeEstimate,
+  type MaxGasReserveNote,
+  type NetworkFeeNote,
+} from "./network-fee.ts";
 
 const feeText = (t: TFunction, locale: string, note: NetworkFeeNote) => {
   switch (note._tag) {
@@ -67,3 +71,15 @@ export const getNetworkFeeNotes = ({
       ]
     : []),
 ];
+
+/** Exit estimates share the entry's fee presentation but never reserve a deposit balance. */
+export const exitNetworkFeeNotes = (
+  input: Parameters<typeof getNetworkFeeEstimate>[0],
+  { language, t }: Readonly<{ language: string; t: TFunction }>
+) =>
+  getNetworkFeeNotes({
+    fee: getNetworkFeeEstimate(input),
+    maxGasReserve: null,
+    locale: language,
+    t,
+  });

@@ -1,41 +1,37 @@
 import BigNumber from "bignumber.js";
 import { DateTime, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
 import type {
   ActionCommand,
   ActionSimulation,
 } from "../../../../src/domain/earn/action-models.ts";
-import type { WalletCampaignStanding } from "../../../../src/domain/earn/campaign-rewards.ts";
+import { WalletCampaignRewards } from "../../../../src/domain/earn/campaign-rewards.ts";
 import { YieldCampaign } from "../../../../src/domain/earn/campaign.ts";
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { Prices } from "../../../../src/domain/finance/prices.ts";
 import {
   ProviderOption,
   TokenAddress,
-  WalletAddress,
 } from "../../../../src/domain/identity/identifiers.ts";
 import type { Token } from "../../../../src/domain/token/token.ts";
-import {
-  getMaxGasReserve,
-  getMaxGasReserveNote,
-  getNetworkFeeEstimate,
-} from "../../../../src/features/yield-entry/model/network-fee.ts";
-import {
-  getYieldEntrySimulations,
-  projectYieldEntry,
-} from "../../../../src/features/yield-entry/model/yield-entry.ts";
+import { projectYieldEntry } from "../../../../src/features/yield-entry/index.ts";
+import type {
+  ApiInputReadError,
+  ApiReadError,
+} from "../../../../src/queries/conventions.ts";
 import {
   confidentialYieldFixture,
   yieldApiCampaignDtoFixture,
+  yieldApiCampaignRewardsDtoFixture,
+  yieldApiValidatorFixture,
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
-
-const address = Schema.decodeSync(WalletAddress)(
-  "0x1234567890123456789012345678901234567890"
-);
-// The fixture yield stakes its own gas token, ETH.
-const nativeYield = yieldApiYieldFixture();
+import { unreachable } from "../../../support/queries.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+import { entryInput, nativeYield } from "./entry-fixture.ts";
 const eth = nativeYield.token;
 const usdc: Token = {
   ...eth,
@@ -65,52 +61,6 @@ const ethPrices = new Prices(
     ],
   ])
 );
-
-const entryInput = ({
-  amount = "0",
-  availableAmount = new BigNumber(2),
-  connected = true,
-  token = eth,
-  useMaxAmount = false,
-  yieldDto = nativeYield,
-}: {
-  readonly amount?: string;
-  readonly availableAmount?: BigNumber | null;
-  readonly connected?: boolean;
-  readonly token?: Token;
-  readonly useMaxAmount?: boolean;
-  readonly yieldDto?: typeof nativeYield;
-} = {}) =>
-  ({
-    amountInitialization: "PreserveIntent",
-    availableAmount,
-    campaign: null,
-    campaignStanding: { _tag: "Unknown" },
-    connected,
-    entry: {
-      amount: new BigNumber(amount),
-      selectedProviderOption: null,
-      token,
-      tronResource: null,
-      useMaxAmount,
-      validators: new Map(),
-      yield: yieldDto,
-    },
-    externalProviders: false,
-    hasNoYields: false,
-    isKycBlocking: false,
-    isKycLoading: false,
-    isLedgerAccountPlaceholder: false,
-    readiness: { _tag: "Ready" },
-    selectedYieldHasActivePosition: false,
-    providers: null,
-    validateAmount: connected && amount !== "0",
-    wallet: {
-      additionalAddresses: null,
-      address: connected ? address : null,
-      isLedgerLive: false,
-    },
-  }) as const;
 
 /** A yield whose enter amount takes these limits; `-1` both forces Max. */
 const yieldWithEnterLimits = ({
@@ -144,19 +94,22 @@ const yieldWithEnterLimits = ({
 };
 
 describe("network fee estimate", () => {
-  const settled = {
-    connected: true,
-    hidden: false,
-    pending: false,
-    prices: ethPrices,
-  } as const;
+  const feeFor = (
+    result: AsyncResult.AsyncResult<ActionSimulation, ApiInputReadError>,
+    { connected = true, hidden = false, priced = true } = {}
+  ) =>
+    projectYieldEntry({
+      ...entryInput({ amount: "1", connected }),
+      configuration: { hideGasFee: hidden },
+      queries: {
+        feeSimulation: result,
+        ...(priced ? { entryPrices: AsyncResult.success(ethPrices) } : {}),
+      },
+    }).form.networkFee;
+  const estimate = AsyncResult.success(simulation("0.0003"));
 
   it("states the fee in the gas token with its fiat value", () => {
-    const note = getNetworkFeeEstimate({
-      ...settled,
-      simulation: simulation("0.0003"),
-    });
-
+    const note = feeFor(estimate);
     expect(note?._tag).toBe("Estimate");
     const fee = note?._tag === "Estimate" ? note.fee : null;
     expect(fee?.amount.toFixed()).toBe("0.0003");
@@ -165,181 +118,126 @@ describe("network fee estimate", () => {
   });
 
   it("states the fee alone without a price", () => {
-    const note = getNetworkFeeEstimate({
-      ...settled,
-      prices: null,
-      simulation: simulation("0.0003"),
-    });
-
+    const note = feeFor(estimate, { priced: false });
     const fee = note?._tag === "Estimate" ? note.fee : null;
     expect(fee?.amount.toFixed()).toBe("0.0003");
     expect(fee?.usd).toBeNull();
   });
 
   it("holds no line when the host hides gas fees or no wallet is connected", () => {
-    expect(
-      getNetworkFeeEstimate({
-        ...settled,
-        hidden: true,
-        simulation: simulation("0.0003"),
-      })
-    ).toBeNull();
-    expect(
-      getNetworkFeeEstimate({
-        ...settled,
-        connected: false,
-        pending: true,
-        simulation: null,
-      })
-    ).toBeNull();
+    expect(feeFor(estimate, { hidden: true })).toBeNull();
+    expect(feeFor(AsyncResult.initial(true), { connected: false })).toBeNull();
   });
 
-  it("holds the line pending while a new estimate loads", () => {
-    expect(
-      getNetworkFeeEstimate({ ...settled, pending: true, simulation: null })
-    ).toEqual({ _tag: "Pending" });
-  });
-
-  it("holds the line unknown without an amount, or for an unpriced estimate", () => {
-    expect(getNetworkFeeEstimate({ ...settled, simulation: null })).toEqual({
+  it("shows a pending fee only for a new estimate in flight", () => {
+    expect(feeFor(AsyncResult.initial(true))).toEqual({ _tag: "Pending" });
+    expect(feeFor(AsyncResult.initial(false))).toEqual({ _tag: "Unknown" });
+    expect(feeFor(AsyncResult.fail(unreachable("action-simulation")))).toEqual({
       _tag: "Unknown",
     });
-    expect(
-      getNetworkFeeEstimate({ ...settled, simulation: simulation(null) })
-    ).toEqual({ _tag: "Unknown" });
-    expect(
-      getNetworkFeeEstimate({ ...settled, simulation: simulation("0") })
-    ).toEqual({ _tag: "Unknown" });
+  });
+
+  it("holds the line unknown without an amount or for unpriced gas", () => {
+    expect(projectYieldEntry(entryInput()).form.networkFee).toEqual({
+      _tag: "Unknown",
+    });
+    for (const gas of [null, "0"]) {
+      expect(feeFor(AsyncResult.success(simulation(gas)))).toEqual({
+        _tag: "Unknown",
+      });
+    }
   });
 });
 
 describe("Max gas reserve", () => {
+  const reserve = (
+    result: AsyncResult.AsyncResult<ActionSimulation, ApiInputReadError>,
+    {
+      hidden = false,
+      token = eth,
+      availableAmount = new BigNumber(2),
+      yieldDto = nativeYield,
+    }: {
+      hidden?: boolean;
+      token?: Token;
+      availableAmount?: BigNumber | null;
+      yieldDto?: typeof nativeYield;
+    } = {}
+  ) =>
+    projectYieldEntry({
+      ...entryInput({ amount: "2", availableAmount, token, yieldDto }),
+      configuration: { hideGasFee: hidden },
+      queries: { reserveSimulation: result },
+    }).form;
+  const gas = AsyncResult.success(simulation("0.0003"));
+  const unstated = { _tag: "Unstated", token: eth };
+
   it("keeps nothing aside of a token that does not pay the gas", () => {
-    expect(
-      getMaxGasReserve({
-        simulation: null,
-        stakeToken: usdc,
-        yieldDto: nativeYield,
-      })?.toFixed()
-    ).toBe("0");
+    const view = reserve(AsyncResult.initial(false), { token: usdc });
+    expect(view.fillMax).toEqual({ amount: "2", useMax: true });
+    expect(view.maxGasReserveNote).toBeNull();
   });
 
-  it("keeps the estimated gas aside of the gas token", () => {
-    expect(
-      getMaxGasReserve({
-        simulation: simulation("0.0003"),
-        stakeToken: eth,
-        yieldDto: nativeYield,
-      })?.toFixed()
-    ).toBe("0.0003");
-  });
-
-  it("keeps the entry reserve in place of the gas where the API gives one", () => {
-    expect(
-      getMaxGasReserve({
-        simulation: simulation("0.000005", "0.007"),
-        stakeToken: eth,
-        yieldDto: nativeYield,
-      })?.toFixed()
-    ).toBe("0.007");
-  });
-
-  it("is unknown for the gas token until its estimate settles", () => {
-    expect(
-      getMaxGasReserve({
-        simulation: null,
-        stakeToken: eth,
-        yieldDto: nativeYield,
-      })
-    ).toBeNull();
-    expect(
-      getMaxGasReserve({
-        simulation: simulation(null),
-        stakeToken: eth,
-        yieldDto: nativeYield,
-      })
-    ).toBeNull();
-  });
-
-  it("fills the balance less the reserve, and nothing while it is unknown", () => {
-    const withReserve = projectYieldEntry({
-      gasReserve: new BigNumber("0.0003"),
-      input: entryInput(),
-      submitted: false,
-    });
-    const unknown = projectYieldEntry({
-      gasReserve: null,
-      input: entryInput(),
-      submitted: false,
-    });
-
-    expect(withReserve.maxAmount?.toFixed()).toBe("1.9997");
-    expect(unknown.maxAmount).toBeNull();
-  });
-
-  it("validates a typed amount against the balance alone", () => {
-    const view = projectYieldEntry({
-      gasReserve: new BigNumber("0.0003"),
-      input: entryInput({ amount: "2" }),
-      submitted: false,
-    });
-
-    expect(view.validation.hasErrors).toBe(false);
-  });
-
-  const reserveBase = {
-    availableAmount: new BigNumber(2),
-    hidden: false,
-    maximum: null,
-    reserve: new BigNumber("0.0003"),
-    reservePending: false,
-    stakeToken: eth,
-    yieldDto: nativeYield,
-  } as const;
-
-  it("says what Max leaves aside of the gas token, whether or not Max is in use", () => {
-    expect(getMaxGasReserveNote(reserveBase)).toEqual({
+  it("fills the balance less the gas and states the reserve even before Max is pressed", () => {
+    const view = reserve(gas);
+    expect(view.fillMax).toEqual({ amount: "1.9997", useMax: true });
+    expect(view.maxGasReserveNote).toEqual({
       _tag: "Reserve",
       amount: new BigNumber("0.0003"),
       token: eth,
     });
   });
 
-  it("holds the line pending while the reserve loads", () => {
-    expect(
-      getMaxGasReserveNote({
-        ...reserveBase,
-        reserve: null,
-        reservePending: true,
-      })
-    ).toEqual({ _tag: "Pending", token: eth });
+  it("keeps the entry reserve in place of the gas where the API gives one", () => {
+    const view = reserve(AsyncResult.success(simulation("0.000005", "0.007")));
+    expect(view.fillMax).toEqual({ amount: "1.993", useMax: true });
+    expect(view.maxGasReserveNote).toMatchObject({
+      _tag: "Reserve",
+      amount: new BigNumber("0.007"),
+    });
+  });
+
+  it("validates a typed amount against the balance alone", () => {
+    expect(reserve(gas).validation.hasErrors).toBe(false);
+  });
+
+  it("withholds Max while the gas token reserve is loading or unknown", () => {
+    const loading = reserve(AsyncResult.initial(true));
+    expect(loading.maxAmount).toBeNull();
+    expect(loading.maxGasReserveNote).toEqual({ _tag: "Pending", token: eth });
+    for (const result of [
+      AsyncResult.initial<ActionSimulation>(false),
+      AsyncResult.success(simulation(null)),
+    ]) {
+      const view = reserve(result);
+      expect(view.maxAmount).toBeNull();
+      expect(view.maxGasReserveNote).toEqual(unstated);
+    }
   });
 
   it("leaves the reserve's amount unsaid when the host hides gas fees", () => {
     expect(
-      getMaxGasReserveNote({ ...reserveBase, hidden: true, reserve: null })
-    ).toEqual({ _tag: "Unstated", token: eth });
+      reserve(AsyncResult.initial(true), { hidden: true }).maxGasReserveNote
+    ).toEqual(unstated);
+    const hidden = reserve(gas, { hidden: true });
+    expect(hidden.maxGasReserveNote).toEqual(unstated);
+    expect(hidden.fillMax).toEqual({ amount: "1.9997", useMax: true });
   });
 
-  it("keeps the line, its amount unsaid, once the reserve settles unknown or at nothing, or the yield's maximum held Max", () => {
-    const unstated = { _tag: "Unstated", token: eth };
-    expect(getMaxGasReserveNote({ ...reserveBase, reserve: null })).toEqual(
-      unstated
-    );
+  it("keeps the line unsaid at zero or when the yield's maximum held Max", () => {
     expect(
-      getMaxGasReserveNote({ ...reserveBase, reserve: new BigNumber(0) })
+      reserve(AsyncResult.success(simulation("0"))).maxGasReserveNote
     ).toEqual(unstated);
     expect(
-      getMaxGasReserveNote({ ...reserveBase, maximum: new BigNumber(1) })
+      reserve(gas, {
+        yieldDto: yieldWithEnterLimits({ minimum: "0", maximum: "1" }),
+      }).maxGasReserveNote
     ).toEqual(unstated);
   });
 
-  it("says nothing for a token that does not pay the gas, or without a balance", () => {
+  it("says nothing without a balance", () => {
     expect(
-      getMaxGasReserveNote({ ...reserveBase, stakeToken: usdc })
-    ).toBeNull();
-    expect(
-      getMaxGasReserveNote({ ...reserveBase, availableAmount: null })
+      reserve(gas, { availableAmount: null }).maxGasReserveNote
     ).toBeNull();
   });
 });
@@ -349,7 +247,7 @@ describe("Yield Entry simulations", () => {
     command?.arguments?.amount;
 
   it("simulates the typed amount, and the whole gas token balance for Max", () => {
-    const simulations = getYieldEntrySimulations(entryInput({ amount: "1.5" }));
+    const { simulations } = projectYieldEntry(entryInput({ amount: "1.5" }));
 
     expect(amountOf(simulations.fee)).toBe("1.5");
     expect(amountOf(simulations.reserve)).toBe("2");
@@ -357,17 +255,14 @@ describe("Yield Entry simulations", () => {
   });
 
   it("simulates only the reserve before an amount is typed or past the balance", () => {
-    expect(getYieldEntrySimulations(entryInput()).fee).toBeNull();
-    expect(
-      getYieldEntrySimulations(entryInput({ amount: "3" })).fee
-    ).toBeNull();
-    expect(
-      amountOf(getYieldEntrySimulations(entryInput({ amount: "3" })).reserve)
-    ).toBe("2");
+    expect(projectYieldEntry(entryInput()).simulations.fee).toBeNull();
+    const { simulations } = projectYieldEntry(entryInput({ amount: "3" }));
+    expect(simulations.fee).toBeNull();
+    expect(amountOf(simulations.reserve)).toBe("2");
   });
 
   it("has no reserve to simulate for a token that does not pay the gas", () => {
-    const simulations = getYieldEntrySimulations(
+    const { simulations } = projectYieldEntry(
       entryInput({
         amount: "10",
         availableAmount: new BigNumber(50),
@@ -381,30 +276,35 @@ describe("Yield Entry simulations", () => {
 
   it("simulates nothing without a connected wallet", () => {
     expect(
-      getYieldEntrySimulations(entryInput({ amount: "1", connected: false }))
+      projectYieldEntry(entryInput({ amount: "1", connected: false }))
+        .simulations
     ).toEqual({ fee: null, reserve: null });
   });
 
   it("simulates nothing for a confidential vault, which takes the amount encrypted", () => {
     const vault = confidentialYieldFixture();
     expect(
-      getYieldEntrySimulations(
-        entryInput({
+      projectYieldEntry({
+        ...entryInput({
           amount: "1",
           availableAmount: null,
           token: vault.inputTokens[0]!,
           yieldDto: vault,
-        })
-      )
+        }),
+        wallet: walletShare({
+          ...connectedWallet(),
+          network: "ethereum-sepolia",
+        }),
+      }).simulations
     ).toEqual({ fee: null, reserve: null });
   });
 
   it("simulates nothing the yield's limits refuse, and Max's reserve within them", () => {
     const limited = yieldWithEnterLimits({ maximum: "1.5", minimum: "1" });
     const simulate = (amount: string, availableAmount = new BigNumber(2)) =>
-      getYieldEntrySimulations(
+      projectYieldEntry(
         entryInput({ amount, availableAmount, yieldDto: limited })
-      );
+      ).simulations;
 
     expect(simulate("0.5").fee).toBeNull();
     expect(simulate("1.6").fee).toBeNull();
@@ -426,11 +326,11 @@ describe("Enter input token", () => {
 
   it("sends the native token placeholder when the selected token has no address", () => {
     expect(
-      projectYieldEntry({
-        input: entryInput({ amount: "1", token: native }),
-        submitted: false,
-      }).preparation?.command.arguments?.inputToken
-    ).toBe("0x");
+      projectYieldEntry(entryInput({ amount: "1", token: native })).form
+        .submission
+    ).toMatchObject({
+      intake: { request: { arguments: { inputToken: "0x" } } },
+    });
   });
 
   it("sends the token address when the selected token has one", () => {
@@ -445,23 +345,28 @@ describe("Enter input token", () => {
     };
 
     expect(
-      projectYieldEntry({
-        input: entryInput({ amount: "1", token: eEth }),
-        submitted: false,
-      }).preparation?.command.arguments?.inputToken
-    ).toBe("0x35fA164735182de50811E8e2E824cFb9B6118ac2");
+      projectYieldEntry(entryInput({ amount: "1", token: eEth })).form
+        .submission
+    ).toMatchObject({
+      intake: {
+        request: {
+          arguments: {
+            inputToken: "0x35fA164735182de50811E8e2E824cFb9B6118ac2",
+          },
+        },
+      },
+    });
   });
 
   it("flags a positive amount when the scanned balance is zero", () => {
     expect(
-      projectYieldEntry({
-        input: entryInput({
+      projectYieldEntry(
+        entryInput({
           amount: "1",
           availableAmount: new BigNumber(0),
           token: native,
-        }),
-        submitted: false,
-      }).validation.errors.stakeAmountGreaterThanAvailableAmount
+        })
+      ).form.validation.errors.stakeAmountGreaterThanAvailableAmount
     ).toBe(true);
   });
 });
@@ -476,10 +381,7 @@ describe("Yield entry balance warning", () => {
     readonly minimum?: string;
   }) => {
     const yieldDto = yieldWithEnterLimits({ minimum });
-    return projectYieldEntry({
-      input: entryInput({ availableAmount, token: yieldDto.token, yieldDto }),
-      submitted: false,
-    });
+    return projectYieldEntry(entryInput({ availableAmount, yieldDto })).form;
   };
 
   it("flags a balance below the minimum before any amount is typed", () => {
@@ -519,8 +421,8 @@ describe("Min", () => {
     readonly maximum?: string;
     readonly minimum: string;
   }) =>
-    projectYieldEntry({
-      input: entryInput({
+    projectYieldEntry(
+      entryInput({
         amount,
         availableAmount,
         token: usdc,
@@ -528,9 +430,8 @@ describe("Min", () => {
           ...(maximum === undefined ? {} : { maximum }),
           minimum,
         }),
-      }),
-      submitted: false,
-    });
+      })
+    ).form;
 
   it("fills the yield's minimum, rounded up to what the token can hold", () => {
     expect(project({ minimum: "0.0000002" }).minAmount?.toFixed()).toBe(
@@ -554,19 +455,21 @@ describe("Min", () => {
   it("has nothing to fill without a minimum, or when the yield takes the whole balance", () => {
     expect(project({ minimum: "0" }).minAmount).toBeNull();
     expect(project({ maximum: "-1", minimum: "-1" }).minAmount).toBeNull();
-    expect(project({ minimum: "0" }).canFillMin).toBe(false);
+    expect(project({ minimum: "0" }).fillMin).toBeNull();
   });
 
   it("fills only a minimum the balance can fund, or one it cannot know", () => {
-    expect(project({ minimum: "100000" }).canFillMin).toBe(false);
+    expect(project({ minimum: "100000" }).fillMin).toBeNull();
     expect(
-      project({ availableAmount: new BigNumber(0), minimum: "1" }).canFillMin
-    ).toBe(false);
-    expect(project({ minimum: "1" }).canFillMin).toBe(true);
-    // A hidden confidential balance may fund it.
+      project({ availableAmount: new BigNumber(0), minimum: "1" }).fillMin
+    ).toBeNull();
+    expect(project({ minimum: "1" }).fillMin).toEqual({
+      amount: "1",
+      useMax: false,
+    });
     expect(
-      project({ availableAmount: null, minimum: "100000" }).canFillMin
-    ).toBe(true);
+      project({ availableAmount: null, minimum: "100000" }).fillMin
+    ).toEqual({ amount: "100000", useMax: false });
   });
 
   it("warns of the minimum it fills, not one finer than the token holds", () => {
@@ -579,18 +482,14 @@ describe("Min", () => {
   });
 
   it("stands for the minimum Min fills before an amount is typed, where the entry defaults to it", () => {
-    const projected = projectYieldEntry({
-      input: {
-        ...entryInput({
-          availableAmount: new BigNumber(100),
-          token: usdc,
-          yieldDto: yieldWithEnterLimits({ minimum: "0.0000002" }),
-        }),
-        amountInitialization: "DefaultToMinimum",
-        validateAmount: true,
-      },
-      submitted: false,
-    });
+    const projected = projectYieldEntry(
+      entryInput({
+        amount: null,
+        availableAmount: new BigNumber(100),
+        token: usdc,
+        yieldDto: yieldWithEnterLimits({ minimum: "0.0000002" }),
+      })
+    ).form;
 
     expect(projected.amount.toFixed()).toBe("0.000001");
     expect(projected.validation.errors.stakeAmountLessThanMin).toBe(false);
@@ -606,29 +505,38 @@ describe("Campaign Minimum notice", () => {
     now: DateTime.makeUnsafe("2026-12-14T00:00:00.000Z"),
   };
   const counted = (held: number) =>
-    ({
-      _tag: "Counted",
-      held: new BigNumber(held),
-    }) as const;
+    AsyncResult.success({
+      items: [
+        Schema.decodeUnknownSync(WalletCampaignRewards)(
+          yieldApiCampaignRewardsDtoFixture({
+            qualification: {
+              status: "below_threshold",
+              qualifyingBalance: String(held),
+              incentivizedBalance: "0",
+            },
+          })
+        ),
+      ],
+    });
   const notice = ({
     amount,
     campaign = runningCampaign,
-    standing = counted(0),
+    rewards = counted(0),
     token = eth,
   }: {
     readonly amount: string;
     readonly campaign?: typeof runningCampaign;
-    readonly standing?: WalletCampaignStanding;
+    readonly rewards?: AsyncResult.AsyncResult<
+      { items: ReadonlyArray<WalletCampaignRewards> },
+      ApiReadError
+    >;
     readonly token?: Token;
   }) =>
     projectYieldEntry({
-      input: {
-        ...entryInput({ amount, availableAmount: new BigNumber(100), token }),
-        campaign,
-        campaignStanding: standing,
-      },
-      submitted: false,
-    }).campaignNotice;
+      ...entryInput({ amount, availableAmount: new BigNumber(100), token }),
+      campaign,
+      queries: { campaignRewards: rewards },
+    }).form.campaignNotice;
 
   it("says how much more an amount short of the Campaign Minimum needs", () => {
     expect(notice({ amount: "4" })).toEqual({
@@ -640,10 +548,10 @@ describe("Campaign Minimum notice", () => {
   });
 
   it("counts what the wallet already holds toward the Campaign Minimum", () => {
-    expect(notice({ amount: "4", standing: counted(3.5) })).toMatchObject({
+    expect(notice({ amount: "4", rewards: counted(3.5) })).toMatchObject({
       shortfall: new BigNumber(2.5),
     });
-    expect(notice({ amount: "4", standing: counted(6) })).toBeNull();
+    expect(notice({ amount: "4", rewards: counted(6) })).toBeNull();
   });
 
   it("says nothing before an amount is typed, or once it is enough", () => {
@@ -652,15 +560,35 @@ describe("Campaign Minimum notice", () => {
   });
 
   it("says nothing while what the wallet counts is unknown", () => {
-    expect(notice({ amount: "4", standing: { _tag: "Unknown" } })).toBeNull();
+    expect(
+      notice({ amount: "4", rewards: AsyncResult.initial(true) })
+    ).toBeNull();
+    expect(
+      notice({
+        amount: "4",
+        rewards: AsyncResult.fail(unreachable("campaign-rewards")),
+      })
+    ).toBeNull();
   });
 
   it("says a wallet the campaign excludes can't earn it, whatever the amount", () => {
-    const excluded = { _tag: "NotEligible" } as const;
-    expect(notice({ amount: "4", standing: excluded })).toEqual({
+    const excluded = AsyncResult.success({
+      items: [
+        Schema.decodeUnknownSync(WalletCampaignRewards)(
+          yieldApiCampaignRewardsDtoFixture({
+            qualification: {
+              status: "not_eligible",
+              qualifyingBalance: "0",
+              incentivizedBalance: "0",
+            },
+          })
+        ),
+      ],
+    });
+    expect(notice({ amount: "4", rewards: excluded })).toEqual({
       _tag: "NotEligible",
     });
-    expect(notice({ amount: "0", standing: excluded })).toEqual({
+    expect(notice({ amount: "0", rewards: excluded })).toEqual({
       _tag: "NotEligible",
     });
   });
@@ -694,37 +622,49 @@ describe("Yield Entry call to action", () => {
   it.each([
     {
       name: "connected with no yields",
-      input: { ...valid, hasNoYields: true },
+      input: { ...valid, readiness: "Empty" },
       expected: { _tag: "Hidden" },
     },
     {
       name: "disconnected with no yields",
-      input: { ...disconnected, hasNoYields: true },
+      input: { ...disconnected, readiness: "Empty" },
       expected: { _tag: "ConnectWallet", disabled: false, loading: false },
     },
     {
       name: "external provider owns connection",
-      input: { ...disconnected, externalProviders: true },
+      input: {
+        ...disconnected,
+        configuration: { hideGasFee: false, externalProviders: [] },
+      },
       expected: { _tag: "Hidden" },
     },
     {
       name: "wallet is connecting",
-      input: { ...disconnected, readiness: { _tag: "Loading" } },
+      input: {
+        ...disconnected,
+        wallet: walletShare({ ...connectedWallet(), status: "connecting" }),
+      },
       expected: { _tag: "ConnectWallet", disabled: true, loading: true },
     },
     {
       name: "Ledger account is a placeholder",
-      input: { ...valid, isLedgerAccountPlaceholder: true },
+      input: {
+        ...valid,
+        wallet: walletShare({
+          ...connectedWallet(),
+          isLedgerLiveAccountPlaceholder: true,
+        }),
+      },
       expected: { _tag: "AddLedgerAccount", disabled: false, loading: false },
     },
     {
       name: "entry is blocked",
-      input: { ...valid, readiness: { _tag: "Blocked" } },
+      input: { ...valid, readiness: "Ineligible" },
       expected: submit(null),
     },
     {
       name: "KYC blocks submission",
-      input: { ...valid, isKycBlocking: true },
+      input: { ...valid, kyc: { loading: false, blocking: true } },
       expected: submit("VerifyIdentity"),
     },
     {
@@ -734,12 +674,12 @@ describe("Yield Entry call to action", () => {
     },
     {
       name: "blocked entry names its blocker",
-      input: { ...empty, readiness: { _tag: "Blocked" } },
+      input: { ...empty, readiness: "Ineligible" },
       expected: submit("EnterAmount"),
     },
     {
       name: "refreshing entry does not name a blocker yet",
-      input: { ...empty, readiness: { _tag: "Refreshing" } },
+      input: { ...empty, readiness: "Refreshing" },
       expected: submit(null, true, true),
     },
     {
@@ -748,9 +688,7 @@ describe("Yield Entry call to action", () => {
       expected: submit(null, false),
     },
   ] as const)("resolves the $name branch", ({ expected, input }) => {
-    expect(projectYieldEntry({ input, submitted: false }).cta).toEqual(
-      expected
-    );
+    expect(projectYieldEntry(input).form.cta).toEqual(expected);
   });
 
   describe("an Earn entry's blocker", () => {
@@ -767,12 +705,9 @@ describe("Yield Entry call to action", () => {
       } = {}
     ) =>
       projectYieldEntry({
-        input: {
-          ...entryInput({ amount, availableAmount, yieldDto }),
-          readiness: { _tag: "Blocked" },
-        },
-        submitted: false,
-      }).cta;
+        ...entryInput({ amount, availableAmount, yieldDto }),
+        readiness: "Ineligible",
+      }).form.cta;
 
     it.each([
       { amount: "0", blocker: "EnterAmount", name: "no amount yet" },
@@ -803,13 +738,20 @@ describe("Yield Entry call to action", () => {
 
     it("names a yield closed to deposits, whatever the amount", () => {
       const closed = { ...limitedYield, status: { enter: false, exit: true } };
-      expect(ctaOf("0", { yieldDto: closed })).toEqual(submit("YieldClosed"));
-      expect(
-        projectYieldEntry({
-          input: entryInput({ amount: "3", yieldDto: closed }),
-          submitted: false,
-        }).preparation
-      ).toBeNull();
+      for (const amount of ["0", "3", "8"]) {
+        expect(ctaOf(amount, { yieldDto: closed })).toEqual(
+          submit("YieldClosed")
+        );
+      }
+      const entry = projectYieldEntry(
+        entryInput({
+          amount: "3",
+          availableAmount: new BigNumber(10),
+          yieldDto: closed,
+        })
+      );
+      expect(entry.form.submission).toEqual({ _tag: "Unavailable" });
+      expect(entry.simulations).toEqual({ fee: null, reserve: null });
     });
 
     it("names a validator the yield requires and the entry lacks", () => {
@@ -843,34 +785,44 @@ describe("Yield Entry call to action", () => {
 describe("Yield Entry projection", () => {
   it("prepares the entered amount and estimates its rewards at its providers' average rate", () => {
     const entry = projectYieldEntry({
-      input: {
-        ...entryInput({ amount: "1", availableAmount: new BigNumber(10) }),
-        providers: [{ rewardRate: 0.04 }, { rewardRate: 0.06 }],
-      },
-      submitted: false,
-    });
+      ...entryInput({ amount: "1", availableAmount: new BigNumber(10) }),
+      validators: [0.04, 0.06].map((total, index) =>
+        Schema.decodeSync(EarnValidator)(
+          yieldApiValidatorFixture({
+            address: `validator-${index}`,
+            rewardRate: { rateType: "APR", total },
+          })
+        )
+      ),
+    }).form;
 
-    expect(entry.preparation?.command.arguments?.amount).toBe("1");
+    expect(entry.submission).toMatchObject({
+      intake: { request: { arguments: { amount: "1" } } },
+    });
     expect(entry.validation.hasErrors).toBe(false);
     expect(entry.estimatedRewards?.rewardRateAverage.toFixed()).toBe("0.05");
   });
 
   it.each([
-    { expected: "0", policy: "PreserveIntent" },
-    { expected: "2", policy: "DefaultToMinimum" },
+    { expected: "0", amount: "", policy: "PreserveIntent" },
+    { expected: "2", amount: null, policy: "DefaultToMinimum" },
   ] as const)(
     "$policy decides whether no amount stands for the minimum",
-    ({ expected, policy }) => {
-      const entry = projectYieldEntry({
-        input: {
-          ...entryInput({ yieldDto: yieldWithEnterLimits({ minimum: "2" }) }),
-          amountInitialization: policy,
-        },
-        submitted: false,
-      });
-
+    ({ expected, amount }) => {
+      const entry = projectYieldEntry(
+        entryInput({
+          amount,
+          yieldDto: yieldWithEnterLimits({ minimum: "2" }),
+        })
+      ).form;
       expect(entry.amount.toFixed()).toBe(expected);
-      expect(entry.preparation?.command.arguments?.amount).toBe(expected);
+      if (amount === null) {
+        expect(entry.submission).toMatchObject({
+          intake: { request: { arguments: { amount: "2" } } },
+        });
+      } else {
+        expect(entry.submission._tag).toBe("Invalid");
+      }
     }
   );
 
@@ -878,15 +830,15 @@ describe("Yield Entry projection", () => {
     const limited = yieldWithEnterLimits({ minimum: "2" });
     expect(
       projectYieldEntry({
-        input: entryInput({ yieldDto: limited }),
+        ...entryInput({ yieldDto: limited }),
         submitted: true,
-      }).validation
+      }).form.validation
     ).toMatchObject({ hasErrors: false, submitted: false });
 
     const typed = projectYieldEntry({
-      input: entryInput({ amount: "1", yieldDto: limited }),
+      ...entryInput({ amount: "1", yieldDto: limited }),
       submitted: true,
-    }).validation;
+    }).form.validation;
     expect(typed.errors.stakeAmountLessThanMin).toBe(true);
     expect(typed.submitted).toBe(true);
   });
@@ -915,16 +867,15 @@ describe("Yield Entry projection", () => {
     const input = entryInput({ amount: "1", yieldDto: providerYield });
 
     const entry = projectYieldEntry({
-      input: {
-        ...input,
-        entry: {
-          ...input.entry,
-          selectedProviderOption: ProviderOption.make("P2P"),
-        },
-      },
-      submitted: false,
-    });
+      ...input,
+      selectedProviderOption: ProviderOption.make("P2P"),
+    }).form;
 
-    expect(entry.preparation?.command.arguments?.providerId).toBe("P2P");
+    expect(entry.submission).toMatchObject({
+      intake: {
+        selectedProviderOption: "P2P",
+        request: { arguments: { providerId: "P2P" } },
+      },
+    });
   });
 });

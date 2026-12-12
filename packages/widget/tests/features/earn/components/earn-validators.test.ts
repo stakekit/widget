@@ -26,6 +26,7 @@ import {
   catalogOf,
   earnReads,
   type FakeValidators,
+  shownEntry,
 } from "../../../support/earn-reads.ts";
 import { unreachable } from "../../../support/queries.ts";
 
@@ -181,7 +182,10 @@ describe("Earn initial validator", () => {
     const typed = earn.resolve(directory).view;
 
     expect(chosen(typed)).toEqual([]);
-    expect(typed.can.submit).toBe(false);
+    expect(shownEntry(typed).cta).toMatchObject({
+      _tag: "Submit",
+      disabled: true,
+    });
   });
 });
 

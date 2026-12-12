@@ -12,11 +12,6 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards.ts";
-import {
-  getConfidentialAssetToken,
-  getConfidentialChainId,
-} from "../../../domain/earn/confidential.ts";
 import { getEffectiveYieldRewardRateDetails } from "../../../domain/earn/reward-rate.ts";
 import { TronResource } from "../../../domain/earn/tron-resource.ts";
 import {
@@ -40,7 +35,6 @@ import {
 import { ProviderId, YieldId } from "../../../domain/identity/identifiers.ts";
 import { equalTokens, tokenString } from "../../../domain/token/token.ts";
 import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
-import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
 import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
 import type { ApiReadError } from "../../../queries/conventions.ts";
 import {
@@ -48,11 +42,6 @@ import {
   liveCampaignRate,
   loadedCampaignsByYield,
 } from "../../../queries/project-campaigns/project-campaigns.ts";
-import { RevealedValues } from "../../../queries/revealed-balances/revealed-balances.ts";
-import {
-  TokenPrices,
-  tokenPricesArgs,
-} from "../../../queries/token-prices/token-prices.ts";
 import {
   enrichedYieldOpportunity,
   YieldOpportunity,
@@ -62,11 +51,9 @@ import {
   yieldRoutes,
 } from "../../../services/navigation/routes.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
-import { amountSeparators } from "../../../shared/lib/amount-value.ts";
 import { capitalizeFirstLetters } from "../../../shared/lib/formatters.ts";
 import {
   formatCompactNumber,
-  formatNumber,
   formatRequiredTokenAmount,
   formatRoundedPercent,
   formatTokenAmount,
@@ -140,13 +127,15 @@ import {
   type PageCta,
 } from "../../widget-shell/views.ts";
 import {
-  getNetworkFeeNotes,
-  isHiddenTokenBalance,
-  resolveYieldEntrySubmission,
+  type YieldEntryContext,
   blockerLabel,
 } from "../../yield-entry/index.ts";
 import {
+  changeEntryBalance,
   ConfidentialEntryBalance,
+  EntryBalanceReveal,
+  entryAmountPanel,
+  yieldEntryQueries,
   SelectValidator,
   TronResourceSelection,
 } from "../../yield-entry/views.ts";
@@ -169,12 +158,9 @@ import {
 import { firstCampaignOffer } from "../model/campaign-offer.ts";
 import {
   earnEntry,
-  earnEntryPricesRequest,
-  earnEntrySimulations,
   earnTokenSelection,
   earnValidationKey,
   earnYieldSelection,
-  type EarnEntryGates,
 } from "../model/earn-page.ts";
 import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
 import {
@@ -187,19 +173,19 @@ import {
   selectValidator,
   selectYield,
   setAmount,
-  setMaxAmount,
 } from "../model/earn-selection/transitions.ts";
-import type { EarnTokenOption } from "../model/earn-selection/types.ts";
-import type { EarnSelectionView } from "../model/earn-selection/types.ts";
+import type {
+  EarnSelectionView,
+  EarnTokenOption,
+} from "../model/earn-selection/types.ts";
 import {
   formatEntryFigure,
   formatEstimatedRewards,
 } from "../model/entry-figure.ts";
 import { getYieldPercent } from "../model/yield-percent.ts";
 import { changedEarnIntent, EarnEntryKey } from "./earn-entry-key.ts";
-import { earnEntryGates } from "./earn-gates.ts";
 import { EarnPaneDetails } from "./earn-pane-details.ts";
-import { earnEntryWalletOf, type EarnQueryResults } from "./earn-reads.ts";
+import type { EarnQueryResults } from "./earn-reads.ts";
 import {
   entryStateOf,
   ownerArgs,
@@ -239,7 +225,7 @@ const EarnPageModel = Schema.Struct({
   validatorsViewMore: Schema.Boolean,
   tronOpen: Schema.Boolean,
   /** Where revealing a confidential entry token's balance stands. */
-  reveal: Schema.Literals(["idle", "revealing", "failed"]),
+  reveal: EntryBalanceReveal,
 });
 type EarnPageModel = typeof EarnPageModel.Type;
 
@@ -274,7 +260,7 @@ export const EarnPageMessage = UiSchema.TaggedEnum({
   PressedCampaignOffer: {},
   PressedRevealBalance: {},
   PressedHideBalance: {},
-  EndedReveal: { revealed: Schema.Boolean },
+  EndedReveal: { reveal: EntryBalanceReveal },
   RequestedCategory: { category: YieldCategorySchema },
 });
 const Msg = EarnPageMessage;
@@ -289,12 +275,7 @@ export const EarnPageEvents = UiSchema.TaggedEnum({
 const EarnFlowRoute = Route.union({ EarnReview: yieldRoutes.EarnReview });
 
 type GateQueries = Readonly<{
-  campaignRewards: AsyncResult.AsyncResult<
-    typeof WalletCampaignRewards.success.Type,
-    ApiReadError
-  >;
   kycStatus: KycStatusResult;
-  revealed: AsyncResult.AsyncResult<typeof RevealedValues.success.Type, never>;
   offerYields: ReadonlyArray<
     Readonly<{
       result: AsyncResult.AsyncResult<
@@ -307,7 +288,8 @@ type GateQueries = Readonly<{
 
 type Current = Readonly<{
   model: EarnPageModel;
-  queries: Partial<EarnQueryResults & GateQueries>;
+  queries: Partial<EarnQueryResults & GateQueries> &
+    YieldEntryContext["queries"];
   reads: Readonly<{
     instance: WidgetInstanceShare;
     wallet: WalletShare;
@@ -370,21 +352,25 @@ const kycOf = perContext((current) =>
   yieldKycGate(kycSubject(current), current.queries.kycStatus)
 );
 
-/** What gates and enriches the entry: campaign, standing, KYC. */
-const gatesOf = perContext((current): EarnEntryGates =>
-  earnEntryGates({
-    campaignsByYield: campaignsByYieldOf(current),
-    connected: current.reads.wallet.connection.status === "connected",
+const entryProjection = perContext((current) => {
+  const { view } = resolved(current);
+  const selected = view.selection.yield;
+  return earnEntry({
+    view,
+    submittedValidationKey: current.model.submittedValidationKey,
+    configuration: current.reads.instance.configuration,
+    wallet: current.reads.wallet,
     kyc: kycOf(current),
-    now: current.model.now,
-    positions: current.queries.positions,
-    revealed: current.queries.revealed
-      ? AsyncResult.value(current.queries.revealed).pipe(Option.getOrNull)
+    campaign: selected
+      ? yieldCampaignView(
+          campaignsByYieldOf(current),
+          selected.id,
+          current.model.now
+        )
       : null,
-    rewards: current.queries.campaignRewards,
-    yieldDto: resolved(current).view.selection.yield,
-  })
-);
+    queries: current.queries,
+  });
+});
 
 /** The earning campaigns at the presentation clock's time. */
 const earningOf = (current: Current) =>
@@ -430,42 +416,12 @@ const campaignOfferOf = (current: Current) => {
   });
 };
 
-/** What the wallet held toward the campaign, as Review's intake carries it. */
-const intakeStanding = (
-  standing: WalletCampaignStanding
-): EnterReviewIntake["campaignStanding"] =>
-  standing._tag === "Counted"
-    ? { _tag: "Counted", held: standing.held.toString(10) }
-    : standing;
-
 /** The Earn token catalog has settled: tokens to list or none to list. */
 const tokensReadyOf = (view: EarnSelectionView) =>
   !view.loading.wallet &&
   !view.loading.categories &&
   !view.loading.tokens &&
   (view.empty.tokens || view.resources.tokenOptions.items.length > 0);
-
-const entrySimulations = perContext((current) =>
-  earnEntrySimulations({
-    externalProviders:
-      current.reads.instance.configuration.externalProviders !== undefined,
-    gates: gatesOf(current),
-    view: resolved(current).view,
-    wallet: earnEntryWalletOf(current.reads.wallet),
-  })
-);
-
-/**
- * Estimates belong to the form. The flow validates its own submitted selection.
- */
-const simulationArgs = (
-  current: Current & { readonly props: { readonly review?: unknown } },
-  kind: "fee" | "reserve"
-) => {
-  if (current.props.review !== undefined) return undefined;
-  const command = entrySimulations(current)[kind];
-  return command ? { command, intent: "enter" as const } : undefined;
-};
 
 /**
  * A token sheet row: the token, its funded balance and its yields. Each
@@ -782,6 +738,7 @@ export const EarnPageNoDeps = Html.component({
     // campaign.
     campaignRewards: {
       query: WalletCampaignRewards,
+      dropPrevious: true,
       args: (current) => {
         const selectedYield = resolved(current).view.selection.yield;
         return selectedYield &&
@@ -795,43 +752,15 @@ export const EarnPageNoDeps = Html.component({
       },
     },
     kycStatus: kycStatusQuery(kycSubject),
-    // What the owner revealed of a confidential entry token's balance.
-    revealed: {
-      query: RevealedValues,
-      args: (current) => {
-        const { view } = resolved(current);
-        return isHiddenTokenBalance(
-          view.selection.yield,
-          view.selection.token?.token ?? null
-        )
-          ? {}
-          : undefined;
-      },
-    },
+    // Estimates belong to the form. Review validates its own submitted selection.
+    ...yieldEntryQueries<
+      Current & { readonly props: { readonly review?: unknown } }
+    >(entryProjection, ({ props }) => props.review === undefined),
     // The yields of the campaigns Earn may offer, in the API's order.
     offerYields: {
       queryMany: YieldOpportunity,
       args: (current) =>
         offerCandidatesOf(current).map((yieldId) => ({ yieldId })),
-    },
-    entryPrices: {
-      query: TokenPrices,
-      args: (current) => {
-        const request = earnEntryPricesRequest(resolved(current).view);
-        return request ? tokenPricesArgs(request) : undefined;
-      },
-    },
-    feeSimulation: {
-      query: ActionSimulation,
-      args: (current) => {
-        return simulationArgs(current, "fee");
-      },
-    },
-    reserveSimulation: {
-      query: ActionSimulation,
-      args: (current) => {
-        return simulationArgs(current, "reserve");
-      },
     },
   },
 }).make({
@@ -879,20 +808,19 @@ export const EarnPageNoDeps = Html.component({
         return $.evolve({ now: message.now });
       case "ChangedAmount":
         return changeIntent((intent) => setAmount(intent, message.value));
-      case "PressedMax": {
-        const amount = entryOf(current).maxAmount;
-        if (amount === null) return $.model;
-        return changeIntent((intent) =>
-          setMaxAmount(intent, amount.toString(10))
-        ).run(trackEvent("Earn page max clicked"));
-      }
+      case "PressedMax":
       case "PressedMin": {
-        const entry = entryOf(current);
-        const amount = entry.minAmount;
-        if (!entry.canFillMin || amount === null) return $.model;
+        const form = entryProjection(current).form;
+        const fill =
+          message._tag === "PressedMax" ? form.fillMax : form.fillMin;
+        if (!fill) return $.model;
         return changeIntent((intent) =>
-          setAmount(intent, amount.toString(10))
-        ).run(trackEvent("Earn page min clicked"));
+          setAmount(intent, fill.amount, fill.useMax)
+        ).run(
+          trackEvent(
+            fill.useMax ? "Earn page max clicked" : "Earn page min clicked"
+          )
+        );
       }
       case "ToggledBalancePrecision":
         return $.evolve({ balanceExpanded: !$.model.balanceExpanded });
@@ -1034,45 +962,21 @@ export const EarnPageNoDeps = Html.component({
       case "ApproachedPage":
         return $.send(PageIntentKey, message);
       case "PressedCta": {
-        const { view } = resolved(current);
-        const wallet = earnEntryWalletOf(current.reads.wallet);
-        const entry = entryOf(current);
-        const decision = resolveYieldEntrySubmission({
-          connected: wallet.connected,
-          externalProviders:
-            current.reads.instance.configuration.externalProviders !==
-            undefined,
-          isLedgerAccountPlaceholder:
-            wallet.connected && wallet.isLedgerLiveAccountPlaceholder,
-          isWalletConnecting: wallet.connecting,
-          kycBlocked: kycOf(current).blocking,
-          preparationAvailable:
-            entry.cta._tag === "Submit" && !entry.cta.disabled,
-          validationHasErrors: entry.validation.hasErrors,
-          walletScopeAvailable: wallet.connected && wallet.address !== null,
-        });
+        const decision = entryProjection(current).form.submission;
         switch (decision._tag) {
           case "Invalid":
             return $.evolve({
-              submittedValidationKey: earnValidationKey(view.selection),
+              submittedValidationKey: earnValidationKey(
+                resolved(current).view.selection
+              ),
             });
           case "StartYieldFlow": {
-            const { preparation } = entry;
-            const { network } = current.reads.wallet.connection;
-            if (!preparation || !network) return $.model;
-            const intake: EnterReviewIntake = {
-              request: preparation.command,
-              selectedToken: preparation.selectedToken,
-              network,
-              selectedProviderOption: preparation.selectedProviderOption,
-              campaignStanding: intakeStanding(
-                gatesOf(current).campaignStanding
-              ),
-            };
             return $.run(
               Router.push(
                 EarnFlowRoute,
-                EarnFlowRoute.EarnReview({ search: { intake } })
+                EarnFlowRoute.EarnReview({
+                  search: { intake: decision.intake },
+                })
               ).pipe(Command.asNoop)
             );
           }
@@ -1080,6 +984,7 @@ export const EarnPageNoDeps = Html.component({
           case "AddLedgerAccount":
           case "ConnectWallet":
           case "KycBlocked":
+          case "WrongNetwork":
           case "Unavailable":
             return $.model;
         }
@@ -1101,35 +1006,17 @@ export const EarnPageNoDeps = Html.component({
       }
       case "PressedRevealBalance":
       case "PressedHideBalance": {
-        const { view } = resolved(current);
-        const { address } = current.reads.wallet.connection;
-        const selectedYield = view.selection.yield;
-        const token = selectedYield
-          ? getConfidentialAssetToken(selectedYield)
-          : null;
-        const chainId =
-          message._tag === "PressedRevealBalance" && selectedYield
-            ? getConfidentialChainId(selectedYield)
-            : null;
-        if (!address || !token) return $.model;
-        if (message._tag === "PressedRevealBalance" && chainId === null) {
-          return $.model;
-        }
-        return $.evolve({
-          reveal: chainId === null ? "idle" : "revealing",
-        }).run(
-          ConfidentialEntryBalance.make({
-            owner: address,
-            token,
-            chainId,
-          }).pipe(Command.map((revealed) => Msg.EndedReveal({ revealed })))
+        const change = changeEntryBalance(
+          entryProjection(current).form.revealTarget,
+          message._tag === "PressedHideBalance",
+          (reveal) => Msg.EndedReveal({ reveal })
         );
+        return change
+          ? $.evolve({ reveal: change.reveal }).run(change.command)
+          : $.model;
       }
       case "EndedReveal":
-        // A hide that interrupted it ends the reveal too.
-        return $.model.reveal === "revealing"
-          ? $.evolve({ reveal: message.revealed ? "idle" : "failed" })
-          : $.model;
+        return $.evolve({ reveal: message.reveal });
       case "PressedRetry":
         return $.run(RetryEarn.make().pipe(Command.asNoop));
       case "RequestedCategory": {
@@ -1191,7 +1078,7 @@ export const EarnPageNoDeps = Html.component({
       });
     }
     const { view } = resolved(current);
-    const entry = entryOf(current);
+    const entry = entryProjection(current).form;
     const tokenSelection = earnTokenSelection({
       search: model.tokenSearch,
       view,
@@ -1295,60 +1182,9 @@ export const EarnPageNoDeps = Html.component({
       standIn: true,
     };
 
-    /** The amount's one message: an error once typed, else a warning. */
-    const amountMessage = (): Readonly<{
-      error?: string;
-      warning?: string;
-    }> => {
-      const { symbol } = entry;
-      const context =
-        entry.yieldType && isDepositYieldType(entry.yieldType)
-          ? { context: "deposit" }
-          : {};
-      const warning = entry.balanceWarning;
-      const balanceMessage = (() => {
-        if (!warning) return null;
-        if (warning._tag === "NoBalance") {
-          return t("details.amount_error.no_balance", { ...context, symbol });
-        }
-        return t("details.amount_error.balance_below_minimum", {
-          ...context,
-          amount: formatNumber(warning.minimum, locale),
-          symbol,
-        });
-      })();
-      const { errors } = entry.validation;
-      if (entry.amountValue === "") {
-        return balanceMessage ? { warning: balanceMessage } : {};
-      }
-      if (errors.stakeAmountGreaterThanAvailableAmount) {
-        return { error: t("shared.insufficient_balance") };
-      }
-      if (errors.stakeAmountGreaterThanMax && entry.stakeMaxAmount) {
-        return {
-          error: t("details.amount_error.above_maximum", {
-            amount: formatTokenAmount(entry.stakeMaxAmount, locale, "down"),
-            symbol,
-          }),
-        };
-      }
-      if (errors.stakeAmountLessThanMin) {
-        if (balanceMessage) return { error: balanceMessage };
-        if (entry.stakeMinAmount) {
-          return {
-            error: t("details.amount_error.below_minimum", {
-              amount: formatNumber(entry.stakeMinAmount, locale),
-              symbol,
-            }),
-          };
-        }
-      }
-      return {};
-    };
-
     /** The entry token beside the amount: it opens the token sheet. */
     const tokenTrigger = () => {
-      const token = entry.selectedToken;
+      const token = entry.token;
       if (!token) return null;
       const { name: _, ...logo } = tokenLogo(configuration, token);
       return PickerTrigger(h, {
@@ -1369,7 +1205,7 @@ export const EarnPageNoDeps = Html.component({
         model.sheet === "token",
         model.tokenSearch,
         tokenSheetOptions(tokenSelection.filtered, configuration, translator),
-        entry.selectedToken ? tokenString(entry.selectedToken) : undefined,
+        entry.token ? tokenString(entry.token) : undefined,
         t
       );
 
@@ -1381,48 +1217,6 @@ export const EarnPageNoDeps = Html.component({
 
     const amountSection = () => {
       if (entry.appLoading || tokenSelection.isLoading) return amountSkeleton();
-      const { symbol } = entry;
-      const available = entry.selectedTokenAvailableAmount;
-      const revealLabel = () => {
-        if (model.reveal === "revealing") {
-          return t("shared.confidential.revealing");
-        }
-        if (model.reveal === "failed") return t("shared.confidential.retry");
-        return t("shared.confidential.reveal_short");
-      };
-      // A confidential balance shows masked until its owner reveals it.
-      const hiddenBalance = entry.hiddenTokenBalance && {
-        short: t("shared.confidential.masked_amount", { symbol }),
-        action: {
-          label: revealLabel(),
-          onPress: Msg.PressedRevealBalance(),
-          disabled: model.reveal === "revealing",
-        },
-      };
-      const shownBalance = available && {
-        short: `${formatTokenAmount(available.amount, locale, "down")} ${available.symbol} ${t("shared.available")}`,
-        // Zerion fills in the maximum from a tap on the balance.
-        ...(earnPresentation.zerion &&
-        entry.canFillMax &&
-        !entry.maxFillsNothing
-          ? { fill: { label: t("shared.max"), onPress: Msg.PressedMax() } }
-          : {
-              full: {
-                text: `${formatNumber(available.amount, locale)} ${available.symbol} ${t("shared.available")}`,
-                expanded: model.balanceExpanded,
-                onToggle: Msg.ToggledBalancePrecision(),
-              },
-            }),
-        ...(entry.revealedTokenBalance
-          ? {
-              action: {
-                label: t("shared.confidential.hide_short"),
-                onPress: Msg.PressedHideBalance(),
-              },
-            }
-          : {}),
-      };
-      const balance = hiddenBalance || shownBalance;
       return AmountPanel(h, {
         key: "amount",
         shrink: !configuration.disableResizingInputFontSize,
@@ -1434,47 +1228,21 @@ export const EarnPageNoDeps = Html.component({
         label: entry.selectedStake
           ? getYieldTypeLabels(entry.selectedStake, t).title
           : t("shared.amount"),
-        value: entry.amountValue,
         onChange: (value) => Msg.ChangedAmount({ value }),
-        separators: amountSeparators(locale),
-        pasteError: t("shared.amount_paste_error"),
         token: tokenTrigger(),
         fiatValue: fiatValue(),
-        balance: balance ?? undefined,
-        minimum:
-          entry.stakeMinAmount === null
-            ? undefined
-            : {
-                text: `${t("shared.min")} ${formatNumber(entry.stakeMinAmount, locale)} ${symbol}`,
-                // A minimum the balance can fund fills itself in.
-                fill: entry.canFillMin
-                  ? {
-                      label: t("shared.fill_minimum"),
-                      onPress: Msg.PressedMin(),
-                    }
-                  : undefined,
-              },
-        limits:
-          entry.stakeMaxAmount === null
-            ? undefined
-            : `${t("shared.max")} ${formatTokenAmount(entry.stakeMaxAmount, locale, "down")} ${symbol}`,
-        ...amountMessage(),
-        invalid:
-          entry.validation.submitted &&
-          entry.validation.errors.stakeAmountIsZero,
-        max: entry.canFillMax
-          ? {
-              label: t("shared.max"),
-              onPress: Msg.PressedMax(),
-              // Nothing to fill, such as from an empty balance.
-              disabled: entry.maxFillsNothing,
-            }
-          : undefined,
-        notes: getNetworkFeeNotes({
-          fee: entry.networkFee,
-          locale,
-          maxGasReserve: entry.maxGasReserveNote,
-          t,
+        ...entryAmountPanel<typeof Msg.Type>({
+          entry,
+          translator,
+          reveal: model.reveal,
+          expanded: model.balanceExpanded,
+          fillFromBalance: earnPresentation.zerion,
+          warnBeforeTyping: true,
+          onMax: Msg.PressedMax(),
+          onMin: Msg.PressedMin(),
+          onToggle: Msg.ToggledBalancePrecision(),
+          onReveal: Msg.PressedRevealBalance(),
+          onHide: Msg.PressedHideBalance(),
         }),
         testIds: {
           root: "stake-token-section",
@@ -1591,17 +1359,17 @@ export const EarnPageNoDeps = Html.component({
       const hasAmount =
         entry.amountEntered &&
         !entry.validation.hasErrors &&
-        entry.stakeAmount.isGreaterThan(0);
+        entry.amount.isGreaterThan(0);
       // A receipt token is not the principal. Without a conversion rate or
       // with a different input, name the token but never assume a 1:1 trade.
       const output =
         outputToken &&
         hasAmount &&
-        entry.selectedToken &&
-        equalTokens(entry.selectedToken, selected.token) &&
+        entry.token &&
+        equalTokens(entry.token, selected.token) &&
         hasYieldBearingOutputToken(selected) &&
         !selected.mechanics.fee?.deposit?.isGreaterThan(0)
-          ? getYieldOutputAmount(selected, entry.stakeAmount)
+          ? getYieldOutputAmount(selected, entry.amount)
           : null;
       const outputFigure = output
         ? `≈ ${formatEntryFigure({
@@ -1699,7 +1467,7 @@ export const EarnPageNoDeps = Html.component({
             )
           ),
         holdings &&
-          entry.selectedToken &&
+          entry.token &&
           YieldImpact(h, {
             action: {
               kind: "earn",
@@ -1707,9 +1475,9 @@ export const EarnPageNoDeps = Html.component({
               campaign: campaign !== null,
               addedYearly: entry.estimatedRewards?.yearly ?? null,
             },
-            amount: hasAmount && !positions?.waiting ? entry.stakeAmount : null,
+            amount: hasAmount && !positions?.waiting ? entry.amount : null,
             balances: position?.balances ?? [],
-            token: entry.selectedToken,
+            token: entry.token,
             translator,
             yieldDto: selected,
           }),
@@ -1836,7 +1604,7 @@ export const EarnPageNoDeps = Html.component({
           ? blockerLabel(entry.cta.blocker, entry.symbol, t)
           : getYieldTypeLabels(entry.selectedStake, t).cta,
         onIntent:
-          entry.preparation && !entry.validation.hasErrors
+          entry.submission._tag === "StartYieldFlow"
             ? Msg.ApproachedPage({ page: "YieldFlow" })
             : undefined,
         onPress: Msg.PressedCta(),
@@ -2277,7 +2045,7 @@ export const EarnPageNoDeps = Html.component({
           view.loading.yields,
         now: model.now,
         selectedStake: entry.selectedStake,
-        selectedToken: entry.selectedToken,
+        selectedToken: entry.token,
         selectedValidators: [...entry.selectedValidators.values()],
         translator,
       });
@@ -2480,43 +2248,9 @@ const providerOptionsOf = (current: Current) => {
   return {
     items,
     canSelect: items.length > 1,
-    selected: view.form.providerOption,
+    selected: entryProjection(current).form.selectedProviderOption,
   };
 };
-
-/** The entry as the page shows it, from its state and reads. */
-const entryOf = perContext((current) => {
-  const { view } = resolved(current);
-  const { queries } = current;
-  const { configuration } = current.reads.instance;
-  const targets = entrySimulations(current);
-  const simulation = (
-    command: unknown,
-    result: EarnQueryResults["feeSimulation"] | undefined
-  ) => {
-    if (!command || result === undefined) {
-      return { pending: false, simulation: null };
-    }
-    const value = AsyncResult.value(result).pipe(Option.getOrNull);
-    return {
-      pending: value === null && !AsyncResult.isFailure(result),
-      simulation: value,
-    };
-  };
-  return earnEntry({
-    externalProviders: configuration.externalProviders !== undefined,
-    fee: simulation(targets.fee, queries.feeSimulation),
-    gates: gatesOf(current),
-    hideGasFee: configuration.hideGasFee,
-    prices: queries.entryPrices
-      ? AsyncResult.value(queries.entryPrices).pipe(Option.getOrNull)
-      : null,
-    reserve: simulation(targets.reserve, queries.reserveSimulation),
-    submittedValidationKey: current.model.submittedValidationKey,
-    view,
-    wallet: earnEntryWalletOf(current.reads.wallet),
-  });
-});
 
 /** The Earn page with its Commands. */
 export const EarnPage = Component.provide(EarnPageNoDeps, [

@@ -219,6 +219,7 @@ export const positionDetailsQueries = {
   },
   campaignRewards: {
     query: WalletCampaignRewards,
+    dropPrevious: true,
     args: ({
       props,
       model,

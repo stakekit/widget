@@ -11,21 +11,15 @@ import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
 import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
 import { sameTokenContract, type Token } from "../../../domain/token/token.ts";
 
-/** The API cannot read a confidential asset's balance; the owner reveals it. */
-export const isHiddenTokenBalance = (
+/** Only an owner can reveal this wrapper's balance. Its underlying prices it 1:1. */
+export const confidentialEntryUnderlying = (
   yieldDto: EarnYieldWithProvider | null,
   token: Token | null
 ) => {
-  const asset = yieldDto ? getConfidentialAssetToken(yieldDto) : null;
-  return Boolean(asset && token && sameTokenContract(asset, token));
+  if (!yieldDto || !token) return null;
+  const asset = getConfidentialAssetToken(yieldDto);
+  return asset && sameTokenContract(asset, token) ? yieldDto.token : null;
 };
-
-/** Confidential wrappers are unpriced; they convert 1:1 with the underlying. */
-export const getYieldEntryPriceToken = (
-  yieldDto: EarnYieldWithProvider | null,
-  token: Token | null
-) =>
-  yieldDto && isHiddenTokenBalance(yieldDto, token) ? yieldDto.token : token;
 
 type YieldEntryTokenBalance = Readonly<{
   readonly availableAmount: BigNumber | null;
@@ -35,12 +29,12 @@ type YieldEntryTokenBalance = Readonly<{
   readonly revealedTokenBalance: boolean;
 }>;
 
-export type YieldEntryTokenBalanceInput = Readonly<{
+type YieldEntryTokenBalanceInput = Readonly<{
   readonly owner: WalletAddress | null;
   /** Balance the API reports for a non-confidential token. */
   readonly publicAmount: BigNumber | null;
   readonly token: Token | null;
-  readonly yield: EarnYieldWithProvider | null;
+  readonly confidential: boolean;
 }>;
 
 // Unrevealed balances stay unknown so an over-balance transfer cannot clamp to zero.
@@ -49,11 +43,11 @@ export const resolveYieldEntryTokenBalance = ({
   publicAmount,
   token,
   values,
-  yield: yieldDto,
+  confidential,
 }: YieldEntryTokenBalanceInput & {
   readonly values: RevealedBalances | null;
 }): YieldEntryTokenBalance => {
-  if (!token || !isHiddenTokenBalance(yieldDto, token)) {
+  if (!token || !confidential) {
     return {
       availableAmount: publicAmount,
       hiddenTokenBalance: false,

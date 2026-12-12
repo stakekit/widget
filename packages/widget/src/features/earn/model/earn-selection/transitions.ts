@@ -138,20 +138,11 @@ export const selectTronResource = (
 
 export const setAmount = (
   intent: EarnEntryIntent,
-  stakeAmount: string
+  stakeAmount: string,
+  useMaxAmount = false
 ): EarnEntryIntent => ({
   ...intent,
   amountTouched: true,
   stakeAmount,
-  useMaxAmount: false,
-});
-
-export const setMaxAmount = (
-  intent: EarnEntryIntent,
-  stakeAmount: string
-): EarnEntryIntent => ({
-  ...intent,
-  amountTouched: true,
-  stakeAmount,
-  useMaxAmount: true,
+  useMaxAmount,
 });

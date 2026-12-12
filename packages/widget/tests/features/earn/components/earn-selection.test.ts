@@ -109,7 +109,10 @@ describe("Earn selection", () => {
     );
 
     expect(tokenList(view).map(({ amount }) => amount)).toEqual([null, null]);
-    expect(view.can.submit).toBe(false);
+    expect(shownEntry(view).cta).toMatchObject({
+      _tag: "Submit",
+      disabled: true,
+    });
     expect(view.blockingFailure).toBe(false);
     expect(reads.tokenCatalog).toEqual({ network: "ethereum", category: null });
   });
@@ -433,13 +436,12 @@ describe("Earn selection", () => {
     earn.change((intent) => setAmount(intent, "5"));
     const { view } = earn.resolve(confidential);
 
-    expect(view.can.submit).toBe(true);
-    expect(
-      shownEntry(view, {
-        prices: pricesOf({ USDC: 1 }, [cUsdc, confidentialYield.token]),
-        wallet: sepoliaWallet,
-      }).priceUsd?.toFixed()
-    ).toBe("5");
+    const entry = shownEntry(view, {
+      prices: pricesOf({ USDC: 1 }, [cUsdc, confidentialYield.token]),
+      wallet: sepoliaWallet,
+    });
+    expect(entry.submission._tag).toBe("StartYieldFlow");
+    expect(entry.priceUsd?.toFixed()).toBe("5");
   });
 
   it("fills the balance of a yield that takes all of it", () => {
@@ -471,8 +473,10 @@ describe("Earn selection", () => {
       balances: [{ token: eth, amount: "10" }],
     });
 
-    expect(view.can.submit).toBe(true);
-    expect(view.form).toMatchObject({ stakeAmount: "10", useMaxAmount: true });
+    expect(shownEntry(view).submission).toMatchObject({
+      _tag: "StartYieldFlow",
+      intake: { request: { arguments: { amount: "10", useMaxAmount: true } } },
+    });
   });
 
   it("neither ranks nor defaults to a dust balance", () => {
@@ -512,19 +516,20 @@ describe("Earn selection", () => {
       earn.change((intent) => selectToken(intent, tokenString(eth)));
       const { view } = earn.resolve(api({ balances }));
       expect(view.selection.token?.token).toEqual(eth);
-      return shownEntry(view).selectedTokenAvailableAmount;
+      return shownEntry(view);
     };
 
     it("shows a zero amount when the scan succeeded without the token", () => {
       const available = availableOnEth([{ token: usdc, amount: "5" }]);
 
-      expect(available?.amount.toString(10)).toBe("0");
-      expect(available?.symbol).toBe("ETH");
+      expect(available.availableAmount?.toString(10)).toBe("0");
+      expect(available.symbol).toBe("ETH");
     });
 
     it("hides the available amount when the scan failed", () => {
       expect(
         availableOnEth(AsyncResult.fail(unreachable("token-balances-scan")))
+          .availableAmount
       ).toBeNull();
     });
   });
@@ -574,7 +579,7 @@ describe("Earn selection", () => {
         offering(providerOptionsYield(["P2P"], true))
       );
 
-      expect(view.form.providerOption).toBe("P2P");
+      expect(shownEntry(view).selectedProviderOption).toBe("P2P");
     });
 
     it("leaves optional options to the user's choice", () => {
@@ -582,15 +587,17 @@ describe("Earn selection", () => {
       const options = offering(
         providerOptionsYield(["unlisted-operator", "P2P"], false)
       );
-      expect(earn.resolve(options).view.form.providerOption).toBeNull();
+      expect(
+        shownEntry(earn.resolve(options).view).selectedProviderOption
+      ).toBeNull();
 
       earn.change((intent) =>
         selectProviderOption(intent, ProviderOption.make("unlisted-operator"))
       );
 
-      expect(earn.resolve(options).view.form.providerOption).toBe(
-        "unlisted-operator"
-      );
+      expect(
+        shownEntry(earn.resolve(options).view).selectedProviderOption
+      ).toBe("unlisted-operator");
     });
   });
 
@@ -657,7 +664,10 @@ describe("Earn selection", () => {
         yieldId: largeMinimumYield.id,
       });
       expect(view.form.stakeAmount).toBe("");
-      expect(view.can.submit).toBe(false);
+      expect(shownEntry(view).cta).toMatchObject({
+        _tag: "Submit",
+        disabled: true,
+      });
     });
 
     it.each([

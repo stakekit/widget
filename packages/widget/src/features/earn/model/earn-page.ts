@@ -1,43 +1,20 @@
-import type { ActionSimulation } from "../../../domain/earn/action-models.ts";
-import type { WalletCampaignStanding } from "../../../domain/earn/campaign-rewards.ts";
 import { pinCampaignYields } from "../../../domain/earn/campaign.ts";
-import type { RevealedBalances } from "../../../domain/earn/confidential-balance.ts";
 import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { sortYields, type YieldSort } from "../../../domain/earn/yield-sort.ts";
 import {
-  getExtendedYieldType,
-  getTokensPricesRequest,
   getYieldCategory,
   getYieldRewardTokens,
-  isBittensorStaking,
 } from "../../../domain/earn/yield.ts";
-import { exactDecimal } from "../../../domain/finance/exact.ts";
-import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
-import type { Prices } from "../../../domain/finance/prices.ts";
-import type {
-  WalletAddress,
-  YieldId,
-} from "../../../domain/identity/identifiers.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import { hasActivePositionForYield } from "../../../domain/portfolio/positions.ts";
 import { tokenString } from "../../../domain/token/token.ts";
-import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
-import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
 import { compositeKey } from "../../../shared/lib/composite-key.ts";
-import type { YieldCampaignView } from "../../campaigns/index.ts";
 import {
-  getMaxGasReserve,
-  getMaxGasReserveNote,
-  getNetworkFeeEstimate,
-  getYieldEntryPriceToken,
-  getYieldEntrySimulations,
   projectYieldEntry,
-  resolveYieldEntryTokenBalance,
-  type YieldEntryProjectionInput,
-  type YieldEntryReadiness,
+  type YieldEntryContext,
 } from "../../yield-entry/index.ts";
-import { resolveYieldSummaryView } from "../../yield-summary/index.ts";
 import type {
   EarnSelection,
   EarnSelectionView,
@@ -175,296 +152,45 @@ export const earnValidationKey = (selection: EarnSelection): string =>
     selection.token ? tokenString(selection.token.token) : null,
   ]);
 
-/** The wallet as the Earn form's entry reads it. */
-export type EarnEntryWallet = Readonly<{
-  connected: boolean;
-  connecting: boolean;
-  ready: boolean;
-  isLedgerLive: boolean;
-  isLedgerLiveAccountPlaceholder: boolean;
-  address: WalletAddress | null;
-  additionalAddresses: AdditionalAddresses | null;
-}>;
-
-/** An estimate: null while there is none, pending while one loads. */
-type SimulationRead = Readonly<{
-  pending: boolean;
-  simulation: ActionSimulation | null;
-}>;
-
-/**
- * Whether the Earn page can present yet: a token is selected, the wallets
- * have started and none is connecting.
- */
-const earnAppLoading = (view: EarnSelectionView, wallet: EarnEntryWallet) =>
-  !view.selection.token || !wallet.ready || wallet.connecting;
-
-/**
- * What gates and enriches the entry beyond its selection: the selected
- * yield's campaign and the wallet's standing in it, the KYC gate, and the
- * confidential balances the owner revealed.
- */
-export type EarnEntryGates = Readonly<{
-  campaign: YieldCampaignView | null;
-  campaignStanding: WalletCampaignStanding;
-  kyc: Readonly<{ blocking: boolean; loading: boolean }>;
-  revealed: RevealedBalances | null;
-}>;
-
-/** What the entry needs besides the selection, before its estimates. */
-const entryProjectionInput = ({
-  externalProviders,
-  gates,
-  view,
-  wallet,
-}: {
-  readonly externalProviders: boolean;
-  readonly gates: EarnEntryGates;
-  readonly view: EarnSelectionView;
-  readonly wallet: EarnEntryWallet;
-}): YieldEntryProjectionInput => {
-  const selectedYield = view.selection.yield;
-  const selectedToken = view.selection.token?.token ?? null;
-  const tokenOption = view.selection.token;
-  const balance = resolveYieldEntryTokenBalance({
-    owner: wallet.address,
-    publicAmount:
-      tokenOption && tokenOption.amount !== null
-        ? exactDecimal(tokenOption.amount)
-        : null,
-    token: selectedToken,
-    values: gates.revealed,
-    yield: selectedYield,
-  });
-  const appLoading = earnAppLoading(view, wallet);
-  const isFetching =
-    view.loading.positions ||
-    view.resources.tokenOptions.waiting ||
-    view.resources.yields.waiting;
-  const readiness = ((): YieldEntryReadiness => {
-    if (view.empty.yields) return { _tag: "Blocked" };
-    if (appLoading) return { _tag: "Loading" };
-    if (isFetching) return { _tag: "Refreshing" };
-    if (!view.can.submit) return { _tag: "Blocked" };
-    return { _tag: "Ready" };
-  })();
-  const connected = wallet.connected;
-  return {
-    amountInitialization: "PreserveIntent",
-    availableAmount: balance.availableAmount,
-    campaign: gates.campaign,
-    campaignStanding: gates.campaignStanding,
-    connected,
-    entry: {
-      amount: fromAmountValue(view.form.stakeAmount),
-      selectedProviderOption: view.form.providerOption,
-      token: selectedToken,
-      tronResource: view.form.tronResource,
-      useMaxAmount: view.form.useMaxAmount,
-      validators: new Map(
-        view.selection.validators.map((validator) => [validator.key, validator])
-      ),
-      yield: selectedYield,
-    },
-    externalProviders,
-    hasNoYields: view.empty.yields,
-    isKycBlocking: gates.kyc.blocking,
-    isKycLoading: gates.kyc.loading,
-    isLedgerAccountPlaceholder:
-      connected && wallet.isLedgerLiveAccountPlaceholder,
-    providers: resolveYieldSummaryView({
-      validators: view.selection.validators,
-      yield: selectedYield,
-    }).providers,
-    readiness,
-    selectedYieldHasActivePosition: selectedYield
-      ? hasActivePositionForYield(
-          view.resources.positions.data,
-          selectedYield.id
-        )
-      : false,
-    validateAmount: connected && view.form.amountTouched,
-    wallet: {
-      additionalAddresses: connected ? wallet.additionalAddresses : null,
-      address: connected ? wallet.address : null,
-      isLedgerLive: wallet.isLedgerLive,
-    },
-  };
-};
-
-/**
- * What the entry asks the API to estimate: the fee of the amount as it
- * stands, and the gas Max must leave of a gas token balance.
- */
-export const earnEntrySimulations = (input: {
-  readonly externalProviders: boolean;
-  readonly gates: EarnEntryGates;
-  readonly view: EarnSelectionView;
-  readonly wallet: EarnEntryWallet;
-}) => getYieldEntrySimulations(entryProjectionInput(input));
-
-/** The prices request of the selected yield's tokens; null without one. */
-export const earnEntryPricesRequest = (view: EarnSelectionView) => {
-  const selectedYield = view.selection.yield;
-  return getTokensPricesRequest({
-    token: getYieldEntryPriceToken(
-      selectedYield,
-      view.selection.token?.token ?? null
-    ),
-    yieldDto: selectedYield,
-  });
-};
-
-/**
- * The Earn form's entry as the page shows it: the amount's limits, fills and
- * validation, the call to action, the network fee and the estimated rewards.
- */
+/** Earn retains the user's amount and validator choices across reads. */
 export const earnEntry = ({
-  externalProviders,
-  fee,
-  gates,
-  hideGasFee,
-  prices,
-  reserve,
-  submittedValidationKey,
   view,
-  wallet,
-}: {
-  readonly externalProviders: boolean;
-  readonly fee: SimulationRead;
-  readonly gates: EarnEntryGates;
-  readonly hideGasFee: boolean;
-  /** The prices of the selected yield's tokens. */
-  readonly prices: Prices | null;
-  readonly reserve: SimulationRead;
-  /** The selection whose submit last failed validation, if any. */
-  readonly submittedValidationKey: string | null;
-  readonly view: EarnSelectionView;
-  readonly wallet: EarnEntryWallet;
-}) => {
-  const input = entryProjectionInput({
-    externalProviders,
-    gates,
-    view,
-    wallet,
+  submittedValidationKey,
+  ...context
+}: YieldEntryContext &
+  Readonly<{
+    view: EarnSelectionView;
+    submittedValidationKey: string | null;
+  }>) => {
+  const { selection, form, resources } = view;
+  const readiness = (() => {
+    if (view.empty.yields) return "Empty";
+    if (
+      view.loading.positions ||
+      resources.tokenOptions.waiting ||
+      resources.yields.waiting
+    ) {
+      return "Refreshing";
+    }
+    return view.can.enter ? "Ready" : "Ineligible";
+  })();
+  return projectYieldEntry({
+    ...context,
+    readiness,
+    selectedYieldHasActivePosition:
+      selection.yield !== null &&
+      hasActivePositionForYield(resources.positions.data, selection.yield.id),
+    publicAmount: selection.token?.amount ?? null,
+    amount: form.stakeAmount,
+    validateAmount: form.amountTouched,
+    submitted:
+      submittedValidationKey !== null &&
+      submittedValidationKey === earnValidationKey(selection),
+    selectedProviderOption: form.selectedProviderOption,
+    token: selection.token?.token ?? null,
+    tronResource: form.tronResource,
+    useMaxAmount: form.useMaxAmount,
+    validators: selection.validators,
+    yield: selection.yield,
   });
-  const selectedYield = input.entry.yield;
-  const selectedToken = input.entry.token;
-  const gasReserve = getMaxGasReserve({
-    simulation: reserve.simulation,
-    stakeToken: selectedToken,
-    yieldDto: selectedYield,
-  });
-  const projection = projectYieldEntry({
-    gasReserve,
-    input,
-    submitted: submittedValidationKey === earnValidationKey(view.selection),
-  });
-  const { errors } = projection.validation;
-  // An amount that cannot be used says so; its fee would only add noise.
-  const amountUsable =
-    !errors.stakeAmountGreaterThanAvailableAmount &&
-    !errors.stakeAmountGreaterThanMax &&
-    !errors.stakeAmountLessThanMin;
-  const balance = resolveYieldEntryTokenBalance({
-    owner: wallet.address,
-    publicAmount:
-      view.selection.token && view.selection.token.amount !== null
-        ? exactDecimal(view.selection.token.amount)
-        : null,
-    token: selectedToken,
-    values: gates.revealed,
-    yield: selectedYield,
-  });
-  const priceToken = getYieldEntryPriceToken(selectedYield, selectedToken);
-  const symbol = selectedToken?.symbol ?? "";
-  const summary = resolveYieldSummaryView({
-    validators: view.selection.validators,
-    yield: selectedYield,
-  });
-  const validators = view.selection.validators;
-  return {
-    /** The user entered an amount, or the yield forces the balance. */
-    amountEntered: view.form.amountTouched,
-    /** The amount as typed, a decimal string; `""` for none. */
-    amountValue: view.form.stakeAmount,
-    appLoading: input.readiness._tag === "Loading",
-    /** Why the balance cannot fund any entry, known before typing. */
-    balanceWarning: projection.balanceWarning,
-    // A hidden balance has no known maximum yet; a gas token one waits for
-    // the gas Max must leave.
-    canFillMax: !balance.hiddenTokenBalance && projection.maxAmount !== null,
-    /** Max has nothing to fill, such as a balance the gas would use up. */
-    maxFillsNothing: projection.maxAmount?.isZero() ?? false,
-    maxAmount: projection.maxAmount,
-    /** Min fills in a minimum the balance can fund. */
-    canFillMin: projection.canFillMin,
-    /** What the amount means for the yield's earning Campaign. */
-    campaignNotice: projection.campaignNotice,
-    minAmount: projection.minAmount,
-    connected: input.connected,
-    cta: projection.cta,
-    estimatedRewards: projection.estimatedRewards,
-    hiddenTokenBalance: balance.hiddenTokenBalance,
-    /** A confidential balance the owner revealed and may hide again. */
-    revealedTokenBalance: balance.revealedTokenBalance,
-    /** The action the entry submits, once it can be prepared. */
-    preparation: projection.preparation,
-    maxGasReserveNote: projection.constraints.forceMax
-      ? null
-      : getMaxGasReserveNote({
-          availableAmount: input.availableAmount,
-          hidden: hideGasFee,
-          maximum: projection.constraints.maximum,
-          reserve: gasReserve,
-          reservePending: reserve.pending,
-          stakeToken: selectedToken,
-          yieldDto: selectedYield,
-        }),
-    networkFee: getNetworkFeeEstimate({
-      connected: input.connected,
-      hidden: hideGasFee,
-      pending: amountUsable && fee.pending,
-      prices,
-      simulation: amountUsable ? fee.simulation : null,
-    }),
-    priceUsd:
-      prices && priceToken && selectedYield
-        ? getTokenPriceInUSD({
-            amount: projection.amount,
-            baseToken: selectedYield.token,
-            pricePerShare: null,
-            prices,
-            token: priceToken,
-          })
-        : null,
-    providers: summary.providers,
-    rewardToken: summary.rewardToken,
-    rewardsTokenSymbol:
-      selectedYield && isBittensorStaking(selectedYield.id)
-        ? (validators[0]?.subnet?.tokenSymbol ?? symbol)
-        : symbol,
-    selectedStake: selectedYield,
-    selectedToken,
-    selectedTokenAvailableAmount:
-      input.availableAmount === null
-        ? null
-        : { amount: input.availableAmount, symbol },
-    selectedValidators: input.entry.validators,
-    stakeAmount: projection.amount,
-    // The maximum the amount is told to stay under, unless it is the balance.
-    stakeMaxAmount:
-      selectedYield &&
-      projection.constraints.maximum &&
-      !projection.constraints.forceMax
-        ? projection.constraints.allowedMaximum
-        : null,
-    // The minimum as the token can hold it: what Min fills in and the limit
-    // the amount is told to reach.
-    stakeMinAmount: selectedYield ? projection.minAmount : null,
-    symbol,
-    tronResource: view.form.tronResource,
-    validation: projection.validation,
-    yieldType: selectedYield ? getExtendedYieldType(selectedYield) : null,
-  } as const;
 };

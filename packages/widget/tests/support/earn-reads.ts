@@ -304,29 +304,14 @@ export const shownEntry = (
   }: Readonly<{ prices?: Prices | null; wallet?: NormalizedWalletState }> = {}
 ) =>
   earnEntry({
-    externalProviders: false,
-    fee: { pending: false, simulation: null },
-    gates: {
-      campaign: null,
-      campaignStanding: { _tag: "Unknown" },
-      kyc: { blocking: false, loading: false },
-      revealed: null,
-    },
-    hideGasFee: false,
-    prices,
-    reserve: { pending: false, simulation: null },
+    configuration: { hideGasFee: false },
+    queries: prices ? { entryPrices: AsyncResult.success(prices) } : {},
+    kyc: { blocking: false, loading: false },
+    campaign: null,
     submittedValidationKey: null,
     view,
-    wallet: {
-      ready: true,
-      connected: wallet.status === "connected",
-      connecting: false,
-      isLedgerLive: false,
-      isLedgerLiveAccountPlaceholder: false,
-      address: wallet.status === "connected" ? wallet.address : null,
-      additionalAddresses: null,
-    },
-  });
+    wallet: walletShare(wallet),
+  }).form;
 
 /**
  * Earn's selection as the Earn page resolves it for `host`, with the wallet

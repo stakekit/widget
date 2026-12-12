@@ -1,6 +1,5 @@
 import { Option, Schema } from "effect";
 
-import { getConfidentialAssetToken } from "../../../../domain/earn/confidential.ts";
 import type { YieldCategory } from "../../../../domain/earn/contract.ts";
 import {
   orderYieldsByProvider,
@@ -12,17 +11,13 @@ import {
   isDisplayOnlyYield,
 } from "../../../../domain/earn/yield.ts";
 import { YieldId } from "../../../../domain/identity/identifiers.ts";
-import {
-  equalTokens,
-  hostTokenKey,
-  sameTokenContract,
-} from "../../../../domain/token/token.ts";
+import { equalTokens, hostTokenKey } from "../../../../domain/token/token.ts";
 import {
   type Presentable,
   toPresentable,
 } from "../../../../shared/effect/async-result.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
-import { canSubmitEarnForm, resolveForm } from "./form.ts";
+import { confidentialEntryUnderlying } from "../../../yield-entry/index.ts";
 import { findReachableDefaultToken, resolveToken } from "./token.ts";
 import type {
   EarnCatalogError,
@@ -404,27 +399,15 @@ export const resolveEarnView = ({
   const validatorInput = observations.validators;
   const validatorOptions =
     validatorInput._tag === "enabled" ? validatorInput.options : [];
-  const confidentialAsset = getConfidentialAssetToken(selectedYield);
   // Unknown to the API (not zero); checked at review.
-  const hiddenTokenBalance =
-    confidentialAsset !== null &&
-    sameTokenContract(confidentialAsset, selectedToken.token);
-  const selectionToken = hiddenTokenBalance
+  const selectionToken = confidentialEntryUnderlying(
+    selectedYield,
+    selectedToken.token
+  )
     ? { ...selectedToken, amount: null }
     : selectedToken;
-  const availableAmount =
-    entry.walletScope && selectionToken.amount !== null
-      ? selectionToken.amount
-      : null;
-  const form = resolveForm({
-    availableAmount,
-    intent,
-    positionsData,
-    selectedYield,
-  });
   const validatorFacts: EarnViewFacts = {
     ...yieldFacts,
-    form,
     resources: {
       ...yieldFacts.resources,
       validators:
@@ -484,16 +467,9 @@ export const resolveEarnView = ({
     ...validatorFacts,
     can: {
       selectValidator: validatorInput._tag === "enabled",
-      submit:
+      enter:
         entry.walletScope !== null &&
-        (availableAmount !== null || hiddenTokenBalance) &&
-        (validatorInput._tag === "disabled" || selectedValidators.length > 0) &&
-        canSubmitEarnForm({
-          availableAmount,
-          form,
-          positionsData,
-          selectedYield,
-        }),
+        (validatorInput._tag === "disabled" || selectedValidators.length > 0),
     },
     empty: { ...validatorFacts.empty, validators: validatorsEmpty },
     intent,

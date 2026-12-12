@@ -1,5 +1,5 @@
-import BigNumber from "bignumber.js";
 import { HashMap, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
 import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
@@ -9,7 +9,6 @@ import {
 } from "../../../../src/domain/earn/confidential-balance.ts";
 import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
 import { TokenBalance } from "../../../../src/domain/finance/models.ts";
-import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
 import { Token } from "../../../../src/domain/token/token.ts";
 import {
   emptyPositionEnterForm,
@@ -25,16 +24,13 @@ import {
   yieldApiYieldFixture,
   yieldBalanceFixture,
 } from "../../../fixtures/index.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
-const address = Schema.decodeSync(WalletAddress)(
-  "0x1234567890123456789012345678901234567890"
-);
+const { address } = connectedWallet();
 const { cUsdc, usdc } = confidentialFixture;
 // The live API lists both the underlying and its confidential wrapper.
 const vault = confidentialYieldFixture({ inputTokens: [usdc, cUsdc] });
 const wrapper = Schema.decodeSync(Token)(cUsdc);
-
-const noFee = { pending: false, simulation: null };
 
 /** The entry as a connected wallet's position page shows it. */
 const enterOf = ({
@@ -56,54 +52,45 @@ const enterOf = ({
     form: { ...emptyPositionEnterForm, ...form },
     tokenBalances:
       tokenBalances === null
-        ? null
-        : Schema.decodeUnknownSync(Schema.Array(TokenBalance))(tokenBalances),
-    revealed,
-    wallet: {
-      ready: true,
-      connected: true,
-      connecting: false,
-      isLedgerLive: false,
-      isLedgerLiveAccountPlaceholder: false,
-      address,
-      additionalAddresses: null,
-    },
-    externalProviders: false,
+        ? AsyncResult.initial(true)
+        : AsyncResult.success(
+            Schema.decodeUnknownSync(Schema.Array(TokenBalance))(tokenBalances)
+          ),
+    queries: revealed ? { revealed: AsyncResult.success(revealed) } : {},
+    wallet: walletShare({
+      ...connectedWallet(),
+      network:
+        integration.network === "ethereum-sepolia"
+          ? "ethereum-sepolia"
+          : "ethereum",
+    }),
+    configuration: { hideGasFee: true },
     kyc: { blocking: false, loading: false },
     campaign: null,
-    campaignStanding: { _tag: "Counted", held: new BigNumber(0) },
   };
-  return {
-    input,
-    view: positionEnter({
-      ...input,
-      fee: noFee,
-      hideGasFee: true,
-      prices: null,
-      reserve: noFee,
-    }),
-  };
+  const { entry, tokenOptions } = positionEnter(input);
+  return { view: entry.form, tokenOptions };
 };
 
 describe("Position entry token", () => {
   it("keeps the yield token, with no picker, when the yield accepts only it", () => {
     const integration = yieldApiYieldFixture();
-    const { view } = enterOf({ integration });
+    const { view, tokenOptions } = enterOf({ integration });
 
     expect(view.token.symbol).toBe(integration.token.symbol);
-    expect(view.tokenSelectable).toBe(false);
-    expect(view.tokenOptions).toMatchObject([
+    expect(tokenOptions).toHaveLength(1);
+    expect(tokenOptions).toMatchObject([
       { selected: true, token: { symbol: "ETH" } },
     ]);
   });
 
   it("offers the confidential wrapper beside the yield token, its balance hidden", () => {
-    const { view } = enterOf({ integration: vault });
+    const { view, tokenOptions } = enterOf({ integration: vault });
 
     expect(view.token.symbol).toBe("USDC");
     expect(view.hiddenTokenBalance).toBe(false);
     expect(
-      view.tokenOptions.map((option) => ({
+      tokenOptions.map((option) => ({
         hiddenBalance: option.hiddenBalance,
         selected: option.selected,
         symbol: option.token.symbol,
@@ -153,7 +140,7 @@ describe("Position entry token", () => {
       token: wbtc,
       inputTokens: [wbtc],
     });
-    const { view } = enterOf({
+    const { view, tokenOptions } = enterOf({
       integration,
       tokenBalances: [
         {
@@ -165,7 +152,7 @@ describe("Position entry token", () => {
     });
 
     expect(view.availableAmount?.toFixed()).toBe(expectedAmount);
-    expect(view.tokenOptions[0]?.amount?.toFixed()).toBe(expectedAmount);
+    expect(tokenOptions[0]?.amount?.toFixed()).toBe(expectedAmount);
   });
 
   it("enters with the confidential wrapper once its owner revealed its balance, masked again once hidden", () => {
@@ -174,7 +161,7 @@ describe("Position entry token", () => {
       integration: vault,
     }).view;
     expect(masked).toMatchObject({
-      canFillMax: false,
+      maxAmount: null,
       hiddenTokenBalance: true,
       revealedTokenBalance: false,
       availableAmount: null,
@@ -184,6 +171,8 @@ describe("Position entry token", () => {
     const revealed = enterOf({
       form: { amount: "2", token: wrapper },
       integration: vault,
+      // This unrelated public scan knows nothing about the confidential amount.
+      tokenBalances: null,
       revealed: {
         handles: new Map(),
         tokenBalances: HashMap.make([
@@ -193,15 +182,18 @@ describe("Position entry token", () => {
       },
     }).view;
     expect(revealed).toMatchObject({
-      canFillMax: true,
       hiddenTokenBalance: false,
       revealedTokenBalance: true,
-      preparation: {
-        command: { arguments: { inputToken: cUsdc.address } },
-        selectedToken: { symbol: "cUSDC" },
+      submission: {
+        _tag: "StartYieldFlow",
+        intake: {
+          request: { arguments: { inputToken: cUsdc.address } },
+          selectedToken: { symbol: "cUSDC" },
+        },
       },
     });
     expect(revealed.availableAmount?.toFixed()).toBe("5");
+    expect(revealed.fillMax).toEqual({ amount: "5", useMax: true });
   });
 });
 
@@ -255,8 +247,11 @@ describe("Position entry validators", () => {
       ],
     });
 
-    expect(view.preparation?.command.arguments).toMatchObject({
-      validatorAddress: positionValidator.address,
+    expect(view.submission).toMatchObject({
+      _tag: "StartYieldFlow",
+      intake: {
+        request: { arguments: { validatorAddress: positionValidator.address } },
+      },
     });
   });
 });
@@ -277,9 +272,12 @@ describe("Position entry submission", () => {
     });
 
     expect(view.cta).toMatchObject({ _tag: "Submit", disabled: false });
-    expect(view.preparation).toMatchObject({
-      command: { yieldId: integration.id, arguments: { amount: "1" } },
-      selectedToken: { symbol: integration.token.symbol },
+    expect(view.submission).toMatchObject({
+      _tag: "StartYieldFlow",
+      intake: {
+        request: { yieldId: integration.id, arguments: { amount: "1" } },
+        selectedToken: { symbol: integration.token.symbol },
+      },
     });
   });
 });

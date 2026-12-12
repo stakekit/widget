@@ -3,7 +3,6 @@ import { type DateTime, Option } from "effect";
 import { memoize } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
 
-import type { ActionSimulation } from "../../../domain/earn/action-models.ts";
 import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
 import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import type { EarnPositionsResponse } from "../../../domain/earn/responses.ts";
@@ -26,8 +25,6 @@ import type { ProvidersById } from "../../../queries/yield-provider/yield-provid
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { mapAsyncResultError } from "../../../shared/effect/async-result.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
-import type { WalletShare } from "../../wallet/index.ts";
-import type { EarnEntryWallet } from "../model/earn-page.ts";
 import type {
   CatalogToken,
   EarnObserved,
@@ -83,11 +80,6 @@ export type EarnQueryResults = Readonly<{
   requestedValidators: Result<ValidatorPages>;
   /** The validator sheet's search matches, page by page. */
   searchedValidators: Result<ValidatorPages>;
-  /** The prices of the selected yield's tokens. */
-  entryPrices: Result<Prices>;
-  /** The estimates of the entry's network fee and of the gas Max leaves. */
-  feeSimulation: Result<ActionSimulation>;
-  reserveSimulation: Result<ActionSimulation>;
 }>;
 
 type Directory = Parameters<typeof enrichedYieldDirectory>[0];
@@ -304,17 +296,3 @@ const namedValidators = (
     items: found,
   });
 };
-
-/** The wallet as the entry's call to action and estimates read it. */
-export const earnEntryWalletOf = ({
-  ready,
-  connection,
-}: WalletShare): EarnEntryWallet => ({
-  ready,
-  connected: connection.status === "connected",
-  connecting: connection.status === "connecting",
-  isLedgerLive: connection.isLedgerLive,
-  isLedgerLiveAccountPlaceholder: connection.isLedgerLiveAccountPlaceholder,
-  address: connection.address,
-  additionalAddresses: connection.additionalAddresses,
-});

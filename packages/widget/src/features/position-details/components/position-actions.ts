@@ -20,11 +20,7 @@ import { getPendingActionLabelContext } from "../../../domain/action/pending-act
 import { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
 import { isCampaignRewardsBalance } from "../../../domain/earn/campaign-rewards.ts";
 import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
-import {
-  getConfidentialAssetToken,
-  getConfidentialChainId,
-  isConfidentialYield,
-} from "../../../domain/earn/confidential.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
 import { getPendingActionReturn } from "../../../domain/earn/denomination.ts";
 import { TronResource } from "../../../domain/earn/tron-resource.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
@@ -39,10 +35,7 @@ import {
 } from "../../../domain/earn/yield.ts";
 import { TokenAddress, YieldId } from "../../../domain/identity/identifiers.ts";
 import { findNonEarningValidator } from "../../../domain/portfolio/position-callout.ts";
-import {
-  BalanceDataKey,
-  getBalanceValidators,
-} from "../../../domain/portfolio/positions.ts";
+import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
 import { tokenString } from "../../../domain/token/token.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
 import {
@@ -51,12 +44,7 @@ import {
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
 import { loadedCampaignsByYield } from "../../../queries/project-campaigns/project-campaigns.ts";
-import { RevealedValues } from "../../../queries/revealed-balances/revealed-balances.ts";
 import { TokenBalances } from "../../../queries/token-balances/token-balances.ts";
-import {
-  TokenPrices,
-  tokenPricesArgs,
-} from "../../../queries/token-prices/token-prices.ts";
 import {
   PreferredValidators,
   Validators,
@@ -66,12 +54,10 @@ import {
 } from "../../../queries/validator-directory/validator-directory.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
-import { config } from "../../../shared/config/widget-defaults.ts";
-import { toPresentable } from "../../../shared/effect/async-result.ts";
+import { identityMemo } from "../../../shared/identity-memo.ts";
 import { amountSeparators } from "../../../shared/lib/amount-value.ts";
 import { humanizeEnumValue } from "../../../shared/lib/formatters.ts";
 import {
-  formatNumber,
   formatTokenAmount,
   formatUsd,
 } from "../../../shared/lib/number-format.ts";
@@ -104,16 +90,17 @@ import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageCtaButton, type PageCta } from "../../widget-shell/views.ts";
 import {
   blockerLabel,
-  getNetworkFeeEstimate,
-  getNetworkFeeNotes,
+  exitNetworkFeeNotes,
   inPolicyOrder,
-  isHiddenTokenBalance,
+  type YieldEntryContext,
   uniqueValidators,
 } from "../../yield-entry/index.ts";
 import {
   ConfidentialEntryBalance,
-  confidentialEntryBalance,
+  changeEntryBalance,
   EntryBalanceReveal,
+  entryAmountPanel,
+  yieldEntryQueries,
   SelectValidator,
   TronResourceSelection,
 } from "../../yield-entry/views.ts";
@@ -124,11 +111,6 @@ import {
 } from "../../yield-presentation/index.ts";
 import { getYieldMetaInfo } from "../../yield-summary/index.ts";
 import { MetaInfo, YieldImpact } from "../../yield-summary/views.ts";
-import {
-  intakeCampaignStanding,
-  positionCampaignStanding,
-} from "../model/campaign-standing.ts";
-import { resolvePositionEnterToken } from "../model/enter-token.ts";
 import {
   buildExitReceiveTokensByAddress,
   equalExitReceiveTokenAddresses,
@@ -156,9 +138,6 @@ import { PositionForms } from "../model/position-draft.ts";
 import {
   emptyPositionEnterForm,
   positionEnter,
-  positionEnterPriceTokens,
-  positionEnterSimulations,
-  type PositionEnterInput,
 } from "../model/position-enter.ts";
 import { emptyPositionExitForm, positionExit } from "../model/position-exit.ts";
 import { getPricedFiat } from "../model/priced-fiat.ts";
@@ -208,7 +187,7 @@ export const PositionActionsMessage = UiSchema.TaggedEnum({
   PressedEnter: {},
   PressedRevealTokenBalance: {},
   PressedHideTokenBalance: {},
-  EndedTokenReveal: { revealed: Schema.Boolean },
+  EndedTokenReveal: { reveal: EntryBalanceReveal },
   ToggledBalancePrecision: {},
   // Pending actions
   ToggledPendingAmount: { offerId: Schema.String },
@@ -290,6 +269,7 @@ type Base = Readonly<{
 }>;
 
 type Results = Parameters<typeof positionDetailsSources>[0]["queries"] &
+  YieldEntryContext["queries"] &
   Readonly<{
     kycStatus?: KycStatusResult;
     exitFee?: AsyncResult.AsyncResult<
@@ -299,22 +279,6 @@ type Results = Parameters<typeof positionDetailsSources>[0]["queries"] &
     tokenBalances?: AsyncResult.AsyncResult<
       typeof TokenBalances.success.Type,
       ApiReadError
-    >;
-    enterPrices?: AsyncResult.AsyncResult<
-      typeof TokenPrices.success.Type,
-      ApiInputReadError
-    >;
-    enterFee?: AsyncResult.AsyncResult<
-      typeof ActionSimulation.success.Type,
-      ApiInputReadError
-    >;
-    enterReserve?: AsyncResult.AsyncResult<
-      typeof ActionSimulation.success.Type,
-      ApiInputReadError
-    >;
-    revealed?: AsyncResult.AsyncResult<
-      typeof RevealedValues.success.Type,
-      never
     >;
   }>;
 
@@ -391,79 +355,34 @@ const campaignOf = (current: Current) =>
         current.model.now
       );
 
-/** What the wallet holds toward that campaign before entering further. */
-const standingOf = (current: Current, integration: EarnYieldWithProvider) => {
-  const rewards = valueOf(current.queries.campaignRewards);
-  return positionCampaignStanding({
-    campaign: campaignOf(current)?.campaign ?? null,
-    connected: connectedWallet(current) !== null,
-    rewards: rewards?.items ?? null,
-    yieldBalances:
-      valueOf(current.queries.positions)?.items.find(
-        (position) => position.yieldId === integration.id
-      )?.balances ?? [],
-    yieldDto: integration,
-  });
-};
+/** All entry query arguments and interactions share the same selection and projection. */
+const entryFor = identityMemo(
+  (
+    queries: Results,
+    model: PositionActionsModel,
+    props: Props,
+    wallet: Base["reads"]["wallet"],
+    instance: Base["reads"]["instance"]
+  ) => {
+    const current = { queries, model, props, reads: { wallet, instance } };
+    const { integration, balancesByType } = sourcesOf(current);
+    if (!integration?.status.enter) return null;
+    return positionEnter({
+      integration,
+      balances: [...(balancesByType?.values() ?? [])].flat(),
+      form: model.enter,
+      tokenBalances: queries.tokenBalances,
+      queries,
+      wallet,
+      configuration: instance.configuration,
+      kyc: kycOf(current, integration),
+      campaign: campaignOf(current),
+    });
+  }
+);
 
-const enterInputOf = (current: Current): PositionEnterInput | null => {
-  const { integration, balancesByType } = sourcesOf(current);
-  if (integration === null) return null;
-  const { connection, ready } = current.reads.wallet;
-  const kyc = kycOf(current, integration);
-  return {
-    integration,
-    balances: [...(balancesByType?.values() ?? [])].flat(),
-    form: current.model.enter,
-    tokenBalances: valueOf(current.queries.tokenBalances),
-    revealed: valueOf(current.queries.revealed),
-    wallet: {
-      ready,
-      connected: connection.status === "connected",
-      connecting: connection.status === "connecting",
-      isLedgerLive: connection.isLedgerLive,
-      isLedgerLiveAccountPlaceholder: connection.isLedgerLiveAccountPlaceholder,
-      address: connection.address,
-      additionalAddresses: connection.additionalAddresses,
-    },
-    externalProviders:
-      current.reads.instance.configuration.externalProviders !== undefined,
-    kyc: { blocking: kyc.blocking, loading: kyc.loading },
-    campaign: campaignOf(current),
-    campaignStanding: standingOf(current, integration),
-  };
-};
-
-/**
- * An estimate's result as the fee lines read it: pending only while one
- * loads with none settled yet. A disabled query (no usable amount) is
- * `Initial` but not waiting, so it is not pending: no request is coming.
- */
-const simulationRead = (
-  result:
-    | AsyncResult.AsyncResult<
-        typeof ActionSimulation.success.Type,
-        ApiInputReadError
-      >
-    | undefined
-) => ({
-  pending:
-    result !== undefined && AsyncResult.isInitial(result) && result.waiting,
-  simulation: valueOf(result),
-});
-
-const enterOf = (current: Current) => {
-  const input = enterInputOf(current);
-  return input === null
-    ? null
-    : positionEnter({
-        ...input,
-        fee: simulationRead(current.queries.enterFee),
-        reserve: simulationRead(current.queries.enterReserve),
-        hideGasFee: current.reads.instance.configuration.hideGasFee,
-        prices: valueOf(current.queries.enterPrices),
-      });
-};
+const enterOf = ({ queries, model, props, reads }: Current) =>
+  entryFor(queries, model, props, reads.wallet, reads.instance);
 
 /** The selection showing: the user's, else a deep-linked one. */
 const selectionOf = (current: Current): ValidatorSelection | null => {
@@ -520,6 +439,7 @@ const positionActions = Html.component({
     },
     tokenBalances: {
       query: TokenBalances,
+      dropPrevious: true,
       args: (current) => {
         const scope = walletScope(current.reads.wallet);
         const { integration } = sourcesOf(current as Current);
@@ -528,51 +448,7 @@ const positionActions = Html.component({
           : undefined;
       },
     },
-    // What the owner revealed of a confidential entry token's balance.
-    revealed: {
-      query: RevealedValues,
-      args: (current) => {
-        const { integration } = sourcesOf(current as Current);
-        return integration !== null &&
-          isHiddenTokenBalance(
-            integration,
-            resolvePositionEnterToken(integration, current.model.enter.token)
-          )
-          ? {}
-          : undefined;
-      },
-    },
-    enterPrices: {
-      query: TokenPrices,
-      args: (current) => {
-        const { integration } = sourcesOf(current as Current);
-        return integration === null || !integration.status.enter
-          ? undefined
-          : tokenPricesArgs({
-              currency: config.currency,
-              tokenList: positionEnterPriceTokens(
-                integration,
-                current.model.enter
-              ),
-            });
-      },
-    },
-    enterFee: {
-      query: ActionSimulation,
-      args: (current) => {
-        const input = enterInputOf(current as Current);
-        const command = input && positionEnterSimulations(input).fee;
-        return command ? { command, intent: "enter" as const } : undefined;
-      },
-    },
-    enterReserve: {
-      query: ActionSimulation,
-      args: (current) => {
-        const input = enterInputOf(current as Current);
-        const command = input && positionEnterSimulations(input).reserve;
-        return command ? { command, intent: "enter" as const } : undefined;
-      },
-    },
+    ...yieldEntryQueries((current: Current) => enterOf(current)?.entry ?? null),
     validators: {
       query: Validators,
       args: (current) => {
@@ -945,34 +821,18 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       return changeForm({
         enter: { ...$.model.enter, amount: message.value, useMax: false },
       });
-    case "PressedEnterMax": {
-      const max = enterOf(current)?.maxAmount ?? null;
-      return max === null
-        ? $.model
-        : changeForm({
-            enter: { ...$.model.enter, amount: max.toString(10), useMax: true },
-          }).run(
-            trackEvent("Position details page max clicked", {
-              yieldId: $.props.integrationId,
-            })
-          );
-    }
+    case "PressedEnterMax":
     case "PressedEnterMin": {
-      const enter = enterOf(current);
-      const min = enter?.minAmount ?? null;
-      return enter === null || !enter.canFillMin || min === null
-        ? $.model
-        : changeForm({
-            enter: {
-              ...$.model.enter,
-              amount: min.toString(10),
-              useMax: false,
-            },
-          }).run(
-            trackEvent("Position details page min clicked", {
-              yieldId: $.props.integrationId,
-            })
-          );
+      const form = enterOf(current)?.entry.form;
+      const fill =
+        message._tag === "PressedEnterMax" ? form?.fillMax : form?.fillMin;
+      if (!fill) return $.model;
+      const properties = { yieldId: $.props.integrationId };
+      return changeForm({ enter: { ...$.model.enter, ...fill } }).run(
+        fill.useMax
+          ? trackEvent("Position details page max clicked", properties)
+          : trackEvent("Position details page min clicked", properties)
+      );
     }
     case "OpenedEnterTokens":
       return $.evolve({ enterTokensOpen: true });
@@ -1001,60 +861,33 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         enter: { ...$.model.enter, tronResource: message.value },
       }).evolve({ tronOpen: false });
     case "PressedEnter": {
-      const enter = enterOf(current);
-      const network = $.reads.wallet.connection.network;
-      if (
-        enter === null ||
-        enter.cta._tag !== "Submit" ||
-        enter.cta.disabled ||
-        enter.validation.hasErrors ||
-        enter.preparation === null ||
-        network === null
-      ) {
+      const submission = enterOf(current)?.entry.form.submission;
+      if (submission?._tag === "Invalid") {
         return $.evolve({ enter: { ...$.model.enter, submitted: true } });
       }
+      if (submission?._tag !== "StartYieldFlow") return $.model;
       return $.run(
         pushReview(
           PositionActionRoute.PositionStakeReview({
             params,
-            search: {
-              intake: {
-                request: enter.preparation.command,
-                selectedToken: enter.preparation.selectedToken,
-                network,
-                selectedProviderOption:
-                  enter.preparation.selectedProviderOption,
-                campaignStanding: intakeCampaignStanding(
-                  enter.campaignStanding
-                ),
-              },
-            },
+            search: { intake: submission.intake },
           })
         )
       );
     }
     case "PressedRevealTokenBalance":
     case "PressedHideTokenBalance": {
-      const { integration } = sourcesOf(current);
-      const owner = $.reads.wallet.connection.address;
-      const token = integration && getConfidentialAssetToken(integration);
-      const hide = message._tag === "PressedHideTokenBalance";
-      const chainId =
-        hide || integration === null
-          ? null
-          : getConfidentialChainId(integration);
-      if (!owner || !token || (!hide && chainId === null)) return $.model;
-      return $.evolve({ tokenReveal: hide ? "idle" : "revealing" }).run(
-        ConfidentialEntryBalance.make({ owner, token, chainId }).pipe(
-          Command.map((revealed) => Msg.EndedTokenReveal({ revealed }))
-        )
+      const change = changeEntryBalance(
+        enterOf(current)?.entry.form.revealTarget ?? null,
+        message._tag === "PressedHideTokenBalance",
+        (reveal) => Msg.EndedTokenReveal({ reveal })
       );
+      return change
+        ? $.evolve({ tokenReveal: change.reveal }).run(change.command)
+        : $.model;
     }
     case "EndedTokenReveal":
-      // A hide that interrupted it ends the reveal too.
-      return $.model.tokenReveal === "revealing"
-        ? $.evolve({ tokenReveal: message.revealed ? "idle" : "failed" })
-        : $.model;
+      return $.evolve({ tokenReveal: message.reveal });
     case "ToggledBalancePrecision":
       return $.evolve({ balanceExpanded: !$.model.balanceExpanded });
     case "ToggledPendingAmount":
@@ -1580,14 +1413,6 @@ const exitView = (
   );
   const symbol = exit.token.symbol;
   const { name: _, ...exitLogo } = tokenLogo(configuration, exit.token);
-  const exitFee = simulationRead(current.queries.exitFee);
-  const fee = getNetworkFeeEstimate({
-    connected: connectedWallet(current) !== null,
-    hidden: configuration.hideGasFee,
-    pending: exitFee.pending,
-    prices: valueOf(current.queries.prices),
-    simulation: exitFee.simulation,
-  });
   const cta: PageCta<PositionActionsMessage> = {
     disabled: exit.disabled,
     loading: false,
@@ -1671,7 +1496,15 @@ const exitView = (
               disabled: exit.balance.amount.isZero(),
             }
           : undefined,
-        notes: getNetworkFeeNotes({ fee, locale, maxGasReserve: null, t }),
+        notes: exitNetworkFeeNotes(
+          {
+            connected: connectedWallet(current) !== null,
+            hidden: configuration.hideGasFee,
+            prices: valueOf(current.queries.prices),
+            result: current.queries.exitFee,
+          },
+          translator
+        ),
       }),
     confidentialExit &&
       Stack(h, {
@@ -1708,67 +1541,55 @@ const enterView = (
 ) => {
   const { translator, configuration } = current.reads.instance;
   const { t, language: locale } = translator;
-  const enter = enterOf(current);
-  if (enter === null) return null;
-  const symbol = enter.token.symbol;
-  const { errors, submitted } = enter.validation;
-  const error = (() => {
-    if (errors.stakeAmountGreaterThanAvailableAmount) {
-      return t("shared.insufficient_balance");
-    }
-    if (errors.stakeAmountGreaterThanMax && enter.stakeMaxAmount !== null) {
-      return t("details.amount_error.above_maximum", {
-        amount: formatTokenAmount(enter.stakeMaxAmount, locale, "down"),
-        symbol,
-      });
-    }
-    if (errors.stakeAmountLessThanMin && enter.stakeMinAmount !== null) {
-      return t("details.amount_error.below_minimum", {
-        amount: formatNumber(enter.stakeMinAmount, locale),
-        symbol,
-      });
-    }
-    return null;
-  })();
-  const available = enter.availableAmount;
+  const projection = enterOf(current);
+  if (!projection) return null;
+  const {
+    entry: { form: enter },
+    tokenOptions,
+  } = projection;
+  const {
+    symbol,
+    validation: { errors, submitted },
+  } = enter;
   const campaign = campaignOf(current);
   const { balancesByType, rate } = sourcesOf(current);
   const { name: _, ...logo } = tokenLogo(configuration, enter.token);
-  const tokenTrigger = enter.tokenSelectable
-    ? Stack(h).children(
-        PickerTrigger(h, {
-          label: symbol,
-          logo,
-          testId: "position-details-stake-token",
-          pickerKey: "enter-token-sheet",
-          onPress: Msg.OpenedEnterTokens(),
-        }),
-        SelectSheet(h, {
-          key: "enter-token-sheet",
-          title: t("select_token.title"),
-          closeLabel: t("shared.close"),
-          listLabel: t("select_token.title"),
-          open: current.model.enterTokensOpen,
-          onClose: Msg.ClosedEnterTokens(),
-          options: enter.tokenOptions.map((option) => ({
-            id: tokenString(option.token),
-            title: option.token.symbol,
-            subtitle: option.token.name,
-            logo: tokenLogo(configuration, option.token),
-            testId: `position-details-stake-token-${option.token.symbol}`,
-            value: option.amount?.isGreaterThan(0)
-              ? formatTokenAmount(option.amount, locale, "down")
-              : undefined,
-          })),
-          selectedId: tokenString(enter.token),
-          onSelect: (id) => Msg.SelectedEnterToken({ id }),
-          testIds: {
-            container: "select-modal__container",
-            title: "select-modal__title",
-          },
-        })
-      )
-    : PickerTrigger(h, { label: symbol, logo, readOnly: true });
+  const tokenTrigger =
+    tokenOptions.length > 1
+      ? Stack(h).children(
+          PickerTrigger(h, {
+            label: symbol,
+            logo,
+            testId: "position-details-stake-token",
+            pickerKey: "enter-token-sheet",
+            onPress: Msg.OpenedEnterTokens(),
+          }),
+          SelectSheet(h, {
+            key: "enter-token-sheet",
+            title: t("select_token.title"),
+            closeLabel: t("shared.close"),
+            listLabel: t("select_token.title"),
+            open: current.model.enterTokensOpen,
+            onClose: Msg.ClosedEnterTokens(),
+            options: tokenOptions.map((option) => ({
+              id: tokenString(option.token),
+              title: option.token.symbol,
+              subtitle: option.token.name,
+              logo: tokenLogo(configuration, option.token),
+              testId: `position-details-stake-token-${option.token.symbol}`,
+              value: option.amount?.isGreaterThan(0)
+                ? formatTokenAmount(option.amount, locale, "down")
+                : undefined,
+            })),
+            selectedId: tokenString(enter.token),
+            onSelect: (id) => Msg.SelectedEnterToken({ id }),
+            testIds: {
+              container: "select-modal__container",
+              title: "select-modal__title",
+            },
+          })
+        )
+      : PickerTrigger(h, { label: symbol, logo, readOnly: true });
   const cta = ((): PageCta<PositionActionsMessage> => {
     const yieldLabel = getYieldTypeLabels(integration, t).cta;
     switch (enter.cta._tag) {
@@ -1792,9 +1613,7 @@ const enterView = (
               ? blockerLabel(enter.cta.blocker, symbol, t)
               : yieldLabel,
           onIntent:
-            enter.cta._tag === "Submit" &&
-            enter.preparation !== null &&
-            !enter.validation.hasErrors
+            enter.submission._tag === "StartYieldFlow"
               ? reviewIntent
               : undefined,
           onPress: Msg.PressedEnter(),
@@ -1807,82 +1626,37 @@ const enterView = (
       key: "enter-amount",
       shrink: !configuration.disableResizingInputFontSize,
       label: t("shared.amount"),
-      value: enter.amountValue,
       onChange: (value) => Msg.ChangedEnterAmount({ value }),
-      separators: amountSeparators(locale),
-      pasteError: t("shared.amount_paste_error"),
-      invalid: (submitted && errors.stakeAmountIsZero) || error !== null,
+      ...entryAmountPanel<PositionActionsMessage>({
+        entry: enter,
+        translator,
+        reveal: current.model.tokenReveal,
+        expanded: current.model.balanceExpanded,
+        fillFromBalance: false,
+        warnBeforeTyping: false,
+        onMax: Msg.PressedEnterMax(),
+        onMin: Msg.PressedEnterMin(),
+        onToggle: Msg.ToggledBalancePrecision(),
+        onReveal: Msg.PressedRevealTokenBalance(),
+        onHide: Msg.PressedHideTokenBalance(),
+      }),
       token: tokenTrigger,
       ...getPricedFiat({
         amountUsd: enter.priceUsd,
         locale,
-        status:
-          current.queries.enterPrices === undefined
-            ? "Loading"
-            : toPresentable(current.queries.enterPrices)._tag,
+        status: enter.pricesStatus,
       }),
       testIds: {
         root: "position-details-enter-amount",
         minimum: "position-details-enter-min-button",
       },
-      balance:
-        confidentialEntryBalance<PositionActionsMessage>({
-          hidden: enter.hiddenTokenBalance,
-          revealed: enter.revealedTokenBalance,
-          reveal: current.model.tokenReveal,
-          onReveal: Msg.PressedRevealTokenBalance(),
-          onHide: Msg.PressedHideTokenBalance(),
-          shown:
-            available === null
-              ? null
-              : {
-                  short: `${formatTokenAmount(available, locale, "down")} ${symbol} ${t("shared.available")}`,
-                  full: {
-                    text: `${formatNumber(available, locale)} ${symbol} ${t("shared.available")}`,
-                    expanded: current.model.balanceExpanded,
-                    onToggle: Msg.ToggledBalancePrecision(),
-                  },
-                },
-          symbol,
-          translator,
-        }) ?? undefined,
-      minimum:
-        enter.stakeMinAmount === null
-          ? undefined
-          : {
-              text: `${t("shared.min")} ${formatNumber(enter.stakeMinAmount, locale)} ${symbol}`,
-              fill: enter.canFillMin
-                ? {
-                    label: t("shared.fill_minimum"),
-                    onPress: Msg.PressedEnterMin(),
-                  }
-                : undefined,
-            },
-      limits:
-        enter.stakeMaxAmount === null
-          ? undefined
-          : `${t("shared.max")} ${formatTokenAmount(enter.stakeMaxAmount, locale, "down")} ${symbol}`,
-      error: error ?? undefined,
-      max: enter.canFillMax
-        ? {
-            label: t("shared.max"),
-            onPress: Msg.PressedEnterMax(),
-            disabled: enter.maxFillsNothing,
-          }
-        : undefined,
-      notes: getNetworkFeeNotes({
-        fee: enter.networkFee,
-        locale,
-        maxGasReserve: enter.maxGasReserveNote,
-        t,
-      }),
     }),
     positionImpact(h, current, balancesByType, {
       action: {
         kind: "enter",
         campaign: campaign !== null,
         rate,
-        addedYearly: enter.addedYearly,
+        addedYearly: enter.estimatedRewards?.yearly ?? null,
       },
       amount: enter.validation.hasErrors ? null : enter.amount,
       token: enter.token,
@@ -1891,17 +1665,11 @@ const enterView = (
     MetaInfo(h, {
       notes:
         campaign === null ? [] : [campaignFooterNote(campaign, translator)],
-      loading:
-        current.queries.tokenBalances !== undefined &&
-        valueOf(current.queries.tokenBalances) === null,
+      loading: projection.balanceLoading,
       now: current.model.now,
       selectedStake: integration,
       selectedToken: enter.token,
-      selectedValidators: isYieldValidatorSelectionRequired(integration)
-        ? [...(balancesByType?.values() ?? [])]
-            .flat()
-            .flatMap(getBalanceValidators)
-        : [],
+      selectedValidators: [...enter.selectedValidators.values()],
       textSize: "small",
       translator,
     }),

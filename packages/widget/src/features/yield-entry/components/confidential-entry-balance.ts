@@ -1,7 +1,8 @@
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { Command } from "effect/ui";
 
 import { ConfidentialTokenBalanceKey } from "../../../domain/earn/confidential-balance.ts";
+import type { ConfidentialChainId } from "../../../domain/earn/confidential.ts";
 import { WalletAddress } from "../../../domain/identity/identifiers.ts";
 import { Token } from "../../../domain/token/token.ts";
 import { EvmChainIds } from "../../../domain/wallet/chain-ids.ts";
@@ -13,8 +14,8 @@ import type { AmountPanelBalance } from "../../../ui/index.ts";
 /**
  * Reveals the owner's balance of a confidential entry token, which only the
  * owner can decrypt, or forgets it again (`chainId: null`). Hiding
- * interrupts a reveal still running. Succeeds with whether it revealed; the
- * balance itself arrives through the `RevealedValues` query.
+ * interrupts a reveal still running. Declining the permit isn't an error.
+ * The balance itself arrives through the `RevealedValues` query.
  */
 export class ConfidentialEntryBalance extends Command.Service<ConfidentialEntryBalance>()(
   "@stakekit/widget/features/yield-entry/ConfidentialEntryBalance",
@@ -27,7 +28,7 @@ export class ConfidentialEntryBalance extends Command.Service<ConfidentialEntryB
         Schema.Literals([EvmChainIds.Ethereum, EvmChainIds.EthereumSepolia])
       ),
     },
-    success: Schema.Boolean,
+    success: Schema.Literals(["hidden", "revealed", "declined", "failed"]),
     mode: "switch",
   }
 ) {
@@ -41,10 +42,15 @@ export class ConfidentialEntryBalance extends Command.Service<ConfidentialEntryB
               .forgetTokenBalance(
                 new ConfidentialTokenBalanceKey({ owner, token })
               )
-              .pipe(Effect.as(false))
+              .pipe(Effect.as("hidden" as const))
           : zama.revealTokenBalance({ chainId, owner, token }).pipe(
-              Effect.as(true),
-              Effect.orElseSucceed(() => false)
+              Effect.match({
+                onSuccess: () => "revealed" as const,
+                onFailure: ({ cause }) =>
+                  Predicate.isTagged(cause, "WalletRequestCancelledError")
+                    ? ("declined" as const)
+                    : ("failed" as const),
+              })
             );
     })
   );
@@ -58,6 +64,29 @@ export const EntryBalanceReveal = Schema.Literals([
 ]);
 export type EntryBalanceReveal = typeof EntryBalanceReveal.Type;
 
+/** Only a failed decryption offers Retry; a declined permit offers Reveal again. */
+export const changeEntryBalance = <M>(
+  target: Readonly<{
+    owner: WalletAddress;
+    token: Token;
+    chainId: ConfidentialChainId;
+  }> | null,
+  hide: boolean,
+  ended: (reveal: EntryBalanceReveal) => M
+) => {
+  if (!target) return null;
+  const reveal: EntryBalanceReveal = hide ? "idle" : "revealing";
+  return {
+    reveal,
+    command: ConfidentialEntryBalance.make({
+      ...target,
+      chainId: hide ? null : target.chainId,
+    }).pipe(
+      Command.map((result) => ended(result === "failed" ? "failed" : "idle"))
+    ),
+  };
+};
+
 /**
  * The amount panel's balance for an entry token: a confidential balance
  * shows masked, with a chip revealing it, until its owner revealed it; then
@@ -65,6 +94,7 @@ export type EntryBalanceReveal = typeof EntryBalanceReveal.Type;
  * token's shows; null shows none.
  */
 export const confidentialEntryBalance = <M>({
+  canReveal,
   hidden,
   onHide,
   onReveal,
@@ -74,6 +104,7 @@ export const confidentialEntryBalance = <M>({
   symbol,
   translator: { t },
 }: Readonly<{
+  canReveal: boolean;
   /** The owner has not revealed the confidential balance yet. */
   hidden: boolean;
   /** The owner revealed it, and may hide it again. */
@@ -96,7 +127,7 @@ export const confidentialEntryBalance = <M>({
       action: {
         label: labels[reveal],
         onPress: onReveal,
-        disabled: reveal === "revealing",
+        disabled: !canReveal || reveal === "revealing",
       },
     };
   }

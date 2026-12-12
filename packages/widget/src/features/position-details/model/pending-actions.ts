@@ -28,7 +28,7 @@ import {
 } from "../../../domain/portfolio/positions.ts";
 import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
 import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
-import { getYieldEntryPriceToken } from "../../yield-entry/index.ts";
+import { confidentialEntryUnderlying } from "../../yield-entry/index.ts";
 import { pendingActionNeedsValidatorSelection } from "./flow-actions.ts";
 import { getPendingActionCards } from "./pending-action-cards.ts";
 import {
@@ -92,8 +92,10 @@ export const positionPendingActions = ({
             pricePerShare: null,
             prices,
             token:
-              getYieldEntryPriceToken(integration, offer.yieldBalance.token) ??
-              offer.yieldBalance.token,
+              confidentialEntryUnderlying(
+                integration,
+                offer.yieldBalance.token
+              ) ?? offer.yieldBalance.token,
           })
         : null,
     amountUsdStatus: pricesStatus,

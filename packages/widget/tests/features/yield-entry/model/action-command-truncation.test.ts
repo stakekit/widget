@@ -9,12 +9,13 @@ import {
 import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
 import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
 import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
-import { projectYieldEntry } from "../../../../src/features/yield-entry/model/yield-entry.ts";
+import { projectYieldEntry } from "../../../../src/features/yield-entry/index.ts";
 import {
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
   yieldBalanceFixture,
 } from "../../../fixtures/index.ts";
+import { entryInput } from "./entry-fixture.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x1234567890123456789012345678901234567890"
@@ -25,48 +26,24 @@ const projectEnter = (
   amount: string,
   selectedYield: EarnYield = yieldApiYieldFixture()
 ) =>
-  projectYieldEntry({
-    input: {
-      amountInitialization: "PreserveIntent",
-      availableAmount: new BigNumber("2"),
-      campaign: null,
-      campaignStanding: { _tag: "Unknown" },
-      connected: true,
-      entry: {
-        amount: new BigNumber(amount),
-        selectedProviderOption: null,
-        token: { ...selectedYield.token, decimals: 6 },
-        tronResource: null,
-        useMaxAmount: false,
-        validators: new Map(),
-        yield: selectedYield,
-      },
-      externalProviders: false,
-      hasNoYields: false,
-      isKycBlocking: false,
-      isKycLoading: false,
-      isLedgerAccountPlaceholder: false,
-      readiness: { _tag: "Ready" },
-      selectedYieldHasActivePosition: false,
-      providers: null,
-      validateAmount: true,
-      wallet: {
-        additionalAddresses: null,
-        address,
-        isLedgerLive: false,
-      },
-    },
-    submitted: false,
-  });
+  projectYieldEntry(
+    entryInput({
+      amount,
+      token: { ...selectedYield.token, decimals: 6 },
+      yieldDto: selectedYield,
+    })
+  );
 
 describe("executable token amount truncation", () => {
   it("truncates excess Enter precision and rejects dust that becomes zero", () => {
+    const precise = projectEnter("1.123456789");
+    expect(precise.form.submission).toMatchObject({
+      intake: { request: { arguments: { amount: "1.123456" } } },
+    });
+    expect(precise.simulations.fee?.arguments?.amount).toBe("1.123456");
     expect(
-      projectEnter("1.123456789").preparation?.command.arguments?.amount
-    ).toBe("1.123456");
-    expect(projectEnter("0.0000001").validation.errors.stakeAmountIsZero).toBe(
-      true
-    );
+      projectEnter("0.0000001").form.validation.errors.stakeAmountIsZero
+    ).toBe(true);
   });
 
   it("rejects Enter amounts that fall below the minimum after truncation", () => {
@@ -91,8 +68,9 @@ describe("executable token amount truncation", () => {
     });
     const view = projectEnter("1.123456789", selectedYield);
 
-    expect(view.preparation?.command.arguments?.amount).toBe("1.123456");
-    expect(view.validation.errors.stakeAmountLessThanMin).toBe(true);
+    expect(view.simulations.fee).toBeNull();
+    expect(view.form.submission._tag).toBe("Invalid");
+    expect(view.form.validation.errors.stakeAmountLessThanMin).toBe(true);
   });
 
   it("preserves a high-precision Pending Action amount through Manage command construction", () => {

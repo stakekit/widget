@@ -88,15 +88,6 @@ export type EarnSelection = {
   validators: ReadonlyArray<EarnValidator>;
 };
 
-export type EarnSelectionForm = {
-  providerOption: ProviderOption | null;
-  stakeAmount: string;
-  /** The amount is validated: the user entered one, or the yield forces the balance. */
-  amountTouched: boolean;
-  useMaxAmount: boolean;
-  tronResource: TronResource | null;
-};
-
 export type EarnProviderOption = {
   readonly value: ProviderOption;
   readonly provider: EarnProvider | null;
@@ -105,7 +96,14 @@ export type EarnProviderOption = {
 export type EarnSelectionView = {
   readonly blockingFailure: boolean;
   readonly selection: EarnSelection;
-  readonly form: EarnSelectionForm;
+  readonly form: Pick<
+    EarnEntryIntent,
+    | "selectedProviderOption"
+    | "stakeAmount"
+    | "amountTouched"
+    | "useMaxAmount"
+    | "tronResource"
+  >;
   readonly availableCategories: ReadonlyArray<YieldCategory>;
   readonly loading: {
     readonly wallet: boolean;
@@ -147,7 +145,8 @@ export type EarnSelectionView = {
     readonly selectToken: boolean;
     readonly selectYield: boolean;
     readonly selectValidator: boolean;
-    readonly submit: boolean;
+    /** The catalog and required validator choices are ready for Yield Entry. */
+    readonly enter: boolean;
   };
 };
 

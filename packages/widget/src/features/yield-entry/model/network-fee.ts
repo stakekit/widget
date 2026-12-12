@@ -1,12 +1,29 @@
 import type BigNumber from "bignumber.js";
+import { Option } from "effect";
+import { AsyncResult } from "effect/reactivity";
 
 import type { ActionSimulation } from "../../../domain/earn/action-models.ts";
-import { stakeTokenSameAsGasToken } from "../../../domain/earn/stake.ts";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getMaxAmount } from "../../../domain/earn/stake.ts";
 import { exactZero } from "../../../domain/finance/exact.ts";
 import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
 import type { Token } from "../../../domain/token/token.ts";
+import type { ApiInputReadError } from "../../../queries/conventions.ts";
+
+/** A disabled Initial is not pending. Keep the same request's last usable estimate on refetch. */
+const simulationRead = (
+  result:
+    | AsyncResult.AsyncResult<ActionSimulation, ApiInputReadError>
+    | undefined
+) => {
+  const simulation = result
+    ? Option.getOrNull(AsyncResult.value(result))
+    : null;
+  return {
+    pending: simulation === null && result?.waiting === true,
+    simulation,
+  };
+};
 
 /** What an amount's action is estimated to cost the network, in its gas token. */
 type NetworkFeeEstimate = Readonly<{
@@ -36,18 +53,18 @@ export type NetworkFeeNote =
 export const getNetworkFeeEstimate = ({
   connected,
   hidden,
-  pending,
   prices,
-  simulation,
+  result,
 }: {
   readonly connected: boolean;
   readonly hidden: boolean;
-  /** The amount's estimate is loading, with none settled yet. */
-  readonly pending: boolean;
   readonly prices: Prices | null;
-  readonly simulation: ActionSimulation | null;
+  readonly result:
+    | AsyncResult.AsyncResult<ActionSimulation, ApiInputReadError>
+    | undefined;
 }): NetworkFeeNote | null => {
   if (hidden || !connected) return null;
+  const { pending, simulation } = simulationRead(result);
   if (!simulation) return pending ? { _tag: "Pending" } : { _tag: "Unknown" };
   const { amount, token } = simulation.gas;
   if (!amount?.isGreaterThan(0)) return { _tag: "Unknown" };
@@ -68,28 +85,53 @@ export const getNetworkFeeEstimate = ({
 };
 
 /**
- * What Max keeps aside of the balance: nothing unless the stake token pays
- * the gas; then the API's entry reserve where it gives one, which already
- * covers the gas, else the estimated gas. Null while that is unknown, when
- * Max cannot know how much to leave.
+ * A gas-paying token must keep the API's entry reserve (which includes gas)
+ * or its gas estimate. Until either is known, Max has nothing safe to fill.
  */
-export const getMaxGasReserve = ({
-  simulation,
-  stakeToken,
-  yieldDto,
-}: {
-  readonly simulation: ActionSimulation | null;
-  readonly stakeToken: Token | null;
-  readonly yieldDto: EarnYieldWithProvider | null;
-}): BigNumber | null => {
-  if (
-    !stakeToken ||
-    !yieldDto ||
-    !stakeTokenSameAsGasToken({ stakeToken, yieldDto })
-  ) {
-    return exactZero();
-  }
-  return simulation?.entryReserveEstimate ?? simulation?.gas.amount ?? null;
+export const projectEntryMax = ({
+  availableAmount,
+  gasToken,
+  hidden,
+  maximum,
+  result,
+}: Readonly<{
+  availableAmount: BigNumber | null;
+  gasToken: Token | null;
+  hidden: boolean;
+  maximum: BigNumber | null;
+  result:
+    | AsyncResult.AsyncResult<ActionSimulation, ApiInputReadError>
+    | undefined;
+}>) => {
+  const { simulation, pending } = simulationRead(result);
+  const reserve = gasToken
+    ? (simulation?.entryReserveEstimate ?? simulation?.gas.amount ?? null)
+    : exactZero();
+  const maxAmount =
+    availableAmount === null || reserve === null
+      ? null
+      : getMaxAmount({
+          availableAmount,
+          gasEstimateTotal: reserve,
+          integrationMaxLimit: maximum,
+        });
+  return {
+    maxAmount,
+    fillMax: maxAmount?.isGreaterThan(0)
+      ? { amount: maxAmount.toFixed(), useMax: true }
+      : null,
+    maxGasReserveNote:
+      gasToken && availableAmount
+        ? getMaxGasReserveNote({
+            availableAmount,
+            hidden,
+            maximum,
+            reserve,
+            reservePending: pending,
+            stakeToken: gasToken,
+          })
+        : null,
+  } as const;
 };
 
 /**
@@ -117,28 +159,24 @@ export type MaxGasReserveNote =
  * The reserve is keyed by the balance, so the line only comes or goes as
  * the balance or the yield changes.
  */
-export const getMaxGasReserveNote = ({
+const getMaxGasReserveNote = ({
   availableAmount,
   hidden,
   maximum,
   reserve,
   reservePending,
   stakeToken,
-  yieldDto,
 }: {
-  readonly availableAmount: BigNumber | null;
+  readonly availableAmount: BigNumber;
   readonly hidden: boolean;
   /** The yield's own maximum, if it has one. */
   readonly maximum: BigNumber | null;
-  /** See `getMaxGasReserve`; null while unknown. */
+  /** Null while unknown. */
   readonly reserve: BigNumber | null;
   /** The reserve's estimate is loading, with none settled yet. */
   readonly reservePending: boolean;
-  readonly stakeToken: Token | null;
-  readonly yieldDto: EarnYieldWithProvider | null;
-}): MaxGasReserveNote | null => {
-  if (!stakeToken || !yieldDto || !availableAmount) return null;
-  if (!stakeTokenSameAsGasToken({ stakeToken, yieldDto })) return null;
+  readonly stakeToken: Token;
+}): MaxGasReserveNote => {
   const unstated = { _tag: "Unstated", token: stakeToken } as const;
   if (hidden) return unstated;
   if (reserve === null) {

@@ -1,0 +1,199 @@
+import BigNumber from "bignumber.js";
+import { DateTime, Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { describe, expect, it } from "vitest";
+
+import { EarnPosition } from "../../../../src/domain/earn/balance.ts";
+import { YieldCampaign } from "../../../../src/domain/earn/campaign.ts";
+import { TokenBalance } from "../../../../src/domain/finance/models.ts";
+import { earnEntry } from "../../../../src/features/earn/model/earn-page.ts";
+import { setAmount } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
+import {
+  emptyPositionEnterForm,
+  positionEnter,
+} from "../../../../src/features/position-details/model/position-enter.ts";
+import type { YieldEntryContext } from "../../../../src/features/yield-entry/index.ts";
+import {
+  yieldApiCampaignDtoFixture,
+  yieldApiValidatorFixture,
+  yieldApiYieldDtoFixture,
+  yieldApiYieldFixture,
+  yieldBalanceFixture,
+} from "../../../fixtures/index.ts";
+import { catalogOf, earnReads } from "../../../support/earn-reads.ts";
+import { unreachable } from "../../../support/queries.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+
+const integration = yieldApiYieldFixture({
+  mechanics: {
+    ...yieldApiYieldDtoFixture().mechanics,
+    arguments: {
+      ...yieldApiYieldDtoFixture().mechanics.arguments,
+      enter: {
+        fields: [
+          {
+            name: "amount",
+            label: "Amount",
+            type: "string",
+            required: true,
+            minimum: "1",
+            maximum: "5",
+          },
+        ],
+      },
+    },
+  },
+});
+const { token } = integration;
+const balance = { amount: "4", token, availableYields: [integration.id] };
+const positions = [
+  Schema.decodeSync(EarnPosition)({
+    yieldId: integration.id,
+    balances: [
+      yieldBalanceFixture({ amount: "1", token }),
+      yieldBalanceFixture({
+        amount: "2.5",
+        token,
+        validator: yieldApiValidatorFixture({ address: "another-validator" }),
+      }),
+      yieldBalanceFixture({ amount: "7", token, type: "claimable" }),
+    ],
+  }),
+];
+const estimate = AsyncResult.success({
+  gas: { amount: new BigNumber("0.01"), token },
+  entryReserveEstimate: new BigNumber("0.03"),
+});
+const campaign = {
+  campaign: Schema.decodeUnknownSync(YieldCampaign)(
+    yieldApiCampaignDtoFixture()
+  ),
+  now: DateTime.makeUnsafe("2026-12-14T00:00:00.000Z"),
+};
+
+const entries = (
+  amount: string | null,
+  queries: YieldEntryContext["queries"] = {}
+) => {
+  const wallet = connectedWallet();
+  const earn = earnReads({ wallet });
+  if (amount !== null) earn.change((intent) => setAmount(intent, amount));
+  const { view } = earn.resolve({
+    catalog: catalogOf([integration]),
+    yields: [integration],
+    balances: [balance],
+    positions,
+  });
+  const context: YieldEntryContext = {
+    wallet: walletShare(wallet),
+    configuration: { hideGasFee: false },
+    kyc: { blocking: false, loading: false },
+    campaign,
+    queries: {
+      positions: AsyncResult.success({ items: positions }),
+      ...queries,
+    },
+  };
+  return [
+    earnEntry({ ...context, view, submittedValidationKey: null }),
+    positionEnter({
+      ...context,
+      integration,
+      form: { ...emptyPositionEnterForm, amount },
+      balances: [positions[0]!.balances[0]!],
+      tokenBalances: AsyncResult.success([
+        Schema.decodeUnknownSync(TokenBalance)(balance),
+      ]),
+    }).entry,
+  ] as const;
+};
+
+describe("Yield Entry across Earn and an existing position", () => {
+  it("defaults only the top-up to Min and never replaces an explicitly cleared amount", () => {
+    const [earn, topUp] = entries(null);
+    expect(earn.form.amountValue).toBe("");
+    expect(earn.simulations.fee).toBeNull();
+    expect(topUp.form.amountValue).toBe("1");
+    expect(topUp.simulations.fee?.arguments?.amount).toBe("1");
+    for (const entry of entries("")) {
+      expect(entry.form.amountValue).toBe("");
+      expect(entry.form.submission._tag).toBe("Invalid");
+    }
+  });
+
+  it("drops the previous fee for an unusable amount, but keeps Max's balance-based reserve", () => {
+    for (const amount of ["0.5", "4.1", "6"]) {
+      for (const entry of entries(amount, {
+        feeSimulation: estimate,
+        reserveSimulation: estimate,
+      })) {
+        expect(entry.simulations.fee).toBeNull();
+        expect(entry.form.networkFee).toEqual({ _tag: "Unknown" });
+        expect(entry.simulations.reserve?.arguments?.amount).toBe("4");
+        expect(entry.form.fillMax).toEqual({ amount: "3.97", useMax: true });
+        expect(entry.form.submission._tag).toBe("Invalid");
+      }
+    }
+  });
+
+  it("retains an estimate while refreshing, but does not let its gas stand in for the pending Max reserve", () => {
+    for (const entry of entries("2", {
+      feeSimulation: AsyncResult.waiting(estimate),
+      reserveSimulation: AsyncResult.initial(true),
+    })) {
+      expect(entry.form.networkFee).toMatchObject({
+        _tag: "Estimate",
+        fee: { amount: new BigNumber("0.01") },
+      });
+      expect(entry.form.maxGasReserveNote?._tag).toBe("Pending");
+      expect(entry.form.fillMax).toBeNull();
+      expect(entry.form.submission._tag).toBe("StartYieldFlow");
+    }
+  });
+
+  it("keeps a usable quote through a failed refresh, and never treats a disabled reserve as pending", () => {
+    for (const entry of entries("2", {
+      feeSimulation: AsyncResult.fail(unreachable("action-simulation"), {
+        previousSuccess: Option.some(estimate),
+      }),
+      reserveSimulation: AsyncResult.initial(false),
+    })) {
+      expect(entry.form.networkFee).toMatchObject({
+        _tag: "Estimate",
+        fee: { amount: new BigNumber("0.01") },
+      });
+      expect(entry.form.maxGasReserveNote?._tag).toBe("Unstated");
+      expect(entry.form.maxAmount).toBeNull();
+    }
+  });
+
+  it("sends Review all active balances, not just those being topped up, only after rewards load", () => {
+    for (const entry of entries("2", {
+      campaignRewards: AsyncResult.fail(unreachable("campaign-rewards")),
+    })) {
+      expect(entry.form.submission).toMatchObject({
+        intake: { campaignStanding: { _tag: "Unknown" } },
+      });
+      expect(entry.form.campaignNotice).toBeNull();
+    }
+    for (const entry of entries("2", {
+      campaignRewards: AsyncResult.success({ items: [] }),
+    })) {
+      expect(entry.form.campaignNotice).toMatchObject({
+        shortfall: new BigNumber("4.5"),
+      });
+      expect(entry.form.submission).toMatchObject({
+        _tag: "StartYieldFlow",
+        intake: {
+          network: "ethereum",
+          selectedToken: token,
+          campaignStanding: { _tag: "Counted", held: "3.5" },
+          request: {
+            yieldId: integration.id,
+            arguments: { amount: "2", inputToken: "0x" },
+          },
+        },
+      });
+    }
+  });
+});

@@ -1,94 +1,108 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveYieldEntrySubmission } from "../../../../src/features/yield-entry/model/yield-entry-submission.ts";
+import { projectYieldEntry } from "../../../../src/features/yield-entry/index.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+import { entryInput, nativeYield } from "./entry-fixture.ts";
 
-const eligibleSubmission = {
-  connected: true,
-  externalProviders: false,
-  isLedgerAccountPlaceholder: false,
-  isWalletConnecting: false,
-  kycBlocked: false,
-  preparationAvailable: true,
-  validationHasErrors: false,
-  walletScopeAvailable: true,
-} as const;
+const eligible = entryInput({ amount: "1" });
+const blocked = { blocking: true, loading: false };
 
 describe("Yield Entry submission", () => {
   it.each([
     {
       expected: "Unavailable",
       input: {
-        ...eligibleSubmission,
-        connected: false,
-        externalProviders: true,
-        walletScopeAvailable: false,
+        ...eligible,
+        wallet: walletShare(),
+        configuration: { hideGasFee: false, externalProviders: [] },
       },
       name: "external provider owns connection",
     },
     {
       expected: "Unavailable",
       input: {
-        ...eligibleSubmission,
-        connected: false,
-        isWalletConnecting: true,
-        walletScopeAvailable: false,
+        ...eligible,
+        wallet: walletShare({ ...connectedWallet(), status: "connecting" }),
       },
-      name: "wallet connection is already in progress",
+      name: "wallet connection in progress with a retained scope",
     },
     {
       expected: "AddLedgerAccount",
       input: {
-        ...eligibleSubmission,
-        isLedgerAccountPlaceholder: true,
+        ...eligible,
+        wallet: walletShare({
+          ...connectedWallet(),
+          isLedgerLiveAccountPlaceholder: true,
+        }),
       },
       name: "connected Ledger placeholder",
     },
     {
       expected: "ConnectWallet",
-      input: {
-        ...eligibleSubmission,
-        connected: false,
-        walletScopeAvailable: false,
-      },
+      input: { ...eligible, wallet: walletShare() },
       name: "disconnected wallet",
     },
     {
       expected: "ConnectWallet",
-      input: { ...eligibleSubmission, walletScopeAvailable: false },
-      name: "connected wallet whose scope is unavailable",
+      input: {
+        ...eligible,
+        wallet: walletShare({
+          ...connectedWallet(),
+          network: null,
+          status: "unsupported",
+          ledgerAccounts: null,
+          additionalAddresses: null,
+          isLedgerLiveAccountPlaceholder: false,
+        }),
+      },
+      name: "wallet with an address but no supported scope",
     },
     {
       expected: "Invalid",
-      input: { ...eligibleSubmission, validationHasErrors: true },
-      name: "invalid entry",
+      input: entryInput({ amount: "3" }),
+      name: "invalid amount",
     },
     {
       expected: "Unavailable",
-      input: { ...eligibleSubmission, preparationAvailable: false },
-      name: "missing preparation",
+      input: { ...eligible, yield: null },
+      name: "missing yield",
     },
     {
       expected: "KycBlocked",
-      input: { ...eligibleSubmission, kycBlocked: true },
+      input: { ...eligible, kyc: blocked },
       name: "KYC block",
     },
     {
-      expected: "StartYieldFlow",
-      input: eligibleSubmission,
-      name: "eligible entry",
+      expected: "Unavailable",
+      input: { ...eligible, readiness: "Refreshing" },
+      name: "refreshing balance",
     },
-  ])("resolves $name", ({ expected, input }) => {
-    expect(resolveYieldEntrySubmission(input)._tag).toBe(expected);
+    { expected: "StartYieldFlow", input: eligible, name: "eligible entry" },
+  ] as const)("resolves $name", ({ expected, input }) => {
+    expect(projectYieldEntry(input).form.submission._tag).toBe(expected);
   });
 
   it("keeps validation ahead of preparation and KYC rejection", () => {
     expect(
-      resolveYieldEntrySubmission({
-        ...eligibleSubmission,
-        kycBlocked: true,
-        preparationAvailable: false,
-        validationHasErrors: true,
-      })
+      projectYieldEntry({
+        ...entryInput({ amount: "3" }),
+        kyc: blocked,
+        yield: { ...nativeYield, status: { enter: false, exit: true } },
+      }).form.submission
     ).toEqual({ _tag: "Invalid" });
+  });
+
+  it("never estimates or opens Review for the previous network's selection", () => {
+    const entry = projectYieldEntry({
+      ...eligible,
+      wallet: walletShare({ ...connectedWallet(), network: "base" }),
+    });
+    expect(entry.simulations).toEqual({ fee: null, reserve: null });
+    expect(entry.form.cta).toMatchObject({
+      _tag: "Submit",
+      disabled: true,
+      loading: false,
+    });
+    expect(entry.form.submission._tag).toBe("WrongNetwork");
   });
 });
