@@ -24,6 +24,7 @@ import { CompleteSummary } from "../../../ui/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
+import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
 import { positionBalanceIdOf } from "../model/completion.ts";
 import { FlowIntake, trackedTag } from "../model/continuation.ts";
@@ -51,6 +52,7 @@ export class OpenLedgerLiveEarn extends Command.Service<OpenLedgerLiveEarn>()(
 const CompleteMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
   PressedDone: {},
+  ApproachedPage: PageIntent,
   PressedViewPosition: { balanceId: BalanceDataKey },
   OpenedTransaction: {},
 });
@@ -81,7 +83,11 @@ export const CompletePage = Html.component({
   model: Schema.Struct({ now: Schema.NullOr(Schema.DateTimeUtc) }),
   message: CompleteMessage,
   events: CompleteEvents,
-  reads: { instance: WidgetInstanceKey, wallet: WalletKey },
+  reads: {
+    instance: WidgetInstanceKey,
+    wallet: WalletKey,
+    pageIntents: { provider: PageIntentKey, optional: true },
+  },
   queries: {
     // The workflow refreshes positions as it completes, so the balance
     // shows up here once the portfolio holds it.
@@ -100,6 +106,7 @@ export const CompletePage = Html.component({
       $.reads.wallet.connection.isLedgerLive && !isMobile()
         ? $.run(OpenLedgerLiveEarn.make())
         : $.emit(CompleteEvents.Done()),
+    ApproachedPage: ($, message) => $.send(PageIntentKey, message),
     PressedViewPosition: ($, { balanceId }) =>
       $.emit(CompleteEvents.ViewPosition({ balanceId })),
     // The explorer link opens the transaction itself; the visit is recorded.
@@ -168,6 +175,9 @@ export const CompletePage = Html.component({
             disabled: false,
             loading: false,
             label: t("complete.view_position"),
+            onIntent: CompleteMessage.ApproachedPage({
+              page: "PositionDetails",
+            }),
             onPress: CompleteMessage.PressedViewPosition({ balanceId }),
           };
     return PageContainer(h, { testId: "yield-complete" }).children(

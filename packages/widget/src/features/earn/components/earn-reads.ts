@@ -19,7 +19,11 @@ import type {
   ApiInputReadError,
   ApiReadError,
 } from "../../../queries/conventions.ts";
-import { earnTokenCatalog } from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
+import {
+  EarnTokenCatalog,
+  earnTokenCatalog,
+  EarnTokenOffers,
+} from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
 import {
   earningCampaigns,
   liveCampaignRate,
@@ -55,9 +59,19 @@ import { earnEntryWallet, reconcileEarnEntry } from "../model/entry-owner.ts";
 
 type Result<A> = AsyncResult.AsyncResult<A, ApiInputReadError>;
 
-type Offers = AsyncResult.AsyncResult<ReadonlyArray<CatalogToken>>;
+type Offers = AsyncResult.AsyncResult<
+  ReadonlyArray<CatalogToken>,
+  ApiReadError
+>;
 
-export const categoryCatalogArgs = ({
+type CategoryResults<A> = ReadonlyArray<
+  Readonly<{
+    args: Readonly<{ category: YieldCategory | null }>;
+    result: A;
+  }>
+>;
+
+const categoryCatalogArgs = ({
   reads,
 }: {
   readonly reads: {
@@ -75,6 +89,20 @@ export const categoryCatalogArgs = ({
     : [];
 };
 
+/** Both the dashboard tabs and Earn resolve the same category catalogs. */
+export const categoryCatalogQueries = <Message>(onChange: () => Message) => ({
+  categoryCatalogs: {
+    queryMany: EarnTokenCatalog,
+    args: categoryCatalogArgs,
+    onChange,
+  },
+  categoryOffers: {
+    queryMany: EarnTokenOffers,
+    args: categoryCatalogArgs,
+    onChange,
+  },
+});
+
 /** What one of the validator directory's lists holds, as the page reads it. */
 type ValidatorPages = Readonly<{
   items: ReadonlyArray<EarnValidator>;
@@ -84,13 +112,8 @@ type ValidatorPages = Readonly<{
 /** The query results the Earn page resolves its selection from. */
 export type EarnQueryResults = Readonly<{
   positions: Result<typeof EarnPositionsResponse.Type>;
-  categoryCatalogs: ReadonlyArray<
-    Readonly<{
-      args: Readonly<{ category: YieldCategory | null }>;
-      result: Result<ReadonlyArray<CatalogToken>>;
-    }>
-  >;
-  categoryOffers: ReadonlyArray<Readonly<{ result: Offers }>>;
+  categoryCatalogs: CategoryResults<Result<ReadonlyArray<CatalogToken>>>;
+  categoryOffers: CategoryResults<Offers>;
   tokenOffers: Offers;
   tokenCatalog: Result<ReadonlyArray<CatalogToken>>;
   balances: Result<ReadonlyArray<TokenBalance>>;
@@ -176,7 +199,7 @@ const positionsData = identityMemo(
 
 // A funded token offered only for display could outrank the enterable ones.
 // Compare only while offers are pending, not on every edit of the amount.
-const missingBalance = identityMemo(
+const hasUnlistedFundedToken = identityMemo(
   (
     tokens: ReadonlyArray<CatalogToken>,
     balances: ReadonlyArray<TokenBalance>
@@ -227,23 +250,24 @@ const earnObserved = ({
         : AsyncResult.success(makeEmptyPositionsData());
     },
     get categoryCatalogs() {
-      return (queries.categoryCatalogs ?? []).flatMap(
-        ({ args, result }, index) =>
-          args.category === null
-            ? []
-            : [
-                {
-                  category: args.category,
-                  result: asCatalog("earn-token-catalog")(
-                    earnTokenCatalog(
-                      result,
-                      pending(queries.categoryOffers?.[index]?.result),
-                      needsOffers
-                    )
-                  ),
-                },
-              ]
-      );
+      return (queries.categoryCatalogs ?? []).flatMap(({ args, result }) => {
+        const { category } = args;
+        if (category === null) return [];
+        const offers = queries.categoryOffers?.find(
+          (entry) => entry.args.category === category
+        );
+        return [
+          {
+            category,
+            result: asCatalog("earn-token-catalog")(
+              earnTokenCatalog(result, pending(offers?.result), needsOffers)
+            ),
+          },
+        ];
+      });
+    },
+    get primaryTokenCatalog() {
+      return asCatalog("earn-token-catalog")(pending(queries.tokenCatalog));
     },
     get tokenCatalog() {
       const tokens = pending(queries.tokenCatalog);
@@ -254,7 +278,7 @@ const earnObserved = ({
         AsyncResult.isSuccess(tokens) &&
         queries.balances !== undefined &&
         AsyncResult.isSuccess(queries.balances) &&
-        missingBalance(tokens.value, queries.balances.value);
+        hasUnlistedFundedToken(tokens.value, queries.balances.value);
       return asCatalog("earn-token-catalog")(
         earnTokenCatalog(tokens, offers, needsOffers || waitForRanking)
       );

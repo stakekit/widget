@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
@@ -39,6 +39,7 @@ const CatalogArgs = Schema.Struct({
 const catalog = {
   args: CatalogArgs,
   success: EarnTokenOptions,
+  error: ApiReadError,
   staleTime: "5 minutes",
   reactivityKeys: () => resourceInvalidationKeys.yieldCatalog(),
 } as const;
@@ -53,7 +54,7 @@ const catalogScope = ({ network, category }: typeof CatalogArgs.Type) => ({
 /** Tokens with yields open to deposits, independent of the supplemental read. */
 export class EarnTokenCatalog extends Query.Service<EarnTokenCatalog>()(
   "@stakekit/widget/queries/EarnTokenCatalog",
-  { ...catalog, error: ApiReadError }
+  catalog
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -77,13 +78,12 @@ export class EarnTokenOffers extends Query.Service<EarnTokenOffers>()(
         const yieldTypes = getDisplayOnlyYieldTypes(scope);
         if (yieldTypes.length === 0) return Effect.succeed([]);
         return source.getTokenOptions({ ...scope, yieldTypes }).pipe(
-          Effect.catch((cause) =>
+          Effect.tapError((cause) =>
             Effect.logWarning("Display-only yields unavailable").pipe(
               Effect.annotateLogs({
                 cause,
                 event: "earn_display_only_yields_degraded",
-              }),
-              Effect.as([])
+              })
             )
           )
         );
@@ -99,7 +99,7 @@ const mergedOptions = identityMemo((enterable: Options, offered: Options) =>
 /** Never publish an empty catalog or settle a dependent choice prematurely. */
 export const earnTokenCatalog = <E>(
   enterable: AsyncResult.AsyncResult<Options, E>,
-  offered: AsyncResult.AsyncResult<Options>,
+  offered: AsyncResult.AsyncResult<Options, ApiReadError>,
   needsOffers: boolean
 ): AsyncResult.AsyncResult<Options, E> => {
   if (
@@ -109,9 +109,11 @@ export const earnTokenCatalog = <E>(
   ) {
     return AsyncResult.initial(true);
   }
-  if (!AsyncResult.isSuccess(offered) || offered.value.length === 0)
-    return enterable;
+  // A failed refresh keeps the last offers. A first failure contributes
+  // nothing, so even an empty or preferred selection can settle.
+  const offers = AsyncResult.value(offered).pipe(Option.getOrNull);
+  if (!offers || offers.length === 0) return enterable;
   return AsyncResult.map(enterable, (options) =>
-    mergedOptions(options, offered.value)
+    mergedOptions(options, offers)
   );
 };

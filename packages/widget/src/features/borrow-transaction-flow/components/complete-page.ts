@@ -29,6 +29,7 @@ import {
 import { CompleteSummary } from "../../../ui/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
+import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
 import {
   getBorrowCompletionLogos,
@@ -71,6 +72,7 @@ export class RefreshSettledPosition extends Command.Service<RefreshSettledPositi
 const CompleteMessage = UiSchema.TaggedEnum({
   Refreshed: {},
   PressedDone: {},
+  ApproachedPage: PageIntent,
   PressedViewPosition: {},
   OpenedTransaction: {},
 });
@@ -96,7 +98,10 @@ export const BorrowCompletePage = Html.component({
   }),
   message: CompleteMessage,
   events: CompleteEvents,
-  reads: { instance: WidgetInstanceKey },
+  reads: {
+    instance: WidgetInstanceKey,
+    pageIntents: { provider: PageIntentKey, optional: true },
+  },
   queries: {
     positionData: {
       query: BorrowPositionData,
@@ -120,6 +125,7 @@ export const BorrowCompletePage = Html.component({
   update: {
     Refreshed: ($) => $.evolve({ refreshed: true }),
     PressedDone: ($) => $.emit(CompleteEvents.Done()),
+    ApproachedPage: ($, message) => $.send(PageIntentKey, message),
     PressedViewPosition: ($) => $.emit(CompleteEvents.ViewPosition()),
     OpenedTransaction: ($) => $.run(trackEvent("View transaction clicked")),
   },
@@ -285,6 +291,9 @@ export const BorrowCompletePage = Html.component({
                 disabled: false,
                 loading: false,
                 label: t("complete.view_position"),
+                onIntent: CompleteMessage.ApproachedPage({
+                  page: "BorrowPosition",
+                }),
                 onPress: CompleteMessage.PressedViewPosition(),
               }
             : done,

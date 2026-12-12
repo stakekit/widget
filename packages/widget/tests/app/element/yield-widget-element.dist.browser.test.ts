@@ -4,7 +4,11 @@
  * isolated both ways: page rules reach only the host element and
  * `::part(frame)`, and the widget's rules never reach the page.
  */
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
+
+import { legacyApiRoute, yieldApiRoute } from "../../mocks/api-routes.ts";
+import { network } from "../../mocks/network.ts";
 
 /** `@stakekit/widget/define` and the CDN file. */
 const cdnFile = new URL("../../../dist/yield-widget.js", import.meta.url).href;
@@ -24,6 +28,9 @@ const settle = async () => {
 const mount = async (setup: (element: HTMLElement) => void = () => {}) => {
   const element = document.createElement("yield-widget");
   element.apiKey = "key";
+  // The build and the test page can have different API defaults.
+  element.baseUrl = legacyApiRoute("/");
+  element.yieldsApiUrl = yieldApiRoute("/");
   setup(element);
   document.body.append(element);
   await settle();
@@ -69,18 +76,29 @@ const pageProbe = () => {
 };
 
 describe("the CDN file", () => {
-  let created: HTMLElement;
+  let upgradedLayout: string | undefined;
 
   beforeAll(async () => {
+    network.enable();
     // A page that creates and configures the element before the CDN module
     // defines it.
-    created = document.createElement("yield-widget");
+    const created = document.createElement("yield-widget");
     created.setAttribute("api-key", "key");
+    created.setAttribute("base-url", legacyApiRoute("/"));
+    created.setAttribute("yields-api-url", yieldApiRoute("/"));
     created.setAttribute("layout", "dashboard");
     document.body.append(created);
 
     await import(/* @vite-ignore */ cdnFile);
     await settle();
+    upgradedLayout =
+      created.shadowRoot?.querySelector<HTMLElement>("[part~=frame]")?.dataset
+        .layout;
+    created.remove();
+  });
+
+  afterAll(() => {
+    network.disable();
   });
 
   afterEach(() => {
@@ -94,10 +112,28 @@ describe("the CDN file", () => {
     expect(definition && Reflect.get(definition, "version")).toBe(
       __YIELD_WIDGET_VERSION__
     );
-    expect(
-      created.shadowRoot?.querySelector<HTMLElement>("[part~=frame]")?.dataset
-        .layout
-    ).toBe("Dashboard");
+    expect(upgradedLayout).toBe("Dashboard");
+  });
+
+  it("loads a styled Activity page from Earn and returns to styled Earn", async () => {
+    await mount();
+    const amount = page.getByTestId("stake-token-section");
+    const activity = page.getByTestId("activity-connect-wallet");
+    const expectEarn = async () => {
+      await expect.element(amount).toBeVisible();
+      expect(getComputedStyle(amount.element()).paddingTop).toBe("16px");
+    };
+
+    await expectEarn();
+    await page.getByRole("tab", { name: "Activity" }).click();
+    await expect.element(activity).toBeVisible();
+    await expect.element(amount).not.toBeInTheDocument();
+    expect(getComputedStyle(activity.element()).display).toBe("flex");
+    expect(getComputedStyle(activity.element()).justifyContent).toBe("center");
+
+    await page.getByRole("tab", { name: "Earn", exact: true }).click();
+    await expectEarn();
+    await expect.element(activity).not.toBeInTheDocument();
   });
 
   it("styles the frame from the shadow sheet, with token defaults on :host", async () => {

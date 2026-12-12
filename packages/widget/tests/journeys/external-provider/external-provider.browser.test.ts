@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "../support/test-extend.ts";
 import { setup } from "./setup.ts";
 
 describe("External Provider", () => {
-  it("loads the explicit Earn token's directory during the balance scan and reuses it after ranking", async ({
+  it("loads the explicit Earn token's directory before supplemental offers and balance pricing, then reuses it after ranking", async ({
     worker,
   }) => {
     const ether = {
@@ -37,27 +37,39 @@ describe("External Provider", () => {
       },
       availableYields: ["ethereum-usdc-lending"],
     };
-    const scan = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const offers = vi.fn();
     const scanning = vi.fn();
     const pricing = vi.fn();
     const directories: Array<string | null> = [];
     worker.use(
-      http.get(legacyApiRoute("/v1/tokens"), () =>
-        HttpResponse.json([usdc, ether])
-      ),
+      http.get(legacyApiRoute("/v1/tokens"), async ({ request }) => {
+        if (new URL(request.url).searchParams.get("enter") === "true") {
+          return HttpResponse.json([usdc, ether]);
+        }
+        offers();
+        await release.promise;
+        return HttpResponse.json([
+          {
+            token: usdc.token,
+            availableYields: ["ethereum-usdc-midas-mglobal-vault"],
+          },
+        ]);
+      }),
       http.get(
         legacyApiRoute("/v2/networks/:network/addresses/:address/tokens"),
         async () => {
           scanning();
-          await scan.promise;
+          await release.promise;
           return HttpResponse.json([
             { ...usdc, amount: "10000" },
             { ...ether, amount: "3" },
           ]);
         }
       ),
-      http.post(legacyApiRoute("/v1/tokens/prices"), () => {
+      http.post(legacyApiRoute("/v1/tokens/prices"), async () => {
         pricing();
+        await release.promise;
         return HttpResponse.json({
           "ethereum-undefined": { price: 2000, price_24_h: 0 },
           [`ethereum-${usdc.token.address}`]: { price: 1, price_24_h: 0 },
@@ -88,9 +100,10 @@ describe("External Provider", () => {
 
     try {
       await expect.poll(() => scanning).toHaveBeenCalled();
+      await expect.poll(() => offers).toHaveBeenCalled();
       await expect.poll(() => directories).toEqual(["ETH"]);
     } finally {
-      scan.resolve();
+      release.resolve();
     }
 
     await expect.poll(() => pricing).toHaveBeenCalled();

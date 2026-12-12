@@ -12,6 +12,7 @@ import { getValidatorMetaInfo } from "../model/validator-meta.ts";
 type SelectValidatorAction<M> = Readonly<{
   label: string;
   onPress: NoInfer<M>;
+  onIntent?: NoInfer<M> | undefined;
   disabled?: boolean;
   loading?: boolean;
 }>;

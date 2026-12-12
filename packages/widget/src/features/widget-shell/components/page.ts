@@ -16,6 +16,7 @@ export type PageCta<M> = Readonly<{
   standIn?: boolean;
   label: string;
   onPress: NoInfer<M>;
+  onIntent?: NoInfer<M> | undefined;
   variant?: "primary" | "secondary";
 }> | null;
 
@@ -42,6 +43,7 @@ const pageCtaAction = <M>(
         disabled: cta.disabled,
         loading: cta.loading,
         onPress: cta.onPress,
+        onIntent: cta.onIntent,
       });
 
 /**

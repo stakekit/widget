@@ -134,6 +134,8 @@ export type EarnSelectionView = {
     readonly yields: {
       readonly items: ReadonlyArray<EarnYieldWithProvider>;
       readonly waiting: boolean;
+      /** Showing the prior directory until its display-only additions load. */
+      readonly retainedForOffers?: true;
     };
     readonly validators: {
       readonly enabled: boolean;

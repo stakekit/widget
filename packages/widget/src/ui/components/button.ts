@@ -23,6 +23,8 @@ export type ButtonOptions<M> = ButtonLookOptions &
     label: View.Input<M>;
     /** What a press sends. Unset, the button sends nothing (a submit button). */
     onPress?: NoInfer<M> | undefined;
+    /** A pointer or keyboard focus reached the enabled button. */
+    onIntent?: NoInfer<M> | undefined;
     disabled?: boolean;
     /** Shows a spinner beside the label and disables the button meanwhile. */
     loading?: boolean;
@@ -38,8 +40,8 @@ export type ButtonOptions<M> = ButtonLookOptions &
  * the caller may add attributes, such as `aria-describedby`.
  */
 export const Button = <M>(h: Html.H<M>, options: ButtonOptions<M>) => {
-  const { loading = false, disabled = false } = options;
-  return KitButton(h, {
+  const { loading = false, disabled = false, onIntent } = options;
+  const button = KitButton(h, {
     props: { disabled: disabled || loading, type: options.type ?? "button" },
     onPress: options.onPress,
   })
@@ -47,11 +49,15 @@ export const Button = <M>(h: Html.H<M>, options: ButtonOptions<M>) => {
       "aria-busy": loading ? "true" : undefined,
       "data-testid": options.testId,
     })
-    .pipe(buttonLook(options))
-    .children(
-      loading && h.span.attr("aria-hidden", "true").pipe(sx(styles.spinner)),
-      ...buttonContent(h, options)
-    );
+    .pipe(buttonLook(options));
+  return (
+    disabled || loading || onIntent === undefined
+      ? button
+      : button.on("pointerenter", onIntent).on("focusin", onIntent)
+  ).children(
+    loading && h.span.attr("aria-hidden", "true").pipe(sx(styles.spinner)),
+    ...buttonContent(h, options)
+  );
 };
 
 const styles = stylex.create({

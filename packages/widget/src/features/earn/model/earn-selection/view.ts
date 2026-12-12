@@ -7,9 +7,13 @@ import {
   type YieldProviderOrder,
 } from "../../../../domain/earn/yield-provider-order.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
-import { filterValidators } from "../../../../domain/earn/yield.ts";
+import {
+  filterValidators,
+  isDisplayOnlyYield,
+} from "../../../../domain/earn/yield.ts";
 import { YieldId } from "../../../../domain/identity/identifiers.ts";
 import {
+  equalTokens,
   hostTokenKey,
   sameTokenContract,
 } from "../../../../domain/token/token.ts";
@@ -179,6 +183,36 @@ const resolveCategorySelection = ({
   };
 };
 
+/**
+ * Adding display-only IDs changes the directory's cache key. Keep the
+ * directory already on screen for this token while that wider read loads
+ * or fails, but never carry it over a removal or an unrelated change.
+ */
+const retainedDirectory = (
+  previous: EarnSelectionView | null,
+  previousToken: EarnTokenOption | null,
+  selected: EarnTokenOption
+) => {
+  if (!previous || !previousToken) return null;
+  const shown = previous.resources.yields;
+  const before = previousToken.availableYields;
+  const next = selected.availableYields;
+  if (
+    shown.items.length === 0 ||
+    next.length < before.length ||
+    (next.length === before.length && !shown.retainedForOffers) ||
+    !equalTokens(previousToken.token, selected.token)
+  ) {
+    return null;
+  }
+  // The supplemental merge only appends IDs, preserving the original order.
+  return next.every((id, index) =>
+    index < before.length ? id === before[index] : isDisplayOnlyYield(id)
+  )
+    ? shown.items
+    : null;
+};
+
 const noYieldProviderOrder: YieldProviderOrder = {};
 
 /** The yields in the providers' order; the same for the same yields and order. */
@@ -296,11 +330,16 @@ export const resolveEarnView = ({
 
   const yieldResult = observations.yieldCatalog;
   const presentedYields = toPresentable(yieldResult);
-  const yieldCatalog = readyValue(presentedYields, []);
-  const yieldOptions = resolveYieldOptions({
-    selectedToken,
-    yieldsById: yieldCatalog,
-  });
+  const retained =
+    presentedYields._tag === "Ready"
+      ? null
+      : retainedDirectory(previous, previousToken, selectedToken);
+  const yieldOptions =
+    retained ??
+    resolveYieldOptions({
+      selectedToken,
+      yieldsById: readyValue(presentedYields, []),
+    });
   const previousYield =
     previous?.selection.token &&
     previous.selection.token.token.network === selectedToken.token.network
@@ -314,8 +353,9 @@ export const resolveEarnView = ({
     selectedYieldId: intent.selectedYieldId,
     yieldOptions,
   });
-  const yieldLoading = isListLoading(presentedYields, yieldOptions);
-  const yieldFailure = presentedYields._tag === "Failed";
+  const yieldLoading =
+    !retained && isListLoading(presentedYields, yieldOptions);
+  const yieldFailure = !retained && presentedYields._tag === "Failed";
   const yieldFacts: EarnViewFacts = {
     ...tokenFacts,
     blockingFailure: yieldFailure,
@@ -327,11 +367,14 @@ export const resolveEarnView = ({
     resources: {
       ...tokenFacts.resources,
       yields: {
-        items: providerOrdered(
-          yieldOptions,
-          entry.yieldProviderOrder ?? noYieldProviderOrder
-        ),
+        items:
+          retained ??
+          providerOrdered(
+            yieldOptions,
+            entry.yieldProviderOrder ?? noYieldProviderOrder
+          ),
         waiting: yieldResult.waiting,
+        ...(retained && { retainedForOffers: true as const }),
       },
     },
     selection: { category: category.category, token: selectedToken },

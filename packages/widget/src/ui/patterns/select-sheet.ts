@@ -80,6 +80,7 @@ type SelectSheetGroup<M> = Readonly<{
 type SelectSheetAction<M> = Readonly<{
   label: string;
   onPress: NoInfer<M>;
+  onIntent?: NoInfer<M> | undefined;
   variant?: "primary" | "secondary";
   loading?: boolean;
   disabled?: boolean;
@@ -747,6 +748,7 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
               label: action.label,
               variant: action.variant ?? "secondary",
               onPress: action.onPress,
+              onIntent: action.onIntent,
               loading: action.loading ?? false,
               disabled: action.disabled ?? false,
             })

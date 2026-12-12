@@ -51,6 +51,7 @@ export const positionRowView = (
       t,
       locale,
     }),
+    onIntent: PositionsPageMessage.ApproachedPage({ page: "PositionDetails" }),
     onOpen: PositionsPageMessage.PressedPosition({
       integrationId: item.integrationId,
       balanceId: item.balanceId,

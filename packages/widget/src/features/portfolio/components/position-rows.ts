@@ -52,6 +52,7 @@ export const EarnPositionListItem = <M>(
     row,
     configuration,
     onOpen,
+    onIntent,
   }: Readonly<{
     item: PositionItem;
     integrationData: EarnYieldWithProvider | null;
@@ -59,6 +60,7 @@ export const EarnPositionListItem = <M>(
     row: EarnPositionRow | null;
     configuration: WidgetConfig;
     onOpen: M;
+    onIntent: M;
   }>
 ) => {
   if (integrationData === null || row === null) {
@@ -88,6 +90,7 @@ export const EarnPositionListItem = <M>(
           },
         }),
         onPress: onOpen,
+        onIntent,
       },
       leading: TokenAvatar(h, logo),
       title: row.title,
@@ -122,7 +125,15 @@ export const EarnPositionListItem = <M>(
 export const BorrowPositionListItem = <M>(
   h: Html.H<M>,
   { t, locale, configuration }: RowCopy,
-  { position, onOpen }: Readonly<{ position: MarketPosition; onOpen: M }>
+  {
+    position,
+    onOpen,
+    onIntent,
+  }: Readonly<{
+    position: MarketPosition;
+    onOpen: M;
+    onIntent: M;
+  }>
 ) => {
   const row = borrowPositionRow({ position, t, locale });
   return Box(h, { paddingBlock: 4 }).children(
@@ -132,6 +143,7 @@ export const BorrowPositionListItem = <M>(
           params: { marketId: position.id },
         }),
         onPress: onOpen,
+        onIntent,
       },
       leading: TokenAvatar(h, tokenLogo(configuration, row.headerToken)),
       title: row.title,

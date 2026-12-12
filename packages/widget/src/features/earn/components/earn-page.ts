@@ -30,13 +30,18 @@ import {
   getYieldProviderOptions,
   getYieldRiskDisplay,
   isDepositYieldType,
+  isDisplayOnlyYield,
   isYieldActionArgRequired,
   isYieldValidatorSelectionRequired,
   rankedByRewardRate,
   rankedEligibleValidators,
 } from "../../../domain/earn/yield.ts";
 import { ProviderId, YieldId } from "../../../domain/identity/identifiers.ts";
-import { Token, tokenString } from "../../../domain/token/token.ts";
+import {
+  equalTokens,
+  Token,
+  tokenString,
+} from "../../../domain/token/token.ts";
 import type { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
 import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
@@ -150,6 +155,7 @@ import {
   WidgetInstanceKey,
   type WidgetInstanceShare,
 } from "../../widget-instance/index.ts";
+import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import {
   PageContainer,
   PageCtaButton,
@@ -226,7 +232,7 @@ import { EarnDetails } from "./earn-details.ts";
 import { changedEarnIntent, EarnEntryKey } from "./earn-entry-key.ts";
 import { earnEntryGates, kycRequired } from "./earn-gates.ts";
 import {
-  categoryCatalogArgs,
+  categoryCatalogQueries,
   earnEntryStateOf,
   earnEntryWalletOf,
   type EarnQueryResults,
@@ -295,6 +301,7 @@ export const EarnPageMessage = UiSchema.TaggedEnum({
   ChangedSortOpen: { open: Schema.Boolean },
   ChangedSort: { sort: Schema.Literals(yieldSorts) },
   ChangedRiskTip: { open: Schema.Boolean },
+  ApproachedPage: PageIntent,
   PressedCta: {},
   PressedRetry: {},
   SearchedValidator: { value: Schema.String },
@@ -851,6 +858,42 @@ const balancePricesArgs = identityMemo((tokenList: ReadonlyArray<Token>) =>
 
 const settled = () => Msg.Settled();
 
+/**
+ * Offers can notify the page before the wider directory replaces the old
+ * query result. Don't settle new IDs against that old snapshot: the new
+ * directory accounts for every requested ID, even when it returned no items.
+ */
+const awaitingWiderDirectory = (
+  { model, queries }: Current,
+  { view, reads }: Readonly<{ view: EarnSelectionView; reads: EarnReads }>
+) => {
+  const previous = model.previous?.view.selection;
+  const before = previous?.token;
+  const after = view.selection.token;
+  if (
+    !before ||
+    !after ||
+    previous?.category !== view.selection.category ||
+    before.availableYields.length >= after.availableYields.length ||
+    !equalTokens(before.token, after.token)
+  )
+    return false;
+  const directory = reads.movedTokenYields
+    ? queries.movedTokenYields
+    : queries.tokenYields;
+  if (!directory) return false;
+  const snapshot = AsyncResult.value(directory).pipe(Option.getOrNull);
+  if (!snapshot) return false;
+  const { items, missingYieldIds } = snapshot;
+  return after.availableYields.some(
+    (id, index) =>
+      index >= before.availableYields.length &&
+      isDisplayOnlyYield(id) &&
+      !missingYieldIds.includes(id) &&
+      !items.some((item) => item.id === id)
+  );
+};
+
 /** A CTA blocker, said in place of the action. */
 const blockerLabel = (
   blocker: YieldEntryCtaBlocker,
@@ -917,16 +960,7 @@ export const EarnPageNoDeps = Html.component({
       args: (current) => ownerArgs(current),
       onChange: settled,
     },
-    categoryCatalogs: {
-      queryMany: EarnTokenCatalog,
-      args: categoryCatalogArgs,
-      onChange: settled,
-    },
-    categoryOffers: {
-      queryMany: EarnTokenOffers,
-      args: categoryCatalogArgs,
-      onChange: settled,
-    },
+    ...categoryCatalogQueries(settled),
     tokenCatalog: {
       query: EarnTokenCatalog,
       args: (current) => resolved(current, "category").reads.tokenCatalog,
@@ -1144,7 +1178,9 @@ export const EarnPageNoDeps = Html.component({
     };
     switch (message._tag) {
       case "Settled": {
-        const { view } = resolved(current);
+        const resolution = resolved(current);
+        if (awaitingWiderDirectory(current, resolution)) return $.model;
+        const { view } = resolution;
         const previous = { owner: entryStateOf(current).owner, view };
         return !$.model.tokensReady && tokensReadyOf(view)
           ? $.evolve({ previous, tokensReady: true }).emit(
@@ -1308,6 +1344,8 @@ export const EarnPageNoDeps = Html.component({
         return $.evolve({ sort: message.sort, sortOpen: false });
       case "ChangedRiskTip":
         return $.evolve({ riskTipOpen: message.open });
+      case "ApproachedPage":
+        return $.send(PageIntentKey, message);
       case "PressedCta": {
         const { view } = resolved(current);
         const wallet = earnEntryWalletOf(current.reads.wallet);
@@ -2098,6 +2136,10 @@ export const EarnPageNoDeps = Html.component({
         label: entry.cta.blocker
           ? blockerLabel(entry.cta.blocker, entry.symbol, t)
           : getYieldTypeLabels(entry.selectedStake, t).cta,
+        onIntent:
+          entry.preparation && !entry.validation.hasErrors
+            ? Msg.ApproachedPage({ page: "YieldFlow" })
+            : undefined,
         onPress: Msg.PressedCta(),
       };
     };

@@ -364,6 +364,13 @@ by TypeScript. Missing or non-callable wallet methods now report
 corresponding `detail.properties` fields. In React 19, replace any local
 `yield-widget` JSX declaration with the type-only `/react` import.
 
+Borrow, Manage, Activity, position details and transaction screens now load
+on demand. On a slow connection, users may see a spinner when first opening
+a screen. If it fails to load, they can select **Try again**. If you serve
+`dist/yield-widget.js` yourself, serve the matching JavaScript chunks beside
+it, not just the entry file. If you bundle `@stakekit/widget/define`, deploy
+all the chunks your bundler emits.
+
 ## Development
 
 This repository uses the pnpm version pinned by mise:

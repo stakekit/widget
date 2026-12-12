@@ -128,6 +128,9 @@ export const ManagePageNoDeps = positionsPage.make({
                   return row.item.kind === "borrow"
                     ? BorrowPositionListItem(h, copy, {
                         position: row.item.position,
+                        onIntent: PositionsPageMessage.ApproachedPage({
+                          page: "BorrowPosition",
+                        }),
                         onOpen: PositionsPageMessage.PressedBorrowPosition({
                           marketId: row.item.position.id,
                         }),

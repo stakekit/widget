@@ -96,6 +96,7 @@ import { campaignFooterNote } from "../../campaigns/views.ts";
 import { trackEvent } from "../../tracking/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
+import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageCtaButton, type PageCta } from "../../widget-shell/views.ts";
 import {
   getNetworkFeeEstimate,
@@ -137,6 +138,7 @@ import {
   resolveExitReceiveTokenAccessory,
   resolveExitReceiveTokenNote,
 } from "../model/exit-receive-token.ts";
+import { pendingActionNeedsValidatorSelection } from "../model/flow-actions.ts";
 import {
   getLeadingPendingAction,
   type PositionDetailsAmountAction,
@@ -186,6 +188,7 @@ const PositionActionRoute = Route.union({
 export const PositionActionsMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.NullOr(Schema.DateTimeUtc) },
   SelectedAction: { action: Schema.Literals(["enter", "exit"]) },
+  ApproachedPage: PageIntent,
   // Exit
   ChangedExitAmount: { value: Schema.String },
   PressedExitMax: {},
@@ -226,6 +229,7 @@ export const PositionActionsMessage = UiSchema.TaggedEnum({
 });
 export type PositionActionsMessage = typeof PositionActionsMessage.Type;
 const Msg = PositionActionsMessage;
+const reviewIntent = Msg.ApproachedPage({ page: "YieldFlow" });
 
 const PositionActionsEvents = UiSchema.TaggedEnum({
   /** A confidential position's balances are to be revealed to exit. */
@@ -901,6 +905,8 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       return $.evolve({ now: message.now });
     case "SelectedAction":
       return $.evolve({ chosen: message.action });
+    case "ApproachedPage":
+      return $.send(PageIntentKey, message);
     case "ChangedExitAmount":
       return $.evolve({
         exit: { ...$.model.exit, amount: message.value, useMax: false },
@@ -1196,6 +1202,13 @@ type ViewCurrent = Current &
 
 type H = Html.H<PositionActionsMessage>;
 
+/** A validator picker is not a direct link to Review. */
+const pendingReviewIntent = (offer: PositionPendingAction) =>
+  offer.validation === null &&
+  !pendingActionNeedsValidatorSelection(offer.pendingAction)
+    ? reviewIntent
+    : undefined;
+
 /** The cards of the balances offering Pending Actions, the lead first. */
 const pendingActionsView = (h: H, current: ViewCurrent) => {
   const { integration } = sourcesOf(current);
@@ -1233,6 +1246,7 @@ const pendingActionsView = (h: H, current: ViewCurrent) => {
           label: labelOf(offer),
           primary: offer === card.lead && !isOpen,
           expanded: takesAmount ? isOpen : undefined,
+          onIntent: takesAmount ? undefined : pendingReviewIntent(offer),
           onPress: takesAmount
             ? Msg.ToggledPendingAmount({ offerId: offer.id })
             : Msg.PressedPendingAction({ offerId: offer.id }),
@@ -1373,6 +1387,7 @@ const pendingAmountView = (
       size: "sm",
       variant: lead ? "primary" : "secondary",
       label: t("shared.continue"),
+      onIntent: pendingReviewIntent(offer),
       onPress: Msg.PressedPendingAction({ offerId: offer.id }),
     }),
     ...getPricedFiat({
@@ -1629,6 +1644,7 @@ const exitView = (
       exit.disabled && exit.blocker !== null
         ? exitBlockerLabel(exit.blocker, symbol, t)
         : label,
+    onIntent: exit.submission._tag === "Start" ? reviewIntent : undefined,
     onPress: Msg.PressedExit(),
     variant: ctaVariant,
   };
@@ -1811,6 +1827,12 @@ const enterView = (
           disabled: enter.cta.disabled,
           loading: enter.cta.loading,
           label: yieldLabel,
+          onIntent:
+            enter.cta._tag === "Submit" &&
+            enter.preparation !== null &&
+            !enter.validation.hasErrors
+              ? reviewIntent
+              : undefined,
           onPress: Msg.PressedEnter(),
           variant: ctaVariant,
         };
@@ -1949,6 +1971,7 @@ const validatorSelectionView = (
     confirm: selection.multiSelect
       ? {
           label: t("position_details.select_validators.submit"),
+          onIntent: reviewIntent,
           onPress: Msg.SubmittedValidators(),
           disabled: current.model.starting || selection.chosen.length === 0,
         }

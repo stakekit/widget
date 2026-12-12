@@ -2,16 +2,15 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import {
-  EarnTokenCatalog,
-  EarnTokenOffers,
-} from "../../../../queries/earn-token-catalog/earn-token-catalog.ts";
 import { YieldCategorySchema } from "../../../../services/navigation/routes.ts";
 import { Box } from "../../../../ui/index.ts";
 import { WalletKey } from "../../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
 import { EarnEntryKey } from "../earn-entry-key.ts";
-import { categoryCatalogArgs, resolveEarnFromQueries } from "../earn-reads.ts";
+import {
+  categoryCatalogQueries,
+  resolveEarnFromQueries,
+} from "../earn-reads.ts";
 
 const EarnCategoriesMessage = UiSchema.TaggedEnum({ Changed: {} });
 
@@ -51,18 +50,7 @@ export const EarnCategories = Html.component({
       onChange: () => EarnCategoriesMessage.Changed(),
     },
   },
-  queries: {
-    categoryCatalogs: {
-      queryMany: EarnTokenCatalog,
-      args: categoryCatalogArgs,
-      onChange: () => EarnCategoriesMessage.Changed(),
-    },
-    categoryOffers: {
-      queryMany: EarnTokenOffers,
-      args: categoryCatalogArgs,
-      onChange: () => EarnCategoriesMessage.Changed(),
-    },
-  },
+  queries: categoryCatalogQueries(() => EarnCategoriesMessage.Changed()),
 }).make({
   init: () => ({ available: [], selected: null }),
   update: {
@@ -76,10 +64,7 @@ export const EarnCategories = Html.component({
         state: $.reads.earnEntry,
         previous: null,
         now: null,
-        queries: {
-          categoryCatalogs: $.queries.categoryCatalogs,
-          categoryOffers: $.queries.categoryOffers,
-        },
+        queries: $.queries,
       });
       const available = view.availableCategories;
       const selected = view.selection.category;

@@ -13,6 +13,7 @@ import { space } from "../tokens/space.stylex.ts";
 type ActionCardAction<M> = Readonly<{
   label: string;
   onPress: NoInfer<M>;
+  onIntent?: NoInfer<M> | undefined;
   /** The screen's call to action: the button fills. One per screen. */
   primary?: boolean | undefined;
   /** Set when the button opens the card's content, such as an amount. */
@@ -28,6 +29,7 @@ const actionButton = <M>(h: Html.H<M>, action: ActionCardAction<M>) =>
     variant: action.primary === true ? "primary" : "soft",
     label: action.label,
     onPress: action.onPress,
+    onIntent: action.onIntent,
     loading: action.loading ?? false,
     disabled: action.disabled ?? false,
     testId: action.testId,

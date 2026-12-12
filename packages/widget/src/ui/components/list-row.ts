@@ -162,6 +162,8 @@ type ListRowLink<M> = Readonly<{
    * navigating in place.
    */
   onPress?: NoInfer<M> | undefined;
+  /** A pointer or keyboard focus reached the link. */
+  onIntent?: NoInfer<M> | undefined;
   /** Opens the page in a new tab, such as another site's. */
   newTab?: boolean;
 }>;
@@ -511,10 +513,16 @@ const drawRow = <M>(
           "aria-busy": busyAttribute,
         })
         .pipe(sx([pressable, styles.link]));
+      const interactive =
+        link.onIntent === undefined
+          ? anchor
+          : anchor
+              .on("pointerenter", link.onIntent)
+              .on("focusin", link.onIntent);
       return (
         link.onPress === undefined
-          ? anchor
-          : anchor.on("click", link.onPress, { preventDefault: true })
+          ? interactive
+          : interactive.on("click", link.onPress, { preventDefault: true })
       ).children(...content);
     }
     if (options.onPress === undefined) {

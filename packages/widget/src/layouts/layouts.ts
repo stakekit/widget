@@ -70,9 +70,11 @@ import {
   DashboardPositionDetailsPage,
   type LazyPageOptions,
   lazyPageOptions,
+  PageIntents,
   PageRetries,
   PageSlot,
-  PreloadTab,
+  PreloadPage,
+  retryPage,
   routeLoading,
   TabIntent,
   YieldFlow,
@@ -209,14 +211,19 @@ const layoutFrame = <M, R = never, RH = never>(
         poweredByLabel: props.poweredByLabel,
         brandName: props.brandName,
         header: options.header,
-        page: PageTransition(h, {
-          pageKey: options.page,
-          // As before: Compact's pages rise, the Dashboard's fade.
-          variant: options.layout === "Compact" ? "rise" : "fade",
-          mode: "wait",
-          fill: true,
-          onExitComplete: options.onExitComplete,
-          page: options.drawPage,
+        page: PageIntents(h, {
+          key: "page-intents",
+          props: { layout: options.layout },
+          view: () =>
+            PageTransition(h, {
+              pageKey: options.page,
+              // As before: Compact's pages rise, the Dashboard's fade.
+              variant: options.layout === "Compact" ? "rise" : "fade",
+              mode: "wait",
+              fill: true,
+              onExitComplete: options.onExitComplete,
+              page: options.drawPage,
+            }),
         }),
       })
   );
@@ -531,11 +538,11 @@ export const CompactLayoutNoDeps = Html.component({
       $.send(MountAnimationKey, completedMountAnimationStep("earnPage")),
     EarnTokensReady: ($) => $.evolve({ earnTokensReady: true }),
     ApproachedTab: ($, { tab }) =>
-      $.run(PreloadTab.make({ tab, layout: "Compact" }).pipe(Command.asNoop)),
+      $.run(
+        PreloadPage.make({ page: tab, layout: "Compact" }).pipe(Command.asNoop)
+      ),
     RetriedPage: ($, { slot }) =>
-      $.evolve({
-        retries: { ...$.model.retries, [slot]: !$.model.retries[slot] },
-      }),
+      $.evolve({ retries: retryPage($.model.retries, slot) }),
     SelectedTab: ($, { tab }) =>
       $.run(trackEvent("Tab clicked", { selected: tab })).run(
         Router.push(CompactRoute, tabRoutes[tab]).pipe(Command.asNoop)
@@ -1074,11 +1081,13 @@ export const DashboardLayoutNoDeps = Html.component({
         : left;
     },
     ApproachedTab: ($, { tab }) =>
-      $.run(PreloadTab.make({ tab, layout: "Dashboard" }).pipe(Command.asNoop)),
+      $.run(
+        PreloadPage.make({ page: tab, layout: "Dashboard" }).pipe(
+          Command.asNoop
+        )
+      ),
     RetriedPage: ($, { slot }) =>
-      $.evolve({
-        retries: { ...$.model.retries, [slot]: !$.model.retries[slot] },
-      }),
+      $.evolve({ retries: retryPage($.model.retries, slot) }),
     SelectedTab: ($, { tab }) =>
       $.run(trackEvent("Tab clicked", { selected: tab })).run(
         Router.push(

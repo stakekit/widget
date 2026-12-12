@@ -1,6 +1,6 @@
 import { Effect, Schema, Stream } from "effect";
 import { Command, Component, Subscription, type View } from "effect/ui";
-import type { Html } from "effect/ui/html";
+import { Html } from "effect/ui/html";
 
 import {
   loadBorrowPage,
@@ -10,6 +10,11 @@ import {
   loadCompactPositionsPage,
   loadDashboardManagePage,
 } from "../features/portfolio/pages.ts";
+import {
+  ApproachedPage,
+  PageIntent,
+  PageIntentKey,
+} from "../features/widget-shell/index.ts";
 import type { Translator } from "../services/translation/widget-translation.ts";
 import { ErrorState, Spinner, Stack } from "../ui/index.ts";
 import { dashboardPages } from "./route-tables.ts";
@@ -70,7 +75,7 @@ export const TabIntent = {
 };
 
 // Component.lazy coalesces concurrent calls. preload settles even on a failed
-// import; the page handles that failure, never the tab the user is still on.
+// import; the destination handles that failure, never the current page.
 const preload = (page: Component.Lazy.Any) => Effect.promise(page.preload);
 
 /** The Dashboard table distinguishes each section, even where Compact
@@ -110,11 +115,39 @@ const preloadRoute = (
   }
 };
 
-export const PreloadTab = Command.make(
-  "PreloadTab",
-  { args: { ...TabIntent, layout: Schema.Literals(["Compact", "Dashboard"]) } },
-  ({ layout, tab }) => preloadRoute(layout, tab)
+const Layout = Schema.Literals(["Compact", "Dashboard"]);
+
+export const PreloadPage = Command.make(
+  "PreloadPage",
+  {
+    args: {
+      page: Schema.Union([TabIntent.tab, PageIntent.page]),
+      layout: Layout,
+    },
+  },
+  ({ layout, page }) =>
+    page === "YieldFlow" ? preload(YieldFlow) : preloadRoute(layout, page)
 );
+
+/** Links and actions inside a page reach the same loader as the Layout's tabs. */
+export const PageIntents = Html.component({
+  name: "PageIntents",
+  props: Schema.Struct({ layout: Layout }),
+  model: Schema.Null,
+  message: ApproachedPage,
+  shares: {
+    key: PageIntentKey,
+    schema: Schema.Null,
+    value: () => null,
+    receives: ["ApproachedPage"],
+  },
+}).make({
+  init: () => null,
+  update: ($, { page }) =>
+    $.run(
+      PreloadPage.make({ page, layout: $.props.layout }).pipe(Command.asNoop)
+    ),
+});
 
 /** Import an accepted route while the previous page plays its exit. */
 export const routeLoading = (
@@ -129,6 +162,11 @@ export const routeLoading = (
 // Retrying a flow in a position's slot must not remount the position itself.
 export const PageSlot = Schema.Literals(["page", "flow"]);
 export const PageRetries = Schema.Record(PageSlot, Schema.Boolean);
+
+export const retryPage = (
+  retries: typeof PageRetries.Type,
+  slot: typeof PageSlot.Type
+): typeof PageRetries.Type => ({ ...retries, [slot]: !retries[slot] });
 
 export type LazyPageOptions<M> = (
   key: string,

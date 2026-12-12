@@ -142,7 +142,7 @@ describe("EarnTokenCatalog", () => {
   );
 
   it.effect(
-    "lists a token whose only offered yield is a display-only yield",
+    "lists a display-only token through a failed refresh until a successful refresh removes it",
     () => {
       const usdg = Schema.decodeSync(Token)({
         ...yieldModel.token,
@@ -152,19 +152,30 @@ describe("EarnTokenCatalog", () => {
         symbol: "USDG",
       });
       const displayOnlyYield = YieldId.make("robinhood-usdg-midas-mglo-vault");
-      return Effect.gen(function* () {
-        expect(
-          (yield* watchCatalog({ category: null, network: null }))()
-        ).toEqual([{ availableYields: [displayOnlyYield], token: usdg }]);
-      }).pipe(
-        provideCatalog((request) =>
-          Effect.succeed(
-            request.enter
-              ? []
-              : [{ availableYields: [displayOnlyYield], token: usdg }]
-          )
-        )
+      const displayOnly = [
+        { availableYields: [displayOnlyYield], token: usdg },
+      ];
+      const getTokenOptions = vi.fn<TokenOptions>((request) =>
+        Effect.succeed(request.enter ? [] : displayOnly)
       );
+      return Effect.gen(function* () {
+        const latest = yield* watchCatalog({ category: null, network: null });
+        expect(latest()).toEqual(displayOnly);
+
+        getTokenOptions.mockImplementation((request) =>
+          request.enter
+            ? Effect.succeed([])
+            : Effect.fail(unreachable("legacy-token-options"))
+        );
+        yield* Reactivity.invalidate(resourceInvalidationKeys.yieldCatalog());
+        yield* flush;
+        expect(latest()).toEqual(displayOnly);
+
+        getTokenOptions.mockImplementation(() => Effect.succeed([]));
+        yield* Reactivity.invalidate(resourceInvalidationKeys.yieldCatalog());
+        yield* flush;
+        expect(latest()).toEqual([]);
+      }).pipe(provideCatalog(getTokenOptions));
     }
   );
 
@@ -203,6 +214,14 @@ describe("EarnTokenCatalog", () => {
         earnTokenCatalog(AsyncResult.success([]), pending, false)
       )
     ).toBe(true);
+  });
+
+  it("settles empty and preferred choices after a first failure to read offers", () => {
+    const failed = AsyncResult.fail(unreachable("legacy-token-options"));
+    const empty = AsyncResult.success([]);
+    const tokens = AsyncResult.success([tokenOption]);
+    expect(earnTokenCatalog(empty, failed, false)).toBe(empty);
+    expect(earnTokenCatalog(tokens, failed, true)).toBe(tokens);
   });
 
   it.effect(

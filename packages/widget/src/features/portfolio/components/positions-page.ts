@@ -22,6 +22,7 @@ import { YieldPositions } from "../../../queries/yield-positions/yield-positions
 import { trackPage } from "../../tracking/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
+import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PositionsRoute } from "./position-rows.ts";
 import { positionsQueries, positionsSources } from "./positions-source.ts";
 import {
@@ -69,6 +70,7 @@ export const PositionsPageMessage = UiSchema.TaggedEnum({
   PressedHide: {},
   EndedReveal: { outcome: RevealOutcome },
   PressedStartEarning: {},
+  ApproachedPage: PageIntent,
   PressedPosition: { integrationId: YieldId, balanceId: BalanceDataKey },
   PressedBorrowPosition: { marketId: MarketId },
 });
@@ -155,6 +157,7 @@ export const positionsPageUpdate = positionsPage.update({
       : $.model,
   PressedStartEarning: ($) =>
     $.run(navigation.Earn.push().pipe(Command.asNoop)),
+  ApproachedPage: ($, message) => $.send(PageIntentKey, message),
   PressedPosition: ($, params) =>
     $.run(navigation.PositionDetails.push({ params }).pipe(Command.asNoop)),
   PressedBorrowPosition: ($, { marketId }) =>

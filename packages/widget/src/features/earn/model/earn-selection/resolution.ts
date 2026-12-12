@@ -93,6 +93,8 @@ export type EarnObserved = Readonly<{
       result: EarnResourceResult<ReadonlyArray<CatalogToken>>;
     }>
   >;
+  /** Enterable tokens before supplemental offers; for directory prefetch only. */
+  primaryTokenCatalog?: EarnResourceResult<ReadonlyArray<CatalogToken>>;
   tokenCatalog: EarnResourceResult<ReadonlyArray<CatalogToken>>;
   /** The wallet's balances by token; success null without a wallet. */
   balances: EarnResourceResult<ReadonlyMap<string, BigNumber> | null>;
@@ -277,6 +279,37 @@ const tokenYieldsRead = (selected: CatalogToken): YieldCatalogRead => ({
   token: selected.token.address || selected.token.symbol,
   yieldIds: selected.availableYields,
 });
+
+/** Start the directory without settling selection before offers and ranking. */
+const initialTokenYieldsRead = (
+  entry: EarnEntry,
+  intent: EarnEntryIntent,
+  observed: EarnObserved
+): YieldCatalogRead | undefined => {
+  if (
+    !entry.walletScope ||
+    entry.walletResolution !== "settled" ||
+    !entry.initParams?.token ||
+    intent.selectedTokenKey !== null ||
+    intent.selectedYieldId !== null
+  ) {
+    return undefined;
+  }
+  const merged = observed.tokenCatalog;
+  const awaitingOffers = AsyncResult.isInitial(merged);
+  const catalog = awaitingOffers ? observed.primaryTokenCatalog : merged;
+  if (!catalog || !AsyncResult.isSuccess(catalog)) return undefined;
+  const initial = findInitToken(entry.initParams, catalog.value, "unranked");
+  if (!initial || initial.token.network !== entry.walletScope.network) {
+    return undefined;
+  }
+  // An explicit yield absent from the primary list may still win on another token.
+  const { yieldId } = entry.initParams;
+  if (awaitingOffers && yieldId && !initial.availableYields.includes(yieldId)) {
+    return undefined;
+  }
+  return tokenYieldsRead(initial);
+};
 
 const rankedValidators = (
   read: ValidatorsRead,
@@ -602,22 +635,12 @@ export const resolveEarnSelection = ({
   const tokenOptions = mergeTokenOptions(observed, tokenReads.balancePrices);
   const tokenView = resolve({ tokenOptions });
   if (!tokenView.selection.token) {
-    // Only overlap the directory read. Selection still waits for ranked balances.
-    const initial =
-      tokenView.loading.tokens &&
-      network &&
-      entry.walletResolution === "settled" &&
-      entry.initParams?.token &&
-      intent.selectedTokenKey === null &&
-      intent.selectedYieldId === null &&
-      AsyncResult.isSuccess(observed.tokenCatalog) &&
-      findInitToken(entry.initParams, observed.tokenCatalog.value, "unranked");
+    const tokenYields = tokenView.loading.tokens
+      ? initialTokenYieldsRead(entry, intent, observed)
+      : undefined;
     return {
       view: bindValidatorsKey(tokenView, undefined),
-      reads:
-        initial && initial.token.network === network
-          ? { ...tokenReads, tokenYields: tokenYieldsRead(initial) }
-          : tokenReads,
+      reads: tokenYields ? { ...tokenReads, tokenYields } : tokenReads,
     };
   }
   const tokenYields = tokenYieldsRead(tokenView.selection.token);

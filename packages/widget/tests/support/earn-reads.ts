@@ -224,7 +224,8 @@ const answersTo = (
       args: { category },
       result: catalogOfCategory(category),
     })),
-    categoryOffers: (categories ?? []).map(() => ({
+    categoryOffers: (categories ?? []).map((category) => ({
+      args: { category },
       result: AsyncResult.success([]),
     })),
     providers: api.providers ?? AsyncResult.success(new Map()),

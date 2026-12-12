@@ -7,10 +7,56 @@ import {
   yieldRiskSummaryFixture,
 } from "../fixtures/index.ts";
 import type { TokenDto as LegacyTokenDto } from "../generated/legacy-api-types.ts";
+import type { YieldDto } from "../generated/yield-api-types.ts";
 import { legacyApiRoute, yieldApiRoute } from "../mocks/api-routes.ts";
 import { mockDelay } from "../mocks/delay.ts";
 import { mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
+
+const usdCoin = {
+  network: "ethereum",
+  symbol: "USDC",
+  name: "USD Coin",
+  decimals: 6,
+  address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+} as const;
+const displayOnlyId = "ethereum-usdc-midas-mglobal-vault";
+
+const delayedOffers = (enterable: ReadonlyArray<YieldDto>) => {
+  const requests: string[] = [];
+  const offered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const handler = http.get(
+    legacyApiRoute("/v1/tokens"),
+    async ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      if (params.get("enter") === "true") {
+        requests.push("enterable");
+        return HttpResponse.json(
+          enterable.map(({ token, id }) => ({ token, availableYields: [id] }))
+        );
+      }
+      if (
+        !params.has("enter") &&
+        params.get("yieldTypes") === "real_world_asset"
+      ) {
+        requests.push("supplemental");
+        offered.resolve();
+        await release.promise;
+        return HttpResponse.json([
+          { token: usdCoin, availableYields: [displayOnlyId] },
+        ]);
+      }
+      return HttpResponse.json([]);
+    }
+  );
+  return {
+    handler,
+    offered: offered.promise,
+    release: release.resolve,
+    requests,
+  };
+};
 
 describe("Select opportunity", () => {
   it("lets the user select an enterable token while display-only yields load and keeps their choice", async ({
@@ -29,40 +75,9 @@ describe("Select opportunity", () => {
       mechanics: { ...eth.mechanics, type: "lending" },
     });
     const enterable = [eth, usdt];
-    const catalogRequests: string[] = [];
-    const offered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    const catalog = delayedOffers(enterable);
     worker.use(
-      http.get(legacyApiRoute("/v1/tokens"), async ({ request }) => {
-        const params = new URL(request.url).searchParams;
-        if (params.get("enter") === "true") {
-          catalogRequests.push("enterable");
-          return HttpResponse.json(
-            enterable.map(({ token, id }) => ({ token, availableYields: [id] }))
-          );
-        }
-        if (
-          !params.has("enter") &&
-          params.get("yieldTypes") === "real_world_asset"
-        ) {
-          catalogRequests.push("supplemental");
-          offered.resolve();
-          await release.promise;
-          return HttpResponse.json([
-            {
-              token: {
-                network: "ethereum",
-                symbol: "USDC",
-                name: "USD Coin",
-                decimals: 6,
-                address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
-              },
-              availableYields: ["ethereum-usdc-midas-mglobal-vault"],
-            },
-          ]);
-        }
-        return HttpResponse.json([]);
-      }),
+      catalog.handler,
       http.get(yieldApiRoute("/v1/yields"), () =>
         HttpResponse.json({
           items: enterable,
@@ -81,7 +96,7 @@ describe("Select opportunity", () => {
     const picker = app.getByTestId("select-modal__container");
     const usdc = picker.getByText("USDC", { exact: true });
     try {
-      await offered.promise;
+      await catalog.offered;
       await expect
         .element(token.getByText("ETH", { exact: true }))
         .toBeVisible();
@@ -92,7 +107,7 @@ describe("Select opportunity", () => {
       await choice.click();
       await expect.element(token.getByText("USDT")).toBeVisible();
     } finally {
-      release.resolve();
+      catalog.release();
     }
 
     await token.click();
@@ -100,7 +115,73 @@ describe("Select opportunity", () => {
     await userEvent.keyboard("[Escape]");
     await expect.element(picker).not.toBeInTheDocument();
     await expect.element(token.getByText("USDT")).toBeVisible();
-    expect(catalogRequests.toSorted()).toEqual(["enterable", "supplemental"]);
+    expect(catalog.requests.toSorted()).toEqual(["enterable", "supplemental"]);
+    await app.unmount();
+  });
+
+  it("keeps the selected yield and entered amount usable when the same token's extra yield fails to load", async ({
+    worker,
+  }) => {
+    const lending = yieldApiYieldDtoFixture({
+      id: "ethereum-usdc-aave-lending",
+      token: usdCoin,
+      outputToken: {
+        ...usdCoin,
+        symbol: "aUSDC",
+        name: "Aave USDC",
+        address: "0x98c23e9d8f34fefb1b7bd6a91b7ff122f4e16f5c",
+      },
+      mechanics: { ...yieldApiYieldDtoFixture().mechanics, type: "lending" },
+    });
+    const catalog = delayedOffers([lending]);
+    const rejected = Promise.withResolvers<void>();
+    worker.use(
+      catalog.handler,
+      http.get(yieldApiRoute("/v1/yields"), ({ request }) => {
+        const ids = new URL(request.url).searchParams
+          .getAll("yieldIds")
+          .flatMap((value) => value.split(","));
+        if (ids.includes(displayOnlyId)) {
+          // A 400 is terminal at both the transport and directory layers.
+          rejected.resolve();
+          return HttpResponse.json(
+            { message: "Invalid yield" },
+            { status: 400 }
+          );
+        }
+        return HttpResponse.json({
+          items: [lending],
+          total: 1,
+          limit: 1,
+          offset: 0,
+        });
+      }),
+      http.get(yieldApiRoute(`/v1/yields/${lending.id}`), () =>
+        HttpResponse.json(lending)
+      )
+    );
+
+    const app = await mountWidget({ layout: "compact" });
+    const selected = app.getByTestId("select-opportunity").getByText("aUSDC");
+    const amount = app.getByTestId("number-input");
+    const connect = app.getByRole("button", { name: "Connect wallet" }).first();
+    try {
+      await catalog.offered;
+      await expect.element(selected).toBeVisible();
+      await expect.element(connect).toBeEnabled();
+      await amount.click();
+      await userEvent.keyboard("12");
+      await expect.element(amount).toHaveValue("12");
+    } finally {
+      catalog.release();
+    }
+
+    await rejected.promise;
+    await userEvent.keyboard("3");
+    await expect.element(amount).toHaveValue("123");
+    await expect.element(selected).toBeVisible();
+    await connect.click();
+    await expect.element(app.getByTestId("wallet-connect-list")).toBeVisible();
     await app.unmount();
   });
 

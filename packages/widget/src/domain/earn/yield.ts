@@ -619,9 +619,11 @@ const displayOnlyYields = new Map<
   ],
 ]);
 
+export const isDisplayOnlyYield = (id: YieldId) => displayOnlyYields.has(id);
+
 export const isYieldVisible = (
   yieldDto: Pick<EarnYieldWithProvider, "id" | "status">
-) => yieldDto.status.enter || displayOnlyYields.has(yieldDto.id);
+) => yieldDto.status.enter || isDisplayOnlyYield(yieldDto.id);
 
 /**
  * API yield types that can hold a display-only yield within a token-catalog
@@ -658,9 +660,8 @@ export const withDisplayOnlyYields = <Option extends TokenYieldOption>(
   const options = [...enterable];
 
   for (const offeredOption of offered) {
-    const displayOnly = offeredOption.availableYields.filter((id) =>
-      displayOnlyYields.has(id)
-    );
+    const displayOnly =
+      offeredOption.availableYields.filter(isDisplayOnlyYield);
     if (displayOnly.length === 0) continue;
 
     const index = options.findIndex((option) =>

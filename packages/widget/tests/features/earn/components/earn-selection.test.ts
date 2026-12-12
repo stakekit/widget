@@ -183,14 +183,15 @@ describe("Earn selection", () => {
     });
   });
 
+  const closed = (id: string) =>
+    yieldApiYieldFixture({
+      id,
+      status: { enter: false, exit: true },
+      token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+    });
+  const displayOnly = closed("ethereum-usdc-midas-mglobal-vault");
+
   it("lists display-only yields closed to deposits without defaulting to them", () => {
-    const closed = (id: string) =>
-      yieldApiYieldFixture({
-        id,
-        status: { enter: false, exit: true },
-        token: { ...yieldApiYieldDtoFixture().token, ...usdc },
-      });
-    const displayOnly = closed("ethereum-usdc-midas-mglobal-vault");
     const usdcYields = [
       displayOnly,
       closed("ethereum-usdc-closed-vault"),
@@ -207,6 +208,61 @@ describe("Earn selection", () => {
     expect(view.resources.yields.items.map(({ id }) => id).sort()).toEqual(
       [displayOnly.id, secondYield.id].sort()
     );
+  });
+
+  it("keeps a shown yield through late display-only enrichment and takes the new directory's order", () => {
+    const earn = earnReads();
+    const balances = [{ token: usdc, amount: "5" }];
+    const initial = catalogOf([secondYield]);
+    earn.resolve({ balances, catalog: initial, yields: [secondYield] });
+    earn.change((intent) => setAmount(intent, "2"));
+
+    const catalog = catalogOf([secondYield, displayOnly]);
+    const pending = earn.resolve({ balances, catalog });
+    expect(pending.reads.tokenYields?.yieldIds).toEqual([
+      secondYield.id,
+      displayOnly.id,
+    ]);
+    expect(pending.view.loading.yields).toBe(false);
+    expect(pending.view.selection.yield?.id).toBe(secondYield.id);
+
+    const failure = AsyncResult.fail(unreachable("earn-yield-catalog"));
+    const failed = earn.resolve({ balances, catalog, yields: failure });
+    expect(failed.view.blockingFailure).toBe(false);
+    expect(failed.view.selection.yield?.id).toBe(secondYield.id);
+    expect(failed.view.form.stakeAmount).toBe("2");
+
+    const { view } = earn.resolve({
+      balances,
+      catalog,
+      yields: [displayOnly, secondYield],
+    });
+    expect(view.resources.yields.items.map(({ id }) => id)).toEqual([
+      displayOnly.id,
+      secondYield.id,
+    ]);
+    expect(view.selection.yield?.id).toBe(secondYield.id);
+    expect(
+      earn.resolve({ balances, catalog: initial, yields: failure }).view
+        .blockingFailure
+    ).toBe(true);
+  });
+
+  it("does not hide directory failures for another token or unrelated catalog additions", () => {
+    const yields = AsyncResult.fail(unreachable("earn-yield-catalog"));
+    for (const catalog of [
+      [{ token: eth, availableYields: [secondYield.id, displayOnly.id] }],
+      catalogOf([secondYield, closed("ethereum-usdc-unrelated-vault")]),
+    ]) {
+      const earn = earnReads();
+      earn.resolve({
+        catalog: catalogOf([secondYield]),
+        yields: [secondYield],
+      });
+      const { view } = earn.resolve({ catalog, yields });
+      expect(view.blockingFailure).toBe(true);
+      expect(view.selection.yield).toBeNull();
+    }
   });
 
   describe("Yield Provider Order", () => {
