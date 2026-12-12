@@ -29,7 +29,6 @@ import {
   resolveExitReceiveTokenAccessory,
   resolveExitReceiveTokenNote,
 } from "../model/exit-receive-token.ts";
-import { type positionExit } from "../model/position-exit.ts";
 import {
   PositionActionsMessage as Msg,
   type H,
@@ -41,8 +40,9 @@ import {
   positionKyc,
 } from "./position-amount.ts";
 import type { PositionActionFacts } from "./position-details-source.ts";
+import type { ExitControls, exitOf } from "./position-exit-state.ts";
 
-type Exit = ReturnType<typeof positionExit>;
+type Exit = ReturnType<typeof exitOf>;
 export type ExitFee = Parameters<typeof exitNetworkFeeNotes>[0]["result"];
 type ExitView = AmountView &
   Readonly<{
@@ -52,10 +52,7 @@ type ExitView = AmountView &
     fee: ExitFee;
     revealing: boolean;
     revealFailed: boolean;
-    controls: Readonly<{
-      receiveTokenSearch: string;
-      receiveTokensOpen: boolean;
-    }>;
+    controls: typeof ExitControls.Type;
   }>;
 
 /** The token an exit pays out in, chosen when the yield offers several. */

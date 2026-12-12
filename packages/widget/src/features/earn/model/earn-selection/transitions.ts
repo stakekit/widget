@@ -8,6 +8,11 @@ import type {
   ProviderOption,
   YieldId,
 } from "../../../../domain/identity/identifiers.ts";
+import type { Network } from "../../../../domain/network/network.ts";
+import {
+  chooseValidator,
+  withoutValidator,
+} from "../../../validator-selection/index.ts";
 import type {
   CatalogYieldTarget,
   EarnEntryIntent,
@@ -78,33 +83,19 @@ export const selectCatalogYield = (
 export const selectValidator = ({
   fallbackSelection,
   intent,
-  maxSelected,
+  network,
   multiselect,
   validator,
 }: {
   readonly fallbackSelection: ReadonlyArray<EarnValidator>;
   readonly intent: EarnEntryIntent;
-  readonly maxSelected: number | null;
+  readonly network: Network;
   readonly multiselect: boolean;
   readonly validator: EarnValidator;
 }): EarnEntryIntent => {
-  if (!multiselect) return { ...intent, selectedValidators: [validator] };
-
   const selected = intent.selectedValidators ?? fallbackSelection;
-  const alreadySelected = selected.some(
-    (candidate) => candidate.key === validator.key
-  );
-  if (
-    !alreadySelected &&
-    maxSelected !== null &&
-    selected.length >= maxSelected
-  ) {
-    return intent;
-  }
-  const next = alreadySelected
-    ? selected.filter((candidate) => candidate.key !== validator.key)
-    : [...selected, validator];
-  return next.length === 0 ? intent : { ...intent, selectedValidators: next };
+  const next = chooseValidator(selected, validator, multiselect, network);
+  return next === selected ? intent : { ...intent, selectedValidators: next };
 };
 
 export const removeValidator = ({
@@ -117,13 +108,8 @@ export const removeValidator = ({
   readonly validatorKey: EarnValidatorKey;
 }): EarnEntryIntent => {
   const selected = intent.selectedValidators ?? fallbackSelection;
-  if (selected.length === 1 && selected[0]?.key === validatorKey) return intent;
-  return {
-    ...intent,
-    selectedValidators: selected.filter(
-      (validator) => validator.key !== validatorKey
-    ),
-  };
+  const next = withoutValidator(selected, validatorKey);
+  return next === selected ? intent : { ...intent, selectedValidators: next };
 };
 
 export const selectProviderOption = (

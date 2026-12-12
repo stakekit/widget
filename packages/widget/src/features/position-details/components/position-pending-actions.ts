@@ -33,50 +33,16 @@ import { blockerLabel } from "../../yield-entry/index.ts";
 import { pendingActionNeedsValidatorSelection } from "../model/flow-actions.ts";
 import {
   pendingActionCards,
-  positionPendingActions,
   type PositionPendingAction,
   type ValidatorSelection,
 } from "../model/pending-actions.ts";
-import type { PositionForms } from "../model/position-draft.ts";
 import { getPricedFiat } from "../model/priced-fiat.ts";
 import {
   PositionActionsMessage as Msg,
   type H,
   reviewIntent,
 } from "./position-action-message.ts";
-import type { PositionActionFacts } from "./position-details-source.ts";
-
-export const offersFor = (
-  position: Pick<
-    PositionActionFacts,
-    "integration" | "balancesByType" | "prices" | "pricesStatus"
-  >,
-  amounts: typeof PositionForms.Type.pendingAmounts
-): ReadonlyArray<PositionPendingAction> => {
-  const { integration, balancesByType, prices, pricesStatus } = position;
-  return integration === null || balancesByType === null
-    ? []
-    : positionPendingActions({
-        amounts,
-        balancesByType,
-        integration,
-        prices,
-        pricesStatus,
-      });
-};
-
-/** A reopened offer restores only validators its current rules still allow. */
-export const restoreSelection = (
-  opened: ValidatorSelection,
-  saved: typeof PositionForms.Type.validators
-) => {
-  const chosen = saved
-    .find((entry) => entry.offerId === opened.offerId)
-    ?.chosen.filter((item) => !opened.excluded.includes(item.key));
-  return chosen?.length
-    ? { ...opened, chosen: opened.multiSelect ? chosen : chosen.slice(0, 1) }
-    : opened;
-};
+import type { PendingControls } from "./position-pending-state.ts";
 
 type PendingView = Readonly<{
   integration: EarnYieldWithProvider;
@@ -313,11 +279,10 @@ export const validatorSelectionView = (
       loadingMore: boolean;
       items: ReadonlyArray<EarnValidator>;
     }>;
-    controls: Readonly<{
-      validatorsViewMore: boolean;
-      starting: boolean;
-      validatorSearch: string;
-    }>;
+    controls: Pick<
+      typeof PendingControls.Type,
+      "validatorsViewMore" | "starting" | "validatorSearch"
+    >;
   }>
 ) => {
   const { t } = translator;

@@ -1,5 +1,9 @@
+/**
+ * The transactions Complete links, from a real workflow run to completion
+ * (ported from the old package's `yield-completion-urls.test.ts`).
+ */
 import { describe, expect, it, vi } from "@effect/vitest";
-import { Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
+import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
 
 import type { TransactionType } from "../../../../src/domain/action/rules.ts";
 import {
@@ -11,13 +15,8 @@ import {
 import { WalletScopeKey } from "../../../../src/domain/wallet/wallet-scope.ts";
 import { getYieldTransactionCompletionUrls } from "../../../../src/features/yield-transaction-flow/model/execution.ts";
 import type { YieldOperations } from "../../../../src/services/api/operations.ts";
-/**
- * The transactions Complete links, from a real workflow run to completion
- * (ported from the old package's `yield-completion-urls.test.ts`).
- */
-import { projectTransactionExecution } from "../../../../src/services/transaction-workflow/internal/execution.ts";
+import { TransactionExecutions } from "../../../../src/services/transaction-workflow/transaction-executions.ts";
 import { YieldTransactionWorkflowInput } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
-import { TransactionWorkflowService } from "../../../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import type { YieldActionMeta } from "../../../../src/services/wallet/wallet-transactions.ts";
 import { yieldApiTransactionFixture } from "../../../fixtures/index.ts";
 import {
@@ -80,11 +79,13 @@ const runYieldToCompletion = (
           ...yieldOperations,
         },
       });
-      // The service outlives the workflow, as the Application Runtime
-      // Generation does.
-      const services = yield* Layer.build(kit.layer);
-      const workflow = yield* TransactionWorkflowService.use(({ make }) =>
-        make(
+      const services = yield* Layer.build(
+        TransactionExecutions.layer.pipe(Layer.provide(kit.layer))
+      );
+      const executions = Context.get(services, TransactionExecutions);
+      const completed = yield* executions
+        .run(
+          "completion",
           new YieldTransactionWorkflowInput({
             actionMeta,
             transactions: [
@@ -100,15 +101,11 @@ const runYieldToCompletion = (
             yieldId,
           })
         )
-      ).pipe(Effect.provide(services));
-      const completed = yield* workflow.states.pipe(
-        Stream.filter((state) => state._tag === "Completed"),
-        Stream.runHead,
-        Effect.forkChild
-      );
-      return projectTransactionExecution(
-        Option.getOrThrow(yield* Fiber.join(completed))
-      );
+        .pipe(
+          Stream.filter((state) => state.phase === "completed"),
+          Stream.runHead
+        );
+      return Option.getOrThrow(completed);
     })
   );
 

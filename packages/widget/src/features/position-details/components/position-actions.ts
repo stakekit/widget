@@ -20,10 +20,7 @@ import {
 } from "../../../domain/earn/yield.ts";
 import { YieldId } from "../../../domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
-import { tokenString } from "../../../domain/token/token.ts";
-import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
-import { TokenBalances } from "../../../queries/token-balances/token-balances.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import { opaque } from "../../../shared/effect/held-schema.ts";
 import { Skeleton, Stack, Tabs, Text } from "../../../ui/index.ts";
@@ -38,7 +35,6 @@ import {
   type WidgetInstanceShare,
 } from "../../widget-instance/index.ts";
 import { PageIntentKey } from "../../widget-shell/index.ts";
-import { EntryBalanceReveal } from "../../yield-entry/index.ts";
 import { EntryAmountPanel } from "../../yield-entry/views.ts";
 import { getYieldTypeLabels } from "../../yield-presentation/index.ts";
 import {
@@ -55,8 +51,6 @@ import {
   ValidatorSelection,
 } from "../model/pending-actions.ts";
 import { PositionForms } from "../model/position-draft.ts";
-import { emptyPositionEnterForm } from "../model/position-enter.ts";
-import { emptyPositionExitForm, positionExit } from "../model/position-exit.ts";
 import {
   exitReviewIntake,
   manageReviewIntake,
@@ -78,18 +72,33 @@ import {
   ChangedPositionDraft,
   PositionDraftKey,
 } from "./position-draft-key.ts";
+import { enterView } from "./position-enter-action.ts";
 import {
-  entryFor,
-  enterView,
+  EnterControls,
+  initialEnter,
+  enterOf,
+  enterQueries,
+  selectEnterToken,
   type EntryQueries,
-} from "./position-enter-action.ts";
+} from "./position-enter-state.ts";
 import { exitView, type ExitFee } from "./position-exit-action.ts";
 import {
+  ExitControls,
+  initialExit,
+  closedReceiveTokens,
+  exitOf,
+  exitQueries,
+} from "./position-exit-state.ts";
+import {
   pendingActionsView,
-  offersFor,
-  restoreSelection,
   validatorSelectionView,
 } from "./position-pending-actions.ts";
+import {
+  PendingControls,
+  initialPending,
+  offersFor,
+  restoreSelection,
+} from "./position-pending-state.ts";
 
 /** Where the actions go: the Review of the flow each one starts. */
 const PositionActionRoute = Route.union({
@@ -105,27 +114,9 @@ const PositionActionsEvents = UiSchema.TaggedEnum({
 
 const PositionActionsModel = Schema.Struct({
   ...PositionForms.fields,
-  receiveTokensOpen: Schema.Boolean,
-  receiveTokenSearch: Schema.String,
-  enterTokensOpen: Schema.Boolean,
-  tronOpen: Schema.Boolean,
-  /** Where revealing a confidential entry token's balance stands. */
-  tokenReveal: EntryBalanceReveal,
-  /** The entry token's balance shows at full precision. */
-  balanceExpanded: Schema.Boolean,
-  /**
-   * The validator selection the user opened or changed; while `explicit` is
-   * false, a deep-linked selection (`selectValidator`) shows instead.
-   */
-  selection: Schema.NullOr(ValidatorSelection),
-  explicit: Schema.Boolean,
-  validatorSearch: Schema.String,
-  validatorsViewMore: Schema.Boolean,
-  /**
-   * A choice started a flow: its Review replaces the page next, so the
-   * selection stays open and ignores further choices meanwhile.
-   */
-  starting: Schema.Boolean,
+  ...ExitControls.fields,
+  ...EnterControls.fields,
+  ...PendingControls.fields,
 });
 type PositionActionsModel = typeof PositionActionsModel.Type;
 
@@ -159,28 +150,6 @@ type Current = Readonly<{
     PositionValidatorQueries &
     Readonly<{ kycStatus?: KycStatusResult; exitFee?: ExitFee }>;
 }>;
-
-const exitOf = (current: Current, gate = positionKyc.resolve(current)) => {
-  const { integration, balancesByType } = current.props.position;
-  return positionExit({
-    integration,
-    balancesByType,
-    form: current.model.exit,
-    kycBlocking: gate.blocking,
-    wallet: connectedWallet(current.reads.wallet),
-  });
-};
-
-const enterOf = (current: Current, gate = positionKyc.resolve(current)) =>
-  entryFor(
-    current.queries,
-    current.model.enter,
-    current.props.position,
-    current.reads.wallet,
-    current.reads.instance.configuration,
-    gate.blocking,
-    gate.loading
-  );
 
 const offersOf = ({ props, model }: Current) =>
   offersFor(props.position, model.pendingAmounts);
@@ -232,30 +201,8 @@ const positionActions = Html.component({
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
   queries: {
     ...positionKyc.queries,
-    exitFee: {
-      query: ActionSimulation,
-      args: (current) => {
-        if (current.reads.instance.configuration.hideGasFee) return undefined;
-        const command = exitOf(current)?.simulation ?? null;
-        return command === null
-          ? undefined
-          : { command, intent: "exit" as const };
-      },
-    },
-    tokenBalances: {
-      query: TokenBalances,
-      dropPrevious: true,
-      args: (current) => {
-        const scope = walletScope(current.reads.wallet);
-        const { integration } = current.props.position;
-        return scope !== null && integration?.status.enter === true
-          ? walletScopeOwnerArgs(scope)
-          : undefined;
-      },
-    },
-    ...EntryAmountPanel.queries(
-      (current: Current) => enterOf(current)?.entry ?? null
-    ),
+    ...exitQueries,
+    ...enterQueries,
     ...picker.queries,
   },
 });
@@ -271,23 +218,11 @@ const positionParams = (props: Props) => ({
 
 const initialModel = (props: Props): PositionActionsModel => ({
   chosen: null,
-  exit: emptyPositionExitForm,
-  receiveTokensOpen: false,
-  receiveTokenSearch: "",
-  enter: emptyPositionEnterForm,
-  enterTokensOpen: false,
-  tronOpen: false,
-  tokenReveal: "idle",
-  balanceExpanded: false,
-  pendingAmounts: [],
-  validators: [],
-  openedOffer: null,
+  ...initialExit,
+  ...initialEnter,
+  ...initialPending,
   ...props.draft,
-  selection: null,
   explicit: props.draft !== undefined,
-  validatorSearch: "",
-  validatorsViewMore: false,
-  starting: false,
 });
 
 const positionActionsInit = ($: { readonly props: Props }) =>
@@ -454,16 +389,13 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         trackEvent("Exit receive token modal opened")
       );
     case "ClosedReceiveTokens":
-      return $.evolve({ receiveTokensOpen: false, receiveTokenSearch: "" });
+      return $.evolve(closedReceiveTokens);
     case "SearchedReceiveTokens":
       return $.evolve({ receiveTokenSearch: message.value });
     case "SelectedReceiveToken":
       return changeForm({
         exit: { ...$.model.exit, receiveToken: message.address },
-      }).evolve({
-        receiveTokensOpen: false,
-        receiveTokenSearch: "",
-      });
+      }).evolve(closedReceiveTokens);
     case "PressedReveal":
       return $.emit(PositionActionsEvents.PressedReveal());
     case "ChangedEnterAmount":
@@ -488,20 +420,10 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     case "ClosedEnterTokens":
       return $.evolve({ enterTokensOpen: false });
     case "SelectedEnterToken": {
-      const option = enterOf(current)?.tokenOptions.find(
-        (candidate) => tokenString(candidate.token) === message.id
-      );
-      // An amount in the previous token means nothing in the new one.
-      return option === undefined
+      const enter = selectEnterToken(current, message.id);
+      return enter === null
         ? $.evolve({ enterTokensOpen: false })
-        : changeForm({
-            enter: {
-              ...$.model.enter,
-              amount: null,
-              useMax: false,
-              token: option.token,
-            },
-          }).evolve({ enterTokensOpen: false });
+        : changeForm({ enter }).evolve({ enterTokensOpen: false });
     }
     case "ChangedTronOpen":
       return $.evolve({ tronOpen: message.open });
@@ -608,15 +530,10 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       return $.evolve({ validatorSearch: message.value });
     case "PressedViewAllValidators":
       return $.evolve({ validatorsViewMore: true });
-    case "ReachedValidatorsEnd":
-      switch (picker.resolve(current).pages) {
-        case "searched":
-          return $.loadMore("searchedValidators");
-        case "directory":
-          return $.loadMore("validators");
-        case "none":
-          return $.model;
-      }
+    case "ReachedValidatorsEnd": {
+      const { nextPage } = picker.resolve(current);
+      return nextPage ? $.loadMore(nextPage) : $.model;
+    }
   }
 });
 

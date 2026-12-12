@@ -1,54 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { TransactionWorkflowId } from "../../../../src/domain/identity/identifiers.ts";
 import {
   describeTransactionFailure,
   getTransactionStepState,
 } from "../../../../src/features/transaction-steps/index.ts";
-import { projectTransactionFailure } from "../../../../src/services/transaction-workflow/internal/execution.ts";
-import {
-  makeTransactionSignError,
-  TransactionAdvanceError,
-  TransactionConfirmationError,
-  type TransactionConfirmationOutcome,
-  type TransactionSignFailureReason,
-  TransactionSubmissionError,
-} from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import { ExternalProviderError } from "../../../../src/services/wallet/external-provider.ts";
 import {
   WalletRequestCancelledError,
   WalletSigningError,
 } from "../../../../src/services/wallet/wallet-errors.ts";
+import { executionFailures } from "../../../support/transaction-workflow.ts";
 
 const { t } = standaloneTranslator();
-const workflowId = TransactionWorkflowId.make("w");
-const common = {
-  batchId: "batch",
-  message: "internal",
-  transactionId: null,
-  workflowId,
-};
-
-const signError = (reason: TransactionSignFailureReason) =>
-  makeTransactionSignError({
-    batchId: "batch",
-    network: "ethereum",
-    reason,
-    transactionId: null,
-    workflowId,
-  });
-
-const confirmationError = (
-  outcome: TransactionConfirmationOutcome,
-  reason: string | null
-) =>
-  new TransactionConfirmationError({
-    ...common,
-    network: "ethereum",
-    outcome,
-    reason,
-  });
 
 describe("Transaction failure copy", () => {
   it("describes nothing while nothing failed", () => {
@@ -58,20 +22,21 @@ describe("Transaction failure copy", () => {
   it.each([
     [
       "a rejection in the wallet",
-      signError({ _tag: "WalletRequestCancelled", operation: "transaction" }),
+      executionFailures.sign({
+        _tag: "WalletRequestCancelled",
+        operation: "transaction",
+      }),
     ],
     [
       "a rejection the wallet reports as a failure",
-      signError({
+      executionFailures.sign({
         _tag: "WalletOperationFailed",
         cause: new WalletRequestCancelledError({ operation: "transaction" }),
         operation: "transaction",
       }),
     ],
   ])("reads %s as cancelled, not failed", (_, error) => {
-    expect(
-      describeTransactionFailure(t, projectTransactionFailure(error))
-    ).toEqual({
+    expect(describeTransactionFailure(t, error)).toEqual({
       cancelled: true,
       detail: null,
       message: "Nothing was sent. Try again when you're ready.",
@@ -79,7 +44,7 @@ describe("Transaction failure copy", () => {
   });
 
   it("keeps a wallet's own message as a detail under plain copy", () => {
-    const error = signError({
+    const error = executionFailures.sign({
       _tag: "WalletOperationFailed",
       cause: new WalletSigningError({
         cause: new ExternalProviderError({
@@ -91,9 +56,7 @@ describe("Transaction failure copy", () => {
       operation: "transaction",
     });
 
-    expect(
-      describeTransactionFailure(t, projectTransactionFailure(error))
-    ).toEqual({
+    expect(describeTransactionFailure(t, error)).toEqual({
       cancelled: false,
       detail: "Playground: scripted wallet failure",
       message: "Your wallet couldn't complete the request. Try again.",
@@ -114,9 +77,7 @@ describe("Transaction failure copy", () => {
     expect(
       describeTransactionFailure(
         t,
-        projectTransactionFailure(
-          signError({ _tag: "WalletUnavailable", detail })
-        )
+        executionFailures.sign({ _tag: "WalletUnavailable", detail })
       )
     ).toEqual({ cancelled: false, detail: null, message });
   });
@@ -125,11 +86,9 @@ describe("Transaction failure copy", () => {
     expect(
       describeTransactionFailure(
         t,
-        projectTransactionFailure(
-          confirmationError(
-            "Failed",
-            "execution reverted: insufficient allowance"
-          )
+        executionFailures.confirmation(
+          "Failed",
+          "execution reverted: insufficient allowance"
         )
       )
     ).toEqual({
@@ -145,8 +104,9 @@ describe("Transaction failure copy", () => {
     expect(
       describeTransactionFailure(
         t,
-        projectTransactionFailure(
-          confirmationError("Failed", `execution reverted: ${reason}`)
+        executionFailures.confirmation(
+          "Failed",
+          `execution reverted: ${reason}`
         )
       )
     ).toEqual({
@@ -157,27 +117,28 @@ describe("Transaction failure copy", () => {
   });
 
   it.each([
-    [confirmationError("Failed", null), "The transaction failed. Try again."],
     [
-      confirmationError("Unconfirmed", null),
+      executionFailures.confirmation("Failed", null),
+      "The transaction failed. Try again.",
+    ],
+    [
+      executionFailures.confirmation("Unconfirmed", null),
       "We couldn't confirm the transaction. Try again to check its status.",
     ],
     [
-      confirmationError("Dropped", null),
+      executionFailures.confirmation("Dropped", null),
       "The transaction was dropped by the network. Try again to send it.",
     ],
     [
-      new TransactionSubmissionError({ ...common, broadcasted: false }),
+      executionFailures.submission(),
       "The transaction couldn't be sent. Try again.",
     ],
     [
-      new TransactionAdvanceError(common),
+      executionFailures.advance(),
       "The next step couldn't be prepared. Try again.",
     ],
   ])("never shows the internal message: %#", (error, message) => {
-    expect(
-      describeTransactionFailure(t, projectTransactionFailure(error))
-    ).toEqual({
+    expect(describeTransactionFailure(t, error)).toEqual({
       cancelled: false,
       detail: null,
       message,

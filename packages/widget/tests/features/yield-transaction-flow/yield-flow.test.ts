@@ -1,3 +1,8 @@
+/**
+ * The Yield flow's Review scenarios from the transaction-flow lifetimes
+ * prototype (spec §5): Stories of the Flow Session's rules, and Plays of
+ * the flow under a memory Router with fake queries and a fake preview.
+ */
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Ref } from "effect";
 import { TestClock } from "effect/testing";
@@ -19,15 +24,9 @@ import {
   YieldFlowRoute,
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
-/**
- * The Yield flow's Review scenarios from the transaction-flow lifetimes
- * prototype (spec §5): Stories of the Flow Session's rules, and Plays of
- * the flow under a memory Router with fake queries and a fake preview.
- */
-import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
-import { initializeTransactionWorkflow } from "../../../src/services/transaction-workflow/internal/model.ts";
 import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
+import { executionFixture } from "../../support/transaction-workflow.ts";
 import {
   enterFlow,
   enterIntake,
@@ -179,23 +178,20 @@ const onSteps = Effect.gen(function* () {
   return s;
 });
 
-/** The running Execution's state: `action`'s workflow, as `tag`. */
 const workflowState = (
-  tag: "Signing" | "Completed",
+  phase: "signing" | "completed",
   executed: YieldAction = action
 ) =>
-  projectTransactionExecution({
-    _tag: tag,
-    context: initializeTransactionWorkflow(
-      workflowInputOf({
-        flow: intake,
-        source: { _tag: "Action", action: executed },
-        validators: [],
-        ledger: makeDirectTransactionLedger(),
-        owner,
-      })
-    ).context,
-  });
+  executionFixture(
+    workflowInputOf({
+      flow: intake,
+      source: { _tag: "Action", action: executed },
+      validators: [],
+      ledger: makeDirectTransactionLedger(),
+      owner,
+    }),
+    phase
+  );
 
 const at = DateTime.makeUnsafe("2026-12-10T00:00:00.000Z");
 const leaving: Router.Attempt = { _tag: "Go", index: 0 };
@@ -207,13 +203,13 @@ describe("Steps", () => {
 
       s.send(
         YieldFlowMessage.ChangedWorkflow({
-          state: workflowState("Signing"),
+          state: workflowState("signing"),
           at,
         })
       ).expectNone();
       s.send(
         YieldFlowMessage.ChangedWorkflow({
-          state: workflowState("Completed"),
+          state: workflowState("completed"),
           at,
         })
       ).expectExact(Router.Replace);
@@ -242,7 +238,7 @@ describe("Steps", () => {
       const s = yield* onSteps;
       s.send(
         YieldFlowMessage.ChangedWorkflow({
-          state: workflowState("Signing"),
+          state: workflowState("signing"),
           at,
         })
       );
@@ -260,7 +256,7 @@ describe("Steps", () => {
         const s = yield* onSteps;
         s.send(
           YieldFlowMessage.ChangedWorkflow({
-            state: workflowState("Signing"),
+            state: workflowState("signing"),
             at,
           })
         );
@@ -299,7 +295,7 @@ describe("Steps", () => {
       const [first, second] = action.transactions;
       s.send(
         YieldFlowMessage.ChangedWorkflow({
-          state: workflowState("Signing", {
+          state: workflowState("signing", {
             ...action,
             transactions: [{ ...first!, status: "CONFIRMED" }, second!],
           }),
@@ -324,7 +320,7 @@ describe("Steps", () => {
         const [first, second] = action.transactions;
         s.send(
           YieldFlowMessage.ChangedWorkflow({
-            state: workflowState("Signing", {
+            state: workflowState("signing", {
               ...action,
               transactions: [{ ...first!, status: "CONFIRMED" }, second!],
             }),
@@ -374,7 +370,7 @@ describe("Complete", () => {
     const s = yield* onSteps;
     s.send(
       YieldFlowMessage.ChangedWorkflow({
-        state: workflowState("Completed"),
+        state: workflowState("completed"),
         at,
       })
     ).resolve(Router.Replace, "navigated");

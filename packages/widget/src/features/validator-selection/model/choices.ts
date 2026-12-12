@@ -13,6 +13,7 @@ import {
   type ValidatorsConfig,
 } from "../../../domain/earn/yield.ts";
 import type { ApiReadError } from "../../../queries/conventions.ts";
+import type { ValidatorPages } from "../../../queries/validator-directory/validator-directory.ts";
 import { groupBy } from "../../../shared/lib/general.ts";
 
 /** Each validator once, where it first appears. */
@@ -60,10 +61,9 @@ type Validators = ReadonlyArray<EarnValidator>;
 type List = Readonly<{ items: Validators; complete: boolean }>;
 type Result<A, E = ApiReadError> = AsyncResult.AsyncResult<A, E>;
 type Lookups<E> = ReadonlyArray<Readonly<{ result: Result<Validators, E> }>>;
-type Pages = Readonly<{ items: Validators; more: Readonly<{ _tag: string }> }>;
 export type PositionValidatorQueries = Readonly<{
-  validators?: Result<Pages>;
-  searchedValidators?: Result<Pages>;
+  validators?: Result<ValidatorPages>;
+  searchedValidators?: Result<ValidatorPages>;
   namedValidators?: Lookups<ApiReadError>;
   policyPreferred?: Result<Validators>;
 }>;
@@ -147,13 +147,13 @@ export const listedValidators = <E>(
 const valueOf = <A, E>(result: Result<A, E> | undefined) =>
   result && Option.getOrUndefined(AsyncResult.value(result));
 
-const pageOf = <E>(
-  result: Result<Pages, E> | undefined,
-  pages: "searched" | "directory" | "none"
+const pageOf = <E, const Key extends string | null>(
+  result: Result<ValidatorPages, E> | undefined,
+  nextPage: Key
 ) => {
   const value = valueOf(result);
   return {
-    pages,
+    nextPage,
     items: value?.items ?? [],
     hasMore: value?.more._tag === "Available",
     loadingMore: value?.more._tag === "Loading",
@@ -179,8 +179,8 @@ export const earnValidatorChoices = <E>({
   validatorsConfig: ValidatorsConfig;
   condensed: boolean;
   search: string;
-  directory: Result<Pages, E> | undefined;
-  searched: Result<Pages, E> | undefined;
+  directory: Result<ValidatorPages, E> | undefined;
+  searched: Result<ValidatorPages, E> | undefined;
   items: Validators;
   loading: boolean;
 }>) => {
@@ -192,13 +192,13 @@ export const earnValidatorChoices = <E>({
       : rankedEligibleValidators({ ...input, yieldId: read.yieldId });
   };
   if (search.trim()) {
-    const page = pageOf(searched, "searched");
+    const page = pageOf(searched, "searchedValidators");
     return { ...page, items: ranking(page.items) };
   }
   const page =
     read?.fromDirectory === "all"
-      ? pageOf(directory, "directory")
-      : pageOf(undefined, "none");
+      ? pageOf(directory, "directoryValidators")
+      : pageOf(undefined, null);
   return { ...page, items: ranking(items), loading };
 };
 
@@ -211,18 +211,18 @@ export const positionValidatorChoices = (
   search: string,
   queries: PositionValidatorQueries
 ) => {
-  if (!read) return pageOf(undefined, "none");
+  if (!read) return pageOf(undefined, null);
   const { validatorsConfig } = read;
   if (search.trim()) {
-    const page = pageOf(queries.searchedValidators, "searched");
+    const page = pageOf(queries.searchedValidators, "searchedValidators");
     return { ...page, items: eligible(read, validatorsConfig, page.items) };
   }
   const lookups = queries.namedValidators ?? [];
   const named = inPolicyOrder(read.named, matches(lookups));
   const page =
     read.fromDirectory === "all"
-      ? pageOf(queries.validators, "directory")
-      : pageOf(undefined, "none");
+      ? pageOf(queries.validators, "validators")
+      : pageOf(undefined, null);
   const items =
     read.fromDirectory === "preferred"
       ? [...(valueOf(queries.policyPreferred) ?? []), ...named]

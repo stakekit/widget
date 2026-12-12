@@ -11,10 +11,7 @@ import {
 } from "../../../domain/action/pending-action.ts";
 import type { PendingAction } from "../../../domain/earn/action-models.ts";
 import type { EarnBalance } from "../../../domain/earn/balance.ts";
-import {
-  type EarnValidator,
-  getMaxSelectedValidators,
-} from "../../../domain/earn/validator.ts";
+import { type EarnValidator } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
@@ -28,6 +25,7 @@ import {
 } from "../../../domain/portfolio/positions.ts";
 import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
 import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
+import { chooseValidator } from "../../validator-selection/index.ts";
 import { confidentialEntryUnderlying } from "../../yield-entry/index.ts";
 import { pendingActionNeedsValidatorSelection } from "./flow-actions.ts";
 import { getPendingActionCards } from "./pending-action-cards.ts";
@@ -198,17 +196,13 @@ export const toggleValidator = ({
   readonly selection: ValidatorSelection;
   readonly validator: EarnValidator;
 }): ValidatorSelection => {
-  const chosen = selection.chosen;
-  const isChosen = chosen.some(({ key }) => key === validator.key);
-  const maxSelected = getMaxSelectedValidators(network);
-  const next = (() => {
-    if (!selection.multiSelect) return [chosenOf(validator)];
-    if (isChosen) return chosen.filter(({ key }) => key !== validator.key);
-    return maxSelected === null || chosen.length < maxSelected
-      ? [...chosen, chosenOf(validator)]
-      : chosen;
-  })();
-  return next.length > 0 ? { ...selection, chosen: next } : selection;
+  const chosen = chooseValidator(
+    selection.chosen,
+    chosenOf(validator),
+    selection.multiSelect,
+    network
+  );
+  return chosen === selection.chosen ? selection : { ...selection, chosen };
 };
 
 /** The connected wallet a pending action is submitted from. */

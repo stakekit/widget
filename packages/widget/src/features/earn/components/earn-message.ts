@@ -6,6 +6,7 @@ import { yieldSorts } from "../../../domain/earn/yield-sort.ts";
 import { YieldCategorySchema } from "../../../services/navigation/routes.ts";
 import { PageIntent } from "../../widget-shell/index.ts";
 import { EntryBalanceReveal } from "../../yield-entry/index.ts";
+import { providerMessages } from "./provider-intent.ts";
 
 export const Sheet = Schema.Literals([
   "token",
@@ -32,12 +33,7 @@ export const EarnPageMessage = UiSchema.TaggedEnum({
   ApproachedPage: PageIntent,
   PressedCta: {},
   PressedRetry: {},
-  SearchedValidator: { value: Schema.String },
-  PressedViewAllValidators: {},
-  ReachedValidatorsEnd: {},
-  SelectedValidator: { id: Schema.String },
-  RemovedValidator: { id: Schema.String },
-  SelectedProvider: { id: Schema.String },
+  ...providerMessages,
   ChangedTronOpen: { open: Schema.Boolean },
   SelectedTron: { value: TronResource },
   PressedCampaignDetails: {},

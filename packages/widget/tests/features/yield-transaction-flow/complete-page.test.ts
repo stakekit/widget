@@ -1,3 +1,8 @@
+/**
+ * Complete's Stories: Done finishes the flow, or leaves for Ledger Live's
+ * Earn dashboard on its desktop app; the position it left opens; an opened
+ * transaction is recorded.
+ */
 import { describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Component } from "effect/ui";
@@ -12,33 +17,25 @@ import {
   OpenLedgerLiveEarn,
 } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
-/**
- * Complete's Stories: Done finishes the flow, or leaves for Ledger Live's
- * Earn dashboard on its desktop app; the position it left opens; an opened
- * transaction is recorded.
- */
-import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
-import { initializeTransactionWorkflow } from "../../../src/services/transaction-workflow/internal/model.ts";
 import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { instanceShare } from "../../support/instance-share.ts";
+import { executionFixture } from "../../support/transaction-workflow.ts";
 import { connectedWallet, walletShare } from "../../support/wallet.ts";
 import { enterFlow, owner, previewedAction, subject } from "./fixtures.ts";
 
 const flow = enterFlow();
 
 /** The default stake's Execution, completed. */
-const completed = projectTransactionExecution({
-  _tag: "Completed" as const,
-  context: initializeTransactionWorkflow(
-    workflowInputOf({
-      flow,
-      source: { _tag: "Action", action: previewedAction() },
-      validators: [],
-      ledger: makeDirectTransactionLedger(),
-      owner,
-    })
-  ).context,
-});
+const completed = executionFixture(
+  workflowInputOf({
+    flow,
+    source: { _tag: "Action", action: previewedAction() },
+    validators: [],
+    ledger: makeDirectTransactionLedger(),
+    owner,
+  }),
+  "completed"
+);
 
 /** Complete of the default stake, its wallet in Ledger Live or not. */
 const completeOf = (ledgerLive: boolean) =>

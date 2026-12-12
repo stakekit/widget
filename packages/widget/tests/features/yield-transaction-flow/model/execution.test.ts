@@ -1,8 +1,8 @@
-import { describe, expect, it } from "@effect/vitest";
 /**
  * Steps as the Yield flow's Execution shows them (ported from the old
  * package's `yield-steps-view.test.ts`).
  */
+import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
 import {
@@ -12,29 +12,22 @@ import {
 } from "../../../../src/domain/action/direct-transaction.ts";
 import {
   TransactionHash,
-  TransactionWorkflowId,
   WalletAddress,
   YieldId,
 } from "../../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../../src/domain/wallet/wallet-scope.ts";
 import { getYieldTransactionStepsView } from "../../../../src/features/yield-transaction-flow/model/execution.ts";
-import { projectTransactionExecution } from "../../../../src/services/transaction-workflow/internal/execution.ts";
-import {
-  attachPreparedYieldAction,
-  initializeTransactionWorkflow,
-} from "../../../../src/services/transaction-workflow/internal/model.ts";
-import type { TransactionWorkflowState } from "../../../../src/services/transaction-workflow/internal/state.ts";
+import type { TransactionExecution } from "../../../../src/services/transaction-workflow/transaction-execution.ts";
 import {
   ConfidentialTransactionWorkflowInput,
   makeDirectTransactionLedger,
   makeYieldTransactionWorkflowInput,
-  TransactionConfirmationError,
-  TransactionPrepareError,
 } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
 } from "../../../fixtures/index.ts";
+import { confidentialExecutionFixture } from "../../../support/transaction-workflow.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"
@@ -92,8 +85,7 @@ const makeInput = (conversion: ReadonlyArray<DirectTransaction>) =>
     yieldId,
   });
 
-const view = (state: TransactionWorkflowState) => {
-  const execution = projectTransactionExecution(state);
+const view = (execution: TransactionExecution) => {
   const steps = getYieldTransactionStepsView(execution, {
     plannedStepTypes: ["DEPOSIT"],
     yieldId,
@@ -101,7 +93,7 @@ const view = (state: TransactionWorkflowState) => {
   return { ...steps, retryable: execution.retryable, sent: execution.sent };
 };
 
-const rows = (state: TransactionWorkflowState) => {
+const rows = (state: TransactionExecution) => {
   const { numbered, retryable, txStates } = view(state);
   return {
     numbered,
@@ -123,24 +115,28 @@ const deposit = yieldApiTransactionFixture({
   type: "DEPOSIT",
 });
 
-const prepare = (state: TransactionWorkflowState) =>
-  attachPreparedYieldAction({
-    context: state.context,
-    prepared: makeYieldTransactionWorkflowInput({
-      action: yieldApiActionFixture({
-        address,
-        transactions: [deposit],
-        yieldId,
-      }),
-      inputToken: undefined,
-      providersDetails: [],
-      walletScope,
-    }),
+const preparedAction = (transactions = [deposit]) =>
+  makeYieldTransactionWorkflowInput({
+    action: yieldApiActionFixture({ address, transactions, yieldId }),
+    inputToken: undefined,
+    providersDetails: [],
+    walletScope,
   });
+
+const recorded = new Map([
+  [
+    wrap.id,
+    {
+      _tag: "Confirmed" as const,
+      hash: TransactionHash.make("0x01"),
+      transaction: wrap,
+    },
+  ],
+]);
 
 describe("Yield Steps view", () => {
   it("lists the reset, approval, wrap and an idle deposit as soon as Steps opens", () => {
-    const preparing = initializeTransactionWorkflow(
+    const preparing = confidentialExecutionFixture(
       makeInput([reset, approve, wrap])
     );
 
@@ -159,19 +155,9 @@ describe("Yield Steps view", () => {
   });
 
   it("shows a wrap its Ledger confirmed as done", () => {
-    const preparing = initializeTransactionWorkflow(
-      makeInput([wrap]),
-      new Map([
-        [
-          wrap.id,
-          {
-            _tag: "Confirmed",
-            hash: TransactionHash.make("0x01"),
-            transaction: wrap,
-          },
-        ],
-      ])
-    );
+    const preparing = confidentialExecutionFixture(makeInput([wrap]), {
+      recorded,
+    });
 
     expect(rows(preparing).rows.slice(1, 2)).toEqual([
       ["WRAP", "done", "done", true, false],
@@ -179,78 +165,54 @@ describe("Yield Steps view", () => {
   });
 
   it("replaces the deposit placeholder with the prepared transactions", () => {
-    const context = prepare(initializeTransactionWorkflow(makeInput([wrap])));
-
-    expect(
-      view({ _tag: "Signing", context }).txStates.map(({ id }) => id)
-    ).toEqual(["prepare-encrypt", "conversion-wrap", "deposit-tx"]);
+    const signing = confidentialExecutionFixture(makeInput([wrap]), {
+      prepared: preparedAction(),
+    });
+    expect(view(signing).txStates.map(({ id }) => id)).toEqual([
+      "prepare-encrypt",
+      "conversion-wrap",
+      "deposit-tx",
+    ]);
   });
 
   it("is resumable from Activity only once an API transaction is done", () => {
-    const ledger = new Map([
-      [
-        wrap.id,
-        {
-          _tag: "Confirmed" as const,
-          hash: TransactionHash.make("0x01"),
-          transaction: wrap,
-        },
-      ],
-    ]);
-    const prepared = prepare(
-      initializeTransactionWorkflow(makeInput([approve, wrap]), ledger)
-    );
-    // The approval was skipped: done without signing, like the wrap's Ledger.
-    const directDone = {
-      ...prepared,
-      batches: prepared.batches.map((batch) => ({
-        ...batch,
-        transactions: batch.transactions.map((transaction) =>
-          transaction.source._tag === "Direct"
-            ? { ...transaction, meta: { ...transaction.meta, done: true } }
-            : transaction
-        ),
-      })),
-    };
-    const apiDone = {
-      ...directDone,
-      batches: directDone.batches.map((batch) => ({
-        ...batch,
-        transactions: batch.transactions.map((transaction) => ({
-          ...transaction,
-          meta: { ...transaction.meta, done: true },
-        })),
-      })),
-    };
-
+    const input = makeInput([approve, wrap]);
+    const prepared = preparedAction();
+    const preparing = confidentialExecutionFixture(input, {
+      recorded,
+      prepared,
+    });
+    const directDone = confidentialExecutionFixture(input, {
+      recorded,
+      prepared,
+      progress: "approvalSkipped",
+    });
+    const apiDone = confidentialExecutionFixture(input, {
+      recorded,
+      prepared: preparedAction([{ ...deposit, status: "CONFIRMED" }]),
+      progress: "approvalSkipped",
+    });
     expect(
-      [prepared, directDone, apiDone].map(
-        (context) => view({ _tag: "Signing", context }).resumable
+      [preparing, directDone, apiDone].map(
+        (execution) => view(execution).resumable
       )
     ).toEqual([false, false, true]);
   });
 
   it("links a transaction once it is broadcast, and no longer offers to cancel", () => {
-    const prepared = prepare(initializeTransactionWorkflow(makeInput([])));
+    const input = makeInput([]);
+    const prepared = preparedAction();
     const hash = TransactionHash.make("0xabc");
-    const broadcast = {
-      ...prepared,
-      batches: prepared.batches.map((batch) => ({
-        ...batch,
-        transactions: batch.transactions.map((transaction) => ({
-          ...transaction,
-          meta: {
-            ...transaction.meta,
-            broadcasted: true as const,
-            signedTx: hash,
-            url: "https://etherscan.io/tx/0xabc",
-          },
-        })),
-      })),
-    };
-
-    const signing = view({ _tag: "Signing", context: prepared });
-    const confirming = view({ _tag: "Confirming", context: broadcast });
+    const signing = view(confidentialExecutionFixture(input, { prepared }));
+    const confirming = view(
+      confidentialExecutionFixture(input, {
+        prepared,
+        progress: {
+          broadcast: hash,
+          explorerUrl: "https://etherscan.io/tx/0xabc",
+        },
+      })
+    );
 
     expect(signing.sent).toBe(false);
     expect(confirming.sent).toBe(true);
@@ -268,45 +230,25 @@ describe("Yield Steps view", () => {
   });
 
   it("does not offer to cancel a transaction the API reports confirmed without a local hash", () => {
-    const prepared = attachPreparedYieldAction({
-      context: initializeTransactionWorkflow(makeInput([])).context,
-      prepared: makeYieldTransactionWorkflowInput({
-        action: yieldApiActionFixture({
-          address,
-          transactions: [
-            yieldApiTransactionFixture({
-              id: "approval-tx",
-              network: "ethereum",
-              status: "CONFIRMED",
-              type: "APPROVAL",
-            }),
-            deposit,
-          ],
-          yieldId,
-        }),
-        inputToken: undefined,
-        providersDetails: [],
-        walletScope,
+    const prepared = preparedAction([
+      yieldApiTransactionFixture({
+        id: "approval-tx",
+        network: "ethereum",
+        status: "CONFIRMED",
+        type: "APPROVAL",
       }),
-    });
-
-    expect(view({ _tag: "Signing", context: prepared }).sent).toBe(true);
+      deposit,
+    ]);
+    expect(
+      view(confidentialExecutionFixture(makeInput([]), { prepared })).sent
+    ).toBe(true);
   });
 
   it("shows a preparation the API rejected as final", () => {
-    const { context } = initializeTransactionWorkflow(makeInput([]));
-
     expect(
-      rows({
-        _tag: "PrepareFailed",
-        context,
-        error: new TransactionPrepareError({
-          cause: null,
-          message: "invalid",
-          retryable: false,
-          workflowId: TransactionWorkflowId.make("w"),
-        }),
-      })
+      rows(
+        confidentialExecutionFixture(makeInput([]), { progress: "rejected" })
+      )
     ).toMatchObject({
       retryable: false,
       rows: [
@@ -317,22 +259,13 @@ describe("Yield Steps view", () => {
   });
 
   it("offers Retry for a wrap whose confirmation failed after preparation", () => {
-    const context = prepare(initializeTransactionWorkflow(makeInput([wrap])));
-
     expect(
-      rows({
-        _tag: "ConfirmationFailed",
-        context,
-        error: new TransactionConfirmationError({
-          batchId: "yield",
-          message: "receipt unavailable",
-          network: "ethereum",
-          outcome: "Unconfirmed",
-          reason: null,
-          transactionId: wrap.id,
-          workflowId: TransactionWorkflowId.make("w"),
-        }),
-      })
+      rows(
+        confidentialExecutionFixture(makeInput([wrap]), {
+          prepared: preparedAction(),
+          progress: { unconfirmed: wrap.id },
+        })
+      )
     ).toMatchObject({
       retryable: true,
       rows: [
@@ -345,12 +278,13 @@ describe("Yield Steps view", () => {
 
   it("lists an instant exit's finalize from the start, and keeps it while the unwrap confirms", () => {
     const planned = ["UNWRAP", "DECRYPT", "WITHDRAW", "REDEEM"] as const;
-    const instantRows = (state: TransactionWorkflowState) =>
-      getYieldTransactionStepsView(projectTransactionExecution(state), {
+    const instantRows = (state: TransactionExecution) =>
+      getYieldTransactionStepsView(state, {
         plannedStepTypes: planned,
         yieldId,
       }).txStates.map(({ done, phases, type }) => [type, phases.sign, done]);
-    const preparing = initializeTransactionWorkflow(makeInput([]));
+    const input = makeInput([]);
+    const preparing = confidentialExecutionFixture(input);
     const step = (id: string, type: "REDEEM" | "UNWRAP" | "WITHDRAW") =>
       yieldApiTransactionFixture({
         id,
@@ -358,38 +292,15 @@ describe("Yield Steps view", () => {
         status: "CREATED",
         type,
       });
-    const attach = (
-      context: TransactionWorkflowState["context"],
-      transactions: ReadonlyArray<ReturnType<typeof step>>
-    ) =>
-      attachPreparedYieldAction({
-        context,
-        prepared: makeYieldTransactionWorkflowInput({
-          action: yieldApiActionFixture({
-            address,
-            transactions: [...transactions],
-            yieldId,
-          }),
-          inputToken: undefined,
-          providersDetails: [],
-          walletScope,
-        }),
-      });
-    const unwrapped = attach(preparing.context, [step("unwrap", "UNWRAP")]);
-    const confirmedUnwrap = {
-      ...unwrapped,
-      batches: unwrapped.batches.map((batch) => ({
-        ...batch,
-        transactions: batch.transactions.map((transaction) => ({
-          ...transaction,
-          meta: { ...transaction.meta, done: true },
-        })),
-      })),
-    };
-    const finalizing = {
-      ...confirmedUnwrap,
-      finalize: { done: false, position: 1 },
-    };
+    const unwrap = step("unwrap", "UNWRAP");
+    const unwrapped = confidentialExecutionFixture(input, {
+      prepared: preparedAction([unwrap]),
+    });
+    const prepared = preparedAction([{ ...unwrap, status: "CONFIRMED" }]);
+    const finalizing = confidentialExecutionFixture(input, {
+      prepared,
+      progress: { finalize: null },
+    });
 
     expect(instantRows(preparing)).toEqual([
       ["ENCRYPT", "active", false],
@@ -398,14 +309,14 @@ describe("Yield Steps view", () => {
       ["WITHDRAW", "idle", false],
       ["REDEEM", "idle", false],
     ]);
-    expect(instantRows({ _tag: "Signing", context: unwrapped })).toEqual([
+    expect(instantRows(unwrapped)).toEqual([
       ["ENCRYPT", "done", true],
       ["UNWRAP", "active", false],
       ["DECRYPT", "idle", false],
       ["WITHDRAW", "idle", false],
       ["REDEEM", "idle", false],
     ]);
-    expect(instantRows({ _tag: "Preparing", context: finalizing })).toEqual([
+    expect(instantRows(finalizing)).toEqual([
       ["ENCRYPT", "done", true],
       ["UNWRAP", "done", true],
       ["DECRYPT", "active", false],
@@ -413,13 +324,17 @@ describe("Yield Steps view", () => {
       ["REDEEM", "idle", false],
     ]);
     expect(
-      instantRows({
-        _tag: "Signing",
-        context: attach(finalizing, [
-          step("withdraw", "WITHDRAW"),
-          step("redeem", "REDEEM"),
-        ]),
-      })
+      instantRows(
+        confidentialExecutionFixture(input, {
+          prepared,
+          progress: {
+            finalize: preparedAction([
+              step("withdraw", "WITHDRAW"),
+              step("redeem", "REDEEM"),
+            ]),
+          },
+        })
+      )
     ).toEqual([
       ["ENCRYPT", "done", true],
       ["UNWRAP", "done", true],

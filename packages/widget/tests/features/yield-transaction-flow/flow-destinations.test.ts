@@ -1,3 +1,8 @@
+/**
+ * Where each Yield flow goes (spec §5): Earn's and a position's Stake, Exit
+ * and Manage flows take their Review's intake, run Steps and Complete under
+ * the route they started from, and finish on the page they left.
+ */
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Layer } from "effect";
 import { Router } from "effect/ui";
@@ -13,15 +18,9 @@ import {
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import type { YieldFlowIntake } from "../../../src/features/yield-transaction-flow/model/review.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
-/**
- * Where each Yield flow goes (spec §5): Earn's and a position's Stake, Exit
- * and Manage flows take their Review's intake, run Steps and Complete under
- * the route they started from, and finish on the page they left.
- */
-import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
-import { initializeTransactionWorkflow } from "../../../src/services/transaction-workflow/internal/model.ts";
 import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { outsideComponent } from "../../support/commands.ts";
+import { executionFixture } from "../../support/transaction-workflow.ts";
 import {
   claimFlow,
   enterFlow,
@@ -108,18 +107,16 @@ const destinations: ReadonlyArray<readonly [string, Destination]> = [
 
 /** The Execution of `action` for `intake`, completed. */
 const completed = (intake: YieldFlowIntake) =>
-  projectTransactionExecution({
-    _tag: "Completed" as const,
-    context: initializeTransactionWorkflow(
-      workflowInputOf({
-        flow: intake,
-        source: { _tag: "Action", action },
-        validators: [],
-        ledger: makeDirectTransactionLedger(),
-        owner,
-      })
-    ).context,
-  });
+  executionFixture(
+    workflowInputOf({
+      flow: intake,
+      source: { _tag: "Action", action },
+      validators: [],
+      ledger: makeDirectTransactionLedger(),
+      owner,
+    }),
+    "completed"
+  );
 
 const at = DateTime.makeUnsafe("2026-12-10T00:00:00.000Z");
 

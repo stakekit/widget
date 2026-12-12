@@ -1,23 +1,16 @@
 import { tokenString } from "../../../domain/token/token.ts";
-import { identityMemo } from "../../../shared/identity-memo.ts";
 import { formatTokenAmount } from "../../../shared/lib/number-format.ts";
 import { PickerTrigger, SelectSheet, Stack } from "../../../ui/index.ts";
 import { campaignFooterNote } from "../../campaigns/views.ts";
 import { tokenLogo } from "../../widget-instance/index.ts";
 import { PageCtaButton, type PageCta } from "../../widget-shell/views.ts";
-import {
-  blockerLabel,
-  type EntryBalanceReveal,
-  type YieldEntryContext,
-} from "../../yield-entry/index.ts";
+import { blockerLabel } from "../../yield-entry/index.ts";
 import {
   EntryAmountPanel,
   TronResourceSelection,
 } from "../../yield-entry/views.ts";
 import { getYieldTypeLabels } from "../../yield-presentation/index.ts";
 import { MetaInfo } from "../../yield-summary/views.ts";
-import { positionEnter } from "../model/position-enter.ts";
-import type { PositionEnterInput } from "../model/position-enter.ts";
 import { getPricedFiat } from "../model/priced-fiat.ts";
 import {
   PositionActionsMessage as Msg,
@@ -29,71 +22,12 @@ import {
   type AmountView,
   positionKyc,
 } from "./position-amount.ts";
-import type { PositionActionFacts } from "./position-details-source.ts";
-
-export type EntryQueries = Omit<
-  YieldEntryContext["queries"],
-  "positions" | "campaignRewards"
-> &
-  Readonly<{
-    tokenBalances?: NonNullable<PositionEnterInput["tokenBalances"]>;
-  }>;
-
-/** Query arguments, view and submission use the same top-up projection. */
-export const entryFor = identityMemo(
-  (
-    queries: EntryQueries,
-    form: PositionEnterInput["form"],
-    position: Pick<
-      PositionActionFacts,
-      "integration" | "balances" | "campaign" | "entryReads"
-    >,
-    wallet: YieldEntryContext["wallet"],
-    configuration: YieldEntryContext["configuration"],
-    blocking: boolean,
-    loading: boolean
-  ) => {
-    const { integration, balances, campaign, entryReads } = position;
-    if (!integration?.status.enter) return null;
-    return positionEnter({
-      integration,
-      balances,
-      form,
-      tokenBalances: queries.tokenBalances,
-      // Effect UI exposes query results as inherited getters. Spreading them
-      // loses the results; reading them eagerly can evaluate a query's own args.
-      queries: {
-        ...entryReads,
-        get revealed() {
-          return queries.revealed;
-        },
-        get entryPrices() {
-          return queries.entryPrices;
-        },
-        get feeSimulation() {
-          return queries.feeSimulation;
-        },
-        get reserveSimulation() {
-          return queries.reserveSimulation;
-        },
-      },
-      wallet,
-      configuration,
-      kyc: { blocking, loading },
-      campaign,
-    });
-  }
-);
+import type { EnterControls, enterOf } from "./position-enter-state.ts";
 
 type EnterView = AmountView &
   Readonly<{
-    projection: ReturnType<typeof entryFor>;
-    controls: Readonly<{
-      enterTokensOpen: boolean;
-      tokenReveal: typeof EntryBalanceReveal.Type;
-      balanceExpanded: boolean;
-      tronOpen: boolean;
-    }>;
+    projection: ReturnType<typeof enterOf>;
+    controls: typeof EnterControls.Type;
   }>;
 
 /** The form entering the position further: an amount, then Review. */

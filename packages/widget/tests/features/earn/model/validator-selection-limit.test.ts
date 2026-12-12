@@ -33,7 +33,7 @@ describe("Validator selection limit", () => {
     const next = selectValidator({
       fallbackSelection: [],
       intent: atLimit,
-      maxSelected: SUBSTRATE_LIMIT,
+      network: "polkadot",
       multiselect: true,
       validator: validators[SUBSTRATE_LIMIT]!,
     });
@@ -43,7 +43,7 @@ describe("Validator selection limit", () => {
     const deselected = selectValidator({
       fallbackSelection: [],
       intent: atLimit,
-      maxSelected: SUBSTRATE_LIMIT,
+      network: "polkadot",
       multiselect: true,
       validator: validators[0]!,
     });

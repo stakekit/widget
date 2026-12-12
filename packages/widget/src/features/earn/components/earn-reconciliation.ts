@@ -165,6 +165,17 @@ const reconciliation = ({ queries, model, reads }: Current) =>
 
 export const resolve = (current: Current) => reconciliation(current).view;
 
+/** The token catalog has settled: tokens to list or none to list. */
+export const tokensReady = (current: Current) => {
+  const view = resolve(current);
+  return (
+    !view.loading.wallet &&
+    !view.loading.categories &&
+    !view.loading.tokens &&
+    (view.empty.tokens || view.resources.tokenOptions.items.length > 0)
+  );
+};
+
 export const validatorSheetOf = (current: ValidatorCurrent) => {
   const { view, evaluation } = reconciliation(current);
   const { configuration } = current.reads.instance;

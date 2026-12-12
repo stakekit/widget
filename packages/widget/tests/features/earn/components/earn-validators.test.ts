@@ -288,7 +288,7 @@ describe("Earn validators under a Validator Policy", () => {
       selectValidator({
         fallbackSelection: [],
         intent,
-        maxSelected: null,
+        network,
         multiselect: false,
         validator: validator("validator-7"),
       })
@@ -324,7 +324,7 @@ describe("Earn validator directory", () => {
       selectValidator({
         fallbackSelection: [],
         intent,
-        maxSelected: null,
+        network,
         multiselect: false,
         validator: gone,
       })

@@ -20,6 +20,7 @@ import {
   earningCampaigns,
   liveCampaignRate,
 } from "../../../queries/project-campaigns/project-campaigns.ts";
+import type { ValidatorPages } from "../../../queries/validator-directory/validator-directory.ts";
 import { enrichedYieldDirectory } from "../../../queries/yield-directory/yield-directory.ts";
 import type { ProvidersById } from "../../../queries/yield-provider/yield-provider.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
@@ -49,12 +50,6 @@ type CategoryResults<A> = ReadonlyArray<
     result: A;
   }>
 >;
-
-/** What one of the validator directory's lists holds, as the page reads it. */
-type ValidatorPages = Readonly<{
-  items: ReadonlyArray<EarnValidator>;
-  more: Readonly<{ _tag: string }>;
-}>;
 
 /** The query results the Earn page resolves its selection from. */
 export type EarnQueryResults = Readonly<{

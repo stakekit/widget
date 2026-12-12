@@ -99,6 +99,33 @@ const symbolsOf = (view: EarnSelectionView) =>
   view.resources.tokenOptions.items.map((option) => option.token.symbol);
 
 describe("Earn reads", () => {
+  it.effect(
+    "resolves the funded token's yield even when reading a result needs its own query key",
+    () =>
+      Effect.gen(function* () {
+        const { current } = yield* setup;
+        const selected = yieldApiYieldFixture({
+          id: "ethereum-usdc-lending",
+          token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+        });
+        const reads = selectionQueries(() => "Settled");
+        // Effect UI opens the result by first evaluating the query's arguments.
+        // Asking for the final view must not recursively open the same result.
+        const context = current({
+          ...queriesWith(balancesOf({ USDC: 50 })),
+          tokenCatalog: AsyncResult.success(catalogOf([selected])),
+          get tokenYields(): EarnQueryResults["tokenYields"] {
+            const args = reads.tokenYields.args(context);
+            return AsyncResult.success({
+              items: args?.yieldIds.includes(selected.id) ? [selected] : [],
+              missingYieldIds: [],
+            });
+          },
+        });
+        assert.strictEqual(resolve(context).selection.yield?.id, selected.id);
+      })
+  );
+
   it.effect("keeps the ranked tokens while only the amount changes", () =>
     Effect.gen(function* () {
       const { current, state } = yield* setup;

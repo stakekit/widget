@@ -1,3 +1,5 @@
+import type { Html } from "effect/ui/html";
+
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import type { YieldKycGate } from "../../kyc/index.ts";
@@ -5,7 +7,6 @@ import { KycGate } from "../../kyc/views.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import { type tokenLogo } from "../../widget-instance/index.ts";
 import { YieldImpact } from "../../yield-summary/views.ts";
-import type { H } from "./position-action-message.ts";
 import type { PositionActionFacts } from "./position-details-source.ts";
 
 export type AmountView = Readonly<{
@@ -46,8 +47,8 @@ export const positionKyc = KycGate(
 );
 
 /** Both forms project the same active balance, never a stale estimate. */
-export const positionImpact = (
-  h: H,
+export const positionImpact = <M>(
+  h: Html.H<M>,
   { position, translator }: AmountView,
   input: Pick<
     Parameters<typeof YieldImpact>[1],

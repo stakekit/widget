@@ -6,6 +6,11 @@
  */
 import { Effect, Layer, PubSub, Ref, Stream, SubscriptionRef } from "effect";
 
+import type { DirectTransaction } from "../../src/domain/action/direct-transaction.ts";
+import {
+  type TransactionHash,
+  TransactionWorkflowId,
+} from "../../src/domain/identity/identifiers.ts";
 import type { SKTrackEventDetail } from "../../src/domain/tracking/contract.ts";
 import type { WalletScopeKey } from "../../src/domain/wallet/wallet-scope.ts";
 import {
@@ -18,6 +23,30 @@ import {
 } from "../../src/services/events/widget-domain-events.ts";
 import { EvmRpc } from "../../src/services/evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../src/services/tracking/tracking-service.ts";
+import {
+  projectTransactionExecution,
+  projectTransactionFailure,
+} from "../../src/services/transaction-workflow/internal/execution.ts";
+import {
+  attachPreparedYieldAction,
+  initializeTransactionWorkflow,
+  skipCurrentTransactionWorkflowTransaction,
+  updateCurrentTransactionWorkflowTransaction,
+} from "../../src/services/transaction-workflow/internal/model.ts";
+import type { TransactionExecution } from "../../src/services/transaction-workflow/transaction-execution.ts";
+import {
+  type ConfidentialTransactionWorkflowInput,
+  type DirectTransactionRecord,
+  makeTransactionSignError,
+  TransactionAdvanceError,
+  TransactionConfirmationError,
+  type TransactionConfirmationOutcome,
+  TransactionPrepareError,
+  type TransactionSignFailureReason,
+  TransactionSubmissionError,
+  type TransactionWorkflowInput,
+  type YieldTransactionWorkflowInput,
+} from "../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import { WalletService } from "../../src/services/wallet/wallet-service.ts";
 import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
@@ -213,3 +242,156 @@ export const makeTransactionWorkflowKit = Effect.fn(
     tracked: Ref.get(tracked),
   } as const;
 });
+
+/** A Flow Session with a real action, before running the wallet or after completion. */
+export const executionFixture = (
+  input: TransactionWorkflowInput,
+  phase?: "signing" | "completed"
+): TransactionExecution => {
+  const initial = initializeTransactionWorkflow(input);
+  if (!phase) return projectTransactionExecution(initial);
+  return projectTransactionExecution({
+    _tag: phase === "signing" ? "Signing" : "Completed",
+    context: initial.context,
+  });
+};
+
+const failureFields = {
+  batchId: "batch",
+  message: "internal",
+  transactionId: null,
+  workflowId: TransactionWorkflowId.make("w"),
+};
+
+/** Exercise the same translation of wallet and chain failures as the running workflow. */
+export const executionFailures = {
+  sign: (reason: TransactionSignFailureReason) =>
+    projectTransactionFailure(
+      makeTransactionSignError({
+        batchId: failureFields.batchId,
+        network: "ethereum",
+        reason,
+        transactionId: null,
+        workflowId: failureFields.workflowId,
+      })
+    ),
+  confirmation: (
+    outcome: TransactionConfirmationOutcome,
+    reason: string | null
+  ) =>
+    projectTransactionFailure(
+      new TransactionConfirmationError({
+        ...failureFields,
+        network: "ethereum",
+        outcome,
+        reason,
+      })
+    ),
+  submission: () =>
+    projectTransactionFailure(
+      new TransactionSubmissionError({ ...failureFields, broadcasted: false })
+    ),
+  advance: () =>
+    projectTransactionFailure(new TransactionAdvanceError(failureFields)),
+};
+
+/** The confidential handoff with its recorded conversions and any action already prepared. */
+export const confidentialExecutionFixture = (
+  input: ConfidentialTransactionWorkflowInput,
+  {
+    recorded,
+    prepared,
+    progress,
+  }: Readonly<{
+    recorded?: ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>;
+  }> &
+    (
+      | { readonly prepared?: never; readonly progress?: "rejected" }
+      | Readonly<{
+          prepared: YieldTransactionWorkflowInput;
+          progress?:
+            | "approvalSkipped"
+            | {
+                readonly broadcast: TransactionHash;
+                readonly explorerUrl: string;
+              }
+            | { readonly unconfirmed: DirectTransaction["id"] }
+            | { readonly finalize: YieldTransactionWorkflowInput | null };
+        }>
+    ) = {}
+): TransactionExecution => {
+  const initial = initializeTransactionWorkflow(input, recorded);
+  if (progress === "rejected") {
+    return projectTransactionExecution({
+      _tag: "PrepareFailed",
+      context: initial.context,
+      error: new TransactionPrepareError({
+        cause: null,
+        message: "invalid",
+        retryable: false,
+        workflowId: failureFields.workflowId,
+      }),
+    });
+  }
+  if (!prepared) return projectTransactionExecution(initial);
+  const context = attachPreparedYieldAction({
+    context: initial.context,
+    prepared,
+  });
+  if (!progress)
+    return projectTransactionExecution({ _tag: "Signing", context });
+  if (progress === "approvalSkipped") {
+    return projectTransactionExecution({
+      _tag: "Signing",
+      context: skipCurrentTransactionWorkflowTransaction(context),
+    });
+  }
+  if ("broadcast" in progress) {
+    return projectTransactionExecution({
+      _tag: "Confirming",
+      context: updateCurrentTransactionWorkflowTransaction({
+        context,
+        update: (current) => ({
+          ...current,
+          meta: {
+            ...current.meta,
+            broadcasted: true,
+            signedTx: progress.broadcast,
+            url: progress.explorerUrl,
+          },
+        }),
+      }),
+    });
+  }
+  if ("unconfirmed" in progress) {
+    return projectTransactionExecution({
+      _tag: "ConfirmationFailed",
+      context,
+      error: new TransactionConfirmationError({
+        ...failureFields,
+        batchId: "yield",
+        message: "receipt unavailable",
+        network: "ethereum",
+        outcome: "Unconfirmed",
+        reason: null,
+        transactionId: progress.unconfirmed,
+      }),
+    });
+  }
+  const finalizing = {
+    ...context,
+    finalize: {
+      done: false,
+      position: prepared.transactions.length + input.conversion.length,
+    },
+  };
+  return progress.finalize === null
+    ? projectTransactionExecution({ _tag: "Preparing", context: finalizing })
+    : projectTransactionExecution({
+        _tag: "Signing",
+        context: attachPreparedYieldAction({
+          context: finalizing,
+          prepared: progress.finalize,
+        }),
+      });
+};

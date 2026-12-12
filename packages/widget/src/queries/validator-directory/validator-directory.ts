@@ -33,6 +33,12 @@ const reactivityKeys = () => resourceInvalidationKeys.yieldCatalog();
 const Validator = Schema.toType(EarnValidator);
 const ValidatorStatus = Schema.NullOr(Schema.Literal("active"));
 
+/** The part of an infinite result a validator picker observes. */
+export type ValidatorPages = Readonly<{
+  items: ReadonlyArray<EarnValidator>;
+  more: Pick<Query.More<ApiReadError>, "_tag">;
+}>;
+
 const ValidatorsArgs = Schema.Struct({
   preferred: Schema.NullOr(Schema.Boolean),
   search: Schema.NullOr(Schema.String),

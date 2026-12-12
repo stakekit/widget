@@ -12,11 +12,7 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { getMaxSelectedValidators } from "../../../domain/earn/validator.ts";
-import {
-  isDepositYieldType,
-  isYieldActionArgRequired,
-} from "../../../domain/earn/yield.ts";
+import { isDepositYieldType } from "../../../domain/earn/yield.ts";
 import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import { tokenString } from "../../../domain/token/token.ts";
 import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
@@ -92,17 +88,14 @@ import { MetaInfo, YieldRiskRatingSummary } from "../../yield-summary/views.ts";
 import { earnEntry, earnValidationKey } from "../model/earn-page.ts";
 import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
 import {
-  removeValidator,
   selectCatalogYield,
   selectCategory,
   selectProviderOption,
   selectToken,
   selectTronResource,
-  selectValidator,
   selectYield,
   setAmount,
 } from "../model/earn-selection/transitions.ts";
-import type { EarnSelectionView } from "../model/earn-selection/types.ts";
 import { getYieldPercent } from "../model/yield-percent.ts";
 import {
   campaignOffers,
@@ -122,6 +115,7 @@ import {
   entryStateOf,
   ownerArgs,
   resolve,
+  tokensReady,
   validatorSheetOf,
   RetryEarn,
   selectionQueries,
@@ -129,6 +123,11 @@ import {
   SettledSelectionSchema,
 } from "./earn-reconciliation.ts";
 import { entryProviders, providerOptions } from "./entry-providers.ts";
+import {
+  ProviderState,
+  initialProviders,
+  validatorChange,
+} from "./provider-intent.ts";
 import { rewardDetails } from "./reward-details.ts";
 
 const EarnPageModel = Schema.Struct({
@@ -144,9 +143,7 @@ const EarnPageModel = Schema.Struct({
   submittedValidationKey: Schema.NullOr(Schema.String),
   /** Whether the Earn token catalog was reported ready. */
   tokensReady: Schema.Boolean,
-  validatorSearch: Schema.String,
-  /** The user asked to see every validator, past the preferred ones. */
-  validatorsViewMore: Schema.Boolean,
+  ...ProviderState.fields,
   tronOpen: Schema.Boolean,
   /** Where revealing a confidential entry token's balance stands. */
   reveal: EntryBalanceReveal,
@@ -249,12 +246,6 @@ const providerOptionsOf = perContext((current) =>
     entryProjection(current).form.selectedProviderOption
   )
 );
-/** The Earn token catalog has settled: tokens to list or none to list. */
-const tokensReadyOf = (view: EarnSelectionView) =>
-  !view.loading.wallet &&
-  !view.loading.categories &&
-  !view.loading.tokens &&
-  (view.empty.tokens || view.resources.tokenOptions.items.length > 0);
 
 /**
  * The Earn page (spec §4): the Earn form over the entry state its owner
@@ -326,8 +317,7 @@ export const EarnPageNoDeps = Html.component({
     riskTipOpen: false,
     submittedValidationKey: null,
     tokensReady: false,
-    validatorSearch: "",
-    validatorsViewMore: false,
+    ...initialProviders,
     tronOpen: false,
     reveal: "idle",
   }),
@@ -348,7 +338,7 @@ export const EarnPageNoDeps = Html.component({
       case "Settled": {
         const previous = settle(current);
         if (previous === $.model.previous) return $.model;
-        return !$.model.tokensReady && tokensReadyOf(resolve(current))
+        return !$.model.tokensReady && tokensReady(current)
           ? $.evolve({ previous, tokensReady: true }).emit(
               EarnPageEvents.TokensReady()
             )
@@ -397,69 +387,32 @@ export const EarnPageNoDeps = Html.component({
         const viewed = $.evolve({ validatorsViewMore: true }).run(
           trackEvent("Select validator view more clicked")
         );
-        return validatorSheetOf(current).pages === "directory"
+        return validatorSheetOf(current).nextPage === "directoryValidators"
           ? viewed.loadMore("directoryValidators")
           : viewed;
       }
       case "ReachedValidatorsEnd": {
-        const { pages } = validatorSheetOf(current);
-        if (pages === "searched") return $.loadMore("searchedValidators");
-        return pages === "directory"
-          ? $.loadMore("directoryValidators")
-          : $.model;
+        const { nextPage } = validatorSheetOf(current);
+        return nextPage ? $.loadMore(nextPage) : $.model;
       }
-      case "SelectedValidator": {
-        const view = resolve(current);
-        const selectedYield = view.selection.yield;
-        const validator = validatorSheetOf(current).items.find(
-          (candidate) => candidate.key === message.id
-        );
-        if (!selectedYield || !validator) return $.model;
-        const multiselect = isYieldActionArgRequired(
-          selectedYield,
-          "enter",
-          "validatorAddresses"
-        );
-        const changed = changeIntent((intent) =>
-          selectValidator({
-            fallbackSelection: view.selection.validators,
-            intent,
-            maxSelected: getMaxSelectedValidators(selectedYield.token.network),
-            multiselect,
-            validator,
-          })
-        ).run(
-          trackEvent("Validator selected", {
-            validatorName: validator.name,
-            validatorAddress: validator.address,
-          })
-        );
-        // One choice closes the sheet; several stay open to add to.
-        return multiselect
-          ? changed
-          : changed
-              .evolve({ sheet: null, validatorsViewMore: false })
-              .run(trackEvent("Select validator modal closed"));
-      }
+      case "SelectedValidator":
       case "RemovedValidator": {
-        const view = resolve(current);
-        const validator = [
-          ...view.selection.validators,
-          ...validatorSheetOf(current).items,
-        ].find((candidate) => candidate.key === message.id);
-        if (!validator) return $.model;
-        return changeIntent((intent) =>
-          removeValidator({
-            fallbackSelection: view.selection.validators,
-            intent,
-            validatorKey: validator.key,
-          })
-        ).run(
-          trackEvent("Validator removed", {
-            validatorName: validator.name,
-            validatorAddress: validator.address,
-          })
+        const change = validatorChange(message, resolve(current), () =>
+          validatorSheetOf(current)
         );
+        if (!change) return $.model;
+        const event =
+          message._tag === "SelectedValidator"
+            ? "Validator selected"
+            : "Validator removed";
+        const changed = changeIntent(change.apply).run(
+          trackEvent(event, change.details)
+        );
+        return change.close
+          ? changed
+              .evolve({ sheet: null, validatorsViewMore: false })
+              .run(trackEvent("Select validator modal closed"))
+          : changed;
       }
       case "SelectedProvider": {
         const option = providerOptionsOf(current).items.find(

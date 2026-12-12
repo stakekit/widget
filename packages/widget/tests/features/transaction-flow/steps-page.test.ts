@@ -1,3 +1,8 @@
+/**
+ * The Steps page as a Yield flow draws it (ported from the old package's
+ * `yield-steps-page.dom.test.tsx`): step labels, progress, explorer links,
+ * the failure on its step, Retry above Cancel, and the wallet prompt.
+ */
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Html } from "effect/ui/html";
@@ -6,32 +11,23 @@ import { Locator } from "effect/ui/testing";
 
 import {
   TransactionHash,
-  TransactionWorkflowId,
   YieldId,
 } from "../../../src/domain/identity/identifiers.ts";
 import { TransactionFlowStepsPage } from "../../../src/features/transaction-flow/views.ts";
 import { stepsRows } from "../../../src/features/yield-transaction-flow/model/execution-view.ts";
 import type { YieldStepRow } from "../../../src/features/yield-transaction-flow/model/execution.ts";
-/**
- * The Steps page as a Yield flow draws it (ported from the old package's
- * `yield-steps-page.dom.test.tsx`): step labels, progress, explorer links,
- * the failure on its step, Retry above Cancel, and the wallet prompt.
- */
-import { projectTransactionFailure } from "../../../src/services/transaction-workflow/internal/execution.ts";
-import {
-  makeTransactionSignError,
-  type TransactionWorkflowError,
-} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import type { TransactionExecution } from "../../../src/services/transaction-workflow/transaction-execution.ts";
 import { standaloneTranslator } from "../../../src/services/translation/widget-translation.ts";
 import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
 import { WalletSigningError } from "../../../src/services/wallet/wallet-errors.ts";
+import { executionFailures } from "../../support/transaction-workflow.ts";
 
 const translator = standaloneTranslator();
 
 type StepsMock = Readonly<{
   txStates: ReadonlyArray<YieldStepRow>;
   numbered: boolean;
-  error?: TransactionWorkflowError;
+  failure?: TransactionExecution["failure"];
   retryable?: boolean;
   summary?: Readonly<{
     title: string;
@@ -73,9 +69,7 @@ const stepsScene = (mock: StepsMock) =>
             }),
             numbered: mock.numbered,
             execution: {
-              failure: mock.error
-                ? projectTransactionFailure(mock.error)
-                : null,
+              failure: mock.failure ?? null,
               retryable: mock.retryable === true,
               sent: false,
             },
@@ -214,15 +208,9 @@ describe("Yield Steps page progress", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* stepsScene({
-          error: makeTransactionSignError({
-            batchId: "batch",
-            network: "ethereum",
-            reason: {
-              _tag: "WalletRequestCancelled",
-              operation: "transaction",
-            },
-            transactionId: null,
-            workflowId: TransactionWorkflowId.make("w"),
+          failure: executionFailures.sign({
+            _tag: "WalletRequestCancelled",
+            operation: "transaction",
           }),
           numbered: true,
           retryable: true,
@@ -251,22 +239,16 @@ describe("Yield Steps page progress", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* stepsScene({
-          error: makeTransactionSignError({
-            batchId: "batch",
-            network: "ethereum",
-            reason: {
-              _tag: "WalletOperationFailed",
-              cause: new WalletSigningError({
-                cause: new ExternalProviderError({
-                  customMessage: "Playground: scripted wallet failure",
-                  message: "Playground: scripted wallet failure",
-                }),
-                operation: "transaction",
+          failure: executionFailures.sign({
+            _tag: "WalletOperationFailed",
+            cause: new WalletSigningError({
+              cause: new ExternalProviderError({
+                customMessage: "Playground: scripted wallet failure",
+                message: "Playground: scripted wallet failure",
               }),
               operation: "transaction",
-            },
-            transactionId: null,
-            workflowId: TransactionWorkflowId.make("w"),
+            }),
+            operation: "transaction",
           }),
           numbered: true,
           txStates: [{ ...row("STAKE"), phases: { ...idle, sign: "failed" } }],
