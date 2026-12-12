@@ -9,8 +9,8 @@ import {
   EarnPageEvents,
   EarnPageMessage as Msg,
   EarnPageNoDeps as Page,
-  RetryEarn,
 } from "../../../../src/features/earn/components/earn-page.ts";
+import { RetryEarn } from "../../../../src/features/earn/components/earn-reconciliation.ts";
 import type { EarnEntryIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import {
   reconcileEarnEntry,

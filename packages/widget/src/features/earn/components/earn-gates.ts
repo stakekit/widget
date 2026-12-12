@@ -20,18 +20,12 @@ import type {
   ApiReadError,
 } from "../../../queries/conventions.ts";
 import { yieldCampaignView } from "../../campaigns/index.ts";
-import type { YieldKycGate } from "../../yield-summary/index.ts";
+import type { YieldKycGate } from "../../kyc/index.ts";
 import type { EarnEntryGates } from "../model/earn-page.ts";
 
 type Read<A> =
   | AsyncResult.AsyncResult<A, ApiReadError | ApiInputReadError>
   | undefined;
-
-/** Whether the KYC status of `yieldDto` is read for a connected wallet. */
-export const kycRequired = (
-  yieldDto: EarnYieldWithProvider | null,
-  connected: boolean
-) => connected && yieldDto?.mechanics.requirements?.kycRequired === true;
 
 /**
  * What the connected wallet holds toward the Campaign a yield shows: the

@@ -9,11 +9,12 @@ import type { EarnYield } from "../../src/domain/earn/yield-schema.ts";
 import { TokenBalancesResponse } from "../../src/domain/finance/models.ts";
 import { Prices } from "../../src/domain/finance/prices.ts";
 import { Token } from "../../src/domain/token/token.ts";
+import type { EarnQueryResults } from "../../src/features/earn/components/earn-reads.ts";
 import {
-  type EarnQueryResults,
-  resolveEarnFromQueries,
+  resolved,
+  settle,
   type SettledSelection,
-} from "../../src/features/earn/components/earn-reads.ts";
+} from "../../src/features/earn/components/earn-reconciliation.ts";
 import { earnEntry } from "../../src/features/earn/model/earn-page.ts";
 import type {
   CatalogToken,
@@ -348,6 +349,7 @@ export const earnReads = ({
   });
   if (check._tag !== "Accepted") throw new Error("Rejected configuration");
   const { configuration, initParams } = check;
+  const instance = { configuration, initParams };
   const share = walletShare(wallet);
   let state = reconcileEarnEntry(null, share, {
     categoryGrouping: configuration.earnCategoryGrouping,
@@ -358,17 +360,13 @@ export const earnReads = ({
   // change of intent and a remount, as the instance's cache does.
   let asked: EarnReads | null = null;
   const resolveWith = (queries: Partial<EarnQueryResults>) => {
-    const resolution = resolveEarnFromQueries({
-      configuration,
-      initParams,
-      wallet: share,
-      state,
-      previous,
-      now: null,
+    const current = {
+      reads: { instance, wallet: share, earnEntry: state },
+      model: { previous, now: null },
       queries,
-    });
-    // Each answer settles the page on the selection it resolves.
-    previous = { owner: state.owner, view: resolution.view };
+    };
+    const resolution = resolved(current);
+    previous = settle(current);
     return resolution;
   };
   return {

@@ -19,6 +19,7 @@ import { makeDirectTransactionLedger } from "../../../src/services/transaction-w
 import { instanceShare } from "../../support/instance-share.ts";
 import { unreachable } from "../../support/queries.ts";
 import {
+  claimFlow,
   enterFlow,
   exitFlow,
   owner,
@@ -149,12 +150,35 @@ describe("Yield Review", () => {
     })
   );
 
-  it.effect("previews once KYC is approved", () =>
+  it.effect("previews only once an approved KYC status settles", () =>
     Effect.gen(function* () {
       const s = yield* reviewOf(kycYield);
+      s.loaded("kycStatus", { kycStatus: "approved" }, { waiting: true });
+      assert.notInclude(s.subscriptions, previewSubscription);
+      s.send(ReviewMessage.AllowedPreview()).expectNone();
+
       s.loaded("kycStatus", { kycStatus: "approved" });
 
       assert.include(s.subscriptions, previewSubscription);
+    })
+  );
+
+  it.effect("previews a pending action without waiting for KYC", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ReviewPage, {
+        flow: claimFlow(),
+        owner,
+        ledger,
+      });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .loaded("opportunity", kycYield)
+        .loaded("providers", new Map())
+        .loaded("prices", prices);
+
+      assert.include(s.subscriptions, previewSubscription);
+      s.send(ReviewMessage.AllowedPreview()).expectExact(PreviewYieldAction);
+      s.resolve(PreviewYieldAction, { _tag: "Previewed", action });
+      s.loaded("gasBalances", []);
     })
   );
 

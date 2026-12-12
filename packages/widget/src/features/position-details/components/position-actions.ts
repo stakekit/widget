@@ -26,7 +26,6 @@ import {
   isConfidentialYield,
 } from "../../../domain/earn/confidential.ts";
 import { getPendingActionReturn } from "../../../domain/earn/denomination.ts";
-import { getKycProviderName } from "../../../domain/earn/kyc.ts";
 import { TronResource } from "../../../domain/earn/tron-resource.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
@@ -65,7 +64,6 @@ import {
   validatorsArgs,
   validatorsAtAddressesArgs,
 } from "../../../queries/validator-directory/validator-directory.ts";
-import { YieldKycStatus } from "../../../queries/yield-insights/yield-insights.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { config } from "../../../shared/config/widget-defaults.ts";
@@ -93,6 +91,12 @@ import {
 } from "../../../ui/index.ts";
 import { yieldCampaignView } from "../../campaigns/index.ts";
 import { campaignFooterNote } from "../../campaigns/views.ts";
+import { yieldKycGate } from "../../kyc/index.ts";
+import {
+  KycNotice,
+  kycStatusQuery,
+  type KycStatusResult,
+} from "../../kyc/views.ts";
 import { trackEvent } from "../../tracking/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
@@ -118,16 +122,8 @@ import {
   getNextBatchCopyOptions,
   getYieldTypeLabels,
 } from "../../yield-presentation/index.ts";
-import { getYieldMetaInfo, yieldKycGate } from "../../yield-summary/index.ts";
-import {
-  CheckKycStatus,
-  KycGateCard,
-  kycVerification,
-  KycVerificationModal,
-  MetaInfo,
-  OpenKycVerification,
-  YieldImpact,
-} from "../../yield-summary/views.ts";
+import { getYieldMetaInfo } from "../../yield-summary/index.ts";
+import { MetaInfo, YieldImpact } from "../../yield-summary/views.ts";
 import {
   intakeCampaignStanding,
   positionCampaignStanding,
@@ -214,10 +210,6 @@ export const PositionActionsMessage = UiSchema.TaggedEnum({
   PressedHideTokenBalance: {},
   EndedTokenReveal: { revealed: Schema.Boolean },
   ToggledBalancePrecision: {},
-  // Identity
-  PressedKycVerify: {},
-  PressedKycCheckStatus: {},
-  ClosedKycVerification: {},
   // Pending actions
   ToggledPendingAmount: { offerId: Schema.String },
   ChangedPendingAmount: { key: PendingActionStateKey, value: Schema.String },
@@ -249,7 +241,6 @@ const PositionActionsModel = Schema.Struct({
   tokenReveal: EntryBalanceReveal,
   /** The entry token's balance shows at full precision. */
   balanceExpanded: Schema.Boolean,
-  kycVerificationOpen: Schema.Boolean,
   /**
    * The validator selection the user opened or changed; while `explicit` is
    * false, a deep-linked selection (`selectValidator`) shows instead.
@@ -283,12 +274,6 @@ const PositionActionsProps = Schema.Struct({
 
 type Props = typeof PositionActionsProps.Type;
 
-/** Whether the yield's KYC status is read for a connected wallet. */
-const kycRequired = (
-  integration: EarnYieldWithProvider | null,
-  connected: boolean
-) => connected && integration?.mechanics.requirements?.kycRequired === true;
-
 type Base = Readonly<{
   props: Props;
   model: PositionActionsModel;
@@ -306,10 +291,7 @@ type Base = Readonly<{
 
 type Results = Parameters<typeof positionDetailsSources>[0]["queries"] &
   Readonly<{
-    kycStatus?: AsyncResult.AsyncResult<
-      typeof YieldKycStatus.success.Type,
-      ApiReadError
-    >;
+    kycStatus?: KycStatusResult;
     exitFee?: AsyncResult.AsyncResult<
       typeof ActionSimulation.success.Type,
       ApiInputReadError
@@ -364,14 +346,16 @@ const sourcesOf = (current: Current) =>
     now: current.model.now,
   });
 
-const kycOf = (current: Current) => {
-  const { integration } = sourcesOf(current);
-  return yieldKycGate({
-    enabled: kycRequired(integration, connectedWallet(current) !== null),
-    result: current.queries.kycStatus,
-    yieldDto: integration,
-  });
-};
+const kycSubject = (
+  current: Current,
+  yieldDto = sourcesOf(current).integration
+) => ({
+  address: connectedWallet(current)?.address ?? null,
+  yieldDto,
+});
+
+const kycOf = (current: Current, integration: EarnYieldWithProvider | null) =>
+  yieldKycGate(kycSubject(current, integration), current.queries.kycStatus);
 
 const exitOf = (current: Current) => {
   const { integration, balancesByType } = sourcesOf(current);
@@ -379,7 +363,7 @@ const exitOf = (current: Current) => {
     balancesByType,
     form: current.model.exit,
     integration,
-    kycBlocking: kycOf(current).blocking,
+    kycBlocking: kycOf(current, integration).blocking,
     wallet: connectedWallet(current),
   });
 };
@@ -426,7 +410,7 @@ const enterInputOf = (current: Current): PositionEnterInput | null => {
   const { integration, balancesByType } = sourcesOf(current);
   if (integration === null) return null;
   const { connection, ready } = current.reads.wallet;
-  const kyc = kycOf(current);
+  const kyc = kycOf(current, integration);
   return {
     integration,
     balances: [...(balancesByType?.values() ?? [])].flat(),
@@ -523,18 +507,7 @@ const positionActions = Html.component({
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
   queries: {
     ...positionDetailsQueries,
-    kycStatus: {
-      query: YieldKycStatus,
-      args: (current) => {
-        const wallet = connectedWallet(current);
-        const { integration } = sourcesOf(current as Current);
-        return wallet !== null &&
-          integration !== null &&
-          kycRequired(integration, true)
-          ? { address: wallet.address, yieldId: integration.id }
-          : undefined;
-      },
-    },
+    kycStatus: kycStatusQuery(kycSubject),
     exitFee: {
       query: ActionSimulation,
       args: (current) => {
@@ -758,7 +731,6 @@ const initialModel = (props: Props): PositionActionsModel => ({
   tronOpen: false,
   tokenReveal: "idle",
   balanceExpanded: false,
-  kycVerificationOpen: false,
   pendingAmounts: [],
   validators: [],
   openedOffer: null,
@@ -910,21 +882,6 @@ const positionActionsUpdate = positionActions.update(($, message) => {
             validators: selection.chosen.map(({ address }) => address),
             yieldId: $.props.integrationId,
           })
-        );
-  };
-
-  /** Reads the wallet's KYC status again, after a verification. */
-  const checkKyc = <S extends typeof $ | ReturnType<typeof $.evolve>>(
-    step: S
-  ) => {
-    const wallet = connectedWallet(current);
-    return wallet === null
-      ? step
-      : step.run(
-          CheckKycStatus.make({
-            address: wallet.address,
-            yieldId: $.props.integrationId,
-          }).pipe(Command.asNoop)
         );
   };
 
@@ -1100,21 +1057,6 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         : $.model;
     case "ToggledBalancePrecision":
       return $.evolve({ balanceExpanded: !$.model.balanceExpanded });
-    case "PressedKycVerify": {
-      const verification = kycVerification(kycOf(current).gate);
-      if (verification === null) return $.model;
-      return verification.embedded
-        ? $.evolve({ kycVerificationOpen: true })
-        : $.run(
-            OpenKycVerification.make({ url: verification.url }).pipe(
-              Command.asNoop
-            )
-          );
-    }
-    case "PressedKycCheckStatus":
-      return checkKyc($);
-    case "ClosedKycVerification":
-      return checkKyc($.evolve({ kycVerificationOpen: false }));
     case "ToggledPendingAmount":
       return changeForm({
         openedOffer:
@@ -1575,34 +1517,6 @@ const exitNotesView = (
   );
 };
 
-/** The KYC gate over a form, and its embedded verification. */
-const kycView = (
-  h: H,
-  current: ViewCurrent,
-  integration: EarnYieldWithProvider
-) => {
-  const { translator } = current.reads.instance;
-  const kyc = kycOf(current);
-  const verification = kycVerification(kyc.gate);
-  return [
-    KycGateCard(h, {
-      gate: kyc.gate,
-      checking: kyc.checking,
-      providerName: getKycProviderName(integration),
-      onVerify: Msg.PressedKycVerify(),
-      onCheckStatus: Msg.PressedKycCheckStatus(),
-      translator,
-    }),
-    verification?.embedded === true &&
-      KycVerificationModal(h, {
-        open: current.model.kycVerificationOpen,
-        url: verification.url,
-        onClose: Msg.ClosedKycVerification(),
-        translator,
-      }),
-  ];
-};
-
 /** Both forms project the same active balance, never a stale estimate. */
 const positionImpact = (
   h: H,
@@ -1713,7 +1627,7 @@ const exitView = (
       })
     : formatUsd(exit.amountUsd, locale);
   return [
-    ...kycView(h, current, integration),
+    KycNotice(h, kycOf(current, integration).notice),
     exit.canExit &&
       AmountPanel(h, {
         key: "exit-amount",
@@ -1991,7 +1905,7 @@ const enterView = (
       textSize: "small",
       translator,
     }),
-    ...kycView(h, current, integration),
+    KycNotice(h, kycOf(current, integration).notice),
     TronResourceSelection(h, {
       selectedYield: integration,
       value: enter.tronResource,
@@ -2129,8 +2043,8 @@ const positionActionsView = (h: H, current: ViewCurrent) => {
 };
 
 /**
- * A position's actions, with the KYC Commands they run. The page passes its
- * clock and its confidential balances' reveal.
+ * A position's actions. The page passes its clock and its confidential
+ * balances' reveal.
  */
 export const PositionActions = Component.provide(
   positionActions.make({
@@ -2145,9 +2059,5 @@ export const PositionActions = Component.provide(
         model,
       }),
   }),
-  [
-    CheckKycStatus.layer,
-    OpenKycVerification.layer,
-    ConfidentialEntryBalance.layer,
-  ] as const
+  [ConfidentialEntryBalance.layer] as const
 );

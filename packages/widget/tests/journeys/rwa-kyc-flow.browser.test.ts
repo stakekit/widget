@@ -104,7 +104,7 @@ const config = {
   },
 } satisfies WidgetConfig;
 
-const mockKycStatus = ({ status }: { status: string }) => {
+const mockKycStatus = ({ status }: { status: string | null }) => {
   let calls = 0;
   let currentStatus = status;
   let requestedAddress: string | null = null;
@@ -115,10 +115,12 @@ const mockKycStatus = ({ status }: { status: string }) => {
       await mockDelay();
       calls += 1;
       requestedAddress = new URL(request.url).searchParams.get("address");
+      if (currentStatus === null)
+        return new HttpResponse(null, { status: 400 });
 
       return HttpResponse.json({
         kycStatus: currentStatus,
-        kycUrl: "https://issuer.example/verify",
+        authorizeUrl: "https://issuer.example/verify",
       });
     }
   );
@@ -253,6 +255,33 @@ describe("RWA KYC flow", () => {
       .element(app.getByText("Identity verification required"))
       .toBeInTheDocument();
     await expect.poll(kycStatus.getRequestedAddress).toBe(account);
+
+    await app.unmount();
+  });
+
+  it("lets the wallet check an unavailable status and retry a rejected verification", async ({
+    worker,
+  }) => {
+    const kycStatus = mockKycStatus({ status: null });
+    worker.use(
+      ...mockKycRequiredDefaultYield({ iframeAllowed: true }),
+      kycStatus.handler
+    );
+    const app = await mountWidget(config);
+
+    await expect
+      .element(app.getByText("Verification status unavailable"))
+      .toBeInTheDocument();
+    kycStatus.setStatus("rejected");
+    await userEvent.click(app.getByTestId("kyc-gate-check-status"));
+
+    await expect
+      .element(app.getByText("Verification not approved"))
+      .toBeInTheDocument();
+    await userEvent.click(app.getByTestId("kyc-gate-verify"));
+    await expect
+      .element(app.getByTestId("kyc-verification-modal"))
+      .toBeVisible();
 
     await app.unmount();
   });

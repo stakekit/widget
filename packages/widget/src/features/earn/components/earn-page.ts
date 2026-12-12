@@ -1,14 +1,6 @@
-import {
-  DateTime,
-  Effect,
-  Option,
-  Schedule,
-  Schema,
-  Stream,
-  Predicate,
-} from "effect";
+import { DateTime, Option, Schedule, Schema, Stream, Predicate } from "effect";
 import { memoize } from "effect/Function";
-import { AsyncResult, Reactivity } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import {
   Command,
   Component,
@@ -25,7 +17,6 @@ import {
   getConfidentialAssetToken,
   getConfidentialChainId,
 } from "../../../domain/earn/confidential.ts";
-import { getKycProviderName } from "../../../domain/earn/kyc.ts";
 import { getEffectiveYieldRewardRateDetails } from "../../../domain/earn/reward-rate.ts";
 import { TronResource } from "../../../domain/earn/tron-resource.ts";
 import {
@@ -41,66 +32,35 @@ import {
   getYieldProviderOptions,
   getYieldRiskDisplay,
   isDepositYieldType,
-  isDisplayOnlyYield,
   isYieldActionArgRequired,
   isYieldValidatorSelectionRequired,
   rankedByRewardRate,
   rankedEligibleValidators,
 } from "../../../domain/earn/yield.ts";
 import { ProviderId, YieldId } from "../../../domain/identity/identifiers.ts";
-import {
-  equalTokens,
-  Token,
-  tokenString,
-} from "../../../domain/token/token.ts";
+import { equalTokens, tokenString } from "../../../domain/token/token.ts";
 import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
 import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
-import {
-  type ApiReadError,
-  walletScopeOwnerArgs,
-} from "../../../queries/conventions.ts";
-import {
-  EarnTokenCatalog,
-  EarnTokenOffers,
-} from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
+import type { ApiReadError } from "../../../queries/conventions.ts";
 import {
   earningCampaigns,
   liveCampaignRate,
   loadedCampaignsByYield,
-  ProjectCampaigns,
 } from "../../../queries/project-campaigns/project-campaigns.ts";
 import { RevealedValues } from "../../../queries/revealed-balances/revealed-balances.ts";
-import { TokenBalances } from "../../../queries/token-balances/token-balances.ts";
 import {
   TokenPrices,
   tokenPricesArgs,
 } from "../../../queries/token-prices/token-prices.ts";
 import {
-  PreferredValidators,
-  Validators,
-  ValidatorsAtAddresses,
-  validatorsArgs,
-  validatorsAtAddressesArgs,
-} from "../../../queries/validator-directory/validator-directory.ts";
-import {
-  YieldDirectory,
-  yieldDirectoryArgs,
-} from "../../../queries/yield-directory/yield-directory.ts";
-import { YieldKycStatus } from "../../../queries/yield-insights/yield-insights.ts";
-import {
   enrichedYieldOpportunity,
   YieldOpportunity,
 } from "../../../queries/yield-opportunity/yield-opportunity.ts";
-import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
-import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
 import {
   YieldCategorySchema,
   yieldRoutes,
 } from "../../../services/navigation/routes.ts";
-import { resourceInvalidationKeys } from "../../../services/resource-invalidation.ts";
-import { config } from "../../../shared/config/widget-defaults.ts";
-import { opaque } from "../../../shared/effect/held-schema.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
 import { amountSeparators } from "../../../shared/lib/amount-value.ts";
 import { capitalizeFirstLetters } from "../../../shared/lib/formatters.ts";
@@ -154,6 +114,12 @@ import {
   campaignFooterNote,
   RequestedCampaignDetails,
 } from "../../campaigns/views.ts";
+import { yieldKycGate } from "../../kyc/index.ts";
+import {
+  KycNotice,
+  kycStatusQuery,
+  type KycStatusResult,
+} from "../../kyc/views.ts";
 import { MountAnimationKey } from "../../mount-animation/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import type { WalletShare } from "../../wallet/index.ts";
@@ -192,16 +158,10 @@ import {
   formatProviderWebsiteHref,
   getYieldTypeLabels,
 } from "../../yield-presentation/index.ts";
-import { yieldKycGate } from "../../yield-summary/index.ts";
 import {
-  CheckKycStatus,
   EstimatedRewardAmounts,
   isMorphoProvider,
-  KycGateCard,
-  kycVerification,
-  KycVerificationModal,
   MetaInfo,
-  OpenKycVerification,
   RewardTokenSymbols,
   YieldImpact,
   YieldRiskRatingSummary,
@@ -217,10 +177,6 @@ import {
   type EarnEntryGates,
 } from "../model/earn-page.ts";
 import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
-import type {
-  EarnReads,
-  EarnStage,
-} from "../model/earn-selection/resolution.ts";
 import {
   removeValidator,
   selectCatalogYield,
@@ -241,29 +197,24 @@ import {
 } from "../model/entry-figure.ts";
 import { getYieldPercent } from "../model/yield-percent.ts";
 import { changedEarnIntent, EarnEntryKey } from "./earn-entry-key.ts";
-import { earnEntryGates, kycRequired } from "./earn-gates.ts";
+import { earnEntryGates } from "./earn-gates.ts";
 import { EarnPaneDetails } from "./earn-pane-details.ts";
+import { earnEntryWalletOf, type EarnQueryResults } from "./earn-reads.ts";
 import {
-  categoryCatalogQueries,
-  earnEntryStateOf,
-  earnEntryWalletOf,
-  type EarnQueryResults,
-  resolveEarnFromQueries,
-  type SettledSelection,
-} from "./earn-reads.ts";
+  entryStateOf,
+  ownerArgs,
+  resolved,
+  RetryEarn,
+  selectionQueries,
+  settle,
+  SettledSelectionSchema,
+} from "./earn-reconciliation.ts";
 import {
   providerCard,
   providerCardItems,
   providerOptionCardItem,
   validatorCards,
 } from "./provider-cards.ts";
-
-/** A held settled selection, compared by reference. */
-const SettledSelectionSchema = opaque(
-  "SettledSelection",
-  (value: unknown): value is SettledSelection =>
-    Predicate.isObjectOrArray(value) && "view" in value && "owner" in value
-);
 
 const Sheet = Schema.Literals(["token", "yield", "validator", "provider"]);
 
@@ -287,8 +238,6 @@ const EarnPageModel = Schema.Struct({
   /** The user asked to see every validator, past the preferred ones. */
   validatorsViewMore: Schema.Boolean,
   tronOpen: Schema.Boolean,
-  /** The KYC provider's verification shows in a dialog. */
-  kycVerificationOpen: Schema.Boolean,
   /** Where revealing a confidential entry token's balance stands. */
   reveal: Schema.Literals(["idle", "revealing", "failed"]),
 });
@@ -323,9 +272,6 @@ export const EarnPageMessage = UiSchema.TaggedEnum({
   SelectedTron: { value: TronResource },
   PressedCampaignDetails: {},
   PressedCampaignOffer: {},
-  PressedKycVerify: {},
-  PressedKycCheckStatus: {},
-  ClosedKycVerification: {},
   PressedRevealBalance: {},
   PressedHideBalance: {},
   EndedReveal: { revealed: Schema.Boolean },
@@ -339,24 +285,6 @@ export const EarnPageEvents = UiSchema.TaggedEnum({
   TokensReady: {},
 });
 
-/**
- * Loads what the Earn page reads again after it failed to load: the yields
- * catalog (yields, the tokens that earn in them and their validators) and
- * the wallet's balances and positions. What still shows keeps its value
- * while it reloads.
- */
-export class RetryEarn extends Command.Service<RetryEarn>()(
-  "@stakekit/widget/features/earn/RetryEarn"
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const reactivity = yield* Reactivity.Reactivity;
-      return () =>
-        reactivity.invalidate(resourceInvalidationKeys.yieldCatalog());
-    })
-  );
-}
-
 /** Where submitting the entry goes: its Review, with the intake. */
 const EarnFlowRoute = Route.union({ EarnReview: yieldRoutes.EarnReview });
 
@@ -365,10 +293,7 @@ type GateQueries = Readonly<{
     typeof WalletCampaignRewards.success.Type,
     ApiReadError
   >;
-  kycStatus: AsyncResult.AsyncResult<
-    typeof YieldKycStatus.success.Type,
-    ApiReadError
-  >;
+  kycStatus: KycStatusResult;
   revealed: AsyncResult.AsyncResult<typeof RevealedValues.success.Type, never>;
   offerYields: ReadonlyArray<
     Readonly<{
@@ -409,52 +334,6 @@ const perContext = <A>(derive: (current: Current) => A) => {
     cached(queries, model, reads.instance, reads.wallet, reads.earnEntry);
 };
 
-const resolutionsOf = perContext(
-  () =>
-    new Map<
-      EarnStage,
-      Readonly<{ view: EarnSelectionView; reads: EarnReads }>
-    >()
-);
-
-/**
- * Earn's selection from the page's state and the reads it has, through
- * `through` (see `EarnStage`).
- */
-const resolved = (current: Current, through: EarnStage = "all") => {
-  const resolutions = resolutionsOf(current);
-  const found = resolutions.get(through);
-  if (found !== undefined) return found;
-  const { model, queries, reads } = current;
-  const resolution = resolveEarnFromQueries({
-    through,
-    configuration: reads.instance.configuration,
-    initParams: reads.instance.initParams,
-    wallet: reads.wallet,
-    state: reads.earnEntry,
-    previous: model.previous,
-    now: model.now,
-    queries,
-  });
-  resolutions.set(through, resolution);
-  return resolution;
-};
-
-const entryStateOf = ({ reads }: Current) =>
-  earnEntryStateOf({
-    configuration: reads.instance.configuration,
-    initParams: reads.instance.initParams,
-    wallet: reads.wallet,
-    state: reads.earnEntry,
-  });
-
-const ownerArgs = ({ reads }: Current) => {
-  const { address, network } = reads.wallet.connection;
-  return address && network
-    ? walletScopeOwnerArgs({ address, network })
-    : undefined;
-};
-
 const campaignsLoading: EarnQueryResults["campaigns"] =
   AsyncResult.initial(true);
 const campaignsByYieldMemo = memoize(loadedCampaignsByYield);
@@ -479,18 +358,17 @@ const campaignYieldIdsOf = identityMemo(
     )
 );
 
-/** The KYC gate of the selected yield. */
-const kycOf = perContext((current) => {
-  const yieldDto = resolved(current).view.selection.yield;
-  return yieldKycGate({
-    enabled: kycRequired(
-      yieldDto,
-      current.reads.wallet.connection.status === "connected"
-    ),
-    result: current.queries.kycStatus,
-    yieldDto,
-  });
-});
+const kycSubject = (current: Current) => {
+  const { connection } = current.reads.wallet;
+  return {
+    address: connection.status === "connected" ? connection.address : null,
+    yieldDto: resolved(current).view.selection.yield,
+  };
+};
+
+const kycOf = perContext((current) =>
+  yieldKycGate(kycSubject(current), current.queries.kycStatus)
+);
 
 /** What gates and enriches the entry: campaign, standing, KYC. */
 const gatesOf = perContext((current): EarnEntryGates =>
@@ -864,56 +742,11 @@ const yieldSheetView = (
   });
 };
 
-/** The prices request of the balances to price; the same for the same tokens. */
-const balancePricesArgs = memoize((tokenList: ReadonlyArray<Token>) =>
-  tokenPricesArgs({ currency: config.currency, tokenList })
-);
-
-const settled = () => Msg.Settled();
-
-/**
- * Offers can notify the page before the wider directory replaces the old
- * query result. Don't settle new IDs against that old snapshot: the new
- * directory accounts for every requested ID, even when it returned no items.
- */
-const awaitingWiderDirectory = (
-  { model, queries }: Current,
-  { view, reads }: Readonly<{ view: EarnSelectionView; reads: EarnReads }>
-) => {
-  const previous = model.previous?.view.selection;
-  const before = previous?.token;
-  const after = view.selection.token;
-  if (
-    !before ||
-    !after ||
-    previous?.category !== view.selection.category ||
-    before.availableYields.length >= after.availableYields.length ||
-    !equalTokens(before.token, after.token)
-  )
-    return false;
-  const directory = reads.movedTokenYields
-    ? queries.movedTokenYields
-    : queries.tokenYields;
-  if (!directory) return false;
-  const snapshot = AsyncResult.value(directory).pipe(Option.getOrNull);
-  if (!snapshot) return false;
-  const { items, missingYieldIds } = snapshot;
-  return after.availableYields.some(
-    (id, index) =>
-      index >= before.availableYields.length &&
-      isDisplayOnlyYield(id) &&
-      !missingYieldIds.includes(id) &&
-      !items.some((item) => item.id === id)
-  );
-};
-
 /**
  * The Earn page (spec §4): the Earn form over the entry state its owner
- * keeps above the routes. It reads the catalog stage by stage (category,
- * tokens, the token's yields, their validators) and resolves the selection
- * from it; the user's choices go to the owner as a new intent. Its failures
- * show in its place with a retry, never in the rich-error modal. It reports
- * its page view.
+ * keeps above the routes. The user's choices go to the owner as a new
+ * intent. Failures show in place with a retry, never in the rich-error
+ * modal. It reports its page view.
  *
  * `stacked`, the form holds every control in one column and stands in a
  * skeleton while the mount animation runs. `split`, the form sits beside the
@@ -944,41 +777,7 @@ export const EarnPageNoDeps = Html.component({
     mountAnimation: MountAnimationKey,
   },
   queries: {
-    positions: {
-      query: YieldPositions,
-      args: (current) => ownerArgs(current),
-      onChange: settled,
-    },
-    balances: {
-      query: TokenBalances,
-      args: (current) => ownerArgs(current),
-      onChange: settled,
-    },
-    ...categoryCatalogQueries(settled),
-    tokenCatalog: {
-      query: EarnTokenCatalog,
-      args: (current) => resolved(current, "category").reads.tokenCatalog,
-      onChange: settled,
-    },
-    tokenOffers: {
-      query: EarnTokenOffers,
-      args: (current) => resolved(current, "category").reads.tokenCatalog,
-      onChange: settled,
-    },
-    balancePrices: {
-      query: TokenPrices,
-      args: (current) => {
-        const tokenList = resolved(current, "tokens").reads.balancePrices;
-        return tokenList ? balancePricesArgs(tokenList) : undefined;
-      },
-      onChange: settled,
-    },
-    providers: { query: YieldProviders, args: () => ({}), onChange: settled },
-    campaigns: {
-      query: ProjectCampaigns,
-      args: () => ({}),
-      onChange: settled,
-    },
+    ...selectionQueries(() => Msg.Settled()),
     // The wallet's rewards, for its standing in the selected yield's
     // campaign.
     campaignRewards: {
@@ -995,18 +794,7 @@ export const EarnPageNoDeps = Html.component({
           : undefined;
       },
     },
-    kycStatus: {
-      query: YieldKycStatus,
-      args: (current) => {
-        const { connection } = current.reads.wallet;
-        const yieldDto = resolved(current).view.selection.yield;
-        return yieldDto &&
-          connection.address &&
-          kycRequired(yieldDto, connection.status === "connected")
-          ? { address: connection.address, yieldId: yieldDto.id }
-          : undefined;
-      },
-    },
+    kycStatus: kycStatusQuery(kycSubject),
     // What the owner revealed of a confidential entry token's balance.
     revealed: {
       query: RevealedValues,
@@ -1025,82 +813,6 @@ export const EarnPageNoDeps = Html.component({
       queryMany: YieldOpportunity,
       args: (current) =>
         offerCandidatesOf(current).map((yieldId) => ({ yieldId })),
-    },
-    tokenYields: {
-      query: YieldDirectory,
-      args: (current) => {
-        const read = resolved(current, "token").reads.tokenYields;
-        return read && yieldDirectoryArgs(read);
-      },
-      onChange: settled,
-    },
-    reachableYields: {
-      query: YieldDirectory,
-      args: (current) => {
-        const read = resolved(current, "catalog").reads.reachableYields;
-        return read && yieldDirectoryArgs(read);
-      },
-      onChange: settled,
-    },
-    movedTokenYields: {
-      query: YieldDirectory,
-      args: (current) => {
-        const read = resolved(current, "moved").reads.movedTokenYields;
-        return read && yieldDirectoryArgs(read);
-      },
-      onChange: settled,
-    },
-    preferredValidators: {
-      query: PreferredValidators,
-      args: (current) => {
-        const read = resolved(current, "yield").reads.validators;
-        return read && read.fromDirectory !== "none"
-          ? { yieldId: read.yieldId }
-          : undefined;
-      },
-      onChange: settled,
-    },
-    directoryValidators: {
-      query: Validators,
-      args: (current) => {
-        const read = resolved(current, "yield").reads.validators;
-        return read && read.fromDirectory === "all"
-          ? validatorsArgs({
-              preferred: false,
-              status: "active",
-              yieldId: read.yieldId,
-            })
-          : undefined;
-      },
-      onChange: settled,
-    },
-    namedValidators: {
-      queryMany: ValidatorsAtAddresses,
-      args: (current) => {
-        const read = resolved(current, "yield").reads.validators;
-        return read
-          ? validatorsAtAddressesArgs({
-              addresses: read.named,
-              status: "active",
-              yieldId: read.yieldId,
-            })
-          : [];
-      },
-      onChange: settled,
-    },
-    requestedValidators: {
-      query: Validators,
-      args: (current) => {
-        const read = resolved(current, "listed").reads.validators;
-        return read?.requested
-          ? validatorsArgs({
-              search: read.requested,
-              status: "active",
-              yieldId: read.yieldId,
-            })
-          : undefined;
-      },
-      onChange: settled,
     },
     entryPrices: {
       query: TokenPrices,
@@ -1121,20 +833,6 @@ export const EarnPageNoDeps = Html.component({
         return simulationArgs(current, "reserve");
       },
     },
-    // The validator sheet's search, a pause after typing stops.
-    searchedValidators: {
-      query: Validators,
-      debounce: "300 millis",
-      args: (current) => {
-        const search = current.model.validatorSearch.trim();
-        const read = search
-          ? resolved(current, "yield").reads.validators
-          : undefined;
-        return read
-          ? validatorsArgs({ search, status: "active", yieldId: read.yieldId })
-          : undefined;
-      },
-    },
   },
 }).make({
   init: () => ({
@@ -1152,7 +850,6 @@ export const EarnPageNoDeps = Html.component({
     validatorSearch: "",
     validatorsViewMore: false,
     tronOpen: false,
-    kycVerificationOpen: false,
     reveal: "idle",
   }),
   update: ($, message) => {
@@ -1170,11 +867,9 @@ export const EarnPageNoDeps = Html.component({
     };
     switch (message._tag) {
       case "Settled": {
-        const resolution = resolved(current);
-        if (awaitingWiderDirectory(current, resolution)) return $.model;
-        const { view } = resolution;
-        const previous = { owner: entryStateOf(current).owner, view };
-        return !$.model.tokensReady && tokensReadyOf(view)
+        const previous = settle(current);
+        if (previous === $.model.previous) return $.model;
+        return !$.model.tokensReady && tokensReadyOf(previous.view)
           ? $.evolve({ previous, tokensReady: true }).emit(
               EarnPageEvents.TokensReady()
             )
@@ -1404,17 +1099,6 @@ export const EarnPageNoDeps = Html.component({
           ? changeIntent((intent) => selectCatalogYield(intent, offer.target))
           : $.model;
       }
-      case "PressedKycVerify": {
-        const verification = kycVerification(kycOf(current).gate);
-        if (!verification) return $.model;
-        return verification.embedded
-          ? $.evolve({ kycVerificationOpen: true })
-          : $.run(
-              OpenKycVerification.make({ url: verification.url }).pipe(
-                Command.asNoop
-              )
-            );
-      }
       case "PressedRevealBalance":
       case "PressedHideBalance": {
         const { view } = resolved(current);
@@ -1446,19 +1130,6 @@ export const EarnPageNoDeps = Html.component({
         return $.model.reveal === "revealing"
           ? $.evolve({ reveal: message.revealed ? "idle" : "failed" })
           : $.model;
-      case "PressedKycCheckStatus":
-      case "ClosedKycVerification": {
-        const closed = $.evolve({ kycVerificationOpen: false });
-        const { address } = current.reads.wallet.connection;
-        const yieldDto = resolved(current).view.selection.yield;
-        return address && yieldDto
-          ? closed.run(
-              CheckKycStatus.make({ address, yieldId: yieldDto.id }).pipe(
-                Command.asNoop
-              )
-            )
-          : closed;
-      }
       case "PressedRetry":
         return $.run(RetryEarn.make().pipe(Command.asNoop));
       case "RequestedCategory": {
@@ -2575,8 +2246,6 @@ export const EarnPageNoDeps = Html.component({
       const selectedCampaign = entry.selectedStake
         ? campaignOf(entry.selectedStake.id)
         : null;
-      const kyc = kycOf(current);
-      const verification = kycVerification(kyc.gate);
       const offerBanner =
         offer &&
         offerView &&
@@ -2586,22 +2255,7 @@ export const EarnPageNoDeps = Html.component({
           onSwitch: Msg.PressedCampaignOffer(),
           translator,
         });
-      const kycGate = KycGateCard(h, {
-        gate: kyc.gate,
-        checking: kyc.checking,
-        providerName: getKycProviderName(entry.selectedStake),
-        onVerify: Msg.PressedKycVerify(),
-        onCheckStatus: Msg.PressedKycCheckStatus(),
-        translator,
-      });
-      const kycModal =
-        verification?.embedded &&
-        KycVerificationModal(h, {
-          open: model.kycVerificationOpen,
-          url: verification.url,
-          onClose: Msg.ClosedKycVerification(),
-          translator,
-        });
+      const kycGate = KycNotice(h, kycOf(current).notice);
       const tron = TronResourceSelection(h, {
         selectedYield: entry.selectedStake,
         value: entry.tronResource,
@@ -2640,7 +2294,6 @@ export const EarnPageNoDeps = Html.component({
       return {
         offerBanner,
         kycGate,
-        kycModal,
         tron,
         metaInfo,
         callToAction,
@@ -2649,7 +2302,7 @@ export const EarnPageNoDeps = Html.component({
     };
 
     const splitPage = () => {
-      const { offerBanner, kycGate, kycModal, tron, metaInfo, callToAction } =
+      const { offerBanner, kycGate, tron, metaInfo, callToAction } =
         pageParts();
       return selectionPane({
         banner: offerBanner,
@@ -2672,7 +2325,6 @@ export const EarnPageNoDeps = Html.component({
             campaignNotice(),
             yieldSection(),
             kycGate,
-            kycModal,
             tron
           ),
           earnPresentation.condensed && Divider(h),
@@ -2686,7 +2338,6 @@ export const EarnPageNoDeps = Html.component({
       const {
         offerBanner,
         kycGate,
-        kycModal,
         tron,
         metaInfo,
         callToAction,
@@ -2700,7 +2351,6 @@ export const EarnPageNoDeps = Html.component({
           campaignNotice(),
           yieldSection(),
           kycGate,
-          kycModal,
           providerSection(),
           validatorSection(),
           tron,
@@ -2871,7 +2521,5 @@ const entryOf = perContext((current) => {
 /** The Earn page with its Commands. */
 export const EarnPage = Component.provide(EarnPageNoDeps, [
   RetryEarn.layer,
-  CheckKycStatus.layer,
-  OpenKycVerification.layer,
   ConfidentialEntryBalance.layer,
 ] as const);

@@ -1,18 +1,20 @@
 import { describe, expect, it } from "@effect/vitest";
+import { AsyncResult } from "effect/reactivity";
 
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import { Prices } from "../../../../src/domain/finance/prices.ts";
+import { yieldKycGate } from "../../../../src/features/kyc/index.ts";
 import {
   reviewReadiness,
   gasShortfall,
   pendingReviewView,
   type ReviewInput,
-  type ReviewKyc,
   type ReviewView,
   reviewView,
 } from "../../../../src/features/yield-transaction-flow/model/review.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import {
+  address,
   claimFlow,
   enterFlow,
   exitFlow,
@@ -25,12 +27,22 @@ import {
 
 const { t } = standaloneTranslator();
 
-const passed: ReviewKyc = {
-  gate: { state: "pass" },
-  blocking: false,
-  checking: false,
-  loading: false,
+const kycSubject = {
+  address,
+  yieldDto: {
+    ...stake,
+    mechanics: {
+      ...stake.mechanics,
+      requirements: { ...stake.mechanics.requirements, kycRequired: true },
+    },
+  },
 };
+const approved = AsyncResult.success({ kycStatus: "approved" as const });
+const passed = yieldKycGate(kycSubject, approved);
+const pendingKyc = yieldKycGate(
+  kycSubject,
+  AsyncResult.success({ kycStatus: "pending" as const })
+);
 
 const balance = (amount: string) => [
   { token: stake.token, amount: exactDecimal(amount), availableYields: [] },
@@ -270,23 +282,28 @@ describe("Yield review KYC", () => {
     expect(
       reviewView(
         input({
-          kyc: { ...passed, gate: { state: "start_kyc" }, blocking: true },
+          kyc: yieldKycGate(
+            kycSubject,
+            AsyncResult.success({ kycStatus: "not_started" as const })
+          ),
         })
-      ).kyc?.gate
-    ).toEqual({ state: "start_kyc" });
+      ).kyc?.state
+    ).toBe("start_kyc");
   });
 
   it("shows the card while a passed gate is being re-checked", () => {
     expect(
-      reviewView(input({ kyc: { ...passed, checking: true } })).kyc
-    ).toMatchObject({ checking: true });
+      reviewView(
+        input({ kyc: yieldKycGate(kycSubject, AsyncResult.waiting(approved)) })
+      ).kyc
+    ).toMatchObject({ state: "checking" });
   });
 
   it("disables Confirm while KYC blocks, without a busy button", () => {
     const view = reviewView(
       input({
         preview: { _tag: "Idle" },
-        kyc: { ...passed, gate: { state: "pending" }, blocking: true },
+        kyc: pendingKyc,
       })
     );
 
@@ -310,7 +327,7 @@ describe("Confirm", () => {
     expect(decision({ preview: { _tag: "Loading" } })).toEqual({
       _tag: "Rejected",
     });
-    expect(decision({ kyc: { ...passed, blocking: true } })).toEqual({
+    expect(decision({ kyc: pendingKyc })).toEqual({
       _tag: "Rejected",
     });
   });

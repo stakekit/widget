@@ -44,8 +44,11 @@ import { connectedWallet } from "../../../support/wallet.ts";
 
 const firstYield = yieldApiYieldFixture();
 const usdcAddress = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+// Tie the USDC yields on rate so directory order breaks the ranking tie.
+const usdcRate = { total: 0.03 };
 const secondYield = yieldApiYieldFixture({
   id: "ethereum-usdc-lending",
+  rewardRate: usdcRate,
   token: {
     ...yieldApiYieldDtoFixture().token,
     address: usdcAddress.toLowerCase(),
@@ -186,6 +189,7 @@ describe("Earn selection", () => {
   const closed = (id: string) =>
     yieldApiYieldFixture({
       id,
+      rewardRate: usdcRate,
       status: { enter: false, exit: true },
       token: { ...yieldApiYieldDtoFixture().token, ...usdc },
     });
@@ -242,6 +246,7 @@ describe("Earn selection", () => {
       secondYield.id,
     ]);
     expect(view.selection.yield?.id).toBe(secondYield.id);
+    expect(view.form.stakeAmount).toBe("2");
     expect(
       earn.resolve({ balances, catalog: initial, yields: failure }).view
         .blockingFailure

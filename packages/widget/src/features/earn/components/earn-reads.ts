@@ -12,51 +12,31 @@ import type { TokenBalance } from "../../../domain/finance/models.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
 import { toPositionsData } from "../../../domain/portfolio/positions.ts";
 import { tokenString } from "../../../domain/token/token.ts";
-import {
-  sameWalletScopeOwner,
-  type WalletScopeOwnerKey,
-} from "../../../domain/wallet/wallet-scope.ts";
 import type {
   ApiInputReadError,
   ApiReadError,
 } from "../../../queries/conventions.ts";
-import {
-  EarnTokenCatalog,
-  earnTokenCatalog,
-  EarnTokenOffers,
-} from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
+import { earnTokenCatalog } from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
 import {
   earningCampaigns,
   liveCampaignRate,
 } from "../../../queries/project-campaigns/project-campaigns.ts";
 import { enrichedYieldDirectory } from "../../../queries/yield-directory/yield-directory.ts";
 import type { ProvidersById } from "../../../queries/yield-provider/yield-provider.ts";
-import type { InitParams } from "../../../services/config/init-params.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { mapAsyncResultError } from "../../../shared/effect/async-result.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import type { EarnEntryWallet } from "../model/earn-page.ts";
-import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
-import {
-  type CatalogToken,
-  type EarnObserved,
-  type EarnReads,
-  type EarnStage,
-  noEarnReads,
-  resolveEarnSelection,
+import type {
+  CatalogToken,
+  EarnObserved,
 } from "../model/earn-selection/resolution.ts";
 import {
   EarnCatalogError,
   type EarnCatalogOperation,
-  type EarnEntry,
-  type EarnSelectionView,
 } from "../model/earn-selection/types.ts";
-import {
-  makeEmptyPositionsData,
-  makeResolvingWalletView,
-} from "../model/earn-selection/view-model.ts";
-import { earnEntryWallet, reconcileEarnEntry } from "../model/entry-owner.ts";
+import { makeEmptyPositionsData } from "../model/earn-selection/view-model.ts";
 
 type Result<A> = AsyncResult.AsyncResult<A, ApiInputReadError>;
 
@@ -71,38 +51,6 @@ type CategoryResults<A> = ReadonlyArray<
     result: A;
   }>
 >;
-
-const categoryCatalogArgs = ({
-  reads,
-}: {
-  readonly reads: {
-    readonly instance: { readonly configuration: WidgetConfig };
-    readonly wallet: WalletShare;
-  };
-}) => {
-  const { configuration } = reads.instance;
-  const network = reads.wallet.connection.network;
-  return configuration.earnCategoryGrouping
-    ? configuration.yieldCategoryOrder.map((category) => ({
-        network,
-        category,
-      }))
-    : [];
-};
-
-/** Both the dashboard tabs and Earn resolve the same category catalogs. */
-export const categoryCatalogQueries = <Message>(onChange: () => Message) => ({
-  categoryCatalogs: {
-    queryMany: EarnTokenCatalog,
-    args: categoryCatalogArgs,
-    onChange,
-  },
-  categoryOffers: {
-    queryMany: EarnTokenOffers,
-    args: categoryCatalogArgs,
-    onChange,
-  },
-});
 
 /** What one of the validator directory's lists holds, as the page reads it. */
 type ValidatorPages = Readonly<{
@@ -218,7 +166,7 @@ const hasUnlistedFundedToken = identityMemo(
  * campaign rates at `now`, and validator lists with whether they are whole.
  * A read the caller leaves out (the query asking for its own args) loads.
  */
-const earnObserved = ({
+export const earnObserved = ({
   configuration,
   needsOffers,
   now,
@@ -357,66 +305,6 @@ const namedValidators = (
   });
 };
 
-/** A resolved selection kept for the next, for its Wallet Scope Owner. */
-export type SettledSelection = Readonly<{
-  owner: WalletScopeOwnerKey | null;
-  view: EarnSelectionView;
-}>;
-
-/** What the page resolves with besides its query results. */
-export type EarnResolutionInput = Readonly<{
-  configuration: WidgetConfig;
-  initParams: InitParams;
-  wallet: WalletShare;
-  /** The entry owner's state, null until it first followed the wallet. */
-  state: EarnEntryState | null;
-  /** The selection last resolved, and the Wallet Scope Owner it was for. */
-  previous: SettledSelection | null;
-  now: DateTime.Utc | null;
-}>;
-
-/**
- * Earn's entry state as the page reads it: the owner's, or, before the
- * owner first followed the wallet, the state it starts from.
- */
-export const earnEntryStateOf = ({
-  configuration,
-  initParams,
-  state,
-  wallet,
-}: Pick<
-  EarnResolutionInput,
-  "configuration" | "initParams" | "wallet" | "state"
->) =>
-  state ??
-  reconcileEarnEntry(null, wallet, {
-    categoryGrouping: configuration.earnCategoryGrouping,
-    initParams,
-  });
-
-/** Yields listed flat follow no provider ranking. */
-const noYieldProviderOrder = {};
-
-/** What Earn's selection takes from the configuration and the wallet. */
-const earnEntryOf = (
-  configuration: WidgetConfig,
-  wallet: WalletShare,
-  state: EarnEntryState
-): EarnEntry => {
-  const categoryGrouping = configuration.earnCategoryGrouping;
-  return {
-    ...earnEntryWallet(wallet),
-    categoryGrouping,
-    categoryOrder: configuration.yieldCategoryOrder,
-    initParams: state.initParams,
-    preferredTokenYieldsPerNetwork:
-      configuration.preferredTokenYieldsPerNetwork ?? null,
-    yieldProviderOrder: categoryGrouping
-      ? configuration.yieldProviderOrder
-      : noYieldProviderOrder,
-  };
-};
-
 /** The wallet as the entry's call to action and estimates read it. */
 export const earnEntryWalletOf = ({
   ready,
@@ -430,49 +318,3 @@ export const earnEntryWalletOf = ({
   address: connection.address,
   additionalAddresses: connection.additionalAddresses,
 });
-
-/** Earn's selection resolved from the page's query results. */
-export const resolveEarnFromQueries = (
-  input: EarnResolutionInput & {
-    readonly queries: Partial<EarnQueryResults>;
-    readonly through?: EarnStage;
-  }
-): Readonly<{ view: EarnSelectionView; reads: EarnReads }> => {
-  const state = earnEntryStateOf(input);
-  const entry = earnEntryOf(input.configuration, input.wallet, state);
-  // A selection settled for another Wallet Scope Owner keeps nothing.
-  const previous =
-    input.previous &&
-    (input.previous.owner === null || state.owner === null
-      ? input.previous.owner === state.owner
-      : sameWalletScopeOwner(input.previous.owner, state.owner))
-      ? input.previous.view
-      : null;
-  if (entry.walletResolution === "pending") {
-    return {
-      view: makeResolvingWalletView({
-        intent: state.intent,
-        previous: Option.fromNullishOr(previous),
-      }),
-      reads: noEarnReads,
-    };
-  }
-  const preferred = entry.walletScope
-    ? entry.preferredTokenYieldsPerNetwork?.[entry.walletScope.network]
-    : entry.preferredTokenYieldsPerNetwork;
-  return resolveEarnSelection({
-    entry,
-    intent: state.intent,
-    observed: earnObserved({
-      configuration: input.configuration,
-      // A provisional default would become the previous selection and
-      // outrank a host preference when the display-only tokens arrive.
-      needsOffers: state.intent.seededSelection || !!preferred,
-      now: input.now,
-      queries: input.queries,
-      scoped: entry.walletScope !== null,
-    }),
-    previous,
-    through: input.through ?? "all",
-  });
-};

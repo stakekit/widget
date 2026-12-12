@@ -7,13 +7,6 @@ export {
   isMorphoProvider,
   RewardTokenSymbols,
 } from "./components/reward-token-symbols.ts";
-export {
-  CheckKycStatus,
-  KycGateCard,
-  kycVerification,
-  KycVerificationModal,
-  OpenKycVerification,
-} from "./components/kyc-gate-card.ts";
 export { YieldDetailsHeader } from "./components/yield-details-header.ts";
 export {
   type YieldFactTips,

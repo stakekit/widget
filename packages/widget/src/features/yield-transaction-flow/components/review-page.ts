@@ -57,7 +57,6 @@ import {
   YieldDirectory,
   yieldDirectoryArgs,
 } from "../../../queries/yield-directory/yield-directory.ts";
-import { YieldKycStatus } from "../../../queries/yield-insights/yield-insights.ts";
 import {
   enrichedYieldOpportunity,
   YieldOpportunity,
@@ -75,26 +74,19 @@ import {
   Text,
 } from "../../../ui/index.ts";
 import { yieldCampaignView } from "../../campaigns/index.ts";
+import { yieldKycGate } from "../../kyc/index.ts";
+import { KycNotice, kycStatusQuery } from "../../kyc/views.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import { TransactionTerms } from "../../transaction-flow/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
-import { yieldKycGate } from "../../yield-summary/index.ts";
-import {
-  CheckKycStatus,
-  KycGateCard,
-  kycVerification,
-  KycVerificationModal,
-  MetaInfo,
-  OpenKycVerification,
-} from "../../yield-summary/views.ts";
+import { MetaInfo } from "../../yield-summary/views.ts";
 import type { ExecutionSubject } from "../model/execution-view.ts";
 import {
   confidentialPreparationOf,
   conversionGasOf,
   executablePreview,
   intakeValidatorAddresses,
-  kycApplies,
   optionProvider,
   pendingReviewView,
   type PreviewFailure,
@@ -313,6 +305,15 @@ const checkedYield = (
     ? result.value
     : null;
 
+/** A pending action may proceed without KYC even on a gated yield. */
+const kycSubject = (
+  flow: YieldFlowIntake,
+  yieldDto: EarnYieldWithProvider | null
+) => ({
+  address: flow._tag === "Manage" ? null : flow.intake.request.address,
+  yieldDto,
+});
+
 export const ReviewMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
   AllowedPreview: {},
@@ -320,9 +321,6 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   PlannedConversion: { plan: ReviewConversionPlan },
   PressedConfirm: {},
   PressedTerms: {},
-  PressedKycVerify: {},
-  PressedKycCheckStatus: {},
-  ClosedKycVerification: {},
   ToggledFeeTip: { id: Schema.String, open: Schema.Boolean },
   ReadEntry: { entry: Schema.NullOr(EntryDescription) },
   PressedRetry: { target: Schema.Literals(["yield", "preview", "gas"]) },
@@ -349,8 +347,6 @@ const ReviewModel = Schema.Struct({
   conversion: ReviewConversionSchema,
   /** Presentation time for campaigns and redemption batches; null until the first tick. */
   now: Schema.NullOr(Schema.DateTimeUtc),
-  /** The KYC provider's verification shows in a dialog. */
-  kycVerificationOpen: Schema.Boolean,
   /** The fee whose explanation is open, by its label. */
   feeTip: Schema.NullOr(Schema.String),
 });
@@ -436,20 +432,23 @@ export const ReviewPage = Html.component({
             });
       },
     },
-    kycStatus: {
-      query: YieldKycStatus,
-      args: ({ props, queries }) => {
-        const yieldDto = Option.getOrNull(
-          AsyncResult.value(queries.opportunity ?? AsyncResult.initial())
-        );
-        return yieldDto && kycApplies(props.flow, yieldDto)
-          ? {
-              address: props.flow.intake.request.address,
-              yieldId: yieldDto.id,
-            }
-          : undefined;
-      },
-    },
+    kycStatus: kycStatusQuery(
+      ({
+        props,
+        queries,
+      }: {
+        readonly props: { readonly flow: YieldFlowIntake };
+        readonly queries: {
+          readonly opportunity?: Query.Result<typeof YieldOpportunity>;
+        };
+      }) =>
+        kycSubject(
+          props.flow,
+          Option.getOrNull(
+            AsyncResult.value(queries.opportunity ?? AsyncResult.initial())
+          )
+        )
+    ),
     // Only once the preview says what the action costs in gas.
     gasBalances: {
       query: GasTokenBalances,
@@ -493,7 +492,6 @@ export const ReviewPage = Html.component({
     preview: { _tag: "Idle" },
     conversion: { _tag: "Idle" },
     now: null,
-    kycVerificationOpen: false,
     feeTip: null,
   }),
   update: ($, message) => {
@@ -501,11 +499,7 @@ export const ReviewPage = Html.component({
     const kyc = () =>
       yieldDto === null
         ? null
-        : yieldKycGate({
-            enabled: kycApplies($.props.flow, yieldDto),
-            result: $.queries.kycStatus,
-            yieldDto,
-          });
+        : yieldKycGate(kycSubject($.props.flow, yieldDto), $.queries.kycStatus);
     const preview = (confidential: ConfidentialPreparation | null) =>
       $.evolve({ preview: { _tag: "Loading" } }).run(
         PreviewYieldAction.make({
@@ -630,30 +624,6 @@ export const ReviewPage = Html.component({
       }
       case "PressedTerms":
         return $.run(trackEvent("Terms clicked"));
-      case "PressedKycVerify": {
-        const gate = kyc();
-        const verification = gate === null ? null : kycVerification(gate.gate);
-        if (verification === null) return $.model;
-        return verification.embedded
-          ? $.evolve({ kycVerificationOpen: true })
-          : $.run(
-              OpenKycVerification.make({ url: verification.url }).pipe(
-                Command.asNoop
-              )
-            );
-      }
-      case "PressedKycCheckStatus":
-      case "ClosedKycVerification": {
-        const closed = $.evolve({ kycVerificationOpen: false });
-        return yieldDto === null
-          ? closed
-          : closed.run(
-              CheckKycStatus.make({
-                address: $.props.flow.intake.request.address,
-                yieldId: yieldDto.id,
-              }).pipe(Command.asNoop)
-            );
-      }
       // A tip closing leaves another that opened since alone.
       case "ToggledFeeTip":
         return message.open || $.model.feeTip === message.id
@@ -667,11 +637,7 @@ export const ReviewPage = Html.component({
     const gate =
       yieldDto === null
         ? null
-        : yieldKycGate({
-            enabled: kycApplies(props.flow, yieldDto),
-            result: queries.kycStatus,
-            yieldDto,
-          });
+        : yieldKycGate(kycSubject(props.flow, yieldDto), queries.kycStatus);
     return [
       trackPage(trackedPages[props.flow._tag]),
       entry !== null &&
@@ -765,11 +731,7 @@ export const ReviewPage = Html.component({
             confidentialPreparationOf(flow, yieldDto),
             model.conversion
           ),
-          kyc: yieldKycGate({
-            enabled: kycApplies(flow, yieldDto),
-            result: h.queries.kycStatus,
-            yieldDto,
-          }),
+          kyc: yieldKycGate(kycSubject(flow, yieldDto), h.queries.kycStatus),
           ...gasCheck(h.queries.gasBalances),
           now: model.now,
           campaign:
@@ -781,7 +743,6 @@ export const ReviewPage = Html.component({
                 )
               : null,
         });
-    const verification = view.kyc ? kycVerification(view.kyc.gate) : null;
     const { status } = view;
     const notice = () => {
       if (view.gasWarning)
@@ -856,22 +817,7 @@ export const ReviewPage = Html.component({
             title: view.feeWarning.title,
             body: view.feeWarning.message,
           }),
-        view.kyc &&
-          KycGateCard(h, {
-            gate: view.kyc.gate,
-            checking: view.kyc.checking,
-            providerName: view.kyc.providerName,
-            onVerify: ReviewMessage.PressedKycVerify(),
-            onCheckStatus: ReviewMessage.PressedKycCheckStatus(),
-            translator,
-          }),
-        verification?.embedded === true &&
-          KycVerificationModal(h, {
-            open: model.kycVerificationOpen,
-            url: verification.url,
-            onClose: ReviewMessage.ClosedKycVerification(),
-            translator,
-          }),
+        KycNotice(h, view.kyc),
         !pending &&
           flow._tag === "Enter" &&
           configuration.hostProfile.earnPresentation.zerion &&
@@ -908,8 +854,4 @@ export const ReviewPage = Html.component({
 });
 
 /** The Commands a Review runs besides its preview (`PreviewYieldAction`). */
-export const reviewPageLayers = [
-  CheckKycStatus.layer,
-  OpenKycVerification.layer,
-  RetryReviewRead.layer,
-] as const;
+export const reviewPageLayers = [RetryReviewRead.layer] as const;

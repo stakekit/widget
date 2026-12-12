@@ -7,17 +7,25 @@ import type { TokenBalance } from "../../../../src/domain/finance/models.ts";
 import { Prices } from "../../../../src/domain/finance/prices.ts";
 import type { YieldId } from "../../../../src/domain/identity/identifiers.ts";
 import { Token } from "../../../../src/domain/token/token.ts";
+import type { EarnQueryResults } from "../../../../src/features/earn/components/earn-reads.ts";
 import {
-  type EarnQueryResults,
-  resolveEarnFromQueries,
-} from "../../../../src/features/earn/components/earn-reads.ts";
+  resolved,
+  settle,
+  type SettledSelection,
+} from "../../../../src/features/earn/components/earn-reconciliation.ts";
 import { setAmount } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import type { EarnSelectionView } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import {
   reconcileEarnEntry,
   withEarnIntent,
 } from "../../../../src/features/earn/model/entry-owner.ts";
+import {
+  yieldApiYieldDtoFixture,
+  yieldApiYieldFixture,
+} from "../../../fixtures/index.ts";
+import { catalogOf } from "../../../support/earn-reads.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import { unreachable } from "../../../support/queries.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 const token = (symbol: string, address?: string) =>
@@ -74,23 +82,16 @@ const setup = Effect.gen(function* () {
     categoryGrouping: false,
     initParams: null,
   });
-  const resolve = (
+  const current = (
     queries: Partial<EarnQueryResults>,
-    amount: string | null = null
-  ) =>
-    resolveEarnFromQueries({
-      configuration: instance.configuration,
-      initParams: instance.initParams,
-      wallet,
-      state:
-        amount === null
-          ? state
-          : withEarnIntent(state, setAmount(state.intent, amount)),
-      previous: null,
-      now: null,
-      queries,
-    });
-  return { resolve };
+    previous: SettledSelection | null = null,
+    earnEntry = state
+  ) => ({
+    reads: { instance, wallet, earnEntry },
+    model: { previous, now: null },
+    queries,
+  });
+  return { current, state };
 });
 
 const symbolsOf = ({ view }: { readonly view: EarnSelectionView }) =>
@@ -99,10 +100,17 @@ const symbolsOf = ({ view }: { readonly view: EarnSelectionView }) =>
 describe("Earn reads", () => {
   it.effect("keeps the ranked tokens while only the amount changes", () =>
     Effect.gen(function* () {
-      const { resolve } = yield* setup;
+      const { current, state } = yield* setup;
       const queries = queriesWith(balancesOf({ DAI: 20, USDC: 50 }));
-      const before = resolve(queries);
-      const typed = resolve(queries, "1.5");
+      const initial = current(queries);
+      const before = resolved(initial);
+      const typed = resolved(
+        current(
+          queries,
+          settle(initial),
+          withEarnIntent(state, setAmount(state.intent, "1.5"))
+        )
+      );
 
       assert.deepStrictEqual(symbolsOf(before), ["USDC", "DAI", "ETH"]);
       assert.strictEqual(
@@ -115,11 +123,91 @@ describe("Earn reads", () => {
 
   it.effect("ranks the tokens again when the balances change", () =>
     Effect.gen(function* () {
-      const { resolve } = yield* setup;
-      resolve(queriesWith(balancesOf({ DAI: 20, USDC: 50 })));
-      const moved = resolve(queriesWith(balancesOf({ DAI: 80, USDC: 50 })));
+      const { current } = yield* setup;
+      const initial = settle(
+        current(queriesWith(balancesOf({ DAI: 20, USDC: 50 })))
+      );
+      const moved = resolved(
+        current(queriesWith(balancesOf({ DAI: 80, USDC: 50 })), initial)
+      );
 
       assert.deepStrictEqual(symbolsOf(moved), ["DAI", "USDC", "ETH"]);
     })
+  );
+
+  it.effect(
+    "keeps a default for its owner but starts the next wallet on its largest balance",
+    () =>
+      Effect.gen(function* () {
+        const { current, state } = yield* setup;
+        const previous = settle(current(queriesWith(balancesOf({ USDC: 50 }))));
+        const changed = current(
+          queriesWith(balancesOf({ DAI: 80, USDC: 50 })),
+          previous
+        );
+        assert.strictEqual(
+          resolved(changed).view.selection.token?.token.symbol,
+          "USDC"
+        );
+
+        const wallet = walletShare(
+          connectedWallet({
+            address: "0x2222222222222222222222222222222222222222",
+          })
+        );
+        const earnEntry = reconcileEarnEntry(state, wallet, {
+          categoryGrouping: false,
+          initParams: null,
+        });
+        const next = resolved({
+          ...changed,
+          reads: { ...changed.reads, wallet, earnEntry },
+        });
+        assert.strictEqual(next.view.selection.token?.token.symbol, "DAI");
+      })
+  );
+
+  it.effect(
+    "keeps the shown yield if the wider directory fails after offers arrived first",
+    () =>
+      Effect.gen(function* () {
+        const { current } = yield* setup;
+        const token = { ...yieldApiYieldDtoFixture().token, ...usdc };
+        const open = yieldApiYieldFixture({
+          id: "ethereum-usdc-lending",
+          token,
+        });
+        const closed = yieldApiYieldFixture({
+          id: "ethereum-usdc-midas-mglobal-vault",
+          status: { enter: false, exit: true },
+          token,
+        });
+        const initial = {
+          ...queriesWith(balancesOf({ USDC: 50 })),
+          tokenCatalog: AsyncResult.success(catalogOf([open])),
+          tokenYields: AsyncResult.success({
+            items: [open],
+            missingYieldIds: [],
+          }),
+        };
+        const shown = settle(current(initial));
+        const offers = {
+          ...initial,
+          tokenOffers: AsyncResult.success(catalogOf([closed])),
+        };
+        // The offers notified Earn while it still had the narrower directory.
+        const waiting = settle(current(offers, shown));
+        const { view } = resolved(
+          current(
+            {
+              ...offers,
+              tokenYields: AsyncResult.fail(unreachable("earn-yield-catalog")),
+            },
+            waiting
+          )
+        );
+        assert.strictEqual(view.selection.yield?.id, open.id);
+        assert.isFalse(view.blockingFailure);
+      })
   );
 });

@@ -9,8 +9,8 @@ import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
 import { EarnEntryKey } from "../earn-entry-key.ts";
 import {
   categoryCatalogQueries,
-  resolveEarnFromQueries,
-} from "../earn-reads.ts";
+  resolveEarnCategories,
+} from "../earn-reconciliation.ts";
 
 const EarnCategoriesMessage = UiSchema.TaggedEnum({ Changed: {} });
 
@@ -55,19 +55,7 @@ export const EarnCategories = Html.component({
   init: () => ({ available: [], selected: null }),
   update: {
     Changed: ($) => {
-      const { configuration, initParams } = $.reads.instance;
-      const { view } = resolveEarnFromQueries({
-        through: "category",
-        configuration,
-        initParams,
-        wallet: $.reads.wallet,
-        state: $.reads.earnEntry,
-        previous: null,
-        now: null,
-        queries: $.queries,
-      });
-      const available = view.availableCategories;
-      const selected = view.selection.category;
+      const { available, selected } = resolveEarnCategories($);
       const same =
         selected === $.model.selected &&
         available.length === $.model.available.length &&

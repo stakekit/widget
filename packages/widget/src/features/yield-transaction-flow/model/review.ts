@@ -27,7 +27,6 @@ import {
   getConfidentialPreparation,
 } from "../../../domain/earn/confidential-vault.ts";
 import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
-import { getKycProviderName } from "../../../domain/earn/kyc.ts";
 import type { EarnProvider } from "../../../domain/earn/provider.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
@@ -56,15 +55,13 @@ import {
   withFigureUnit,
 } from "../../../shared/lib/number-format.ts";
 import type { YieldCampaignView } from "../../campaigns/index.ts";
+import type { YieldKycGate } from "../../kyc/index.ts";
 import {
   formatRewardRateLabel,
   getYieldEstimatedRewards,
   getYieldTypeLabels,
 } from "../../yield-presentation/index.ts";
-import {
-  resolveYieldSummaryView,
-  type YieldKycGate,
-} from "../../yield-summary/index.ts";
+import { resolveYieldSummaryView } from "../../yield-summary/index.ts";
 import {
   type FeeWarning,
   formatFeeWithUsd,
@@ -184,17 +181,6 @@ type ReviewPreview =
   | Readonly<{ _tag: "Loaded"; action: YieldAction }>
   | Readonly<{ _tag: "Failed"; failure: PreviewFailure }>;
 
-/** A KYC gate as Review reads it. */
-export type ReviewKyc = YieldKycGate;
-
-/** KYC never gates a pending action, nor a yield that does not ask for it. */
-export const kycApplies = (
-  flow: YieldFlowIntake,
-  yieldDto: EarnYieldWithProvider
-) =>
-  flow._tag !== "Manage" &&
-  yieldDto.mechanics.requirements?.kycRequired === true;
-
 /** Whether Review offers confirmation, retry, or neither. */
 export type ConfirmDecision =
   /** Hands off the previewed action; a confidential vault's may be null. */
@@ -214,7 +200,7 @@ const decideConfirm = ({
   confidential,
   loading,
 }: {
-  readonly kyc: ReviewKyc;
+  readonly kyc: YieldKycGate;
   readonly preview: ReviewPreview;
   /** The intake is a confidential vault's. */
   readonly confidential: boolean;
@@ -453,7 +439,7 @@ export type ReviewView = Readonly<{
    */
   gasWarning: boolean;
   /** The KYC card, when KYC needs attention or is being checked. */
-  kyc: (ReviewKyc & Readonly<{ providerName: string | null }>) | null;
+  kyc: YieldKycGate["notice"];
   cta: ReviewCta;
 }>;
 
@@ -469,7 +455,7 @@ export type ReviewInput = Readonly<{
   /** A confidential preparation's plan; null outside confidential flows. */
   conversion: ReviewConversion | null;
   now: DateTime.Utc | null;
-  kyc: ReviewKyc;
+  kyc: YieldKycGate;
   /** The gas token balances; an unavailable check is advisory only. */
   gasBalances: ReadonlyArray<TokenBalance> | null;
   gasUnavailable?: boolean;
@@ -1021,10 +1007,7 @@ export const reviewView = (input: ReviewInput): ReviewView => {
     fees: showFees ? { loading: hideGasFee && loading, rows } : null,
     feeWarning,
     gasWarning,
-    kyc:
-      kyc.gate.state !== "pass" || kyc.checking
-        ? { ...kyc, providerName: getKycProviderName(yieldDto) }
-        : null,
+    kyc: kyc.notice,
     cta: {
       label: gasWarning ? t("review.confirm_anyway") : t("shared.confirm"),
       variant: gasWarning ? "secondary" : "primary",
