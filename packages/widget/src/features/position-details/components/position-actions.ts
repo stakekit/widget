@@ -77,12 +77,8 @@ import {
 } from "../../../ui/index.ts";
 import { yieldCampaignView } from "../../campaigns/index.ts";
 import { campaignFooterNote } from "../../campaigns/views.ts";
-import { yieldKycGate } from "../../kyc/index.ts";
-import {
-  KycNotice,
-  kycStatusQuery,
-  type KycStatusResult,
-} from "../../kyc/views.ts";
+import type { KycStatusResult } from "../../kyc/index.ts";
+import { KycGate } from "../../kyc/views.ts";
 import { trackEvent } from "../../tracking/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
@@ -90,17 +86,14 @@ import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageCtaButton, type PageCta } from "../../widget-shell/views.ts";
 import {
   blockerLabel,
+  EntryBalanceReveal,
   exitNetworkFeeNotes,
   inPolicyOrder,
   type YieldEntryContext,
   uniqueValidators,
 } from "../../yield-entry/index.ts";
 import {
-  ConfidentialEntryBalance,
-  changeEntryBalance,
-  EntryBalanceReveal,
-  entryAmountPanel,
-  yieldEntryQueries,
+  EntryAmountPanel,
   SelectValidator,
   TronResourceSelection,
 } from "../../yield-entry/views.ts";
@@ -310,16 +303,12 @@ const sourcesOf = (current: Current) =>
     now: current.model.now,
   });
 
-const kycSubject = (
-  current: Current,
-  yieldDto = sourcesOf(current).integration
-) => ({
-  address: connectedWallet(current)?.address ?? null,
-  yieldDto,
-});
-
-const kycOf = (current: Current, integration: EarnYieldWithProvider | null) =>
-  yieldKycGate(kycSubject(current, integration), current.queries.kycStatus);
+const positionKyc = KycGate(
+  (current: Current, yieldDto = sourcesOf(current).integration) => ({
+    address: connectedWallet(current)?.address ?? null,
+    yieldDto,
+  })
+);
 
 const exitOf = (current: Current) => {
   const { integration, balancesByType } = sourcesOf(current);
@@ -327,7 +316,7 @@ const exitOf = (current: Current) => {
     balancesByType,
     form: current.model.exit,
     integration,
-    kycBlocking: kycOf(current, integration).blocking,
+    kycBlocking: positionKyc.resolve(current, integration).blocking,
     wallet: connectedWallet(current),
   });
 };
@@ -375,7 +364,7 @@ const entryFor = identityMemo(
       queries,
       wallet,
       configuration: instance.configuration,
-      kyc: kycOf(current, integration),
+      kyc: positionKyc.resolve(current, integration),
       campaign: campaignOf(current),
     });
   }
@@ -426,7 +415,7 @@ const positionActions = Html.component({
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
   queries: {
     ...positionDetailsQueries,
-    kycStatus: kycStatusQuery(kycSubject),
+    ...positionKyc.queries,
     exitFee: {
       query: ActionSimulation,
       args: (current) => {
@@ -448,7 +437,9 @@ const positionActions = Html.component({
           : undefined;
       },
     },
-    ...yieldEntryQueries((current: Current) => enterOf(current)?.entry ?? null),
+    ...EntryAmountPanel.queries(
+      (current: Current) => enterOf(current)?.entry ?? null
+    ),
     validators: {
       query: Validators,
       args: (current) => {
@@ -877,7 +868,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     }
     case "PressedRevealTokenBalance":
     case "PressedHideTokenBalance": {
-      const change = changeEntryBalance(
+      const change = EntryAmountPanel.changeBalance(
         enterOf(current)?.entry.form.revealTarget ?? null,
         message._tag === "PressedHideTokenBalance",
         (reveal) => Msg.EndedTokenReveal({ reveal })
@@ -887,7 +878,9 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         : $.model;
     }
     case "EndedTokenReveal":
-      return $.evolve({ tokenReveal: message.reveal });
+      return $.model.tokenReveal === "revealing"
+        ? $.evolve({ tokenReveal: message.reveal })
+        : $.model;
     case "ToggledBalancePrecision":
       return $.evolve({ balanceExpanded: !$.model.balanceExpanded });
     case "ToggledPendingAmount":
@@ -1452,7 +1445,7 @@ const exitView = (
       })
     : formatUsd(exit.amountUsd, locale);
   return [
-    KycNotice(h, kycOf(current, integration).notice),
+    positionKyc.Notice(h, positionKyc.resolve(current, integration).notice),
     exit.canExit &&
       AmountPanel(h, {
         key: "exit-amount",
@@ -1622,24 +1615,22 @@ const enterView = (
     }
   })();
   return [
-    AmountPanel(h, {
+    EntryAmountPanel(h, {
       key: "enter-amount",
       shrink: !configuration.disableResizingInputFontSize,
       label: t("shared.amount"),
       onChange: (value) => Msg.ChangedEnterAmount({ value }),
-      ...entryAmountPanel<PositionActionsMessage>({
-        entry: enter,
-        translator,
-        reveal: current.model.tokenReveal,
-        expanded: current.model.balanceExpanded,
-        fillFromBalance: false,
-        warnBeforeTyping: false,
-        onMax: Msg.PressedEnterMax(),
-        onMin: Msg.PressedEnterMin(),
-        onToggle: Msg.ToggledBalancePrecision(),
-        onReveal: Msg.PressedRevealTokenBalance(),
-        onHide: Msg.PressedHideTokenBalance(),
-      }),
+      entry: enter,
+      translator,
+      reveal: current.model.tokenReveal,
+      expanded: current.model.balanceExpanded,
+      fillFromBalance: false,
+      warnBeforeTyping: false,
+      onMax: Msg.PressedEnterMax(),
+      onMin: Msg.PressedEnterMin(),
+      onToggle: Msg.ToggledBalancePrecision(),
+      onReveal: Msg.PressedRevealTokenBalance(),
+      onHide: Msg.PressedHideTokenBalance(),
       token: tokenTrigger,
       ...getPricedFiat({
         amountUsd: enter.priceUsd,
@@ -1673,7 +1664,7 @@ const enterView = (
       textSize: "small",
       translator,
     }),
-    KycNotice(h, kycOf(current, integration).notice),
+    positionKyc.Notice(h, positionKyc.resolve(current, integration).notice),
     TronResourceSelection(h, {
       selectedYield: integration,
       value: enter.tronResource,
@@ -1827,5 +1818,5 @@ export const PositionActions = Component.provide(
         model,
       }),
   }),
-  [ConfidentialEntryBalance.layer] as const
+  [EntryAmountPanel.layer] as const
 );

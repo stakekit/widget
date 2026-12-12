@@ -12,6 +12,7 @@ import type {
   ProviderOption,
   YieldId,
 } from "../../../../domain/identity/identifiers.ts";
+import type { Network } from "../../../../domain/network/network.ts";
 import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
 import type { Token, TokenString } from "../../../../domain/token/token.ts";
 import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
@@ -29,6 +30,20 @@ export type EarnTokenOption = {
   readonly source: "balance" | "default";
 };
 export type EarnTokenKey = TokenString;
+
+/** A token's directory or the yields requested by ID across tokens. */
+export type YieldCatalogRead = Readonly<{
+  network: Network;
+  token: string | null;
+  yieldIds: ReadonlyArray<YieldId>;
+}>;
+
+export type SelectionIdentity = Readonly<{
+  category: YieldCategory | null;
+  tokenKey: EarnTokenKey | null;
+  yieldId: YieldId | null;
+  directory: YieldCatalogRead | undefined;
+}>;
 
 /** A yield anywhere in Earn's catalog, with the category and token selecting it. */
 export type CatalogYieldTarget = {
@@ -52,7 +67,7 @@ export class EarnCatalogError extends Data.TaggedError("EarnCatalogError")<{
 }> {}
 
 export type EarnEntry = {
-  readonly walletScope: WalletScopeKey | null;
+  readonly walletScope: Pick<WalletScopeKey, "network"> | null;
   readonly walletResolution: "pending" | "settled";
   /** Yields are grouped and selected by Yield Category. */
   readonly categoryGrouping: boolean;
@@ -132,8 +147,6 @@ export type EarnSelectionView = {
     readonly yields: {
       readonly items: ReadonlyArray<EarnYieldWithProvider>;
       readonly waiting: boolean;
-      /** Showing the prior directory until its display-only additions load. */
-      readonly retainedForOffers?: true;
     };
     readonly validators: {
       readonly enabled: boolean;

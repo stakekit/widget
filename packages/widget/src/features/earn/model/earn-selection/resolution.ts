@@ -7,6 +7,7 @@ import type { EarnValidator } from "../../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import {
   getValidatorPolicyListing,
+  isDisplayOnlyYield,
   isYieldValidatorSelectionRequired,
   rankedEligibleValidators,
   type ValidatorPolicyListing,
@@ -36,6 +37,8 @@ import type {
   EarnEntryIntent,
   EarnSelectionView,
   EarnTokenOption,
+  SelectionIdentity,
+  YieldCatalogRead,
 } from "./types.ts";
 import { matchesRequestedValidator } from "./validators.ts";
 import type {
@@ -57,13 +60,6 @@ type PricesReadError =
 export type CatalogToken = Readonly<{
   token: Token;
   availableYields: ReadonlyArray<YieldId>;
-}>;
-
-/** The read of a yield catalog: a token's yields, or the yields by id. */
-type YieldCatalogRead = Readonly<{
-  network: Network;
-  token: string | null;
-  yieldIds: ReadonlyArray<YieldId>;
 }>;
 
 /** The validator lists a yield that needs validators reads. */
@@ -101,6 +97,7 @@ export type EarnObserved = Readonly<{
   /** The prices of the funded balances; success with none needed. */
   balancePrices: AsyncResult.AsyncResult<Prices | null, PricesReadError>;
   tokenYields: EarnResourceResult<ReadonlyArray<EarnYieldWithProvider>>;
+  previousDirectory: EarnResourceResult<ReadonlyArray<EarnYieldWithProvider>>;
   reachableYields: EarnResourceResult<ReadonlyArray<EarnYieldWithProvider>>;
   movedTokenYields: EarnResourceResult<ReadonlyArray<EarnYieldWithProvider>>;
   validators: Readonly<{
@@ -124,6 +121,7 @@ export type EarnReads = Readonly<{
     | undefined;
   balancePrices: ReadonlyArray<Token> | undefined;
   tokenYields: YieldCatalogRead | undefined;
+  previousDirectory: YieldCatalogRead | undefined;
   reachableYields: YieldCatalogRead | undefined;
   movedTokenYields: YieldCatalogRead | undefined;
   validators: ValidatorsRead | undefined;
@@ -279,6 +277,29 @@ const tokenYieldsRead = (selected: CatalogToken): YieldCatalogRead => ({
   token: selected.token.address || selected.token.symbol,
   yieldIds: selected.availableYields,
 });
+
+/** Supplemental offers only append display-only IDs. Never retain removals. */
+const directoryWhileWidening = (
+  previous: SelectionIdentity | null,
+  category: YieldCategory | null,
+  selected: EarnTokenOption
+) => {
+  if (
+    !previous?.yieldId ||
+    !previous.directory ||
+    previous.category !== category ||
+    previous.tokenKey !== tokenString(selected.token)
+  )
+    return undefined;
+  const before = previous.directory.yieldIds;
+  const next = selected.availableYields;
+  return next.length > before.length &&
+    next.every((id, index) =>
+      index < before.length ? id === before[index] : isDisplayOnlyYield(id)
+    )
+    ? previous.directory
+    : undefined;
+};
 
 /** Start the directory without settling selection before offers and ranking. */
 const initialTokenYieldsRead = (
@@ -513,6 +534,7 @@ export const noEarnReads: EarnReads = {
   tokenCatalog: undefined,
   balancePrices: undefined,
   tokenYields: undefined,
+  previousDirectory: undefined,
   reachableYields: undefined,
   movedTokenYields: undefined,
   validators: undefined,
@@ -576,7 +598,7 @@ export const resolveEarnSelection = ({
   readonly entry: EarnEntry;
   readonly intent: EarnEntryIntent;
   readonly observed: EarnObserved;
-  readonly previous: EarnSelectionView | null;
+  readonly previous: SelectionIdentity | null;
   readonly through?: EarnStage;
 }): Readonly<{ view: EarnSelectionView; reads: EarnReads }> => {
   const stops = (stage: EarnStage) => stageOrder[through] <= stageOrder[stage];
@@ -644,13 +666,24 @@ export const resolveEarnSelection = ({
     };
   }
   const tokenYields = tokenYieldsRead(tokenView.selection.token);
-  const selectedTokenReads: EarnReads = { ...tokenReads, tokenYields };
+  const previousDirectory = directoryWhileWidening(
+    previous,
+    tokenView.selection.category,
+    tokenView.selection.token
+  );
+  const selectedTokenReads: EarnReads = {
+    ...tokenReads,
+    tokenYields,
+    previousDirectory,
+  };
   if (stops("token")) return { view: tokenView, reads: selectedTokenReads };
 
-  const catalogView = resolve({
-    tokenOptions,
-    yieldCatalog: observed.tokenYields,
-  });
+  const directory = observed.tokenYields;
+  const catalog =
+    previousDirectory && Option.isNone(AsyncResult.value(directory))
+      ? observed.previousDirectory
+      : directory;
+  const catalogView = resolve({ tokenOptions, yieldCatalog: catalog });
   const reachable = reachableDefaultRead({
     entry,
     intent,
@@ -695,9 +728,9 @@ export const resolveEarnSelection = ({
   }
 
   const yieldCatalog = (() => {
-    if (movedView === null) return observed.tokenYields;
+    if (movedView === null) return catalog;
     if (!movedRead) return null;
-    return sameToken ? observed.tokenYields : observed.movedTokenYields;
+    return sameToken ? catalog : observed.movedTokenYields;
   })();
   const yieldView = (() => {
     if (movedView === null) return catalogView;

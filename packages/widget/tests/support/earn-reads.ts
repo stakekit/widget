@@ -80,6 +80,8 @@ export type FakeValidators = Readonly<{
     | undefined;
 }>;
 
+type DirectoryAnswer = Answer<ReadonlyArray<EarnYield>, ApiReadError>;
+
 /** A balance the wallet's scan reports. */
 export type BalanceInput = Readonly<{
   token: Token;
@@ -103,8 +105,11 @@ export type FakeEarnApi = Readonly<{
   /** USD prices by token symbol. */
   prices?: Readonly<Record<string, number>> | undefined;
   positions?: ReadonlyArray<typeof EarnPosition.Type> | undefined;
-  /** Every yield the directory knows, served by id. */
-  yields?: Answer<ReadonlyArray<EarnYield>, ApiReadError> | undefined;
+  /** Serve all yields by id, or answer each directory request independently. */
+  yields?:
+    | DirectoryAnswer
+    | ((yieldIds: ReadonlyArray<string>) => DirectoryAnswer)
+    | undefined;
   providers?: EarnQueryResults["providers"] | undefined;
   validators?: FakeValidators | undefined;
 }>;
@@ -198,7 +203,11 @@ const answersTo = (
     );
   const directory = (read: NonNullable<EarnReads["tokenYields"]>) =>
     AsyncResult.map(
-      answered<ReadonlyArray<EarnYield>, ApiReadError>(api.yields ?? loading()),
+      answered<ReadonlyArray<EarnYield>, ApiReadError>(
+        typeof api.yields === "function"
+          ? api.yields(read.yieldIds)
+          : (api.yields ?? loading())
+      ),
       (yields) => ({
         items: yields.filter((item) => read.yieldIds.includes(item.id)),
         missingYieldIds: read.yieldIds.filter(
@@ -245,6 +254,9 @@ const answersTo = (
       ),
     }),
     ...(reads.tokenYields && { tokenYields: directory(reads.tokenYields) }),
+    ...(reads.previousDirectory && {
+      previousDirectory: directory(reads.previousDirectory),
+    }),
     ...(reads.reachableYields && {
       reachableYields: directory(reads.reachableYields),
     }),

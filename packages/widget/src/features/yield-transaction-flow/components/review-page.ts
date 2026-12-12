@@ -74,8 +74,7 @@ import {
   Text,
 } from "../../../ui/index.ts";
 import { yieldCampaignView } from "../../campaigns/index.ts";
-import { yieldKycGate } from "../../kyc/index.ts";
-import { KycNotice, kycStatusQuery } from "../../kyc/views.ts";
+import { KycGate } from "../../kyc/views.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import { TransactionTerms } from "../../transaction-flow/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
@@ -306,13 +305,25 @@ const checkedYield = (
     : null;
 
 /** A pending action may proceed without KYC even on a gated yield. */
-const kycSubject = (
-  flow: YieldFlowIntake,
-  yieldDto: EarnYieldWithProvider | null
-) => ({
-  address: flow._tag === "Manage" ? null : flow.intake.request.address,
-  yieldDto,
-});
+const reviewKyc = KycGate(
+  (
+    {
+      props: { flow },
+      queries,
+    }: {
+      readonly props: { readonly flow: YieldFlowIntake };
+      readonly queries: {
+        readonly opportunity?: Query.Result<typeof YieldOpportunity>;
+      };
+    },
+    yieldDto: EarnYieldWithProvider | null = Option.getOrNull(
+      AsyncResult.value(queries.opportunity ?? AsyncResult.initial())
+    )
+  ) => ({
+    address: flow._tag === "Manage" ? null : flow.intake.request.address,
+    yieldDto,
+  })
+);
 
 export const ReviewMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
@@ -432,23 +443,7 @@ export const ReviewPage = Html.component({
             });
       },
     },
-    kycStatus: kycStatusQuery(
-      ({
-        props,
-        queries,
-      }: {
-        readonly props: { readonly flow: YieldFlowIntake };
-        readonly queries: {
-          readonly opportunity?: Query.Result<typeof YieldOpportunity>;
-        };
-      }) =>
-        kycSubject(
-          props.flow,
-          Option.getOrNull(
-            AsyncResult.value(queries.opportunity ?? AsyncResult.initial())
-          )
-        )
-    ),
+    ...reviewKyc.queries,
     // Only once the preview says what the action costs in gas.
     gasBalances: {
       query: GasTokenBalances,
@@ -497,9 +492,7 @@ export const ReviewPage = Html.component({
   update: ($, message) => {
     const yieldDto = checkedYield($.queries.opportunity);
     const kyc = () =>
-      yieldDto === null
-        ? null
-        : yieldKycGate(kycSubject($.props.flow, yieldDto), $.queries.kycStatus);
+      yieldDto === null ? null : reviewKyc.resolve($, yieldDto);
     const preview = (confidential: ConfidentialPreparation | null) =>
       $.evolve({ preview: { _tag: "Loading" } }).run(
         PreviewYieldAction.make({
@@ -637,7 +630,7 @@ export const ReviewPage = Html.component({
     const gate =
       yieldDto === null
         ? null
-        : yieldKycGate(kycSubject(props.flow, yieldDto), queries.kycStatus);
+        : reviewKyc.resolve({ props, queries }, yieldDto);
     return [
       trackPage(trackedPages[props.flow._tag]),
       entry !== null &&
@@ -731,7 +724,7 @@ export const ReviewPage = Html.component({
             confidentialPreparationOf(flow, yieldDto),
             model.conversion
           ),
-          kyc: yieldKycGate(kycSubject(flow, yieldDto), h.queries.kycStatus),
+          kyc: reviewKyc.resolve(h, yieldDto),
           ...gasCheck(h.queries.gasBalances),
           now: model.now,
           campaign:
@@ -817,7 +810,7 @@ export const ReviewPage = Html.component({
             title: view.feeWarning.title,
             body: view.feeWarning.message,
           }),
-        KycNotice(h, view.kyc),
+        reviewKyc.Notice(h, view.kyc),
         !pending &&
           flow._tag === "Enter" &&
           configuration.hostProfile.earnPresentation.zerion &&

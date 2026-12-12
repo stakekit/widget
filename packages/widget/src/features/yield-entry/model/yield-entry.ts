@@ -899,7 +899,10 @@ const formOf = <T extends Token | null>(
     selectedStake: selectedYield,
     selectedProviderOption: input.selectedProviderOption,
     selectedValidators,
-    stakeMaxAmount: constraints.forceMax ? null : constraints.maximum,
+    stakeMaxAmount:
+      constraints.maximum && !constraints.forceMax
+        ? constraints.allowedMaximum
+        : null,
     submission: submissionFor(
       input,
       cta,

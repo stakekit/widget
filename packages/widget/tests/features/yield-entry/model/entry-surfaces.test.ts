@@ -121,6 +121,13 @@ describe("Yield Entry across Earn and an existing position", () => {
     }
   });
 
+  it("shows the balance-capped limit before deducting the Max gas reserve", () => {
+    for (const entry of entries("2", { reserveSimulation: estimate })) {
+      expect(entry.form.stakeMaxAmount).toEqual(new BigNumber("4"));
+      expect(entry.form.fillMax).toEqual({ amount: "3.97", useMax: true });
+    }
+  });
+
   it("drops the previous fee for an unusable amount, but keeps Max's balance-based reserve", () => {
     for (const amount of ["0.5", "4.1", "6"]) {
       for (const entry of entries(amount, {
@@ -136,15 +143,17 @@ describe("Yield Entry across Earn and an existing position", () => {
     }
   });
 
+  const retainedFee = {
+    _tag: "Estimate",
+    fee: { amount: new BigNumber("0.01") },
+  };
+
   it("retains an estimate while refreshing, but does not let its gas stand in for the pending Max reserve", () => {
     for (const entry of entries("2", {
       feeSimulation: AsyncResult.waiting(estimate),
       reserveSimulation: AsyncResult.initial(true),
     })) {
-      expect(entry.form.networkFee).toMatchObject({
-        _tag: "Estimate",
-        fee: { amount: new BigNumber("0.01") },
-      });
+      expect(entry.form.networkFee).toMatchObject(retainedFee);
       expect(entry.form.maxGasReserveNote?._tag).toBe("Pending");
       expect(entry.form.fillMax).toBeNull();
       expect(entry.form.submission._tag).toBe("StartYieldFlow");
@@ -158,10 +167,7 @@ describe("Yield Entry across Earn and an existing position", () => {
       }),
       reserveSimulation: AsyncResult.initial(false),
     })) {
-      expect(entry.form.networkFee).toMatchObject({
-        _tag: "Estimate",
-        fee: { amount: new BigNumber("0.01") },
-      });
+      expect(entry.form.networkFee).toMatchObject(retainedFee);
       expect(entry.form.maxGasReserveNote?._tag).toBe("Unstated");
       expect(entry.form.maxAmount).toBeNull();
     }

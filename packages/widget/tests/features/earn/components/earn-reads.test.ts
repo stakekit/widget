@@ -168,6 +168,29 @@ describe("Earn reads", () => {
   );
 
   it.effect(
+    "keeps the warm selection disabled with live balances during wallet resolution",
+    () =>
+      Effect.gen(function* () {
+        const { current, state } = yield* setup;
+        const initial = settle(current(queriesWith(balancesOf({ USDC: 50 }))));
+        const warm = current(
+          queriesWith(balancesOf({ USDC: 15, DAI: 80 })),
+          initial,
+          withEarnIntent(state, setAmount(state.intent, "1.5"))
+        );
+        const { view } = resolved({
+          ...warm,
+          reads: { ...warm.reads, wallet: { ...walletShare(), ready: false } },
+        });
+        assert.isTrue(view.loading.wallet);
+        assert.isFalse(view.can.selectToken);
+        assert.strictEqual(view.selection.token?.token.symbol, "USDC");
+        assert.strictEqual(view.selection.token?.amount?.toString(), "15");
+        assert.strictEqual(view.form.stakeAmount, "1.5");
+      })
+  );
+
+  it.effect(
     "keeps the shown yield if the wider directory fails after offers arrived first",
     () =>
       Effect.gen(function* () {
@@ -197,16 +220,41 @@ describe("Earn reads", () => {
         };
         // The offers notified Earn while it still had the narrower directory.
         const waiting = settle(current(offers, shown));
+        const loading = current(
+          {
+            ...offers,
+            previousDirectory: initial.tokenYields,
+            tokenYields: AsyncResult.initial(true),
+          },
+          waiting
+        );
+        assert.deepStrictEqual(
+          resolved(loading).reads.previousDirectory?.yieldIds,
+          [open.id]
+        );
+        assert.strictEqual(resolved(loading).view.selection.yield?.id, open.id);
+        const refreshed = {
+          ...open,
+          status: { ...open.status, exit: !open.status.exit },
+        };
         const { view } = resolved(
           current(
             {
               ...offers,
+              previousDirectory: AsyncResult.success({
+                items: [refreshed],
+                missingYieldIds: [],
+              }),
               tokenYields: AsyncResult.fail(unreachable("earn-yield-catalog")),
             },
-            waiting
+            settle(loading)
           )
         );
         assert.strictEqual(view.selection.yield?.id, open.id);
+        assert.strictEqual(
+          view.selection.yield?.status.exit,
+          refreshed.status.exit
+        );
         assert.isFalse(view.blockingFailure);
       })
   );

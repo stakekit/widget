@@ -225,7 +225,15 @@ describe("Earn selection", () => {
     earn.change((intent) => setAmount(intent, "2"));
 
     const catalog = catalogOf([secondYield, displayOnly]);
-    const pending = earn.resolve({ balances, catalog });
+    // The original query stays resolved while the wider key loads or fails.
+    const pending = earn.resolve({
+      balances,
+      catalog,
+      yields: (ids) =>
+        ids.includes(displayOnly.id)
+          ? loading<ReadonlyArray<EarnYield>>()
+          : [secondYield],
+    });
     expect(pending.reads.tokenYields?.yieldIds).toEqual([
       secondYield.id,
       displayOnly.id,
@@ -234,7 +242,11 @@ describe("Earn selection", () => {
     expect(pending.view.selection.yield?.id).toBe(secondYield.id);
 
     const failure = AsyncResult.fail(unreachable("earn-yield-catalog"));
-    const failed = earn.resolve({ balances, catalog, yields: failure });
+    const failed = earn.resolve({
+      balances,
+      catalog,
+      yields: (ids) => (ids.includes(displayOnly.id) ? failure : [secondYield]),
+    });
     expect(failed.view.blockingFailure).toBe(false);
     expect(failed.view.selection.yield?.id).toBe(secondYield.id);
     expect(failed.view.form.stakeAmount).toBe("2");

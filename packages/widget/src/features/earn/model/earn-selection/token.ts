@@ -75,12 +75,12 @@ export const findReachableDefaultToken = ({
 
 export const resolveToken = ({
   entry,
-  previousToken = null,
+  previousTokenKey = null,
   selectedTokenKey,
   tokenOptions,
 }: {
   entry: EarnEntry;
-  previousToken?: EarnTokenOption | null;
+  previousTokenKey?: EarnTokenKey | null;
   selectedTokenKey: EarnTokenKey | null;
   tokenOptions: ReadonlyArray<EarnTokenOption>;
 }) => {
@@ -96,11 +96,8 @@ export const resolveToken = ({
     if (selected) return selected;
   }
 
-  if (previousToken) {
-    const selected = findTokenByKey(
-      tokenOptions,
-      tokenString(previousToken.token)
-    );
+  if (previousTokenKey) {
+    const selected = findTokenByKey(tokenOptions, previousTokenKey);
     if (selected) {
       return selected;
     }

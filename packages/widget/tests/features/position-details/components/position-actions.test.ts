@@ -27,7 +27,7 @@ import {
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
-import { ConfidentialEntryBalance } from "../../../../src/features/yield-entry/views.ts";
+import { ConfidentialEntryBalance } from "../../../../src/features/yield-entry/components/confidential-entry-balance.ts";
 import { validatorsAtAddressesArgs } from "../../../../src/queries/validator-directory/validator-directory.ts";
 import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
 import { yieldRoutes } from "../../../../src/services/navigation/routes.ts";
@@ -490,7 +490,7 @@ describe("PositionActions entering further", () => {
         });
         assert.strictEqual(s.model.tokenReveal, "revealing");
         s.resolve(ConfidentialEntryBalance, "declined");
-        assert.strictEqual(s.model.tokenReveal, "idle");
+        assert.strictEqual(s.model.tokenReveal, "failed");
         s.send(Msg.PressedRevealTokenBalance())
           .expectExact(ConfidentialEntryBalance)
           .resolve(ConfidentialEntryBalance, "failed");
@@ -686,6 +686,12 @@ describe("PositionActions view", () => {
           .expectExact(ConfidentialEntryBalance)
           .expect(button("Revealing…"))
           .toBeDisabled()
+          .resolve(ConfidentialEntryBalance, "declined")
+          .click(button("Retry"))
+          .expectExact(ConfidentialEntryBalance)
+          .resolve(ConfidentialEntryBalance, "failed")
+          .click(button("Retry"))
+          .expectExact(ConfidentialEntryBalance)
           .resolve(ConfidentialEntryBalance, "revealed")
           .loaded("revealed", {
             handles: new Map(),

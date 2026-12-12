@@ -1,5 +1,5 @@
 import type BigNumber from "bignumber.js";
-import { HashMap, Option } from "effect";
+import { HashMap, Option, Schema } from "effect";
 
 import {
   ConfidentialTokenBalanceKey,
@@ -10,6 +10,14 @@ import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts
 import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
 import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
 import { sameTokenContract, type Token } from "../../../domain/token/token.ts";
+
+/** Where revealing a confidential entry token's balance stands. */
+export const EntryBalanceReveal = Schema.Literals([
+  "idle",
+  "revealing",
+  "failed",
+]);
+export type EntryBalanceReveal = typeof EntryBalanceReveal.Type;
 
 /** Only an owner can reveal this wrapper's balance. Its underlying prices it 1:1. */
 export const confidentialEntryUnderlying = (

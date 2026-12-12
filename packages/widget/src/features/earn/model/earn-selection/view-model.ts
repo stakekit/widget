@@ -1,5 +1,3 @@
-import { Option } from "effect";
-
 import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
 import type { EarnEntryIntent, EarnSelectionView } from "./types.ts";
 import { disabledValidatorsViewResource } from "./view-inputs.ts";
@@ -80,26 +78,17 @@ export const makeEarnView = ({
   },
 });
 
-export const makeResolvingWalletView = ({
-  intent,
-  previous,
-}: {
-  readonly intent: EarnEntryIntent;
-  readonly previous: Option.Option<EarnSelectionView>;
-}): EarnSelectionView => {
-  if (Option.isSome(previous)) {
-    return {
-      ...previous.value,
-      blockingFailure: false,
-      loading: { ...previous.value.loading, wallet: true },
-      can: {
-        selectToken: false,
-        selectYield: false,
-        selectValidator: false,
-        enter: false,
-      },
-    };
-  }
-
-  return makeEarnView({ intent, loading: { wallet: true } });
-};
+/** Keep a warm selection visible, but disable it until the wallet settles. */
+export const makeResolvingWalletView = (
+  view: EarnSelectionView
+): EarnSelectionView => ({
+  ...view,
+  blockingFailure: false,
+  loading: { ...view.loading, wallet: true },
+  can: {
+    selectToken: false,
+    selectYield: false,
+    selectValidator: false,
+    enter: false,
+  },
+});

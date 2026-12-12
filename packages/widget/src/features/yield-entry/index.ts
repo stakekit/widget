@@ -1,4 +1,7 @@
-export { confidentialEntryUnderlying } from "./model/confidential-token-balance.ts";
+export {
+  confidentialEntryUnderlying,
+  EntryBalanceReveal,
+} from "./model/confidential-token-balance.ts";
 export { exitNetworkFeeNotes } from "./model/network-fee-notes.ts";
 export { blockerLabel } from "./model/blocker-label.ts";
 export {

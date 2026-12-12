@@ -3,8 +3,9 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
 import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
-import { yieldKycGate } from "../../../../src/features/kyc/index.ts";
+import { yieldKycGate } from "../../../../src/features/kyc/model/kyc-gate.ts";
 import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
+import { unreachable } from "../../../support/queries.ts";
 
 const fixture = yieldApiYieldFixture();
 const kycYield = {
@@ -16,7 +17,7 @@ const kycYield = {
 };
 
 const subject = { address: WalletAddress.make("wallet"), yieldDto: kycYield };
-const offline = Cause.fail(new Error("offline"));
+const offline = Cause.fail(unreachable("kyc-status"));
 
 describe("yieldKycGate", () => {
   it("keeps the known KYC status when a status refresh fails", () => {

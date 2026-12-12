@@ -1,3 +1,5 @@
+import type { Html } from "effect/ui/html";
+
 import { isDepositYieldType } from "../../../domain/earn/yield.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
 import { RevealedValues } from "../../../queries/revealed-balances/revealed-balances.ts";
@@ -11,17 +13,20 @@ import {
   formatNumber,
   formatTokenAmount,
 } from "../../../shared/lib/number-format.ts";
+import { AmountPanel } from "../../../ui/index.ts";
+import type { EntryBalanceReveal } from "../model/confidential-token-balance.ts";
 import { getNetworkFeeNotes } from "../model/network-fee-notes.ts";
 import type { projectYieldEntry } from "../model/yield-entry.ts";
 import {
+  changeEntryBalance,
+  ConfidentialEntryBalance,
   confidentialEntryBalance,
-  type EntryBalanceReveal,
 } from "./confidential-entry-balance.ts";
 
 type Projection = ReturnType<typeof projectYieldEntry>;
 
 /** Only retain an estimate for the same command, never a different amount or owner. */
-export const yieldEntryQueries = <Current>(
+const yieldEntryQueries = <Current>(
   projection: (current: Current) => Projection | null,
   estimating?: (current: Current) => boolean
 ) => {
@@ -102,32 +107,51 @@ const amountMessage = (
   return {};
 };
 
+type EntryAmountOptions<M> = Pick<
+  Parameters<typeof AmountPanel<M>>[1],
+  | "key"
+  | "label"
+  | "labelPlacement"
+  | "labelPending"
+  | "onChange"
+  | "token"
+  | "fiatValue"
+  | "fiatValueLoading"
+  | "shrink"
+  | "testIds"
+> &
+  Readonly<{
+    entry: Projection["form"];
+    translator: Translator;
+    reveal: EntryBalanceReveal;
+    expanded: boolean;
+    fillFromBalance: boolean;
+    warnBeforeTyping: boolean;
+    onMax: M;
+    onMin: M;
+    onReveal: M;
+    onHide: M;
+    onToggle: M;
+  }>;
+
 /** The two surfaces supply their own labels, token picker, fiat placeholder and messages. */
-export const entryAmountPanel = <M>({
-  entry,
-  translator,
-  reveal,
-  expanded,
-  fillFromBalance,
-  warnBeforeTyping,
-  onMax,
-  onMin,
-  onReveal,
-  onHide,
-  onToggle,
-}: Readonly<{
-  entry: Projection["form"];
-  translator: Translator;
-  reveal: EntryBalanceReveal;
-  expanded: boolean;
-  fillFromBalance: boolean;
-  warnBeforeTyping: boolean;
-  onMax: M;
-  onMin: M;
-  onReveal: M;
-  onHide: M;
-  onToggle: M;
-}>) => {
+export const EntryAmountPanel = <M>(
+  h: Html.H<M>,
+  {
+    entry,
+    translator,
+    reveal,
+    expanded,
+    fillFromBalance,
+    warnBeforeTyping,
+    onMax,
+    onMin,
+    onReveal,
+    onHide,
+    onToggle,
+    ...panel
+  }: EntryAmountOptions<M>
+) => {
   const { t, language: locale } = translator;
   const { availableAmount, symbol, minAmount, stakeMaxAmount, validation } =
     entry;
@@ -140,7 +164,8 @@ export const entryAmountPanel = <M>({
           onPress: onMax,
           disabled: entry.fillMax === null,
         };
-  return {
+  return AmountPanel(h, {
+    ...panel,
     value: entry.amountValue,
     separators: amountSeparators(locale),
     pasteError: t("shared.amount_paste_error"),
@@ -194,5 +219,9 @@ export const entryAmountPanel = <M>({
       maxGasReserve: entry.maxGasReserveNote,
       t,
     }),
-  };
+  });
 };
+
+EntryAmountPanel.queries = yieldEntryQueries;
+EntryAmountPanel.changeBalance = changeEntryBalance;
+EntryAmountPanel.layer = ConfidentialEntryBalance.layer;

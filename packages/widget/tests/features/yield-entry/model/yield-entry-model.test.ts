@@ -310,6 +310,10 @@ describe("Yield Entry simulations", () => {
     expect(simulate("1.6").fee).toBeNull();
     expect(amountOf(simulate("1.2").fee)).toBe("1.2");
     // Max draws on the yield's maximum, not the whole balance.
+    expect(
+      projectYieldEntry(entryInput({ amount: "1.2", yieldDto: limited })).form
+        .stakeMaxAmount
+    ).toEqual(new BigNumber("1.5"));
     expect(amountOf(simulate("1.2").reserve)).toBe("1.5");
     // A balance under the minimum leaves Max nothing to draw on.
     expect(simulate("0", new BigNumber("0.5")).reserve).toBeNull();

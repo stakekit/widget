@@ -18,7 +18,7 @@ export type EarnEntryState = {
   readonly owner: WalletScopeOwnerKey | null;
 };
 
-const sameOwner = (
+export const sameOwner = (
   first: WalletScopeOwnerKey | null,
   second: WalletScopeOwnerKey | null
 ) =>

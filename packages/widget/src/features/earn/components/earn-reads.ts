@@ -70,6 +70,7 @@ export type EarnQueryResults = Readonly<{
     ApiReadError
   >;
   tokenYields: Directory;
+  previousDirectory: Directory;
   reachableYields: Directory;
   movedTokenYields: Directory;
   preferredValidators: Result<ReadonlyArray<EarnValidator>>;
@@ -235,6 +236,9 @@ export const earnObserved = ({
     },
     get tokenYields() {
       return yields(queries.tokenYields);
+    },
+    get previousDirectory() {
+      return yields(queries.previousDirectory);
     },
     get reachableYields() {
       return yields(queries.reachableYields);

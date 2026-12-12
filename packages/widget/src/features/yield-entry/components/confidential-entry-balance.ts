@@ -10,6 +10,7 @@ import type { Translator } from "../../../services/translation/widget-translatio
 import { RevealedBalances } from "../../../services/zama/revealed-balances.ts";
 import { ZamaService } from "../../../services/zama/zama-service.ts";
 import type { AmountPanelBalance } from "../../../ui/index.ts";
+import type { EntryBalanceReveal } from "../model/confidential-token-balance.ts";
 
 /**
  * Reveals the owner's balance of a confidential entry token, which only the
@@ -56,15 +57,7 @@ export class ConfidentialEntryBalance extends Command.Service<ConfidentialEntryB
   );
 }
 
-/** Where revealing a confidential entry token's balance stands. */
-export const EntryBalanceReveal = Schema.Literals([
-  "idle",
-  "revealing",
-  "failed",
-]);
-export type EntryBalanceReveal = typeof EntryBalanceReveal.Type;
-
-/** Only a failed decryption offers Retry; a declined permit offers Reveal again. */
+/** Offer Retry after either a declined permit or a failed decryption. */
 export const changeEntryBalance = <M>(
   target: Readonly<{
     owner: WalletAddress;
@@ -82,7 +75,9 @@ export const changeEntryBalance = <M>(
       ...target,
       chainId: hide ? null : target.chainId,
     }).pipe(
-      Command.map((result) => ended(result === "failed" ? "failed" : "idle"))
+      Command.map((result) =>
+        ended(result === "failed" || result === "declined" ? "failed" : "idle")
+      )
     ),
   };
 };

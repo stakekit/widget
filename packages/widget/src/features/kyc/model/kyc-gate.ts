@@ -12,6 +12,9 @@ import {
   WalletAddress,
   YieldId,
 } from "../../../domain/identity/identifiers.ts";
+import type { ApiReadError } from "../../../queries/conventions.ts";
+
+export type KycStatusResult = AsyncResult.AsyncResult<KycStatus, ApiReadError>;
 
 /** The caller supplies an address only for an operation subject to KYC. */
 export type KycSubject = Readonly<{
@@ -59,9 +62,9 @@ const passed: YieldKycGate = {
 
 /** A failed refresh keeps the wallet's last status. Only a failure with no
  * previous value leaves the status unknown. */
-export const yieldKycGate = <E>(
+export const yieldKycGate = (
   subject: KycSubject,
-  result: AsyncResult.AsyncResult<KycStatus, E> | undefined
+  result: KycStatusResult | undefined
 ): YieldKycGate => {
   const args = kycStatusArgs(subject);
   if (!args) return passed;

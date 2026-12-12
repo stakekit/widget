@@ -1,1 +1,1 @@
-export { type YieldKycGate, yieldKycGate } from "./model/kyc-gate.ts";
+export type { KycStatusResult, YieldKycGate } from "./model/kyc-gate.ts";

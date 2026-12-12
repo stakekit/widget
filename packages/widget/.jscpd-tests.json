@@ -3,7 +3,7 @@
   "format": ["typescript"],
   "ignore": ["**/tests/journeys/**"],
   "minTokens": 50,
-  "threshold": 3.15,
+  "threshold": 3.14,
   "reporters": ["console"],
   "silent": true,
   "absolute": false

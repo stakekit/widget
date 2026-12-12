@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import { Prices } from "../../../../src/domain/finance/prices.ts";
-import { yieldKycGate } from "../../../../src/features/kyc/index.ts";
+import { yieldKycGate } from "../../../../src/features/kyc/model/kyc-gate.ts";
 import {
   reviewReadiness,
   gasShortfall,

@@ -62,7 +62,6 @@ import {
   unavailableFigure,
 } from "../../../shared/lib/number-format.ts";
 import {
-  AmountPanel,
   AnimatedNumber,
   Avatar,
   Badge,
@@ -101,12 +100,8 @@ import {
   campaignFooterNote,
   RequestedCampaignDetails,
 } from "../../campaigns/views.ts";
-import { yieldKycGate } from "../../kyc/index.ts";
-import {
-  KycNotice,
-  kycStatusQuery,
-  type KycStatusResult,
-} from "../../kyc/views.ts";
+import type { KycStatusResult } from "../../kyc/index.ts";
+import { KycGate } from "../../kyc/views.ts";
 import { MountAnimationKey } from "../../mount-animation/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import type { WalletShare } from "../../wallet/index.ts";
@@ -129,13 +124,10 @@ import {
 import {
   type YieldEntryContext,
   blockerLabel,
+  EntryBalanceReveal,
 } from "../../yield-entry/index.ts";
 import {
-  changeEntryBalance,
-  ConfidentialEntryBalance,
-  EntryBalanceReveal,
-  entryAmountPanel,
-  yieldEntryQueries,
+  EntryAmountPanel,
   SelectValidator,
   TronResourceSelection,
 } from "../../yield-entry/views.ts";
@@ -340,17 +332,15 @@ const campaignYieldIdsOf = identityMemo(
     )
 );
 
-const kycSubject = (current: Current) => {
+const earnKyc = KycGate((current: Current) => {
   const { connection } = current.reads.wallet;
   return {
     address: connection.status === "connected" ? connection.address : null,
     yieldDto: resolved(current).view.selection.yield,
   };
-};
+});
 
-const kycOf = perContext((current) =>
-  yieldKycGate(kycSubject(current), current.queries.kycStatus)
-);
+const kycOf = perContext(earnKyc.resolve);
 
 const entryProjection = perContext((current) => {
   const { view } = resolved(current);
@@ -751,9 +741,9 @@ export const EarnPageNoDeps = Html.component({
           : undefined;
       },
     },
-    kycStatus: kycStatusQuery(kycSubject),
+    ...earnKyc.queries,
     // Estimates belong to the form. Review validates its own submitted selection.
-    ...yieldEntryQueries<
+    ...EntryAmountPanel.queries<
       Current & { readonly props: { readonly review?: unknown } }
     >(entryProjection, ({ props }) => props.review === undefined),
     // The yields of the campaigns Earn may offer, in the API's order.
@@ -798,7 +788,7 @@ export const EarnPageNoDeps = Html.component({
       case "Settled": {
         const previous = settle(current);
         if (previous === $.model.previous) return $.model;
-        return !$.model.tokensReady && tokensReadyOf(previous.view)
+        return !$.model.tokensReady && tokensReadyOf(resolved(current).view)
           ? $.evolve({ previous, tokensReady: true }).emit(
               EarnPageEvents.TokensReady()
             )
@@ -1006,7 +996,7 @@ export const EarnPageNoDeps = Html.component({
       }
       case "PressedRevealBalance":
       case "PressedHideBalance": {
-        const change = changeEntryBalance(
+        const change = EntryAmountPanel.changeBalance(
           entryProjection(current).form.revealTarget,
           message._tag === "PressedHideBalance",
           (reveal) => Msg.EndedReveal({ reveal })
@@ -1016,9 +1006,15 @@ export const EarnPageNoDeps = Html.component({
           : $.model;
       }
       case "EndedReveal":
-        return $.evolve({ reveal: message.reveal });
+        return $.model.reveal === "revealing"
+          ? $.evolve({ reveal: message.reveal })
+          : $.model;
       case "PressedRetry":
-        return $.run(RetryEarn.make().pipe(Command.asNoop));
+        return $.run(
+          RetryEarn.make({ owner: ownerArgs(current) ?? null }).pipe(
+            Command.asNoop
+          )
+        );
       case "RequestedCategory": {
         const { category } = message;
         return changeIntent((intent) => selectCategory(intent, category));
@@ -1217,7 +1213,7 @@ export const EarnPageNoDeps = Html.component({
 
     const amountSection = () => {
       if (entry.appLoading || tokenSelection.isLoading) return amountSkeleton();
-      return AmountPanel(h, {
+      return EntryAmountPanel(h, {
         key: "amount",
         shrink: !configuration.disableResizingInputFontSize,
         // The amount's title above its card; Zerion names it inside.
@@ -1231,19 +1227,17 @@ export const EarnPageNoDeps = Html.component({
         onChange: (value) => Msg.ChangedAmount({ value }),
         token: tokenTrigger(),
         fiatValue: fiatValue(),
-        ...entryAmountPanel<typeof Msg.Type>({
-          entry,
-          translator,
-          reveal: model.reveal,
-          expanded: model.balanceExpanded,
-          fillFromBalance: earnPresentation.zerion,
-          warnBeforeTyping: true,
-          onMax: Msg.PressedMax(),
-          onMin: Msg.PressedMin(),
-          onToggle: Msg.ToggledBalancePrecision(),
-          onReveal: Msg.PressedRevealBalance(),
-          onHide: Msg.PressedHideBalance(),
-        }),
+        entry,
+        translator,
+        reveal: model.reveal,
+        expanded: model.balanceExpanded,
+        fillFromBalance: earnPresentation.zerion,
+        warnBeforeTyping: true,
+        onMax: Msg.PressedMax(),
+        onMin: Msg.PressedMin(),
+        onToggle: Msg.ToggledBalancePrecision(),
+        onReveal: Msg.PressedRevealBalance(),
+        onHide: Msg.PressedHideBalance(),
         testIds: {
           root: "stake-token-section",
           input: "number-input",
@@ -2023,7 +2017,7 @@ export const EarnPageNoDeps = Html.component({
           onSwitch: Msg.PressedCampaignOffer(),
           translator,
         });
-      const kycGate = KycNotice(h, kycOf(current).notice);
+      const kycGate = earnKyc.Notice(h, kycOf(current).notice);
       const tron = TronResourceSelection(h, {
         selectedYield: entry.selectedStake,
         value: entry.tronResource,
@@ -2255,5 +2249,5 @@ const providerOptionsOf = (current: Current) => {
 /** The Earn page with its Commands. */
 export const EarnPage = Component.provide(EarnPageNoDeps, [
   RetryEarn.layer,
-  ConfidentialEntryBalance.layer,
+  EntryAmountPanel.layer,
 ] as const);

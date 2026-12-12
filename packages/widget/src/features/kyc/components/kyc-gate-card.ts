@@ -19,20 +19,11 @@ import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import {
   KycNoticeProps,
   kycStatusArgs,
+  type KycStatusResult,
   type KycSubject,
   type YieldKycGate,
+  yieldKycGate,
 } from "../model/kyc-gate.ts";
-
-export type KycStatusResult = Query.Result<typeof YieldKycStatus>;
-
-/** Only retain a previous status while refreshing the same wallet and yield. */
-export const kycStatusQuery = <Current>(
-  subject: (current: Current) => KycSubject
-) => ({
-  query: YieldKycStatus,
-  dropPrevious: true,
-  args: (current: Current) => kycStatusArgs(subject(current)),
-});
 
 /** Reads the wallet's KYC status for a yield again. */
 class CheckKycStatus extends Command.Service<CheckKycStatus>()(
@@ -209,9 +200,30 @@ const Verification = Component.provide(GateCard, [
 ] as const);
 
 /** A verification belongs to exactly one wallet and yield. */
-export const KycNotice = <M>(h: Html.H<M>, notice: YieldKycGate["notice"]) =>
+const KycNotice = <M>(h: Html.H<M>, notice: YieldKycGate["notice"]) =>
   notice &&
   Verification(h, {
     key: `kyc:${notice.address}:${notice.yieldId}`,
     props: notice,
   });
+
+/** The page chooses the eligible wallet and can supply its already resolved
+ * yield. Its action and the notice read the same wallet-and-yield query. */
+export const KycGate = <Current>(
+  subject: (current: Current, yieldDto?: KycSubject["yieldDto"]) => KycSubject
+) => ({
+  queries: {
+    kycStatus: {
+      query: YieldKycStatus,
+      dropPrevious: true,
+      args: (current: Current) => kycStatusArgs(subject(current)),
+    },
+  },
+  resolve: (
+    current: Current & {
+      readonly queries: { readonly kycStatus?: KycStatusResult };
+    },
+    yieldDto?: KycSubject["yieldDto"]
+  ) => yieldKycGate(subject(current, yieldDto), current.queries.kycStatus),
+  Notice: KycNotice,
+});

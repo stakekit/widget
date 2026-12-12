@@ -73,14 +73,14 @@ export const isReachableDefaultYield = ({
 export const resolveYield = ({
   entry,
   positions,
-  previousYield,
+  previousYieldId,
   selectedYieldId,
   selectedToken,
   yieldOptions,
 }: {
   entry: EarnEntry;
   positions: PositionsData;
-  previousYield: EarnYieldWithProvider | null;
+  previousYieldId: YieldId | null;
   selectedYieldId: YieldId | null;
   selectedToken: EarnTokenOption;
   yieldOptions: ReadonlyArray<EarnYieldWithProvider>;
@@ -105,8 +105,8 @@ export const resolveYield = ({
     }
   }
 
-  if (previousYield) {
-    const selected = findYieldById(yieldOptions, previousYield.id);
+  if (previousYieldId) {
+    const selected = findYieldById(yieldOptions, previousYieldId);
     if (selected) {
       return selected;
     }
