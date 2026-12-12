@@ -126,8 +126,61 @@ describe("YieldDirectory", () => {
     }
   );
 
+  for (const count of [1, 20]) {
+    it.effect(
+      `sends ${count} known Yield IDs with the token and preserves API order`,
+      () => {
+        const yieldIds = Array.from({ length: count }, (_, index) =>
+          YieldId.make(`yield-${index}`)
+        ).sort();
+        const missing = count === 1 ? [] : yieldIds.slice(0, 1);
+        const items = yieldIds
+          .slice(missing.length)
+          .reverse()
+          .map((id) => makeYield(id));
+        const listYields = listing(items);
+
+        return Effect.gen(function* () {
+          const result = yield* YieldDirectory.get(
+            yieldDirectoryArgs({ network: "ethereum", token: "ETH", yieldIds })
+          );
+
+          expect(listYields).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+              network: "ethereum",
+              token: "ETH",
+              yieldIds,
+            })
+          );
+          expect(result.items.map(({ id }) => id)).toEqual(
+            items.map(({ id }) => id)
+          );
+          expect(result.missingYieldIds).toEqual(missing);
+        }).pipe(provideDirectory({ listYields }));
+      }
+    );
+  }
+
+  it.effect("keeps token pagination when no Yield IDs are known", () => {
+    const yields = Array.from({ length: 101 }, (_, index) =>
+      makeYield(`yield-${index}`)
+    );
+    const listYields = listing(yields);
+    return Effect.gen(function* () {
+      const result = yield* YieldDirectory.get(
+        yieldDirectoryArgs({ network: "ethereum", token: "ETH" })
+      );
+      expect(result.items).toEqual(yields);
+      expect(result.missingYieldIds).toEqual([]);
+      expect(listYields.mock.calls.map(([request]) => request)).toEqual([
+        { network: "ethereum", token: "ETH", offset: 0, limit: 100 },
+        { network: "ethereum", token: "ETH", offset: 100, limit: 100 },
+      ]);
+    }).pipe(provideDirectory({ listYields }));
+  });
+
   it.effect(
-    "loads Yields by token with standard pagination and no Yield IDs in the request",
+    "paginates by token without Yield IDs when more than 20 are known",
     () => {
       const yields = Array.from({ length: 150 }, (_, index) =>
         makeYield(`yield-${index}`)
@@ -144,7 +197,7 @@ describe("YieldDirectory", () => {
           yieldDirectoryArgs({
             network: "ethereum",
             token: "ETH",
-            yieldIds: [yields[0]!.id, yields[149]!.id, missingId],
+            yieldIds: [...yields.slice(-20).map(({ id }) => id), missingId],
           })
         );
 

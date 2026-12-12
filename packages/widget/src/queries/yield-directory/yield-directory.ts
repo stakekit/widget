@@ -122,10 +122,15 @@ export class YieldDirectory extends Query.Service<YieldDirectory>()(
               ...(yieldIds && yieldIds.length > 0 ? { yieldIds } : {}),
             });
 
+          // Chunking a token's IDs would lose the directory's global ordering.
+          const tokenIds =
+            args.yieldIds.length <= YIELD_IDS_CHUNK_SIZE
+              ? args.yieldIds
+              : undefined;
           const items = args.token
             ? yield* loadAllPages({
                 concurrency: CONCURRENCY,
-                fetchPage: (offset) => fetchPage(offset),
+                fetchPage: (offset) => fetchPage(offset, tokenIds),
                 pageSize: API_MAX_PAGE_SIZE,
               })
             : yield* loadAllPagesByIdChunks({

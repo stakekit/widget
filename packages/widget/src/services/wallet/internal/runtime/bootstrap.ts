@@ -129,19 +129,21 @@ export const bootstrapWallet = Effect.gen(function* () {
         current: externalProviderSnapshot,
       } satisfies MutableExternalProviderRef)
     : undefined;
-  const enabledNetworks = yield* bootstrapSource.getEnabledWalletNetworks.pipe(
-    Effect.retry(enabledNetworksRetrySchedule),
-    Effect.mapError((cause) =>
-      WalletBootstrapError.make({ cause, stage: "enabled-networks" })
-    )
-  );
-  const queryParams = yield* resolveWalletInitParams(
-    initParams,
-    bootstrapSource.getOpportunity
-  ).pipe(
-    Effect.mapError((cause) =>
-      WalletBootstrapError.make({ cause, stage: "initial-parameters" })
-    )
+  const [enabledNetworks, queryParams] = yield* Effect.all(
+    [
+      bootstrapSource.getEnabledWalletNetworks.pipe(
+        Effect.retry(enabledNetworksRetrySchedule),
+        Effect.mapError((cause) =>
+          WalletBootstrapError.make({ cause, stage: "enabled-networks" })
+        )
+      ),
+      resolveWalletInitParams(initParams, bootstrapSource.getOpportunity).pipe(
+        Effect.mapError((cause) =>
+          WalletBootstrapError.make({ cause, stage: "initial-parameters" })
+        )
+      ),
+    ],
+    { concurrency: "unbounded" }
   );
   const snapshot = Object.freeze({
     browser,

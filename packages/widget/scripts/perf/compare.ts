@@ -17,7 +17,8 @@
  * `--passes <n>` (default 2), `--measure <group>` (repeatable: `earnReady`,
  * `typing`, `picker`, `stakeFlows`, `mountRemove`; default all; the run's
  * section then holds only those groups' rows) and `--dry-run` (logs the
- * samples, leaves `PERF.md` alone).
+ * samples, leaves `PERF.md` alone). `--delayed-api` runs Earn only, without
+ * gates or file output; see `--help`.
  */
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
@@ -44,6 +45,7 @@ import {
   formatValue,
   type MeasureId,
   measures,
+  renderDelayedEarn,
   renderRun,
   type Samples,
   updatePerfReport,
@@ -219,6 +221,8 @@ const assertBuilt = async () => {
 /** What the measures read from the scenario. */
 type ScenarioModule = {
   readonly getPerfHandlers: typeof Scenario.getPerfHandlers;
+  readonly getDelayedPerfHandlers: typeof Scenario.getDelayedPerfHandlers;
+  readonly apiLatency: typeof Scenario.apiLatency;
   readonly usdOfEth: typeof Scenario.usdOfEth;
   readonly pickerFilter: typeof Scenario.pickerFilter;
   readonly pickerFilterMatches: typeof Scenario.pickerFilterMatches;
@@ -734,6 +738,8 @@ mount/remove heap ≤ first mount × 1.10.
 const main = async () => {
   const { values } = parseArgs({
     options: {
+      help: { type: "boolean" },
+      "delayed-api": { type: "boolean" },
       label: { type: "string" },
       runs: { type: "string", default: "10" },
       passes: { type: "string", default: "2" },
@@ -741,13 +747,30 @@ const main = async () => {
       "dry-run": { type: "boolean", default: false },
     },
   });
-  if (values.label === undefined) {
+  if (values.help) {
+    console.log(`mise run perf:compare -- --label "<run>" [options]
+  --measure <group>  Repeatable: ${Object.keys(measurements).join(", ")}
+  --runs <n>         Runs per pass (default 10)
+  --passes <n>       Passes on the same build (default 2)
+  --dry-run          Log samples without updating PERF.md
+  --delayed-api      Earn ready only, with fixed API latency and a slower
+                     supplemental RWA catalog. No gates or PERF.md writes;
+                     --label optional. Static assets run at normal speed.`);
+    return;
+  }
+  const delayed = values["delayed-api"];
+  if (delayed && values.measure?.some((name) => name !== "earnReady")) {
+    throw new Error("--delayed-api supports only --measure earnReady");
+  }
+  const label = values.label ?? (delayed ? "Delayed API" : undefined);
+  if (label === undefined) {
     throw new Error('Name the run: mise run perf:compare -- --label "<run>"');
   }
-  const label = values.label;
   const runs = Number(values.runs);
   const passCount = Number(values.passes);
-  const names = values.measure ?? Object.keys(measurements);
+  const names = delayed
+    ? ["earnReady"]
+    : (values.measure ?? Object.keys(measurements));
   const unknown = names.filter((name) => !isMeasurementName(name));
   if (unknown.length > 0) {
     throw new Error(
@@ -758,7 +781,16 @@ const main = async () => {
     .filter(isMeasurementName)
     .map((name) => measurements[name]);
   await assertBuilt();
-  const scenario = await loadScenario();
+  const fixtures = await loadScenario();
+  const scenario = delayed
+    ? { ...fixtures, getPerfHandlers: fixtures.getDelayedPerfHandlers }
+    : fixtures;
+  if (delayed) {
+    const { standard, supplementalRwa } = fixtures.apiLatency;
+    log(
+      `${label}: API +${standard} ms, supplemental RWA catalog +${supplementalRwa} ms (ungated)`
+    );
+  }
   const browser = await chromium.launch();
   const server = await serveWidget();
   const samples: Array<Partial<MeasureSamples>> = Array.from(
@@ -783,6 +815,10 @@ const main = async () => {
   } finally {
     await server.stop();
     await browser.close();
+  }
+  if (delayed) {
+    log(renderDelayedEarn(samples.map(everyMeasure)));
+    return;
   }
   if (values["dry-run"]) return;
   const section = renderRun({

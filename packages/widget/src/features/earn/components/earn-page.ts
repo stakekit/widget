@@ -44,7 +44,10 @@ import {
   type ApiReadError,
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
-import { EarnTokenCatalog } from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
+import {
+  EarnTokenCatalog,
+  EarnTokenOffers,
+} from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
 import {
   earningCampaigns,
   liveCampaignRate,
@@ -223,6 +226,7 @@ import { EarnDetails } from "./earn-details.ts";
 import { changedEarnIntent, EarnEntryKey } from "./earn-entry-key.ts";
 import { earnEntryGates, kycRequired } from "./earn-gates.ts";
 import {
+  categoryCatalogArgs,
   earnEntryStateOf,
   earnEntryWalletOf,
   type EarnQueryResults,
@@ -915,20 +919,21 @@ export const EarnPageNoDeps = Html.component({
     },
     categoryCatalogs: {
       queryMany: EarnTokenCatalog,
-      args: ({ reads }) => {
-        const { configuration } = reads.instance;
-        const network = reads.wallet.connection.network;
-        return configuration.earnCategoryGrouping
-          ? configuration.yieldCategoryOrder.map((category) => ({
-              network,
-              category,
-            }))
-          : [];
-      },
+      args: categoryCatalogArgs,
+      onChange: settled,
+    },
+    categoryOffers: {
+      queryMany: EarnTokenOffers,
+      args: categoryCatalogArgs,
       onChange: settled,
     },
     tokenCatalog: {
       query: EarnTokenCatalog,
+      args: (current) => resolved(current, "category").reads.tokenCatalog,
+      onChange: settled,
+    },
+    tokenOffers: {
+      query: EarnTokenOffers,
       args: (current) => resolved(current, "category").reads.tokenCatalog,
       onChange: settled,
     },

@@ -2,13 +2,16 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { EarnTokenCatalog } from "../../../../queries/earn-token-catalog/earn-token-catalog.ts";
+import {
+  EarnTokenCatalog,
+  EarnTokenOffers,
+} from "../../../../queries/earn-token-catalog/earn-token-catalog.ts";
 import { YieldCategorySchema } from "../../../../services/navigation/routes.ts";
 import { Box } from "../../../../ui/index.ts";
 import { WalletKey } from "../../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
 import { EarnEntryKey } from "../earn-entry-key.ts";
-import { resolveEarnFromQueries } from "../earn-reads.ts";
+import { categoryCatalogArgs, resolveEarnFromQueries } from "../earn-reads.ts";
 
 const EarnCategoriesMessage = UiSchema.TaggedEnum({ Changed: {} });
 
@@ -51,16 +54,12 @@ export const EarnCategories = Html.component({
   queries: {
     categoryCatalogs: {
       queryMany: EarnTokenCatalog,
-      args: ({ reads }) => {
-        const { configuration } = reads.instance;
-        const network = reads.wallet.connection.network;
-        return configuration.earnCategoryGrouping
-          ? configuration.yieldCategoryOrder.map((category) => ({
-              network,
-              category,
-            }))
-          : [];
-      },
+      args: categoryCatalogArgs,
+      onChange: () => EarnCategoriesMessage.Changed(),
+    },
+    categoryOffers: {
+      queryMany: EarnTokenOffers,
+      args: categoryCatalogArgs,
       onChange: () => EarnCategoriesMessage.Changed(),
     },
   },
@@ -77,7 +76,10 @@ export const EarnCategories = Html.component({
         state: $.reads.earnEntry,
         previous: null,
         now: null,
-        queries: { categoryCatalogs: $.queries.categoryCatalogs },
+        queries: {
+          categoryCatalogs: $.queries.categoryCatalogs,
+          categoryOffers: $.queries.categoryOffers,
+        },
       });
       const available = view.availableCategories;
       const selected = view.selection.category;

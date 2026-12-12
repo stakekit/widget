@@ -96,7 +96,8 @@ const scene = Effect.gen(function* () {
     .shared(EarnEntryKey, null)
     .shared(MountAnimationKey, { finished: true, revealReady: true })
     .loaded("providers", new Map())
-    .loaded("campaigns", []);
+    .loaded("campaigns", [])
+    .loaded("tokenOffers", []);
 });
 
 /** The scene with the ETH catalog and `yields` loaded. */
@@ -238,6 +239,7 @@ describe("Compact Earn page logic", () => {
         .shared(MountAnimationKey, { finished: true, revealReady: true })
         .loaded("providers", new Map())
         .loaded("campaigns", [])
+        .loaded("tokenOffers", [])
         .loaded("tokenCatalog", catalogOf(...yields))
         .emitted(EarnPageEvents.TokensReady())
         .loaded("tokenYields", { items: yields, missingYieldIds: [] })
@@ -335,6 +337,7 @@ describe("Compact Earn page logic", () => {
           .loaded("campaigns", [])
           .loaded("positions", { items: [] })
           .loaded("balances", [])
+          .loaded("tokenOffers", [])
           .loaded("tokenCatalog", catalogOf(ethStaking))
           .emitted(EarnPageEvents.TokensReady())
           .loaded("tokenYields", { items: [ethStaking], missingYieldIds: [] })

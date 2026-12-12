@@ -224,10 +224,14 @@ const answersTo = (
       args: { category },
       result: catalogOfCategory(category),
     })),
+    categoryOffers: (categories ?? []).map(() => ({
+      result: AsyncResult.success([]),
+    })),
     providers: api.providers ?? AsyncResult.success(new Map()),
     campaigns: AsyncResult.success([]),
     // While Earn groups by category the catalog it reads is its category's.
     ...(tokenCatalog && {
+      tokenOffers: AsyncResult.success([]),
       tokenCatalog:
         tokenCatalog.category === null
           ? answered<ReadonlyArray<CatalogToken>>(api.catalog ?? loading())

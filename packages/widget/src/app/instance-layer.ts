@@ -20,7 +20,10 @@ import {
   WalletCampaignRewards,
 } from "../queries/campaign-rewards/campaign-rewards.ts";
 import { queryCacheLayer } from "../queries/conventions.ts";
-import { EarnTokenCatalog } from "../queries/earn-token-catalog/earn-token-catalog.ts";
+import {
+  EarnTokenCatalog,
+  EarnTokenOffers,
+} from "../queries/earn-token-catalog/earn-token-catalog.ts";
 import { GasTokenBalances } from "../queries/gas-token-balances/gas-token-balances.ts";
 import { InFlightCancels } from "../queries/in-flight-cancels/in-flight-cancels.ts";
 import { ProjectCampaigns } from "../queries/project-campaigns/project-campaigns.ts";
@@ -100,6 +103,7 @@ export const instanceLayer = (() => {
     BorrowPositionData.layer.pipe(Layer.provide(BorrowIntegrations.layer)),
     CampaignPayouts.layer,
     EarnTokenCatalog.layer,
+    EarnTokenOffers.layer,
     GasTokenBalances.layer,
     InFlightCancels.layer,
     PreferredValidators.layer,

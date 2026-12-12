@@ -60,6 +60,7 @@ const queriesWith = (
   balances: ReadonlyArray<TokenBalance>
 ): Partial<EarnQueryResults> => ({
   tokenCatalog: AsyncResult.success(catalog),
+  tokenOffers: AsyncResult.success([]),
   balances: AsyncResult.success(balances),
   balancePrices: AsyncResult.success(prices),
   providers: AsyncResult.success(new Map()),

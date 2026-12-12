@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
-import { Reactivity } from "effect/reactivity";
+import { AsyncResult, Reactivity } from "effect/reactivity";
 
 import { YieldId } from "../../../src/domain/identity/identifiers.ts";
 import { Token } from "../../../src/domain/token/token.ts";
-import { EarnTokenCatalog } from "../../../src/queries/earn-token-catalog/earn-token-catalog.ts";
+import {
+  EarnTokenCatalog,
+  earnTokenCatalog,
+  EarnTokenOffers,
+} from "../../../src/queries/earn-token-catalog/earn-token-catalog.ts";
 import type {
   ApiRequestError,
   EarnTokenCatalogRequest,
@@ -32,11 +36,22 @@ type TokenOptions = (
 const provideCatalog = (getTokenOptions: TokenOptions) =>
   Effect.provide(
     queryTestLayer(
-      EarnTokenCatalog.layer.pipe(
+      Layer.merge(EarnTokenCatalog.layer, EarnTokenOffers.layer).pipe(
         Layer.provide(legacyResourceSourceLayer({ getTokenOptions }))
       )
     )
   );
+
+const watchCatalog = Effect.fnUntraced(function* (
+  args: typeof EarnTokenCatalog.args.Type
+) {
+  const tokens = yield* watch(EarnTokenCatalog.changes(args));
+  const offers = yield* watch(EarnTokenOffers.changes(args));
+  return () =>
+    AsyncResult.getOrThrow(
+      earnTokenCatalog(tokens.latest(), offers.latest(), false)
+    );
+});
 
 describe("EarnTokenCatalog", () => {
   it.effect(
@@ -47,16 +62,17 @@ describe("EarnTokenCatalog", () => {
       );
       return Effect.gen(function* () {
         expect(
-          yield* EarnTokenCatalog.get({
+          (yield* watchCatalog({
             category: "stake",
             network: "ethereum",
-          })
+          }))()
         ).toEqual([tokenOption]);
         expect(getTokenOptions).toHaveBeenCalledWith({
           enter: true,
           network: "ethereum",
           yieldTypes: ["staking", "restaking", "liquid_staking"],
         });
+        expect(getTokenOptions).toHaveBeenCalledTimes(1);
       }).pipe(provideCatalog(getTokenOptions));
     }
   );
@@ -109,9 +125,13 @@ describe("EarnTokenCatalog", () => {
           ])
         );
       return Effect.gen(function* () {
-        expect(
-          yield* EarnTokenCatalog.get({ category: "rwa", network: "ethereum" })
-        ).toEqual([
+        const latest = yield* watchCatalog({
+          category: "rwa",
+          network: "ethereum",
+        });
+        const options = latest();
+        expect(latest()).toBe(options);
+        expect(options).toEqual([
           {
             availableYields: [enterableUsdcYield, displayOnlyYield],
             token: usdc,
@@ -134,7 +154,7 @@ describe("EarnTokenCatalog", () => {
       const displayOnlyYield = YieldId.make("robinhood-usdg-midas-mglo-vault");
       return Effect.gen(function* () {
         expect(
-          yield* EarnTokenCatalog.get({ category: null, network: null })
+          (yield* watchCatalog({ category: null, network: null }))()
         ).toEqual([{ availableYields: [displayOnlyYield], token: usdg }]);
       }).pipe(
         provideCatalog((request) =>
@@ -157,9 +177,11 @@ describe("EarnTokenCatalog", () => {
           : Effect.fail(unreachable("legacy-token-options"))
       );
       return Effect.gen(function* () {
-        expect(
-          yield* EarnTokenCatalog.get({ category: "rwa", network: "ethereum" })
-        ).toEqual([tokenOption]);
+        const latest = yield* watchCatalog({
+          category: "rwa",
+          network: "ethereum",
+        });
+        expect(latest()).toEqual([tokenOption]);
         expect(getTokenOptions).toHaveBeenCalledWith({
           network: "ethereum",
           yieldTypes: ["real_world_asset"],
@@ -168,6 +190,21 @@ describe("EarnTokenCatalog", () => {
     }
   );
 
+  it("waits for offers before declaring an empty catalog or resolving a dependent selection", () => {
+    const pending =
+      AsyncResult.initial<ReadonlyArray<typeof tokenOption>>(true);
+    const tokens = AsyncResult.success([tokenOption]);
+    expect(earnTokenCatalog(tokens, pending, false)).toBe(tokens);
+    expect(AsyncResult.isInitial(earnTokenCatalog(tokens, pending, true))).toBe(
+      true
+    );
+    expect(
+      AsyncResult.isInitial(
+        earnTokenCatalog(AsyncResult.success([]), pending, false)
+      )
+    ).toBe(true);
+  });
+
   it.effect(
     "reads the catalog again when the yield catalog is invalidated",
     () => {
@@ -175,13 +212,14 @@ describe("EarnTokenCatalog", () => {
         Effect.succeed([tokenOption])
       );
       return Effect.gen(function* () {
-        yield* watch(
-          EarnTokenCatalog.changes({ category: "stake", network: "ethereum" })
-        );
+        const scope = { category: "rwa", network: "ethereum" } as const;
+        yield* watchCatalog(scope);
+        yield* watchCatalog(scope);
+        expect(getTokenOptions).toHaveBeenCalledTimes(2);
         yield* Reactivity.invalidate(resourceInvalidationKeys.yieldCatalog());
         yield* flush;
 
-        expect(getTokenOptions).toHaveBeenCalledTimes(2);
+        expect(getTokenOptions).toHaveBeenCalledTimes(4);
       }).pipe(provideCatalog(getTokenOptions));
     }
   );

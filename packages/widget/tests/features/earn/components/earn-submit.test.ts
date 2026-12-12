@@ -73,6 +73,7 @@ const typedEntry = (amount: string) =>
       .loaded("campaigns", [])
       .loaded("positions", { items: [] })
       .loaded("balances", tenEth)
+      .loaded("tokenOffers", [])
       .loaded("tokenCatalog", [
         { token: ethStaking.token, availableYields: [ethStaking.id] },
       ])

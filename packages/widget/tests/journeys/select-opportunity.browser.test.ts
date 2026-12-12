@@ -13,6 +13,97 @@ import { mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
 
 describe("Select opportunity", () => {
+  it("lets the user select an enterable token while display-only yields load and keeps their choice", async ({
+    worker,
+  }) => {
+    const eth = yieldApiYieldDtoFixture();
+    const usdt = yieldApiYieldDtoFixture({
+      id: "ethereum-usdt-aave-lending",
+      token: {
+        network: "ethereum",
+        symbol: "USDT",
+        name: "Tether USD",
+        decimals: 6,
+        address: "0xdac17f958d2ee523a2206206994597c13d831ec7",
+      },
+      mechanics: { ...eth.mechanics, type: "lending" },
+    });
+    const enterable = [eth, usdt];
+    const catalogRequests: string[] = [];
+    const offered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    worker.use(
+      http.get(legacyApiRoute("/v1/tokens"), async ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (params.get("enter") === "true") {
+          catalogRequests.push("enterable");
+          return HttpResponse.json(
+            enterable.map(({ token, id }) => ({ token, availableYields: [id] }))
+          );
+        }
+        if (
+          !params.has("enter") &&
+          params.get("yieldTypes") === "real_world_asset"
+        ) {
+          catalogRequests.push("supplemental");
+          offered.resolve();
+          await release.promise;
+          return HttpResponse.json([
+            {
+              token: {
+                network: "ethereum",
+                symbol: "USDC",
+                name: "USD Coin",
+                decimals: 6,
+                address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+              },
+              availableYields: ["ethereum-usdc-midas-mglobal-vault"],
+            },
+          ]);
+        }
+        return HttpResponse.json([]);
+      }),
+      http.get(yieldApiRoute("/v1/yields"), () =>
+        HttpResponse.json({
+          items: enterable,
+          total: enterable.length,
+          limit: enterable.length,
+          offset: 0,
+        })
+      ),
+      http.get(yieldApiRoute("/v1/yields/:yieldId"), ({ params }) =>
+        HttpResponse.json(enterable.find(({ id }) => id === params.yieldId))
+      )
+    );
+
+    const app = await mountWidget({ layout: "compact" });
+    const token = app.getByTestId("select-token");
+    const picker = app.getByTestId("select-modal__container");
+    const usdc = picker.getByText("USDC", { exact: true });
+    try {
+      await offered.promise;
+      await expect
+        .element(token.getByText("ETH", { exact: true }))
+        .toBeVisible();
+      await token.click();
+      const choice = picker.getByText("USDT", { exact: true });
+      await expect.element(choice).toBeVisible();
+      await expect.element(usdc).not.toBeInTheDocument();
+      await choice.click();
+      await expect.element(token.getByText("USDT")).toBeVisible();
+    } finally {
+      release.resolve();
+    }
+
+    await token.click();
+    await expect.element(usdc).toBeVisible();
+    await userEvent.keyboard("[Escape]");
+    await expect.element(picker).not.toBeInTheDocument();
+    await expect.element(token.getByText("USDT")).toBeVisible();
+    expect(catalogRequests.toSorted()).toEqual(["enterable", "supplemental"]);
+    await app.unmount();
+  });
+
   it("Works as expected", async ({ worker }) => {
     window.history.pushState({}, "", "/");
 

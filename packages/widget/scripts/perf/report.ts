@@ -214,6 +214,17 @@ const formatSamples = (measure: MeasureId, samples: Samples) => {
     : formatValue(measure, value);
 };
 
+/** Diagnostic only: these samples must never be evaluated against local budgets. */
+export const renderDelayedEarn = (
+  passes: ReadonlyArray<Pick<Pass, "earnReady">>
+) =>
+  passes
+    .map(
+      ({ earnReady }, index) =>
+        `Delayed API · Earn ready (pass ${index + 1}): ${formatSamples("earnReady", earnReady)}`
+    )
+    .join("\n");
+
 /** Why the widget could not run its measures, once per reason. */
 const notMeasurableNotes = (
   passes: ReadonlyArray<Pass>,

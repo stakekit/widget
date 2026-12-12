@@ -5,6 +5,7 @@ import {
   type MeasureId,
   type Pass,
   passDifferences,
+  renderDelayedEarn,
   renderRun,
   type Samples,
   updatePerfReport,
@@ -124,6 +125,19 @@ describe("passDifferences", () => {
     ]);
 
     expect(differences.some((row) => row.measure === "earnReady")).toBe(false);
+  });
+});
+
+describe("renderDelayedEarn", () => {
+  it("reports delayed medians separately, without applying the local gate", () => {
+    const output = renderDelayedEarn([
+      { earnReady: measured(2600, 1800, 2000) },
+      { earnReady: notMeasurable },
+    ]);
+
+    expect(output).toContain("Delayed API · Earn ready (pass 1): 2000 ms");
+    expect(output).toContain("pass 2): not yet measurable");
+    expect(output).not.toMatch(/budget|fail|≤/iu);
   });
 });
 

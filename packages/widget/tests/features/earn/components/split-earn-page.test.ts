@@ -92,6 +92,7 @@ const scene = (
       .shared(MountAnimationKey, { finished: true, revealReady: true })
       .loaded("providers", new Map())
       .loaded("campaigns", [])
+      .loaded("tokenOffers", [])
       .loaded("tokenCatalog", [
         { token: selected.token, availableYields: [selected.id] },
       ])

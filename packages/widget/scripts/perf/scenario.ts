@@ -5,7 +5,7 @@
  * (`compare.ts`), so the API URLs resolve as the builds resolved them.
  */
 import BigNumber from "bignumber.js";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 
 import { formatUsd } from "../../src/shared/lib/number-format.ts";
 import {
@@ -184,8 +184,27 @@ const scenarioHandlers = [
   ),
 ];
 
+/** Extra milliseconds on top of the fixtures' own delay, never on assets. */
+export const apiLatency = { standard: 150, supplementalRwa: 1200 } as const;
+
+// Fall through after the delay so both profiles serve identical responses.
+const delayedApi = async ({ request }: { request: Request }) => {
+  const { pathname, searchParams } = new URL(request.url);
+  const supplemental =
+    pathname === "/v1/tokens" &&
+    !searchParams.has("enter") &&
+    searchParams.get("yieldTypes") === "real_world_asset";
+  await delay(supplemental ? apiLatency.supplementalRwa : apiLatency.standard);
+};
+
 /** The scenario first, then the journeys' fixtures and their catch-all. */
 export const getPerfHandlers = (appOrigin: () => string) => [
   ...scenarioHandlers,
   ...getHandlers(appOrigin),
+];
+
+export const getDelayedPerfHandlers = (appOrigin: () => string) => [
+  http.all(legacyApiRoute("/*"), delayedApi),
+  http.all(yieldApiRoute("/*"), delayedApi),
+  ...getPerfHandlers(appOrigin),
 ];

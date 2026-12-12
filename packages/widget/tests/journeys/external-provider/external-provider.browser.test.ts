@@ -1,3 +1,4 @@
+import { HttpResponse, http } from "msw";
 import { avalanche, mainnet } from "viem/chains";
 import { userEvent } from "vitest/browser";
 
@@ -6,12 +7,105 @@ import {
   ton,
 } from "../../../src/services/wallet/internal/adapters/configured-chains.ts";
 import { formatAddress } from "../../../src/shared/lib/general.ts";
+import { legacyApiRoute, yieldApiRoute } from "../../mocks/api-routes.ts";
 import type { WidgetConfigChanges } from "../support/contract.ts";
 import { mountWidget } from "../support/mount-widget.ts";
 import { describe, expect, it, vi } from "../support/test-extend.ts";
 import { setup } from "./setup.ts";
 
 describe("External Provider", () => {
+  it("loads the explicit Earn token's directory during the balance scan and reuses it after ranking", async ({
+    worker,
+  }) => {
+    const ether = {
+      token: {
+        network: "ethereum",
+        name: "Ethereum",
+        symbol: "ETH",
+        decimals: 18,
+      },
+      availableYields: ["ethereum-eth-native-staking"],
+    };
+    // The first and highest-value option is not the host's choice.
+    const usdc = {
+      token: {
+        network: "ethereum",
+        name: "USD Coin",
+        symbol: "USDC",
+        decimals: 6,
+        address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      },
+      availableYields: ["ethereum-usdc-lending"],
+    };
+    const scan = Promise.withResolvers<void>();
+    const scanning = vi.fn();
+    const pricing = vi.fn();
+    const directories: Array<string | null> = [];
+    worker.use(
+      http.get(legacyApiRoute("/v1/tokens"), () =>
+        HttpResponse.json([usdc, ether])
+      ),
+      http.get(
+        legacyApiRoute("/v2/networks/:network/addresses/:address/tokens"),
+        async () => {
+          scanning();
+          await scan.promise;
+          return HttpResponse.json([
+            { ...usdc, amount: "10000" },
+            { ...ether, amount: "3" },
+          ]);
+        }
+      ),
+      http.post(legacyApiRoute("/v1/tokens/prices"), () => {
+        pricing();
+        return HttpResponse.json({
+          "ethereum-undefined": { price: 2000, price_24_h: 0 },
+          [`ethereum-${usdc.token.address}`]: { price: 1, price_24_h: 0 },
+        });
+      }),
+      http.get(yieldApiRoute("/v1/yields"), ({ request }) => {
+        directories.push(new URL(request.url).searchParams.get("token"));
+        // Let the standard ETH directory handler serve the response.
+      })
+    );
+
+    const app = await mountWidget({
+      externalProviders: {
+        type: "generic",
+        currentAddress: "0xB6c5273e79E2aDD234EBC07d87F3824e0f94B2F7",
+        currentChain: mainnet.id,
+        supportedChainIds: [mainnet.id],
+        initToken: "ethereum-",
+        provider: {
+          signMessage: async () =>
+            ({ type: "success", signature: "hash" }) as const,
+          switchChain: async () => {},
+          sendTransaction: async () =>
+            ({ type: "success", txHash: "hash" }) as const,
+        },
+      },
+    });
+
+    try {
+      await expect.poll(() => scanning).toHaveBeenCalled();
+      await expect.poll(() => directories).toEqual(["ETH"]);
+    } finally {
+      scan.resolve();
+    }
+
+    await expect.poll(() => pricing).toHaveBeenCalled();
+    await expect
+      .element(app.getByTestId("stake-token-section-max-button"))
+      .toBeEnabled();
+    await expect
+      .element(
+        app.getByTestId("select-token").getByText("ETH", { exact: true })
+      )
+      .toBeVisible();
+    expect(directories).toEqual(["ETH"]);
+    await app.unmount();
+  });
+
   it("Handles changing address and supported chains correctly", async ({
     worker,
   }) => {

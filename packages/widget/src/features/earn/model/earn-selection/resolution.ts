@@ -26,7 +26,11 @@ import type {
 } from "../../../../services/api/resource-sources.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
 import { inPolicyOrder, uniqueValidators } from "../../../yield-entry/index.ts";
-import { defaultTokenCandidates, isDefaultTokenChoice } from "./token.ts";
+import {
+  defaultTokenCandidates,
+  findInitToken,
+  isDefaultTokenChoice,
+} from "./token.ts";
 import type {
   EarnEntry,
   EarnEntryIntent,
@@ -268,7 +272,7 @@ const mergeTokenOptions = (
   );
 };
 
-const tokenYieldsRead = (selected: EarnTokenOption): YieldCatalogRead => ({
+const tokenYieldsRead = (selected: CatalogToken): YieldCatalogRead => ({
   network: selected.token.network,
   token: selected.token.address || selected.token.symbol,
   yieldIds: selected.availableYields,
@@ -598,7 +602,23 @@ export const resolveEarnSelection = ({
   const tokenOptions = mergeTokenOptions(observed, tokenReads.balancePrices);
   const tokenView = resolve({ tokenOptions });
   if (!tokenView.selection.token) {
-    return { view: bindValidatorsKey(tokenView, undefined), reads: tokenReads };
+    // Only overlap the directory read. Selection still waits for ranked balances.
+    const initial =
+      tokenView.loading.tokens &&
+      network &&
+      entry.walletResolution === "settled" &&
+      entry.initParams?.token &&
+      intent.selectedTokenKey === null &&
+      intent.selectedYieldId === null &&
+      AsyncResult.isSuccess(observed.tokenCatalog) &&
+      findInitToken(entry.initParams, observed.tokenCatalog.value, "unranked");
+    return {
+      view: bindValidatorsKey(tokenView, undefined),
+      reads:
+        initial && initial.token.network === network
+          ? { ...tokenReads, tokenYields: tokenYieldsRead(initial) }
+          : tokenReads,
+    };
   }
   const tokenYields = tokenYieldsRead(tokenView.selection.token);
   const selectedTokenReads: EarnReads = { ...tokenReads, tokenYields };

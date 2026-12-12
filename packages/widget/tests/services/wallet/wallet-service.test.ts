@@ -57,6 +57,7 @@ import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../src/services/wallet/wallet-service.ts";
 import type { WalletCoreState } from "../../../src/services/wallet/wallet-state.ts";
 import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
+import { yieldApiYieldFixture } from "../../fixtures/index.ts";
 import { stubWalletModal } from "../../support/wallet-modal.ts";
 import { widgetConfigLayer } from "../../support/widget-config.ts";
 import { makeWalletTestController } from "./wallet-test-controller.ts";
@@ -97,6 +98,8 @@ const makeWalletServiceLayer = ({
   configLayer = makeConfigLayer(),
   connectorSource = WalletConnectorSource.defaultLayer,
   enabledNetworks = Effect.succeed(new Set<WalletNetwork>(["ethereum"])),
+  getOpportunity = () => Effect.die("unused"),
+  href = "https://widget.test/?network=ethereum",
   modal = WalletModal.layer,
   solana = emptySolanaPlatform,
   storageCleanup = WalletStorageCleanup.layer,
@@ -105,6 +108,8 @@ const makeWalletServiceLayer = ({
   readonly configLayer?: ReturnType<typeof makeConfigLayer>;
   readonly connectorSource?: Layer.Layer<WalletConnectorSource>;
   readonly enabledNetworks?: WalletBootstrapSource["Service"]["getEnabledWalletNetworks"];
+  readonly getOpportunity?: WalletBootstrapSource["Service"]["getOpportunity"];
+  readonly href?: string;
   readonly modal?: Layer.Layer<WalletModal>;
   readonly solana?: SolanaPlatform["Service"];
   readonly storageCleanup?: Layer.Layer<WalletStorageCleanup>;
@@ -119,13 +124,13 @@ const makeWalletServiceLayer = ({
           WalletBootstrapSource,
           WalletBootstrapSource.of({
             getEnabledWalletNetworks: enabledNetworks,
-            getOpportunity: () => Effect.die("unused"),
+            getOpportunity,
           })
         ),
         Layer.succeed(
           WalletEnvironment,
           WalletEnvironment.of({
-            href: Effect.succeed("https://widget.test/?network=ethereum"),
+            href: Effect.succeed(href),
             isMobileWallet: Effect.succeed(false),
           })
         ),
@@ -870,6 +875,40 @@ describe("WalletService acquisition", () => {
           expect(yield* modal.connectOpen.current).toBe(true);
         }).pipe(Effect.provide(layer));
       })
+  );
+
+  it.effect("starts enabled networks and the deep-linked yield together", () =>
+    Effect.gen(function* () {
+      const opportunity = yieldApiYieldFixture();
+      const started = new Set<string>();
+      const first = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const hold = (request: string) =>
+        Effect.gen(function* () {
+          started.add(request);
+          yield* Deferred.succeed(first, undefined);
+          yield* Deferred.await(release);
+        });
+      const controller = makeEvmController({});
+      const layer = makeWalletServiceLayer({
+        href: `https://widget.test/?yieldId=${opportunity.id}`,
+        enabledNetworks: hold("networks").pipe(
+          Effect.as(new Set<WalletNetwork>(["ethereum"]))
+        ),
+        getOpportunity: (id) => hold(id).pipe(Effect.as(opportunity)),
+        wagmi: servingWagmi(controller, observeConfig(controller.wagmiConfig)),
+      });
+
+      const acquisition = yield* Effect.forkChild(
+        Effect.scoped(WalletService.pipe(Effect.provide(layer)))
+      );
+      yield* Effect.gen(function* () {
+        yield* Deferred.await(first);
+        yield* TestClock.adjust(0);
+        expect(started).toEqual(new Set(["networks", opportunity.id]));
+      }).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
+      yield* Fiber.join(acquisition);
+    })
   );
 
   it.effect("blocks until bootstrap and initial connection finish", () =>

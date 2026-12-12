@@ -41,6 +41,36 @@ const yieldCategoryYieldsHandler = () => {
 };
 
 describe("Renders initial page", () => {
+  it("starts Earn providers and project campaigns while wallet networks are pending", async ({
+    worker,
+  }) => {
+    const networks = Promise.withResolvers<void>();
+    const started = new Set<string>();
+    worker.use(
+      http.get(yieldApiRoute("/v1/networks"), async () => {
+        started.add("networks");
+        await networks.promise;
+        return HttpResponse.json([{ id: "ethereum" }]);
+      }),
+      // Let the usual fixtures answer both project reads.
+      http.get(yieldApiRoute("/v1/providers"), () => {
+        started.add("providers");
+      }),
+      http.get(yieldApiRoute("/v1/campaigns"), () => {
+        started.add("campaigns");
+      })
+    );
+
+    try {
+      await mountWidget();
+      await expect
+        .poll(() => started)
+        .toEqual(new Set(["networks", "providers", "campaigns"]));
+    } finally {
+      networks.resolve();
+    }
+  });
+
   it("uses category dashboard yield grouping by default with Borrow disabled", async ({
     worker,
   }) => {

@@ -73,7 +73,6 @@ const InitTokenReference = Schema.Union([
   Schema.TaggedStruct("HostKey", { key: HostTokenKey }),
   Schema.TaggedStruct("Symbol", { symbol: Schema.NonEmptyString }),
 ]);
-export type InitToken = typeof InitTokenReference.Type;
 
 const InitToken = Schema.String.pipe(
   Schema.decodeTo(

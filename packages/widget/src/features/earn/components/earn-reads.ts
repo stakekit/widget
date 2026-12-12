@@ -19,6 +19,7 @@ import type {
   ApiInputReadError,
   ApiReadError,
 } from "../../../queries/conventions.ts";
+import { earnTokenCatalog } from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
 import {
   earningCampaigns,
   liveCampaignRate,
@@ -54,6 +55,26 @@ import { earnEntryWallet, reconcileEarnEntry } from "../model/entry-owner.ts";
 
 type Result<A> = AsyncResult.AsyncResult<A, ApiInputReadError>;
 
+type Offers = AsyncResult.AsyncResult<ReadonlyArray<CatalogToken>>;
+
+export const categoryCatalogArgs = ({
+  reads,
+}: {
+  readonly reads: {
+    readonly instance: { readonly configuration: WidgetConfig };
+    readonly wallet: WalletShare;
+  };
+}) => {
+  const { configuration } = reads.instance;
+  const network = reads.wallet.connection.network;
+  return configuration.earnCategoryGrouping
+    ? configuration.yieldCategoryOrder.map((category) => ({
+        network,
+        category,
+      }))
+    : [];
+};
+
 /** What one of the validator directory's lists holds, as the page reads it. */
 type ValidatorPages = Readonly<{
   items: ReadonlyArray<EarnValidator>;
@@ -69,6 +90,8 @@ export type EarnQueryResults = Readonly<{
       result: Result<ReadonlyArray<CatalogToken>>;
     }>
   >;
+  categoryOffers: ReadonlyArray<Readonly<{ result: Offers }>>;
+  tokenOffers: Offers;
   tokenCatalog: Result<ReadonlyArray<CatalogToken>>;
   balances: Result<ReadonlyArray<TokenBalance>>;
   balancePrices: Result<Prices>;
@@ -151,6 +174,21 @@ const positionsData = identityMemo(
     toPositionsData(positions.items)
 );
 
+// A funded token offered only for display could outrank the enterable ones.
+// Compare only while offers are pending, not on every edit of the amount.
+const missingBalance = identityMemo(
+  (
+    tokens: ReadonlyArray<CatalogToken>,
+    balances: ReadonlyArray<TokenBalance>
+  ) => {
+    const listed = new Set(tokens.map(({ token }) => tokenString(token)));
+    return balances.some(
+      ({ token, amount }) =>
+        amount.isGreaterThan(0) && !listed.has(tokenString(token))
+    );
+  }
+);
+
 /**
  * The page's query results as Earn's selection observes them: positions and
  * balances as data, yields enriched with their providers and the live
@@ -159,11 +197,13 @@ const positionsData = identityMemo(
  */
 const earnObserved = ({
   configuration,
+  needsOffers,
   now,
   queries,
   scoped,
 }: {
   readonly configuration: Pick<WidgetConfig, "validatorsConfig">;
+  readonly needsOffers: boolean;
   readonly now: DateTime.Utc | null;
   readonly queries: Partial<EarnQueryResults>;
   /** Whether a wallet scope is connected: without one there is nothing to read. */
@@ -187,19 +227,37 @@ const earnObserved = ({
         : AsyncResult.success(makeEmptyPositionsData());
     },
     get categoryCatalogs() {
-      return (queries.categoryCatalogs ?? []).flatMap(({ args, result }) =>
-        args.category === null
-          ? []
-          : [
-              {
-                category: args.category,
-                result: asCatalog("earn-token-catalog")(result),
-              },
-            ]
+      return (queries.categoryCatalogs ?? []).flatMap(
+        ({ args, result }, index) =>
+          args.category === null
+            ? []
+            : [
+                {
+                  category: args.category,
+                  result: asCatalog("earn-token-catalog")(
+                    earnTokenCatalog(
+                      result,
+                      pending(queries.categoryOffers?.[index]?.result),
+                      needsOffers
+                    )
+                  ),
+                },
+              ]
       );
     },
     get tokenCatalog() {
-      return asCatalog("earn-token-catalog")(pending(queries.tokenCatalog));
+      const tokens = pending(queries.tokenCatalog);
+      const offers = pending(queries.tokenOffers);
+      const waitForRanking =
+        scoped &&
+        AsyncResult.isInitial(offers) &&
+        AsyncResult.isSuccess(tokens) &&
+        queries.balances !== undefined &&
+        AsyncResult.isSuccess(queries.balances) &&
+        missingBalance(tokens.value, queries.balances.value);
+      return asCatalog("earn-token-catalog")(
+        earnTokenCatalog(tokens, offers, needsOffers || waitForRanking)
+      );
     },
     get balances() {
       return scoped
@@ -375,11 +433,17 @@ export const resolveEarnFromQueries = (
       reads: noEarnReads,
     };
   }
+  const preferred = entry.walletScope
+    ? entry.preferredTokenYieldsPerNetwork?.[entry.walletScope.network]
+    : entry.preferredTokenYieldsPerNetwork;
   return resolveEarnSelection({
     entry,
     intent: state.intent,
     observed: earnObserved({
       configuration: input.configuration,
+      // A provisional default would become the previous selection and
+      // outrank a host preference when the display-only tokens arrive.
+      needsOffers: state.intent.seededSelection || !!preferred,
       now: input.now,
       queries: input.queries,
       scoped: entry.walletScope !== null,

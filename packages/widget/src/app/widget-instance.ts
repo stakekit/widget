@@ -12,11 +12,13 @@ import {
 } from "../features/widget-instance/index.ts";
 import { GlobalModals } from "../features/widget-shell/pages.ts";
 import { CompactLayout, DashboardLayout } from "../layouts/layouts.ts";
-import { initialRoutePath } from "../layouts/routes.ts";
+import { CompactRoute, initialRoutePath } from "../layouts/routes.ts";
+import { ProjectCampaigns } from "../queries/project-campaigns/project-campaigns.ts";
 import {
   isUnderMaintenance,
   WidgetHealth,
 } from "../queries/widget-health/widget-health.ts";
+import { YieldProviders } from "../queries/yield-provider/yield-provider.ts";
 import type { InitParams } from "../services/config/init-params.ts";
 import type { WidgetConfig } from "../services/config/widget-config-model.ts";
 import { WidgetConfigService } from "../services/config/widget-config.ts";
@@ -399,6 +401,25 @@ export const WidgetInstanceMessage = UiSchema.TaggedEnum({
   ChangedChainState: { chainState: Schema.NullOr(ChainStateSchema) },
 });
 
+const initialPath = ({
+  configuration,
+  initParams,
+}: Pick<InstanceSeed, "configuration" | "initParams">) =>
+  initialRoutePath({
+    borrowEnabled: configuration.borrowEnabled,
+    layout: configuration.layout,
+    tab: initParams.tab,
+  });
+
+// Both reads are independent of the wallet. The instance cache starts them
+// without waiting for a result, and Earn joins any fetch still in flight.
+const prefetchEarn = Subscription.make(
+  "prefetch-earn",
+  Stream.fromEffect(
+    Effect.andThen(YieldProviders.prefetch({}), ProjectCampaigns.prefetch({}))
+  ).pipe(Stream.drain)
+);
+
 /** Checks the API's health again now, from the maintenance notice. */
 export class CheckHealth extends Command.Service<CheckHealth>()(
   "@stakekit/widget/app/CheckHealth",
@@ -435,8 +456,13 @@ export const WidgetInstanceNoDeps = Html.component({
     ChangedChainState: ($, { chainState }) =>
       $.emit(InstanceEvents.ChangedChainState({ chainState })),
   },
+  subscriptions: ({ props, queries }) => [
+    !isUnderMaintenance(queries.health) &&
+      initialPath(props.seed) === CompactRoute.Earn.href() &&
+      prefetchEarn,
+  ],
   view: (h) => {
-    const { configuration, initParams, translator } = h.reads.instance;
+    const { configuration, translator } = h.reads.instance;
     const { t } = translator;
     const underMaintenance = isUnderMaintenance(h.queries.health);
     return Box(h).children(
@@ -444,11 +470,7 @@ export const WidgetInstanceNoDeps = Html.component({
         key: "wallets",
         props: {
           layout: configuration.layout,
-          initialPath: initialRoutePath({
-            borrowEnabled: configuration.borrowEnabled,
-            layout: configuration.layout,
-            tab: initParams.tab,
-          }),
+          initialPath: initialPath(h.reads.instance),
           switchRequest: h.props.switchRequest,
           underMaintenance,
         },
