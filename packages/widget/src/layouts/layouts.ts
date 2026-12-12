@@ -2,21 +2,13 @@ import { Effect, Layer, Option, Schema } from "effect";
 import { Command, Component, Router, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { MarketId } from "../domain/borrow/ids.ts";
 import { isBorrowNetwork } from "../domain/borrow/network.ts";
-import { BorrowPositionActionKey } from "../domain/borrow/position-action-key.ts";
 import {
   type WalletScopeKey,
   WalletScopeKeySchema,
 } from "../domain/wallet/wallet-scope.ts";
 import { EnterReviewIntake } from "../domain/yield-flow/enter-review-intake.ts";
-import {
-  ActivityActionPage,
-  ActivityPage,
-  DashboardActivityPage,
-} from "../features/activity/pages.ts";
-import { BorrowFlowRoute } from "../features/borrow-transaction-flow/views.ts";
-import { BorrowPage, BorrowPositionPage } from "../features/borrow/pages.ts";
+import type { BorrowFlowRoute } from "../features/borrow-transaction-flow/views.ts";
 import {
   CompactEarnPage,
   DashboardEarnPage,
@@ -33,15 +25,7 @@ import {
   type WidgetSection,
   widgetSectionOf,
 } from "../features/navigation/index.ts";
-import {
-  CompactPositionsPage,
-  DashboardManagePage,
-  PendingActionsCount,
-} from "../features/portfolio/pages.ts";
-import {
-  CompactPositionDetailsPage,
-  DashboardPositionDetailsPage,
-} from "../features/position-details/pages.ts";
+import { PendingActionsCount } from "../features/portfolio/pages.ts";
 import { trackEvent } from "../features/tracking/views.ts";
 import type { TransactionFlowTrail } from "../features/transaction-flow/views.ts";
 import {
@@ -56,10 +40,7 @@ import {
 import { WidgetInstanceKey } from "../features/widget-instance/index.ts";
 import { CompactHeader, CompactTabs } from "../features/widget-shell/pages.ts";
 import { MountAnimatedPage } from "../features/widget-shell/views.ts";
-import {
-  YieldFlow,
-  type YieldFlowRoute,
-} from "../features/yield-transaction-flow/pages.ts";
+import type { YieldFlowRoute } from "../features/yield-transaction-flow/pages.ts";
 import type { InitParams } from "../services/config/init-params.ts";
 import {
   HostWindow,
@@ -77,6 +58,25 @@ import {
   Tabs,
   WidgetFrame,
 } from "../ui/index.ts";
+import {
+  ActivityActionPage,
+  ActivityPage,
+  BorrowPage,
+  BorrowPositionPage,
+  CompactPositionDetailsPage,
+  CompactPositionsPage,
+  DashboardActivityPage,
+  DashboardManagePage,
+  DashboardPositionDetailsPage,
+  type LazyPageOptions,
+  lazyPageOptions,
+  PageRetries,
+  PageSlot,
+  PreloadTab,
+  routeLoading,
+  TabIntent,
+  YieldFlow,
+} from "./lazy-pages.ts";
 import { compactPages, dashboardPages } from "./route-tables.ts";
 import {
   CompactRoute,
@@ -272,16 +272,18 @@ const CompactMessage = UiSchema.TaggedEnum({
   EnteredEarnPage: {},
   EarnTokensReady: {},
   SelectedTab: { tab: Schema.Literals(["earn", "positions", "activity"]) },
+  ApproachedTab: TabIntent,
+  RetriedPage: { slot: PageSlot },
   PressedBack: {},
   ExitedPages: {},
   CountedPendingActions: { count: Schema.Number },
 });
 
-const tabRoutes: Readonly<Record<DetailsTab, CompactRoute>> = {
+const tabRoutes = {
   earn: CompactRoute.Earn(),
   positions: CompactRoute.Positions(),
   activity: CompactRoute.Activity(),
-};
+} as const satisfies Record<DetailsTab, CompactRoute>;
 
 /**
  * The position a route shows the page of, with the validator selection it
@@ -345,6 +347,7 @@ const yieldFlowRouteOf = (
  */
 const yieldFlowPage = <M>(
   h: Html.H<M>,
+  pageOptions: LazyPageOptions<M>,
   route: CompactRoute | DashboardRoute,
   owner: WalletScopeKey | null,
   trail: TransactionFlowTrail | null = null
@@ -357,7 +360,11 @@ const yieldFlowPage = <M>(
       ? `:${flowRoute.params.integrationId}/${flowRoute.params.balanceId}`
       : "";
   return YieldFlow(h, {
-    key: `${page}${position}`,
+    ...pageOptions(
+      `${page}${position}`,
+      "transaction_steps.page_title.steps",
+      "flow"
+    ),
     props: { route: flowRoute, owner, trail },
   });
 };
@@ -368,6 +375,7 @@ const yieldFlowPage = <M>(
  */
 const activityActionPage = <M>(
   h: Html.H<M>,
+  pageOptions: LazyPageOptions<M>,
   route: CompactRoute,
   owner: WalletScopeKey | null
 ) => {
@@ -376,7 +384,7 @@ const activityActionPage = <M>(
     case "ActivityActionSteps":
     case "ActivityActionComplete":
       return ActivityActionPage(h, {
-        key: `activity:${route.params.actionId}`,
+        ...pageOptions(`activity:${route.params.actionId}`, "activity.loading"),
         props: {
           target: { _tag: "yield", actionId: route.params.actionId },
           route,
@@ -385,7 +393,10 @@ const activityActionPage = <M>(
       });
     case "ActivityBorrowAction":
       return ActivityActionPage(h, {
-        key: `activity-borrow:${route.params.actionId}`,
+        ...pageOptions(
+          `activity-borrow:${route.params.actionId}`,
+          "activity.loading"
+        ),
         props: {
           target: { _tag: "borrow", actionId: route.params.actionId },
           route: null,
@@ -411,6 +422,7 @@ export const CompactLayoutNoDeps = Html.component({
   model: Schema.Struct({
     route: CompactRoute,
     scroll: ScrollReset,
+    retries: PageRetries,
     /** The tab page that mounted with the Widget and drops in slowly. */
     firstTab: Schema.NullOr(Schema.String),
     /** The Earn token catalog settled, so the other tabs may warm. */
@@ -447,6 +459,7 @@ export const CompactLayoutNoDeps = Html.component({
     return {
       route,
       scroll: "idle",
+      retries: { page: false, flow: false },
       firstTab: route._tag,
       earnTokensReady: false,
       pendingActionsCount: 0,
@@ -517,6 +530,12 @@ export const CompactLayoutNoDeps = Html.component({
     EnteredEarnPage: ($) =>
       $.send(MountAnimationKey, completedMountAnimationStep("earnPage")),
     EarnTokensReady: ($) => $.evolve({ earnTokensReady: true }),
+    ApproachedTab: ($, { tab }) =>
+      $.run(PreloadTab.make({ tab, layout: "Compact" }).pipe(Command.asNoop)),
+    RetriedPage: ($, { slot }) =>
+      $.evolve({
+        retries: { ...$.model.retries, [slot]: !$.model.retries[slot] },
+      }),
     SelectedTab: ($, { tab }) =>
       $.run(trackEvent("Tab clicked", { selected: tab })).run(
         Router.push(CompactRoute, tabRoutes[tab]).pipe(Command.asNoop)
@@ -544,6 +563,7 @@ export const CompactLayoutNoDeps = Html.component({
     Router.subscription(CompactRoute, model.route, (route) =>
       CompactMessage.ChangedRoute({ route })
     ),
+    routeLoading("Compact", model.route._tag),
     ...tabWarming({
       borrowEnabled: false,
       scope: props.walletScope ?? undefined,
@@ -552,9 +572,12 @@ export const CompactLayoutNoDeps = Html.component({
       landing: tabPrefetchLanding(CompactRoute.printPath(model.route)),
     }),
   ],
-  view: (h, { route, firstTab, pendingActionsCount, pageRoutes }) => {
+  view: (h, { route, firstTab, pendingActionsCount, pageRoutes, retries }) => {
     const { mountAnimation, instance, wallet } = h.reads;
     const { configuration, translator } = instance;
+    const pageOptions = lazyPageOptions(h, translator, retries, (slot) =>
+      CompactMessage.RetriedPage({ slot })
+    );
     const tab = detailsTabOf(route._tag);
     const tabPage = (shown: CompactRoute, selected: DetailsTab) => {
       const first =
@@ -573,9 +596,14 @@ export const CompactLayoutNoDeps = Html.component({
               })
             : null,
           selected === "positions"
-            ? CompactPositionsPage(h, { key: "positions" })
+            ? CompactPositionsPage(
+                h,
+                pageOptions("positions", "positions.loading")
+              )
             : null,
-          selected === "activity" ? ActivityPage(h, { key: "activity" }) : null
+          selected === "activity"
+            ? ActivityPage(h, pageOptions("activity", "activity.loading"))
+            : null
         );
     };
     const tabsPage = (shown: CompactRoute) => {
@@ -595,6 +623,10 @@ export const CompactLayoutNoDeps = Html.component({
             pendingActionsCount,
             onSelect: (selected) =>
               CompactMessage.SelectedTab({ tab: selected }),
+            onIntent: (target) =>
+              target === "earn"
+                ? undefined
+                : CompactMessage.ApproachedTab({ tab: tabRoutes[target]._tag }),
             page: tabPage(shown, shownTab),
           }),
         ]
@@ -605,7 +637,10 @@ export const CompactLayoutNoDeps = Html.component({
       return (
         position !== null &&
         CompactPositionDetailsPage(h, {
-          key: `position:${position.integrationId}/${position.balanceId}`,
+          ...pageOptions(
+            `position:${position.integrationId}/${position.balanceId}`,
+            "split_view.details"
+          ),
           props: position,
         })
       );
@@ -653,10 +688,10 @@ export const CompactLayoutNoDeps = Html.component({
           case "flow:PositionStake":
           case "flow:PositionExit":
           case "flow:PositionManage":
-            return yieldFlowPage(h, shown, owner);
+            return yieldFlowPage(h, pageOptions, shown, owner);
           case "flow:YieldActionContinuation":
           case "activity-borrow-action":
-            return activityActionPage(h, shown, owner);
+            return activityActionPage(h, pageOptions, shown, owner);
           default:
             return null;
         }
@@ -693,12 +728,12 @@ const tabLabelKeys = {
 } as const satisfies Record<DashboardTab, string>;
 
 /** Where a section's tab leads. */
-const sectionRoutes: Readonly<Record<WidgetSection, DashboardRoute>> = {
+const sectionRoutes = {
   earn: DashboardRoute.Earn(),
   borrow: DashboardRoute.Borrow(),
   manage: DashboardRoute.Positions(),
   activity: DashboardRoute.Activity(),
-};
+} as const satisfies Record<WidgetSection, DashboardRoute>;
 
 const isSection = (tab: DashboardTab): tab is WidgetSection =>
   Object.hasOwn(sectionRoutes, tab);
@@ -714,6 +749,8 @@ const DashboardMessage = UiSchema.TaggedEnum({
   RevealedFrame: {},
   ExitedPages: {},
   SelectedTab: { tab: DashboardTab },
+  ApproachedTab: TabIntent,
+  RetriedPage: { slot: PageSlot },
   ResolvedCategories: { categories: Categories },
   CountedPendingActions: { count: Schema.Number },
   EarnTokensReady: {},
@@ -740,6 +777,7 @@ type DashboardPage = View.Input<
  */
 const dashboardPositionPage = (
   h: Html.H<DashboardMessage>,
+  pageOptions: LazyPageOptions<DashboardMessage>,
   route: DashboardRoute,
   owner: WalletScopeKey | null
 ) => {
@@ -747,10 +785,13 @@ const dashboardPositionPage = (
   return (
     position !== null &&
     DashboardPositionDetailsPage(h, {
-      key: `position:${position.integrationId}/${position.balanceId}`,
+      ...pageOptions(
+        `position:${position.integrationId}/${position.balanceId}`,
+        "split_view.details"
+      ),
       props: position,
       slots: {
-        flow: yieldFlowPage(h, route, owner),
+        flow: yieldFlowPage(h, pageOptions, route, owner),
       },
     })
   );
@@ -763,6 +804,7 @@ const dashboardPositionPage = (
  */
 const dashboardEarnPage = (
   h: Html.H<DashboardMessage>,
+  pageOptions: LazyPageOptions<DashboardMessage>,
   {
     route,
     owner,
@@ -786,7 +828,7 @@ const dashboardEarnPage = (
     : SplitView(h, {
         secondaryLabel: detailsLabel,
         primary: Stack(h, { gap: 8, grow: true }).children(
-          yieldFlowPage(h, route, owner, trail)
+          yieldFlowPage(h, pageOptions, route, owner, trail)
         ),
         secondary: EarnFlowDetails(h, {
           key: "flow-details",
@@ -800,6 +842,7 @@ const dashboardEarnPage = (
  */
 const dashboardActivityPage = (
   h: Html.H<DashboardMessage>,
+  pageOptions: LazyPageOptions<DashboardMessage>,
   route: DashboardRoute,
   owner: WalletScopeKey | null
 ) => {
@@ -822,22 +865,15 @@ const dashboardActivityPage = (
     }
   })();
   return DashboardActivityPage(h, {
-    key: "activity",
+    ...pageOptions("activity", "activity.loading"),
     props: { action, owner, trail: "tabs.activity" },
   });
 };
 
-const BorrowPositionParams = Schema.Struct({
-  marketId: MarketId,
-  actionId: Schema.NullOr(BorrowPositionActionKey),
-  /** The route of the position's Borrow flow, which its page draws. */
-  flow: Schema.NullOr(BorrowFlowRoute),
-});
-
 /** A market position route's params; `null` for any other route. */
 const borrowPositionParamsOf = (
   route: DashboardRoute
-): typeof BorrowPositionParams.Type | null => {
+): Component.Props<typeof BorrowPositionPage> | null => {
   switch (route._tag) {
     case "BorrowPosition":
       return { marketId: route.params.marketId, actionId: null, flow: null };
@@ -895,6 +931,7 @@ export const DashboardLayoutNoDeps = Html.component({
   model: Schema.Struct({
     route: DashboardRoute,
     scroll: ScrollReset,
+    retries: PageRetries,
     /**
      * The route each page on screen draws, by page key: the current page's
      * is the route; a leaving page keeps the route it left, so it draws what
@@ -937,6 +974,7 @@ export const DashboardLayoutNoDeps = Html.component({
     return {
       route,
       scroll: "idle" as const,
+      retries: { page: false, flow: false },
       pageRoutes: { [dashboardPageKey(route, 0)]: route },
       walletOwner: null,
       categories: { available: [], selected: null },
@@ -1035,6 +1073,12 @@ export const DashboardLayoutNoDeps = Html.component({
             .run(ScrollToTop.make().pipe(Command.asNoop))
         : left;
     },
+    ApproachedTab: ($, { tab }) =>
+      $.run(PreloadTab.make({ tab, layout: "Dashboard" }).pipe(Command.asNoop)),
+    RetriedPage: ($, { slot }) =>
+      $.evolve({
+        retries: { ...$.model.retries, [slot]: !$.model.retries[slot] },
+      }),
     SelectedTab: ($, { tab }) =>
       $.run(trackEvent("Tab clicked", { selected: tab })).run(
         Router.push(
@@ -1067,6 +1111,7 @@ export const DashboardLayoutNoDeps = Html.component({
     Router.subscription(DashboardRoute, model.route, (route) =>
       DashboardMessage.ChangedRoute({ route })
     ),
+    routeLoading("Dashboard", model.route._tag),
     ...tabWarming({
       borrowEnabled: props.borrowEnabled,
       scope: props.walletScope ?? undefined,
@@ -1082,6 +1127,9 @@ export const DashboardLayoutNoDeps = Html.component({
     const { mountAnimation, instance, wallet } = h.reads;
     const { configuration, translator } = instance;
     const { t } = translator;
+    const pageOptions = lazyPageOptions(h, translator, model.retries, (slot) =>
+      DashboardMessage.RetriedPage({ slot })
+    );
     const owner = h.props.walletScope;
     const section = widgetSectionOf(route._tag);
     const grouping = configuration.earnCategoryGrouping;
@@ -1125,6 +1173,12 @@ export const DashboardLayoutNoDeps = Html.component({
             tabs,
             value: selectedTab,
             onChange: (tab) => DashboardMessage.SelectedTab({ tab }),
+            onIntent: (tab) => {
+              if (!isSection(tab) || tab === "earn") return undefined;
+              return DashboardMessage.ApproachedTab({
+                tab: sectionRoutes[tab]._tag,
+              });
+            },
             label: t("shared.widget_sections"),
             trailing: dashboardHeader(
               h,
@@ -1158,7 +1212,7 @@ export const DashboardLayoutNoDeps = Html.component({
       drawPage: (key): DashboardPage => {
         const shown = pageRoutes[key] ?? route;
         if (key.startsWith("earn:")) {
-          return dashboardEarnPage(h, {
+          return dashboardEarnPage(h, pageOptions, {
             route: shown,
             owner,
             intake: model.earnFlowIntake,
@@ -1169,21 +1223,30 @@ export const DashboardLayoutNoDeps = Html.component({
         const borrowPosition = borrowPositionParamsOf(shown);
         switch (key) {
           case "manage":
-            return DashboardManagePage(h, { key: "manage" });
+            return DashboardManagePage(
+              h,
+              pageOptions("manage", "positions.loading")
+            );
           case "activity":
-            return dashboardActivityPage(h, shown, owner);
+            return dashboardActivityPage(h, pageOptions, shown, owner);
           case "borrow":
             return BorrowPage(h, {
-              flow: borrowEntryFlowOf(shown),
-              onMarketsReady: DashboardMessage.BorrowMarketsReady(),
+              ...pageOptions("borrow-page", "tabs.borrow"),
+              props: { flow: borrowEntryFlowOf(shown) },
+              onEmit: {
+                MarketsReady: () => DashboardMessage.BorrowMarketsReady(),
+              },
             });
           case "position-details":
-            return dashboardPositionPage(h, shown, owner);
+            return dashboardPositionPage(h, pageOptions, shown, owner);
           case "borrow-position":
             return (
               borrowPosition !== null &&
               BorrowPositionPage(h, {
-                key: `borrow-position:${borrowPosition.marketId}`,
+                ...pageOptions(
+                  `borrow-position:${borrowPosition.marketId}`,
+                  "split_view.details"
+                ),
                 props: borrowPosition,
               })
             );

@@ -151,6 +151,7 @@ export const Tabs = <M, const T extends string, R = never>(
     tabs,
     value,
     onChange,
+    onIntent,
     label,
     content,
     trailing,
@@ -160,6 +161,8 @@ export const Tabs = <M, const T extends string, R = never>(
     tabs: ReadonlyArray<TabOption<T>>;
     value: NoInfer<T>;
     onChange: (value: T) => M;
+    /** A pointer or keyboard focus reached an available, unselected tab. */
+    onIntent?: (value: T) => M | undefined;
     /** Names the tab list. */
     label: string;
     /** The selected tab's content, in a panel the selected tab controls. */
@@ -212,6 +215,19 @@ export const Tabs = <M, const T extends string, R = never>(
                   .tab({ element: h.button, value: tab.value })
                   .attr("data-testid", tab.testId)
                   .pipe(
+                    (button) => {
+                      if (
+                        onIntent === undefined ||
+                        tab.disabled ||
+                        tab.value === value
+                      )
+                        return button;
+                      // The kit uses focus for roving tab stops; leave it intact.
+                      const intent = () => onIntent(tab.value);
+                      return button
+                        .on("pointerenter", intent)
+                        .on("focusin", intent);
+                    },
                     sx([
                       styles.tab,
                       hitAreaStyles.coarse,

@@ -1,0 +1,169 @@
+import { Effect, Schema, Stream } from "effect";
+import { Command, Component, Subscription, type View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+import {
+  loadBorrowPage,
+  loadBorrowPositionPage,
+} from "../features/borrow/pages.ts";
+import {
+  loadCompactPositionsPage,
+  loadDashboardManagePage,
+} from "../features/portfolio/pages.ts";
+import type { Translator } from "../services/translation/widget-translation.ts";
+import { ErrorState, Spinner, Stack } from "../ui/index.ts";
+import { dashboardPages } from "./route-tables.ts";
+import type { DashboardRoute } from "./routes.ts";
+
+// Only the module is shared. A page still mounts in its own place in the
+// transition, under its original key, with the latest props and slots.
+export const CompactPositionsPage = Component.lazy(
+  "PositionsPage",
+  loadCompactPositionsPage
+);
+export const DashboardManagePage = Component.lazy(
+  "PositionsPage",
+  loadDashboardManagePage
+);
+export const BorrowPage = Component.lazy("BorrowEntryPage", loadBorrowPage);
+export const BorrowPositionPage = Component.lazy(
+  "BorrowPositionPage",
+  loadBorrowPositionPage
+);
+export const ActivityPage = Component.lazy("ActivityPage", () =>
+  import("../features/activity/pages.ts").then((module) => module.ActivityPage)
+);
+export const ActivityActionPage = Component.lazy("ActivityActionPage", () =>
+  import("../features/activity/pages.ts").then(
+    (module) => module.ActivityActionPage
+  )
+);
+export const DashboardActivityPage = Component.lazy(
+  "DashboardActivityPage",
+  () =>
+    import("../features/activity/pages.ts").then(
+      (module) => module.DashboardActivityPage
+    )
+);
+export const CompactPositionDetailsPage = Component.lazy(
+  "PositionDetailsPage",
+  () =>
+    import("../features/position-details/pages.ts").then(
+      (module) => module.CompactPositionDetailsPage
+    )
+);
+export const DashboardPositionDetailsPage = Component.lazy(
+  "PositionDetailsPage",
+  () =>
+    import("../features/position-details/pages.ts").then(
+      (module) => module.DashboardPositionDetailsPage
+    )
+);
+export const YieldFlow = Component.lazy("YieldFlow", () =>
+  import("../features/yield-transaction-flow/pages.ts").then(
+    (module) => module.YieldFlow
+  )
+);
+
+export const TabIntent = {
+  tab: Schema.Literals(["Positions", "Activity", "Borrow"]),
+};
+
+// Component.lazy coalesces concurrent calls. preload settles even on a failed
+// import; the page handles that failure, never the tab the user is still on.
+const preload = (page: Component.Lazy.Any) => Effect.promise(page.preload);
+
+/** The Dashboard table distinguishes each section, even where Compact
+ * groups several of them under one transition key. */
+const preloadRoute = (
+  layout: "Compact" | "Dashboard",
+  tag: Exclude<DashboardRoute["_tag"], "Earn">
+) => {
+  const compact = layout === "Compact";
+  switch (dashboardPages[tag]) {
+    case "earn":
+      return preload(YieldFlow);
+    case "manage":
+      return preload(compact ? CompactPositionsPage : DashboardManagePage);
+    case "activity":
+      if (!compact) return preload(DashboardActivityPage);
+      return preload(tag === "Activity" ? ActivityPage : ActivityActionPage);
+    case "borrow":
+      return preload(BorrowPage);
+    case "borrow-position":
+      return preload(BorrowPositionPage);
+    case "position-details":
+      if (tag === "PositionDetails") {
+        return preload(
+          compact ? CompactPositionDetailsPage : DashboardPositionDetailsPage
+        );
+      }
+      if (compact) return preload(YieldFlow);
+      // A direct link can need both the position and its flow.
+      return Effect.all(
+        [preload(DashboardPositionDetailsPage), preload(YieldFlow)],
+        {
+          concurrency: "unbounded",
+          discard: true,
+        }
+      );
+  }
+};
+
+export const PreloadTab = Command.make(
+  "PreloadTab",
+  { args: { ...TabIntent, layout: Schema.Literals(["Compact", "Dashboard"]) } },
+  ({ layout, tab }) => preloadRoute(layout, tab)
+);
+
+/** Import an accepted route while the previous page plays its exit. */
+export const routeLoading = (
+  layout: "Compact" | "Dashboard",
+  tag: DashboardRoute["_tag"]
+) =>
+  tag !== "Earn" &&
+  Subscription.make("route-page", tag, (target) =>
+    Stream.fromEffect(preloadRoute(layout, target)).pipe(Stream.drain)
+  );
+
+// Retrying a flow in a position's slot must not remount the position itself.
+export const PageSlot = Schema.Literals(["page", "flow"]);
+export const PageRetries = Schema.Record(PageSlot, Schema.Boolean);
+
+export type LazyPageOptions<M> = (
+  key: string,
+  label:
+    | "positions.loading"
+    | "activity.loading"
+    | "tabs.borrow"
+    | "split_view.details"
+    | "transaction_steps.page_title.steps",
+  slot?: typeof PageSlot.Type
+) => Readonly<{
+  key: string;
+  fallback: (result: Component.Lazy.Result) => View.Content<M>;
+}>;
+
+export const lazyPageOptions =
+  <M>(
+    h: Html.H<M>,
+    { t }: Translator,
+    retries: typeof PageRetries.Type,
+    onRetry: (slot: typeof PageSlot.Type) => M
+  ): LazyPageOptions<M> =>
+  (key, label, slot = "page") => ({
+    // A new child retries a failed import or a failed child. Never change the
+    // key on a successful load or between Review, Steps and Complete.
+    key: retries[slot] ? `${key}:retry` : key,
+    fallback: (result: Component.Lazy.Result) =>
+      result._tag === "Initial"
+        ? Stack(h, { grow: true, align: "center", justify: "center" })
+            .attr("aria-busy", "true")
+            .children(Spinner(h, { label: t(label), tone: "muted" }))
+        : ErrorState(h, {
+            fill: true,
+            title: t("shared.something_went_wrong"),
+            body: t("shared.load_failed_description"),
+            action: { label: t("shared.retry"), onPress: onRetry(slot) },
+          }),
+  });

@@ -1,2 +1,6 @@
 export { BorrowPositionEntry } from "./components/position-entry.ts";
-export { BorrowPositionPage } from "./components/position-page.ts";
+
+export const loadBorrowPositionPage = () =>
+  import("./components/position-page.ts").then(
+    (module) => module.BorrowPositionPage
+  );

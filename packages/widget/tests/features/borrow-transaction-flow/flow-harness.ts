@@ -23,7 +23,7 @@ import { TokenBalancesResponse } from "../../../src/domain/finance/models.ts";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { BorrowFlowRoute } from "../../../src/features/borrow-transaction-flow/components/borrow-flow.ts";
 import { BorrowEntry } from "../../../src/features/borrow/borrow-entry/components/borrow-entry.ts";
-import { BorrowPage } from "../../../src/features/borrow/borrow-entry/components/borrow.ts";
+import { BorrowEntryPage } from "../../../src/features/borrow/borrow-entry/components/borrow-page.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
 import { WalletHeader, WalletKey } from "../../../src/features/wallet/views.ts";
@@ -172,8 +172,9 @@ const app = (account: boolean) =>
           view: () =>
             route._tag === "BorrowPosition"
               ? h.p.children("Another page")
-              : BorrowPage(h, {
-                  flow: route._tag === "Borrow" ? null : route,
+              : BorrowEntryPage(h, {
+                  key: "borrow-page",
+                  props: { flow: route._tag === "Borrow" ? null : route },
                 }),
         })
       ),

@@ -16,12 +16,14 @@ export const CompactTabs = <M, R = never>(
     selected,
     pendingActionsCount,
     onSelect,
+    onIntent,
     page,
   }: Readonly<{
     translator: Translator;
     selected: DetailsTab;
     pendingActionsCount: number;
     onSelect: (tab: DetailsTab) => M;
+    onIntent: (tab: DetailsTab) => M | undefined;
     page: View.Input<M, R>;
   }>
 ) =>
@@ -40,6 +42,7 @@ export const CompactTabs = <M, R = never>(
     ],
     value: selected,
     onChange: onSelect,
+    onIntent,
     label: t("shared.widget_sections"),
     content: page,
   });
