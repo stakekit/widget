@@ -11,6 +11,7 @@ import {
   YieldId,
 } from "../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
 import {
   appendTransactionWorkflowBatch,
   getNextTransactionWorkflowStage,
@@ -20,21 +21,20 @@ import {
   validateTransactionWorkflowInput,
 } from "../../../src/services/transaction-workflow/internal/model.ts";
 import {
-  BorrowTransactionWorkflowInput,
   getCurrentTransactionWorkflowTransaction,
-  getTransactionSignCustomMessage,
-  getTransactionStepProgress,
   isTransactionWorkflowLeaveGuarded,
-  isTransactionWorkflowSent,
+  type TransactionWorkflowState,
+} from "../../../src/services/transaction-workflow/internal/state.ts";
+import {
+  BorrowTransactionWorkflowInput,
+  getTransactionSignCustomMessage,
   makeTransactionSignError,
-  projectTransactionWorkflowTransactions,
   TransactionAdvanceError,
   TransactionConfirmationError,
   type TransactionPhaseProgress,
   type TransactionPhaseStatus,
   TransactionSignError,
   TransactionSubmissionError,
-  type TransactionWorkflowState,
   YieldTransactionWorkflowInput,
 } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
@@ -441,9 +441,13 @@ describe("transaction workflow model", () => {
         yieldId,
       })
     ).context;
-    const [current, waiting] = context.batches[0]?.transactions ?? [];
-    if (!current || !waiting) throw new Error("Expected two transactions.");
-    const done = { ...current, meta: { ...current.meta, done: true } };
+    const firstDone = updateCurrentTransactionWorkflowTransaction({
+      context,
+      update: (current) => ({
+        ...current,
+        meta: { ...current.meta, done: true },
+      }),
+    });
     const common = {
       batchId: "yield",
       message: "failed",
@@ -512,36 +516,33 @@ describe("transaction workflow model", () => {
     it.each(
       states.map(([state, expected]) => [state._tag, state, expected] as const)
     )("projects the current transaction in %s", (_tag, state, expected) => {
-      expect(getTransactionStepProgress(state, current)).toEqual({
-        disabled: false,
-        phases: expected,
-      });
+      expect(
+        projectTransactionExecution(state).transactions[0]?.phases
+      ).toEqual(expected);
     });
 
     it("keeps transactions other than the current one idle or done", () => {
       for (const [state] of states) {
-        expect(getTransactionStepProgress(state, waiting)).toEqual({
-          disabled: false,
-          phases: phases("idle", "idle", "idle"),
-        });
-        expect(getTransactionStepProgress(state, done)).toEqual({
-          disabled: false,
-          phases: phases("done", "done", "done"),
-        });
+        expect(
+          projectTransactionExecution(state).transactions[1]?.phases
+        ).toEqual(phases("idle", "idle", "idle"));
+        expect(
+          projectTransactionExecution({ ...state, context: firstDone })
+            .transactions[0]?.phases
+        ).toEqual(phases("done", "done", "done"));
       }
     });
 
     it("marks every transaction of a Disabled workflow as disabled", () => {
-      const disabled: TransactionWorkflowState = { _tag: "Disabled", context };
-
-      expect(getTransactionStepProgress(disabled, current)).toEqual({
-        disabled: true,
-        phases: phases("idle", "idle", "idle"),
+      const disabled = projectTransactionExecution({
+        _tag: "Disabled",
+        context: firstDone,
       });
-      expect(getTransactionStepProgress(disabled, done)).toEqual({
-        disabled: true,
-        phases: phases("done", "done", "done"),
-      });
+      expect(disabled.phase).toBe("disabled");
+      expect(disabled.transactions.map(({ phases }) => phases)).toEqual([
+        phases("done", "done", "done"),
+        phases("idle", "idle", "idle"),
+      ]);
 
       const settled = initializeTransactionWorkflow(
         new YieldTransactionWorkflowInput({
@@ -551,14 +552,11 @@ describe("transaction workflow model", () => {
           yieldId,
         })
       );
-      const [confirmed] = settled.context.batches[0]?.transactions ?? [];
-      if (!confirmed) throw new Error("Expected one transaction.");
-
-      expect(settled._tag).toBe("Disabled");
-      expect(getTransactionStepProgress(settled, confirmed)).toEqual({
-        disabled: true,
-        phases: phases("done", "done", "done"),
-      });
+      const execution = projectTransactionExecution(settled);
+      expect(execution.phase).toBe("disabled");
+      expect(execution.transactions[0]?.phases).toEqual(
+        phases("done", "done", "done")
+      );
     });
   });
 
@@ -576,15 +574,13 @@ describe("transaction workflow model", () => {
         })
       );
     const sentFlags = (state: TransactionWorkflowState) =>
-      projectTransactionWorkflowTransactions(state).map(({ sent }) => sent);
+      projectTransactionExecution(state).transactions.map(({ sent }) => sent);
 
     it("counts nothing sent before the first broadcast", () => {
       const state = makeState("CREATED");
 
       expect(sentFlags(state)).toEqual([false, false]);
-      expect(
-        isTransactionWorkflowSent(projectTransactionWorkflowTransactions(state))
-      ).toBe(false);
+      expect(projectTransactionExecution(state).sent).toBe(false);
     });
 
     it("counts the transaction being broadcast as sent", () => {
@@ -597,10 +593,9 @@ describe("transaction workflow model", () => {
       const state = makeState("BROADCASTED");
 
       expect(
-        projectTransactionWorkflowTransactions(state).map(({ hash, sent }) => [
-          hash,
-          sent,
-        ])
+        projectTransactionExecution(state).transactions.map(
+          ({ hash, sent }) => [hash, sent]
+        )
       ).toEqual([
         [null, true],
         [null, false],

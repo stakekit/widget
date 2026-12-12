@@ -10,9 +10,9 @@ import { WidgetInstanceState } from "../../../../src/app/widget-instance.ts";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import { UtcDateTimeFromString } from "../../../../src/domain/finance/scalars.ts";
 import type { HistoryPeriod } from "../../../../src/domain/portfolio/models.ts";
+import { CampaignDetailsRequest } from "../../../../src/features/campaigns/pages.ts";
 import { EarnDetails } from "../../../../src/features/earn/components/earn-details.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
-import { CampaignDetailsRequest } from "../../../../src/layouts/shell-owners.ts";
 import { ProjectCampaigns } from "../../../../src/queries/project-campaigns/project-campaigns.ts";
 import {
   YieldRewardRateHistory,

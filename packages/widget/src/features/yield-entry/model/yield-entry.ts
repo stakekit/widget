@@ -86,16 +86,17 @@ export type YieldEntryContext = Readonly<{
       typeof WalletCampaignRewardsPage.Type,
       ApiReadError
     >;
-    revealed?: AsyncResult.AsyncResult<RevealedBalances, never>;
-    entryPrices?: AsyncResult.AsyncResult<Prices, ApiInputReadError>;
-    feeSimulation?: AsyncResult.AsyncResult<
-      ActionSimulation,
-      ApiInputReadError
-    >;
-    reserveSimulation?: AsyncResult.AsyncResult<
-      ActionSimulation,
-      ApiInputReadError
-    >;
+    /** A query accessor is undefined while its arguments are being resolved. */
+    revealed?: AsyncResult.AsyncResult<RevealedBalances, never> | undefined;
+    entryPrices?:
+      | AsyncResult.AsyncResult<Prices, ApiInputReadError>
+      | undefined;
+    feeSimulation?:
+      | AsyncResult.AsyncResult<ActionSimulation, ApiInputReadError>
+      | undefined;
+    reserveSimulation?:
+      | AsyncResult.AsyncResult<ActionSimulation, ApiInputReadError>
+      | undefined;
   }>;
 }>;
 

@@ -13,17 +13,17 @@ import { Prices } from "../../../../src/domain/finance/prices.ts";
 import { Token } from "../../../../src/domain/token/token.ts";
 import { WalletScopeKey } from "../../../../src/domain/wallet/wallet-scope.ts";
 import type { EnterReviewIntake } from "../../../../src/domain/yield-flow/enter-review-intake.ts";
+import { EarnEntryKey } from "../../../../src/features/earn/components/earn-entry-key.ts";
+import { EarnPageMessage as Msg } from "../../../../src/features/earn/components/earn-message.ts";
 import {
   EarnPageNoDeps as Page,
   EarnPageEvents,
-  EarnPageMessage as Msg,
 } from "../../../../src/features/earn/components/earn-page.ts";
 import type { EarnEntryIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import {
   reconcileEarnEntry,
   withEarnIntent,
 } from "../../../../src/features/earn/model/entry-owner.ts";
-import { EarnEntryKey } from "../../../../src/features/earn/views.ts";
 import { MountAnimationKey } from "../../../../src/features/mount-animation/index.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";

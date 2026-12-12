@@ -1,9 +1,3 @@
-/**
- * A Borrow flow's Complete (ported from the old package's
- * `borrow-flow-settled-position.test.ts` and Complete's cases): Review's
- * estimate until the positions are read after the action, then the settled
- * position and where Done leads.
- */
 import { describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Component } from "effect/ui";
@@ -18,6 +12,13 @@ import {
 } from "../../../src/features/borrow-transaction-flow/components/complete-page.ts";
 import type { BorrowFlowIntake } from "../../../src/features/borrow-transaction-flow/model/session.ts";
 import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
+/**
+ * A Borrow flow's Complete (ported from the old package's
+ * `borrow-flow-settled-position.test.ts` and Complete's cases): Review's
+ * estimate until the positions are read after the action, then the settled
+ * position and where Done leads.
+ */
+import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
 import { initializeTransactionWorkflow } from "../../../src/services/transaction-workflow/internal/model.ts";
 import { BorrowTransactionWorkflowInput } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
@@ -61,7 +62,7 @@ const newBorrow: BorrowFlowIntake = {
 };
 
 /** The action's Execution, completed with its transaction sent. */
-const completed = {
+const completed = projectTransactionExecution({
   ...initializeTransactionWorkflow(
     new BorrowTransactionWorkflowInput({
       action: borrowAction(),
@@ -69,7 +70,7 @@ const completed = {
     })
   ),
   _tag: "Completed" as const,
-};
+});
 
 /** $1,000 of WETH behind $400 of USDC debt in the market. */
 const account = makeBorrowAccountSnapshot({

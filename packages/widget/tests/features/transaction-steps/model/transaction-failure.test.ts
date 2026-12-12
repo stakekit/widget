@@ -5,6 +5,7 @@ import {
   describeTransactionFailure,
   getTransactionStepState,
 } from "../../../../src/features/transaction-steps/index.ts";
+import { projectTransactionFailure } from "../../../../src/services/transaction-workflow/internal/execution.ts";
 import {
   makeTransactionSignError,
   TransactionAdvanceError,
@@ -68,7 +69,9 @@ describe("Transaction failure copy", () => {
       }),
     ],
   ])("reads %s as cancelled, not failed", (_, error) => {
-    expect(describeTransactionFailure(t, error)).toEqual({
+    expect(
+      describeTransactionFailure(t, projectTransactionFailure(error))
+    ).toEqual({
       cancelled: true,
       detail: null,
       message: "Nothing was sent. Try again when you're ready.",
@@ -88,7 +91,9 @@ describe("Transaction failure copy", () => {
       operation: "transaction",
     });
 
-    expect(describeTransactionFailure(t, error)).toEqual({
+    expect(
+      describeTransactionFailure(t, projectTransactionFailure(error))
+    ).toEqual({
       cancelled: false,
       detail: "Playground: scripted wallet failure",
       message: "Your wallet couldn't complete the request. Try again.",
@@ -109,7 +114,9 @@ describe("Transaction failure copy", () => {
     expect(
       describeTransactionFailure(
         t,
-        signError({ _tag: "WalletUnavailable", detail })
+        projectTransactionFailure(
+          signError({ _tag: "WalletUnavailable", detail })
+        )
       )
     ).toEqual({ cancelled: false, detail: null, message });
   });
@@ -118,9 +125,11 @@ describe("Transaction failure copy", () => {
     expect(
       describeTransactionFailure(
         t,
-        confirmationError(
-          "Failed",
-          "execution reverted: insufficient allowance"
+        projectTransactionFailure(
+          confirmationError(
+            "Failed",
+            "execution reverted: insufficient allowance"
+          )
         )
       )
     ).toEqual({
@@ -136,7 +145,9 @@ describe("Transaction failure copy", () => {
     expect(
       describeTransactionFailure(
         t,
-        confirmationError("Failed", `execution reverted: ${reason}`)
+        projectTransactionFailure(
+          confirmationError("Failed", `execution reverted: ${reason}`)
+        )
       )
     ).toEqual({
       cancelled: false,
@@ -164,7 +175,9 @@ describe("Transaction failure copy", () => {
       "The next step couldn't be prepared. Try again.",
     ],
   ])("never shows the internal message: %#", (error, message) => {
-    expect(describeTransactionFailure(t, error)).toEqual({
+    expect(
+      describeTransactionFailure(t, projectTransactionFailure(error))
+    ).toEqual({
       cancelled: false,
       detail: null,
       message,

@@ -1,15 +1,9 @@
 import { Effect, Match, Queue, Ref, SubscriptionRef } from "effect";
 
 import {
-  flattenTransactionWorkflowTransactions,
-  getCurrentTransactionWorkflowBatch,
-  getCurrentTransactionWorkflowTransaction,
-  isFinalizePending,
   makeDirectTransactionLedger,
-  type TransactionWorkflowContext,
   type TransactionWorkflowInput,
   TransactionWorkflowInvariantError,
-  type TransactionWorkflowState,
 } from "../transaction-workflow-model.ts";
 import { makeAdvanceBatch } from "./advancement.ts";
 import { makeCheckApproval } from "./approval-check.ts";
@@ -23,6 +17,14 @@ import {
 } from "./model.ts";
 import { makePrepareAction } from "./preparation.ts";
 import { makePrepareAndSign, withSignedTransaction } from "./signing.ts";
+import {
+  findTransaction,
+  getCurrentTransactionWorkflowBatch,
+  getCurrentTransactionWorkflowTransaction,
+  isFinalizePending,
+  type TransactionWorkflowContext,
+  type TransactionWorkflowState,
+} from "./state.ts";
 import { makeSubmitCurrent } from "./submission.ts";
 
 export const makeTransactionWorkflowProcessor = Effect.fn(
@@ -67,7 +69,8 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     ) =>
       SubscriptionRef.set(stateRef, state).pipe(
         Effect.andThen(
-          flattenTransactionWorkflowTransactions(state.context).some(
+          findTransaction(
+            state.context,
             (transaction) => transaction.meta.done
           ) ||
             (state.context.domain._tag === "Borrow" &&
@@ -274,9 +277,11 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
                           ...result.context,
                           finalize: {
                             done: false,
-                            position: flattenTransactionWorkflowTransactions(
-                              result.context
-                            ).length,
+                            position: result.context.batches.reduce(
+                              (count, batch) =>
+                                count + batch.transactions.length,
+                              0
+                            ),
                           },
                         }
                       )

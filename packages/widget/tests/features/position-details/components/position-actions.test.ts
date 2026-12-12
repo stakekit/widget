@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, HashMap, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Component, Route, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
@@ -16,14 +17,13 @@ import {
 import { BalanceDataKey } from "../../../../src/domain/portfolio/positions.ts";
 import { Token, tokenString } from "../../../../src/domain/token/token.ts";
 import { EvmChainIds } from "../../../../src/domain/wallet/chain-ids.ts";
-import {
-  PositionActions,
-  PositionActionsMessage as Msg,
-} from "../../../../src/features/position-details/components/position-actions.ts";
+import { PositionActionsMessage as Msg } from "../../../../src/features/position-details/components/position-action-message.ts";
+import { PositionActions } from "../../../../src/features/position-details/components/position-actions.ts";
+import { positionDetailsSources } from "../../../../src/features/position-details/components/position-details-source.ts";
 import {
   PositionDraftKey,
   ChangedPositionDraft,
-} from "../../../../src/features/position-details/views.ts";
+} from "../../../../src/features/position-details/components/position-draft-key.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
@@ -158,7 +158,42 @@ const jailedPosition = Schema.decodeSync(EarnPosition)({
   yieldId: validatorYield.id,
 });
 
-const props: Component.Props<typeof PositionActions> = {
+type Input = Omit<Component.Props<typeof PositionActions>, "position"> & {
+  readonly now: DateTime.Utc | null;
+};
+
+/** Supply exactly the projection the page passes on each refresh. */
+const actionProps = (
+  { now, ...input }: Input,
+  integration: typeof stakingYield,
+  position: EarnPosition | null,
+  campaigns: ReadonlyArray<YieldCampaign> = [],
+  campaignRewards: Parameters<
+    typeof positionDetailsSources
+  >[0]["queries"]["campaignRewards"] = AsyncResult.initial(true)
+): Component.Props<typeof PositionActions> => ({
+  ...input,
+  position: positionDetailsSources({
+    props: input,
+    now,
+    queries: {
+      opportunity: AsyncResult.success(integration),
+      providers: AsyncResult.success(new Map()),
+      campaigns: AsyncResult.success(campaigns),
+      handles: AsyncResult.success(new Map()),
+      positions:
+        position === null
+          ? AsyncResult.initial(true)
+          : AsyncResult.success({ items: [position] }),
+      prices: AsyncResult.initial(true),
+      cancels: AsyncResult.initial(),
+      rewardsSummary: AsyncResult.initial(true),
+      campaignRewards,
+    },
+  }),
+});
+
+const props: Input = {
   integrationId: stakingYield.id,
   balanceId: "default",
   transitionTabs: false,
@@ -168,7 +203,7 @@ const props: Component.Props<typeof PositionActions> = {
   revealFailed: false,
 };
 
-const jailedProps: Component.Props<typeof PositionActions> = {
+const jailedProps: Input = {
   ...props,
   balanceId: BalanceDataKey.make(`validator::${jailed.address}`),
 };
@@ -184,23 +219,19 @@ const connectedOn = (integration: typeof stakingYield) =>
 
 /** The actions with a connected wallet, the position loaded. */
 const actions = (
-  input: Component.Props<typeof PositionActions>,
+  input: Input,
   integration: typeof stakingYield,
   position: typeof claimablePosition,
   campaigns: ReadonlyArray<YieldCampaign> = []
 ) =>
   Effect.gen(function* () {
-    const s = yield* Story.make(PositionActions, input);
+    const s = yield* Story.make(
+      PositionActions,
+      actionProps(input, integration, position, campaigns)
+    );
     return s
       .shared(WidgetInstanceKey, yield* instanceShare())
       .shared(WalletKey, connectedOn(integration))
-      .loaded("opportunity", integration)
-      .loaded("providers", new Map())
-      .loaded("campaigns", campaigns)
-      .loaded("handles", new Map())
-      .loaded("positions", { items: [position] })
-      .keepPending("prices")
-      .keepPending("rewardsSummary")
       .keepPending("tokenBalances")
       .keepPending("entryPrices");
   });
@@ -433,8 +464,7 @@ describe("PositionActions entering further", () => {
           claimablePosition,
           [campaign]
         );
-        s.keepPending("campaignRewards")
-          .loaded("tokenBalances", tenOfYieldToken)
+        s.loaded("tokenBalances", tenOfYieldToken)
           .keepPending("reserveSimulation")
           .send(Msg.SelectedAction({ action: "enter" }))
           .pipe(savedDraft)
@@ -459,7 +489,15 @@ describe("PositionActions entering further", () => {
         // The rewards list no campaign balance yet: the live balance counts.
         s.expectExact(Router.Push)
           .resolve(Router.Push, "navigated")
-          .loaded("campaignRewards", { items: [] })
+          .props(
+            actionProps(
+              { ...props, now: campaignNow },
+              stakingYield,
+              claimablePosition,
+              [campaign],
+              AsyncResult.success({ items: [] })
+            )
+          )
           .send(Msg.PressedEnter());
         assert.deepStrictEqual(stakeIntake(s)?.campaignStanding, {
           _tag: "Counted",
@@ -510,18 +548,20 @@ describe("PositionActions entering further", () => {
 
 /** The actions as a user sees them, with a connected wallet. */
 const view = (
-  input: Component.Props<typeof PositionActions>,
+  input: Input,
   integration: typeof stakingYield,
+  position: EarnPosition | null,
+  campaigns: ReadonlyArray<YieldCampaign> = [],
   host: HostInput = { apiKey: "key" }
 ) =>
   Effect.gen(function* () {
-    const s = yield* HtmlScene.make(PositionActions, input);
+    const s = yield* HtmlScene.make(
+      PositionActions,
+      actionProps(input, integration, position, campaigns)
+    );
     return s
       .shared(WidgetInstanceKey, yield* instanceShare(host))
-      .shared(WalletKey, connectedOn(integration))
-      .loaded("opportunity", integration)
-      .loaded("providers", new Map())
-      .loaded("handles", new Map());
+      .shared(WalletKey, connectedOn(integration));
   });
 
 /** A vault deposit whose shares are encrypted until their owner reveals them. */
@@ -554,11 +594,8 @@ const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 describe("PositionActions view", () => {
   it.effect("holds the actions' place while the position loads", () =>
     Effect.gen(function* () {
-      const s = yield* view(props, stakingYield);
-      s.loaded("campaigns", [])
-        .keepPending("positions")
-        .keepPending("rewardsSummary")
-        .keepPending("tokenBalances")
+      const s = yield* view(props, stakingYield, null);
+      s.keepPending("tokenBalances")
         .keepPending("entryPrices")
         .expect(Locator.testId("position-details-skeleton"))
         .toExist();
@@ -571,21 +608,16 @@ describe("PositionActions view", () => {
         ...stakingYield,
         status: { ...stakingYield.status, enter: false, exit: false },
       };
-      const s = yield* view(props, closed);
-      s.loaded("campaigns", [])
-        .loaded("positions", {
-          items: [
-            Schema.decodeSync(EarnPosition)({
-              balances: [yieldBalanceFixture({ token, type: "active" })],
-              outputTokenBalance: null,
-              yieldId: closed.id,
-            }),
-          ],
+      const s = yield* view(
+        props,
+        closed,
+        Schema.decodeSync(EarnPosition)({
+          balances: [yieldBalanceFixture({ token, type: "active" })],
+          outputTokenBalance: null,
+          yieldId: closed.id,
         })
-        .keepPending("prices")
-        .keepPending("rewardsSummary")
-        .expect(Locator.text("No actions available"))
-        .toExist();
+      );
+      s.expect(Locator.text("No actions available")).toExist();
     })
   );
 
@@ -597,12 +629,8 @@ describe("PositionActions view", () => {
           ...stakingYield,
           status: { ...stakingYield.status, enter: false },
         };
-        const s = yield* view(props, exitOnly);
-        s.loaded("campaigns", [])
-          .loaded("positions", { items: [claimablePosition] })
-          .keepPending("prices")
-          .keepPending("rewardsSummary")
-          .expect(button("Claim"))
+        const s = yield* view(props, exitOnly, claimablePosition);
+        s.expect(button("Claim"))
           .toExist()
           .expect(Locator.text("Manage position"))
           .toExist()
@@ -621,15 +649,12 @@ describe("PositionActions view", () => {
       Effect.gen(function* () {
         const s = yield* view(
           { ...props, integrationId: vault.id, revealFailed: true },
-          { ...vault, status: { ...vault.status, enter: false } }
+          { ...vault, status: { ...vault.status, enter: false } },
+          encryptedPosition
         );
-        s.loaded("campaigns", [])
-          .loaded("positions", { items: [encryptedPosition] })
-          .keepPending("prices")
-          .keepPending("rewardsSummary")
-          .expect(
-            Locator.text("Your balance is encrypted. Decrypt it to withdraw.")
-          )
+        s.expect(
+          Locator.text("Your balance is encrypted. Decrypt it to withdraw.")
+        )
           .toExist()
           .expect(Locator.text("Could not reveal the balance. Try again."))
           .toExist()
@@ -642,16 +667,16 @@ describe("PositionActions view", () => {
     "projects the active stake and its earnings, never the rewards to claim",
     () =>
       Effect.gen(function* () {
-        const s = yield* view(props, {
-          ...stakingYield,
-          rewardRate: yieldRewardRateFixture({ total: 0.05 }),
-          status: { ...stakingYield.status, enter: false },
-        });
-        s.loaded("campaigns", [])
-          .loaded("positions", { items: [claimablePosition] })
-          .keepPending("prices")
-          .keepPending("rewardsSummary")
-          .click(button("Max"))
+        const s = yield* view(
+          props,
+          {
+            ...stakingYield,
+            rewardRate: yieldRewardRateFixture({ total: 0.05 }),
+            status: { ...stakingYield.status, enter: false },
+          },
+          claimablePosition
+        );
+        s.click(button("Max"))
           .pipe(savedDraft)
           .keepPending("exitFee")
           .expectExact(TrackEvent)
@@ -669,13 +694,10 @@ describe("PositionActions view", () => {
       Effect.gen(function* () {
         const s = yield* view(
           { ...props, integrationId: wrapperVault.id },
-          wrapperVault
+          wrapperVault,
+          vaultPosition
         );
-        s.loaded("campaigns", [])
-          .loaded("positions", { items: [vaultPosition] })
-          .keepPending("prices")
-          .keepPending("rewardsSummary")
-          .loaded("tokenBalances", [])
+        s.loaded("tokenBalances", [])
           .keepPending("entryPrices")
           .keepPending("revealed")
           .expect(Locator.text("•••• cUSDC"))
@@ -717,13 +739,13 @@ describe("PositionActions view", () => {
         ...stakingYield,
         status: { ...stakingYield.status, exit: false },
       };
-      const s = yield* view({ ...props, now: campaignNow }, entryOnly);
-      s.loaded("campaigns", [campaign])
-        .loaded("positions", { items: [claimablePosition] })
-        .keepPending("prices")
-        .keepPending("rewardsSummary")
-        .keepPending("campaignRewards")
-        .loaded("tokenBalances", tenOfYieldToken)
+      const s = yield* view(
+        { ...props, now: campaignNow },
+        entryOnly,
+        claimablePosition,
+        [campaign]
+      );
+      s.loaded("tokenBalances", tenOfYieldToken)
         .keepPending("entryPrices")
         .keepPending("reserveSimulation")
         .expect(Locator.text("Extra campaign rewards"))
@@ -788,12 +810,12 @@ describe("PositionActions Exit Receive Token", () => {
     "chooses the token the exit pays out in from a sheet, and says what it pays",
     () =>
       Effect.gen(function* () {
-        const s = yield* view({ ...props, integrationId: savings.id }, savings);
-        s.loaded("campaigns", [])
-          .loaded("positions", { items: [savingsPosition] })
-          .keepPending("prices")
-          .keepPending("rewardsSummary")
-          .expect(Locator.testId("position-details-exit-receive-token"))
+        const s = yield* view(
+          { ...props, integrationId: savings.id },
+          savings,
+          savingsPosition
+        );
+        s.expect(Locator.testId("position-details-exit-receive-token"))
           .toHaveText(/USDS/)
           .expect(Locator.testId("position-details-exit-receive-token-note"))
           .toBeAbsent()
@@ -833,14 +855,12 @@ describe("PositionActions validators under a Validator Policy", () => {
     view(
       { ...jailedProps, selectValidator: "RESTAKE" },
       { ...validatorYield, status: { enter: true, exit: false } },
+      jailedPosition,
+      [],
       { apiKey: "key", validatorsConfig: validators }
     ).pipe(
       Effect.map((s) =>
         s
-          .loaded("campaigns", [])
-          .loaded("positions", { items: [jailedPosition] })
-          .keepPending("prices")
-          .keepPending("rewardsSummary")
           .keepPending("tokenBalances")
           .keepPending("entryPrices")
           .keepPending("exitFee")

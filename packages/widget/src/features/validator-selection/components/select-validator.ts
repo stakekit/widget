@@ -6,7 +6,7 @@ import type { Translator } from "../../../services/translation/widget-translatio
 import { getRewardTypeFormatted } from "../../../shared/lib/formatters.ts";
 import { formatRewardRatePercent } from "../../../shared/lib/number-format.ts";
 import { SelectSheet } from "../../../ui/index.ts";
-import { getValidatorMetaInfo } from "../model/validator-meta.ts";
+import { getValidatorMetaInfo } from "../../yield-entry/index.ts";
 
 /** A button under the validator list, such as confirming several choices. */
 type SelectValidatorAction<M> = Readonly<{

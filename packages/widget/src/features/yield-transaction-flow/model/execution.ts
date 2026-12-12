@@ -1,25 +1,13 @@
-/**
- * A Yield flow's Execution as Steps and Complete show it (spec §5): its
- * steps, from the workflow's state and the Planned Steps a confidential
- * vault lists until it prepares them, and the transactions Complete links.
- * Copied from the old package's `yield-transaction-workflow.ts`.
- */
+/** Yield adds confidential preparation and Planned Steps to the workflow's transactions. */
 import type { TFunction } from "i18next";
 
 import type { TransactionType } from "../../../domain/action/rules.ts";
-import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import type {
-  TransactionPhaseProgress,
-  TransactionWorkflowContext,
-  TransactionWorkflowState,
-  YieldTransactionWorkflowInput,
-} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
-import {
-  flattenTransactionWorkflowTransactions,
-  getTransactionWorkflowTransactionReference,
-  isTransactionWorkflowSent,
-  projectTransactionWorkflowTransactions,
-} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+  TransactionHash,
+  YieldId,
+} from "../../../domain/identity/identifiers.ts";
+import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
+import type { TransactionPhaseProgress } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import { sentenceCaseEnumValue } from "../../../shared/lib/formatters.ts";
 
 export type YieldTransactionCompletionUrl = {
@@ -40,31 +28,23 @@ export const formatTransactionTypeLabel = (
   });
 
 export const getYieldTransactionCompletionUrls = (
-  context: TransactionWorkflowContext
-): ReadonlyArray<YieldTransactionCompletionUrl> =>
-  flattenTransactionWorkflowTransactions(context).flatMap(
-    (transaction): ReadonlyArray<YieldTransactionCompletionUrl> =>
-      transaction.source._tag === "Yield" && transaction.meta.url
-        ? [
-            {
-              hash: getTransactionWorkflowTransactionReference(
-                context,
-                transaction
-              ).hash,
-              type: transaction.source.transaction.type,
-              url: transaction.meta.url,
-            },
-          ]
-        : []
-  );
+  transactions: TransactionExecution["transactions"]
+): ReadonlyArray<YieldTransactionCompletionUrl> => {
+  const links: Array<YieldTransactionCompletionUrl> = [];
+  for (const { kind, type, explorerUrl, hash } of transactions) {
+    if (kind === "Yield" && explorerUrl)
+      links.push({ type, hash, url: explorerUrl });
+  }
+  return links;
+};
 
 /**
  * Terminal success of a Yield workflow: every transaction completed, or the
  * engine found none left to sign (all skipped) and started Disabled.
  */
-export const isYieldTransactionWorkflowFinished = (
-  state: TransactionWorkflowState
-) => state._tag === "Completed" || state._tag === "Disabled";
+export const isYieldTransactionWorkflowFinished = ({
+  phase,
+}: TransactionExecution) => phase === "completed" || phase === "disabled";
 
 /** One row of Steps: a transaction, or the step that prepares the action. */
 export type YieldStepRow = Readonly<{
@@ -76,7 +56,7 @@ export type YieldStepRow = Readonly<{
   readonly id: string;
   readonly phases: TransactionPhaseProgress;
   /** A preparation the API rejected: only going back can change it. */
-  readonly rejected: boolean;
+  readonly rejected?: boolean;
   readonly type: TransactionType | "DECRYPT" | "ENCRYPT" | "RESET_APPROVAL";
 }>;
 
@@ -84,136 +64,99 @@ export type YieldStepRow = Readonly<{
 export type PlannedStepType = TransactionType | "DECRYPT";
 
 const idle = { broadcast: "idle", confirm: "idle", sign: "idle" } as const;
+const preparationDone = {
+  broadcast: "done",
+  confirm: "done",
+  sign: "done",
+} as const;
+const preparingNow = { ...idle, sign: "active" } as const;
+const preparationFailed = { ...idle, sign: "failed" } as const;
 
 // A preparation runs in the browser: its one phase is shown as signing.
-const getPreparationPhases = (
-  state: TransactionWorkflowState,
-  done: boolean
-): TransactionPhaseProgress => {
-  if (done) return { broadcast: "done", confirm: "done", sign: "done" };
-  if (state._tag === "Preparing") return { ...idle, sign: "active" };
-  if (state._tag === "PrepareFailed") return { ...idle, sign: "failed" };
-  return idle;
-};
-
 const toPreparationRow = (
-  state: TransactionWorkflowState,
+  execution: TransactionExecution,
   { done, id, type }: Pick<YieldStepRow, "done" | "id" | "type">
-): YieldStepRow => ({
-  done,
-  explorerUrl: null,
-  hash: null,
-  id,
-  phases: getPreparationPhases(state, done),
-  rejected: !done && state._tag === "PrepareFailed" && !state.error.retryable,
-  type,
-});
-
-/**
- * The planned steps still to come: all until the action is prepared, then an
- * instant exit's finalize and what follows it until that is prepared too.
- */
-const getPendingPlannedSteps = (
-  context: TransactionWorkflowContext,
+): YieldStepRow => {
+  const failed = execution.failure !== null;
+  const active = !done && execution.phase === "preparing";
+  const preparing = failed ? preparationFailed : preparingNow;
+  const pending = active ? preparing : idle;
+  return {
+    done,
+    explorerUrl: null,
+    hash: null,
+    id,
+    phases: done ? preparationDone : pending,
+    rejected: active && failed && !execution.retryable,
+    type,
+  };
+};
+/** What comes after preparation, then after an instant exit's finalize. */
+const firstPlannedStep = (
+  { finalize, preparation }: TransactionExecution,
   planned: ReadonlyArray<PlannedStepType>
 ) => {
-  const { finalize, preparation } = context;
-  if (preparation && !preparation.done) return planned;
+  if (preparation && !preparation.done) return 0;
   const finalizeIndex = planned.indexOf("DECRYPT");
-  if (finalizeIndex === -1 || finalize?.done) return [];
-  return planned.slice(finalize ? finalizeIndex + 1 : finalizeIndex);
+  if (finalizeIndex === -1 || finalize?.done) return planned.length;
+  return finalize ? finalizeIndex + 1 : finalizeIndex;
 };
 
 export const getYieldTransactionStepsView = (
-  machineState: TransactionWorkflowState,
+  execution: TransactionExecution,
   {
     plannedStepTypes,
     yieldId,
-  }: Pick<YieldTransactionWorkflowInput, "yieldId"> & {
-    /** The Planned Steps a confidential flow lists until it prepares them. */
-    readonly plannedStepTypes: ReadonlyArray<PlannedStepType>;
-  }
+  }: Readonly<{
+    plannedStepTypes: ReadonlyArray<PlannedStepType>;
+    yieldId: YieldId;
+  }>
 ) => {
-  const { finalize, preparation } = machineState.context;
-  const preparationRows: ReadonlyArray<YieldStepRow> = preparation
-    ? [
-        toPreparationRow(machineState, {
-          done: preparation.done,
-          id: `prepare-${preparation.step}`,
-          type: preparation.step === "encrypt" ? "ENCRYPT" : "DECRYPT",
-        }),
-      ]
-    : [];
-  // Presentation only, never signed: the API returns its transactions later.
-  const plannedRows = getPendingPlannedSteps(
-    machineState.context,
-    plannedStepTypes
-  ).map((type, index): YieldStepRow => ({
-    done: false,
-    explorerUrl: null,
-    hash: null,
-    id: `planned-${index}-${type}`,
-    phases: idle,
-    rejected: false,
-    type,
-  }));
-  const transactions = projectTransactionWorkflowTransactions(machineState);
-  const transactionRows = transactions.flatMap(
-    ({
-      explorerUrl,
-      done,
-      hash,
-      progress,
-      source,
-    }): ReadonlyArray<YieldStepRow> =>
-      source._tag === "Borrow"
-        ? []
-        : [
-            {
-              done,
-              explorerUrl,
-              hash,
-              id: source.transaction.id,
-              phases: progress.phases,
-              rejected: false,
-              type: source.transaction.type,
-            },
-          ]
-  );
+  const { finalize, preparation, transactions } = execution;
+  const txStates: Array<YieldStepRow> = [];
+  if (preparation) {
+    txStates.push(
+      toPreparationRow(execution, {
+        done: preparation.done,
+        id: `prepare-${preparation.step}`,
+        type: preparation.step === "encrypt" ? "ENCRYPT" : "DECRYPT",
+      })
+    );
+  }
+  for (const transaction of transactions) {
+    if (transaction.kind !== "Borrow") txStates.push(transaction);
+  }
   // A finalize sits after the unwrap it decrypts, before what it prepared.
-  const actionRows = finalize
-    ? [
-        ...transactionRows.slice(0, finalize.position),
-        toPreparationRow(machineState, {
-          done: finalize.done,
-          id: "finalize-decrypt",
-          type: "DECRYPT",
-        }),
-        ...transactionRows.slice(finalize.position),
-      ]
-    : transactionRows;
+  if (finalize) {
+    txStates.splice(
+      finalize.position + (preparation ? 1 : 0),
+      0,
+      toPreparationRow(execution, {
+        done: finalize.done,
+        id: "finalize-decrypt",
+        type: "DECRYPT",
+      })
+    );
+  }
+  // Presentation only, never signed: the API returns its transactions later.
+  const first = firstPlannedStep(execution, plannedStepTypes);
+  for (let index = first; index < plannedStepTypes.length; index++) {
+    const type = plannedStepTypes[index];
+    if (type !== undefined)
+      txStates.push({
+        done: false,
+        explorerUrl: null,
+        hash: null,
+        id: `planned-${index - first}-${type}`,
+        phases: idle,
+        type,
+      });
+  }
   return {
-    /** What failed, while the workflow waits on Retry. */
-    error: "error" in machineState ? machineState.error : null,
-    /** Headers count the steps only when the list is known upfront. */
     numbered: preparation === null,
-    /**
-     * An API transaction confirmed, so the action waits for its next one
-     * and Activity offers Continue. A preparation, a direct transaction or
-     * a skipped approval leaves the API action untouched.
-     */
-    resumable: transactions.some(
-      ({ done, source }) => source._tag === "Yield" && done
-    ),
-    retryable:
-      (machineState._tag === "PrepareFailed" && machineState.error.retryable) ||
-      machineState._tag === "SignFailed" ||
-      machineState._tag === "SubmissionFailed" ||
-      machineState._tag === "ConfirmationFailed" ||
-      machineState._tag === "AdvanceFailed",
-    /** What is sent cannot be called back, so Steps no longer offers Cancel. */
-    sent: isTransactionWorkflowSent(transactions),
-    txStates: [...preparationRows, ...actionRows, ...plannedRows],
+    // Only a confirmed API leg lets Activity continue the action.
+    resumable: transactions.some(({ done, kind }) => kind === "Yield" && done),
+    txStates,
     yieldId,
   } as const;
 };

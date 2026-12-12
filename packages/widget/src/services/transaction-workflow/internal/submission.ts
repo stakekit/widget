@@ -13,8 +13,6 @@ import { trackEventDetail } from "../../tracking/types.ts";
 import {
   type DirectTransactionLedger,
   TransactionSubmissionError,
-  type TransactionWorkflowContext,
-  type TransactionWorkflowSubmission,
 } from "../transaction-workflow-model.ts";
 import {
   getCurrentWorkflowTrackingYieldId,
@@ -22,9 +20,11 @@ import {
 } from "./current.ts";
 import { recordDirectTransaction } from "./ledger.ts";
 import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
-
-type TransactionWorkflowTransactionMeta =
-  TransactionWorkflowContext["batches"][number]["transactions"][number]["meta"];
+import type {
+  TransactionWorkflowContext,
+  TransactionWorkflowSubmission,
+  TransactionWorkflowTransactionMeta,
+} from "./state.ts";
 
 /** What the wallet returned that a submission records. */
 type SubmittableSigned =

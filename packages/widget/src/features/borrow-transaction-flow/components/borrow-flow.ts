@@ -62,7 +62,6 @@ import {
 import { BorrowFlowIntake, intakeOwner } from "../model/session.ts";
 import { BorrowCompletePage, RefreshSettledPosition } from "./complete-page.ts";
 import { BorrowReviewPage, borrowFlowDestination } from "./review-page.ts";
-import { WorkflowStateSchema } from "./schemas.ts";
 
 /**
  * The routes of the Borrow flows, and the pages they begin on: the Borrow
@@ -172,12 +171,11 @@ const flow = defineTransactionFlow({
   routes: BorrowFlowRoute,
   intake: BorrowFlowIntake,
   source: Schema.toType(Action),
-  state: WorkflowStateSchema,
   ownerOf: intakeOwner,
   pageOf: borrowFlowPageOf,
   stepsOf,
   completeOf,
-  finished: (state) => state._tag === "Completed",
+  finished: (state) => state.phase === "completed",
 });
 
 const BorrowFlowModel = Schema.Struct({
@@ -542,7 +540,11 @@ export const BorrowFlowNoDeps = flow.component(
             if (intake === null || state === null) return starting();
             const { review } = intake;
             const { summary } = review;
-            const execution = projectBorrowExecution(state, summary.action);
+            const { rows, collateralSupplied } = projectBorrowExecution(
+              state,
+              summary.action,
+              t
+            );
             const projected = projectBorrowTransactionFlowSummary(summary);
             const headline = getBorrowFlowHeadline(summary, projected);
             const title = getBorrowTransactionFlowTitle(summary);
@@ -568,33 +570,22 @@ export const BorrowFlowNoDeps = flow.component(
               title: t(title.key, { symbol: title.symbol }),
               caption: borrowFlowDestination(review),
               notice:
-                execution.collateralSupplied &&
+                collateralSupplied &&
                 Notice(h, { tone: "warning", body: partialOutcome }),
               status:
-                execution.phase === "advancing" &&
-                execution.isRunning &&
+                state.phase === "advancing" &&
+                state.failure === null &&
                 Text(h, { tone: "muted" }).children(
                   InlineIcon(h, { variant: "body", gap: 8 }).children(
                     Spinner(h)
                   ),
                   t("borrow.execution_page.preparing_next_step")
                 ),
-              rows: execution.steps.map((step) => ({
-                done: step.done,
-                explorerUrl: step.explorerUrl,
-                hash: step.hash,
-                id: step.id,
-                phases: step.progress.phases,
-                type: t(`borrow.execution_page.tx_type.${step.type}`),
-              })),
+              rows,
               numbered: true,
-              error: execution.error,
+              execution: state,
               slowStepId: model.slowStep,
-              onRetry:
-                execution.error === null
-                  ? null
-                  : BorrowFlowMessage.PressedRetry(),
-              sent: execution.sent,
+              onRetry: BorrowFlowMessage.PressedRetry(),
               onExit: BorrowFlowMessage.PressedExit(),
               // What Review showed, under the steps: the amount with its value,
               // and the market with who runs it.

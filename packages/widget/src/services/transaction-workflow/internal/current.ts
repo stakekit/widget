@@ -2,20 +2,17 @@ import { Effect, Match } from "effect";
 
 import type { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
 import type { YieldActionMeta } from "../../wallet/wallet-transactions.ts";
-import {
-  getCurrentTransactionWorkflowBatch,
-  type TransactionWorkflowContext,
-  TransactionWorkflowInvariantError,
-  type TransactionWorkflowTransactionFor,
-} from "../transaction-workflow-model.ts";
+import { TransactionWorkflowInvariantError } from "../transaction-workflow-model.ts";
 import {
   getCurrentTransactionWorkflowTransactionFor,
   getTransactionWorkflowId,
 } from "./model.ts";
-
-type CurrentBatch = NonNullable<
-  ReturnType<typeof getCurrentTransactionWorkflowBatch>
->;
+import {
+  getCurrentTransactionWorkflowBatch,
+  type TransactionWorkflowBatch,
+  type TransactionWorkflowContext,
+  type TransactionWorkflowTransactionFor,
+} from "./state.ts";
 
 /** A current transaction exists only once a Yield action is prepared. */
 type PreparedYieldDomain = Extract<
@@ -26,21 +23,21 @@ type PreparedYieldDomain = Extract<
 type CurrentWorkflow =
   | {
       readonly _tag: "Yield";
-      readonly batch: CurrentBatch;
+      readonly batch: TransactionWorkflowBatch;
       readonly domain: PreparedYieldDomain;
       readonly transaction: TransactionWorkflowTransactionFor<"Yield">;
       readonly workflowId: TransactionWorkflowId;
     }
   | {
       readonly _tag: "Direct";
-      readonly batch: CurrentBatch;
+      readonly batch: TransactionWorkflowBatch;
       readonly domain: PreparedYieldDomain;
       readonly transaction: TransactionWorkflowTransactionFor<"Direct">;
       readonly workflowId: TransactionWorkflowId;
     }
   | {
       readonly _tag: "Borrow";
-      readonly batch: CurrentBatch;
+      readonly batch: TransactionWorkflowBatch;
       readonly domain: Extract<
         TransactionWorkflowContext["domain"],
         { readonly _tag: "Borrow" }

@@ -3,10 +3,6 @@ import type { TFunction } from "i18next";
 import type { TransactionPhaseProgress } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import type { TransactionFailure } from "./transaction-failure.ts";
 
-/** A step sent to the network: being broadcast or confirmed. */
-const isInFlight = (phases: TransactionPhaseProgress) =>
-  phases.broadcast === "active" || phases.confirm === "active";
-
 /** What a step's failure says: its message, and whether the user declined. */
 type TransactionStepFailure = Pick<TransactionFailure, "cancelled"> & {
   readonly message: string | null;
@@ -56,8 +52,7 @@ export const getTransactionStepState = (
     return failure?.message ? { message: failure.message, state } : { state };
   }
   if (phases.sign === "active") return { state: "signing" };
-  const slowMessage =
-    slow && isInFlight(phases) ? { message: t("steps.slow") } : {};
+  const slowMessage = slow ? { message: t("steps.slow") } : {};
   if (phases.broadcast === "active") {
     return { state: "broadcasting", ...slowMessage };
   }
@@ -65,16 +60,3 @@ export const getTransactionStepState = (
   if (phases.confirm === "done") return { state: "done" };
   return { state: "pending" };
 };
-
-/**
- * The id of the step sent to the network and not yet confirmed, else null:
- * none while a step waits for its signature.
- */
-export const getInFlightTransactionStepId = (
-  steps: ReadonlyArray<{
-    readonly done: boolean;
-    readonly id: string;
-    readonly phases: TransactionPhaseProgress;
-  }>
-): string | null =>
-  steps.find((step) => !step.done && isInFlight(step.phases))?.id ?? null;

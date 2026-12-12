@@ -39,11 +39,11 @@ import {
   EvmBroadcastRejectedError,
   EvmRpcError,
 } from "../../../src/services/evm-rpc/evm-rpc.ts";
+import type { TransactionWorkflowState } from "../../../src/services/transaction-workflow/internal/state.ts";
 import {
   ConfidentialTransactionWorkflowInput,
   type DirectTransactionLedger,
   makeDirectTransactionLedger,
-  type TransactionWorkflowState,
 } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   type TransactionWorkflowHandle,

@@ -29,7 +29,7 @@ import type { Prices } from "../../../domain/finance/prices.ts";
 import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import { getPositionValueTotal } from "../../../domain/portfolio/positions.ts";
 import type { Token } from "../../../domain/token/token.ts";
-import type { TransactionWorkflowState } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 import { formatDateTime } from "../../../shared/lib/date.ts";
 import { formatTokenAmountInUSD } from "../../../shared/lib/formatters.ts";
 import { formatTransactionHash } from "../../../shared/lib/general.ts";
@@ -345,7 +345,7 @@ type CompleteInput = Presentation &
   Readonly<{
     flow: FlowIntake;
     subject: ExecutionSubject;
-    state: TransactionWorkflowState;
+    transactions: TransactionExecution["transactions"];
     /** When the workflow completed; null while unknown. */
     completedAt: DateTime.Utc | null;
     /** The presentation clock; null until it ticked. */
@@ -608,7 +608,7 @@ const completeVariant = (input: CompleteInput) => {
  * and its transactions on their block explorer.
  */
 export const completeView = (input: CompleteInput) => {
-  const { flow, subject, state, t, locale, tokenLogo } = input;
+  const { flow, subject, transactions, t, locale, tokenLogo } = input;
   const { yieldDto } = subject;
   const variant = completeVariant(input);
   const ethena = isEthenaUsdeStaking(yieldDto.id);
@@ -671,7 +671,7 @@ export const completeView = (input: CompleteInput) => {
         : undefined,
     rows: variant.rows,
     note: batchNote ?? variant.note ?? undefined,
-    transactions: getYieldTransactionCompletionUrls(state.context).map(
+    transactions: getYieldTransactionCompletionUrls(transactions).map(
       (transaction, index) => {
         const type = capitalize(
           toLowerCase(

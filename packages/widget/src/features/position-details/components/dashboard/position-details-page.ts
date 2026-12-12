@@ -85,6 +85,7 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
                   model,
                   h.reads.wallet,
                   h.reads.draft,
+                  sources,
                   "pane"
                 )
           )

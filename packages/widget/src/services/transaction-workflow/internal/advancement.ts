@@ -6,17 +6,17 @@ import {
 } from "../../../domain/borrow/action.ts";
 import type { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
 import { BorrowOperations } from "../../api/operations.ts";
-import {
-  getCurrentTransactionWorkflowBatch,
-  TransactionAdvanceError,
-  type TransactionWorkflowContext,
-} from "../transaction-workflow-model.ts";
+import { TransactionAdvanceError } from "../transaction-workflow-model.ts";
 import {
   appendTransactionWorkflowBatch,
   getTransactionWorkflowId,
   makeBorrowTransactionWorkflowBatch,
   reconcileBorrowTransactionWorkflowBatch,
 } from "./model.ts";
+import {
+  getCurrentTransactionWorkflowBatch,
+  type TransactionWorkflowContext,
+} from "./state.ts";
 
 type AdvanceResult =
   | {

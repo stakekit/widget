@@ -1,8 +1,3 @@
-/**
- * The Steps page as a Yield flow draws it (ported from the old package's
- * `yield-steps-page.dom.test.tsx`): step labels, progress, explorer links,
- * the failure on its step, Retry above Cancel, and the wallet prompt.
- */
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Html } from "effect/ui/html";
@@ -17,6 +12,12 @@ import {
 import { TransactionFlowStepsPage } from "../../../src/features/transaction-flow/views.ts";
 import { stepsRows } from "../../../src/features/yield-transaction-flow/model/execution-view.ts";
 import type { YieldStepRow } from "../../../src/features/yield-transaction-flow/model/execution.ts";
+/**
+ * The Steps page as a Yield flow draws it (ported from the old package's
+ * `yield-steps-page.dom.test.tsx`): step labels, progress, explorer links,
+ * the failure on its step, Retry above Cancel, and the wallet prompt.
+ */
+import { projectTransactionFailure } from "../../../src/services/transaction-workflow/internal/execution.ts";
 import {
   makeTransactionSignError,
   type TransactionWorkflowError,
@@ -71,10 +72,15 @@ const stepsScene = (mock: StepsMock) =>
               yieldId: YieldId.make("zama-vault"),
             }),
             numbered: mock.numbered,
-            error: mock.error ?? null,
+            execution: {
+              failure: mock.error
+                ? projectTransactionFailure(mock.error)
+                : null,
+              retryable: mock.retryable === true,
+              sent: false,
+            },
             slowStepId: null,
-            onRetry: mock.retryable === true ? "Retry" : null,
-            sent: false,
+            onRetry: "Retry",
             onExit: "Exit",
             ...(mock.summary ? { summary: mock.summary } : {}),
             details: mock.details ?? [],

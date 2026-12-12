@@ -18,12 +18,8 @@ import {
   ActionId,
   TransactionHash,
 } from "../../../src/domain/identity/identifiers.ts";
-import {
-  ActivityFilterKey,
-  ActivityFilterShare,
-  SelectedActivityFilter,
-} from "../../../src/features/activity/components/activity-filter-key.ts";
-import { ActivityActionPage } from "../../../src/features/activity/pages.ts";
+import { ActivityActionPage } from "../../../src/features/activity/components/action-page.ts";
+import { ActivityFilter } from "../../../src/features/activity/pages.ts";
 import { YieldFlowRoute } from "../../../src/features/yield-transaction-flow/views.ts";
 import {
   ActivityAction,
@@ -117,23 +113,7 @@ const activityQueries = Layer.mergeAll(
   BorrowIntegrations.toLayer(unread("BorrowIntegrations"))
 );
 
-/** The Activity filter the shell owns, on All. */
-const TestActivityFilter = Component.define({
-  name: "ActivityFilter",
-  model: ActivityFilterShare,
-  message: SelectedActivityFilter,
-  shares: {
-    key: ActivityFilterKey,
-    schema: ActivityFilterShare,
-    value: ({ model }) => model,
-    receives: ["SelectedActivityFilter"],
-  },
-}).make({
-  init: () => "all" as const,
-  update: ($, { filter }) => $.set(filter),
-});
-
-const ActionPage = Component.provide(ActivityActionPage, [TestActivityFilter]);
+const ActionPage = Component.provide(ActivityActionPage, [ActivityFilter]);
 
 /** A scenario whose wallet's Activity holds `waitingStake`. */
 const activityScenario = scenarioOver(activityQueries);

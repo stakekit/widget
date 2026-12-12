@@ -5,8 +5,7 @@ import { Subscription } from "effect/ui";
 const slowAfter = Duration.seconds(30);
 
 /**
- * Sends `slow(stepId)` once the step sent to the network (see
- * `getInFlightTransactionStepId`) has been in flight for longer than usual.
+ * Sends `slow(stepId)` once the step has been in flight for longer than usual.
  * Keyed by the step, so the wait starts again each time a step is sent;
  * nothing while none is, such as while a step waits for its signature.
  */

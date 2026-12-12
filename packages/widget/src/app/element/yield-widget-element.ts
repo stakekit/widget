@@ -2,11 +2,9 @@ import { Effect, Exit, Layer, Scope, Predicate } from "effect";
 import type { Renderer } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
 
-import {
-  mountFixedFields,
-  walletTopologyFields,
-  type YieldWidgetConfiguration,
-  type YieldWidgetUpdate,
+import type {
+  YieldWidgetConfiguration,
+  YieldWidgetUpdate,
 } from "../../domain/configuration/contract.ts";
 import type {
   ChainState,
@@ -15,18 +13,14 @@ import type {
   HostEventType,
 } from "../../domain/host-events/contract.ts";
 import {
-  checkHostConfiguration,
   type HostConfiguration,
   type HostConfigurationField,
   hostConfigurationFields,
+  HostConfigurationStore,
   type HostInput,
-  type MountedConfiguration,
 } from "../../services/config/host-configuration.ts";
 import { hostWalletGuard } from "../../services/config/host-wallet.ts";
-import {
-  type ConnectContext,
-  WidgetConfigService,
-} from "../../services/config/widget-config.ts";
+import { WidgetConfigService } from "../../services/config/widget-config.ts";
 import {
   dispatchHostEvent,
   HostEvents,
@@ -64,10 +58,6 @@ type MountedRoot = Readonly<{
 }>;
 
 const upgradeProperties = ["config", ...hostConfigurationFields];
-const fixedFields = new Set<HostConfigurationField>([
-  ...mountFixedFields,
-  ...walletTopologyFields,
-]);
 
 /** Each document's one Widget Instance (ADR 0001). */
 const instances = new WeakMap<Document, YieldWidgetElement>();
@@ -171,10 +161,6 @@ export const escapeGuard =
     overlays.escape();
   };
 
-/** The configured language of a rejected Host Configuration, for its notice. */
-const languageOf = (host: HostInput) =>
-  typeof host.language === "string" ? host.language : undefined;
-
 /**
  * Logs what the element reports to the host about its configuration, as the
  * old widget logged it (spec §2: logging stays).
@@ -220,7 +206,7 @@ export class YieldWidgetElement extends ElementBase {
         configurable: true,
         enumerable: true,
         get(this: YieldWidgetElement) {
-          return this.#host[field];
+          return this.#host.read(field);
         },
         set(this: YieldWidgetElement, value: unknown) {
           this.#write(field, value);
@@ -266,21 +252,20 @@ export class YieldWidgetElement extends ElementBase {
   declare yieldProviderOrder: HostConfiguration["yieldProviderOrder"];
   declare yieldsApiUrl: HostConfiguration["yieldsApiUrl"];
 
-  #host: Partial<Record<HostConfigurationField, unknown>> = {};
-  #invalidWrite: ConfigurationIssue | undefined;
+  readonly #host = new HostConfigurationStore(() => {
+    const href = this.ownerDocument.URL;
+    return {
+      href,
+      isLedgerLive: Boolean(new URL(href).searchParams.get("embed")),
+    };
+  });
   readonly #container: HTMLDivElement;
   #queued = false;
   #mounted: MountedRoot | undefined;
   #state: RootState | undefined;
-  /** Last accepted host fields, with the mount snapshot for the read tiers. */
-  #configuration: MountedConfiguration | undefined;
-  /** What the Widget Instance read when the element connected (spec §7). */
-  #connect: ConnectContext | undefined;
   #seed: InstanceSeed | undefined;
   /** The Widget Instance's open popups, for the Escape guard (spec §6). */
   readonly #overlays = makeOverlayStack();
-  /** Warnings already dispatched by this Widget Instance, by path and message. */
-  #reported = new Set<string>();
   /**
    * The document the element was last connected in: its window holds the
    * Escape guard, and it may hold the element's claim (ADR 0001).
@@ -349,40 +334,16 @@ export class YieldWidgetElement extends ElementBase {
   }
 
   get config(): HostInput {
-    return { ...this.#host };
+    return this.#host.snapshot();
   }
 
   set config(value: YieldWidgetConfiguration) {
-    this.#writeFields("config", value);
+    this.#host.writeFields("config", value);
+    this.#schedule();
   }
 
   update(patch: YieldWidgetUpdate): void {
-    this.#writeFields("update", patch);
-  }
-
-  #writeFields(source: "config" | "update", value: HostInput) {
-    if (source === "config") {
-      this.#host = {};
-      this.#invalidWrite = undefined;
-    }
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      this.#invalidWrite = {
-        path: source,
-        message: "expected a configuration object",
-      };
-    } else {
-      for (const field of hostConfigurationFields) {
-        if (!Object.hasOwn(value, field)) continue;
-        if (source === "update" && fixedFields.has(field)) {
-          this.#invalidWrite = {
-            path: field,
-            message: "not a live field; use config instead",
-          };
-          break;
-        }
-        this.#host[field] = value[field];
-      }
-    }
+    this.#host.writeFields("update", patch);
     this.#schedule();
   }
 
@@ -432,7 +393,7 @@ export class YieldWidgetElement extends ElementBase {
   }
 
   #write(field: HostConfigurationField, value: unknown) {
-    this.#host[field] = value;
+    this.#host.write(field, value);
     this.#schedule();
   }
 
@@ -449,14 +410,6 @@ export class YieldWidgetElement extends ElementBase {
     dispatchHostEvent(this, type, detail);
   }
 
-  /** Whether a warning is new to this Widget Instance, which notes it. */
-  #isNew(warning: ConfigurationIssue) {
-    const key = `${warning.path}\n${warning.message}`;
-    if (this.#reported.has(key)) return false;
-    this.#reported.add(key);
-    return true;
-  }
-
   #flush() {
     if (this.#state?._tag === "Refused") return;
     if (this.#state === undefined && !this.#claim()) {
@@ -467,28 +420,20 @@ export class YieldWidgetElement extends ElementBase {
       this.#render({ _tag: "Refused" });
       return;
     }
-    this.#connect ??= {
-      href: this.ownerDocument.URL,
-      isLedgerLive: Boolean(
-        new URL(this.ownerDocument.URL).searchParams.get("embed")
-      ),
-    };
-    const check = this.#invalidWrite
-      ? { _tag: "Rejected" as const, issues: [this.#invalidWrite] }
-      : checkHostConfiguration(this.#host, this.#configuration, this.#connect);
-    this.#invalidWrite = undefined;
+    const check = this.#host.flush();
     if (check._tag === "Rejected") {
-      // Reject the batch, not every later patch based on the last good values.
-      if (this.#configuration) this.#host = { ...this.#configuration.host };
       this.#dispatch("yield-config-error", { issues: check.issues });
-      // An update is rejected whole; a Widget Instance keeps what it applied.
-      if (this.#configuration === undefined) {
+      if (check.initial) {
         logIssues(
           Effect.logError("Initial Widget Configuration is invalid"),
           "invalid_initial_widget_configuration",
           check.issues
         );
-        this.#render({ _tag: "Unavailable", language: languageOf(this.#host) });
+        const language = this.#host.read("language");
+        this.#render({
+          _tag: "Unavailable",
+          language: typeof language === "string" ? language : undefined,
+        });
       } else {
         logIssues(
           Effect.logWarning("Widget Configuration update rejected"),
@@ -498,12 +443,7 @@ export class YieldWidgetElement extends ElementBase {
       }
       return;
     }
-    // Provider presence is fixed, but its account and callbacks are live.
-    // Restore the last accepted provider, not the one from initial mount.
-    if (check.errors.length > 0)
-      this.#host.externalProviders = check.host.externalProviders;
-    // Each warning once per Widget Instance.
-    const warnings = check.warnings.filter((warning) => this.#isNew(warning));
+    const { warnings } = check;
     for (const warning of warnings) {
       this.#dispatch("yield-config-warning", warning);
     }
@@ -523,11 +463,6 @@ export class YieldWidgetElement extends ElementBase {
       );
     }
     const configuration = this.#guardHostWallet(check.configuration);
-    this.#configuration = {
-      host: check.host,
-      configuration: this.#configuration?.configuration ?? configuration,
-      initParams: check.initParams,
-    };
     if (this.#seed) {
       Effect.runSync(this.#seed.service.apply(configuration));
     } else {
@@ -630,10 +565,8 @@ export class YieldWidgetElement extends ElementBase {
     const mounted = this.#mounted;
     this.#mounted = undefined;
     this.#state = undefined;
-    this.#configuration = undefined;
-    this.#connect = undefined;
+    this.#host.reset();
     this.#seed = undefined;
-    this.#reported = new Set();
     if (mounted) Effect.runFork(Scope.close(mounted.scope, Exit.void));
   }
 }

@@ -1,7 +1,7 @@
 /** One attempt, from Review through the Execution shown on Steps and Complete. */
 import { Schema } from "effect";
 
-import type { TransactionWorkflowState } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
 import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 
@@ -32,7 +32,7 @@ export type FlowSession<Intake, Source> = Readonly<{
     source: Source;
   }> | null;
   nextHandoff: number;
-  state: TransactionWorkflowState | null;
+  state: TransactionExecution | null;
 }>;
 
 export const initialSession = {
@@ -50,7 +50,7 @@ export const arriveAt = <Intake, Source>(
   { intake, handoff, state }: FlowSession<Intake, Source>,
   page: FlowPage,
   review: Intake | null,
-  finished: (state: TransactionWorkflowState) => boolean
+  finished: (state: TransactionExecution) => boolean
 ) => {
   switch (page) {
     case "Review":

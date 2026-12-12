@@ -50,6 +50,7 @@ import {
 } from "../model/position-draft.ts";
 import { PositionActions } from "./position-actions.ts";
 import {
+  type PositionActionFacts,
   positionDetailsQueries,
   positionDetailsSources,
   walletScope,
@@ -217,7 +218,7 @@ export const positionDetailsPageUpdate = positionDetailsPage.update({
   },
   PressedReveal: ($) => {
     const scope = walletScope($.reads.wallet);
-    const { integration, balancesByType } = positionDetailsSources({
+    const { integration, balances } = positionDetailsSources({
       props: $.props,
       queries: $.queries,
       now: $.model.now,
@@ -232,7 +233,7 @@ export const positionDetailsPageUpdate = positionDetailsPage.update({
                 ? []
                 : [
                     {
-                      balances: [...(balancesByType?.values() ?? [])].flat(),
+                      balances,
                       yieldDto: integration,
                     },
                   ],
@@ -353,6 +354,7 @@ export const positionActionsOf = (
   model: PositionDetailsModel,
   wallet: WalletShare,
   draft: PositionDraft | null,
+  position: PositionActionFacts,
   placement: "inline" | "pane" = "inline"
 ) => {
   const scope = walletScope(wallet);
@@ -367,7 +369,7 @@ export const positionActionsOf = (
       balanceId: props.balanceId,
       transitionTabs: placement === "pane",
       draft: formsForPosition(draft, props, owner),
-      now: model.now,
+      position,
       selectValidator: props.selectValidator,
       revealing: model.reveal === "revealing",
       revealFailed: model.reveal === "failed",

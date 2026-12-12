@@ -11,15 +11,9 @@ import {
   type WalletScopeKey,
   type WalletScopeOwner,
 } from "../../../domain/wallet/wallet-scope.ts";
+import { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
-import {
-  getCurrentTransactionWorkflowTransaction,
-  getTransactionStepProgress,
-  isTransactionWorkflowLeaveGuarded,
-  type TransactionWorkflowInput,
-  type TransactionWorkflowState,
-} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
-import { getInFlightTransactionStepId } from "../../transaction-steps/index.ts";
+import type { TransactionWorkflowInput } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import { slowStepSubscription } from "../../transaction-steps/views.ts";
 import {
   arriveAt,
@@ -43,19 +37,6 @@ export class RetryExecution extends Command.Service<RetryExecution>()(
   );
 }
 
-/** Only the current transaction can be in flight. Planned Steps never sign. */
-const inFlightStep = (state: TransactionWorkflowState) => {
-  const current = getCurrentTransactionWorkflowTransaction(state.context);
-  if (current === null) return null;
-  return getInFlightTransactionStepId([
-    {
-      id: current.source.transaction.id,
-      done: current.meta.done,
-      phases: getTransactionStepProgress(state, current).phases,
-    },
-  ]);
-};
-
 /** Compose one routed component with the Session and its Execution lifetime. */
 export const defineTransactionFlow = <
   Routes extends Router.Routes,
@@ -66,7 +47,6 @@ export const defineTransactionFlow = <
   routes,
   intake: intakeSchema,
   source: sourceSchema,
-  state: stateSchema,
   ownerOf,
   pageOf,
   stepsOf,
@@ -77,19 +57,18 @@ export const defineTransactionFlow = <
   routes: Routes;
   intake: Intake;
   source: Source;
-  state: Schema.Codec<TransactionWorkflowState>;
   ownerOf: (intake: Intake["Type"]) => WalletScopeOwner;
   pageOf: (route: Routes["Type"]) => FlowPage;
   stepsOf: (route: Routes["Type"]) => Routes["Type"] | null;
   completeOf: (route: Routes["Type"]) => Routes["Type"] | null;
-  finished: (state: TransactionWorkflowState) => boolean;
+  finished: (state: TransactionExecution) => boolean;
 }>) => {
   const fields = {
     route: routes,
     intake: Schema.NullOr(intakeSchema),
     handoff: Schema.NullOr(Handoff(sourceSchema)),
     nextHandoff: Schema.Number,
-    state: Schema.NullOr(stateSchema),
+    state: Schema.NullOr(TransactionExecution),
     failed: Schema.Boolean,
     slowStep: Schema.NullOr(Schema.String),
     leaving: Schema.NullOr(Router.Attempt),
@@ -112,7 +91,7 @@ export const defineTransactionFlow = <
   const messages = {
     NavigatedToSteps: { outcome: Router.Outcome },
     ChangedWorkflow: {
-      state: stateSchema,
+      state: TransactionExecution,
       at: Schema.optionalKey(Schema.DateTimeUtc),
     },
     FailedExecution: {},
@@ -204,11 +183,7 @@ export const defineTransactionFlow = <
             ...model,
             state: message.state,
             // A declined signature can make a held question irrelevant.
-            leaving:
-              leaving !== null &&
-              isTransactionWorkflowLeaveGuarded(message.state)
-                ? leaving
-                : null,
+            leaving: message.state.leaveGuarded ? leaving : null,
             completedAt:
               model.completedAt ?? (complete ? (message.at ?? null) : null),
           },
@@ -299,15 +274,16 @@ export const defineTransactionFlow = <
         ),
       running &&
         state !== null &&
-        isTransactionWorkflowLeaveGuarded(state) &&
+        state.leaveGuarded &&
         Router.blocked("execution", (attempt) =>
           Message.RequestedLeave({ attempt })
         ),
       running &&
         pageOf(model.route) === "Steps" &&
         state !== null &&
-        slowStepSubscription(inFlightStep(state), (stepId) =>
-          Message.WentSlow({ stepId })
+        slowStepSubscription(
+          state.current?.inFlight ? state.current.id : null,
+          (stepId) => Message.WentSlow({ stepId })
         ),
     ];
   };

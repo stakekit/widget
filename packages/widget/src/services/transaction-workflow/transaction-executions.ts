@@ -1,9 +1,10 @@
 import { Context, Effect, Layer, Stream } from "effect";
 
+import { projectTransactionExecution } from "./internal/execution.ts";
+import type { TransactionExecution } from "./transaction-execution.ts";
 import type {
   TransactionWorkflowInput,
   TransactionWorkflowInputError,
-  TransactionWorkflowState,
 } from "./transaction-workflow-model.ts";
 import {
   type TransactionWorkflowHandle,
@@ -12,7 +13,7 @@ import {
 
 /**
  * The Transaction Workflow seam a Transaction Flow runs its Execution
- * through (spec §5): an Execution is a Stream of workflow states whose
+ * through (spec §5): an Execution is a Stream of execution facts whose
  * consumption is the workflow's lifetime, and commands reach it by its
  * Execution id, since a handle cannot live in a Model. Wallet requests and
  * Held Hash registration stay in the Transaction Workflow service's own
@@ -24,12 +25,12 @@ export class TransactionExecutions extends Context.Service<
   {
     /**
      * Runs the workflow of `input` as Execution `id` while the Stream is
-     * consumed: its states, starting with the current one.
+     * consumed: its progress, starting with the current snapshot.
      */
     readonly run: (
       id: string,
       input: TransactionWorkflowInput
-    ) => Stream.Stream<TransactionWorkflowState, TransactionWorkflowInputError>;
+    ) => Stream.Stream<TransactionExecution, TransactionWorkflowInputError>;
     /** Retries the failed step of running Execution `id`; nothing otherwise. */
     readonly retry: (id: string) => Effect.Effect<void>;
   }
@@ -50,7 +51,7 @@ export class TransactionExecutions extends Context.Service<
                   if (running.get(id) === handle) running.delete(id);
                 })
               );
-              return handle.states;
+              return Stream.map(handle.states, projectTransactionExecution);
             })
           ),
         retry: (id) =>

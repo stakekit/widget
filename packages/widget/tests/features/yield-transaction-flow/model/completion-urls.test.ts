@@ -1,7 +1,3 @@
-/**
- * The transactions Complete links, from a real workflow run to completion
- * (ported from the old package's `yield-completion-urls.test.ts`).
- */
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
 
@@ -15,6 +11,11 @@ import {
 import { WalletScopeKey } from "../../../../src/domain/wallet/wallet-scope.ts";
 import { getYieldTransactionCompletionUrls } from "../../../../src/features/yield-transaction-flow/model/execution.ts";
 import type { YieldOperations } from "../../../../src/services/api/operations.ts";
+/**
+ * The transactions Complete links, from a real workflow run to completion
+ * (ported from the old package's `yield-completion-urls.test.ts`).
+ */
+import { projectTransactionExecution } from "../../../../src/services/transaction-workflow/internal/execution.ts";
 import { YieldTransactionWorkflowInput } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { TransactionWorkflowService } from "../../../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import type { YieldActionMeta } from "../../../../src/services/wallet/wallet-transactions.ts";
@@ -105,7 +106,9 @@ const runYieldToCompletion = (
         Stream.runHead,
         Effect.forkChild
       );
-      return Option.getOrThrow(yield* Fiber.join(completed));
+      return projectTransactionExecution(
+        Option.getOrThrow(yield* Fiber.join(completed))
+      );
     })
   );
 
@@ -120,7 +123,7 @@ describe("yield completion urls", () => {
           } as never),
       });
 
-      expect(getYieldTransactionCompletionUrls(result.context)).toEqual([
+      expect(getYieldTransactionCompletionUrls(result.transactions)).toEqual([
         expect.objectContaining({
           type: "STAKE" satisfies TransactionType,
           url: "https://explorer.test/from-status",
@@ -148,7 +151,7 @@ describe("yield completion urls", () => {
         submitSignedTransaction: submit,
       });
 
-      expect(getYieldTransactionCompletionUrls(result.context)).toEqual([
+      expect(getYieldTransactionCompletionUrls(result.transactions)).toEqual([
         expect.objectContaining({
           type: "STAKE" satisfies TransactionType,
           url: "https://explorer.test/from-submit",

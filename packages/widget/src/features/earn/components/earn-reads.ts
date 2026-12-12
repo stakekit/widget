@@ -1,5 +1,5 @@
 import type BigNumber from "bignumber.js";
-import { type DateTime, Option } from "effect";
+import type { DateTime } from "effect";
 import { memoize } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
 
@@ -25,6 +25,7 @@ import type { ProvidersById } from "../../../queries/yield-provider/yield-provid
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { mapAsyncResultError } from "../../../shared/effect/async-result.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
+import { namedValidators } from "../../validator-selection/index.ts";
 import type {
   CatalogToken,
   EarnObserved,
@@ -274,29 +275,4 @@ export const earnObserved = ({
     },
     validatorsConfig: configuration.validatorsConfig,
   };
-};
-
-/**
- * The validators a Validator Policy names, from their lookups by address
- * in the lookups' order: loading while a lookup loads; a failed lookup
- * leaves its validators out and the list incomplete.
- */
-const namedValidators = (
-  lookups: ReadonlyArray<
-    Readonly<{ result: Result<ReadonlyArray<EarnValidator>> }>
-  >
-): EarnObserved["validators"]["named"] => {
-  if (lookups.some(({ result }) => AsyncResult.isInitial(result))) {
-    return AsyncResult.initial(true);
-  }
-  const found = lookups.flatMap(({ result }) =>
-    Option.getOrElse(
-      AsyncResult.value(result),
-      (): ReadonlyArray<EarnValidator> => []
-    )
-  );
-  return AsyncResult.success({
-    complete: lookups.every(({ result }) => AsyncResult.isSuccess(result)),
-    items: found,
-  });
 };

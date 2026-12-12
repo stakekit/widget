@@ -5,9 +5,10 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
 import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import { EarnEntryKey } from "../../../../src/features/earn/components/earn-entry-key.ts";
+import { EarnPageMessage as Msg } from "../../../../src/features/earn/components/earn-message.ts";
 import {
   EarnPageEvents,
-  EarnPageMessage as Msg,
   EarnPageNoDeps as Page,
 } from "../../../../src/features/earn/components/earn-page.ts";
 import { RetryEarn } from "../../../../src/features/earn/components/earn-reconciliation.ts";
@@ -16,7 +17,6 @@ import {
   reconcileEarnEntry,
   withEarnIntent,
 } from "../../../../src/features/earn/model/entry-owner.ts";
-import { EarnEntryKey } from "../../../../src/features/earn/views.ts";
 import { MountAnimationKey } from "../../../../src/features/mount-animation/index.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";

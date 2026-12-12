@@ -12,7 +12,6 @@ import {
   type DirectTransactionLedger,
   TransactionConfirmationError,
   type TransactionConfirmationOutcome,
-  type TransactionWorkflowContext,
   type TransactionWorkflowInput,
 } from "../transaction-workflow-model.ts";
 import { requireCurrentWorkflow } from "./current.ts";
@@ -23,6 +22,7 @@ import {
   reconcileBorrowTransactionWorkflowBatch,
   updateCurrentTransactionWorkflowTransaction,
 } from "./model.ts";
+import type { TransactionWorkflowContext } from "./state.ts";
 
 class ConfirmationPendingError extends Data.TaggedError(
   "ConfirmationPendingError"

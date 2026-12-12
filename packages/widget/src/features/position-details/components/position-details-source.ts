@@ -14,6 +14,7 @@ import type { Query } from "effect/ui";
 
 import {
   type ConfidentialHandle,
+  type EarnBalance,
   getVisibleShares,
 } from "../../../domain/earn/balance.ts";
 import { getYieldCampaignRewards } from "../../../domain/earn/campaign-rewards.ts";
@@ -44,6 +45,7 @@ import { InFlightCancels } from "../../../queries/in-flight-cancels/in-flight-ca
 import {
   earningCampaigns,
   liveCampaignRate,
+  loadedCampaignsByYield,
   ProjectCampaigns,
 } from "../../../queries/project-campaigns/project-campaigns.ts";
 import {
@@ -68,6 +70,10 @@ import {
   presentedValue,
   toPresentable,
 } from "../../../shared/effect/async-result.ts";
+import {
+  yieldCampaignView,
+  type YieldCampaignView,
+} from "../../campaigns/index.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import {
   resolveYieldSummaryView,
@@ -243,23 +249,41 @@ type ShareConversion = Readonly<{
   symbol: string;
 }>;
 
-/** What a position's page shows, derived from its queries. */
-export type PositionDetailsSources = Readonly<{
+/** What the page resolves for actions. Entry counts holdings across the whole
+ * Yield, not just the selected balance, when calculating campaign standing. */
+export type PositionActionFacts = Readonly<{
+  now: DateTime.Utc | null;
+  balances: ReadonlyArray<EarnBalance>;
+  prices: Query.Success<typeof TokenPrices> | null;
+  campaign: YieldCampaignView | null;
+  entryReads: Pick<QueryResults, "positions" | "campaignRewards">;
+  impact: "unavailable" | "refreshing" | "ready";
   page: PositionDetailsPageState;
   integration: EarnYieldWithProvider | null;
   balancesByType: PositionBalancesByType | null;
-  /** Whether the position's balances are held through validators. */
-  validatorSource: boolean;
   /** The validators the position is held through; null for a yield's. */
   providers: ReadonlyArray<YieldSummaryProvider> | null;
   rate: PositionRate | null;
-  cancellingHandles: ReadonlySet<ConfidentialHandle>;
-  rewardsSummary: Presentable<Option.Option<Summary>, unknown>;
   pricesStatus: Presentable<unknown, unknown>["_tag"];
   /** Whether the position has encrypted balances to reveal, or revealed ones. */
   revealState: "hidden" | "revealed" | null;
-  shareConversions: ReadonlyMap<TokenString, ShareConversion>;
 }>;
+
+/** What a position's page shows, derived from its queries. */
+export type PositionDetailsSources = PositionActionFacts &
+  Readonly<{
+    /** Whether the position's balances are held through validators. */
+    validatorSource: boolean;
+    cancellingHandles: ReadonlySet<ConfidentialHandle>;
+    rewardsSummary: Presentable<Option.Option<Summary>, unknown>;
+    shareConversions: ReadonlyMap<TokenString, ShareConversion>;
+  }>;
+
+/** Never project an action against a stale balance after a failed refresh. */
+const impactStatus = (positions: QueryResults["positions"]) => {
+  if (!AsyncResult.isSuccess(positions)) return "unavailable";
+  return positions.waiting ? "refreshing" : "ready";
+};
 
 const shareConversionsOf = (balancesByType: PositionBalancesByType | null) => {
   const conversions = new Map<TokenString, ShareConversion>();
@@ -333,13 +357,20 @@ export const positionDetailsSources = ({
     ? toPositionBalancesByType(balances.balances)
     : null;
   const flatBalances = [...(balancesByType?.values() ?? [])].flat();
+  const campaign =
+    now === null
+      ? null
+      : yieldCampaignView(
+          loadedCampaignsByYield(queries.campaigns),
+          props.integrationId,
+          now
+        );
   const rate =
     integration === null
       ? null
       : getPositionRate({
           balanceRewardRate: balances?.rewardRate ?? null,
-          getShownCampaign: () =>
-            shownCampaign(queries.campaigns, integration.id, now),
+          getShownCampaign: () => campaign?.campaign ?? null,
           canEarnCampaign: () => {
             const status = Option.getOrNull(
               Option.map(AsyncResult.value(queries.campaignRewards), (page) =>
@@ -356,6 +387,15 @@ export const positionDetailsSources = ({
         });
 
   return {
+    now,
+    balances: flatBalances,
+    prices,
+    campaign,
+    entryReads: {
+      positions: queries.positions,
+      campaignRewards: queries.campaignRewards,
+    },
+    impact: impactStatus(queries.positions),
     page: resolvePositionDetailsPageState({
       position,
       // The exit's validators (23) are not read by the overview.

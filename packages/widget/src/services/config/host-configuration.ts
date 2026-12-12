@@ -70,9 +70,8 @@ export type HostConfiguration = {
  * What a host wrote, field by field. A JavaScript host can write anything;
  * the check decodes it.
  */
-export type HostInput = Readonly<
-  Partial<Record<HostConfigurationField, unknown>>
->;
+type RequestedFields = Partial<Record<HostConfigurationField, unknown>>;
+export type HostInput = Readonly<RequestedFields>;
 
 /**
  * Last accepted host fields and the original Widget Configuration and init
@@ -209,9 +208,7 @@ export const checkHostConfiguration = (
 ): ConfigurationCheck => {
   const warnings: Array<ConfigurationIssue> = [];
   const errors: Array<ConfigurationIssue> = [];
-  const host: Partial<Record<HostConfigurationField, unknown>> = {
-    ...requested,
-  };
+  const host: RequestedFields = { ...requested };
 
   if (mounted !== undefined) {
     for (const field of mountFixedFields) {
@@ -275,3 +272,122 @@ export const checkHostConfiguration = (
     errors,
   };
 };
+
+const fixedFields = new Set<HostConfigurationField>([
+  ...mountFixedFields,
+  ...walletTopologyFields,
+]);
+
+type HostConfigurationFlush =
+  | Omit<Extract<ConfigurationCheck, { _tag: "Accepted" }>, "host">
+  | Readonly<{
+      _tag: "Rejected";
+      initial: boolean;
+      issues: ReadonlyArray<ConfigurationIssue>;
+    }>;
+
+/**
+ * One element's requested fields survive disconnection. Each Widget Instance
+ * gets its own connection context, accepted inputs and warning history.
+ */
+export class HostConfigurationStore {
+  #requested: RequestedFields = {};
+  #invalidWrite: ConfigurationIssue | undefined;
+  #connect: ConnectContext | undefined;
+  #mounted: MountedConfiguration | undefined;
+  readonly #reported = new Set<string>();
+  readonly #readConnect: () => ConnectContext;
+
+  constructor(readConnect: () => ConnectContext) {
+    this.#readConnect = readConnect;
+  }
+
+  read(field: HostConfigurationField): unknown {
+    return this.#requested[field];
+  }
+
+  snapshot(): HostInput {
+    return { ...this.#requested };
+  }
+
+  write(field: HostConfigurationField, value: unknown): void {
+    this.#requested[field] = value;
+  }
+
+  writeFields(source: "config" | "update", value: HostInput): void {
+    if (source === "config") {
+      this.#requested = {};
+      this.#invalidWrite = undefined;
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      this.#invalidWrite = {
+        path: source,
+        message: "expected a configuration object",
+      };
+      return;
+    }
+    for (const field of hostConfigurationFields) {
+      if (!Object.hasOwn(value, field)) continue;
+      if (source === "update" && fixedFields.has(field)) {
+        this.#invalidWrite = {
+          path: field,
+          message: "not a live field; use config instead",
+        };
+        return;
+      }
+      this.#requested[field] = value[field];
+    }
+  }
+
+  flush(): HostConfigurationFlush {
+    // Capture even on an invalid first batch: recovery is not a reconnect.
+    this.#connect ??= this.#readConnect();
+    const check = this.#invalidWrite
+      ? { _tag: "Rejected" as const, issues: [this.#invalidWrite] }
+      : checkHostConfiguration(this.#requested, this.#mounted, this.#connect);
+    this.#invalidWrite = undefined;
+    if (check._tag === "Rejected") {
+      // Before mount the host can repair its inputs one field at a time.
+      if (this.#mounted) this.#requested = { ...this.#mounted.host };
+      return {
+        _tag: "Rejected",
+        initial: this.#mounted === undefined,
+        issues: check.issues,
+      };
+    }
+
+    const { host, configuration, initParams, errors, warnings } = check;
+    // Ignored fields still read back as requested. Provider presence is the
+    // exception: restore the latest accepted wallet, not the initial one.
+    if (errors.length > 0)
+      this.#requested.externalProviders = host.externalProviders;
+    this.#mounted = {
+      host,
+      configuration: this.#mounted?.configuration ?? configuration,
+      initParams,
+    };
+    return {
+      _tag: "Accepted",
+      configuration,
+      initParams,
+      errors,
+      warnings:
+        warnings.length === 0
+          ? warnings
+          : warnings.filter((warning) => this.#isNew(warning)),
+    };
+  }
+
+  #isNew(warning: ConfigurationIssue) {
+    const key = `${warning.path}\n${warning.message}`;
+    if (this.#reported.has(key)) return false;
+    this.#reported.add(key);
+    return true;
+  }
+
+  reset(): void {
+    this.#connect = undefined;
+    this.#mounted = undefined;
+    this.#reported.clear();
+  }
+}

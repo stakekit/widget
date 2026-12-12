@@ -10,6 +10,7 @@ import {
   ProviderId,
   ValidatorAddress,
 } from "../../../../src/domain/identity/identifiers.ts";
+import { EarnEntryKey } from "../../../../src/features/earn/components/earn-entry-key.ts";
 import {
   EarnPageEvents,
   EarnPageNoDeps as Page,
@@ -19,7 +20,6 @@ import {
   reconcileEarnEntry,
   withEarnIntent,
 } from "../../../../src/features/earn/model/entry-owner.ts";
-import { EarnEntryKey } from "../../../../src/features/earn/views.ts";
 import { MountAnimationKey } from "../../../../src/features/mount-animation/index.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";

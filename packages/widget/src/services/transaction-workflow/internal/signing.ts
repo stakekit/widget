@@ -30,7 +30,6 @@ import {
   type TransactionSignError,
   type TransactionSignFailureReason,
   type TransactionSignWalletOperationCause,
-  type TransactionWorkflowContext,
 } from "../transaction-workflow-model.ts";
 import {
   getCurrentWorkflowTrackingYieldId,
@@ -42,6 +41,7 @@ import type {
 } from "./held-hash-registration.ts";
 import { recordDirectTransaction } from "./ledger.ts";
 import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
+import type { TransactionWorkflowContext } from "./state.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 

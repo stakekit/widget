@@ -40,10 +40,8 @@ import {
   WalletBalancesInvalidationKey,
   YieldPositionsInvalidationKey,
 } from "../../src/services/resource-invalidation.ts";
-import {
-  BorrowTransactionWorkflowInput,
-  type TransactionWorkflowState,
-} from "../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import type { TransactionWorkflowState } from "../../src/services/transaction-workflow/internal/state.ts";
+import { BorrowTransactionWorkflowInput } from "../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import {
   disconnectedLedgerConnectorState,

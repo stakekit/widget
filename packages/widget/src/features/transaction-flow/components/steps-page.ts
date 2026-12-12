@@ -2,10 +2,8 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
-import type {
-  TransactionPhaseProgress,
-  TransactionWorkflowError,
-} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
+import type { TransactionPhaseProgress } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { Button, Stack, Text } from "../../../ui/index.ts";
 import { LeaveConfirmationDialog } from "../../leave-confirmation/views.ts";
@@ -65,10 +63,9 @@ export const TransactionFlowStepsPage = <M, R = never>(
     status,
     rows,
     numbered,
-    error,
+    execution: { failure: problem, retryable, sent },
     slowStepId,
     onRetry,
-    sent,
     onExit,
     summary,
     details,
@@ -93,13 +90,11 @@ export const TransactionFlowStepsPage = <M, R = never>(
     rows: ReadonlyArray<TransactionFlowStepsRow>;
     /** Unnumbered steps show no index. */
     numbered: boolean;
-    error: TransactionWorkflowError | null;
+    execution: Pick<TransactionExecution, "failure" | "retryable" | "sent">;
     /** The step sent to the network for longer than usual; null for none. */
     slowStepId: string | null;
-    /** Retries the failed step; null when it cannot be retried. */
-    onRetry: M | null;
-    /** A transaction went out: the footer offers Leave, not Cancel. */
-    sent: boolean;
+    /** Retries the failed step when the workflow allows it. */
+    onRetry: M;
     /** Cancel, or Leave once anything was sent. */
     onExit: M;
     summary?: Parameters<typeof TransactionSteps<M>>[1]["summary"];
@@ -111,7 +106,7 @@ export const TransactionFlowStepsPage = <M, R = never>(
   const { t } = translator;
   // One surface for what failed: its step, with the wallet's or API's own
   // words after the plain message.
-  const failure = describeTransactionFailure(t, error);
+  const failure = describeTransactionFailure(t, problem);
   const failureDetail =
     failure?.detail === null || failure === null
       ? ""
@@ -163,7 +158,7 @@ export const TransactionFlowStepsPage = <M, R = never>(
       status
     ),
     Stack(h, { gap: 12 }).children(
-      onRetry !== null &&
+      retryable &&
         Button(h, {
           label: t("shared.retry"),
           variant: "primary",

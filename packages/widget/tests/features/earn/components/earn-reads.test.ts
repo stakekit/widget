@@ -9,7 +9,8 @@ import type { YieldId } from "../../../../src/domain/identity/identifiers.ts";
 import { Token } from "../../../../src/domain/token/token.ts";
 import type { EarnQueryResults } from "../../../../src/features/earn/components/earn-reads.ts";
 import {
-  resolved,
+  resolve,
+  selectionQueries,
   settle,
   type SettledSelection,
 } from "../../../../src/features/earn/components/earn-reconciliation.ts";
@@ -94,7 +95,7 @@ const setup = Effect.gen(function* () {
   return { current, state };
 });
 
-const symbolsOf = ({ view }: { readonly view: EarnSelectionView }) =>
+const symbolsOf = (view: EarnSelectionView) =>
   view.resources.tokenOptions.items.map((option) => option.token.symbol);
 
 describe("Earn reads", () => {
@@ -103,8 +104,8 @@ describe("Earn reads", () => {
       const { current, state } = yield* setup;
       const queries = queriesWith(balancesOf({ DAI: 20, USDC: 50 }));
       const initial = current(queries);
-      const before = resolved(initial);
-      const typed = resolved(
+      const before = resolve(initial);
+      const typed = resolve(
         current(
           queries,
           settle(initial),
@@ -114,10 +115,10 @@ describe("Earn reads", () => {
 
       assert.deepStrictEqual(symbolsOf(before), ["USDC", "DAI", "ETH"]);
       assert.strictEqual(
-        typed.view.resources.tokenOptions.items,
-        before.view.resources.tokenOptions.items
+        typed.resources.tokenOptions.items,
+        before.resources.tokenOptions.items
       );
-      assert.strictEqual(typed.view.form.stakeAmount, "1.5");
+      assert.strictEqual(typed.form.stakeAmount, "1.5");
     })
   );
 
@@ -127,7 +128,7 @@ describe("Earn reads", () => {
       const initial = settle(
         current(queriesWith(balancesOf({ DAI: 20, USDC: 50 })))
       );
-      const moved = resolved(
+      const moved = resolve(
         current(queriesWith(balancesOf({ DAI: 80, USDC: 50 })), initial)
       );
 
@@ -146,7 +147,7 @@ describe("Earn reads", () => {
           previous
         );
         assert.strictEqual(
-          resolved(changed).view.selection.token?.token.symbol,
+          resolve(changed).selection.token?.token.symbol,
           "USDC"
         );
 
@@ -159,11 +160,11 @@ describe("Earn reads", () => {
           categoryGrouping: false,
           initParams: null,
         });
-        const next = resolved({
+        const next = resolve({
           ...changed,
           reads: { ...changed.reads, wallet, earnEntry },
         });
-        assert.strictEqual(next.view.selection.token?.token.symbol, "DAI");
+        assert.strictEqual(next.selection.token?.token.symbol, "DAI");
       })
   );
 
@@ -178,7 +179,7 @@ describe("Earn reads", () => {
           initial,
           withEarnIntent(state, setAmount(state.intent, "1.5"))
         );
-        const { view } = resolved({
+        const view = resolve({
           ...warm,
           reads: { ...warm.reads, wallet: { ...walletShare(), ready: false } },
         });
@@ -229,15 +230,16 @@ describe("Earn reads", () => {
           waiting
         );
         assert.deepStrictEqual(
-          resolved(loading).reads.previousDirectory?.yieldIds,
+          selectionQueries(() => "Settled").previousDirectory.args(loading)
+            ?.yieldIds,
           [open.id]
         );
-        assert.strictEqual(resolved(loading).view.selection.yield?.id, open.id);
+        assert.strictEqual(resolve(loading).selection.yield?.id, open.id);
         const refreshed = {
           ...open,
           status: { ...open.status, exit: !open.status.exit },
         };
-        const { view } = resolved(
+        const view = resolve(
           current(
             {
               ...offers,

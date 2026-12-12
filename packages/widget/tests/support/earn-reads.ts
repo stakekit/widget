@@ -11,15 +11,12 @@ import { Prices } from "../../src/domain/finance/prices.ts";
 import { Token } from "../../src/domain/token/token.ts";
 import type { EarnQueryResults } from "../../src/features/earn/components/earn-reads.ts";
 import {
-  resolved,
+  resolve,
+  selectionQueries,
   settle,
   type SettledSelection,
 } from "../../src/features/earn/components/earn-reconciliation.ts";
 import { earnEntry } from "../../src/features/earn/model/earn-page.ts";
-import type {
-  CatalogToken,
-  EarnReads,
-} from "../../src/features/earn/model/earn-selection/resolution.ts";
 import type {
   EarnEntryIntent,
   EarnSelectionView,
@@ -32,7 +29,7 @@ import type {
   ApiInputReadError,
   ApiReadError,
 } from "../../src/queries/conventions.ts";
-import { validatorsAtAddressesArgs } from "../../src/queries/validator-directory/validator-directory.ts";
+import type { EarnTokenCatalog } from "../../src/queries/earn-token-catalog/earn-token-catalog.ts";
 import {
   checkHostConfiguration,
   type HostInput,
@@ -79,6 +76,8 @@ export type FakeValidators = Readonly<{
     | ((query: string) => Answer<ReadonlyArray<EarnValidator>>)
     | undefined;
 }>;
+
+type CatalogToken = (typeof EarnTokenCatalog.success.Type)[number];
 
 type DirectoryAnswer = Answer<ReadonlyArray<EarnYield>, ApiReadError>;
 
@@ -188,6 +187,24 @@ const validatorPages = (
     more: { _tag: more ? "Available" : "End" },
   }));
 
+/** Use the page's actual query arguments, including normalized keys and batches. */
+const queries = selectionQueries(() => "Settled");
+const requestedReads = (
+  current: Parameters<typeof queries.namedValidators.args>[0]
+) => ({
+  tokenCatalog: queries.tokenCatalog.args(current),
+  balancePrices: queries.balancePrices.args(current)?.tokenList,
+  tokenYields: queries.tokenYields.args(current),
+  previousDirectory: queries.previousDirectory.args(current),
+  reachableYields: queries.reachableYields.args(current),
+  movedTokenYields: queries.movedTokenYields.args(current),
+  preferredValidators: queries.preferredValidators.args(current),
+  directoryValidators: queries.directoryValidators.args(current),
+  namedValidators: queries.namedValidators.args(current),
+  requestedValidators: queries.requestedValidators.args(current),
+});
+type EarnReads = ReturnType<typeof requestedReads>;
+
 /**
  * What the page's queries hold once each has answered the args `reads`
  * gives it; a query `reads` disables is left out.
@@ -226,7 +243,7 @@ const answersTo = (
       listedValidators.filter((validator) =>
         addresses.some((address) => sameAddress(address, validator.address))
       ));
-  const { tokenCatalog, balancePrices, validators: read } = reads;
+  const { tokenCatalog, balancePrices } = reads;
   return {
     positions: AsyncResult.success({ items: api.positions ?? [] }),
     balances: AsyncResult.map(answered(api.balances ?? []), scanOf),
@@ -263,26 +280,21 @@ const answersTo = (
     ...(reads.movedTokenYields && {
       movedTokenYields: directory(reads.movedTokenYields),
     }),
-    ...(read && {
-      namedValidators: validatorsAtAddressesArgs({
-        addresses: read.named,
-        status: "active",
-        yieldId: read.yieldId,
-      }).map(({ addresses }) => ({ result: answered(atAddresses(addresses)) })),
+    namedValidators: reads.namedValidators.map(({ addresses }) => ({
+      result: answered(atAddresses(addresses)),
+    })),
+    ...(reads.preferredValidators && {
+      preferredValidators: answered(validators.preferred ?? []),
     }),
-    ...(read &&
-      read.fromDirectory !== "none" && {
-        preferredValidators: answered(validators.preferred ?? []),
-      }),
-    ...(read?.fromDirectory === "all" && {
+    ...(reads.directoryValidators && {
       directoryValidators: validatorPages(
         validators.directory ?? [],
         validators.more
       ),
     }),
-    ...(read?.requested && {
+    ...(reads.requestedValidators?.search && {
       requestedValidators: validatorPages(
-        validators.search?.(read.requested) ?? []
+        validators.search?.(reads.requestedValidators.search) ?? []
       ),
     }),
   };
@@ -359,10 +371,13 @@ export const earnReads = ({
   const resolveWith = (queries: Partial<EarnQueryResults>) => {
     const current = {
       reads: { instance, wallet: share, earnEntry: state },
-      model: { previous, now: null },
+      model: { previous, now: null, validatorSearch: "" },
       queries,
     };
-    const resolution = resolved(current);
+    const resolution = {
+      view: resolve(current),
+      reads: requestedReads(current),
+    };
     previous = settle(current);
     return resolution;
   };

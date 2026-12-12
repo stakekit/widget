@@ -18,17 +18,18 @@ import {
 } from "../../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../../src/domain/wallet/wallet-scope.ts";
 import { getYieldTransactionStepsView } from "../../../../src/features/yield-transaction-flow/model/execution.ts";
+import { projectTransactionExecution } from "../../../../src/services/transaction-workflow/internal/execution.ts";
 import {
   attachPreparedYieldAction,
   initializeTransactionWorkflow,
 } from "../../../../src/services/transaction-workflow/internal/model.ts";
+import type { TransactionWorkflowState } from "../../../../src/services/transaction-workflow/internal/state.ts";
 import {
   ConfidentialTransactionWorkflowInput,
   makeDirectTransactionLedger,
   makeYieldTransactionWorkflowInput,
   TransactionConfirmationError,
   TransactionPrepareError,
-  type TransactionWorkflowState,
 } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   yieldApiActionFixture,
@@ -91,18 +92,21 @@ const makeInput = (conversion: ReadonlyArray<DirectTransaction>) =>
     yieldId,
   });
 
-const view = (state: TransactionWorkflowState) =>
-  getYieldTransactionStepsView(state, {
+const view = (state: TransactionWorkflowState) => {
+  const execution = projectTransactionExecution(state);
+  const steps = getYieldTransactionStepsView(execution, {
     plannedStepTypes: ["DEPOSIT"],
     yieldId,
   });
+  return { ...steps, retryable: execution.retryable, sent: execution.sent };
+};
 
 const rows = (state: TransactionWorkflowState) => {
   const { numbered, retryable, txStates } = view(state);
   return {
     numbered,
     retryable,
-    rows: txStates.map(({ done, phases, rejected, type }) => [
+    rows: txStates.map(({ done, phases, rejected = false, type }) => [
       type,
       phases.sign,
       phases.confirm,
@@ -342,7 +346,7 @@ describe("Yield Steps view", () => {
   it("lists an instant exit's finalize from the start, and keeps it while the unwrap confirms", () => {
     const planned = ["UNWRAP", "DECRYPT", "WITHDRAW", "REDEEM"] as const;
     const instantRows = (state: TransactionWorkflowState) =>
-      getYieldTransactionStepsView(state, {
+      getYieldTransactionStepsView(projectTransactionExecution(state), {
         plannedStepTypes: planned,
         yieldId,
       }).txStates.map(({ done, phases, type }) => [type, phases.sign, done]);

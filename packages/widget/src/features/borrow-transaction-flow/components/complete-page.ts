@@ -1,9 +1,3 @@
-/**
- * A Borrow flow's Complete: what the action did, the position it left, and
- * its transactions. The position reads Review's estimate until the Borrow
- * API reports it after the action, then the settled figures; Done and View
- * position lead back once that position is known.
- */
 import { Effect, Schema } from "effect";
 import { Command, Query, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -21,6 +15,13 @@ import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
+/**
+ * A Borrow flow's Complete: what the action did, the position it left, and
+ * its transactions. The position reads Review's estimate until the Borrow
+ * API reports it after the action, then the settled figures; Done and View
+ * position lead back once that position is known.
+ */
+import { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 import { formatTransactionHash } from "../../../shared/lib/general.ts";
 import {
   formatTokenAmount,
@@ -36,7 +37,6 @@ import {
   projectBorrowCompletion,
   settleBorrowPosition,
 } from "../model/completion.ts";
-import { projectBorrowExecution } from "../model/execution.ts";
 import { getBorrowTransactionFlowAmountLabelKey } from "../model/review.ts";
 import { BorrowFlowIntake } from "../model/session.ts";
 import {
@@ -44,7 +44,6 @@ import {
   getBorrowFlowPositionChangeRows,
 } from "../model/summary-rows.ts";
 import { borrowFlowDestination } from "./review-page.ts";
-import { WorkflowStateSchema } from "./schemas.ts";
 
 /**
  * Reads the owner's Borrow positions afresh: cached ones may predate the
@@ -89,7 +88,7 @@ export const BorrowCompletePage = Html.component({
   name: "BorrowCompletePage",
   props: Schema.Struct({
     intake: BorrowFlowIntake,
-    state: WorkflowStateSchema,
+    state: TransactionExecution,
     owner: WalletScopeKeySchema,
   }),
   model: Schema.Struct({
@@ -127,8 +126,7 @@ export const BorrowCompletePage = Html.component({
     const { intake } = h.props;
     const { review, entry } = intake;
     const { summary, command } = review;
-    const execution = projectBorrowExecution(h.props.state, summary.action);
-    const result = execution.completionResult;
+    const result = h.props.state.borrowResult;
     const fresh = model.refreshed ? freshBorrowPositionsOf(h.queries) : null;
     const settled =
       fresh === null
@@ -143,7 +141,7 @@ export const BorrowCompletePage = Html.component({
                 : command.args.marketId,
           });
     const completion = projectBorrowCompletion({
-      metadata: result?.action.metadata,
+      metadata: result?.metadata,
       settled,
       summary,
     });

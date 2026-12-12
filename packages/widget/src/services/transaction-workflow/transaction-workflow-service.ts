@@ -21,16 +21,17 @@ import {
 import { makeTransactionWorkflowProcessor } from "./internal/processor.ts";
 import {
   isTransactionWorkflowLeaveGuarded,
-  type TransactionWorkflowCommand,
-  type TransactionWorkflowInput,
-  type TransactionWorkflowInputError,
   type TransactionWorkflowState,
+} from "./internal/state.ts";
+import type {
+  TransactionWorkflowInput,
+  TransactionWorkflowInputError,
 } from "./transaction-workflow-model.ts";
 
 export type TransactionWorkflowHandle = {
-  readonly dispatch: (
-    command: TransactionWorkflowCommand
-  ) => Effect.Effect<void>;
+  readonly dispatch: (command: {
+    readonly _tag: "Retry";
+  }) => Effect.Effect<void>;
   readonly states: Stream.Stream<TransactionWorkflowState>;
 };
 

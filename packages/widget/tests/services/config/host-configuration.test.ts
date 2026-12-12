@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkHostConfiguration,
   type HostConfiguration,
+  HostConfigurationStore,
   type MountedConfiguration,
 } from "../../../src/services/config/host-configuration.ts";
 import { decliningHostWallet } from "../../support/host-wallet.ts";
@@ -28,6 +29,52 @@ const provider = {
   type: "generic",
   currentAddress: "0xabc",
 };
+
+describe("HostConfigurationStore", () => {
+  it("restores the latest accepted wallet after removal, but allows removal on reconnect", () => {
+    const store = new HostConfigurationStore(() => connect);
+    store.writeFields("config", { apiKey: "key", externalProviders: provider });
+    expect(store.flush()).toMatchObject({ _tag: "Accepted", errors: [] });
+
+    const changed = { ...provider, currentAddress: "0xdef" };
+    store.writeFields("update", { externalProviders: changed });
+    expect(store.flush()).toMatchObject({
+      configuration: { externalProviders: { currentAddress: "0xdef" } },
+      errors: [],
+    });
+    store.writeFields("config", { apiKey: "key", language: "fr" });
+    expect(store.flush()).toMatchObject({
+      configuration: {
+        language: "fr",
+        externalProviders: { currentAddress: "0xdef" },
+      },
+      errors: [{ path: "externalProviders" }],
+    });
+    expect(store.read("externalProviders")).toBe(changed);
+
+    store.reset();
+    store.writeFields("config", { apiKey: "key" });
+    const reconnected = store.flush();
+    expect(reconnected).toMatchObject({ _tag: "Accepted", errors: [] });
+    expect(reconnected).not.toHaveProperty("configuration.externalProviders");
+  });
+
+  it("rejects a mixed patch as a unit and accepts the next live update", () => {
+    const store = new HostConfigurationStore(() => connect);
+    store.writeFields("config", { apiKey: "key", language: "fr" });
+    store.flush();
+    store.writeFields("update", { language: "en" });
+    store.writeFields("update", { apiKey: "other" });
+    expect(store.flush()).toMatchObject({
+      _tag: "Rejected",
+      initial: false,
+      issues: [{ path: "apiKey" }],
+    });
+    expect(store.read("language")).toBe("fr");
+    store.writeFields("update", { language: "en" });
+    expect(store.flush()).toMatchObject({ configuration: { language: "en" } });
+  });
+});
 
 describe("checkHostConfiguration", () => {
   it("accepts a Host Configuration and decodes it", () => {

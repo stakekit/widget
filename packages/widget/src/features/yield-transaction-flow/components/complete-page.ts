@@ -1,10 +1,3 @@
-/**
- * A Yield flow's Complete (spec §5, §7): the success summary of the
- * Execution that finished, the position it left once the portfolio holds
- * it, and its calls to action. In Ledger Live's desktop app, Done leaves for
- * Ledger Live's own Earn dashboard (`ledgerlive://earn`) through
- * `ExternalNavigation` instead of finishing in the widget.
- */
 import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Subscription, UiSchema } from "effect/ui";
@@ -19,6 +12,14 @@ import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
+/**
+ * A Yield flow's Complete (spec §5, §7): the success summary of the
+ * Execution that finished, the position it left once the portfolio holds
+ * it, and its calls to action. In Ledger Live's desktop app, Done leaves for
+ * Ledger Live's own Earn dashboard (`ledgerlive://earn`) through
+ * `ExternalNavigation` instead of finishing in the widget.
+ */
+import { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 import { isMobile } from "../../../shared/lib/general.ts";
 import { CompleteSummary } from "../../../ui/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
@@ -29,10 +30,7 @@ import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
 import { positionBalanceIdOf } from "../model/completion.ts";
 import { FlowIntake, trackedTag } from "../model/continuation.ts";
 import { completeView, trackedPages } from "../model/execution-view.ts";
-import {
-  ExecutionSubjectSchema,
-  WorkflowStateSchema,
-} from "./execution-schemas.ts";
+import { ExecutionSubjectSchema } from "./execution-schemas.ts";
 
 /** Where Ledger Live's desktop app shows its Earn dashboard. */
 const ledgerLiveEarn = "ledgerlive://earn";
@@ -73,7 +71,7 @@ export const CompletePage = Html.component({
   props: Schema.Struct({
     flow: FlowIntake,
     subject: ExecutionSubjectSchema,
-    state: WorkflowStateSchema,
+    state: TransactionExecution,
     /** When the workflow completed; null while unknown. */
     completedAt: Schema.NullOr(Schema.DateTimeUtc),
     /** The balance of the position page the flow started from; null from Earn. */
@@ -146,7 +144,7 @@ export const CompletePage = Html.component({
     const view = completeView({
       flow,
       subject,
-      state: h.props.state,
+      transactions: h.props.state.transactions,
       completedAt: h.props.completedAt,
       now: model.now,
       timeZone: DateTime.zoneMakeLocal(),

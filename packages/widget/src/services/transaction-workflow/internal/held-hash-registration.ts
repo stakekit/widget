@@ -23,7 +23,7 @@ import {
   getCurrentTransactionWorkflowTransaction,
   type TransactionWorkflowState,
   type TransactionWorkflowTransactionFor,
-} from "../transaction-workflow-model.ts";
+} from "./state.ts";
 
 /** Retries after the first attempt: five attempts in all, 1s, 2s, 4s, 8s apart. */
 const registrationRetries = 4;

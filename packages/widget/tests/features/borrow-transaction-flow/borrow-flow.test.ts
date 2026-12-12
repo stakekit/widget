@@ -1,7 +1,3 @@
-/**
- * The Borrow flow's Flow Session rules (spec §5) as Stories, and the
- * creation of the reviewed action at its Command's seam.
- */
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { Component, Router } from "effect/ui";
@@ -25,6 +21,11 @@ import {
   BorrowOperations,
 } from "../../../src/services/api/operations.ts";
 import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
+/**
+ * The Borrow flow's Flow Session rules (spec §5) as Stories, and the
+ * creation of the reviewed action at its Command's seam.
+ */
+import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
 import { initializeTransactionWorkflow } from "../../../src/services/transaction-workflow/internal/model.ts";
 import { BorrowTransactionWorkflowInput } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { outsideComponent } from "../../support/commands.ts";
@@ -50,12 +51,13 @@ const action = borrowAction();
 const created = ActionCreation.cases.Created.make({ action });
 const reviewKey = BorrowFlowRoute.print(review);
 
-const completed = (handed: Action) => ({
-  ...initializeTransactionWorkflow(
-    new BorrowTransactionWorkflowInput({ action: handed, walletScope: owner })
-  ),
-  _tag: "Completed" as const,
-});
+const completed = (handed: Action) =>
+  projectTransactionExecution({
+    ...initializeTransactionWorkflow(
+      new BorrowTransactionWorkflowInput({ action: handed, walletScope: owner })
+    ),
+    _tag: "Completed" as const,
+  });
 
 /** The flow on `route` for the intake's owner. */
 const flowAt = (route: BorrowFlowRoute) =>
@@ -309,8 +311,10 @@ describe("Borrow Flow Session", () => {
           index: 0,
         } as const satisfies Router.Attempt;
 
-        const signing = initializeTransactionWorkflow(
-          new BorrowTransactionWorkflowInput({ action, walletScope: owner })
+        const signing = projectTransactionExecution(
+          initializeTransactionWorkflow(
+            new BorrowTransactionWorkflowInput({ action, walletScope: owner })
+          )
         );
         s.send(BorrowFlowMessage.ChangedWorkflow({ state: signing }));
         s.send(BorrowFlowMessage.RequestedLeave({ attempt }));

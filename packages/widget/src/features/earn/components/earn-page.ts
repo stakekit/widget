@@ -1,4 +1,4 @@
-import { DateTime, Option, Schedule, Schema, Stream, Predicate } from "effect";
+import { DateTime, Schedule, Schema, Stream } from "effect";
 import { memoize } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -12,91 +12,46 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { getEffectiveYieldRewardRateDetails } from "../../../domain/earn/reward-rate.ts";
-import { TronResource } from "../../../domain/earn/tron-resource.ts";
+import { getMaxSelectedValidators } from "../../../domain/earn/validator.ts";
 import {
-  type EarnValidator,
-  getMaxSelectedValidators,
-} from "../../../domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
-import { type YieldSort, yieldSorts } from "../../../domain/earn/yield-sort.ts";
-import {
-  getYieldOutputAmount,
-  getYieldOutputToken,
-  hasYieldBearingOutputToken,
-  getYieldProviderOptions,
-  getYieldRiskDisplay,
   isDepositYieldType,
   isYieldActionArgRequired,
-  isYieldValidatorSelectionRequired,
-  rankedByRewardRate,
-  rankedEligibleValidators,
 } from "../../../domain/earn/yield.ts";
-import { ProviderId, YieldId } from "../../../domain/identity/identifiers.ts";
-import { equalTokens, tokenString } from "../../../domain/token/token.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
+import { tokenString } from "../../../domain/token/token.ts";
 import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
 import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
-import type { ApiReadError } from "../../../queries/conventions.ts";
-import {
-  earningCampaigns,
-  liveCampaignRate,
-  loadedCampaignsByYield,
-} from "../../../queries/project-campaigns/project-campaigns.ts";
-import {
-  enrichedYieldOpportunity,
-  YieldOpportunity,
-} from "../../../queries/yield-opportunity/yield-opportunity.ts";
+import { loadedCampaignsByYield } from "../../../queries/project-campaigns/project-campaigns.ts";
 import {
   YieldCategorySchema,
   yieldRoutes,
 } from "../../../services/navigation/routes.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
-import { capitalizeFirstLetters } from "../../../shared/lib/formatters.ts";
 import {
-  formatCompactNumber,
   formatRequiredTokenAmount,
-  formatRoundedPercent,
-  formatTokenAmount,
   formatUsd,
   getRoundedPercentParts,
   unavailableFigure,
 } from "../../../shared/lib/number-format.ts";
 import {
   AnimatedNumber,
-  Avatar,
-  Badge,
   Box,
   Card,
   Divider,
   ErrorState,
-  ExternalLink,
-  IconButton,
-  MorphoMark,
   Notice,
   PaneTransition,
-  PickerTrigger,
-  RichText,
-  Select,
-  SelectSheet,
   Skeleton,
   SplitView,
   Stack,
   StandIn,
   Text,
-  TextStrong,
-  TokenAvatar,
 } from "../../../ui/index.ts";
-import {
-  getCampaignBadge,
-  getCampaignSelectorNote,
-  yieldCampaignView,
-} from "../../campaigns/index.ts";
+import { yieldCampaignView } from "../../campaigns/index.ts";
 import {
   CampaignDetailsRequestKey,
   CampaignOfferBanner,
-  CampaignRateBreakdown,
   CampaignSection,
-  CampaignStrip,
   campaignFooterNote,
   RequestedCampaignDetails,
 } from "../../campaigns/views.ts";
@@ -111,11 +66,10 @@ import {
   WalletKey,
 } from "../../wallet/views.ts";
 import {
-  tokenLogo,
   WidgetInstanceKey,
   type WidgetInstanceShare,
 } from "../../widget-instance/index.ts";
-import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
+import { PageIntentKey } from "../../widget-shell/index.ts";
 import {
   PageContainer,
   PageCtaButton,
@@ -128,32 +82,14 @@ import {
 } from "../../yield-entry/index.ts";
 import {
   EntryAmountPanel,
-  SelectValidator,
   TronResourceSelection,
 } from "../../yield-entry/views.ts";
 import {
-  getRiskRatingTone,
   getYieldFigures,
-  getYieldRiskSourceLabel,
-  formatProviderWebsite,
-  formatProviderWebsiteHref,
   getYieldTypeLabels,
 } from "../../yield-presentation/index.ts";
-import {
-  EstimatedRewardAmounts,
-  isMorphoProvider,
-  MetaInfo,
-  RewardTokenSymbols,
-  YieldImpact,
-  YieldRiskRatingSummary,
-} from "../../yield-summary/views.ts";
-import { firstCampaignOffer } from "../model/campaign-offer.ts";
-import {
-  earnEntry,
-  earnTokenSelection,
-  earnValidationKey,
-  earnYieldSelection,
-} from "../model/earn-page.ts";
+import { MetaInfo, YieldRiskRatingSummary } from "../../yield-summary/views.ts";
+import { earnEntry, earnValidationKey } from "../model/earn-page.ts";
 import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
 import {
   removeValidator,
@@ -166,35 +102,34 @@ import {
   selectYield,
   setAmount,
 } from "../model/earn-selection/transitions.ts";
-import type {
-  EarnSelectionView,
-  EarnTokenOption,
-} from "../model/earn-selection/types.ts";
-import {
-  formatEntryFigure,
-  formatEstimatedRewards,
-} from "../model/entry-figure.ts";
+import type { EarnSelectionView } from "../model/earn-selection/types.ts";
 import { getYieldPercent } from "../model/yield-percent.ts";
+import {
+  campaignOffers,
+  type CampaignOfferQueries,
+} from "./campaign-offers.ts";
+import {
+  CatalogState,
+  catalogPickers,
+  initialCatalog,
+  changeCatalog,
+} from "./catalog-pickers.ts";
 import { changedEarnIntent, EarnEntryKey } from "./earn-entry-key.ts";
+import { EarnPageMessage as Msg, Sheet } from "./earn-message.ts";
 import { EarnPaneDetails } from "./earn-pane-details.ts";
 import type { EarnQueryResults } from "./earn-reads.ts";
 import {
   entryStateOf,
   ownerArgs,
-  resolved,
+  resolve,
+  validatorSheetOf,
   RetryEarn,
   selectionQueries,
   settle,
   SettledSelectionSchema,
 } from "./earn-reconciliation.ts";
-import {
-  providerCard,
-  providerCardItems,
-  providerOptionCardItem,
-  validatorCards,
-} from "./provider-cards.ts";
-
-const Sheet = Schema.Literals(["token", "yield", "validator", "provider"]);
+import { entryProviders, providerOptions } from "./entry-providers.ts";
+import { rewardDetails } from "./reward-details.ts";
 
 const EarnPageModel = Schema.Struct({
   /** The selection last resolved, which keeps a default from jumping. */
@@ -202,10 +137,7 @@ const EarnPageModel = Schema.Struct({
   /** The presentation clock: what is earning now. */
   now: Schema.NullOr(Schema.DateTimeUtc),
   sheet: Schema.NullOr(Sheet),
-  tokenSearch: Schema.String,
-  yieldSearch: Schema.String,
-  sort: Schema.Literals(yieldSorts),
-  sortOpen: Schema.Boolean,
+  ...CatalogState.fields,
   balanceExpanded: Schema.Boolean,
   riskTipOpen: Schema.Boolean,
   /** The selection whose submit last failed validation. */
@@ -221,42 +153,6 @@ const EarnPageModel = Schema.Struct({
 });
 type EarnPageModel = typeof EarnPageModel.Type;
 
-export const EarnPageMessage = UiSchema.TaggedEnum({
-  Settled: {},
-  Ticked: { now: Schema.DateTimeUtc },
-  ChangedAmount: { value: Schema.String },
-  PressedMax: {},
-  PressedMin: {},
-  ToggledBalancePrecision: {},
-  OpenedSheet: { sheet: Sheet },
-  ClosedSheet: {},
-  SearchedToken: { value: Schema.String },
-  SearchedYield: { value: Schema.String },
-  SelectedToken: { id: Schema.String },
-  SelectedYield: { id: Schema.String },
-  ChangedSortOpen: { open: Schema.Boolean },
-  ChangedSort: { sort: Schema.Literals(yieldSorts) },
-  ChangedRiskTip: { open: Schema.Boolean },
-  ApproachedPage: PageIntent,
-  PressedCta: {},
-  PressedRetry: {},
-  SearchedValidator: { value: Schema.String },
-  PressedViewAllValidators: {},
-  ReachedValidatorsEnd: {},
-  SelectedValidator: { id: Schema.String },
-  RemovedValidator: { id: Schema.String },
-  SelectedProvider: { id: Schema.String },
-  ChangedTronOpen: { open: Schema.Boolean },
-  SelectedTron: { value: TronResource },
-  PressedCampaignDetails: {},
-  PressedCampaignOffer: {},
-  PressedRevealBalance: {},
-  PressedHideBalance: {},
-  EndedReveal: { reveal: EntryBalanceReveal },
-  RequestedCategory: { category: YieldCategorySchema },
-});
-const Msg = EarnPageMessage;
-
 /** What the page tells its Layout. */
 export const EarnPageEvents = UiSchema.TaggedEnum({
   /** The Earn token catalog settled: the other tabs may warm. */
@@ -266,17 +162,8 @@ export const EarnPageEvents = UiSchema.TaggedEnum({
 /** Where submitting the entry goes: its Review, with the intake. */
 const EarnFlowRoute = Route.union({ EarnReview: yieldRoutes.EarnReview });
 
-type GateQueries = Readonly<{
-  kycStatus: KycStatusResult;
-  offerYields: ReadonlyArray<
-    Readonly<{
-      result: AsyncResult.AsyncResult<
-        typeof YieldOpportunity.success.Type,
-        ApiReadError
-      >;
-    }>
-  >;
-}>;
+type GateQueries = CampaignOfferQueries &
+  Readonly<{ kycStatus: KycStatusResult }>;
 
 type Current = Readonly<{
   model: EarnPageModel;
@@ -319,31 +206,18 @@ const campaignsByYieldMemo = memoize(loadedCampaignsByYield);
 const campaignsByYieldOf = ({ queries }: Current) =>
   campaignsByYieldMemo(queries.campaigns ?? campaignsLoading);
 
-/** The yields that show a campaign at `now`; the same for the same reads. */
-const campaignYieldIdsOf = identityMemo(
-  (
-    campaignsByYield: ReturnType<typeof loadedCampaignsByYield>,
-    now: DateTime.Utc | null
-  ): ReadonlySet<YieldId> =>
-    new Set(
-      [...campaignsByYield.keys()].filter(
-        (id) => yieldCampaignView(campaignsByYield, id, now) !== null
-      )
-    )
-);
-
 const earnKyc = KycGate((current: Current) => {
   const { connection } = current.reads.wallet;
   return {
     address: connection.status === "connected" ? connection.address : null,
-    yieldDto: resolved(current).view.selection.yield,
+    yieldDto: resolve(current).selection.yield,
   };
 });
 
 const kycOf = perContext(earnKyc.resolve);
 
 const entryProjection = perContext((current) => {
-  const { view } = resolved(current);
+  const view = resolve(current);
   const selected = view.selection.yield;
   return earnEntry({
     view,
@@ -362,331 +236,25 @@ const entryProjection = perContext((current) => {
   });
 });
 
-/** The earning campaigns at the presentation clock's time. */
-const earningOf = (current: Current) =>
-  current.model.now === null
-    ? new Map()
-    : earningCampaigns(
-        current.queries.campaigns ?? AsyncResult.initial(true),
-        current.model.now
-      );
+const offers = campaignOffers((current: Current) => ({
+  selectedYield: resolve(current).selection.yield,
+  categoryGrouping: current.reads.instance.configuration.earnCategoryGrouping,
+  now: current.model.now,
+}));
 
-/**
- * The yields whose earning campaigns Earn may offer: none while the selected
- * yield earns a campaign itself.
- */
-const offerCandidatesOf = (current: Current) => {
-  const selectedYield = resolved(current).view.selection.yield;
-  const earning = earningOf(current);
-  return selectedYield && !earning.has(selectedYield.id)
-    ? [...earning.keys()]
-    : [];
-};
-
-/** The Campaign Offer beside a selected yield without an earning one. */
-const campaignOfferOf = (current: Current) => {
-  const selectedYield = resolved(current).view.selection.yield;
-  if (!selectedYield || offerCandidatesOf(current).length === 0) return null;
-  const { queries } = current;
-  const grouping = current.reads.instance.configuration.earnCategoryGrouping;
-  const providers = queries.providers ?? AsyncResult.initial(true);
-  const rate = liveCampaignRate(earningOf(current));
-  return firstCampaignOffer({
-    candidates: (queries.offerYields ?? []).map(({ result }) =>
-      enrichedYieldOpportunity(result, providers, rate)
-    ),
-    categoryGrouping: grouping,
-    catalogOf: (category) =>
-      (grouping
-        ? queries.categoryCatalogs?.find(
-            (entry) => entry.args.category === category
-          )?.result
-        : queries.tokenCatalog) ?? AsyncResult.initial(true),
-    selectedYield,
-  });
-};
-
+const providerOptionsOf = perContext((current) =>
+  providerOptions(
+    resolve(current).selection.yield,
+    current.queries.providers,
+    entryProjection(current).form.selectedProviderOption
+  )
+);
 /** The Earn token catalog has settled: tokens to list or none to list. */
 const tokensReadyOf = (view: EarnSelectionView) =>
   !view.loading.wallet &&
   !view.loading.categories &&
   !view.loading.tokens &&
   (view.empty.tokens || view.resources.tokenOptions.items.length > 0);
-
-/**
- * A token sheet row: the token, its funded balance and its yields. Each
- * token draws its row once, so neither typing an amount nor a search formats
- * a row again.
- */
-const tokenSheetOption = identityMemo(
-  (
-    item: EarnTokenOption,
-    configuration: WidgetInstanceShare["configuration"],
-    { t, language: locale }: WidgetInstanceShare["translator"]
-  ) => {
-    const yieldsCount = t("select_token.yields_count", {
-      count: item.availableYields.length,
-    });
-    return {
-      id: tokenString(item.token),
-      title: item.token.symbol,
-      subtitle: item.token.name,
-      logo: tokenLogo(configuration, item.token),
-      // Only a funded balance shows, with its value once priced.
-      value:
-        item.funded && item.amount
-          ? formatTokenAmount(item.amount, locale, "down")
-          : undefined,
-      subvalue:
-        item.funded && item.valueUsd
-          ? `${formatUsd(item.valueUsd, locale)} · ${yieldsCount}`
-          : yieldsCount,
-    };
-  }
-);
-
-/** The token sheet's rows; the same tokens give the same list. */
-const tokenSheetOptions = identityMemo(
-  (
-    items: ReadonlyArray<EarnTokenOption>,
-    configuration: WidgetInstanceShare["configuration"],
-    translator: WidgetInstanceShare["translator"]
-  ) => items.map((item) => tokenSheetOption(item, configuration, translator))
-);
-
-const sheetTestIds = {
-  container: "select-modal__container",
-  title: "select-modal__title",
-  search: "select-modal__search-input",
-};
-
-/** The token sheet over its rows; `h.lazy` keys it by `_key`. */
-const tokenSheetView = (
-  h: Html.H<typeof Msg.Type>,
-  _key: "token-sheet",
-  open: boolean,
-  search: string,
-  options: ReturnType<typeof tokenSheetOptions>,
-  selectedId: string | undefined,
-  t: WidgetInstanceShare["translator"]["t"]
-) =>
-  SelectSheet(h, {
-    key: "token-sheet",
-    title: t("select_token.title"),
-    closeLabel: t("shared.close"),
-    listLabel: t("select_token.title"),
-    open,
-    onClose: Msg.ClosedSheet(),
-    search: {
-      value: search,
-      onChange: (value) => Msg.SearchedToken({ value }),
-      label: t("shared.search"),
-      placeholder: t("shared.search_tokens"),
-      clearLabel: t("shared.clear_search"),
-    },
-    empty: { title: t("select_token.no_results") },
-    options,
-    selectedId,
-    onSelect: (id) => Msg.SelectedToken({ id }),
-    testIds: sheetTestIds,
-  });
-
-/**
- * The yield sheet's rows: each yield's rate, TVL, risk rating and campaign.
- * In the recommended order each run of yields of one type is a group;
- * another sort lists them as one run, in its order. The same yields, order
- * and campaigns give the same rows.
- */
-const yieldSheetOptions = identityMemo(
-  (
-    filtered: ReadonlyArray<EarnYieldWithProvider>,
-    sort: YieldSort,
-    campaignsByYield: ReturnType<typeof loadedCampaignsByYield>,
-    now: DateTime.Utc | null,
-    configuration: WidgetInstanceShare["configuration"],
-    { t, language: locale }: WidgetInstanceShare["translator"]
-  ) => {
-    const optionOf = (
-      item: EarnYieldWithProvider,
-      index: number,
-      figures: ReturnType<typeof getYieldFigures>,
-      sharedRateLabel: string | undefined
-    ) => {
-      const { rate, tvl } = figures;
-      const risk = getYieldRiskDisplay(item);
-      const campaign = yieldCampaignView(campaignsByYield, item.id, now);
-      const campaignBadge = campaign
-        ? getCampaignBadge(campaign.lifecycle, t)
-        : null;
-      const campaignNote = campaign
-        ? getCampaignSelectorNote(campaign, item, t, locale)
-        : null;
-      // A campaign yield's note stands under its rate, as the campaign is
-      // why it leads its group; other rows keep their rate type, and a
-      // campaign row without a group's shared type puts its own first.
-      const rateLabel = sharedRateLabel ? undefined : rate?.label;
-      const via = item.provider?.name
-        ? t("details.opportunity_item_subtitle_no_network", {
-            provider: item.provider.name,
-          })
-        : capitalizeFirstLetters(item.token.network);
-      return {
-        id: item.id,
-        testId: `select-opportunity__item_${item.id}-${index}`,
-        title: item.metadata.name,
-        subtitle: tvl
-          ? `${via} · ${t("details.opportunity_item_tvl", { amount: tvl.usd })}`
-          : via,
-        value: rate?.value ?? unavailableFigure,
-        ...(campaignNote
-          ? {
-              subvalue: rateLabel
-                ? `${rateLabel} · ${campaignNote}`
-                : campaignNote,
-              subvalueTone: "accent" as const,
-            }
-          : { subvalue: rateLabel }),
-        badges:
-          campaignBadge || risk
-            ? [
-                ...(campaignBadge ? [campaignBadge] : []),
-                ...(risk
-                  ? [
-                      {
-                        label: t("details.risk.badge", {
-                          rating: risk.rating,
-                        }),
-                        tone: getRiskRatingTone(risk),
-                        // Read with the row, and shown over the badge on
-                        // hover and while the keys reach the row.
-                        hint: t("details.risk.rated_by", {
-                          source: getYieldRiskSourceLabel(risk.source, t),
-                        }),
-                      },
-                    ]
-                  : []),
-              ]
-            : undefined,
-        logo: tokenLogo(configuration, item.token, {
-          badge: "provider",
-          metadata: {
-            logoURI: item.metadata.logoURI,
-            name: item.metadata.name,
-            provider: item.provider,
-          },
-        }),
-      };
-    };
-    const runs = filtered.reduce<
-      Array<{
-        key: string;
-        label: string;
-        items: Array<{ item: EarnYieldWithProvider; index: number }>;
-      }>
-    >((acc, item, index) => {
-      const label = getYieldTypeLabels(item, t).title;
-      const run = acc.at(-1);
-      if (run?.label === label) run.items.push({ item, index });
-      else
-        acc.push({
-          key: `${label}-${index}`,
-          label,
-          items: [{ item, index }],
-        });
-      return acc;
-    }, []);
-    const figuresOf = (item: EarnYieldWithProvider) =>
-      getYieldFigures({ yieldDto: item, locale, t });
-    return sort === "recommended"
-      ? {
-          groups: runs.map((run) => {
-            const figures = run.items.map(({ item }) => figuresOf(item));
-            const rateLabels = new Set(
-              figures.flatMap((figure) =>
-                figure.rate ? [figure.rate.label] : []
-              )
-            );
-            // A rate label every row shares heads the group.
-            const [sharedRateLabel] =
-              rateLabels.size === 1 ? [...rateLabels] : [];
-            return {
-              key: run.key,
-              label: run.label,
-              caption: sharedRateLabel,
-              options: run.items.map(({ item, index }, position) =>
-                optionOf(
-                  item,
-                  index,
-                  figures[position] ?? { rate: null, tvl: null },
-                  sharedRateLabel
-                )
-              ),
-            };
-          }),
-        }
-      : {
-          options: filtered.map((item, index) =>
-            optionOf(item, index, figuresOf(item), undefined)
-          ),
-        };
-  }
-);
-
-/** The yield sheet with its sort; `h.lazy` keys it by `_key`. */
-const yieldSheetView = (
-  h: Html.H<typeof Msg.Type>,
-  _key: "yield-sheet",
-  open: boolean,
-  search: string,
-  sort: YieldSort,
-  sortOpen: boolean,
-  list: ReturnType<typeof yieldSheetOptions>,
-  selectedId: YieldId,
-  t: WidgetInstanceShare["translator"]["t"]
-) => {
-  const sortLabels = {
-    recommended: t("details.yield_sort.recommended"),
-    rewardRate: t("details.yield_sort.reward_rate"),
-    tvl: t("details.yield_sort.tvl"),
-    risk: t("details.yield_sort.risk"),
-  } satisfies Record<YieldSort, string>;
-  return SelectSheet(h, {
-    key: "yield-sheet",
-    title: t("details.opportunity_search_title"),
-    closeLabel: t("shared.close"),
-    listLabel: t("details.opportunity_search_title"),
-    open,
-    onClose: Msg.ClosedSheet(),
-    search: {
-      value: search,
-      onChange: (value) => Msg.SearchedYield({ value }),
-      label: t("shared.search"),
-      placeholder: t("shared.search_yields"),
-      clearLabel: t("shared.clear_search"),
-      action: Select(h, {
-        key: "yield-sort",
-        label: t("details.yield_sort.label"),
-        iconTrigger: {
-          icon: "SortIcon",
-          marked: sort !== "recommended",
-        },
-        options: yieldSorts.map((sort) => ({
-          value: sort,
-          label: sortLabels[sort],
-        })),
-        value: sort,
-        open: sortOpen,
-        onOpenChange: (open) => Msg.ChangedSortOpen({ open }),
-        onValueChange: (sort) => Msg.ChangedSort({ sort }),
-      }),
-    },
-    empty: { title: t("details.opportunities_no_results") },
-    ...list,
-    selectedId,
-    onSelect: (id) => Msg.SelectedYield({ id }),
-    testIds: sheetTestIds,
-  });
-};
 
 /**
  * The Earn page (spec §4): the Earn form over the entry state its owner
@@ -714,7 +282,7 @@ export const EarnPageNoDeps = Html.component({
   }),
   slots: ["flow"],
   model: EarnPageModel,
-  message: EarnPageMessage,
+  message: Msg,
   events: EarnPageEvents,
   reads: {
     instance: WidgetInstanceKey,
@@ -730,7 +298,7 @@ export const EarnPageNoDeps = Html.component({
       query: WalletCampaignRewards,
       dropPrevious: true,
       args: (current) => {
-        const selectedYield = resolved(current).view.selection.yield;
+        const selectedYield = resolve(current).selection.yield;
         return selectedYield &&
           yieldCampaignView(
             campaignsByYieldOf(current),
@@ -746,22 +314,14 @@ export const EarnPageNoDeps = Html.component({
     ...EntryAmountPanel.queries<
       Current & { readonly props: { readonly review?: unknown } }
     >(entryProjection, ({ props }) => props.review === undefined),
-    // The yields of the campaigns Earn may offer, in the API's order.
-    offerYields: {
-      queryMany: YieldOpportunity,
-      args: (current) =>
-        offerCandidatesOf(current).map((yieldId) => ({ yieldId })),
-    },
+    ...offers.queries,
   },
 }).make({
   init: () => ({
     previous: null,
     now: null,
     sheet: null,
-    tokenSearch: "",
-    yieldSearch: "",
-    sort: "recommended",
-    sortOpen: false,
+    ...initialCatalog,
     balanceExpanded: false,
     riskTipOpen: false,
     submittedValidationKey: null,
@@ -788,7 +348,7 @@ export const EarnPageNoDeps = Html.component({
       case "Settled": {
         const previous = settle(current);
         if (previous === $.model.previous) return $.model;
-        return !$.model.tokensReady && tokensReadyOf(resolved(current).view)
+        return !$.model.tokensReady && tokensReadyOf(resolve(current))
           ? $.evolve({ previous, tokensReady: true }).emit(
               EarnPageEvents.TokensReady()
             )
@@ -849,7 +409,7 @@ export const EarnPageNoDeps = Html.component({
           : $.model;
       }
       case "SelectedValidator": {
-        const { view } = resolved(current);
+        const view = resolve(current);
         const selectedYield = view.selection.yield;
         const validator = validatorSheetOf(current).items.find(
           (candidate) => candidate.key === message.id
@@ -882,7 +442,7 @@ export const EarnPageNoDeps = Html.component({
               .run(trackEvent("Select validator modal closed"));
       }
       case "RemovedValidator": {
-        const { view } = resolved(current);
+        const view = resolve(current);
         const validator = [
           ...view.selection.validators,
           ...validatorSheetOf(current).items,
@@ -920,11 +480,12 @@ export const EarnPageNoDeps = Html.component({
         ).evolve({ tronOpen: false });
       }
       case "SearchedToken":
-        return $.evolve({ tokenSearch: message.value });
       case "SearchedYield":
-        return $.evolve({ yieldSearch: message.value });
+      case "ChangedSortOpen":
+      case "ChangedSort":
+        return $.evolve(changeCatalog(message));
       case "SelectedToken": {
-        const option = resolved(current).view.resources.tokenOptions.items.find(
+        const option = resolve(current).resources.tokenOptions.items.find(
           (item) => tokenString(item.token) === message.id
         );
         if (!option) return $.evolve({ sheet: null });
@@ -934,7 +495,7 @@ export const EarnPageNoDeps = Html.component({
           .run(trackEvent("Token selected", { token: option.token.symbol }));
       }
       case "SelectedYield": {
-        const item = resolved(current).view.resources.yields.items.find(
+        const item = resolve(current).resources.yields.items.find(
           (candidate) => candidate.id === message.id
         );
         if (!item) return $.evolve({ sheet: null });
@@ -943,10 +504,6 @@ export const EarnPageNoDeps = Html.component({
           sheet: null,
         });
       }
-      case "ChangedSortOpen":
-        return $.evolve({ sortOpen: message.open });
-      case "ChangedSort":
-        return $.evolve({ sort: message.sort, sortOpen: false });
       case "ChangedRiskTip":
         return $.evolve({ riskTipOpen: message.open });
       case "ApproachedPage":
@@ -957,7 +514,7 @@ export const EarnPageNoDeps = Html.component({
           case "Invalid":
             return $.evolve({
               submittedValidationKey: earnValidationKey(
-                resolved(current).view.selection
+                resolve(current).selection
               ),
             });
           case "StartYieldFlow": {
@@ -980,7 +537,7 @@ export const EarnPageNoDeps = Html.component({
         }
       }
       case "PressedCampaignDetails": {
-        const selectedYield = resolved(current).view.selection.yield;
+        const selectedYield = resolve(current).selection.yield;
         return selectedYield
           ? $.send(
               CampaignDetailsRequestKey,
@@ -989,7 +546,7 @@ export const EarnPageNoDeps = Html.component({
           : $.model;
       }
       case "PressedCampaignOffer": {
-        const offer = campaignOfferOf(current);
+        const offer = offers.resolve(current);
         return offer
           ? changeIntent((intent) => selectCatalogYield(intent, offer.target))
           : $.model;
@@ -1073,23 +630,34 @@ export const EarnPageNoDeps = Html.component({
         }),
       });
     }
-    const { view } = resolved(current);
+    const view = resolve(current);
     const entry = entryProjection(current).form;
-    const tokenSelection = earnTokenSelection({
-      search: model.tokenSearch,
-      view,
-    });
     const campaignsByYield = campaignsByYieldOf(current);
     const campaignOf = (yieldId: YieldId) =>
       yieldCampaignView(campaignsByYield, yieldId, model.now);
-    const campaignYieldIds = campaignYieldIdsOf(campaignsByYield, model.now);
-    const yieldSelection = earnYieldSelection({
-      campaignYieldIds,
-      categoryGrouping: configuration.earnCategoryGrouping,
-      search: model.yieldSearch,
-      sort: model.sort,
+    const {
+      tokenSelection,
+      yieldSelection,
+      tokenSheet,
+      tokenTrigger,
+      yieldTrigger,
+      yieldSheet,
+    } = catalogPickers(
+      h,
       view,
-    });
+      entry.token,
+      h.reads.instance,
+      campaignsByYield,
+      model
+    );
+    const { providerSummary, validatorSection, detailsProviders } =
+      entryProviders(h, {
+        entry,
+        translator,
+        model,
+        optionsOf: () => providerOptionsOf(current),
+        choices: () => validatorSheetOf(current),
+      });
     /** The amount's title above a card with the amount and the token. */
     const amountSkeleton = () =>
       Stack(h, { gap: 8 })
@@ -1178,33 +746,6 @@ export const EarnPageNoDeps = Html.component({
       standIn: true,
     };
 
-    /** The entry token beside the amount: it opens the token sheet. */
-    const tokenTrigger = () => {
-      const token = entry.token;
-      if (!token) return null;
-      const { name: _, ...logo } = tokenLogo(configuration, token);
-      return PickerTrigger(h, {
-        label: token.symbol,
-        logo,
-        testId: "select-token",
-        pickerKey: "token-sheet",
-        onPress: Msg.OpenedSheet({ sheet: "token" }),
-      });
-    };
-
-    // Typing an amount changes none of the sheet's inputs, so it is not
-    // drawn again.
-    const tokenSheet = () =>
-      h.lazy(
-        tokenSheetView,
-        "token-sheet",
-        model.sheet === "token",
-        model.tokenSearch,
-        tokenSheetOptions(tokenSelection.filtered, configuration, translator),
-        entry.token ? tokenString(entry.token) : undefined,
-        t
-      );
-
     // An empty amount is worth nothing; one without a price shows none.
     const fiatValue = () => {
       if (entry.amountValue === "") return formatUsd(0, locale);
@@ -1278,226 +819,6 @@ export const EarnPageNoDeps = Html.component({
       });
     };
 
-    /** The chosen yield's pill: it opens the yield sheet. */
-    const yieldTrigger = (selected: EarnYieldWithProvider) => {
-      const displayToken = getYieldOutputToken(selected) ?? selected.token;
-      const { name: _, ...logo } = tokenLogo(configuration, displayToken, {
-        badge: "provider",
-        metadata: {
-          logoURI: selected.metadata.logoURI,
-          name: selected.metadata.name,
-          provider: selected.provider,
-        },
-      });
-      return PickerTrigger(h, {
-        label: displayToken.symbol,
-        logo,
-        testId: "select-opportunity",
-        pickerKey: "yield-sheet",
-        onPress: Msg.OpenedSheet({ sheet: "yield" }),
-      });
-    };
-
-    // Typing an amount changes none of the sheet's inputs, so it is not
-    // drawn again.
-    const yieldSheet = (selected: EarnYieldWithProvider) =>
-      h.lazy(
-        yieldSheetView,
-        "yield-sheet",
-        model.sheet === "yield",
-        model.yieldSearch,
-        model.sort,
-        model.sortOpen,
-        yieldSheetOptions(
-          yieldSelection.filtered,
-          model.sort,
-          campaignsByYield,
-          model.now,
-          configuration,
-          translator
-        ),
-        selected.id,
-        t
-      );
-
-    /** What the yield gives and through whom, its rewards and their rate. */
-    const rewardDetails = (selected: EarnYieldWithProvider) => {
-      const showStrategy = !earnPresentation.zerion;
-      const outputToken = getYieldOutputToken(selected);
-      const validators = [...entry.selectedValidators.values()];
-      const providers = entry.providers ?? [];
-      const first = validators[0];
-      const strategyProvider = first
-        ? {
-            key: first.key,
-            logo: providers[0]?.logo ?? first.logoURI,
-            name: providers[0]?.name ?? first.name ?? first.address,
-            shape: "square" as const,
-          }
-        : {
-            key: selected.provider?.id ?? selected.providerId ?? selected.id,
-            logo: providers[0]?.logo ?? selected.provider?.logoURI ?? undefined,
-            name:
-              providers[0]?.name ??
-              selected.provider?.name ??
-              selected.providerId ??
-              selected.metadata.name,
-            shape: "round" as const,
-          };
-      const providerName =
-        validators.length > 1
-          ? t("details.selected_validators_summary_other", {
-              providerName: strategyProvider.name,
-            })
-          : strategyProvider.name;
-      const hasAmount =
-        entry.amountEntered &&
-        !entry.validation.hasErrors &&
-        entry.amount.isGreaterThan(0);
-      // A receipt token is not the principal. Without a conversion rate or
-      // with a different input, name the token but never assume a 1:1 trade.
-      const output =
-        outputToken &&
-        hasAmount &&
-        entry.token &&
-        equalTokens(entry.token, selected.token) &&
-        hasYieldBearingOutputToken(selected) &&
-        !selected.mechanics.fee?.deposit?.isGreaterThan(0)
-          ? getYieldOutputAmount(selected, entry.amount)
-          : null;
-      const outputFigure = output
-        ? `≈ ${formatEntryFigure({
-            amount: output.amount,
-            amountEntered: hasAmount,
-            locale,
-            unit: output.token.symbol,
-          })}`
-        : outputToken?.symbol;
-      const rewardRate = getEffectiveYieldRewardRateDetails({
-        selectedValidators: entry.selectedValidators,
-        yieldDto: selected,
-      });
-      const { rewardToken } = entry;
-      const campaign = campaignOf(selected.id);
-      const positions = h.queries.positions;
-      const holdings =
-        entry.connected && positions && AsyncResult.isSuccess(positions)
-          ? positions.value.items
-          : null;
-      const position = holdings?.find((item) => item.yieldId === selected.id);
-      return Stack(h, { gap: 16 }).children(
-        // Split, the strategy shows even without an output token, and a rule
-        // parts it from the rewards.
-        showStrategy &&
-          (outputToken || split) &&
-          Stack(h, {
-            direction: "row",
-            align: "center",
-            justify: "between",
-            gap: 8,
-            wrap: true,
-          }).children(
-            outputToken
-              ? Text(h, { tone: "muted" }).children(
-                  `${t("details.rewards.receive_output")} `,
-                  TextStrong(h).children(outputFigure)
-                )
-              : Text(h, { tone: "muted" }).children(
-                  t("details.yield_strategy")
-                ),
-            Stack(h, { direction: "row", align: "center", gap: 4 }).children(
-              !outputToken &&
-                Text(h, { tone: "muted" }).children(
-                  getYieldTypeLabels(selected, t).title
-                ),
-              Avatar(h, {
-                key: `strategy:${strategyProvider.key}`,
-                src: strategyProvider.logo,
-                fallback: strategyProvider.name,
-                size: "xs",
-                shape: strategyProvider.shape,
-              }),
-              Text(h, { tone: "muted" }).children(
-                t("details.via", { providerName })
-              )
-            )
-          ),
-        campaign &&
-          CampaignStrip(h, {
-            view: campaign,
-            onDetails: Msg.PressedCampaignDetails(),
-            translator,
-          }),
-        split && showStrategy && Divider(h),
-        earnPresentation.zerion &&
-          rewardToken &&
-          Stack(h, {
-            direction: "row",
-            align: "center",
-            justify: "between",
-            gap: 8,
-          }).children(
-            Text(h, { tone: "muted" }).children(
-              RichText(h, {
-                text: t("details.rewards.receive"),
-                parts: {
-                  symbols1: () =>
-                    TextStrong(h).children(
-                      ...RewardTokenSymbols(h, rewardToken.rewardTokens)
-                    ),
-                },
-              })
-            ),
-            Stack(h, { direction: "row", align: "center", gap: 4 }).children(
-              rewardToken.logoUri &&
-                Avatar(h, {
-                  key: "reward-provider",
-                  src: rewardToken.logoUri,
-                  fallback: rewardToken.providerName,
-                  size: "xs",
-                }),
-              isMorphoProvider(rewardToken.providerName) && MorphoMark(h),
-              Text(h, { tone: "muted" }).children(rewardToken.providerName)
-            )
-          ),
-        holdings &&
-          entry.token &&
-          YieldImpact(h, {
-            action: {
-              kind: "earn",
-              balanceRate: position?.rewardRate ?? null,
-              campaign: campaign !== null,
-              addedYearly: entry.estimatedRewards?.yearly ?? null,
-            },
-            amount: hasAmount && !positions?.waiting ? entry.amount : null,
-            balances: position?.balances ?? [],
-            token: entry.token,
-            translator,
-            yieldDto: selected,
-          }),
-        EstimatedRewardAmounts(h, {
-          figures: formatEstimatedRewards({
-            amountEntered: hasAmount,
-            amountUsd: entry.priceUsd,
-            estimatedRewards: entry.estimatedRewards,
-            locale,
-            unit: entry.rewardsTokenSymbol,
-          }),
-          rewardsWording: earnPresentation.zerion,
-          translator,
-        }),
-        rewardRate &&
-          CampaignRateBreakdown(h, {
-            rewardRate,
-            yieldDto: selected,
-            view: campaign,
-            title: t("details.apy_composition.title"),
-            testId: "reward-rate-breakdown",
-            translator,
-          })
-      );
-    };
-
     const yieldSection = () => {
       if (entry.appLoading || yieldSelection.isLoading)
         return earnCardSkeleton();
@@ -1568,7 +889,16 @@ export const EarnPageNoDeps = Html.component({
                 ),
                 selected && yieldTrigger(selected)
               ),
-              selected && rewardDetails(selected)
+              selected &&
+                rewardDetails(h, {
+                  selected,
+                  entry,
+                  split,
+                  earnPresentation,
+                  translator,
+                  campaign: campaignOf(selected.id),
+                  positions: h.queries.positions,
+                })
             )
           )
         ),
@@ -1611,382 +941,8 @@ export const EarnPageNoDeps = Html.component({
      */
     const providerSection = () => {
       if (entry.appLoading) return Skeleton(h, { shape: "line" });
-      const options = providerOptionsOf(current);
-      if (options.items.length === 0) return null;
-      const title = t("details.provider_search_title");
-      const chosen =
-        options.items.find((option) => option.value === options.selected) ??
-        null;
-      const name = chosen ? (chosen.provider?.name ?? chosen.value) : null;
-      const tvl = chosen?.provider?.tvlUsd
-        ? formatUsd(chosen.provider.tvlUsd, locale)
-        : unavailableFigure;
-      const website = chosen?.provider?.website;
-      const summary =
-        name === null
-          ? Text(h, { weight: "semibold", truncate: true }).children(title)
-          : Stack(h, {
-              direction: "row",
-              align: "center",
-              gap: 12,
-              grow: true,
-            }).children(
-              TokenAvatar(h, {
-                key: "provider",
-                name,
-                src: chosen?.provider?.logoURI,
-                decorative: true,
-              }),
-              Stack(h, { gap: 2, grow: true }).children(
-                Text(h, { weight: "semibold", truncate: true }).children(name),
-                tvl !== unavailableFigure &&
-                  Text(h, {
-                    variant: "caption",
-                    tone: "muted",
-                    numeric: true,
-                  }).children(`TVL ${tvl}`),
-                website &&
-                  Text(h, { variant: "caption", tone: "muted" }).children(
-                    ExternalLink(h, {
-                      href: formatProviderWebsiteHref(website),
-                      label: formatProviderWebsite(website),
-                      newTabLabel: t("shared.opens_in_new_tab"),
-                    })
-                  )
-              )
-            );
-      return Stack(h, { gap: 0 }).children(
-        Card(h, { variant: "outline", padding: 12 }).children(
-          Stack(h, {
-            direction: "row",
-            align: "center",
-            justify: "between",
-            gap: 12,
-          }).children(
-            summary,
-            options.canSelect &&
-              PickerTrigger(h, {
-                label: t("shared.change"),
-                pickerKey: "provider-sheet",
-                onPress: Msg.OpenedSheet({ sheet: "provider" }),
-              })
-          )
-        ),
-        options.canSelect && providerSheet(title)
-      );
-    };
-
-    /** The provider options to choose from, once opened. */
-    const providerSheet = (title: string) => {
-      const options = providerOptionsOf(current);
-      return SelectSheet(h, {
-        key: "provider-sheet",
-        title,
-        closeLabel: t("shared.close"),
-        listLabel: title,
-        open: model.sheet === "provider",
-        onClose: Msg.ClosedSheet(),
-        options: options.items.map((option) => {
-          const optionName = option.provider?.name ?? option.value;
-          return {
-            id: option.value,
-            testId: `select-provider-option-${option.value}`,
-            title: optionName,
-            logo: { name: optionName, src: option.provider?.logoURI },
-          };
-        }),
-        selectedId: options.selected ?? undefined,
-        onSelect: (id) => Msg.SelectedProvider({ id }),
-      });
-    };
-
-    /** A validator's facts on one line, such as "0% commission · 76M POL staked". */
-    const validatorMeta = (
-      validator: EarnValidator,
-      selected: EarnYieldWithProvider
-    ) => {
-      const commission =
-        typeof validator.commission === "number"
-          ? t("details.validator_meta.commission", {
-              value: formatRoundedPercent(validator.commission, locale),
-            })
-          : null;
-      const stakedFigure = validator.tvl
-        ? formatCompactNumber(validator.tvl, locale)
-        : unavailableFigure;
-      const staked =
-        stakedFigure === unavailableFigure
-          ? null
-          : t("details.validator_meta.staked", {
-              amount: `${stakedFigure} ${selected.token.symbol}`,
-            });
-      return [commission, staked].filter(Predicate.isNotNull).join(" · ");
-    };
-
-    const changeValidators = () =>
-      PickerTrigger(h, {
-        pickerKey: "validator-sheet",
-        label: t("shared.change"),
-        onPress: Msg.OpenedSheet({ sheet: "validator" }),
-      });
-
-    /** The chosen validator, filled like the cards above it. */
-    const validatorCard = (
-      validator: EarnValidator,
-      selected: EarnYieldWithProvider
-    ) => {
-      const name = validator.name ?? validator.address;
-      const meta = validatorMeta(validator, selected);
-      const statusBadge = (() => {
-        if (validator.status === "jailed") {
-          return Badge(h, {
-            label: t("details.validators_jailed"),
-            tone: "warning",
-          });
-        }
-        if (validator.status && validator.status !== "active") {
-          return Badge(h, {
-            label: t("details.validators_inactive"),
-            tone: "warning",
-          });
-        }
-        return null;
-      })();
-      return Card(h, { padding: 16 })
-        .key(validator.key)
-        .children(
-          Stack(h, {
-            direction: "row",
-            align: "center",
-            justify: "between",
-            gap: 12,
-          }).children(
-            Stack(h, {
-              direction: "row",
-              align: "center",
-              gap: 12,
-              grow: true,
-            }).children(
-              TokenAvatar(h, {
-                key: `validator:${validator.key}`,
-                name,
-                src: validator.logoURI,
-                shape: "square",
-                decorative: true,
-              }),
-              Stack(h, { gap: 2, grow: true }).children(
-                Stack(h, {
-                  direction: "row",
-                  align: "center",
-                  gap: 8,
-                }).children(
-                  Text(h, { weight: "semibold", truncate: true }).children(
-                    name
-                  ),
-                  validator.preferred &&
-                    Badge(h, {
-                      label: t("details.validators_preferred"),
-                      tone: "accent",
-                      icon: "PreferredIcon",
-                      collapse: "belowSm",
-                    }),
-                  statusBadge
-                ),
-                meta &&
-                  Text(h, {
-                    variant: "caption",
-                    tone: "muted",
-                    numeric: true,
-                  }).children(meta)
-              )
-            ),
-            changeValidators()
-          )
-        );
-    };
-
-    /**
-     * The validator selection, when the yield needs one: the chosen
-     * validators with the controls to change them, and the sheet.
-     */
-    const validatorSection = () => {
-      const selected = entry.selectedStake;
-      if (!selected || !isYieldValidatorSelectionRequired(selected)) {
-        return null;
-      }
-      const chosen = [...entry.selectedValidators.values()];
-      const multiSelect = isYieldActionArgRequired(
-        selected,
-        "enter",
-        "validatorAddresses"
-      );
-      const trigger = (() => {
-        if (multiSelect) {
-          return Stack(h, { gap: 12 }).children(
-            Stack(h, {
-              direction: "row",
-              align: "center",
-              gap: 8,
-              wrap: true,
-            }).children(
-              Text(h, { weight: "semibold" }).children(t("details.earn_with")),
-              ...chosen.map((validator) => {
-                const name = validator.name ?? validator.address;
-                return Card(h, { padding: 4 })
-                  .key(validator.key)
-                  .children(
-                    Stack(h, {
-                      direction: "row",
-                      align: "center",
-                      gap: 6,
-                    }).children(
-                      TokenAvatar(h, {
-                        key: `chosen:${validator.key}`,
-                        name,
-                        src: validator.logoURI,
-                        size: "xs",
-                        shape: "square",
-                        decorative: true,
-                      }),
-                      Text(h, { weight: "semibold", truncate: true }).children(
-                        name
-                      ),
-                      validator.preferred &&
-                        Badge(h, {
-                          label: t("details.validators_preferred"),
-                          tone: "accent",
-                          icon: "PreferredIcon",
-                          collapse: "belowSm",
-                        }),
-                      chosen.length > 1 &&
-                        IconButton(h, {
-                          icon: "XIcon",
-                          size: "xs",
-                          label: t("details.validators_remove", { name }),
-                          onPress: Msg.RemovedValidator({ id: validator.key }),
-                        })
-                    )
-                  );
-              }),
-              IconButton(h, {
-                icon: "PlusIcon",
-                variant: "secondary",
-                label: t("shared.manage_validators"),
-                testId: "select-validator-plus",
-                pickerKey: "validator-sheet",
-                onPress: Msg.OpenedSheet({ sheet: "validator" }),
-              })
-            ),
-            Divider(h)
-          );
-        }
-        if (chosen.length === 0) {
-          return Card(h, { padding: 16 }).children(
-            Stack(h, {
-              direction: "row",
-              align: "center",
-              justify: "between",
-              gap: 12,
-            }).children(
-              Text(h, { tone: "muted" }).children(
-                t("details.validator_search_title_one")
-              ),
-              changeValidators()
-            )
-          );
-        }
-        return Stack(h, { gap: 8 }).children(
-          ...chosen.map((validator) => validatorCard(validator, selected))
-        );
-      })();
-      return Stack(h, { gap: 0 }).children(
-        trigger,
-        validatorSheet(selected, chosen, multiSelect)
-      );
-    };
-
-    /** The validators to choose from, once opened. */
-    const validatorSheet = (
-      selected: EarnYieldWithProvider,
-      chosen: ReadonlyArray<EarnValidator>,
-      multiSelect: boolean
-    ) => {
-      const sheet = validatorSheetOf(current);
-      return SelectValidator(h, {
-        key: "validator-sheet",
-        open: model.sheet === "validator",
-        onClose: Msg.ClosedSheet(),
-        loading: sheet.loading,
-        selectedValidators: chosen.map((validator) => validator.key),
-        onSelect: (id) => Msg.SelectedValidator({ id }),
-        viewMore: model.validatorsViewMore,
-        onViewMore: Msg.PressedViewAllValidators(),
-        onLoadMore: Msg.ReachedValidatorsEnd(),
-        hasMore: sheet.hasMore,
-        loadingMore: sheet.loadingMore,
-        validators: sheet.items,
-        multiSelect,
-        selectedStake: selected,
-        search: {
-          value: model.validatorSearch,
-          onChange: (value) => Msg.SearchedValidator({ value }),
-        },
-        translator,
-      });
-    };
-
-    /**
-     * Split, the details' provider and validators, with what changes them:
-     * the provider option, when the yield advertises some, and the chosen
-     * validators, when it needs them.
-     */
-    const detailsProviders = () => {
-      const selected = entry.selectedStake;
-      if (entry.appLoading || !selected) return null;
-      const options = providerOptionsOf(current);
-      const title = t("details.provider_search_title");
-      const chosenOption =
-        options.items.find((option) => option.value === options.selected) ??
-        null;
-      const validators = isYieldValidatorSelectionRequired(selected)
-        ? [...entry.selectedValidators.values()]
-        : null;
-      const multiSelect = isYieldActionArgRequired(
-        selected,
-        "enter",
-        "validatorAddresses"
-      );
-      return Stack(h, { gap: 8 }).children(
-        options.items.length > 0 &&
-          providerCard(h, {
-            item: providerOptionCardItem(chosenOption, title),
-            meta: null,
-            action:
-              options.canSelect &&
-              PickerTrigger(h, {
-                label: t("shared.change"),
-                pickerKey: "provider-sheet",
-                onPress: Msg.OpenedSheet({ sheet: "provider" }),
-              }),
-            translator,
-          }),
-        options.canSelect && providerSheet(title),
-        validators !== null &&
-          validatorCards(h, {
-            items: providerCardItems({
-              providers: entry.providers ?? [],
-              validators,
-              yieldDto: selected,
-            }),
-            multiSelect,
-            tokenSymbol: selected.token.symbol,
-            onOpen: Msg.OpenedSheet({ sheet: "validator" }),
-            onRemove: (validator) =>
-              Msg.RemovedValidator({ id: validator.key }),
-            translator,
-          }),
-        validators !== null && validatorSheet(selected, validators, multiSelect)
-      );
+      if (providerOptionsOf(current).items.length === 0) return null;
+      return providerSummary();
     };
 
     const failedPage = () =>
@@ -2003,7 +959,7 @@ export const EarnPageNoDeps = Html.component({
     /** What both arrangements show, each where it places it. */
     const pageParts = () => {
       const action = cta();
-      const offer = campaignOfferOf(current);
+      const offer = offers.resolve(current);
       const offerView = offer && campaignOf(offer.yieldDto.id);
       const selectedCampaign = entry.selectedStake
         ? campaignOf(entry.selectedStake.id)
@@ -2158,93 +1114,6 @@ const sheetOpenedEvents = {
   validator: "Select validator modal opened",
   provider: null,
 } as const satisfies Record<typeof Sheet.Type, string | null>;
-
-/**
- * The validators the sheet lists: a search's matches, ranked, or else the
- * yield's list. `pages` names the list that loads more: the search's, the
- * directory's when the policy lists all of it, or none.
- */
-const validatorSheetOf = (current: Current) => {
-  const { view, reads } = resolved(current);
-  const read = reads.validators;
-  const { configuration } = current.reads.instance;
-  const search = current.model.validatorSearch.trim();
-  const rank = (validators: ReadonlyArray<EarnValidator>) => {
-    if (!read) return [...validators];
-    return configuration.hostProfile.earnPresentation.condensed
-      ? rankedByRewardRate({
-          network: read.network,
-          validators,
-          validatorsConfig: configuration.validatorsConfig,
-        })
-      : rankedEligibleValidators({
-          network: read.network,
-          validators,
-          validatorsConfig: configuration.validatorsConfig,
-          yieldId: read.yieldId,
-        });
-  };
-  const pagesOf = (
-    result: EarnQueryResults["directoryValidators"] | undefined
-  ) => {
-    const value = result
-      ? AsyncResult.value(result).pipe(Option.getOrNull)
-      : null;
-    return {
-      hasMore: value?.more._tag === "Available",
-      loadingMore: value?.more._tag === "Loading",
-      loadingFirst:
-        result !== undefined &&
-        (AsyncResult.isInitial(result) || result.waiting) &&
-        (value?.items.length ?? 0) === 0,
-      items: value?.items ?? [],
-    };
-  };
-  if (search) {
-    const searched = pagesOf(current.queries.searchedValidators);
-    return {
-      ...searched,
-      items: rank(searched.items),
-      pages: "searched" as const,
-      loading: searched.loadingFirst,
-    };
-  }
-  const directory =
-    read?.fromDirectory === "all"
-      ? pagesOf(current.queries.directoryValidators)
-      : null;
-  return {
-    hasMore: directory?.hasMore ?? false,
-    loadingMore: directory?.loadingMore ?? false,
-    items: rank(view.resources.validators.items),
-    pages: directory ? ("directory" as const) : ("none" as const),
-    loading: view.loading.validators,
-  };
-};
-
-/**
- * The selected yield's advertised `providerId` options, with their
- * providers' details once the provider list has them; several make a
- * choice.
- */
-const providerOptionsOf = (current: Current) => {
-  const { view } = resolved(current);
-  const selectedYield = view.selection.yield;
-  const providers = current.queries.providers
-    ? AsyncResult.value(current.queries.providers).pipe(Option.getOrNull)
-    : null;
-  const items = (
-    selectedYield ? getYieldProviderOptions(selectedYield) : []
-  ).map((value) => ({
-    value,
-    provider: providers?.get(ProviderId.make(value)) ?? null,
-  }));
-  return {
-    items,
-    canSelect: items.length > 1,
-    selected: entryProjection(current).form.selectedProviderOption,
-  };
-};
 
 /** The Earn page with its Commands. */
 export const EarnPage = Component.provide(EarnPageNoDeps, [

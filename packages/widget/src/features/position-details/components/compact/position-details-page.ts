@@ -64,7 +64,14 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
               onEarnedInfo: (open) =>
                 PositionDetailsMessage.ToggledEarnedInfo({ open }),
             }),
-            positionActionsOf(h, h.props, model, h.reads.wallet, h.reads.draft),
+            positionActionsOf(
+              h,
+              h.props,
+              model,
+              h.reads.wallet,
+              h.reads.draft,
+              sources
+            ),
             Stack(h, { gap: 16 }).children(
               ...PositionCards(h, {
                 model,

@@ -18,8 +18,7 @@ export const SelectedActivityFilter = Schema.TaggedStruct(
 );
 
 /**
- * The shared key of the Activity filter (spec §4), owned by the shell above
- * the routes: the chosen filter survives opening an action and coming back.
+ * The filter survives opening an action and coming back (spec §4).
  */
 export const ActivityFilterKey = Component.sharedKey({
   name: "ActivityFilter",

@@ -20,11 +20,8 @@ import {
   tokenPricesArgs,
 } from "../../../queries/token-prices/token-prices.ts";
 import {
-  PreferredValidators,
   Validators,
-  ValidatorsAtAddresses,
   validatorsArgs,
-  validatorsAtAddressesArgs,
 } from "../../../queries/validator-directory/validator-directory.ts";
 import {
   YieldDirectory,
@@ -36,22 +33,19 @@ import { resourceInvalidationKeys } from "../../../services/resource-invalidatio
 import { config } from "../../../shared/config/widget-defaults.ts";
 import { opaque } from "../../../shared/effect/held-schema.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
+import { earnValidatorChoices } from "../../validator-selection/index.ts";
+import { earnValidatorQueries } from "../../validator-selection/views.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import type { WidgetInstanceShare } from "../../widget-instance/index.ts";
 import {
   type EarnEntryState,
   sameOwner,
 } from "../model/earn-selection/entry-state.ts";
-import {
-  type EarnReads,
-  type EarnStage,
-  noEarnReads,
-  resolveEarnSelection,
-} from "../model/earn-selection/resolution.ts";
+import { evaluateSelection } from "../model/earn-selection/resolution.ts";
 import type {
   EarnEntry,
-  EarnSelectionView,
   SelectionIdentity,
+  YieldCatalogRead,
 } from "../model/earn-selection/types.ts";
 import {
   makeEarnView,
@@ -85,7 +79,9 @@ type Current = Readonly<{
   }>;
 }>;
 
-type Resolution = Readonly<{ view: EarnSelectionView; reads: EarnReads }>;
+type ValidatorCurrent = Current & {
+  readonly model: { readonly validatorSearch: string };
+};
 
 /** Before the entry owner first follows the wallet, use its starting state. */
 export const entryStateOf = ({ reads }: Pick<Current, "reads">) =>
@@ -95,13 +91,14 @@ export const entryStateOf = ({ reads }: Pick<Current, "reads">) =>
     initParams: reads.instance.initParams,
   });
 
+const resolvingWalletView = memoize(makeResolvingWalletView);
+
 /** Yields listed flat follow no provider ranking. */
 const noYieldProviderOrder = {};
 
 /**
  * Effect UI shares the queries object across the args and view of one
- * context. Prepare its lazy observations once, then resolve each requested
- * stage at most once. An args function must stop before its own query.
+ * context. They share one evaluation, including its lazy dependencies.
  */
 const forContext = identityMemo(
   (
@@ -122,8 +119,7 @@ const forContext = identityMemo(
     const pending = walletResolution === "pending";
     if (pending && !previous?.tokenKey) {
       const view = makeEarnView({ intent, loading: { wallet: true } });
-      const resolution = { view, reads: noEarnReads };
-      return { owner, previous, through: () => resolution };
+      return { owner, previous, evaluation: null, view };
     }
     // Keep a warm page subscribed to the settled owner's reads while connecting.
     const walletScope = pending ? owner : connected;
@@ -151,36 +147,38 @@ const forContext = identityMemo(
       queries,
       scoped: walletScope !== null,
     });
-    const stages: Partial<Record<EarnStage, Resolution>> = {};
-    const through = (stage: EarnStage) => {
-      const cached = stages[stage];
-      if (cached) return cached;
-      const resolution = resolveEarnSelection({
-        entry,
-        intent,
-        observed,
-        previous,
-        through: stage,
-      });
-      stages[stage] =
-        pending && stage === "all"
-          ? {
-              ...resolution,
-              view: makeResolvingWalletView(resolution.view),
-            }
-          : resolution;
-      return stages[stage];
+    const evaluation = evaluateSelection({ entry, intent, observed, previous });
+    // Only the page needs the wallet overlay, never a query's arguments.
+    return {
+      owner,
+      previous,
+      evaluation,
+      get view() {
+        return pending ? resolvingWalletView(evaluation.view) : evaluation.view;
+      },
     };
-    return { owner, previous, through };
   }
 );
 
 const reconciliation = ({ queries, model, reads }: Current) =>
   forContext(queries, model, reads.instance, reads.wallet, reads.earnEntry);
 
-/** The page and its non-selection queries only need the full resolution. */
-export const resolved = (current: Current) =>
-  reconciliation(current).through("all");
+export const resolve = (current: Current) => reconciliation(current).view;
+
+export const validatorSheetOf = (current: ValidatorCurrent) => {
+  const { view, evaluation } = reconciliation(current);
+  const { configuration } = current.reads.instance;
+  return earnValidatorChoices({
+    read: evaluation?.validators,
+    validatorsConfig: configuration.validatorsConfig,
+    condensed: configuration.hostProfile.earnPresentation.condensed,
+    search: current.model.validatorSearch,
+    directory: current.queries.directoryValidators,
+    searched: current.queries.searchedValidators,
+    items: view.resources.validators.items,
+    loading: view.loading.validators,
+  });
+};
 
 /**
  * Offers can notify Earn before the wider directory replaces the old
@@ -189,16 +187,16 @@ export const resolved = (current: Current) =>
  */
 const awaitingWiderDirectory = (
   queries: Current["queries"],
-  reads: EarnReads
+  before: YieldCatalogRead | undefined,
+  next: YieldCatalogRead | undefined
 ) => {
-  const before = reads.previousDirectory;
-  if (!before || !reads.tokenYields || reads.movedTokenYields) return false;
+  if (!before || !next) return false;
   const directory = queries.tokenYields;
   if (!directory) return true;
   const snapshot = AsyncResult.value(directory).pipe(Option.getOrNull);
   if (!snapshot) return true;
   const { items, missingYieldIds } = snapshot;
-  return reads.tokenYields.yieldIds.some(
+  return next.yieldIds.some(
     (id, index) =>
       index >= before.yieldIds.length &&
       !missingYieldIds.includes(id) &&
@@ -208,11 +206,16 @@ const awaitingWiderDirectory = (
 
 /** Remember only the choices and the directory key, never the read results. */
 export const settle = (current: Current): SettledSelection => {
-  const { owner, previous, through } = reconciliation(current);
-  const { view, reads } = through("all");
+  const { owner, previous, view, evaluation } = reconciliation(current);
   if (
     previous &&
-    (view.loading.wallet || awaitingWiderDirectory(current.queries, reads))
+    (view.loading.wallet ||
+      (!evaluation?.movedTokenYields &&
+        awaitingWiderDirectory(
+          current.queries,
+          evaluation?.previousDirectory,
+          evaluation?.tokenYields
+        )))
   ) {
     return previous;
   }
@@ -223,7 +226,7 @@ export const settle = (current: Current): SettledSelection => {
     tokenKey: token ? tokenString(token.token) : null,
     yieldId: selected?.id ?? null,
     directory: selected
-      ? (reads.movedTokenYields ?? reads.tokenYields)
+      ? (evaluation?.movedTokenYields ?? evaluation?.tokenYields)
       : undefined,
   };
 };
@@ -268,11 +271,12 @@ export const resolveEarnCategories = ({
   reads,
   queries,
 }: Pick<Current, "reads" | "queries">) => {
-  const { view } = reconciliation({
+  const selection = reconciliation({
     reads,
     queries,
     model: { previous: null, now: null },
-  }).through("category");
+  });
+  const view = selection.evaluation?.categoryView ?? selection.view;
   return {
     available: view.availableCategories,
     selected: view.selection.category,
@@ -292,10 +296,20 @@ const balancePricesArgs = memoize((tokenList: ReadonlyArray<Token>) =>
 );
 
 const tokenCatalogArgs = (current: Current) =>
-  reconciliation(current).through("category").reads.tokenCatalog;
+  reconciliation(current).evaluation?.tokenCatalog;
 
-const validatorsOf = (current: Current) =>
-  reconciliation(current).through("yield").reads.validators;
+const directoryArgs =
+  (
+    key:
+      | "tokenYields"
+      | "previousDirectory"
+      | "reachableYields"
+      | "movedTokenYields"
+  ) =>
+  (current: Current) => {
+    const read = reconciliation(current).evaluation?.[key];
+    return read && yieldDirectoryArgs(read);
+  };
 
 /** Each query depends only on the selection reached before it. */
 export const selectionQueries = <Message>(onChange: () => Message) => ({
@@ -317,8 +331,7 @@ export const selectionQueries = <Message>(onChange: () => Message) => ({
   balancePrices: {
     query: TokenPrices,
     args: (current: Current) => {
-      const tokenList =
-        reconciliation(current).through("tokens").reads.balancePrices;
+      const tokenList = reconciliation(current).evaluation?.balancePrices;
       return tokenList ? balancePricesArgs(tokenList) : undefined;
     },
     onChange,
@@ -327,107 +340,45 @@ export const selectionQueries = <Message>(onChange: () => Message) => ({
   campaigns: { query: ProjectCampaigns, args: () => ({}), onChange },
   tokenYields: {
     query: YieldDirectory,
-    args: (current: Current) => {
-      const read = reconciliation(current).through("token").reads.tokenYields;
-      return read && yieldDirectoryArgs(read);
-    },
+    args: directoryArgs("tokenYields"),
     onChange,
   },
   previousDirectory: {
     query: YieldDirectory,
     dropPrevious: true,
-    args: (current: Current) => {
-      const read =
-        reconciliation(current).through("token").reads.previousDirectory;
-      return read && yieldDirectoryArgs(read);
-    },
+    args: directoryArgs("previousDirectory"),
     onChange,
   },
   reachableYields: {
     query: YieldDirectory,
-    args: (current: Current) => {
-      const read =
-        reconciliation(current).through("catalog").reads.reachableYields;
-      return read && yieldDirectoryArgs(read);
-    },
+    args: directoryArgs("reachableYields"),
     onChange,
   },
   movedTokenYields: {
     query: YieldDirectory,
-    args: (current: Current) => {
-      const read =
-        reconciliation(current).through("moved").reads.movedTokenYields;
-      return read && yieldDirectoryArgs(read);
-    },
+    args: directoryArgs("movedTokenYields"),
     onChange,
   },
-  preferredValidators: {
-    query: PreferredValidators,
-    args: (current: Current) => {
-      const read = validatorsOf(current);
-      return read && read.fromDirectory !== "none"
-        ? { yieldId: read.yieldId }
-        : undefined;
-    },
-    onChange,
-  },
-  directoryValidators: {
-    query: Validators,
-    args: (current: Current) => {
-      const read = validatorsOf(current);
-      return read && read.fromDirectory === "all"
-        ? validatorsArgs({
-            preferred: false,
-            status: "active",
-            yieldId: read.yieldId,
-          })
-        : undefined;
-    },
-    onChange,
-  },
-  namedValidators: {
-    queryMany: ValidatorsAtAddresses,
-    args: (current: Current) => {
-      const read = validatorsOf(current);
-      return read
-        ? validatorsAtAddressesArgs({
-            addresses: read.named,
-            status: "active",
-            yieldId: read.yieldId,
-          })
-        : [];
-    },
-    onChange,
-  },
+  ...earnValidatorQueries<ValidatorCurrent, Message>(
+    (current) => reconciliation(current).evaluation?.validators,
+    (current) => current.model.validatorSearch,
+    onChange
+  ),
   requestedValidators: {
     query: Validators,
     args: (current: Current) => {
-      const read = reconciliation(current).through("listed").reads.validators;
-      return read?.requested
+      const evaluation = reconciliation(current).evaluation;
+      const read = evaluation?.validators;
+      const search = evaluation?.requestedValidator;
+      return read && search
         ? validatorsArgs({
-            search: read.requested,
+            search,
             status: "active",
             yieldId: read.yieldId,
           })
         : undefined;
     },
     onChange,
-  },
-  // Sheet searches never change the selected validators.
-  searchedValidators: {
-    query: Validators,
-    debounce: "300 millis" as const,
-    args: (
-      current: Current & {
-        readonly model: { readonly validatorSearch: string };
-      }
-    ) => {
-      const search = current.model.validatorSearch.trim();
-      const read = search ? validatorsOf(current) : undefined;
-      return read
-        ? validatorsArgs({ search, status: "active", yieldId: read.yieldId })
-        : undefined;
-    },
   },
 });
 

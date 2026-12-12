@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { Component } from "effect/ui";
+import { Html } from "effect/ui/html";
 
 import { YieldId } from "../../../domain/identity/identifiers.ts";
 
@@ -30,11 +31,18 @@ export const CampaignDetailsRequestKey = Component.sharedKey({
   receives: ["RequestedCampaignDetails"],
 });
 
-/** The request after another ask for `yieldId`'s details. */
-export const nextCampaignDetailsRequest = (
-  previous: CampaignDetailsRequest,
-  yieldId: YieldId
-): CampaignDetailsRequest => ({
-  yieldId,
-  count: (previous?.count ?? 0) + 1,
+export const CampaignDetailsRequest = Html.component({
+  name: "CampaignDetailsRequest",
+  model: CampaignDetailsRequestShare,
+  message: RequestedCampaignDetails,
+  shares: {
+    key: CampaignDetailsRequestKey,
+    schema: CampaignDetailsRequestShare,
+    value: ({ model }) => model,
+    receives: ["RequestedCampaignDetails"],
+  },
+}).make({
+  init: () => null,
+  update: ($, { yieldId }) =>
+    $.set({ yieldId, count: ($.model?.count ?? 0) + 1 }),
 });

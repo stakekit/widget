@@ -1,13 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { projectBorrowExecution } from "../../../../src/features/borrow-transaction-flow/model/execution.ts";
+import { projectTransactionExecution } from "../../../../src/services/transaction-workflow/internal/execution.ts";
 import { initializeTransactionWorkflow } from "../../../../src/services/transaction-workflow/internal/model.ts";
 import { BorrowTransactionWorkflowInput } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { borrowAction, owner, transaction } from "../fixtures.ts";
 
 describe("Borrow execution projection", () => {
   const project = (status: string) =>
-    projectBorrowExecution(
+    projectTransactionExecution(
       initializeTransactionWorkflow(
         new BorrowTransactionWorkflowInput({
           action: borrowAction({
@@ -15,8 +15,7 @@ describe("Borrow execution projection", () => {
           }),
           walletScope: owner,
         })
-      ),
-      "borrow"
+      )
     );
 
   it("offers Cancel while nothing went to the network", () => {
@@ -26,7 +25,7 @@ describe("Borrow execution projection", () => {
   it("treats a transaction the API reports broadcast without a local hash as sent", () => {
     const view = project("BROADCASTED");
 
-    expect(view.steps.map(({ hash, sent }) => [hash, sent])).toEqual([
+    expect(view.transactions.map(({ hash, sent }) => [hash, sent])).toEqual([
       [null, true],
     ]);
     expect(view.sent).toBe(true);

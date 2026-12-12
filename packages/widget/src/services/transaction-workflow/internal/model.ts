@@ -7,21 +7,21 @@ import { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
 import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import {
   type DirectTransactionRecord,
-  getCurrentTransactionWorkflowBatch,
-  getCurrentTransactionWorkflowTransaction,
-  type TransactionWorkflowContext,
   type TransactionWorkflowInput,
   TransactionWorkflowInputError,
-  type TransactionWorkflowState,
-  type TransactionWorkflowTransactionFor,
   type YieldTransactionWorkflowInput,
 } from "../transaction-workflow-model.ts";
-
-type TransactionWorkflowBatch = TransactionWorkflowContext["batches"][number];
-type TransactionWorkflowTransaction =
-  TransactionWorkflowBatch["transactions"][number];
-type TransactionWorkflowSource = TransactionWorkflowTransaction["source"];
-type TransactionWorkflowDomainContext = TransactionWorkflowContext["domain"];
+import {
+  getCurrentTransactionWorkflowBatch,
+  getCurrentTransactionWorkflowTransaction,
+  type TransactionWorkflowBatch,
+  type TransactionWorkflowContext,
+  type TransactionWorkflowDomainContext,
+  type TransactionWorkflowSource,
+  type TransactionWorkflowTransaction,
+  type TransactionWorkflowState,
+  type TransactionWorkflowTransactionFor,
+} from "./state.ts";
 
 // Yield and Borrow transactions share one status set.
 type TransactionWorkflowRemoteStatus =

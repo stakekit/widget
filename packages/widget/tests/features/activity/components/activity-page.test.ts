@@ -7,6 +7,10 @@ import { Locator, Story } from "effect/ui/testing";
 
 import { ActionId } from "../../../../src/domain/identity/identifiers.ts";
 import {
+  ActivityFilterKey,
+  SelectedActivityFilter,
+} from "../../../../src/features/activity/components/activity-filter-key.ts";
+import {
   ActivityPageEvents,
   ActivityPageMessage,
   ActivityPageNoDeps,
@@ -14,10 +18,6 @@ import {
   ReloadActivity,
 } from "../../../../src/features/activity/components/activity-page.ts";
 import { feedArgs } from "../../../../src/features/activity/components/activity-source.ts";
-import {
-  ActivityFilterKey,
-  SelectedActivityFilter,
-} from "../../../../src/features/activity/views.ts";
 import {
   ConnectWalletState,
   WalletKey,

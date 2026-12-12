@@ -9,144 +9,87 @@
  * hands its Review the intake it built, in Review's search: the page only
  * navigates; the flow previews and runs it.
  */
-import { DateTime, Option, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
-import { toLowerCase } from "effect/String";
+import { Predicate, Schema } from "effect";
 import { Command, Component, Route, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { PendingActionStateKey } from "../../../domain/action/action-command.ts";
-import { getPendingActionLabelContext } from "../../../domain/action/pending-action.ts";
 import { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
-import { isCampaignRewardsBalance } from "../../../domain/earn/campaign-rewards.ts";
-import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
-import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
-import { getPendingActionReturn } from "../../../domain/earn/denomination.ts";
-import { TronResource } from "../../../domain/earn/tron-resource.ts";
-import type { EarnValidator } from "../../../domain/earn/validator.ts";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
-  getValidatorPolicyListing,
-  isDepositYieldType,
   isYieldValidatorSelectionRequired,
-  rankedEligibleValidators,
-  type ValidatorsConfig,
 } from "../../../domain/earn/yield.ts";
-import { TokenAddress, YieldId } from "../../../domain/identity/identifiers.ts";
-import { findNonEarningValidator } from "../../../domain/portfolio/position-callout.ts";
+import { YieldId } from "../../../domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
 import { tokenString } from "../../../domain/token/token.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
-import {
-  type ApiInputReadError,
-  type ApiReadError,
-  walletScopeOwnerArgs,
-} from "../../../queries/conventions.ts";
-import { loadedCampaignsByYield } from "../../../queries/project-campaigns/project-campaigns.ts";
+import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { TokenBalances } from "../../../queries/token-balances/token-balances.ts";
-import {
-  PreferredValidators,
-  Validators,
-  ValidatorsAtAddresses,
-  validatorsArgs,
-  validatorsAtAddressesArgs,
-} from "../../../queries/validator-directory/validator-directory.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
-import type { Translator } from "../../../services/translation/widget-translation.ts";
-import { identityMemo } from "../../../shared/identity-memo.ts";
-import { amountSeparators } from "../../../shared/lib/amount-value.ts";
-import { humanizeEnumValue } from "../../../shared/lib/formatters.ts";
-import {
-  formatTokenAmount,
-  formatUsd,
-} from "../../../shared/lib/number-format.ts";
-import {
-  ActionCard,
-  AmountPanel,
-  Button,
-  Card,
-  PickerTrigger,
-  RichText,
-  SelectSheet,
-  Skeleton,
-  Stack,
-  Tabs,
-  Text,
-  TextStrong,
-} from "../../../ui/index.ts";
-import { yieldCampaignView } from "../../campaigns/index.ts";
-import { campaignFooterNote } from "../../campaigns/views.ts";
+import { opaque } from "../../../shared/effect/held-schema.ts";
+import { Skeleton, Stack, Tabs, Text } from "../../../ui/index.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
-import { KycGate } from "../../kyc/views.ts";
 import { trackEvent } from "../../tracking/views.ts";
+import type { PositionValidatorQueries } from "../../validator-selection/index.ts";
+import { positionValidatorPicker } from "../../validator-selection/views.ts";
+import type { WalletShare } from "../../wallet/index.ts";
 import { WalletKey } from "../../wallet/views.ts";
-import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
-import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
-import { PageCtaButton, type PageCta } from "../../widget-shell/views.ts";
 import {
-  blockerLabel,
-  EntryBalanceReveal,
-  exitNetworkFeeNotes,
-  inPolicyOrder,
-  type YieldEntryContext,
-  uniqueValidators,
-} from "../../yield-entry/index.ts";
-import {
-  EntryAmountPanel,
-  SelectValidator,
-  TronResourceSelection,
-} from "../../yield-entry/views.ts";
-import {
-  formatNextBatchTiming,
-  getNextBatchCopyOptions,
-  getYieldTypeLabels,
-} from "../../yield-presentation/index.ts";
-import { getYieldMetaInfo } from "../../yield-summary/index.ts";
-import { MetaInfo, YieldImpact } from "../../yield-summary/views.ts";
-import {
-  buildExitReceiveTokensByAddress,
-  equalExitReceiveTokenAddresses,
-  projectExitReceiveTokenOption,
-  resolveExitReceiveTokenAccessory,
-  resolveExitReceiveTokenNote,
-} from "../model/exit-receive-token.ts";
-import { pendingActionNeedsValidatorSelection } from "../model/flow-actions.ts";
+  WidgetInstanceKey,
+  type WidgetInstanceShare,
+} from "../../widget-instance/index.ts";
+import { PageIntentKey } from "../../widget-shell/index.ts";
+import { EntryBalanceReveal } from "../../yield-entry/index.ts";
+import { EntryAmountPanel } from "../../yield-entry/views.ts";
+import { getYieldTypeLabels } from "../../yield-presentation/index.ts";
 import {
   getLeadingPendingAction,
   type PositionDetailsAmountAction,
   resolvePositionDetailsAmountActions,
 } from "../model/hub.ts";
 import {
-  pendingActionCards,
   pendingActionDecision,
   deepLinkedValidatorSelection,
   enterPendingActionAmount,
-  positionPendingActions,
   type PositionPendingAction,
   toggleValidator,
   ValidatorSelection,
 } from "../model/pending-actions.ts";
 import { PositionForms } from "../model/position-draft.ts";
-import {
-  emptyPositionEnterForm,
-  positionEnter,
-} from "../model/position-enter.ts";
+import { emptyPositionEnterForm } from "../model/position-enter.ts";
 import { emptyPositionExitForm, positionExit } from "../model/position-exit.ts";
-import { getPricedFiat } from "../model/priced-fiat.ts";
 import {
   exitReviewIntake,
   manageReviewIntake,
 } from "../model/review-intakes.ts";
 import {
-  positionDetailsQueries,
-  positionDetailsSources,
+  PositionActionsMessage as Msg,
+  type H,
+} from "./position-action-message.ts";
+import {
+  positionKyc,
+  connectedWallet,
+  type AmountView,
+} from "./position-amount.ts";
+import {
   walletScope,
+  type PositionActionFacts,
 } from "./position-details-source.ts";
 import {
   ChangedPositionDraft,
   PositionDraftKey,
 } from "./position-draft-key.ts";
+import {
+  entryFor,
+  enterView,
+  type EntryQueries,
+} from "./position-enter-action.ts";
+import { exitView, type ExitFee } from "./position-exit-action.ts";
+import {
+  pendingActionsView,
+  offersFor,
+  restoreSelection,
+  validatorSelectionView,
+} from "./position-pending-actions.ts";
 
 /** Where the actions go: the Review of the flow each one starts. */
 const PositionActionRoute = Route.union({
@@ -155,55 +98,12 @@ const PositionActionRoute = Route.union({
   PositionManageReview: yieldRoutes.PositionManageReview,
 });
 
-export const PositionActionsMessage = UiSchema.TaggedEnum({
-  Ticked: { now: Schema.NullOr(Schema.DateTimeUtc) },
-  SelectedAction: { action: Schema.Literals(["enter", "exit"]) },
-  ApproachedPage: PageIntent,
-  // Exit
-  ChangedExitAmount: { value: Schema.String },
-  PressedExitMax: {},
-  PressedExit: {},
-  OpenedReceiveTokens: {},
-  ClosedReceiveTokens: {},
-  SearchedReceiveTokens: { value: Schema.String },
-  SelectedReceiveToken: { address: TokenAddress },
-  PressedReveal: {},
-  // Enter
-  ChangedEnterAmount: { value: Schema.String },
-  PressedEnterMax: {},
-  PressedEnterMin: {},
-  OpenedEnterTokens: {},
-  ClosedEnterTokens: {},
-  SelectedEnterToken: { id: Schema.String },
-  ChangedTronOpen: { open: Schema.Boolean },
-  SelectedTronResource: { value: TronResource },
-  PressedEnter: {},
-  PressedRevealTokenBalance: {},
-  PressedHideTokenBalance: {},
-  EndedTokenReveal: { reveal: EntryBalanceReveal },
-  ToggledBalancePrecision: {},
-  // Pending actions
-  ToggledPendingAmount: { offerId: Schema.String },
-  ChangedPendingAmount: { key: PendingActionStateKey, value: Schema.String },
-  PressedPendingAction: { offerId: Schema.String },
-  ChoseValidator: { key: Schema.String },
-  SubmittedValidators: {},
-  ClosedValidators: {},
-  SearchedValidators: { value: Schema.String },
-  PressedViewAllValidators: {},
-  ReachedValidatorsEnd: {},
-});
-export type PositionActionsMessage = typeof PositionActionsMessage.Type;
-const Msg = PositionActionsMessage;
-const reviewIntent = Msg.ApproachedPage({ page: "YieldFlow" });
-
 const PositionActionsEvents = UiSchema.TaggedEnum({
   /** A confidential position's balances are to be revealed to exit. */
   PressedReveal: {},
 });
 
 const PositionActionsModel = Schema.Struct({
-  now: Schema.NullOr(Schema.DateTimeUtc),
   ...PositionForms.fields,
   receiveTokensOpen: Schema.Boolean,
   receiveTokenSearch: Schema.String,
@@ -235,8 +135,13 @@ const PositionActionsProps = Schema.Struct({
   /** In a split pane, only the selected amount form transitions. */
   transitionTabs: Schema.Boolean,
   draft: Schema.optional(PositionForms),
-  /** The page's presentation clock; null until it first ticked. */
-  now: Schema.NullOr(Schema.DateTimeUtc),
+  position: opaque(
+    "PositionActionFacts",
+    (value: unknown): value is PositionActionFacts =>
+      Predicate.isObjectOrArray(value) &&
+      "balancesByType" in value &&
+      "entryReads" in value
+  ),
   /** A deep-linked pending action whose validators are to be chosen. */
   selectValidator: Schema.NullOr(YieldPendingActionType),
   /** The page reveals the position's confidential balances. */
@@ -246,163 +151,75 @@ const PositionActionsProps = Schema.Struct({
 
 type Props = typeof PositionActionsProps.Type;
 
-type Base = Readonly<{
+type Current = Readonly<{
   props: Props;
   model: PositionActionsModel;
-  reads: Readonly<{
-    wallet: Parameters<typeof walletScope>[0];
-    instance: Readonly<{
-      configuration: Readonly<{
-        hideGasFee: boolean;
-        externalProviders?: unknown;
-        validatorsConfig: ValidatorsConfig;
-      }>;
-    }>;
-  }>;
+  reads: Readonly<{ wallet: WalletShare; instance: WidgetInstanceShare }>;
+  queries: EntryQueries &
+    PositionValidatorQueries &
+    Readonly<{ kycStatus?: KycStatusResult; exitFee?: ExitFee }>;
 }>;
 
-type Results = Parameters<typeof positionDetailsSources>[0]["queries"] &
-  YieldEntryContext["queries"] &
-  Readonly<{
-    kycStatus?: KycStatusResult;
-    exitFee?: AsyncResult.AsyncResult<
-      typeof ActionSimulation.success.Type,
-      ApiInputReadError
-    >;
-    tokenBalances?: AsyncResult.AsyncResult<
-      typeof TokenBalances.success.Type,
-      ApiReadError
-    >;
-  }>;
-
-type Current = Base & Readonly<{ queries: Results }>;
-
-/** The connected wallet's address and additional addresses; null without. */
-const connectedWallet = ({ reads }: Base) => {
-  const { connection } = reads.wallet;
-  return reads.wallet.ready &&
-    connection.status === "connected" &&
-    connection.address
-    ? {
-        address: connection.address,
-        additionalAddresses: connection.additionalAddresses,
-        network: connection.network,
-      }
-    : null;
-};
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E> | undefined) =>
-  result === undefined
-    ? null
-    : AsyncResult.value(result).pipe(Option.getOrNull);
-
-const sourcesOf = (current: Current) =>
-  positionDetailsSources({
-    props: current.props,
-    queries: current.queries,
-    now: current.model.now,
-  });
-
-const positionKyc = KycGate(
-  (current: Current, yieldDto = sourcesOf(current).integration) => ({
-    address: connectedWallet(current)?.address ?? null,
-    yieldDto,
-  })
-);
-
-const exitOf = (current: Current) => {
-  const { integration, balancesByType } = sourcesOf(current);
+const exitOf = (current: Current, gate = positionKyc.resolve(current)) => {
+  const { integration, balancesByType } = current.props.position;
   return positionExit({
+    integration,
     balancesByType,
     form: current.model.exit,
-    integration,
-    kycBlocking: positionKyc.resolve(current, integration).blocking,
-    wallet: connectedWallet(current),
+    kycBlocking: gate.blocking,
+    wallet: connectedWallet(current.reads.wallet),
   });
 };
 
-const offersOf = (current: Current): ReadonlyArray<PositionPendingAction> => {
-  const { integration, balancesByType, pricesStatus } = sourcesOf(current);
-  return integration === null || balancesByType === null
-    ? []
-    : positionPendingActions({
-        amounts: current.model.pendingAmounts,
-        balancesByType,
-        integration,
-        prices: valueOf(current.queries.prices),
-        pricesStatus,
-      });
-};
+const enterOf = (current: Current, gate = positionKyc.resolve(current)) =>
+  entryFor(
+    current.queries,
+    current.model.enter,
+    current.props.position,
+    current.reads.wallet,
+    current.reads.instance.configuration,
+    gate.blocking,
+    gate.loading
+  );
 
-/** The campaign the yield shows at the presentation clock's time. */
-const campaignOf = (current: Current) =>
-  current.model.now === null
-    ? null
-    : yieldCampaignView(
-        loadedCampaignsByYield(current.queries.campaigns),
-        current.props.integrationId,
-        current.model.now
-      );
-
-/** All entry query arguments and interactions share the same selection and projection. */
-const entryFor = identityMemo(
-  (
-    queries: Results,
-    model: PositionActionsModel,
-    props: Props,
-    wallet: Base["reads"]["wallet"],
-    instance: Base["reads"]["instance"]
-  ) => {
-    const current = { queries, model, props, reads: { wallet, instance } };
-    const { integration, balancesByType } = sourcesOf(current);
-    if (!integration?.status.enter) return null;
-    return positionEnter({
-      integration,
-      balances: [...(balancesByType?.values() ?? [])].flat(),
-      form: model.enter,
-      tokenBalances: queries.tokenBalances,
-      queries,
-      wallet,
-      configuration: instance.configuration,
-      kyc: positionKyc.resolve(current, integration),
-      campaign: campaignOf(current),
-    });
-  }
-);
-
-const enterOf = ({ queries, model, props, reads }: Current) =>
-  entryFor(queries, model, props, reads.wallet, reads.instance);
+const offersOf = ({ props, model }: Current) =>
+  offersFor(props.position, model.pendingAmounts);
 
 /** The selection showing: the user's, else a deep-linked one. */
-const selectionOf = (current: Current): ValidatorSelection | null => {
+const selectionOf = (
+  current: Current,
+  offers?: ReadonlyArray<PositionPendingAction>
+): ValidatorSelection | null => {
   if (current.model.explicit) return current.model.selection;
   const type = current.props.selectValidator;
   return type === null
     ? null
-    : deepLinkedValidatorSelection(offersOf(current), type);
+    : deepLinkedValidatorSelection(offers ?? offersOf(current), type);
 };
 
-/** Whether the selection's validators are read: it shows for a validator yield. */
-const validatorsYieldOf = (current: Current) => {
-  const { integration } = sourcesOf(current);
-  return integration !== null &&
-    isYieldValidatorSelectionRequired(integration) &&
-    selectionOf(current) !== null
-    ? integration
-    : null;
-};
+const picker = positionValidatorPicker<Current>(
+  (current) => {
+    const { integration } = current.props.position;
+    return integration &&
+      isYieldValidatorSelectionRequired(integration) &&
+      selectionOf(current) !== null
+      ? {
+          yieldDto: integration,
+          validatorsConfig:
+            current.reads.instance.configuration.validatorsConfig,
+        }
+      : null;
+  },
+  (current) => current.model.validatorSearch
+);
 
-/** How the Validator Policy shapes the selection's list; null without one. */
-const validatorPolicyOf = (current: Current) => {
-  const integration = validatorsYieldOf(current);
-  if (integration === null) return null;
-  const network = integration.token.network;
-  const { validatorsConfig } = current.reads.instance.configuration;
+const listedValidators = (current: Current, selection: ValidatorSelection) => {
+  const listed = picker.resolve(current);
+  if (!selection.excluded.length) return listed;
+  const excluded = new Set(selection.excluded);
   return {
-    network,
-    validatorsConfig,
-    yieldId: integration.id,
-    listing: getValidatorPolicyListing({ network, validatorsConfig }),
+    ...listed,
+    items: listed.items.filter((item) => !excluded.has(item.key)),
   };
 };
 
@@ -410,17 +227,16 @@ const positionActions = Html.component({
   name: "PositionActions",
   props: PositionActionsProps,
   model: PositionActionsModel,
-  message: PositionActionsMessage,
+  message: Msg,
   events: PositionActionsEvents,
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
   queries: {
-    ...positionDetailsQueries,
     ...positionKyc.queries,
     exitFee: {
       query: ActionSimulation,
       args: (current) => {
         if (current.reads.instance.configuration.hideGasFee) return undefined;
-        const command = exitOf(current as Current)?.simulation ?? null;
+        const command = exitOf(current)?.simulation ?? null;
         return command === null
           ? undefined
           : { command, intent: "exit" as const };
@@ -431,7 +247,7 @@ const positionActions = Html.component({
       dropPrevious: true,
       args: (current) => {
         const scope = walletScope(current.reads.wallet);
-        const { integration } = sourcesOf(current as Current);
+        const { integration } = current.props.position;
         return scope !== null && integration?.status.enter === true
           ? walletScopeOwnerArgs(scope)
           : undefined;
@@ -440,143 +256,9 @@ const positionActions = Html.component({
     ...EntryAmountPanel.queries(
       (current: Current) => enterOf(current)?.entry ?? null
     ),
-    validators: {
-      query: Validators,
-      args: (current) => {
-        const policy = validatorPolicyOf(current as Current);
-        return policy?.listing.fromDirectory === "all"
-          ? validatorsArgs({ status: "active", yieldId: policy.yieldId })
-          : undefined;
-      },
-    },
-    // The API's preferred validators, when the policy keeps only them.
-    policyPreferred: {
-      query: PreferredValidators,
-      args: (current) => {
-        const policy = validatorPolicyOf(current as Current);
-        return policy?.listing.fromDirectory === "preferred"
-          ? { yieldId: policy.yieldId }
-          : undefined;
-      },
-    },
-    // The validators the policy names, looked up by address.
-    namedValidators: {
-      queryMany: ValidatorsAtAddresses,
-      args: (current) => {
-        const policy = validatorPolicyOf(current as Current);
-        return policy === null
-          ? []
-          : validatorsAtAddressesArgs({
-              addresses: policy.listing.named,
-              status: "active",
-              yieldId: policy.yieldId,
-            });
-      },
-    },
-    // The selection's search, a pause after typing stops.
-    searchedValidators: {
-      query: Validators,
-      debounce: "300 millis",
-      args: (current) => {
-        const search = current.model.validatorSearch.trim();
-        const integration = search
-          ? validatorsYieldOf(current as Current)
-          : null;
-        return integration === null
-          ? undefined
-          : validatorsArgs({
-              search,
-              status: "active",
-              yieldId: integration.id,
-            });
-      },
-    },
+    ...picker.queries,
   },
 });
-
-/**
- * The validators the selection lists, less those it leaves out, ranked by
- * the Validator Policy: a search's matches; the policy's named validators
- * (with the API's preferred ones if it keeps them) when it bounds the list;
- * otherwise the directory's pages with the named validators among the
- * first, each listed once.
- */
-const listedValidators = (
-  current: Current & Readonly<{ queries: ValidatorQueries }>
-) => {
-  const selection = selectionOf(current);
-  const policy = validatorPolicyOf(current);
-  const searched = current.model.validatorSearch.trim() !== "";
-  const { queries } = current;
-  const lookups = queries.namedValidators ?? [];
-  const named = inPolicyOrder(
-    policy?.listing.named ?? [],
-    lookups.flatMap(({ result }) => valueOf(result) ?? [])
-  );
-  const fromDirectory = policy?.listing.fromDirectory ?? "all";
-  // The directory's pages are read only while the policy keeps all of it.
-  const result = searched ? queries.searchedValidators : queries.validators;
-  const pages = result === undefined ? null : valueOf(result);
-  const listed = (() => {
-    if (searched) return pages?.items ?? [];
-    switch (fromDirectory) {
-      case "none":
-        return named;
-      case "preferred":
-        return [...(valueOf(queries.policyPreferred) ?? []), ...named];
-      case "all":
-        return [...named, ...(pages?.items ?? [])];
-    }
-  })();
-  const ranked = policy
-    ? rankedEligibleValidators({
-        network: policy.network,
-        validators: uniqueValidators(listed),
-        validatorsConfig: policy.validatorsConfig,
-        yieldId: policy.yieldId,
-      })
-    : listed;
-  const excluded = new Set(selection?.excluded ?? []);
-  const lookupsLoading =
-    !searched &&
-    lookups.some(({ result }) => AsyncResult.isInitial(result)) &&
-    named.length === 0;
-  return {
-    items: ranked.filter(
-      (validator: EarnValidator) => !excluded.has(validator.key)
-    ),
-    hasMore: pages?.more._tag === "Available",
-    loadingMore: pages?.more._tag === "Loading",
-    loading:
-      lookupsLoading ||
-      (result !== undefined &&
-        (AsyncResult.isInitial(result) || result.waiting) &&
-        (pages?.items.length ?? 0) === 0),
-    searched,
-  };
-};
-
-type ValidatorPages = Readonly<{
-  items: ReadonlyArray<EarnValidator>;
-  more: Readonly<{ _tag: string }>;
-}>;
-
-type ValidatorQueries = Readonly<{
-  validators?: AsyncResult.AsyncResult<ValidatorPages, ApiReadError>;
-  searchedValidators?: AsyncResult.AsyncResult<ValidatorPages, ApiReadError>;
-  policyPreferred?: AsyncResult.AsyncResult<
-    ReadonlyArray<EarnValidator>,
-    ApiReadError
-  >;
-  namedValidators?: ReadonlyArray<
-    Readonly<{
-      result: AsyncResult.AsyncResult<
-        ReadonlyArray<EarnValidator>,
-        ApiReadError
-      >;
-    }>
-  >;
-}>;
 
 /** Leaves for a flow's Review with the intake it starts from. */
 const pushReview = (route: typeof PositionActionRoute.Type) =>
@@ -588,7 +270,6 @@ const positionParams = (props: Props) => ({
 });
 
 const initialModel = (props: Props): PositionActionsModel => ({
-  now: props.now,
   chosen: null,
   exit: emptyPositionExitForm,
   receiveTokensOpen: false,
@@ -612,16 +293,8 @@ const initialModel = (props: Props): PositionActionsModel => ({
 const positionActionsInit = ($: { readonly props: Props }) =>
   initialModel($.props);
 
-const positionActionsOnPropsChange = (props: Props, previous: Props) =>
-  props.now === previous.now ||
-  (props.now !== null &&
-    previous.now !== null &&
-    DateTime.Equivalence(props.now, previous.now))
-    ? undefined
-    : Msg.Ticked({ now: props.now });
-
 const positionActionsUpdate = positionActions.update(($, message) => {
-  const current: Current & Readonly<{ queries: ValidatorQueries }> = $;
+  const current: Current = $;
   const params = positionParams($.props);
 
   const changeForm = (fields: Partial<typeof PositionForms.Type>) => {
@@ -667,8 +340,8 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     selection: ValidatorSelection | null,
     track: ReturnType<typeof trackEvent>
   ) => {
-    const { integration } = sourcesOf(current);
-    const wallet = connectedWallet(current);
+    const { integration } = current.props.position;
+    const wallet = connectedWallet(current.reads.wallet);
     const tracked = $.run(track);
     if (integration === null) return tracked;
     const decision = pendingActionDecision({
@@ -689,21 +362,8 @@ const positionActionsUpdate = positionActions.update(($, message) => {
               validatorsViewMore: false,
             });
       case "Open": {
-        // Always use the live offer's exclusions and selection mode.
-        const opened = decision.selection;
-        const saved = $.model.validators.find(
-          (entry) => entry.offerId === opened.offerId
-        );
-        const chosen = saved?.chosen.filter(
-          (item) => !opened.excluded.includes(item.key)
-        );
         return tracked.evolve({
-          selection: chosen?.length
-            ? {
-                ...opened,
-                chosen: opened.multiSelect ? chosen : chosen.slice(0, 1),
-              }
-            : opened,
+          selection: restoreSelection(decision.selection, $.model.validators),
           explicit: true,
           validatorSearch: "",
           validatorsViewMore: false,
@@ -753,8 +413,6 @@ const positionActionsUpdate = positionActions.update(($, message) => {
   };
 
   switch (message._tag) {
-    case "Ticked":
-      return $.evolve({ now: message.now });
     case "SelectedAction":
       return changeForm({ chosen: message.action });
     case "ApproachedPage":
@@ -771,7 +429,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       );
     case "PressedExit": {
       const exit = exitOf(current);
-      const wallet = connectedWallet(current);
+      const wallet = connectedWallet(current.reads.wallet);
       if (
         exit === null ||
         exit.submission._tag !== "Start" ||
@@ -916,7 +574,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       const selection = selectionOf(current);
       // A start under way: Review replaces the page next.
       if (selection === null || $.model.starting) return $.model;
-      const validator = listedValidators(current).items.find(
+      const validator = listedValidators(current, selection).items.find(
         (candidate) => candidate.key === message.key
       );
       const offer = offersOf(current).find(
@@ -951,785 +609,27 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     case "PressedViewAllValidators":
       return $.evolve({ validatorsViewMore: true });
     case "ReachedValidatorsEnd":
-      return $.model.validatorSearch.trim()
-        ? $.loadMore("searchedValidators")
-        : $.loadMore("validators");
+      switch (picker.resolve(current).pages) {
+        case "searched":
+          return $.loadMore("searchedValidators");
+        case "directory":
+          return $.loadMore("validators");
+        case "none":
+          return $.model;
+      }
   }
 });
-
-/** The tint of the card the page leads with. */
-const leadTone = { primary: "accent", warning: "warning" } as const;
-
-type ViewCurrent = Current &
-  Readonly<{ queries: ValidatorQueries }> &
-  Readonly<{
-    reads: Readonly<{
-      instance: Readonly<{
-        translator: Translator;
-        configuration: Parameters<typeof tokenLogo>[0] &
-          Readonly<{
-            hideGasFee: boolean;
-            disableResizingInputFontSize: boolean;
-          }>;
-      }>;
-    }>;
-  }>;
-
-type H = Html.H<PositionActionsMessage>;
-
-/** Each offer returns to its own action, even on a card with several. */
-const validatorPickerKey = (offerId: string) =>
-  `pending-action-validators:${offerId}`;
-
-/** A validator picker is not a direct link to Review. */
-const pendingActionTarget = (offer: PositionPendingAction) =>
-  pendingActionNeedsValidatorSelection(offer.pendingAction)
-    ? { pickerKey: validatorPickerKey(offer.id) }
-    : { onIntent: offer.validation === null ? reviewIntent : undefined };
-
-/** The cards of the balances offering Pending Actions, the lead first. */
-const pendingActionsView = (h: H, current: ViewCurrent) => {
-  const { integration } = sourcesOf(current);
-  const { translator } = current.reads.instance;
-  const { t, language: locale } = translator;
-  const cards = pendingActionCards(offersOf(current));
-  if (integration === null || cards.length === 0) return null;
-  const confidential = isConfidentialYield(integration);
-  const { openedOffer } = current.model;
-
-  return Stack(h, { gap: 8 }).children(
-    ...cards.map((card) => {
-      const { balance } = card;
-      const labelContextOf = (offer: PositionPendingAction) =>
-        getPendingActionLabelContext(offer.pendingAction.type, balance.type, {
-          confidential,
-        });
-      const labelOf = (offer: PositionPendingAction) => {
-        const context = labelContextOf(offer);
-        return t(
-          `position_details.pending_action_button.${toLowerCase(offer.pendingAction.type)}` as const,
-          {
-            ...(context === undefined ? {} : { context }),
-            // Types the API adds before a translation exists read humanized.
-            defaultValue: humanizeEnumValue(offer.pendingAction.type),
-          }
-        );
-      };
-      // An action taking an amount opens it in the card, and the amount's
-      // own button runs it.
-      const toAction = (offer: PositionPendingAction) => {
-        const takesAmount = offer.amount !== null;
-        const isOpen = openedOffer === offer.id;
-        return {
-          label: labelOf(offer),
-          primary: offer === card.lead && !isOpen,
-          expanded: takesAmount ? isOpen : undefined,
-          ...(!takesAmount && pendingActionTarget(offer)),
-          onPress: takesAmount
-            ? Msg.ToggledPendingAmount({ offerId: offer.id })
-            : Msg.PressedPendingAction({ offerId: offer.id }),
-        };
-      };
-      const nonEarning = findNonEarningValidator(balance);
-      const rowTitle = (offer: PositionPendingAction, index: number) => {
-        const rowAmount = offer.amount ?? offer.pendingAction.amount;
-        return rowAmount
-          ? `${formatTokenAmount(rowAmount, locale, "down")} ${balance.token.symbol}`
-          : t("position_details.action_card.row", {
-              action: labelOf(offer),
-              index: index + 1,
-              count: card.rows.length,
-            });
-      };
-      const balanceLabel = (() => {
-        if (isCampaignRewardsBalance(balance)) {
-          return t("position_details.balance_type.campaign_rewards");
-        }
-        if (
-          card.buttons.some(
-            (offer) => labelContextOf(offer) === "instant_withdrawal"
-          )
-        ) {
-          return t(
-            "position_details.action_card.balance.withdrawable_instant_withdrawal"
-          );
-        }
-        if (
-          balance.type === "active" &&
-          isDepositYieldType(getExtendedYieldType(integration))
-        ) {
-          return t("position_details.action_card.balance.active_deposit");
-        }
-        return t(
-          `position_details.action_card.balance.${balance.type}` as const
-        );
-      })();
-      const amount = isEncryptedBalance(balance)
-        ? t("shared.confidential.hidden")
-        : formatTokenAmount(balance.amount, locale, "down");
-      const collectable =
-        balance.type === "claimable" || balance.type === "withdrawable";
-      const cancelReturn = card.buttons
-        .map((offer) =>
-          getPendingActionReturn(offer.pendingAction.type, balance)
-        )
-        .find((value) => value !== null);
-      const usd =
-        balance.amountUsd && balance.amountUsd.isGreaterThan(0)
-          ? formatUsd(balance.amountUsd, locale)
-          : null;
-      const description = (() => {
-        if (card.emphasis === "warning" && nonEarning) {
-          return t("position_details.action_card.not_earning", {
-            context: nonEarning.status === "jailed" ? "jailed" : "inactive",
-            validator: nonEarning.name ?? nonEarning.address,
-          });
-        }
-        return cancelReturn
-          ? t("position_details.cancel_returns", {
-              symbol: cancelReturn.token.symbol,
-            })
-          : undefined;
-      })();
-      const opened = [...card.buttons, ...card.rows].find(
-        (offer) => offer.id === openedOffer
-      );
-      const openedAmount = opened?.amount ?? null;
-      return ActionCard(h, {
-        tone: card.emphasis === null ? undefined : leadTone[card.emphasis],
-        label: balanceLabel,
-        title: RichText(h, {
-          text: t("position_details.action_card.title", {
-            ...(usd === null ? {} : { context: "usd" }),
-            amount,
-            symbol: balance.token.symbol,
-            usd: usd ?? "",
-          }),
-          parts: {
-            bold: (content) =>
-              collectable
-                ? Text(h, {
-                    as: "strong",
-                    weight: "semibold",
-                    tone: "success",
-                  }).children(...content)
-                : TextStrong(h).children(...content),
-            muted: (content) =>
-              Text(h, { variant: "caption", tone: "muted" }).children(
-                ...content
-              ),
-          },
-        }),
-        description,
-        actions: card.buttons.map(toAction),
-        items: card.rows.map((offer, index) => ({
-          key: offer.id,
-          title: rowTitle(offer, index),
-          action: toAction(offer),
-        })),
-        testId: `pending-action-card-${balance.type}`,
-        content:
-          opened !== undefined && openedAmount !== null
-            ? pendingAmountView(
-                h,
-                current,
-                opened,
-                openedAmount,
-                opened === card.lead
-              )
-            : undefined,
-      }).key(card.id);
-    })
-  );
-};
-
-/** The amount a pending action acts on, opened in its card, with its button. */
-const pendingAmountView = (
-  h: H,
-  current: ViewCurrent,
-  offer: PositionPendingAction,
-  amount: NonNullable<PositionPendingAction["amount"]>,
-  lead: boolean
-) => {
-  const { translator, configuration } = current.reads.instance;
-  const { t, language: locale } = translator;
-  return AmountPanel(h, {
-    key: `pending-amount-${offer.id}`,
-    shrink: !configuration.disableResizingInputFontSize,
-    label: t("shared.amount"),
-    value: amount.toFixed(),
-    onChange: (value) => Msg.ChangedPendingAmount({ key: offer.key, value }),
-    separators: amountSeparators(locale),
-    pasteError: t("shared.amount_paste_error"),
-    error:
-      offer.validation === null
-        ? undefined
-        : blockerLabel(
-            offer.validation === "Required" ? "EnterAmount" : offer.validation,
-            offer.yieldBalance.token.symbol,
-            t
-          ),
-    token: Button(h, {
-      size: "sm",
-      disabled: offer.validation !== null,
-      variant: lead ? "primary" : "secondary",
-      label: t("shared.continue"),
-      ...pendingActionTarget(offer),
-      onPress: Msg.PressedPendingAction({ offerId: offer.id }),
-    }),
-    ...getPricedFiat({
-      amountUsd: offer.amountUsd,
-      locale,
-      status: offer.amountUsdStatus,
-    }),
-  });
-};
-
-/** The token an exit pays out in, chosen when the yield offers several. */
-const receiveTokenView = (
-  h: H,
-  current: ViewCurrent,
-  exit: NonNullable<ReturnType<typeof exitOf>>,
-  integration: EarnYieldWithProvider
-) => {
-  const { translator, configuration } = current.reads.instance;
-  const { t } = translator;
-  const tokensByAddress = buildExitReceiveTokensByAddress(integration);
-  const selection = exit.receiveTokenSelection;
-  const accessory = resolveExitReceiveTokenAccessory({
-    positionToken: exit.token,
-    selection,
-    tokensByAddress,
-  });
-  const { name: _, ...logo } = tokenLogo(configuration, accessory.token);
-  const testId = "position-details-exit-receive-token";
-  if (!selection || accessory._tag === "Static") {
-    return PickerTrigger(h, {
-      label: accessory.token.symbol,
-      logo,
-      readOnly: true,
-      testId,
-    });
-  }
-  const options = selection.options.map((option) =>
-    projectExitReceiveTokenOption({
-      option,
-      positionToken: exit.token,
-      tokensByAddress,
-    })
-  );
-  const search = current.model.receiveTokenSearch.trim().toLowerCase();
-  const filtered = search
-    ? options.filter(
-        (option) =>
-          option.symbol.toLowerCase().includes(search) ||
-          option.address.toLowerCase().includes(search) ||
-          option.formattedAddress.toLowerCase().includes(search)
-      )
-    : options;
-  const selected = options.find((option) =>
-    equalExitReceiveTokenAddresses(option.address, selection.selected.address)
-  );
-  return Stack(h).children(
-    PickerTrigger(h, {
-      label: accessory.token.symbol,
-      logo,
-      testId,
-      pickerKey: "receive-token-sheet",
-      onPress: Msg.OpenedReceiveTokens(),
-    }),
-    SelectSheet(h, {
-      key: "receive-token-sheet",
-      title: t("position_details.receive_token.select_title"),
-      closeLabel: t("shared.close"),
-      listLabel: t("position_details.receive_token.select_title"),
-      open: current.model.receiveTokensOpen,
-      onClose: Msg.ClosedReceiveTokens(),
-      search: {
-        value: current.model.receiveTokenSearch,
-        onChange: (value) => Msg.SearchedReceiveTokens({ value }),
-        label: t("shared.search"),
-        placeholder: t("shared.search_tokens"),
-        clearLabel: t("shared.clear_search"),
-      },
-      options: filtered.map((option) => ({
-        id: option.address,
-        title: option.symbol,
-        subtitle: option.formattedAddress,
-        logo: tokenLogo(configuration, option.token),
-      })),
-      selectedId: selected?.address,
-      onSelect: (id) => {
-        const option = options.find((candidate) => candidate.address === id);
-        return option === undefined
-          ? Msg.ClosedReceiveTokens()
-          : Msg.SelectedReceiveToken({ address: option.address });
-      },
-      testIds: {
-        container: "select-modal__container",
-        title: "select-modal__title",
-        search: "select-modal__search-input",
-      },
-    })
-  );
-};
-
-/** What the exit pays out in, and when it is withdrawn. */
-const exitNotesView = (
-  h: H,
-  current: ViewCurrent,
-  exit: NonNullable<ReturnType<typeof exitOf>>,
-  integration: EarnYieldWithProvider
-) => {
-  const { t } = current.reads.instance.translator;
-  const selection = exit.receiveTokenSelection;
-  const receiveNote = (() => {
-    if (!selection) return null;
-    if (selection.confidentialExit) {
-      const nextBatch =
-        selection.confidentialExit === "batched"
-          ? formatNextBatchTiming({
-              now: current.model.now,
-              side: "redemption",
-              t,
-              yieldDto: integration,
-            })
-          : null;
-      return t(
-        `position_details.receive_token.confidential_${selection.confidentialExit}` as const,
-        {
-          ...getNextBatchCopyOptions(nextBatch),
-          symbol: selection.selected.symbol,
-        }
-      );
-    }
-    const note = resolveExitReceiveTokenNote({
-      positionToken: exit.token,
-      selected: selection.selected,
-    });
-    if (!note) return null;
-    return note.formattedAddress
-      ? t("position_details.receive_token.note_with_address", {
-          symbol: note.symbol,
-          address: note.formattedAddress,
-        })
-      : t("position_details.receive_token.note", { symbol: note.symbol });
-  })();
-  const { providers } = sourcesOf(current);
-  const meta = getYieldMetaInfo({
-    now: current.model.now,
-    t,
-    token: exit.token,
-    validators: providers ?? [],
-    yieldDto: integration,
-  });
-  // The mode note already states confidential timing.
-  const withdrawal = selection?.confidentialExit ? null : meta.withdrawal;
-  return Stack(h, { gap: 8 }).children(
-    receiveNote !== null &&
-      Stack(h)
-        .attr("data-testid", "position-details-exit-receive-token-note")
-        .children(
-          Text(h, {
-            variant: "caption",
-            tone: "muted",
-            icon: "InfoIcon",
-          }).children(receiveNote)
-        ),
-    withdrawal &&
-      Text(h, { variant: "caption", tone: "muted", icon: "InfoIcon" }).children(
-        withdrawal
-      )
-  );
-};
-
-/** Both forms project the same active balance, never a stale estimate. */
-const positionImpact = (
-  h: H,
-  current: ViewCurrent,
-  balances: ReturnType<typeof sourcesOf>["balancesByType"],
-  input: Pick<
-    Parameters<typeof YieldImpact>[1],
-    "action" | "amount" | "token" | "yieldDto"
-  >
-) => {
-  const positions = current.queries.positions;
-  if (!balances || positions === undefined || !AsyncResult.isSuccess(positions))
-    return null;
-  return YieldImpact(h, {
-    ...input,
-    amount: positions.waiting ? null : input.amount,
-    balances: balances.get("active") ?? [],
-    translator: current.reads.instance.translator,
-  });
-};
-
-/** The exit's form: its amount, what it pays out in, notes and its action. */
-const exitView = (
-  h: H,
-  current: ViewCurrent,
-  integration: EarnYieldWithProvider,
-  ctaVariant: "primary" | "secondary"
-) => {
-  const { translator, configuration } = current.reads.instance;
-  const { t, language: locale } = translator;
-  const { revealState, balancesByType, rate } = sourcesOf(current);
-  // Withdrawing encrypts an amount, so reveal first.
-  if (revealState === "hidden") {
-    return Card(h, { variant: "outline", padding: 16 }).children(
-      Stack(h, {
-        direction: "row",
-        align: "center",
-        justify: "between",
-        gap: 12,
-      }).children(
-        Stack(h, { gap: 4 }).children(
-          Text(h).children(t("shared.confidential.decrypt_to_withdraw")),
-          current.props.revealFailed &&
-            Text(h, { tone: "danger" }).children(
-              t("shared.confidential.reveal_failed")
-            )
-        ),
-        Button(h, {
-          size: "sm",
-          loading: current.props.revealing,
-          label: t("shared.confidential.decrypt"),
-          onPress: Msg.PressedReveal(),
-        })
-      )
-    );
-  }
-  const exit = exitOf(current);
-  if (exit === null) return null;
-  const label = t(
-    `position_details.unstake_label.${getExtendedYieldType(integration)}` as const
-  );
-  const symbol = exit.token.symbol;
-  const { name: _, ...exitLogo } = tokenLogo(configuration, exit.token);
-  const cta: PageCta<PositionActionsMessage> = {
-    disabled: exit.disabled,
-    loading: false,
-    label:
-      exit.disabled && exit.blocker !== null
-        ? blockerLabel(exit.blocker, symbol, t)
-        : label,
-    onIntent: exit.submission._tag === "Start" ? reviewIntent : undefined,
-    onPress: Msg.PressedExit(),
-    variant: ctaVariant,
-  };
-  // A confidential exit is typed in its Exit Unit, Shares, so it chooses
-  // its Exit Receive Token apart from the amount.
-  const confidentialExit = !!exit.receiveTokenSelection?.confidentialExit;
-  const limitError = (() => {
-    if (!exit.limitError) return null;
-    if (exit.maximum && exit.amount.isGreaterThan(exit.maximum)) {
-      return t("position_details.amount_above_maximum", {
-        amount: formatTokenAmount(exit.maximum, locale, "down"),
-        symbol,
-      });
-    }
-    return exit.minimum
-      ? t("details.amount_error.below_minimum", {
-          amount: formatTokenAmount(exit.minimum, locale, "up"),
-          symbol,
-        })
-      : null;
-  })();
-  const error = exit.greaterThanAvailable
-    ? t("shared.insufficient_balance")
-    : limitError;
-  const fiatValue = exit.amountValueToken
-    ? t("position_details.underlying_amount", {
-        amount: formatTokenAmount(exit.amountValueToken.amount, locale, "down"),
-        symbol: exit.amountValueToken.token.symbol,
-      })
-    : formatUsd(exit.amountUsd, locale);
-  return [
-    positionKyc.Notice(h, positionKyc.resolve(current, integration).notice),
-    exit.canExit &&
-      AmountPanel(h, {
-        key: "exit-amount",
-        shrink: !configuration.disableResizingInputFontSize,
-        label: t("shared.amount"),
-        value: exit.amountValue,
-        onChange: (value) => Msg.ChangedExitAmount({ value }),
-        separators: amountSeparators(locale),
-        pasteError: t("shared.amount_paste_error"),
-        disabled: !exit.canChangeAmount,
-        invalid: exit.amountError,
-        token: confidentialExit
-          ? PickerTrigger(h, {
-              label: symbol,
-              logo: exitLogo,
-              readOnly: true,
-            })
-          : receiveTokenView(h, current, exit, integration),
-        fiatValue,
-        balance: {
-          short: t("position_details.available", {
-            amount: formatTokenAmount(exit.balance.amount, locale, "down"),
-            symbol,
-          }),
-        },
-        minimum:
-          exit.minimum === null
-            ? undefined
-            : {
-                text: `${t("shared.min")} ${formatTokenAmount(exit.minimum, locale, "up")} ${symbol}`,
-              },
-        limits:
-          exit.maximum === null
-            ? undefined
-            : `${t("shared.max")} ${formatTokenAmount(exit.maximum, locale, "down")} ${symbol}`,
-        error: error ?? undefined,
-        max: exit.canChangeAmount
-          ? {
-              label: t("shared.max"),
-              onPress: Msg.PressedExitMax(),
-              disabled: exit.balance.amount.isZero(),
-            }
-          : undefined,
-        notes: exitNetworkFeeNotes(
-          {
-            connected: connectedWallet(current) !== null,
-            hidden: configuration.hideGasFee,
-            prices: valueOf(current.queries.prices),
-            result: current.queries.exitFee,
-          },
-          translator
-        ),
-      }),
-    confidentialExit &&
-      Stack(h, {
-        direction: "row",
-        align: "center",
-        justify: "between",
-        gap: 12,
-      })
-        .attr("data-testid", "position-details-exit-receive-row")
-        .children(
-          Text(h, { tone: "muted" }).children(
-            t("position_details.receive_token.label")
-          ),
-          receiveTokenView(h, current, exit, integration)
-        ),
-    exit.canExit &&
-      positionImpact(h, current, balancesByType, {
-        action: { kind: "exit", campaign: campaignOf(current) !== null, rate },
-        amount: exit.disabled ? null : exit.amount,
-        token: exit.token,
-        yieldDto: integration,
-      }),
-    exitNotesView(h, current, exit, integration),
-    PageCtaButton(h, { cta }),
-  ];
-};
-
-/** The form entering the position further: an amount, then Review. */
-const enterView = (
-  h: H,
-  current: ViewCurrent,
-  integration: EarnYieldWithProvider,
-  ctaVariant: "primary" | "secondary"
-) => {
-  const { translator, configuration } = current.reads.instance;
-  const { t, language: locale } = translator;
-  const projection = enterOf(current);
-  if (!projection) return null;
-  const {
-    entry: { form: enter },
-    tokenOptions,
-  } = projection;
-  const {
-    symbol,
-    validation: { errors, submitted },
-  } = enter;
-  const campaign = campaignOf(current);
-  const { balancesByType, rate } = sourcesOf(current);
-  const { name: _, ...logo } = tokenLogo(configuration, enter.token);
-  const tokenTrigger =
-    tokenOptions.length > 1
-      ? Stack(h).children(
-          PickerTrigger(h, {
-            label: symbol,
-            logo,
-            testId: "position-details-stake-token",
-            pickerKey: "enter-token-sheet",
-            onPress: Msg.OpenedEnterTokens(),
-          }),
-          SelectSheet(h, {
-            key: "enter-token-sheet",
-            title: t("select_token.title"),
-            closeLabel: t("shared.close"),
-            listLabel: t("select_token.title"),
-            open: current.model.enterTokensOpen,
-            onClose: Msg.ClosedEnterTokens(),
-            options: tokenOptions.map((option) => ({
-              id: tokenString(option.token),
-              title: option.token.symbol,
-              subtitle: option.token.name,
-              logo: tokenLogo(configuration, option.token),
-              testId: `position-details-stake-token-${option.token.symbol}`,
-              value: option.amount?.isGreaterThan(0)
-                ? formatTokenAmount(option.amount, locale, "down")
-                : undefined,
-            })),
-            selectedId: tokenString(enter.token),
-            onSelect: (id) => Msg.SelectedEnterToken({ id }),
-            testIds: {
-              container: "select-modal__container",
-              title: "select-modal__title",
-            },
-          })
-        )
-      : PickerTrigger(h, { label: symbol, logo, readOnly: true });
-  const cta = ((): PageCta<PositionActionsMessage> => {
-    const yieldLabel = getYieldTypeLabels(integration, t).cta;
-    switch (enter.cta._tag) {
-      case "Hidden":
-        return null;
-      case "AddLedgerAccount":
-        return {
-          disabled: enter.cta.disabled,
-          loading: enter.cta.loading,
-          label: t("init.ledger_add_account"),
-          onPress: Msg.PressedEnter(),
-          variant: ctaVariant,
-        };
-      case "ConnectWallet":
-      case "Submit":
-        return {
-          disabled: enter.cta.disabled,
-          loading: enter.cta.loading,
-          label:
-            enter.cta._tag === "Submit" && enter.cta.blocker
-              ? blockerLabel(enter.cta.blocker, symbol, t)
-              : yieldLabel,
-          onIntent:
-            enter.submission._tag === "StartYieldFlow"
-              ? reviewIntent
-              : undefined,
-          onPress: Msg.PressedEnter(),
-          variant: ctaVariant,
-        };
-    }
-  })();
-  return [
-    EntryAmountPanel(h, {
-      key: "enter-amount",
-      shrink: !configuration.disableResizingInputFontSize,
-      label: t("shared.amount"),
-      onChange: (value) => Msg.ChangedEnterAmount({ value }),
-      entry: enter,
-      translator,
-      reveal: current.model.tokenReveal,
-      expanded: current.model.balanceExpanded,
-      fillFromBalance: false,
-      warnBeforeTyping: false,
-      onMax: Msg.PressedEnterMax(),
-      onMin: Msg.PressedEnterMin(),
-      onToggle: Msg.ToggledBalancePrecision(),
-      onReveal: Msg.PressedRevealTokenBalance(),
-      onHide: Msg.PressedHideTokenBalance(),
-      token: tokenTrigger,
-      ...getPricedFiat({
-        amountUsd: enter.priceUsd,
-        locale,
-        status: enter.pricesStatus,
-      }),
-      testIds: {
-        root: "position-details-enter-amount",
-        minimum: "position-details-enter-min-button",
-      },
-    }),
-    positionImpact(h, current, balancesByType, {
-      action: {
-        kind: "enter",
-        campaign: campaign !== null,
-        rate,
-        addedYearly: enter.estimatedRewards?.yearly ?? null,
-      },
-      amount: enter.validation.hasErrors ? null : enter.amount,
-      token: enter.token,
-      yieldDto: integration,
-    }),
-    MetaInfo(h, {
-      notes:
-        campaign === null ? [] : [campaignFooterNote(campaign, translator)],
-      loading: projection.balanceLoading,
-      now: current.model.now,
-      selectedStake: integration,
-      selectedToken: enter.token,
-      selectedValidators: [...enter.selectedValidators.values()],
-      textSize: "small",
-      translator,
-    }),
-    positionKyc.Notice(h, positionKyc.resolve(current, integration).notice),
-    TronResourceSelection(h, {
-      selectedYield: integration,
-      value: enter.tronResource,
-      invalid: submitted && errors.tronResource,
-      open: current.model.tronOpen,
-      onOpenChange: (open) => Msg.ChangedTronOpen({ open }),
-      onSelect: (value) => Msg.SelectedTronResource({ value }),
-      translator,
-    }),
-    PageCtaButton(h, { cta }),
-  ];
-};
-
-/** The validators to choose for the open pending action. */
-const validatorSelectionView = (
-  h: H,
-  current: ViewCurrent,
-  integration: EarnYieldWithProvider
-) => {
-  const selection = selectionOf(current);
-  if (selection === null) return null;
-  const { t } = current.reads.instance.translator;
-  const listed = listedValidators(current);
-  return SelectValidator(h, {
-    key: validatorPickerKey(selection.offerId),
-    open: true,
-    onClose: Msg.ClosedValidators(),
-    loading: listed.loading,
-    selectedValidators: selection.chosen.map(({ key }) => key),
-    onSelect: (key) => Msg.ChoseValidator({ key }),
-    viewMore: current.model.validatorsViewMore,
-    onViewMore: Msg.PressedViewAllValidators(),
-    onLoadMore: Msg.ReachedValidatorsEnd(),
-    hasMore: listed.hasMore,
-    loadingMore: listed.loadingMore,
-    validators: listed.items,
-    selectedStake: integration,
-    multiSelect: selection.multiSelect,
-    confirm: selection.multiSelect
-      ? {
-          label:
-            selection.chosen.length === 0
-              ? t("details.cta_blocker.select_validator")
-              : t("position_details.select_validators.submit"),
-          onIntent: reviewIntent,
-          onPress: Msg.SubmittedValidators(),
-          disabled: current.model.starting || selection.chosen.length === 0,
-        }
-      : undefined,
-    search: {
-      value: current.model.validatorSearch,
-      onChange: (value) => Msg.SearchedValidators({ value }),
-    },
-    translator: current.reads.instance.translator,
-  });
-};
 
 /**
  * The actions' view: the pending actions' cards, then the amount actions,
  * as tabs when there are two, and the validator selection over them.
  */
-const positionActionsView = (h: H, current: ViewCurrent) => {
+const positionActionsView = (h: H, current: Current) => {
   const { model } = current;
-  const { integration, page, balancesByType } = sourcesOf(current);
-  const { t } = current.reads.instance.translator;
+  const { position, revealing, revealFailed } = current.props;
+  const { integration, page, balancesByType } = position;
+  const { translator, configuration } = current.reads.instance;
+  const { t } = translator;
   if (page._tag === "Loading") {
     return Stack(h, { gap: 16, grow: true })
       .attr("data-testid", "position-details-skeleton")
@@ -1747,12 +647,13 @@ const positionActionsView = (h: H, current: ViewCurrent) => {
     return Stack(h).attr("hidden", "");
   }
   const offers = offersOf(current);
-  const exit = exitOf(current);
+  const gate = positionKyc.resolve(current);
+  const exit = exitOf(current, gate);
   const actions = resolvePositionDetailsAmountActions({
     canEnter: integration.status.enter,
     canExit:
       integration.status.exit &&
-      (exit !== null || sourcesOf(current).revealState === "hidden"),
+      (exit !== null || position.revealState === "hidden"),
   });
   if (actions.length === 0 && offers.length === 0) {
     return Text(h, { tone: "muted" }).children(
@@ -1771,9 +672,33 @@ const positionActionsView = (h: H, current: ViewCurrent) => {
       `position_details.unstake_label.${getExtendedYieldType(integration)}` as const
     ),
   };
+  const selection = selectionOf(current, offers);
+  const amount: AmountView = {
+    position,
+    integration,
+    translator,
+    configuration,
+    ctaVariant,
+    notice: gate.notice,
+  };
   const form = Stack(h, { gap: 12, grow: true }).children(
-    action === "exit" && exitView(h, current, integration, ctaVariant),
-    action === "enter" && enterView(h, current, integration, ctaVariant)
+    action === "exit" &&
+      exitView(h, {
+        ...amount,
+        position,
+        exit,
+        controls: model,
+        connected: connectedWallet(current.reads.wallet) !== null,
+        fee: current.queries.exitFee,
+        revealing,
+        revealFailed,
+      }),
+    action === "enter" &&
+      enterView(h, {
+        ...amount,
+        projection: enterOf(current, gate),
+        controls: model,
+      })
   );
   const amountActions =
     actions.length > 1 && action !== undefined
@@ -1788,7 +713,13 @@ const positionActionsView = (h: H, current: ViewCurrent) => {
         })
       : form;
   return Stack(h, { gap: 16, grow: true }).children(
-    pendingActionsView(h, current),
+    pendingActionsView(h, {
+      integration,
+      offers,
+      openedOffer: model.openedOffer,
+      translator,
+      shrink: !configuration.disableResizingInputFontSize,
+    }),
     offers.length > 0 && actions.length > 0
       ? Stack(h, { gap: 8, grow: true }).children(
           Text(h, { variant: "label", tone: "muted" }).children(
@@ -1797,7 +728,14 @@ const positionActionsView = (h: H, current: ViewCurrent) => {
           amountActions
         )
       : amountActions,
-    validatorSelectionView(h, current, integration)
+    selection &&
+      validatorSelectionView(h, {
+        integration,
+        selection,
+        controls: model,
+        translator,
+        listed: listedValidators(current, selection),
+      })
   );
 };
 
@@ -1808,7 +746,6 @@ const positionActionsView = (h: H, current: ViewCurrent) => {
 export const PositionActions = Component.provide(
   positionActions.make({
     init: positionActionsInit,
-    onPropsChange: positionActionsOnPropsChange,
     update: positionActionsUpdate,
     view: (h, model) =>
       positionActionsView(h, {

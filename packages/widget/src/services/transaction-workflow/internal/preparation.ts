@@ -21,16 +21,15 @@ import {
 import { ZamaService } from "../../zama/zama-service.ts";
 import {
   type ConfidentialTransactionWorkflowInput,
-  flattenTransactionWorkflowTransactions,
   makeYieldTransactionWorkflowInput,
   TransactionPrepareError,
-  type TransactionWorkflowContext,
 } from "../transaction-workflow-model.ts";
 import {
   attachPreparedYieldAction,
   getTransactionWorkflowId,
   validateTransactionWorkflowInput,
 } from "./model.ts";
+import { findTransaction, type TransactionWorkflowContext } from "./state.ts";
 
 /** The API does not list the unwrap yet; its indexer runs once it confirms. */
 class UnwrapNotListedError extends Data.TaggedError("UnwrapNotListedError") {}
@@ -161,7 +160,8 @@ export const makePrepareAction = Effect.gen(function* () {
     }) {
       const fail = failFor(context);
       const owner = input.walletScope.address;
-      const unwrap = flattenTransactionWorkflowTransactions(context).find(
+      const unwrap = findTransaction(
+        context,
         ({ meta, source }) =>
           source._tag === "Yield" &&
           source.transaction.type === "UNWRAP" &&

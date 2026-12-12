@@ -1,10 +1,3 @@
-/**
- * A confidential vault's Yield flow (ported from the old package's
- * `yield-flow-confidential.test.ts` and the confidential cases of
- * `yield-flow-review-page.test.ts`): what Review prepares and prices, what
- * Confirm hands Steps, and the Execution that runs it on the real
- * Transaction Workflow service.
- */
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Layer, Option, Ref, Stream } from "effect";
 
@@ -33,11 +26,16 @@ import {
 } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
 import type { ActionPreviewRequest } from "../../../src/services/api/operations.ts";
 import { EvmRpc } from "../../../src/services/evm-rpc/evm-rpc.ts";
+/**
+ * A confidential vault's Yield flow (ported from the old package's
+ * `yield-flow-confidential.test.ts` and the confidential cases of
+ * `yield-flow-review-page.test.ts`): what Review prepares and prices, what
+ * Confirm hands Steps, and the Execution that runs it on the real
+ * Transaction Workflow service.
+ */
+import type { TransactionExecution } from "../../../src/services/transaction-workflow/transaction-execution.ts";
 import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
-import {
-  makeDirectTransactionLedger,
-  type TransactionWorkflowState,
-} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { WalletRequestCancelledError } from "../../../src/services/wallet/wallet-errors.ts";
 import type { WalletSignTransactionInput } from "../../../src/services/wallet/wallet-transactions.ts";
 import { ConfidentialPreparationError } from "../../../src/services/zama/confidential-preparation.ts";
@@ -175,10 +173,10 @@ const openFlow = Effect.fn("openFlow")(function* (
     );
   }).pipe(provide);
 
-  /** Steps' Execution of `source`, until `tag`: leaving Steps ends it. */
+  /** Steps' Execution of `source`, until `reached`: leaving Steps ends it. */
   const runUntil = (
     source: ExecutionSource,
-    tag: TransactionWorkflowState["_tag"]
+    reached: (execution: TransactionExecution) => boolean
   ) =>
     TransactionExecutions.use((executions) =>
       executions
@@ -187,7 +185,7 @@ const openFlow = Effect.fn("openFlow")(function* (
           workflowInputOf({ flow, source, validators: [], ledger, owner })
         )
         .pipe(
-          Stream.filter((state) => state._tag === tag),
+          Stream.filter(reached),
           Stream.runHead,
           Effect.map(Option.getOrThrow)
         )
@@ -198,6 +196,8 @@ const openFlow = Effect.fn("openFlow")(function* (
 
 const preparationOf = (source: ExecutionSource) =>
   source._tag === "Prepare" ? source.preparation : null;
+
+const completed = (state: TransactionExecution) => state.phase === "completed";
 
 const signedIds =
   (signed: Array<string>) => (input: WalletSignTransactionInput) =>
@@ -530,7 +530,10 @@ describe("confidential vault Execution", () => {
 
         const source = yield* flow.confirm;
         events.push("confirmed");
-        const preparing = yield* flow.runUntil(source, "Preparing");
+        const preparing = yield* flow.runUntil(
+          source,
+          (state) => state.phase === "preparing" && state.failure === null
+        );
 
         // Review plans it to price it, then Confirm plans it for Steps.
         expect(events).toEqual(["plan", "plan", "confirmed"]);
@@ -565,7 +568,7 @@ describe("confidential vault Execution", () => {
           },
         });
 
-        yield* flow.runUntil(yield* flow.confirm, "Completed");
+        yield* flow.runUntil(yield* flow.confirm, completed);
 
         const conversionPlan = {
           amount: 5_000_000n,
@@ -621,10 +624,10 @@ describe("confidential vault Execution", () => {
 
         const first = yield* flow.confirm;
         yield* flow
-          .runUntil(first, "Completed")
+          .runUntil(first, completed)
           .pipe(Effect.raceFirst(Deferred.await(waiting)));
         const second = yield* flow.confirm;
-        yield* flow.runUntil(second, "Completed");
+        yield* flow.runUntil(second, completed);
 
         // Only the first Review and Confirm read it, before the wrap was sent.
         expect(yield* Ref.get(plans)).toBe(2);
@@ -655,8 +658,11 @@ describe("confidential vault Execution", () => {
           zama: { planConversion: () => Effect.succeed([direct("WRAP")]) },
         });
 
-        yield* flow.runUntil(yield* flow.confirm, "SignFailed");
-        yield* flow.runUntil(yield* flow.confirm, "Completed");
+        yield* flow.runUntil(
+          yield* flow.confirm,
+          (state) => state.phase === "signing" && state.failure !== null
+        );
+        yield* flow.runUntil(yield* flow.confirm, completed);
 
         expect(signed).toEqual([
           "conversion-wrap",

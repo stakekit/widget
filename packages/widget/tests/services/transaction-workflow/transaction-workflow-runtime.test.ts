@@ -38,9 +38,9 @@ import type {
   YieldOperations,
 } from "../../../src/services/api/operations.ts";
 import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
+import type { TransactionWorkflowState } from "../../../src/services/transaction-workflow/internal/state.ts";
 import {
   BorrowTransactionWorkflowInput,
-  type TransactionWorkflowState,
   YieldTransactionWorkflowInput,
 } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {

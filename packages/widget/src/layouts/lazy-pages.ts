@@ -4,6 +4,11 @@ import { Html } from "effect/ui/html";
 
 import type { WalletScopeKey } from "../domain/wallet/wallet-scope.ts";
 import {
+  loadActivityPage,
+  loadActivityActionPage,
+  loadDashboardActivityPage,
+} from "../features/activity/pages.ts";
+import {
   loadBorrowPage,
   loadBorrowPositionPage,
 } from "../features/borrow/pages.ts";
@@ -11,6 +16,10 @@ import {
   loadCompactPositionsPage,
   loadDashboardManagePage,
 } from "../features/portfolio/pages.ts";
+import {
+  loadCompactPositionDetailsPage,
+  loadDashboardPositionDetailsPage,
+} from "../features/position-details/pages.ts";
 import type { TransactionFlowTrail } from "../features/transaction-flow/views.ts";
 import {
   ApproachedPage,
@@ -41,34 +50,22 @@ export const BorrowPositionPage = Component.lazy(
   "BorrowPositionPage",
   loadBorrowPositionPage
 );
-export const ActivityPage = Component.lazy("ActivityPage", () =>
-  import("../features/activity/pages.ts").then((module) => module.ActivityPage)
-);
-export const ActivityActionPage = Component.lazy("ActivityActionPage", () =>
-  import("../features/activity/pages.ts").then(
-    (module) => module.ActivityActionPage
-  )
+export const ActivityPage = Component.lazy("ActivityPage", loadActivityPage);
+export const ActivityActionPage = Component.lazy(
+  "ActivityActionPage",
+  loadActivityActionPage
 );
 export const DashboardActivityPage = Component.lazy(
   "DashboardActivityPage",
-  () =>
-    import("../features/activity/pages.ts").then(
-      (module) => module.DashboardActivityPage
-    )
+  loadDashboardActivityPage
 );
 export const CompactPositionDetailsPage = Component.lazy(
   "PositionDetailsPage",
-  () =>
-    import("../features/position-details/pages.ts").then(
-      (module) => module.CompactPositionDetailsPage
-    )
+  loadCompactPositionDetailsPage
 );
 export const DashboardPositionDetailsPage = Component.lazy(
   "PositionDetailsPage",
-  () =>
-    import("../features/position-details/pages.ts").then(
-      (module) => module.DashboardPositionDetailsPage
-    )
+  loadDashboardPositionDetailsPage
 );
 export const YieldFlow = Component.lazy("YieldFlow", () =>
   import("../features/yield-transaction-flow/pages.ts").then(

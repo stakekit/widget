@@ -4,28 +4,20 @@ import { Story } from "effect/ui/testing";
 
 import { MarketId } from "../../../../../src/domain/borrow/ids.ts";
 import { BorrowPositionActionKey } from "../../../../../src/domain/borrow/position-action-key.ts";
-import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import { ChangedBorrowPositionIntent } from "../../../../../src/features/borrow/market-position/components/position-entry-key.ts";
-import {
-  BorrowPositionEntry,
-  BorrowPositionEntryMessage,
-} from "../../../../../src/features/borrow/market-position/components/position-entry.ts";
+import { BorrowPositionEntry } from "../../../../../src/features/borrow/market-position/components/position-entry.ts";
 import type { BorrowPositionIntent } from "../../../../../src/features/borrow/market-position/model/position-intent.ts";
+import {
+  ChangedWalletOwner,
+  StartedWorkflow,
+} from "../../../../../src/features/entry-intent/views.ts";
 import { WalletKey } from "../../../../../src/features/wallet/views.ts";
-import { connectedWallet, walletShare } from "../../../../support/wallet.ts";
-
-const owner = {
-  address: Schema.decodeSync(WalletAddress)(
-    "0x1111111111111111111111111111111111111111"
-  ),
-  network: "ethereum" as const,
-};
-const otherOwner = {
-  ...owner,
-  address: Schema.decodeSync(WalletAddress)(
-    "0x0000000000000000000000000000000000000002"
-  ),
-};
+import {
+  connectedOwner,
+  owner,
+  sameOwner,
+  otherOwner,
+} from "../../entry-owners.ts";
 
 const intent: BorrowPositionIntent = {
   key: {
@@ -39,7 +31,7 @@ const intent: BorrowPositionIntent = {
 const entry = Effect.gen(function* () {
   const s = yield* Story.make(BorrowPositionEntry, {});
   return s
-    .shared(WalletKey, walletShare(connectedWallet()))
+    .shared(WalletKey, connectedOwner)
     .send(ChangedBorrowPositionIntent.make({ intent }));
 });
 
@@ -57,25 +49,14 @@ describe("BorrowPositionEntry", () => {
       Effect.gen(function* () {
         const s = yield* entry;
         // An enriched scope of the same owner (EVM address casing) keeps it.
-        s.send(
-          BorrowPositionEntryMessage.ChangedWalletOwner({
-            owner: {
-              ...owner,
-              address: Schema.decodeSync(WalletAddress)(
-                owner.address.toUpperCase().replace("0X", "0x")
-              ),
-            },
-          })
-        );
+        s.send(ChangedWalletOwner.make({ owner: sameOwner }));
         assert.deepStrictEqual(s.model.intent, intent);
 
-        s.send(
-          BorrowPositionEntryMessage.ChangedWalletOwner({ owner: otherOwner })
-        );
+        s.send(ChangedWalletOwner.make({ owner: otherOwner }));
         assert.isNull(s.model.intent);
 
         s.send(ChangedBorrowPositionIntent.make({ intent })).send(
-          BorrowPositionEntryMessage.ChangedWalletOwner({ owner: null })
+          ChangedWalletOwner.make({ owner: null })
         );
         assert.isNull(s.model.intent);
       })
@@ -84,10 +65,10 @@ describe("BorrowPositionEntry", () => {
   it.effect("is spent by a workflow its owner starts", () =>
     Effect.gen(function* () {
       const s = yield* entry;
-      s.send(BorrowPositionEntryMessage.StartedWorkflow({ owner: otherOwner }));
+      s.send(StartedWorkflow.make({ owner: otherOwner }));
       assert.deepStrictEqual(s.model.intent, intent);
 
-      s.send(BorrowPositionEntryMessage.StartedWorkflow({ owner }));
+      s.send(StartedWorkflow.make({ owner }));
       assert.isNull(s.model.intent);
     })
   );

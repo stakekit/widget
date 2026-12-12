@@ -1,15 +1,12 @@
-import { Schema, Stream } from "effect";
-import { Subscription, UiSchema } from "effect/ui";
+import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 
-import { WalletAddress } from "../../../../domain/identity/identifiers.ts";
-import { WalletNetwork } from "../../../../domain/wallet/network.ts";
 import {
-  type WidgetDomainEvent,
-  WidgetDomainEvents,
-} from "../../../../services/events/widget-domain-events.ts";
-import { walletScopeFromState } from "../../../../services/wallet/wallet-scope-adapter.ts";
-import { WalletKey } from "../../../wallet/views.ts";
+  ChangedWalletOwner,
+  StartedWorkflow,
+  walletOwnerRead,
+  workflowStarts,
+} from "../../../entry-intent/views.ts";
 import {
   BorrowPositionIntent,
   intentAfterWorkflowStart,
@@ -21,22 +18,10 @@ import {
   ChangedBorrowPositionIntent,
 } from "./position-entry-key.ts";
 
-type WorkflowStarted = Extract<
-  WidgetDomainEvent,
-  { readonly _tag: "TransactionWorkflowStarted" }
->;
-
-const Owner = Schema.Struct({ address: WalletAddress, network: WalletNetwork });
-
-export const BorrowPositionEntryMessage = UiSchema.TaggedEnum({
-  ChangedWalletOwner: { owner: Schema.NullOr(Owner) },
-  StartedWorkflow: { owner: Owner },
-});
-
 const BorrowPositionEntryReceived = Schema.Union([
   ChangedBorrowPositionIntent,
-  BorrowPositionEntryMessage.cases.ChangedWalletOwner,
-  BorrowPositionEntryMessage.cases.StartedWorkflow,
+  ChangedWalletOwner,
+  StartedWorkflow,
 ]);
 
 /**
@@ -50,18 +35,7 @@ export const BorrowPositionEntry = Html.component({
   model: Schema.Struct({ intent: Schema.NullOr(BorrowPositionIntent) }),
   message: BorrowPositionEntryReceived,
   reads: {
-    wallet: {
-      provider: WalletKey,
-      onChange: ({ connection }) => {
-        const scope = walletScopeFromState(connection);
-        return BorrowPositionEntryMessage.ChangedWalletOwner({
-          owner:
-            scope === null
-              ? null
-              : { address: scope.address, network: scope.network },
-        });
-      },
-    },
+    wallet: walletOwnerRead,
   },
   shares: {
     key: BorrowPositionEntryKey,
@@ -85,22 +59,5 @@ export const BorrowPositionEntry = Html.component({
       }
     }
   },
-  subscriptions: () => [
-    Subscription.make(
-      "workflow-started",
-      Stream.unwrap(
-        WidgetDomainEvents.useSync((domainEvents) => domainEvents.events)
-      ).pipe(
-        Stream.filter(
-          (event): event is WorkflowStarted =>
-            event._tag === "TransactionWorkflowStarted"
-        ),
-        Stream.map(({ owner }) =>
-          BorrowPositionEntryMessage.StartedWorkflow({
-            owner: { address: owner.address, network: owner.network },
-          })
-        )
-      )
-    ),
-  ],
+  subscriptions: () => [workflowStarts],
 });

@@ -4,12 +4,11 @@
  * Steps and Complete, and finishes on Activity.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect } from "effect";
 import { Router } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
 import { ActionId } from "../../../src/domain/identity/identifiers.ts";
-import { WorkflowStateSchema } from "../../../src/features/yield-transaction-flow/components/execution-schemas.ts";
 import {
   FinishFlow,
   YieldFlowMessage,
@@ -103,12 +102,6 @@ describe("Yield Action Continuation", () => {
   );
 });
 
-/** A finished workflow with no transaction to link. */
-const noTransactions = Schema.decodeUnknownSync(WorkflowStateSchema)({
-  _tag: "Completed",
-  context: { batches: [] },
-});
-
 describe("A continued action's Complete", () => {
   const { t } = standaloneTranslator();
   const view = (continued: typeof action) =>
@@ -118,7 +111,7 @@ describe("A continued action's Complete", () => {
         intake: { ...continuation, action: continued },
       },
       subject,
-      state: noTransactions,
+      transactions: [],
       completedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
       now: null,
       timeZone: DateTime.zoneMakeLocal(),

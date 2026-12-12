@@ -71,7 +71,6 @@ import {
   ExecutionSubjectSchema,
   ConfidentialPreparationSchema,
   LedgerSchema,
-  WorkflowStateSchema,
 } from "./execution-schemas.ts";
 import {
   PreviewYieldAction,
@@ -226,7 +225,6 @@ const flow = defineTransactionFlow({
   routes: YieldFlowRoute,
   intake: FlowIntake,
   source: ExecutionSourceSchema,
-  state: WorkflowStateSchema,
   ownerOf: flowOwner,
   pageOf,
   stepsOf,
@@ -492,13 +490,7 @@ export const YieldFlowNoDeps = flow.component(
             : $.set({ ...handed.model, planning: false }).run(handed.push);
         }
         case "PressedExit": {
-          const sent =
-            $.model.state !== null &&
-            $.model.subject !== null &&
-            getYieldTransactionStepsView($.model.state, {
-              plannedStepTypes: [],
-              yieldId: $.model.subject.yieldDto.id,
-            }).sent;
+          const sent = $.model.subject !== null && $.model.state?.sent;
           // What is sent cannot be called back: leaving lets it run on, out of
           // the flow, rather than back to a Review that could send it again.
           const exited = (outcome: Router.Outcome) =>
@@ -750,10 +742,9 @@ export const YieldFlowNoDeps = flow.component(
             }),
             rows: stepsRows(t, steps),
             numbered: steps.numbered,
-            error: steps.error,
+            execution: state,
             slowStepId: model.slowStep,
-            onRetry: steps.retryable ? YieldFlowMessage.PressedRetry() : null,
-            sent: steps.sent,
+            onRetry: YieldFlowMessage.PressedRetry(),
             onExit: YieldFlowMessage.PressedExit(),
             summary: stepsSummary({
               ...presentation,

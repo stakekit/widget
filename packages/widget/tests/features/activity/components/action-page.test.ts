@@ -13,8 +13,8 @@ import {
   ActivityActionPageNoDeps,
   OpenExplorer,
 } from "../../../../src/features/activity/components/action-page.ts";
+import { ActivityFilterKey } from "../../../../src/features/activity/components/activity-filter-key.ts";
 import { ReloadActivity } from "../../../../src/features/activity/components/activity-page.ts";
-import { ActivityFilterKey } from "../../../../src/features/activity/views.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";

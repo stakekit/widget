@@ -15,7 +15,6 @@ import {
   setAmount,
 } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import type { EarnSelectionView } from "../../../../src/features/earn/model/earn-selection/types.ts";
-import { validatorsAtAddressesArgs } from "../../../../src/queries/validator-directory/validator-directory.ts";
 import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
 import {
   yieldApiValidatorFixture,
@@ -175,7 +174,7 @@ describe("Earn initial validator", () => {
     const earn = earnOver({ requested: "missing" });
     const directory = api({ directory: [first] });
     const { reads, view } = earn.resolve(directory);
-    expect(reads.validators?.requested).toBe("missing");
+    expect(reads.requestedValidators?.search).toBe("missing");
     expect(view.loading.validators).toBe(false);
 
     earn.change((intent) => setAmount(intent, "1"));
@@ -242,7 +241,9 @@ describe("Earn validators under a Validator Policy", () => {
       { address: "validator-0", preferred: false },
     ]);
     // The policy's validators are looked up by address, whatever page holds them.
-    expect(reads.validators?.named).toEqual(["validator-120", "validator-3"]);
+    expect(reads.namedValidators.flatMap(({ addresses }) => addresses)).toEqual(
+      ["validator-120", "validator-3"]
+    );
   });
 
   it("follows the policy when the host reorders its preferred validators", () => {
@@ -260,7 +261,8 @@ describe("Earn validators under a Validator Policy", () => {
     });
 
     expect(listed(view)).toEqual(["validator-120", "validator-7"]);
-    expect(reads.validators?.fromDirectory).toBe("none");
+    expect(reads.preferredValidators).toBeUndefined();
+    expect(reads.directoryValidators).toBeUndefined();
   });
 
   it("looks an allowlist up 100 addresses at a time and lists it in the policy's order", () => {
@@ -269,11 +271,7 @@ describe("Earn validators under a Validator Policy", () => {
 
     expect(listed(view)).toEqual(allowed);
     expect(
-      validatorsAtAddressesArgs({
-        addresses: reads.validators?.named ?? [],
-        status: "active",
-        yieldId: validatorYield.id,
-      }).map(({ addresses }) => addresses.length)
+      reads.namedValidators.map(({ addresses }) => addresses.length)
     ).toEqual([100, 50]);
   });
 

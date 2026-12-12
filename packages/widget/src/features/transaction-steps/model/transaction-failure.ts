@@ -1,11 +1,7 @@
 import { Match } from "effect";
 import type { TFunction } from "i18next";
 
-import {
-  getTransactionSignCustomMessage,
-  type TransactionSignError,
-  type TransactionWorkflowError,
-} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 
 /**
  * What went wrong with a flow's transaction, in plain words with what to do
@@ -38,43 +34,6 @@ const declined = (t: TFunction): TransactionFailure => ({
   message: t("steps.failure.rejected"),
 });
 
-const describeSignFailure = (
-  t: TFunction,
-  error: TransactionSignError
-): TransactionFailure =>
-  Match.valueTags(error.reason, {
-    DecodeFailed: () => plain(t("steps.failure.unsignable")),
-    EstimateFailed: () => plain(t("steps.failure.estimate_failed")),
-    MissingBorrowMeta: () => plain(t("steps.failure.unsignable")),
-    MissingUnsignedPayload: () => plain(t("steps.failure.unsignable")),
-    UnsupportedBorrowSigningFormat: () => plain(t("steps.failure.unsignable")),
-    WalletOperationFailed: ({ cause }) =>
-      cause._tag === "WalletRequestCancelledError"
-        ? declined(t)
-        : {
-            cancelled: false,
-            detail: getTransactionSignCustomMessage(error),
-            message: t("steps.failure.wallet_failed"),
-          },
-    WalletRequestCancelled: () => declined(t),
-    WalletUnavailable: ({ detail }) =>
-      plain(
-        Match.value(detail).pipe(
-          Match.when("account-changed", () =>
-            t("steps.failure.account_changed")
-          ),
-          Match.when("network-changed", () =>
-            t("steps.failure.network_changed")
-          ),
-          Match.when("disconnected", () => t("steps.failure.disconnected")),
-          Match.when("state-unavailable", () =>
-            t("steps.failure.wallet_failed")
-          ),
-          Match.exhaustive
-        )
-      ),
-  });
-
 /** A failed transaction, named by its reason when the reason is short. */
 const describeOnChainFailure = (
   t: TFunction,
@@ -98,25 +57,44 @@ const describeOnChainFailure = (
  */
 export const describeTransactionFailure = (
   t: TFunction,
-  error: TransactionWorkflowError | null
+  failure: TransactionExecution["failure"]
 ): TransactionFailure | null => {
-  if (error === null) return null;
-  return Match.valueTags(error, {
-    TransactionAdvanceError: () => plain(t("steps.failure.advance_failed")),
-    TransactionConfirmationError: ({ outcome, reason }) =>
+  if (failure === null) return null;
+  return Match.valueTags(failure, {
+    AdvanceFailed: () => plain(t("steps.failure.advance_failed")),
+    ConfirmationFailed: ({ outcome, reason }) =>
       Match.value(outcome).pipe(
         Match.when("Failed", () => describeOnChainFailure(t, reason)),
         Match.when("Dropped", () => plain(t("steps.failure.dropped"))),
         Match.when("Unconfirmed", () => plain(t("steps.failure.unconfirmed"))),
         Match.exhaustive
       ),
-    TransactionPrepareError: ({ retryable }) =>
+    PreparationFailed: () => plain(t("steps.failure.prepare_failed")),
+    PreparationRejected: () => plain(t("steps.prepare_rejected")),
+    NotSent: () => plain(t("steps.failure.not_sent")),
+    Unsignable: () => plain(t("steps.failure.unsignable")),
+    EstimateFailed: () => plain(t("steps.failure.estimate_failed")),
+    Cancelled: () => declined(t),
+    WalletFailed: ({ detail }) => ({
+      cancelled: false,
+      detail,
+      message: t("steps.failure.wallet_failed"),
+    }),
+    WalletUnavailable: ({ detail }) =>
       plain(
-        retryable
-          ? t("steps.failure.prepare_failed")
-          : t("steps.prepare_rejected")
+        Match.value(detail).pipe(
+          Match.when("account-changed", () =>
+            t("steps.failure.account_changed")
+          ),
+          Match.when("network-changed", () =>
+            t("steps.failure.network_changed")
+          ),
+          Match.when("disconnected", () => t("steps.failure.disconnected")),
+          Match.when("state-unavailable", () =>
+            t("steps.failure.wallet_failed")
+          ),
+          Match.exhaustive
+        )
       ),
-    TransactionSignError: (signError) => describeSignFailure(t, signError),
-    TransactionSubmissionError: () => plain(t("steps.failure.not_sent")),
   });
 };
