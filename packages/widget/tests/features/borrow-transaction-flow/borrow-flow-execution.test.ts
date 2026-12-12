@@ -97,6 +97,77 @@ describe("Borrow flow", () => {
     })
   );
 
+  it.effect(
+    "replacing Review interrupts creation before the next confirmation",
+    () =>
+      Effect.gen(function* () {
+        const interrupted = yield* Deferred.make<void>();
+        yield* scenario(
+          [],
+          {
+            executeAction: ({ args }) =>
+              args.amount === "25"
+                ? Effect.never.pipe(
+                    Effect.onInterrupt(() =>
+                      Deferred.succeed(interrupted, undefined).pipe(
+                        Effect.asVoid
+                      )
+                    )
+                  )
+                : Effect.succeed(Schema.decodeSync(Action)(createdAction())),
+          },
+          ({ play, created, started }) =>
+            Effect.gen(function* () {
+              yield* fillForm(play);
+              yield* play.click(reviewBorrow);
+              yield* play.click(confirm);
+              assert.strictEqual(yield* created, 1);
+
+              const route = yield* Router.currentRoute(BorrowFlowRoute);
+              if (
+                route._tag !== "BorrowReview" ||
+                route.search.intake === undefined
+              ) {
+                throw new Error("Expected a Borrow Review");
+              }
+              const { review, details } = route.search.intake;
+              const { command, summary } = review;
+              if (summary.action !== "borrowAndSupply") {
+                throw new Error("Expected a borrow against new collateral");
+              }
+              yield* Router.replace(
+                BorrowFlowRoute,
+                BorrowFlowRoute.BorrowReview({
+                  search: {
+                    intake: {
+                      details,
+                      review: {
+                        ...review,
+                        command: {
+                          ...command,
+                          args: { ...command.args, amount: "50" },
+                        },
+                        summary: { ...summary, borrowAmount: "50" },
+                      },
+                    },
+                  },
+                })
+              ).effect;
+
+              yield* play.expect(Locator.text("50 USDC")).toHaveCount(1);
+              yield* play.expect(confirm).toBeDisabled(false);
+              yield* TestHost.settle;
+              assert.isTrue(yield* Deferred.isDone(interrupted));
+              assert.strictEqual(yield* started, 0);
+              yield* play.click(confirm);
+              yield* play.expect(complete).toHaveCount(1);
+              assert.strictEqual(yield* created, 2);
+              assert.strictEqual(yield* started, 1);
+            })
+        );
+      })
+  );
+
   it.effect("keeps the form across Review and back, then spends it", () =>
     scenario([], {}, ({ play, history }) =>
       Effect.gen(function* () {

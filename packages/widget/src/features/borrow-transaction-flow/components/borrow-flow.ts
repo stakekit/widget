@@ -8,15 +8,8 @@
  * refused creation shows the API's reason on Review. Leaving a leave-guarded
  * Execution asks first (Leave Confirmation, `Router.blocked`).
  */
-import { Effect, Option, Schema, Stream } from "effect";
-import {
-  Command,
-  Component,
-  Route,
-  Router,
-  Subscription,
-  UiSchema,
-} from "effect/ui";
+import { Effect, Option, Schema } from "effect";
+import { Command, Component, Route, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { ActionCommand } from "../../../domain/borrow/action-command.ts";
@@ -25,7 +18,6 @@ import {
   isTerminalBorrowActionStatus,
 } from "../../../domain/borrow/action.ts";
 import {
-  sameWalletScopeOwner,
   type WalletScopeKey,
   WalletScopeKeySchema,
 } from "../../../domain/wallet/wallet-scope.ts";
@@ -34,15 +26,8 @@ import {
   getApiRejectionReason,
 } from "../../../services/api/operations.ts";
 import { borrowRoutes } from "../../../services/navigation/routes.ts";
-import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
-import {
-  BorrowTransactionWorkflowInput,
-  isTransactionWorkflowLeaveGuarded,
-  type TransactionWorkflowState,
-} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import { BorrowTransactionWorkflowInput } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
-import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
-import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
 import {
   formatTokenAmount,
   formatUsd,
@@ -58,21 +43,13 @@ import {
   Text,
 } from "../../../ui/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
+import type { FlowPage } from "../../transaction-flow/index.ts";
 import {
-  arriveAt,
-  confirmHandoff,
-  endExecution,
-  type FlowPage,
-  Handoff,
-  heldLeave,
-  isLeaveGuarded,
-  releaseBlockedHandoff,
-  reportWorkflow,
-  startFlowSession,
-} from "../../transaction-flow/index.ts";
-import { TransactionFlowStepsPage } from "../../transaction-flow/views.ts";
-import { getInFlightTransactionStepId } from "../../transaction-steps/index.ts";
-import { slowStepSubscription } from "../../transaction-steps/views.ts";
+  makeFlowSession,
+  RetryExecution,
+  signingWallet,
+  TransactionFlowStepsPage,
+} from "../../transaction-flow/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageContainer } from "../../widget-shell/views.ts";
@@ -192,15 +169,22 @@ const pageTitleKeys = {
   Complete: "transaction_steps.page_title.complete",
 } as const;
 
+const flow = makeFlowSession({
+  name: "borrow-flow",
+  routes: BorrowFlowRoute,
+  intake: BorrowFlowIntake,
+  source: Schema.toType(Action),
+  state: WorkflowStateSchema,
+  ownerOf: intakeOwner,
+  pageOf: borrowFlowPageOf,
+  stepsOf,
+  completeOf,
+  finished: (state) => state._tag === "Completed",
+});
+
 const BorrowFlowModel = Schema.Struct({
   route: BorrowFlowRoute,
-  /** The Flow Session: the intake, the Handoff, the next Handoff's id, the workflow's state. */
-  intake: Schema.NullOr(BorrowFlowIntake),
-  handoff: Schema.NullOr(Handoff(Schema.toType(Action))),
-  nextHandoff: Schema.Number,
-  state: Schema.NullOr(WorkflowStateSchema),
-  /** A different collateral can open another Review before creation returns. */
-  reviewId: Schema.Number,
+  ...flow.fields,
   /** Review's action is being created: a second confirmation waits. */
   confirming: Schema.Boolean,
   /** Why the last confirmation failed, as Review explains it. */
@@ -209,29 +193,17 @@ const BorrowFlowModel = Schema.Struct({
   ),
   /** Review's gas fee explanation is open. */
   gasTipOpen: Schema.Boolean,
-  /** The Execution could not start. */
-  failed: Schema.Boolean,
-  /** The step sent to the network for longer than usual. */
-  slowStep: Schema.NullOr(Schema.String),
-  /** A navigation the Leave Confirmation asks about. */
-  leaving: Schema.NullOr(Router.Attempt),
 });
 type BorrowFlowModel = typeof BorrowFlowModel.Type;
 
 export const BorrowFlowMessage = UiSchema.TaggedEnum({
+  ...flow.messages,
   ChangedRoute: { route: BorrowFlowRoute },
+  ChangedOwner: {},
   PressedConfirm: {},
-  CreatedAction: { reviewId: Schema.Number, creation: ActionCreation },
-  NavigatedToSteps: { outcome: Router.Outcome },
-  ChangedWorkflow: { state: WorkflowStateSchema },
-  FailedExecution: {},
-  WentSlow: { stepId: Schema.String },
-  PressedRetry: {},
+  CreatedAction: { creation: ActionCreation },
   PressedBack: {},
   PressedExit: {},
-  RequestedLeave: { attempt: Router.Attempt },
-  ConfirmedLeave: {},
-  CancelledLeave: {},
   PressedLeaveUnavailable: {},
   FinishedFlow: {},
   ViewedPosition: {},
@@ -283,20 +255,21 @@ export class CreateBorrowAction extends Command.Service<CreateBorrowAction>()(
   );
 }
 
-/** Retries the failed step of the running Execution. */
-export class RetryBorrowExecution extends Command.Service<RetryBorrowExecution>()(
-  "@stakekit/widget/features/borrow-transaction-flow/RetryBorrowExecution",
-  { args: { id: Schema.String } }
-) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      TransactionExecutions,
-      (executions) =>
-        ({ id }) =>
-          executions.retry(id)
-    )
-  );
-}
+/**
+ * Bound to the active Review, not to its animated pane: the old pane can
+ * still be visible after a collateral switch. Replacing Review or losing
+ * its wallet closes the Command's scope before it can hand off an action.
+ */
+export const ReviewConfirmation = Component.define({
+  name: "BorrowReviewConfirmation",
+  props: Schema.Struct({ command: Schema.toType(ActionCommand) }),
+  model: Schema.Null,
+  message: ActionCreation,
+  events: ActionCreation,
+}).logic({
+  init: ($) => $.set(null).run(CreateBorrowAction.make($.props)),
+  update: ($, creation) => $.emit(creation),
+});
 
 /**
  * Leaves the flow for the page it began on, back through the entries it
@@ -325,56 +298,21 @@ export class LeaveBorrowFlow extends Command.Service<LeaveBorrowFlow>()(
 const replaceWith = (route: BorrowFlowRoute) =>
   Router.replace(BorrowFlowRoute, route).pipe(Command.asNoop);
 
-/** Whether the connected wallet owns the Session's intake. */
-const ownsSession = (owner: WalletScopeKey | null, model: BorrowFlowModel) =>
-  model.intake === null ||
-  (owner !== null && sameWalletScopeOwner(owner, intakeOwner(model.intake)));
-
-/** The Execution's id with the Transaction Workflow: its Handoff's, in this flow. */
-const executionId = (handoff: number) => `borrow-flow:${handoff}`;
-
-const isFinished = (state: TransactionWorkflowState) =>
-  state._tag === "Completed";
-
-/**
- * Arriving at `route`: the same rules run at mount (from props) and on
- * every route change (from the Router).
- */
 const arrive = (
   model: BorrowFlowModel,
   route: BorrowFlowRoute,
   owner: WalletScopeKey | null
 ) => {
-  const page = borrowFlowPageOf(route);
-  const { session, leave } = arriveAt(
-    model,
-    page,
-    reviewIntakeOf(route),
-    isFinished
-  );
-  const next: BorrowFlowModel = {
-    ...model,
-    ...session,
-    route,
-    slowStep: null,
-    leaving: null,
-    reviewId: model.reviewId + 1,
-    confirming: false,
-    ...(page === "Review"
-      ? { failure: null, failed: false, gasTipOpen: false }
-      : {}),
-  };
-  return { model: next, leave: leave || !ownsSession(owner, next) };
-};
-
-/** The wallet a signature is asked of: its name and logo, once known. */
-const signingWallet = (connection: NormalizedWalletState) => {
-  const { connector } = connection;
-  if (connector === null || isHostExternalProvider(connector)) return null;
-  const icon = connector.icon;
+  const arrived = flow.arrive(model, route, owner, reviewIntakeOf(route));
   return {
-    name: connector.name,
-    logo: typeof icon === "string" ? icon : undefined,
+    model: {
+      ...arrived.model,
+      confirming: false,
+      ...(borrowFlowPageOf(route) === "Review"
+        ? { failure: null, gasTipOpen: false }
+        : {}),
+    },
+    leave: arrived.leave,
   };
 };
 
@@ -406,19 +344,28 @@ export const BorrowFlowNoDeps = Html.component({
   model: BorrowFlowModel,
   message: BorrowFlowMessage,
   reads: { instance: WidgetInstanceKey, wallet: WalletKey },
+  children: ({ model, props }) => ({
+    confirmation:
+      model.confirming &&
+      model.intake !== null &&
+      flow.owns(props.owner, model) &&
+      Component.child(ReviewConfirmation, {
+        key: BorrowFlowRoute.print(model.route),
+        props: { command: model.intake.review.command },
+        onEmit: (creation) => BorrowFlowMessage.CreatedAction({ creation }),
+      }),
+  }),
 }).make({
+  onPropsChange: ({ owner }, previous) =>
+    owner !== previous.owner ? BorrowFlowMessage.ChangedOwner() : undefined,
   init: ($) => {
     const { model, leave } = arrive(
       {
         route: $.props.route,
-        ...startFlowSession(null),
-        reviewId: 0,
+        ...flow.initial,
         confirming: false,
         failure: null,
         gasTipOpen: false,
-        failed: false,
-        slowStep: null,
-        leaving: null,
       },
       $.props.route,
       $.props.owner
@@ -438,96 +385,30 @@ export const BorrowFlowNoDeps = Html.component({
           ? $.set(arrived.model).run(replaceWith(baseOf(message.route)))
           : $.set(arrived.model);
       }
+      case "ChangedOwner":
+        return model.confirming && !flow.owns($.props.owner, model)
+          ? $.evolve({ confirming: false })
+          : model;
       case "PressedConfirm":
-        // One action at a time, and none past the Risk Gate's block or while
-        // the Session holds a Handoff.
         return model.intake === null ||
-          !ownsSession($.props.owner, model) ||
+          borrowFlowPageOf(model.route) !== "Review" ||
+          !flow.owns($.props.owner, model) ||
           model.confirming ||
           model.handoff !== null ||
           getBorrowReviewRiskBlock(model.intake.review) !== null
           ? model
-          : $.evolve({ confirming: true, failure: null }).run(
-              CreateBorrowAction.make({
-                command: model.intake.review.command,
-              }).pipe(
-                Command.map((creation) =>
-                  BorrowFlowMessage.CreatedAction({
-                    reviewId: model.reviewId,
-                    creation,
-                  })
-                )
-              )
-            );
+          : $.evolve({ confirming: true, failure: null });
       case "CreatedAction": {
-        if (
-          message.reviewId !== model.reviewId ||
-          !ownsSession($.props.owner, model)
-        )
-          return model;
+        if (!model.confirming || !flow.owns($.props.owner, model)) return model;
         const { creation } = message;
         if (creation._tag !== "Created") {
           return $.evolve({ confirming: false, failure: creation });
         }
-        const steps = stepsOf(model.route);
-        const session =
-          steps === null
-            ? null
-            : confirmHandoff<
-                BorrowFlowIntake,
-                typeof creation.action,
-                TransactionWorkflowState
-              >(model, creation.action);
-        if (steps === null || session === null) {
-          return $.evolve({ confirming: false });
-        }
-        return $.set({ ...model, ...session, confirming: false }).run(
-          Router.push(BorrowFlowRoute, steps).pipe(
-            Command.map((outcome) =>
-              BorrowFlowMessage.NavigatedToSteps({ outcome })
-            )
-          )
-        );
+        const handed = flow.handOff(model, $.props.owner, creation.action);
+        return handed === null
+          ? $.evolve({ confirming: false })
+          : $.set({ ...handed.model, confirming: false }).run(handed.push);
       }
-      // Steps never opened: release the Handoff so confirming again hands off.
-      case "NavigatedToSteps":
-        return $.set({
-          ...model,
-          ...releaseBlockedHandoff(model, message.outcome),
-        });
-      case "ChangedWorkflow": {
-        const { session, complete } = reportWorkflow(
-          model,
-          message.state,
-          isFinished
-        );
-        const next = $.set({
-          ...model,
-          ...session,
-          leaving: heldLeave(
-            session,
-            model.leaving,
-            isTransactionWorkflowLeaveGuarded
-          ),
-        });
-        const completeRoute = completeOf(model.route);
-        // Completion replaces Steps with Complete, on the same Execution.
-        return complete && completeRoute !== null
-          ? next.run(replaceWith(completeRoute))
-          : next;
-      }
-      case "FailedExecution":
-        return $.evolve({ failed: true });
-      case "WentSlow":
-        return $.evolve({ slowStep: message.stepId });
-      case "PressedRetry":
-        return model.handoff === null
-          ? model
-          : $.run(
-              RetryBorrowExecution.make({
-                id: executionId(model.handoff.id),
-              }).pipe(Command.asNoop)
-            );
       // Review's back returns to where the flow began.
       case "PressedBack":
         return $.run(Router.Back.make().pipe(Command.asNoop));
@@ -539,25 +420,6 @@ export const BorrowFlowNoDeps = Html.component({
             Command.asNoop
           )
         );
-      case "RequestedLeave":
-        // A wallet that no longer owns the flow leaves it without asking.
-        return ownsSession($.props.owner, model)
-          ? $.evolve({ leaving: message.attempt })
-          : $.set({ ...model, ...endExecution(model), leaving: null }).run(
-              Router.Retry.make({ attempt: message.attempt }).pipe(
-                Command.asNoop
-              )
-            );
-      // Drop the block and Execution before retrying navigation. Keep the
-      // last Steps figures on screen while the pane leaves.
-      case "ConfirmedLeave":
-        return model.leaving === null
-          ? model
-          : $.evolve({ handoff: null, leaving: null }).run(
-              Router.Retry.make({ attempt: model.leaving }).pipe(Command.asNoop)
-            );
-      case "CancelledLeave":
-        return $.evolve({ leaving: null });
       case "PressedLeaveUnavailable":
       case "FinishedFlow":
         // A position's flow ends on its page, which returns to the positions
@@ -579,60 +441,25 @@ export const BorrowFlowNoDeps = Html.component({
         return $.run(trackEvent("Terms clicked"));
       case "ToggledGasTip":
         return $.evolve({ gasTipOpen: message.open });
+      default: {
+        const next = flow.update(model, $.props.owner, message);
+        const changed = $.set(next.model);
+        return next.command === null ? changed : changed.run(next.command);
+      }
     }
   },
   subscriptions: ({ model, props }) => {
-    const { handoff, intake, state } = model;
     const page = borrowFlowPageOf(model.route);
-    const running =
-      handoff?._tag === "Running" &&
-      !model.failed &&
-      intake !== null &&
-      props.owner !== null
-        ? { handoff, owner: props.owner }
-        : null;
-    const rows =
-      state === null || intake === null
-        ? []
-        : projectBorrowExecution(state, intake.review.summary.action).steps.map(
-            (step) => ({
-              done: step.done,
-              id: step.id,
-              phases: step.progress.phases,
-            })
-          );
     return [
       Router.subscription(BorrowFlowRoute, model.route, (route) =>
         BorrowFlowMessage.ChangedRoute({ route })
       ),
-      // The Execution: present while the Handoff runs, keyed by it.
-      running !== null &&
-        Subscription.make("execution", executionId(running.handoff.id), (id) =>
-          Stream.unwrap(
-            Effect.map(TransactionExecutions, (executions) =>
-              executions.run(
-                id,
-                new BorrowTransactionWorkflowInput({
-                  action: running.handoff.source,
-                  walletScope: running.owner,
-                })
-              )
-            )
-          ).pipe(
-            Stream.map((workflowState) =>
-              BorrowFlowMessage.ChangedWorkflow({ state: workflowState })
-            ),
-            Stream.catch(() => Stream.make(BorrowFlowMessage.FailedExecution()))
-          )
-        ),
-      isLeaveGuarded(model, isTransactionWorkflowLeaveGuarded) &&
-        Router.blocked("execution", (attempt) =>
-          BorrowFlowMessage.RequestedLeave({ attempt })
-        ),
-      page === "Steps" &&
-        slowStepSubscription(getInFlightTransactionStepId(rows), (stepId) =>
-          BorrowFlowMessage.WentSlow({ stepId })
-        ),
+      ...flow.subscriptions(
+        model,
+        props.owner,
+        (_, action, walletScope) =>
+          new BorrowTransactionWorkflowInput({ action, walletScope })
+      ),
       page === "Review" && trackPage("Borrow review"),
       page === "Steps" && trackPage("Borrow steps"),
     ];
@@ -658,7 +485,7 @@ export const BorrowFlowNoDeps = Html.component({
         case "Outside":
           return PageContainer(h);
         case "Review":
-          return intake === null || !ownsSession(h.props.owner, model)
+          return intake === null || !flow.owns(h.props.owner, model)
             ? PageContainer(h)
             : BorrowReviewPage(h, {
                 translator,
@@ -820,7 +647,7 @@ export const BorrowFlowNoDeps = Html.component({
 /** The Borrow Transaction Flow, with its Review's, Steps' and Complete's Commands. */
 export const BorrowFlow = Component.provide(BorrowFlowNoDeps, [
   CreateBorrowAction.layer,
-  RetryBorrowExecution.layer,
+  RetryExecution.layer,
   LeaveBorrowFlow.layer,
   RefreshSettledPosition.layer,
 ]);

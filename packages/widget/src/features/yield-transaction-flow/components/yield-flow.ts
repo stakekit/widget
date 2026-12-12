@@ -8,13 +8,12 @@
  * Subscription keyed by the Handoff while it runs; leaving it while it is
  * leave-guarded asks first (Leave Confirmation, `Router.blocked`).
  */
-import { DateTime, Effect, Schema, Stream } from "effect";
+import { Effect, Schema } from "effect";
 import {
   Command,
   Component,
   Route,
   Router,
-  Subscription,
   UiSchema,
   type View,
 } from "effect/ui";
@@ -22,20 +21,9 @@ import { Html } from "effect/ui/html";
 
 import { YieldAction } from "../../../domain/earn/action-models.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
-import {
-  sameWalletScopeOwner,
-  type WalletScopeKey,
-  WalletScopeKeySchema,
-} from "../../../domain/wallet/wallet-scope.ts";
+import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
-import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
-import {
-  isTransactionWorkflowLeaveGuarded,
-  makeDirectTransactionLedger,
-  type TransactionWorkflowState,
-} from "../../../services/transaction-workflow/transaction-workflow-model.ts";
-import { isHostExternalProvider } from "../../../services/wallet/external-provider-connector-id.ts";
-import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
+import { makeDirectTransactionLedger } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import {
   Card,
   ErrorState,
@@ -45,26 +33,16 @@ import {
 } from "../../../ui/index.ts";
 import { PendingApprovalsNotice } from "../../preferences/views.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
+import type { FlowPage } from "../../transaction-flow/index.ts";
 import {
-  arriveAt,
-  confirmHandoff,
-  endExecution,
-  type FlowPage,
-  Handoff,
-  heldLeave,
-  isLeaveGuarded,
-  releaseBlockedHandoff,
-  reportWorkflow,
-  startFlowSession,
-} from "../../transaction-flow/index.ts";
-import {
+  makeFlowSession,
+  RetryExecution,
+  signingWallet,
   TransactionFlowPageHeader,
   TransactionFlowStepsPage,
   TransactionFlowTrail,
   TransactionTerms,
 } from "../../transaction-flow/views.ts";
-import { getInFlightTransactionStepId } from "../../transaction-steps/index.ts";
-import { slowStepSubscription } from "../../transaction-steps/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
@@ -84,11 +62,7 @@ import {
   getYieldTransactionStepsView,
   isYieldTransactionWorkflowFinished,
 } from "../model/execution.ts";
-import {
-  type ExecutionSource,
-  plannedStepsOf,
-  workflowInputOf,
-} from "../model/workflow-input.ts";
+import { plannedStepsOf, workflowInputOf } from "../model/workflow-input.ts";
 import { CompletePage, OpenLedgerLiveEarn } from "./complete-page.ts";
 import {
   PlanConfidentialHandoff,
@@ -249,6 +223,19 @@ const finishOf = (route: YieldFlowRoute): YieldFlowRoute => {
 /** Why the user is leaving Steps, for what it reports once they have. */
 const ExitReason = Schema.Literals(["Cancel", "Leave"]);
 
+const flow = makeFlowSession({
+  name: "yield-flow",
+  routes: YieldFlowRoute,
+  intake: FlowIntake,
+  source: ExecutionSourceSchema,
+  state: WorkflowStateSchema,
+  ownerOf: flowOwner,
+  pageOf,
+  stepsOf,
+  completeOf,
+  finished: isYieldTransactionWorkflowFinished,
+});
+
 const YieldFlowModel = Schema.Struct({
   route: YieldFlowRoute,
   /**
@@ -257,25 +244,13 @@ const YieldFlowModel = Schema.Struct({
    * showed while it leaves (`PageTransition`).
    */
   shown: YieldFlowRoute,
-  /** The Flow Session: the intake, the Handoff, the next Handoff's id, the workflow's state. */
-  intake: Schema.NullOr(FlowIntake),
-  handoff: Schema.NullOr(Handoff(ExecutionSourceSchema)),
-  nextHandoff: Schema.Number,
-  state: Schema.NullOr(WorkflowStateSchema),
+  ...flow.fields,
   /** What Review read about the handed-off action. */
   subject: Schema.NullOr(ExecutionSubjectSchema),
-  /** When the Execution completed, read once from Effect's clock. */
-  completedAt: Schema.NullOr(Schema.DateTimeUtc),
-  /** The Execution could not start. */
-  failed: Schema.Boolean,
   /** A confidential Handoff is being planned: Confirm is refused meanwhile. */
   planning: Schema.Boolean,
   /** The Session's broadcast Direct transactions, resumed by a confirmation again. */
   ledger: LedgerSchema,
-  /** The step sent to the network for longer than usual. */
-  slowStep: Schema.NullOr(Schema.String),
-  /** A navigation the Leave Confirmation asks about. */
-  leaving: Schema.NullOr(Router.Attempt),
   /** The Steps button the user pressed to leave, until they left. */
   exit: Schema.NullOr(ExitReason),
   /** Back from Complete: the flow is done, so it goes on to where it started. */
@@ -284,6 +259,7 @@ const YieldFlowModel = Schema.Struct({
 type YieldFlowModel = typeof YieldFlowModel.Type;
 
 export const YieldFlowMessage = UiSchema.TaggedEnum({
+  ...flow.messages,
   ChangedRoute: { route: YieldFlowRoute },
   ConfirmedReview: {
     action: Schema.NullOr(Schema.toType(YieldAction)),
@@ -291,16 +267,8 @@ export const YieldFlowMessage = UiSchema.TaggedEnum({
     subject: ExecutionSubjectSchema,
   },
   PlannedHandoff: { source: ExecutionSourceSchema },
-  NavigatedToSteps: { outcome: Router.Outcome },
-  ChangedWorkflow: { state: WorkflowStateSchema, at: Schema.DateTimeUtc },
-  FailedExecution: {},
-  WentSlow: { stepId: Schema.String },
-  PressedRetry: {},
   PressedExit: {},
   NavigatedExit: { outcome: Router.Outcome },
-  RequestedLeave: { attempt: Router.Attempt },
-  ConfirmedLeave: {},
-  CancelledLeave: {},
   PressedLeaveUnavailable: {},
   FinishedFlow: {},
   ViewedPosition: { balanceId: BalanceDataKey },
@@ -309,21 +277,6 @@ export const YieldFlowMessage = UiSchema.TaggedEnum({
   PressedTrailBack: {},
 });
 type YieldFlowMessage = typeof YieldFlowMessage.Type;
-
-/** Retries the failed step of the running Execution. */
-export class RetryExecution extends Command.Service<RetryExecution>()(
-  "@stakekit/widget/features/yield-transaction-flow/RetryExecution",
-  { args: { id: Schema.String } }
-) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      TransactionExecutions,
-      (executions) =>
-        ({ id }) =>
-          executions.retry(id)
-    )
-  );
-}
 
 /**
  * Finishes the flow on `finish`: back through the entries it pushed
@@ -380,83 +333,28 @@ const leaveFlow = (route: YieldFlowRoute) => {
       ).pipe(Command.asNoop);
 };
 
-/** Whether the connected wallet owns the Session's intake. */
-const ownsSession = (owner: WalletScopeKey | null, model: YieldFlowModel) =>
-  model.intake === null ||
-  (owner !== null && sameWalletScopeOwner(owner, flowOwner(model.intake)));
-
-/** The Execution's id with the Transaction Workflow: its Handoff's, in this flow. */
-const executionId = (handoff: number) => `yield-flow:${handoff}`;
-
-/**
- * Arriving at `route`: the same rules run at mount (from props) and on
- * every route change (from the Router).
- */
+/** Continue to draw the last page while the flow animates out. */
 const arrive = (
   model: YieldFlowModel,
   route: YieldFlowRoute,
   props: YieldFlowProps
 ) => {
   const page = pageOf(route);
-  const { session, leave } = arriveAt(
+  const arrived = flow.arrive(
     model,
-    page,
-    reviewIntakeOf(route, props.continuation ?? null),
-    isYieldTransactionWorkflowFinished
-  );
-  const next: YieldFlowModel = {
-    ...model,
-    ...session,
     route,
-    shown: page === "Outside" ? model.shown : route,
-    slowStep: null,
-    leaving: null,
-    ...(page === "Review"
-      ? { subject: null, completedAt: null, failed: false, exit: null }
-      : {}),
-  };
-  const left = leave || !ownsSession(props.owner, next);
-  return { model: next, leave: left ? leaveFlow(route) : null };
-};
-
-/** The wallet a signature is asked of: its name and logo, once known. */
-const signingWallet = (connection: NormalizedWalletState) => {
-  const { connector } = connection;
-  if (connector === null || isHostExternalProvider(connector)) return null;
-  const icon = connector.icon;
+    props.owner,
+    reviewIntakeOf(route, props.continuation ?? null)
+  );
   return {
-    name: connector.name,
-    logo: typeof icon === "string" ? icon : undefined,
+    model: {
+      ...arrived.model,
+      shown: page === "Outside" ? model.shown : route,
+      planning: false,
+      ...(page === "Review" ? { subject: null, exit: null } : {}),
+    },
+    leave: arrived.leave ? leaveFlow(route) : null,
   };
-};
-
-const guarded = (model: YieldFlowModel) =>
-  isLeaveGuarded(model, isTransactionWorkflowLeaveGuarded);
-
-/** Hands off `source`: a Waiting Handoff, then Steps. */
-const handOff = (
-  $: Readonly<{ model: YieldFlowModel }>,
-  source: ExecutionSource
-) => {
-  const steps = stepsOf($.model.route);
-  // One Handoff per Session at a time: a second confirmation is refused.
-  const session =
-    steps === null
-      ? null
-      : confirmHandoff<FlowIntake, ExecutionSource, TransactionWorkflowState>(
-          $.model,
-          source
-        );
-  return session === null || steps === null
-    ? null
-    : {
-        model: { ...$.model, ...session, planning: false },
-        push: Router.push(YieldFlowRoute, steps).pipe(
-          Command.map((outcome) =>
-            YieldFlowMessage.NavigatedToSteps({ outcome })
-          )
-        ),
-      };
 };
 
 const YieldFlowProps = Schema.Struct({
@@ -510,14 +408,10 @@ export const YieldFlowNoDeps = Html.component({
       {
         route: $.props.route,
         shown: $.props.route,
-        ...startFlowSession(null),
+        ...flow.initial,
         subject: null,
-        completedAt: null,
-        failed: false,
         planning: false,
         ledger: makeDirectTransactionLedger(),
-        slowStep: null,
-        leaving: null,
         exit: null,
         finishing: false,
       },
@@ -555,11 +449,20 @@ export const YieldFlowNoDeps = Html.component({
           );
         }
         const { model, leave } = arrive($.model, route, $.props);
-        return leave === null ? $.set(model) : $.set(model).run(leave);
+        // A changed intake cannot use the plan for the previous Review.
+        const arrived = $.model.planning
+          ? $.set(model).run(Command.interrupt(PlanConfidentialHandoff))
+          : $.set(model);
+        return leave === null ? arrived : arrived.run(leave);
       }
       case "ConfirmedReview": {
         const { action, preparation, subject } = message;
-        if ($.model.handoff !== null || $.model.planning) return $.model;
+        if (
+          $.model.handoff !== null ||
+          $.model.planning ||
+          !flow.owns($.props.owner, $.model)
+        )
+          return $.model;
         const confirmed = { ...$.model, subject };
         if (preparation !== null) {
           // A confidential vault's Steps list every step at once: planned now.
@@ -577,66 +480,18 @@ export const YieldFlowNoDeps = Html.component({
         }
         // Only a confidential vault's Steps prepare an action Review had not.
         if (action === null) return $.model;
-        const handed = handOff(
-          { model: confirmed },
-          { _tag: "Action", action }
-        );
+        const handed = flow.handOff(confirmed, $.props.owner, {
+          _tag: "Action",
+          action,
+        });
         return handed === null ? $.model : $.set(handed.model).run(handed.push);
       }
       case "PlannedHandoff": {
-        const handed = handOff($, message.source);
+        const handed = flow.handOff($.model, $.props.owner, message.source);
         return handed === null
           ? $.evolve({ planning: false })
-          : $.set(handed.model).run(handed.push);
+          : $.set({ ...handed.model, planning: false }).run(handed.push);
       }
-      // Steps never opened: release the Handoff so confirming again hands off.
-      case "NavigatedToSteps":
-        return $.set({
-          ...$.model,
-          ...releaseBlockedHandoff($.model, message.outcome),
-        });
-      case "ChangedWorkflow": {
-        const { session, complete } = reportWorkflow(
-          $.model,
-          message.state,
-          isYieldTransactionWorkflowFinished
-        );
-        const leaving = heldLeave(
-          session,
-          $.model.leaving,
-          isTransactionWorkflowLeaveGuarded
-        );
-        const next = $.set({
-          ...$.model,
-          ...session,
-          leaving,
-          // A dropped question takes the exit it held with it.
-          exit: leaving === $.model.leaving ? $.model.exit : null,
-          completedAt:
-            complete && $.model.completedAt === null
-              ? message.at
-              : $.model.completedAt,
-        });
-        const completeRoute = completeOf($.model.route);
-        // Completion replaces Steps with Complete, on the same Execution.
-        return complete && completeRoute !== null
-          ? next.run(
-              Router.replace(YieldFlowRoute, completeRoute).pipe(Command.asNoop)
-            )
-          : next;
-      }
-      case "FailedExecution":
-        return $.evolve({ failed: true });
-      case "WentSlow":
-        return $.evolve({ slowStep: message.stepId });
-      case "PressedRetry":
-        return $.model.handoff === null
-          ? $.model
-          : $.run(
-              RetryExecution.make({ id: executionId($.model.handoff.id) }).pipe(
-                Command.asNoop
-              )
-            );
       case "PressedExit": {
         const sent =
           $.model.state !== null &&
@@ -665,40 +520,6 @@ export const YieldFlowNoDeps = Html.component({
         return message.outcome === "navigated" && $.model.exit === "Cancel"
           ? $.evolve({ exit: null }).run(trackEvent("Action steps cancelled"))
           : $.model;
-      case "RequestedLeave":
-        // A wallet that no longer owns the flow leaves it without asking.
-        return ownsSession($.props.owner, $.model)
-          ? $.evolve({ leaving: message.attempt })
-          : $.set({ ...$.model, ...endExecution($.model), leaving: null }).run(
-              Router.Retry.make({ attempt: message.attempt }).pipe(
-                Command.asNoop
-              )
-            );
-      // Ending the Execution and retrying the navigation in one update: the
-      // block and the Execution's Subscription go before the Router retries.
-      // A sent Execution's Leave finishes the flow, as it would have unasked.
-      case "ConfirmedLeave": {
-        const { leaving, exit } = $.model;
-        if (leaving === null) return $.model;
-        const left = $.set({
-          ...$.model,
-          ...endExecution($.model),
-          leaving: null,
-          exit: null,
-        }).run(
-          exit === "Leave"
-            ? FinishFlow.make({
-                finish: finishOf($.model.route),
-                depth: 2,
-              }).pipe(Command.asNoop)
-            : Router.Retry.make({ attempt: leaving }).pipe(Command.asNoop)
-        );
-        return exit === "Cancel"
-          ? left.run(trackEvent("Action steps cancelled"))
-          : left;
-      }
-      case "CancelledLeave":
-        return $.evolve({ leaving: null, exit: null });
       case "PressedLeaveUnavailable": {
         const leave = leaveFlow($.model.route);
         return leave === null ? $.model : $.run(leave);
@@ -718,19 +539,18 @@ export const YieldFlowNoDeps = Html.component({
           return $.model;
         }
         const { action, yieldDto, validators } = intake.intake;
-        const handed = handOff(
+        const handed = flow.handOff(
           {
-            model: {
-              ...$.model,
-              subject: {
-                yieldDto,
-                validators,
-                provider: null,
-                prices: null,
-                campaign: null,
-              },
+            ...$.model,
+            subject: {
+              yieldDto,
+              validators,
+              provider: null,
+              prices: null,
+              campaign: null,
             },
           },
+          $.props.owner,
           { _tag: "Action", action }
         );
         return handed === null ? $.model : $.set(handed.model).run(handed.push);
@@ -751,66 +571,59 @@ export const YieldFlowNoDeps = Html.component({
                 })
               ).pipe(Command.asNoop)
             );
+      default: {
+        const { model } = $;
+        const next = flow.update(
+          model,
+          $.props.owner,
+          message,
+          // A sent Execution must finish past Review, not just retry Back.
+          model.exit === "Leave"
+            ? () =>
+                FinishFlow.make({
+                  finish: finishOf(model.route),
+                  depth: 2,
+                }).pipe(Command.asNoop)
+            : undefined
+        );
+        const confirmed =
+          message._tag === "ConfirmedLeave" && model.leaving !== null;
+        // A declined signature or Stay drops the exit along with its question.
+        const dropped = model.leaving !== null && next.model.leaving === null;
+        const changed = $.set(
+          dropped || message._tag === "CancelledLeave"
+            ? { ...next.model, exit: null }
+            : next.model
+        );
+        if (next.command === null) return changed;
+        const navigated = changed.run(next.command);
+        return confirmed && model.exit === "Cancel"
+          ? navigated.run(trackEvent("Action steps cancelled"))
+          : navigated;
+      }
     }
   },
   subscriptions: ({ model, props }) => {
-    const { handoff, state, subject, intake } = model;
-    const page = pageOf(model.route);
-    const running =
-      handoff?._tag === "Running" &&
-      !model.failed &&
-      subject !== null &&
-      intake !== null &&
-      props.owner !== null
-        ? { handoff, subject, intake, owner: props.owner }
-        : null;
-    const view =
-      state !== null && subject !== null && handoff !== null
-        ? getYieldTransactionStepsView(state, {
-            plannedStepTypes: plannedStepsOf(handoff.source),
-            yieldId: subject.yieldDto.id,
-          })
-        : null;
+    const { subject, intake } = model;
     return [
       Router.subscription(YieldFlowRoute, model.route, (route) =>
         YieldFlowMessage.ChangedRoute({ route })
       ),
-      // The Execution: present while the Handoff runs, keyed by it.
-      running !== null &&
-        Subscription.make("execution", executionId(running.handoff.id), (id) =>
-          Stream.unwrap(
-            Effect.map(TransactionExecutions, (executions) =>
-              executions.run(
-                id,
-                workflowInputOf({
-                  flow: running.intake,
-                  source: running.handoff.source,
-                  validators: running.subject.validators,
-                  ledger: model.ledger,
-                  owner: running.owner,
-                })
-              )
-            )
-          ).pipe(
-            Stream.mapEffect((workflowState) =>
-              Effect.map(DateTime.now, (at) =>
-                YieldFlowMessage.ChangedWorkflow({ state: workflowState, at })
-              )
-            ),
-            Stream.catch(() => Stream.make(YieldFlowMessage.FailedExecution()))
-          )
-        ),
-      guarded(model) &&
-        Router.blocked("execution", (attempt) =>
-          YieldFlowMessage.RequestedLeave({ attempt })
-        ),
-      page === "Steps" &&
-        view !== null &&
-        slowStepSubscription(
-          getInFlightTransactionStepId(view.txStates),
-          (stepId) => YieldFlowMessage.WentSlow({ stepId })
-        ),
-      page === "Steps" &&
+      ...flow.subscriptions(
+        model,
+        props.owner,
+        subject === null
+          ? null
+          : (intake, source, owner) =>
+              workflowInputOf({
+                flow: intake,
+                source,
+                owner,
+                validators: subject.validators,
+                ledger: model.ledger,
+              })
+      ),
+      pageOf(model.route) === "Steps" &&
         intake !== null &&
         trackPage(trackedPages.Steps[trackedTag(intake)]),
     ];
@@ -845,7 +658,7 @@ export const YieldFlowNoDeps = Html.component({
         if (
           intake === null ||
           h.props.owner === null ||
-          !ownsSession(h.props.owner, model)
+          !flow.owns(h.props.owner, model)
         ) {
           return stage(
             pane && model.shown._tag === "ActivityAction"

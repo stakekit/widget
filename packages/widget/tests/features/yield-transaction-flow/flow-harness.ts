@@ -20,6 +20,7 @@ import { Prices } from "../../../src/domain/finance/prices.ts";
 import { SignedTransactionPayload } from "../../../src/domain/identity/identifiers.ts";
 import type { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
+import { RetryExecution } from "../../../src/features/transaction-flow/views.ts";
 import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
 import { WalletKey } from "../../../src/features/wallet/views.ts";
 import { OpenLedgerLiveEarn } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
@@ -33,7 +34,6 @@ import {
 } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import {
   FinishFlow,
-  RetryExecution,
   YieldFlowNoDeps,
   YieldFlowRoute,
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";

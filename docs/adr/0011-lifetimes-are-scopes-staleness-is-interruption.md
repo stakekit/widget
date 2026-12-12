@@ -15,9 +15,9 @@ The owner of a lifetime is the component whose lifetime it is: a page owns its
 page work, the flow-group component spanning Review, Steps and Complete owns an
 Execution, and the root owns the Widget Instance's services. Long work is
 issued by the instance that must outlive it, never parked in a service's
-"current" slot. Pages are keyed by their route path, so a new path is a new
-instance. Back and Forward do not restore Models or query results
-(`restore: false`): a revisited page starts fresh.
+"current" slot. The Layout decides which routes share a mounted page
+(ADR 0013). Back and Forward do not restore Models or query results
+(`restore: false`): a remounted page starts fresh.
 
 Interruption cannot cancel work that has already left Effect. Side effects that
 must not be torn (navigation, a hand-off plus its navigation) run
@@ -29,19 +29,27 @@ comparing a wallet's current identity before acting on it may return a typed
 rejection. Value identity that distinguishes otherwise-equal instances, such as
 a component key, is allowed; it never decides whether work continues.
 
-A Transaction Flow is one flow component mounted under one key for its
-Review, Steps and Complete routes, so one instance spans them and leaving them
-unmounts it. Its Model is the Flow Session: the intake, read from Review's
-route, the Handoff, and the Execution's latest workflow state. Confirming sets
-a Waiting Handoff unless the Session holds one, and opens Steps; arriving at
-Steps turns it Running, which is the only thing that starts the Execution: a
-Subscription keyed by the Handoff, so a render, a remount of a page or a
-repeated arrival cannot start a second workflow. Steps and Complete show the
-same Execution; arriving at Review starts the Session clean. While the
-workflow is leave-guarded, the flow blocks navigation and asks; confirming
-clears the Handoff and retries the navigation in the same update, so the
-Execution ends before the Router moves. A wallet request already sent runs in
-the Transaction Workflow service's lifetime, which registers its late hash as
-a Held Hash. Steps and Complete carry no route data, so entering them without
-a Session, through Back, Forward or a link, finds nothing to run and leaves
-the flow.
+One Transaction Flow component spans Review, Steps and Complete. Yield and
+Borrow share the rules for Flow Session ownership, Handoff, Execution,
+retry and Leave Confirmation. Each decides what it hands off, when its
+Transaction Workflow is complete and where to navigate.
+
+Review supplies the intake for a new Flow Session. Work that can produce a
+Handoff belongs to the active Review, not to the whole Transaction Flow or
+an outgoing pane. For example, switching collateral can replace Borrow
+Review while the old pane is still visible. Replacing Review or losing its
+Wallet Scope Owner interrupts action creation so its result cannot start
+Steps for a different attempt.
+
+Confirmation sets at most one Waiting Handoff and opens Steps. Blocked
+navigation releases the Waiting Handoff. Only arrival at Steps turns it
+Running and starts the Execution, a Subscription keyed by the Handoff, so
+rendering or arriving again cannot start a second Transaction Workflow.
+Steps and Complete share that Execution. Neither route carries the intake:
+entering either without a Flow Session leaves the flow.
+
+A leave-guarded Execution blocks navigation for Leave Confirmation.
+Confirming clears the Handoff in the same update that resumes navigation
+or finishes the flow, so the Execution ends before the Router moves. A
+wallet request already sent runs in the Transaction Workflow service's
+lifetime, which registers its late hash as a Held Hash.

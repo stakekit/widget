@@ -15,10 +15,11 @@ import {
   BorrowFlowRoute,
   CreateBorrowAction,
   LeaveBorrowFlow,
-  RetryBorrowExecution,
+  ReviewConfirmation,
 } from "../../../src/features/borrow-transaction-flow/components/borrow-flow.ts";
 import { ActionCreation } from "../../../src/features/borrow-transaction-flow/model/confirmation.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
+import { RetryExecution } from "../../../src/features/transaction-flow/views.ts";
 import {
   type BorrowOperationFailure,
   BorrowOperations,
@@ -47,7 +48,7 @@ const positionReview = BorrowFlowRoute.BorrowPositionReview({
 });
 const action = borrowAction();
 const created = ActionCreation.cases.Created.make({ action });
-const confirm = CreateBorrowAction.make({ command: borrowReview.command });
+const reviewKey = BorrowFlowRoute.print(review);
 
 const completed = (handed: Action) => ({
   ...initializeTransactionWorkflow(
@@ -63,8 +64,9 @@ const flowAt = (route: BorrowFlowRoute) =>
 /** Review → Confirm → Steps: the Handoff running on Steps. */
 const onSteps = Effect.gen(function* () {
   const s = yield* flowAt(review);
-  s.send(BorrowFlowMessage.PressedConfirm()).resolve(
-    CreateBorrowAction,
+  s.send(BorrowFlowMessage.PressedConfirm()).childEmit(
+    ReviewConfirmation,
+    reviewKey,
     created
   );
   s.resolve(Router.Push, "navigated").send(
@@ -78,13 +80,16 @@ describe("Borrow Flow Session", () => {
     Effect.gen(function* () {
       const s = yield* flowAt(review);
 
-      s.send(BorrowFlowMessage.PressedConfirm()).expectExact(confirm);
-      assert.isTrue(s.model.confirming);
-      s.keepPending(CreateBorrowAction)
+      s.send(BorrowFlowMessage.PressedConfirm())
         .send(BorrowFlowMessage.PressedConfirm())
-        .check(({ pending }) => assert.strictEqual(pending.length, 1));
+        .expectBound({
+          confirmation: { props: { command: borrowReview.command } },
+        });
+      assert.isTrue(s.model.confirming);
 
-      s.resolve(CreateBorrowAction, created).expectExact(Router.Push);
+      s.childEmit(ReviewConfirmation, reviewKey, created).expectExact(
+        Router.Push
+      );
       assert.isFalse(s.model.confirming);
       assert.deepStrictEqual(s.model.handoff, {
         _tag: "Waiting",
@@ -95,24 +100,34 @@ describe("Borrow Flow Session", () => {
     })
   );
 
-  it.effect("ignores an action created for a Review that was replaced", () =>
-    Effect.gen(function* () {
-      const s = yield* flowAt(review);
-      s.send(BorrowFlowMessage.PressedConfirm())
-        .keepPending(CreateBorrowAction)
-        .send(BorrowFlowMessage.ChangedRoute({ route: positionReview }))
-        .resolve(CreateBorrowAction, created)
-        .expectNone();
-      assert.isNull(s.model.handoff);
-      assert.isFalse(s.model.confirming);
-      s.send(BorrowFlowMessage.PressedConfirm())
-        .expectExact(
-          CreateBorrowAction.make({ command: withdrawReview.command })
-        )
-        .resolve(CreateBorrowAction, created)
-        .expectExact(Router.Push)
-        .resolve(Router.Push, "navigated");
-    })
+  it.effect(
+    "a replacement Review confirms its own action for its own market",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* flowAt(review);
+        s.send(BorrowFlowMessage.PressedConfirm())
+          .send(BorrowFlowMessage.ChangedRoute({ route: positionReview }))
+          .expectBound({});
+        assert.isNull(s.model.handoff);
+        assert.isFalse(s.model.confirming);
+        s.send(BorrowFlowMessage.PressedConfirm())
+          .expectBound({
+            confirmation: { props: { command: withdrawReview.command } },
+          })
+          .childEmit(
+            ReviewConfirmation,
+            BorrowFlowRoute.print(positionReview),
+            created
+          )
+          .expectExact(
+            Router.Push.make({
+              route: BorrowFlowRoute.BorrowPositionSteps({
+                params: { marketId: positionMarketId },
+              }),
+            })
+          )
+          .resolve(Router.Push, "navigated");
+      })
   );
 
   it.effect(
@@ -121,9 +136,9 @@ describe("Borrow Flow Session", () => {
       Effect.gen(function* () {
         const s = yield* flowAt(review);
         s.send(BorrowFlowMessage.PressedConfirm())
-          .keepPending(CreateBorrowAction)
           .props({ route: review, owner: null })
-          .resolve(CreateBorrowAction, created)
+          .expectBound({})
+          .send(BorrowFlowMessage.CreatedAction({ creation: created }))
           .expectNone();
         assert.isNull(s.model.handoff);
 
@@ -131,7 +146,7 @@ describe("Borrow Flow Session", () => {
         disconnected
           .props({ route: review, owner: null })
           .send(BorrowFlowMessage.PressedConfirm())
-          .expectNone();
+          .expectBound({});
       })
   );
 
@@ -139,10 +154,10 @@ describe("Borrow Flow Session", () => {
     Effect.gen(function* () {
       const s = yield* flowAt(review);
       s.send(BorrowFlowMessage.PressedConfirm())
-        .resolve(CreateBorrowAction, created)
+        .childEmit(ReviewConfirmation, reviewKey, created)
         .resolve(Router.Push, "navigated");
 
-      s.send(BorrowFlowMessage.PressedConfirm()).expectNone();
+      s.send(BorrowFlowMessage.PressedConfirm()).expectBound({});
       assert.strictEqual(s.model.nextHandoff, 1);
     })
   );
@@ -155,15 +170,18 @@ describe("Borrow Flow Session", () => {
       });
 
       s.send(BorrowFlowMessage.PressedConfirm())
-        .resolve(CreateBorrowAction, refused)
+        .childEmit(ReviewConfirmation, reviewKey, refused)
         .expectNone();
       assert.deepStrictEqual(s.model.failure, refused);
       assert.isNull(s.model.handoff);
 
       // Confirming again clears it while the action is created anew.
-      s.send(BorrowFlowMessage.PressedConfirm()).expectExact(confirm);
+      s.send(BorrowFlowMessage.PressedConfirm());
       assert.isNull(s.model.failure);
-      s.resolve(CreateBorrowAction, created).resolve(Router.Push, "navigated");
+      s.childEmit(ReviewConfirmation, reviewKey, created).resolve(
+        Router.Push,
+        "navigated"
+      );
     })
   );
 
@@ -183,7 +201,7 @@ describe("Borrow Flow Session", () => {
         })
       );
 
-      s.send(BorrowFlowMessage.PressedConfirm()).expectNone();
+      s.send(BorrowFlowMessage.PressedConfirm()).expectBound({});
     })
   );
 
@@ -191,13 +209,12 @@ describe("Borrow Flow Session", () => {
     Effect.gen(function* () {
       const s = yield* flowAt(review);
       s.send(BorrowFlowMessage.PressedConfirm())
-        .resolve(CreateBorrowAction, created)
+        .childEmit(ReviewConfirmation, reviewKey, created)
         .resolve(Router.Push, "blocked");
 
       assert.isNull(s.model.handoff);
       s.send(BorrowFlowMessage.PressedConfirm())
-        .expectExact(confirm)
-        .resolve(CreateBorrowAction, created)
+        .childEmit(ReviewConfirmation, reviewKey, created)
         .resolve(Router.Push, "navigated");
     })
   );
@@ -265,9 +282,9 @@ describe("Borrow Flow Session", () => {
       const s = yield* onSteps;
 
       s.send(BorrowFlowMessage.PressedRetry()).expectExact(
-        RetryBorrowExecution.make({ id: "borrow-flow:0" })
+        RetryExecution.make({ id: "borrow-flow:0" })
       );
-      s.resolve(RetryBorrowExecution, Component.noop);
+      s.resolve(RetryExecution, Component.noop);
     })
   );
 
@@ -292,6 +309,10 @@ describe("Borrow Flow Session", () => {
           index: 0,
         } as const satisfies Router.Attempt;
 
+        const signing = initializeTransactionWorkflow(
+          new BorrowTransactionWorkflowInput({ action, walletScope: owner })
+        );
+        s.send(BorrowFlowMessage.ChangedWorkflow({ state: signing }));
         s.send(BorrowFlowMessage.RequestedLeave({ attempt }));
         assert.deepStrictEqual(s.model.leaving, attempt);
         s.send(BorrowFlowMessage.CancelledLeave());
@@ -302,6 +323,7 @@ describe("Borrow Flow Session", () => {
           .send(BorrowFlowMessage.ConfirmedLeave())
           .expectExact(Router.Retry.make({ attempt }));
         assert.isNull(s.model.handoff);
+        assert.deepStrictEqual(s.model.state, signing);
         s.resolve(Router.Retry, "navigated");
       })
   );
