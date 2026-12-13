@@ -72,7 +72,7 @@ export const setup = async (
       ]
     : [];
 
-  const rewardToken = {
+  const outputToken = {
     name: "Staked AVAX",
     symbol: "sAVAX",
     decimals: 18,
@@ -104,7 +104,7 @@ export const setup = async (
     token,
     tokens: [token],
     inputTokens: [token],
-    outputToken: rewardToken,
+    outputToken,
     rewardRate: {
       ...yieldApiYieldBase.rewardRate,
       total: avaxLiquidStakingRewardRate,
@@ -422,7 +422,7 @@ export const setup = async (
     avaxLiquidStakingValidators,
     avaxNativeStaking,
     avaxNativeStakingRewardRate,
-    rewardToken,
+    outputToken,
     account,
     requestFn,
     setCurrentChainId,

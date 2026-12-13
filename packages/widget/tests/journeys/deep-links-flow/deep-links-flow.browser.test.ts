@@ -16,7 +16,7 @@ describe("Deep links flow", () => {
       avaxLiquidStakingRewardRate,
       avaxNativeStaking,
       avaxNativeStakingRewardRate,
-      rewardToken,
+      outputToken,
     } = await setup(worker);
 
     setUrl({ accountId: account, yieldId: avaxLiquidStaking.id });
@@ -30,7 +30,7 @@ describe("Deep links flow", () => {
       .element(
         withAvaxLiquidStakingApp
           .getByTestId("select-opportunity")
-          .getByText(rewardToken.symbol)
+          .getByText(outputToken.symbol)
       )
       .toBeInTheDocument();
 
