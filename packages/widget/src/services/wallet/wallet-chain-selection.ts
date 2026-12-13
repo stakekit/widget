@@ -1,6 +1,8 @@
 import {
   Context,
   Effect,
+  Fiber,
+  FiberHandle,
   Layer,
   Option,
   Schema,
@@ -9,9 +11,9 @@ import {
   SubscriptionRef,
 } from "effect";
 
+import { addressIdentity } from "../../domain/identity/identifiers.ts";
 import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations.ts";
 import {
-  sameWalletCommandIdentity,
   type WalletCommandIdentity,
   walletCommandIdentity,
 } from "./wallet-command-identity.ts";
@@ -22,6 +24,7 @@ import {
   type WalletModalOpening,
 } from "./wallet-modal.ts";
 import { WalletService } from "./wallet-service.ts";
+import type { NormalizedWalletState } from "./wallet-state.ts";
 
 /** The wallet's chain selection: a switch in flight or the last that failed. */
 export const WalletChainSelectionState = Schema.Struct({
@@ -32,6 +35,44 @@ export const WalletChainSelectionState = Schema.Struct({
 type Selection = typeof WalletChainSelectionState.Type;
 type Request = Readonly<{ intent: "Picker" | "Recovery"; chainId: number }>;
 
+/** One selection, from the wallet it was made for to its network. */
+type Attempt = Readonly<{
+  opening: WalletModalOpening;
+  owner: WalletCommandIdentity;
+  chainId: number;
+  /**
+   * A picker's choice of a Ledger network without an account adds one,
+   * which can change the address as well as the network.
+   */
+  addsAccount: boolean;
+  failed: boolean;
+}>;
+
+/** `Arrived`: on the chosen network; `Stale`: another wallet or account. */
+type Settlement = "Waiting" | "Arrived" | "Stale";
+
+const settlementOf = (
+  { owner, chainId, addsAccount }: Attempt,
+  connection: NormalizedWalletState
+): Settlement => {
+  // Reconnecting, such as across a network change, decides nothing yet.
+  if (connection.status === "connecting") return "Waiting";
+  const now = walletCommandIdentity(connection);
+  if (
+    now.status === "disconnected" ||
+    now.connectorUid !== owner.connectorUid ||
+    (!addsAccount &&
+      (owner.address === null ||
+        now.address === null ||
+        addressIdentity(owner.address) !== addressIdentity(now.address)))
+  ) {
+    return "Stale";
+  }
+  return now.status === "connected" && now.chainId === chainId
+    ? "Arrived"
+    : "Waiting";
+};
+
 const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
   function* () {
     const wallet = yield* WalletService;
@@ -40,11 +81,11 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
     // The wallet switches one chain at a time; a selection made while one is
     // in flight is dropped.
     const switchPermit = yield* Semaphore.make(1);
-    const attempt = yield* SubscriptionRef.make<{
-      readonly opening: WalletModalOpening;
-      readonly owner: WalletCommandIdentity;
-      readonly selection: Selection;
-    } | null>(null);
+    const lateArrival = yield* FiberHandle.make<
+      void,
+      WalletRuntimeInvariantError
+    >();
+    const attempt = yield* SubscriptionRef.make<Attempt | null>(null);
     const currentSelection: Effect.Effect<
       Selection,
       WalletRuntimeInvariantError
@@ -52,57 +93,102 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
       const current = yield* SubscriptionRef.get(attempt);
       if (!current) return {};
       const { connection } = yield* wallet.state;
-      return sameWalletCommandIdentity(
-        current.owner,
-        walletCommandIdentity(connection)
-      )
-        ? current.selection
-        : {};
+      if (settlementOf(current, connection) !== "Waiting") return {};
+      return current.failed
+        ? { failedChainId: current.chainId }
+        : { pendingChainId: current.chainId };
     });
+    const clear = SubscriptionRef.set(attempt, null);
+    const settlement = (current: Attempt) =>
+      wallet.states.pipe(
+        Stream.map(({ connection }) => settlementOf(current, connection)),
+        Stream.filter((result) => result !== "Waiting"),
+        Stream.runHead,
+        Effect.map(Option.getOrElse(() => "Stale" as const))
+      );
 
-    const selectIn = (
+    /**
+     * The wallet may publish its new network before or after the connector
+     * answers. Only Wallet State confirms the switch. After an answer, bound
+     * the wait for the state change so the user can retry a silent failure.
+     */
+    const attemptSwitch = (
       opening: WalletModalOpening,
       { intent, chainId }: Request,
       onSwitched: Effect.Effect<void>
     ) =>
-      operations
-        .run(
-          opening.run(
-            Effect.gen(function* () {
-              const owner = walletCommandIdentity(
-                (yield* wallet.state).connection
-              );
-              yield* SubscriptionRef.set(attempt, {
-                opening,
-                owner,
-                selection: { pendingChainId: chainId },
-              });
-              yield* opening.onEnd(
-                SubscriptionRef.update(attempt, (current) =>
-                  current?.opening === opening ? null : current
-                )
-              );
-              return yield* wallet
-                .selectNetwork({ intent, chainId, expected: owner })
-                .pipe(
-                  Effect.matchEffect({
-                    onFailure: () =>
-                      SubscriptionRef.set(attempt, {
-                        opening,
-                        owner,
-                        selection: { failedChainId: chainId },
-                      }).pipe(Effect.as("Failed" as const)),
-                    onSuccess: (changed) =>
-                      SubscriptionRef.set(attempt, null).pipe(
-                        Effect.andThen(changed ? onSwitched : Effect.void),
-                        Effect.as("Done" as const)
-                      ),
-                  })
-                );
-            })
+      Effect.gen(function* () {
+        yield* FiberHandle.clear(lateArrival);
+        const { connection, ledger } = yield* wallet.state;
+        const current: Attempt = {
+          opening,
+          owner: walletCommandIdentity(connection),
+          chainId,
+          addsAccount:
+            intent === "Picker" &&
+            ledger.disabledChains.some(({ id }) => id === chainId),
+          failed: false,
+        };
+        yield* SubscriptionRef.set(attempt, current);
+        yield* opening.onEnd(
+          SubscriptionRef.update(attempt, (latest) =>
+            latest?.opening === opening ? null : latest
           )
-        )
-        .pipe(switchPermit.withPermitsIfAvailable(1));
+        );
+        // Bind the request itself to the opening: closing it must interrupt
+        // the connector immediately, not after the race's child fibers unwind.
+        const request = opening.run(
+          wallet.selectNetwork({ intent, chainId, expected: current.owner })
+        );
+        const outcome = yield* Effect.raceFirst(
+          request.pipe(
+            Effect.matchEffect({
+              onFailure: () => Effect.succeed("Failed" as const),
+              onSuccess: (changed) =>
+                !changed && current.addsAccount
+                  ? Effect.succeed("Unchanged" as const)
+                  : Effect.sleep("5 seconds").pipe(
+                      Effect.as("Failed" as const)
+                    ),
+            })
+          ),
+          settlement(current)
+        );
+        if (outcome !== "Failed") {
+          yield* clear;
+          if (outcome === "Arrived") yield* onSwitched;
+          return null;
+        }
+
+        // A connector can reject before the network event arrives. Release
+        // the switch permit for retry, but keep listening until this opening
+        // closes, another selection takes over, or the wallet settles.
+        yield* SubscriptionRef.set(attempt, { ...current, failed: true });
+        return yield* FiberHandle.run(
+          lateArrival,
+          opening.run(
+            settlement(current).pipe(
+              Effect.flatMap((result) =>
+                result === "Arrived"
+                  ? clear.pipe(Effect.andThen(onSwitched))
+                  : clear
+              )
+            )
+          )
+        );
+      });
+
+    const selectIn = (
+      opening: WalletModalOpening,
+      request: Request,
+      onSwitched: Effect.Effect<void>
+    ) =>
+      operations
+        .run(opening.run(attemptSwitch(opening, request, onSwitched)))
+        .pipe(
+          switchPermit.withPermitsIfAvailable(1),
+          Effect.map(Option.getOrNull)
+        );
 
     return {
       selection: Stream.merge(
@@ -126,8 +212,8 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
         Effect.scoped(
           Effect.gen(function* () {
             const opening = yield* makeScopedWalletModalOpening;
-            const outcome = yield* selectIn(opening, request, Effect.void);
-            if (Option.contains(outcome, "Failed")) return yield* Effect.never;
+            const watcher = yield* selectIn(opening, request, Effect.void);
+            if (watcher) yield* Fiber.join(watcher);
           })
         ),
     } as const;

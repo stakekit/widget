@@ -42,7 +42,7 @@ import { checkGasAmount } from "../../../domain/finance/gas.ts";
 import type { TokenBalance } from "../../../domain/finance/models.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
 import type { ProviderOption } from "../../../domain/identity/identifiers.ts";
-import type { Token } from "../../../domain/token/token.ts";
+import { equalTokens, type Token } from "../../../domain/token/token.ts";
 import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
 import { ExitReviewIntake } from "../../../domain/yield-flow/exit-review-intake.ts";
@@ -303,16 +303,19 @@ export const gasShortfall = ({
   balances,
   flow,
   gasAmount,
+  gasToken,
 }: {
   readonly balances: ReadonlyArray<TokenBalance> | null;
   readonly flow: YieldFlowIntake;
   readonly gasAmount: BigNumber | null;
+  readonly gasToken: Token;
 }): boolean | null => {
   if (gasAmount === null) return false;
-  if (balances === null) return null;
   return checkGasAmount({
     gasEstimate: gasAmount,
-    gasTokenBalance: balances[0],
+    gasTokenBalance: balances?.find(({ token }) =>
+      equalTokens(token, gasToken)
+    ),
     ...(flow._tag === "Enter"
       ? {
           isStake: true as const,
@@ -818,7 +821,8 @@ export const pendingReviewView = (
 const reviewStatus = (
   input: ReviewInput,
   decision: ConfirmDecision,
-  loading: boolean
+  loading: boolean,
+  shortfall: boolean | null
 ): ReviewView["status"] => {
   const { preview, kyc, t } = input;
   if (kyc.blocking || kyc.checking) return null;
@@ -841,7 +845,7 @@ const reviewStatus = (
   if (decision._tag === "Rejected") {
     return { text: t("review.preview_invalid"), tone: "danger" };
   }
-  if (input.gasUnavailable) {
+  if (shortfall === null) {
     return {
       text: t("review.gas_check_failed"),
       tone: "warning",
@@ -902,12 +906,14 @@ export const reviewView = (input: ReviewInput): ReviewView => {
     loading,
     decision,
   } = reviewReadiness(input);
-  const gasWarning =
-    gasShortfall({
-      balances: input.gasBalances,
-      flow,
-      gasAmount,
-    }) === true;
+  const gasToken = yieldDto.mechanics.gasFeeToken;
+  const shortfall = gasShortfall({
+    balances: input.gasBalances,
+    flow,
+    gasAmount,
+    gasToken,
+  });
+  const gasWarning = shortfall === true;
 
   const details = (() => {
     switch (flow._tag) {
@@ -934,7 +940,6 @@ export const reviewView = (input: ReviewInput): ReviewView => {
     }),
   ].filter(Predicate.isNotNull);
 
-  const gasToken = yieldDto.mechanics.gasFeeToken;
   const fee = formatFeeWithUsd({
     amount: gasAmount,
     locale,
@@ -1001,7 +1006,7 @@ export const reviewView = (input: ReviewInput): ReviewView => {
       yieldName: yieldDto.metadata.name,
     }),
     attribution,
-    status: reviewStatus(input, decision, loading),
+    status: reviewStatus(input, decision, loading, shortfall),
     token: reviewTokenOf(flow),
     facts,
     fees: showFees ? { loading: hideGasFee && loading, rows } : null,

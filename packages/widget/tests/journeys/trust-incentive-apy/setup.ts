@@ -56,6 +56,7 @@ export const setup = async (
   worker: TestWorker,
   {
     cappedCampaign = false,
+    claimableRewards = false,
     editableAmounts = false,
     personalizedRewardRate: providedPersonalizedRewardRate,
     useRewardRateWithoutCampaign,
@@ -65,6 +66,7 @@ export const setup = async (
      * campaign part is the wallet's own.
      */
     cappedCampaign?: boolean;
+    claimableRewards?: boolean;
     /** Gives enter and exit an `amount` argument, so the user types it. */
     editableAmounts?: boolean;
     personalizedRewardRate?: YieldRewardRate;
@@ -239,6 +241,22 @@ export const setup = async (
     pendingActions: [],
   });
 
+  const balances = [activeBalance];
+  if (claimableRewards) {
+    balances.push(
+      yieldBalanceFixture({
+        address: account,
+        type: "claimable",
+        amount: "1",
+        amountRaw: "1000000000000000000",
+        token,
+        pendingActions: [
+          { intent: "manage", type: "CLAIM_REWARDS", passthrough: "claim" },
+        ],
+      })
+    );
+  }
+
   worker.use(
     http.get(yieldApiRoute("/v1/networks"), async () => {
       await mockDelay();
@@ -314,7 +332,7 @@ export const setup = async (
         items: [
           {
             yieldId,
-            balances: [activeBalance],
+            balances,
             rewardRate: encodeYieldRewardRateFixture(personalizedRewardRate),
           },
         ],

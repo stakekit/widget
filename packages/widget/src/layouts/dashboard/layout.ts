@@ -18,6 +18,7 @@ import { trackEvent } from "../../features/tracking/views.ts";
 import {
   type HeaderWalletControls,
   headerWalletControls,
+  type WalletShare,
 } from "../../features/wallet/index.ts";
 import {
   DisconnectButton,
@@ -26,7 +27,14 @@ import {
 } from "../../features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../features/widget-instance/index.ts";
 import { walletScopeFromState } from "../../services/wallet/wallet-scope-adapter.ts";
-import { Box, Stack, type TabOption, Tabs } from "../../ui/index.ts";
+import {
+  Box,
+  LoadingRegion,
+  Skeleton,
+  Stack,
+  type TabOption,
+  Tabs,
+} from "../../ui/index.ts";
 import { layoutFrame, LayoutProps } from "../layout-frame.ts";
 import { PreloadPage, retryPage, routeLoading } from "../lazy-pages.ts";
 import { navigationFor, restoreScroll } from "../navigation-transition.ts";
@@ -54,20 +62,66 @@ const navigation = navigationFor<DashboardRoute>({
   resetWithinPage: false,
 });
 
+/** The wallet pills the tabs' row keeps a place for until they can show. */
+type PendingWalletPills = Readonly<{ network: boolean; account: boolean }>;
+
+/**
+ * The wallet pills that may yet show: until the wallets start, and while a
+ * wallet connects before it is on a network, a restored wallet's pills are
+ * still to come. The configuration's hidden selectors get no place, nor
+ * does a region the API refused: its Widget has no wallet to start.
+ */
+const pendingWalletPills = (
+  wallet: WalletShare,
+  configuration: Readonly<{
+    hideChainSelector: boolean;
+    hideAccountAndChainSelector: boolean;
+  }>,
+  geoBlocked: boolean
+): PendingWalletPills => {
+  const pending =
+    !geoBlocked &&
+    (!wallet.ready ||
+      (wallet.connection.status === "connecting" &&
+        wallet.connection.network === null));
+  const account = pending && !configuration.hideAccountAndChainSelector;
+  return { network: !configuration.hideChainSelector, account };
+};
+
 /**
  * The Dashboard Layout's wallet controls in one row: the network and
  * account pills, sized to the tabs' row, and the disconnect button, at the
- * end of the tabs' row. Without a wallet it leaves nothing.
+ * end of the tabs' row. While the pills may yet show, skeleton pills of
+ * their height keep their place; a settled wallet without controls leaves
+ * nothing. Either way the tabs keep the width they take beside the
+ * controls (`Tabs`' `trailing`), so they do not resize as the wallet starts.
  */
-const dashboardHeader = <M>(h: Html.H<M>, controls: HeaderWalletControls) =>
-  controls.network || controls.account || controls.disconnect
-    ? Stack(h, { direction: "row", align: "center", gap: 8 })
+const dashboardHeader = <M>(
+  h: Html.H<M>,
+  controls: HeaderWalletControls,
+  pending: PendingWalletPills
+) => {
+  const ready = controls.network || controls.account || controls.disconnect;
+  if (!ready && !pending.account) return null;
+  return LoadingRegion(h, {
+    key: "dashboard-wallet",
+    loading: !ready,
+    placeholder: () =>
+      Stack(h, { direction: "row", align: "center", gap: 8 })
+        .attr("data-testid", "header-loading")
+        .children(
+          pending.network && Skeleton(h, { shape: "pill", width: "sm" }),
+          Skeleton(h, { shape: "pill", width: "md" })
+        ),
+    content: () =>
+      Stack(h, { direction: "row", align: "center", gap: 8 })
         .attr("data-testid", "header")
         .children(
           WalletHeader(h, { controls, size: "tabs" }),
           controls.disconnect && DisconnectButton(h, { key: "disconnect" })
-        )
-    : undefined;
+        ),
+  });
+};
 
 const tabLabelKeys = {
   earn: "tabs.earn",
@@ -309,7 +363,12 @@ export const DashboardLayoutNoDeps = Html.component({
                 placement: "tabs",
                 wallet,
                 configuration,
-              })
+              }),
+              pendingWalletPills(
+                wallet,
+                configuration,
+                instance.geoBlock !== false
+              )
             ),
           }),
           EarnCategories(h, {

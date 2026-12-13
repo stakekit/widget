@@ -181,6 +181,26 @@ describe("Yield review fees", () => {
 });
 
 describe("Yield review gas warning", () => {
+  it("offers a retry rather than predicting failure without a matching gas balance", () => {
+    const other = {
+      token: { ...stake.token, symbol: "USDC" },
+      amount: exactDecimal("0"),
+      availableYields: [],
+    };
+    for (const gasBalances of [[], [other]]) {
+      const view = reviewView(input({ gasBalances }));
+      expect(view.status?.retry).toBe("gas");
+      expect(view.gasWarning).toBe(false);
+      expect(view.cta).toMatchObject({ label: "Confirm", disabled: false });
+    }
+    const funded = reviewView(input({ gasBalances: [other, ...balance("2")] }));
+    expect(funded.status).toBeNull();
+    expect(funded.gasWarning).toBe(false);
+    const empty = reviewView(input({ gasBalances: balance("0") }));
+    expect(empty.cta.label).toBe("Confirm anyway");
+    expect(empty.gasWarning).toBe(true);
+  });
+
   it("warns when staking the gas token leaves too little of it for gas", () => {
     // Enough for the 0.002 ETH of gas alone, not once 1 ETH is staked.
     const view = reviewView(input({ gasBalances: balance("1.0015") }));
@@ -206,6 +226,7 @@ describe("Yield review gas warning", () => {
     expect(
       gasShortfall({
         balances: balance("0.002"),
+        gasToken: stake.mechanics.gasFeeToken,
         flow: exitFlow("1"),
         gasAmount: exactDecimal("0.002"),
       })
@@ -213,6 +234,7 @@ describe("Yield review gas warning", () => {
     expect(
       gasShortfall({
         balances: balance("0.002"),
+        gasToken: stake.mechanics.gasFeeToken,
         flow: enterFlow("1"),
         gasAmount: exactDecimal("0.002"),
       })

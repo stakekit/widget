@@ -34,7 +34,6 @@ type EnterView = AmountView &
 export const enterView = (h: H, input: EnterView) => {
   const {
     integration,
-    ctaVariant,
     translator,
     configuration,
     projection,
@@ -100,7 +99,6 @@ export const enterView = (h: H, input: EnterView) => {
           loading: enter.cta.loading,
           label: t("init.ledger_add_account"),
           onPress: Msg.PressedEnter(),
-          variant: ctaVariant,
         };
       case "ConnectWallet":
       case "Submit":
@@ -116,7 +114,6 @@ export const enterView = (h: H, input: EnterView) => {
               ? reviewIntent
               : undefined,
           onPress: Msg.PressedEnter(),
-          variant: ctaVariant,
         };
     }
   })();

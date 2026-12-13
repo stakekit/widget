@@ -215,8 +215,7 @@ const exitNotesView = (
 
 /** The exit's form: its amount, what it pays out in, notes and its action. */
 export const exitView = (h: H, input: ExitView) => {
-  const { integration, ctaVariant, translator, configuration, exit, position } =
-    input;
+  const { integration, translator, configuration, exit, position } = input;
   const { t, language: locale } = translator;
   const { revealState, rate } = position;
   // Withdrawing encrypts an amount, so reveal first.
@@ -259,7 +258,6 @@ export const exitView = (h: H, input: ExitView) => {
         : label,
     onIntent: exit.submission._tag === "Start" ? reviewIntent : undefined,
     onPress: Msg.PressedExit(),
-    variant: ctaVariant,
   };
   // A confidential exit is typed in its Exit Unit, Shares, so it chooses
   // its Exit Receive Token apart from the amount.

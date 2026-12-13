@@ -825,12 +825,7 @@ export const ReviewPage = Html.component({
               selectedValidators: validators,
               translator,
             })
-          ),
-        TransactionTerms(h, {
-          action: view.cta.label,
-          onTermsPress: ReviewMessage.PressedTerms(),
-          translator,
-        })
+          )
       ),
       PageCtaButton(h, {
         cta: {
@@ -840,7 +835,14 @@ export const ReviewPage = Html.component({
           loading: view.cta.loading,
           onPress: ReviewMessage.PressedConfirm(),
         },
-        notice: notice(),
+        notice: [
+          notice(),
+          TransactionTerms(h, {
+            action: view.cta.label,
+            onTermsPress: ReviewMessage.PressedTerms(),
+            translator,
+          }),
+        ],
       })
     );
   },

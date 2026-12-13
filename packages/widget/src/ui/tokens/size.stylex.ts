@@ -144,6 +144,15 @@ export const skeletonHeight = stylex.defineConsts({
 });
 
 /**
+ * Stand-in widths for a header pill, such as a wallet's network (`sm`) or
+ * account (`md`), as wide as a typical label makes the pill.
+ */
+export const skeletonPillWidth = stylex.defineConsts({
+  sm: "120px",
+  md: "136px",
+});
+
+/**
  * Checkbox and switch boxes. The switch thumb travels the track's width less
  * its height.
  */

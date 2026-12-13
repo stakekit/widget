@@ -71,11 +71,21 @@ describe("Gas warning flow", () => {
       .poll(() => estimatedGasFee.element().closest('[aria-busy="true"]'))
       .toBeNull();
 
-    await expect
-      .element(
-        app.getByText("This action is unlikely to succeed", { exact: false })
-      )
-      .toBeInTheDocument();
+    const warning = app.getByText("This action is unlikely to succeed", {
+      exact: false,
+    });
+    await expect.element(warning).toBeVisible();
+    const terms = app.getByText("By selecting Confirm anyway", {
+      exact: false,
+    });
+    const confirm = app.getByRole("button", { name: "Confirm anyway" });
+    const termsBox = terms.element().getBoundingClientRect();
+    expect(warning.element().getBoundingClientRect().bottom).toBeLessThan(
+      termsBox.top
+    );
+    expect(termsBox.bottom).toBeLessThan(
+      confirm.element().getBoundingClientRect().top
+    );
 
     await app.unmount();
   });

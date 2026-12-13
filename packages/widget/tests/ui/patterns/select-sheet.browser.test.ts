@@ -1144,6 +1144,33 @@ describe("SelectSheet", () => {
     })
   );
 
+  it.live("ends an option with its status, keeping the row's height", () =>
+    Effect.gen(function* () {
+      const { shadow } = yield* mountOverlayCase(SelectSheetCases.endStatus);
+      yield* step(() =>
+        expect.poll(() => shows(shadow, "Switch networks")).toBe(true)
+      );
+      const sheet = dialog(shadow, "Switch networks");
+      const statuses = [
+        ...(sheet?.querySelectorAll('[role="option"] [role="status"]') ?? []),
+      ];
+      expect(statuses.map((status) => status.textContent)).toEqual([
+        "Confirm in wallet",
+        "Couldn't switch. Try again",
+      ]);
+      const rows = [...(sheet?.querySelectorAll('[role="option"]') ?? [])];
+      expect(rows.map((row) => row.getAttribute("aria-busy"))).toEqual([
+        "true",
+        null,
+        "true",
+        null,
+      ]);
+      expect(
+        new Set(rows.map((row) => row.getBoundingClientRect().height)).size
+      ).toBe(1);
+    })
+  );
+
   it.live(
     "puts a sort beside the search field and reads a badge's hint with its row",
     () =>

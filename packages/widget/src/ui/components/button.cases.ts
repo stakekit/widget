@@ -174,6 +174,11 @@ export const SkeletonCases = sampleCases("Skeleton", {
   rectSection: (h) => Skeleton(h, { shape: "rect", height: "section" }),
   rectCta: (h) => Skeleton(h, { shape: "rect", height: "cta" }),
   circle: (h) => Skeleton(h, { shape: "circle", size: "lg" }),
+  pills: (h) =>
+    Stack(h, { direction: "row", gap: 8, align: "center" }).children(
+      Skeleton(h, { shape: "pill", width: "sm" }),
+      Skeleton(h, { shape: "pill", width: "md" })
+    ),
   skeletons: (h) =>
     Stack(h, { direction: "row", gap: 12, align: "center" }).children(
       Skeleton(h, { shape: "circle", size: "md" }),

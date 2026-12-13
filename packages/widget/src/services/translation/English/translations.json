@@ -286,6 +286,7 @@
     "copied": "Copied!",
     "confirm": "Confirm in wallet",
     "confirm_error": "Error switching chain",
+    "switch_failed": "Couldn't switch. Try again",
     "wrong_network": "Wrong network detected, switch or disconnect to continue.",
     "connect_wallet": "Connect wallet",
     "ecosystems": "Ecosystems",

@@ -467,6 +467,7 @@ const drawRow = <M>(
           "aria-selected": `${option.selected}`,
           "data-testid": testId,
           "aria-disabled": disabled ? "true" : undefined,
+          "aria-busy": busyAttribute,
           "aria-describedby":
             groupLabel === undefined ? undefined : groupLabelId,
           "aria-posinset":

@@ -18,7 +18,6 @@ export type AmountView = Readonly<{
     PositionActionFacts,
     "balancesByType" | "impact" | "campaign" | "rate" | "now"
   >;
-  ctaVariant: "primary" | "secondary";
   notice: YieldKycGate["notice"];
 }>;
 

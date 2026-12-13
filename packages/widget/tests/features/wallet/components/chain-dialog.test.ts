@@ -160,7 +160,7 @@ describe("ChainModal view", () => {
           })
           .expect(Locator.text("Wrong network", { exact: false }))
           .toExist()
-          .expect(Locator.text("Error switching chain", { exact: true }))
+          .expect(Locator.text("Couldn't switch. Try again", { exact: true }))
           .toExist();
       })
   );

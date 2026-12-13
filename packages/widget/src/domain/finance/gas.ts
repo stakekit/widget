@@ -17,7 +17,7 @@ export const checkGasAmount = ({
   gasTokenBalance: TokenBalance | undefined;
   gasEstimate: BigNumber;
 } & CheckGasAmountIfStake) => {
-  if (!gasTokenBalance) return true;
+  if (!gasTokenBalance) return null;
 
   const amount =
     rest.isStake && equalTokens(gasTokenBalance.token, rest.stakeToken)

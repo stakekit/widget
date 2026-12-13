@@ -21,6 +21,7 @@ type LayoutHook =
   | "borrow-steps-retry"
   | "chain-modal-container"
   | "header"
+  | "header-loading"
   | "tabs-section";
 
 export type MountOptions = {

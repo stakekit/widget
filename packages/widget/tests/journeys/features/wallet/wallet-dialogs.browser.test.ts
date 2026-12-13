@@ -429,19 +429,20 @@ const textLineCount = (element: Element) => {
   return tops.size;
 };
 
-it("clears a failed network selection when the dialog is reopened", async ({
+it("keeps a failed network switch on its row, retries it when chosen again and clears it when reopened", async ({
   worker,
 }) => {
   setup(worker);
+  const switchChain = vi.fn(async (_chainId: number) => {
+    throw new Error("Wallet unavailable");
+  });
   const app = await mountWidget({
     externalProviders: {
       type: "generic",
       currentAddress: "0xB6c5273e79E2aDD234EBC07d87F3824e0f94B2F7",
       supportedChainIds: [mainnet.id, avalanche.id],
       provider: {
-        switchChain: async () => {
-          throw new Error("Wallet unavailable");
-        },
+        switchChain,
         signMessage: async () =>
           ({ type: "success", signature: "signature" }) as const,
         sendTransaction: async () =>
@@ -452,18 +453,113 @@ it("clears a failed network selection when the dialog is reopened", async ({
   const open = app.getByRole("button", { name: "Ethereum", exact: true });
   await open.click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByTestId(`wallet-chain-${avalanche.id}`).click();
+  const search = dialog.getByRole("combobox", {
+    name: "Search networks",
+    exact: true,
+  });
+  const row = dialog.getByTestId(`wallet-chain-${avalanche.id}`);
+  await expect.element(search).toHaveFocus();
+  const height = row.element().getBoundingClientRect().height;
+  await row.click();
   // The search field's own status announces only a search with no match.
-  const failed = dialog
+  const failed = row
     .getByRole("status")
-    .filter({ hasText: "Error switching chain" });
+    .filter({ hasText: "Couldn't switch. Try again" });
   await expect.element(failed).toBeVisible();
+  await expect.element(row).not.toHaveAttribute("aria-busy");
+  expect(row.element().getBoundingClientRect().height).toBe(height);
+  await expect.element(search).toHaveFocus();
+
+  // Choosing the row again retries the switch; the dialog stays open.
+  await row.click();
+  await expect.poll(() => switchChain).toHaveBeenCalledTimes(2);
+  await expect.element(failed).toBeVisible();
+  await expect.element(search).toHaveFocus();
+
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   // The connected network's row is also named "Ethereum" until it unmounts.
   await expect.element(dialog).not.toBeInTheDocument();
   await open.click();
   await expect.element(dialog).toBeVisible();
   await expect.element(failed).not.toBeInTheDocument();
+});
+
+/** Records, every frame until stopped, whether the network picker shows `text`. */
+const watchNetworkPicker = (text: string) => {
+  const state = { seen: false, frame: 0 };
+  const sample = () => {
+    const picker = page.getByTestId("wallet-chain-dialog").query();
+    if (picker?.textContent?.includes(text)) state.seen = true;
+    state.frame = requestAnimationFrame(sample);
+  };
+  sample();
+  return {
+    seen: () => state.seen,
+    stop: () => cancelAnimationFrame(state.frame),
+  };
+};
+
+it("switches at once without asking to confirm in the wallet", async ({
+  worker,
+}) => {
+  const { app, dialog } = await openNetworkPicker({
+    api: worker,
+    supportedChainIds: [mainnet.id, avalanche.id],
+  });
+  const prompt = watchNetworkPicker("Confirm in wallet");
+  try {
+    await dialog.getByTestId(`wallet-chain-${avalanche.id}`).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect
+      .element(app.getByRole("button", { name: "Avalanche", exact: true }))
+      .toBeVisible();
+    expect(prompt.seen()).toBe(false);
+  } finally {
+    prompt.stop();
+  }
+});
+
+it("spins on the chosen network at once, asks to confirm in the wallet after a moment and closes once the wallet is on it", async ({
+  worker,
+}) => {
+  setup(worker);
+  // The wallet switches without its request ever answering.
+  const switchChain = vi.fn((_chainId: number) => new Promise<void>(() => {}));
+  const externalProviders = {
+    type: "generic",
+    currentAddress: "0xB6c5273e79E2aDD234EBC07d87F3824e0f94B2F7",
+    supportedChainIds: [mainnet.id, avalanche.id],
+    provider: {
+      switchChain,
+      signMessage: async () =>
+        ({ type: "success", signature: "signature" }) as const,
+      sendTransaction: async () =>
+        ({ type: "success", txHash: "hash" }) as const,
+    },
+  } satisfies WidgetConfig["externalProviders"];
+  const app = await mountWidget({ externalProviders });
+  await app.getByRole("button", { name: "Ethereum", exact: true }).click();
+  const dialog = page.getByTestId("wallet-chain-dialog");
+  const row = dialog.getByTestId(`wallet-chain-${avalanche.id}`);
+  await expect.element(row).toBeVisible();
+  const height = row.element().getBoundingClientRect().height;
+
+  await row.click();
+  await expect.element(row).toHaveAttribute("aria-busy", "true");
+  await expect
+    .element(row.getByRole("status"))
+    .toHaveTextContent("Confirm in wallet");
+  // The spinner and the prompt sit at the row's end: it keeps its height.
+  expect(row.element().getBoundingClientRect().height).toBe(height);
+  await expect.poll(() => switchChain).toHaveBeenCalledWith(avalanche.id);
+
+  await app.update({
+    externalProviders: { ...externalProviders, currentChain: avalanche.id },
+  });
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect
+    .element(app.getByRole("button", { name: "Avalanche", exact: true }))
+    .toBeVisible();
 });
 
 it("keeps the header wallet summary mounted while switching networks", async ({

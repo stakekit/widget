@@ -176,7 +176,12 @@ export const Tabs = <M, const T extends string, R = never>(
      * account. From the `md` container size they keep the row and the tabs
      * scroll; narrower, the controls wrap under the tabs. Under the
      * `outlined` surface style with an underline, the rule runs under the
-     * whole row and the selected tab's underline sits on it.
+     * whole row and the selected tab's underline sits on it. Set at all,
+     * even to nothing (`null` or `false`) while controls have yet to show,
+     * the tabs keep the width they take beside controls, so a pill track
+     * hugs its tabs from the first render rather than spanning the row
+     * until the controls come; nothing takes no room and leaves no row.
+     * Unset, the tabs stand alone and a pill track spans the row.
      */
     trailing?: View.Input<M, R>;
   }>

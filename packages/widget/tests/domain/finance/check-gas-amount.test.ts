@@ -17,14 +17,14 @@ const gasTokenBalance = Schema.decodeSync(TokenBalance)({
 });
 
 describe("gas balance warning", () => {
-  it("warns when the decoded gas-token balance is absent or insufficient", () => {
+  it("distinguishes a missing balance from a known shortfall", () => {
     expect(
       checkGasAmount({
         gasEstimate: new BigNumber("0.1"),
         gasTokenBalance: undefined,
         isStake: false,
       })
-    ).toBe(true);
+    ).toBeNull();
     expect(
       checkGasAmount({
         gasEstimate: new BigNumber("1.1"),

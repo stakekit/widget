@@ -714,5 +714,31 @@ export const SelectSheetCases = sheetCases({
         ],
       }),
   },
+  endStatus: {
+    open: true,
+    view: (h, state) =>
+      SelectSheet(h, {
+        ...shared(state),
+        density: "condensed",
+        title: "Switch networks",
+        listLabel: "Networks",
+        search: search(state, "Search networks"),
+        onSelect: chose,
+        options: [
+          {
+            id: "polygon",
+            title: "Polygon",
+            endStatus: { busy: true, label: "Confirm in wallet" },
+          },
+          {
+            id: "base",
+            title: "Base",
+            endStatus: { label: "Couldn't switch. Try again", tone: "danger" },
+          },
+          { id: "arbitrum", title: "Arbitrum", endStatus: { busy: true } },
+          { id: "optimism", title: "Optimism" },
+        ],
+      }),
+  },
   sortedYields: { open: true, view: sortedYields },
 });

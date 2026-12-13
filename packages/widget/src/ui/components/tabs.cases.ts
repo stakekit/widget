@@ -28,7 +28,7 @@ const tabList = (
   h: Html.H<Changed<Page>>,
   value: Page,
   set: (value: Page) => Changed<Page>,
-  trailing?: boolean,
+  trailing?: "badge" | "none",
   transitionContent = false
 ) =>
   Tabs(h, {
@@ -38,7 +38,10 @@ const tabList = (
     label: "Sections",
     transitionContent,
     content: Text(h).children(`The ${value} page`),
-    trailing: trailing === true && Badge(h, { label: "Ethereum" }),
+    trailing:
+      trailing === undefined
+        ? undefined
+        : trailing === "badge" && Badge(h, { label: "Ethereum" }),
   });
 
 export const TabsCases = controlledCases("Tabs", Schema.Literals(pages), {
@@ -48,26 +51,32 @@ export const TabsCases = controlledCases("Tabs", Schema.Literals(pages), {
   },
   transitioningPanel: {
     initial: "earn",
-    view: (h, value, set) => tabList(h, value, set, false, true),
+    view: (h, value, set) => tabList(h, value, set, undefined, true),
   },
   underlineFullRowRule: {
     initial: "positions",
     view: (h, value, set) =>
-      InSurfaceStyle(h, "outlined").children(tabList(h, value, set, true)),
+      InSurfaceStyle(h, "outlined").children(tabList(h, value, set, "badge")),
   },
   withControls: {
     initial: "earn",
-    view: (h, value, set) => tabList(h, value, set, true),
+    view: (h, value, set) => tabList(h, value, set, "badge"),
   },
   pill: {
     initial: "activity",
     view: (h, value, set) =>
       InTabsIndicator(h, "pill").children(tabList(h, value, set)),
   },
+  // Controls yet to show: the pill track hugs its tabs as beside them.
+  pillAwaitingControls: {
+    initial: "activity",
+    view: (h, value, set) =>
+      InTabsIndicator(h, "pill").children(tabList(h, value, set, "none")),
+  },
   tint: {
     initial: "earn",
     view: (h, value, set) =>
-      InTabsIndicator(h, "tint").children(tabList(h, value, set, true)),
+      InTabsIndicator(h, "tint").children(tabList(h, value, set, "badge")),
   },
   scrollsAcross: {
     initial: "activity",

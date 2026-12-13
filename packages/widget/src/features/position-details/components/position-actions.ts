@@ -38,7 +38,6 @@ import { PageIntentKey } from "../../widget-shell/index.ts";
 import { EntryAmountPanel } from "../../yield-entry/views.ts";
 import { getYieldTypeLabels } from "../../yield-presentation/index.ts";
 import {
-  getLeadingPendingAction,
   type PositionDetailsAmountAction,
   resolvePositionDetailsAmountActions,
 } from "../model/hub.ts";
@@ -574,8 +573,6 @@ const positionActionsView = (h: H, current: Current) => {
     model.chosen !== null && actions.includes(model.chosen)
       ? model.chosen
       : actions[0];
-  const ctaVariant =
-    getLeadingPendingAction(offers) === null ? "primary" : "secondary";
   const labels: Record<PositionDetailsAmountAction, string> = {
     enter: getYieldTypeLabels(integration, t).cta,
     exit: t(
@@ -588,7 +585,6 @@ const positionActionsView = (h: H, current: Current) => {
     integration,
     translator,
     configuration,
-    ctaVariant,
     notice: gate.notice,
   };
   const form = Stack(h, { gap: 12, grow: true }).children(

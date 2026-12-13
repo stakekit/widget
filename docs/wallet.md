@@ -141,7 +141,10 @@ or `Recovery`), not instructions to switch or add a Ledger account.
   can still switch back through its connector, but cannot add an account.
   Only one selection runs at a time. Pending and failed selections belong
   to the current wallet and clear when the initiating dialog or surface
-  closes.
+  closes. The chosen row shows progress immediately and asks for wallet
+  confirmation after 400 ms. The header picker closes when the wallet
+  reports the requested network. If switching fails, select the row again
+  to retry.
 - **Borrow recovery.** Borrow narrows the choices to Borrow Networks and
   puts `initialChain` first if eligible. With one switchable network, the
   button requests it directly; with several, it opens a picker. Both use

@@ -11,7 +11,9 @@ import { radius } from "../tokens/radius.stylex.ts";
 import {
   avatarSize,
   controlHeight,
+  pickerTriggerHeight,
   skeletonHeight,
+  skeletonPillWidth,
 } from "../tokens/size.stylex.ts";
 import { fontSize, lineHeight } from "../tokens/typography.stylex.ts";
 
@@ -43,6 +45,15 @@ export type SkeletonOptions =
       /** An avatar at an avatar size. */
       shape: "circle";
       size?: keyof typeof circleStyles;
+    }
+  | {
+      /**
+       * A header pill, such as a wallet's network or account, that has yet
+       * to show: as tall and as round as a `PickerTrigger` beside tabs, so the
+       * row keeps its height and place, with a fixed width (`skeletonPillWidth`).
+       */
+      shape: "pill";
+      width?: keyof typeof pillWidthStyles;
     };
 
 /**
@@ -68,6 +79,10 @@ export const Skeleton = <M>(h: Html.H<M>, options: SkeletonOptions) =>
         options.shape === "circle" && [
           styles.circle,
           circleStyles[options.size ?? "md"],
+        ],
+        options.shape === "pill" && [
+          styles.pill,
+          pillWidthStyles[options.width ?? "md"],
         ],
       ])
     );
@@ -105,6 +120,12 @@ const styles = stylex.create({
   // The fill covers the role's glyph height, centered in its line height.
   line: { borderRadius: radius.badge },
   circle: { borderRadius: radius.pill },
+  pill: { borderRadius: radius.pillControl, height: pickerTriggerHeight.tabs },
+});
+
+const pillWidthStyles = stylex.create({
+  sm: { width: skeletonPillWidth.sm },
+  md: { width: skeletonPillWidth.md },
 });
 
 const widthStyles = stylex.create({

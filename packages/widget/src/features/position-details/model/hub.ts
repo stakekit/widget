@@ -31,8 +31,7 @@ export const resolvePositionDetailsAmountActions = ({
  * position requires, such as a withdrawal that is ready, a required
  * Redelegation only when nothing else is required (as the position's
  * callout ranks them), else its first claim of rewards. Optional actions and
- * an Instant Exit under way never lead. The leading action's card is the
- * page's primary action.
+ * an Instant Exit under way never lead.
  */
 export const getLeadingPendingAction = <
   A extends {

@@ -158,16 +158,20 @@ One look per concept:
   ready or rewards to claim, tints in the accent and its leading button
   fills; an action the position needs because something is wrong, such as
   moving off a jailed validator, tints in `warning` instead and says why.
-  The screen's own call to action (Unstake) then steps down to secondary,
-  so one fill leads. A figure paid out to the user reads in `success`.
+  The selected amount form keeps its own primary button (such as Withdraw
+  or Supply), even with a leading action card. A figure paid out to the
+  user reads in `success`.
 - **Loading.** Give a group of controls that become usable together one
   `LoadingRegion`. Reserve its space immediately; show its placeholder after
   200 ms, keep it visible for at least 250 ms, then fade in the group once.
   Key it by what the user is waiting for, not by request or loading state.
   Keep usable results during a refresh of the same selection. A chart, picker
   or paginated list can signal a refresh after 500 ms without hiding its data.
-  Buttons disable immediately; only the spinner waits. Wallet prompts and
-  transaction steps give feedback immediately. The initial mount uses `StandIn`.
+  Buttons disable immediately; only the spinner waits. Transaction steps
+  give feedback immediately. In the network picker, a spinner appears at
+  the end of the chosen row immediately, with “Confirm in wallet” after
+  400 ms if still pending. Neither changes the row height. The initial
+  mount uses `StandIn`.
 - **Pane navigation.** In a Dashboard split, only the pane changing page
   fades out and back in (`PaneTransition`), also when stacked. Its first
   appearance belongs to the parent page. The other pane stays interactive
@@ -511,7 +515,9 @@ and sets figures too.
   of shrinking the Widget; a taller page grows the frame, which scrolls with
   the host page, its call-to-action at the page's foot. Its header
   row (back, wallet controls, disconnect) leaves no band when it has nothing
-  to show.
+  to show. The Dashboard's pill track hugs its tabs from the first render.
+  While the wallet starts, pill `Skeleton`s hold the visible selectors'
+  places, at the same height as the controls they replace.
   `Tabs` scroll across where they do not fit, fading the hidden end, with an
   underline rule the full width of the row; tabs, chips and the header's
   pills are at least 44px to a coarse pointer. While a page loads what its

@@ -107,10 +107,11 @@ describe("Position details actions", () => {
     await app.unmount();
   });
 
-  it("settles the exit's network fee without an amount, then estimates a typed one", async ({
+  it("keeps both amount actions primary alongside Claim and estimates each fee as the amount changes", async ({
     worker,
   }) => {
     const { account, customConnectors, yieldId, setUrl } = await setup(worker, {
+      claimableRewards: true,
       editableAmounts: true,
     });
     setUrl({
@@ -120,10 +121,23 @@ describe("Position details actions", () => {
     });
 
     const app = await mountWidget(
-      { layout: "dashboard" },
+      {
+        layout: "dashboard",
+        appearance: {
+          colorScheme: "light",
+          colors: { light: { accent: "#0E7C66" } },
+        },
+      },
       { wallets: customConnectors }
     );
 
+    const expectPrimary = async (name: string) => {
+      const button = app.getByRole("button", { name, exact: true });
+      await expect
+        .element(button)
+        .toHaveStyle({ backgroundColor: "rgb(14, 124, 102)" });
+    };
+    await expectPrimary("Claim");
     const tabs = app.getByRole("tablist", { name: "Position actions" });
     const withdraw = tabs.getByRole("tab", { name: "Withdraw", exact: true });
     await expect.element(withdraw).toHaveAttribute("aria-selected", "true");
@@ -139,6 +153,7 @@ describe("Position details actions", () => {
     // A one-token change would disappear if both balances read "1M".
     const exitImpact = app.getByText("1,000,251 → 1,000,250 USDA");
     await expect.element(exitImpact).toBeVisible();
+    await expectPrimary("Withdraw");
 
     // Back to no amount, the line settles again.
     await userEvent.clear(amount);
@@ -156,6 +171,7 @@ describe("Position details actions", () => {
     await expect
       .element(app.getByText("1,000,251 → 1,000,252 USDA"))
       .toBeVisible();
+    await expectPrimary("Deposit");
 
     await app.unmount();
   });

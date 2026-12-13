@@ -17,6 +17,7 @@ import { Spinner } from "../components/spinner.ts";
 import { Tooltip, TooltipGroup } from "../components/tooltip.ts";
 import { VirtualList } from "../components/virtual-list.ts";
 import { Stack } from "../primitives/stack.ts";
+import { Text } from "../primitives/text.ts";
 import { VisuallyHidden } from "../primitives/visually-hidden.ts";
 import { sx } from "../sx.ts";
 import { listRowHeight } from "../tokens/size.stylex.ts";
@@ -64,6 +65,19 @@ export type SelectSheetOption<M> = Readonly<{
    * and the keys' active option's buttons are the list's one tab stop.
    */
   details?: ListRowOptions<M>["details"];
+  /**
+   * A state at the option's end, such as a wallet confirming the choice or
+   * failing to: the title truncates first, so the row keeps its height.
+   * `busy` reads the option as busy and turns a spinner after the label,
+   * which is announced as it appears.
+   */
+  endStatus?:
+    | Readonly<{
+        label?: string | undefined;
+        tone?: "muted" | "danger";
+        busy?: boolean;
+      }>
+    | undefined;
   disabled?: boolean;
   /** Renders as the option row's `data-testid`. */
   testId?: string | undefined;
@@ -554,6 +568,17 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
                   decorative: true,
                 })),
           badges: badgesOf(h, `${key}:${option.id}`, option.badges, hintShown),
+          trailing:
+            option.endStatus?.label === undefined
+              ? undefined
+              : Text(h, {
+                  variant: "caption",
+                  weight: "medium",
+                  tone: option.endStatus.tone ?? "muted",
+                })
+                  .attr("role", "status")
+                  .children(option.endStatus.label),
+          busy: option.endStatus?.busy === true,
         });
         const listOptions = {
           key: `${key}:list`,

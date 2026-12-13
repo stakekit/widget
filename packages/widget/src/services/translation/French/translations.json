@@ -286,6 +286,7 @@
     "copied": "Copié !",
     "confirm": "Confirmer dans le portefeuille",
     "confirm_error": "Erreur de changement de réseau",
+    "switch_failed": "Changement impossible. Réessayez",
     "wrong_network": "Mauvais réseau détecté, changez ou déconnectez-vous pour continuer.",
     "connect_wallet": "Connectez un portefeuille",
     "ecosystems": "Écosystèmes",

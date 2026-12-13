@@ -390,6 +390,15 @@ effect on the position before submission. Charts distinguish missing history
 from a failed request. Amounts pasted in another number format are accepted
 only when the decimal separator is clear.
 
+On a position, Withdraw and Supply keep the accent color even when rewards
+are ready to claim. Review puts warnings above the terms and risk links.
+If the gas balance is unknown, users can retry the check without blocking
+confirmation. Only a known shortfall changes Confirm to **Confirm anyway**.
+
+Dashboard tabs keep their size as wallet controls load. The network picker
+shows progress on the selected row and closes when the wallet switches.
+Fast switches skip the wallet confirmation prompt in the picker.
+
 ## Development
 
 This repository uses the pnpm version pinned by mise:

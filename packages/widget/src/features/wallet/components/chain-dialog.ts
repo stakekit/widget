@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema, Stream, Predicate } from "effect";
+import { Duration, Effect, Layer, Schema, Stream, Predicate } from "effect";
 import {
   Command,
   Component,
@@ -44,10 +44,63 @@ const ChainSchema = opaque(
     Predicate.isObjectOrArray(value) && "id" in value
 );
 
+/** How long a switch runs before its row asks to confirm it in the wallet. */
+const confirmPromptDelay = Duration.millis(400);
+
+const ConfirmPromptMessage = UiSchema.TaggedEnum({
+  ChangedPending: {},
+  OutlivedDelay: { chainId: Schema.Number },
+});
+
+/**
+ * Whether the pending switch has run long enough to ask for the wallet's
+ * confirmation, so a switch the wallet makes at once never shows it; each
+ * switch waits again. Headless: `chainSheet` draws it.
+ */
+const ConfirmPrompt = Html.component({
+  name: "ConfirmPrompt",
+  props: Schema.Struct({ pendingChainId: Schema.UndefinedOr(Schema.Number) }),
+  model: Schema.Struct({ promptedChainId: Schema.UndefinedOr(Schema.Number) }),
+  message: ConfirmPromptMessage,
+}).make({
+  init: () => ({ promptedChainId: undefined }),
+  onPropsChange: (props, previous) =>
+    props.pendingChainId === previous.pendingChainId
+      ? undefined
+      : ConfirmPromptMessage.ChangedPending(),
+  update: {
+    ChangedPending: ($) => $.evolve({ promptedChainId: undefined }),
+    OutlivedDelay: ($, { chainId }) =>
+      chainId === $.props.pendingChainId
+        ? $.evolve({ promptedChainId: chainId })
+        : $.model,
+  },
+  subscriptions: ({ props, model }) =>
+    props.pendingChainId === undefined || model.promptedChainId !== undefined
+      ? []
+      : [
+          Subscription.make("delay", props.pendingChainId, (chainId) =>
+            Stream.fromEffect(
+              Effect.sleep(confirmPromptDelay).pipe(
+                Effect.as(ConfirmPromptMessage.OutlivedDelay({ chainId }))
+              )
+            )
+          ),
+        ],
+  parts: ({ props }, model) => ({
+    prompted:
+      props.pendingChainId !== undefined &&
+      model.promptedChainId === props.pendingChainId,
+  }),
+});
+
 /**
  * The network picker (spec §6): the connected network, then the networks
  * and the testnets, filtered by name. It stays open while a chosen network
- * is confirmed in the wallet; choosing the connected one asks to close it.
+ * is confirmed in the wallet: its row turns a spinner at once, and asks to
+ * confirm in the wallet only once the switch outlasts `confirmPromptDelay`.
+ * A failed switch stays marked on its row until the row is chosen again,
+ * which retries it. Choosing the connected network asks to close the picker.
  */
 const chainSheet = <M>(
   h: Html.H<M>,
@@ -70,29 +123,28 @@ const chainSheet = <M>(
   }>
 ) => {
   const { t } = options.translator;
-  const { currentChainId, selection } = options;
+  const {
+    currentChainId,
+    selection: { pendingChainId, failedChainId },
+  } = options;
   const groupLabels = {
     Current: t("chain_modal.groups.current"),
     Networks: t("chain_modal.groups.networks"),
     Testnets: t("chain_modal.groups.testnets"),
   } as const;
-  const option = (chain: Chain) => {
+  const option = (chain: Chain, prompted: boolean) => {
     const selected = currentChainId === chain.id;
-    const failed = !selected && selection.failedChainId === chain.id;
-    const pending = !selected && selection.pendingChainId === chain.id;
-    const badge = (() => {
-      if (failed) {
+    const endStatus = (() => {
+      if (pendingChainId === chain.id) {
         return {
-          label: t("wallet_modal.confirm_error"),
-          tone: "danger",
-          announce: true,
-        } as const;
+          busy: true,
+          label: prompted ? t("wallet_modal.confirm") : undefined,
+        };
       }
-      if (pending) {
+      if (failedChainId === chain.id) {
         return {
-          label: t("wallet_modal.confirm"),
-          tone: "warning",
-          announce: true,
+          label: t("wallet_modal.switch_failed"),
+          tone: "danger",
         } as const;
       }
       return undefined;
@@ -110,49 +162,55 @@ const chainSheet = <M>(
           size: "sm",
         },
       }),
-      badges: badge === undefined ? undefined : [badge],
+      endStatus,
       subtitle:
-        options.accountRequired?.has(chain.id) && !selected && !badge
+        options.accountRequired?.has(chain.id) && !selected
           ? t("chain_modal.disabled_chain_info")
           : undefined,
     };
   };
-  return SelectSheet(h, {
-    key: "wallet-chain-dialog",
-    open: options.open,
-    onClose: options.onClose,
-    density: "condensed",
-    ...(options.suspended === undefined
-      ? {}
-      : { suspended: options.suspended }),
-    testIds: { container: "wallet-chain-dialog" },
-    title: t("wallet_modal.network"),
-    closeLabel: t("wallet_modal.close"),
-    listLabel: t("wallet_modal.network"),
-    ...(options.notice === undefined ? {} : { notice: options.notice }),
-    search: {
-      value: options.query,
-      onChange: options.onQuery,
-      label: t("chain_modal.search"),
-      placeholder: t("chain_modal.search"),
-      clearLabel: t("shared.clear_search"),
-    },
-    empty: { title: t("chain_modal.no_results") },
-    groups: networkPickerGroups({
-      chains: options.chains,
-      currentChainId,
-      query: options.query,
-    }).map((group) => ({
-      key: group.kind,
-      label: groupLabels[group.kind],
-      options: group.chains.map(option),
-    })),
-    selectedId: currentChainId === null ? undefined : String(currentChainId),
-    onSelect: (id) => options.onSelect(Number(id)),
-    footer:
-      options.footer === undefined
-        ? undefined
-        : [{ ...options.footer, variant: "secondary" }],
+  return ConfirmPrompt(h, {
+    key: "wallet-chain-confirm",
+    props: { pendingChainId },
+    view: ({ prompted }) =>
+      SelectSheet(h, {
+        key: "wallet-chain-dialog",
+        open: options.open,
+        onClose: options.onClose,
+        density: "condensed",
+        ...(options.suspended === undefined
+          ? {}
+          : { suspended: options.suspended }),
+        testIds: { container: "wallet-chain-dialog" },
+        title: t("wallet_modal.network"),
+        closeLabel: t("wallet_modal.close"),
+        listLabel: t("wallet_modal.network"),
+        ...(options.notice === undefined ? {} : { notice: options.notice }),
+        search: {
+          value: options.query,
+          onChange: options.onQuery,
+          label: t("chain_modal.search"),
+          placeholder: t("chain_modal.search"),
+          clearLabel: t("shared.clear_search"),
+        },
+        empty: { title: t("chain_modal.no_results") },
+        groups: networkPickerGroups({
+          chains: options.chains,
+          currentChainId,
+          query: options.query,
+        }).map((group) => ({
+          key: group.kind,
+          label: groupLabels[group.kind],
+          options: group.chains.map((chain) => option(chain, prompted)),
+        })),
+        selectedId:
+          currentChainId === null ? undefined : String(currentChainId),
+        onSelect: (id) => options.onSelect(Number(id)),
+        footer:
+          options.footer === undefined
+            ? undefined
+            : [{ ...options.footer, variant: "secondary" }],
+      }),
   });
 };
 
