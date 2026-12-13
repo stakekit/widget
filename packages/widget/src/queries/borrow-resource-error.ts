@@ -45,6 +45,6 @@ export const borrowRead =
       Effect.catchTags({
         BorrowFeatureDisabled: () => Effect.succeed(whenDisabled),
         MissingBorrowApiConfig: ({ message }) =>
-          Effect.fail(new MissingBorrowApiConfig({ message })),
+          Effect.fail(MissingBorrowApiConfig.make({ message })),
       })
     );

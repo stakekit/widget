@@ -4,6 +4,7 @@ import { mainnet } from "viem/chains";
 
 import { getProtocolChainIdentity } from "../../../../domain/wallet/network.ts";
 import { config } from "../../../../shared/config/widget-defaults.ts";
+import { compositeKey } from "../../../../shared/lib/composite-key.ts";
 import {
   walletConnectStorage,
   walletConnectStoragePrefixes,
@@ -72,16 +73,15 @@ const evmProviderKey = ({
   chains,
   rpcMap,
 }: EvmProviderOptions) =>
-  JSON.stringify([
+  compositeKey([
     storagePrefix,
     projectId,
-    metadata && [
-      metadata.name,
-      metadata.description,
-      metadata.url,
-      metadata.icons,
-    ],
-    chains.toSorted((a, b) => a - b).map((chain) => [chain, rpcMap[chain]]),
+    metadata
+      ? [metadata.name, metadata.description, metadata.url, metadata.icons]
+      : null,
+    chains
+      .toSorted((a, b) => a - b)
+      .map((chain) => [chain, rpcMap[chain] ?? null]),
   ]);
 
 /**

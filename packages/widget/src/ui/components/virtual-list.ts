@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { Effect, Queue, Schema, Stream } from "effect";
+import { Effect, Equal, Queue, Schema, Stream } from "effect";
 import { Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { VirtualList as KitVirtualList, VirtualListProps } from "effect/ui/kit";
@@ -142,7 +142,7 @@ const PlaceRowActions = Mount.makeStream(
           const region = layer.parentElement ?? layer;
           const list =
             region.querySelector<HTMLElement>('[role="listbox"]') ?? layer;
-          let last = "";
+          let last: RowActionPlaces | undefined;
           const place = () => {
             const origin = layer.getBoundingClientRect();
             // The region's size on screen over its own: an ancestor's scale.
@@ -170,9 +170,8 @@ const PlaceRowActions = Mount.makeStream(
                 };
               }
             );
-            const next = JSON.stringify(places);
-            if (next === last) return;
-            last = next;
+            if (Equal.equals(places, last)) return;
+            last = places;
             Queue.offerUnsafe(queue, places);
           };
           const resizes = new ResizeObserver(place);

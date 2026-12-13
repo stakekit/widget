@@ -4,6 +4,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import {
   completed,
+  decodeWalletConnectValue,
   ownsWalletConnectKey,
   settled,
   wagmiStorageKey,
@@ -27,13 +28,9 @@ const sessionsKey = (prefix: string) => `wc@2:client:0.3:${prefix}:session`;
 const holdsNoSession = (stored: unknown) => {
   if (stored === undefined) return true;
   if (typeof stored !== "string") return false;
-  try {
-    const sessions: unknown = JSON.parse(stored);
-    return Array.isArray(sessions) && sessions.length === 0;
-  } catch {
-    // Unreadable sessions may be live ones: keep them.
-    return false;
-  }
+  // Unreadable sessions may be live ones: keep them.
+  const sessions = decodeWalletConnectValue(stored);
+  return Array.isArray(sessions) && sessions.length === 0;
 };
 
 /**

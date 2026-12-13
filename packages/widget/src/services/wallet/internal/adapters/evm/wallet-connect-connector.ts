@@ -410,6 +410,7 @@ export const walletConnectConnector = (
         }) => void = () => {};
         // A Promise constructor: `Promise.withResolvers` is above the browser
         // floor (Safari 17.4, Chrome 119).
+        // @effect-diagnostics-next-line newPromise:off
         const changed = new Promise<void>((resolve) => {
           listener = (change) => {
             if (change.chainId === chainId) {

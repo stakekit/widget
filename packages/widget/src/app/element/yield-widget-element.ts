@@ -536,7 +536,12 @@ export class YieldWidgetElement extends ElementBase {
           });
           return unavailableNotice(h, standaloneTranslator());
         },
-      }).pipe(Effect.provide(services), Scope.provide(scope))
+      }).pipe(
+        // The element is the application entry point for this mount.
+        // @effect-diagnostics-next-line strictEffectProvide:off
+        Effect.provide(services),
+        Scope.provide(scope)
+      )
     );
     this.#mounted = { scope, root };
   }

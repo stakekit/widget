@@ -55,6 +55,10 @@ export class TrackEvent extends Command.Service<TrackEvent>()(
 export const trackEvent = (...args: TrackEventArgs) =>
   TrackEvent.make({ detail: trackEventDetail(...args) }).pipe(Command.asNoop);
 
+const encodePageProperties = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Unknown)
+);
+
 /**
  * A page component's page view (spec §7): reported once while the page shows
  * the same `page` and properties. A page that re-renders reports nothing
@@ -64,7 +68,7 @@ export const trackEvent = (...args: TrackEventArgs) =>
 export const trackPage = (
   ...args: TrackPageArgs
 ): Subscription.Subscription<never, TrackingService> =>
-  trackPageOf(JSON.stringify(args[1] ?? null), ...args);
+  trackPageOf(encodePageProperties(args[1] ?? null), ...args);
 
 /**
  * A page view reported once per `subject`, such as the yield a position's

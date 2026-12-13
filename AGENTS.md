@@ -42,10 +42,9 @@ Run pnpm through the version pinned by mise: `mise exec -- pnpm ...`. Root
 - `pnpm --filter @stakekit/widget lint` — one pass of oxlint and type checking
   on the Effect-patched tsrs (`effect-tsgo --tsrs-lint oxlint --type-check`):
   the type-aware rules, StyleX's rules on `src/ui`, the widget's rule plugins in
-  `scripts/oxlint/`, and TypeScript diagnostics from `tsconfig.json`,
-  oxlint-ignored files included. The pinned `@effect/tsgo` skips Effect
-  plugin diagnostics in this mode. `lint:fix` applies oxlint's
-  fixes. Keep every TypeScript file in a package tsconfig: a file outside one is
+  `scripts/oxlint/`, and TypeScript and Effect diagnostics from `tsconfig.json`,
+  oxlint-ignored files included. `lint:fix` applies oxlint's fixes.
+  Keep every TypeScript file in a package tsconfig: a file outside one is
   linted but not type-checked.
 - `pnpm format` — formats the repository with oxfmt (`.oxfmtrc.json`), imports
   sorted; `pnpm lint:format` checks it.

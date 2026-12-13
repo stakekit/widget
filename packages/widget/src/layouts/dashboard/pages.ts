@@ -154,12 +154,11 @@ const dashboardEarnPage = (
 const dashboardActivityPage = (
   { h, pageOptions, owner }: PageContext,
   route: DashboardRoute
-) => {
-  return DashboardActivityPage(h, {
+) =>
+  DashboardActivityPage(h, {
     ...pageOptions("activity", "activity.loading"),
     props: { action: activityActionOf(route), owner, trail: "tabs.activity" },
   });
-};
 
 export const drawDashboardPage = (
   h: Html.H<DashboardMessage>,

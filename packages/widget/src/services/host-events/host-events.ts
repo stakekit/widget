@@ -32,7 +32,7 @@ export class HostEvents extends Context.Service<
       detail: HostEventDetails[K]
     ) => Effect.Effect<void>;
   }
->()("@stakekit/widget/services/host-events/HostEvents") {
+>()("@stakekit/widget/services/host-events/host-events/HostEvents") {
   /** Dispatches on `target`, the element of this Widget Instance. */
   static layer(target: EventTarget): Layer.Layer<HostEvents> {
     return Layer.succeed(

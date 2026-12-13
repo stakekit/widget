@@ -3,7 +3,7 @@ import { Route, Router } from "effect/ui";
 
 /** The window of the element's document, which may be an iframe's. */
 export class HostWindow extends Context.Service<HostWindow, Window>()(
-  "@stakekit/widget/services/navigation/HostWindow"
+  "@stakekit/widget/services/navigation/router/HostWindow"
 ) {}
 
 /** Asks the browser to confirm leaving the page, as a held block does. */

@@ -192,6 +192,8 @@ const createTonConnector = (
             connecting = true;
             try {
               await tonconnectUI.openModal();
+              // Bridge TonConnect's status callbacks to wagmi's connect promise.
+              // @effect-diagnostics-next-line newPromise:off
               return await new Promise<Wallet>((resolve, reject) => {
                 deferred = { resolve, reject };
               });

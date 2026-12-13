@@ -343,37 +343,33 @@ const ChainModalNoDeps = Html.component({
     },
     CancelledLeave: ($) => $.evolve({ held: null }),
   },
-  subscriptions: ({ model: { chain } }) => {
-    return [
-      Subscription.make(
-        "open",
-        Stream.unwrap(
-          WalletModal.useSync((modal) => modal.chainOpen.changes)
-        ).pipe(Stream.map((open) => ChainModalMessage.ChangedOpen({ open })))
-      ),
-      leaveGuardedSubscription((guarded) =>
-        ChainModalMessage.ChangedLeaveGuarded({ guarded })
-      ),
-      Subscription.make(
-        "selection",
-        selectionStream.pipe(
-          Stream.map((selection) =>
-            ChainModalMessage.ChangedSelection({ selection })
-          )
+  subscriptions: ({ model: { chain } }) => [
+    Subscription.make(
+      "open",
+      Stream.unwrap(
+        WalletModal.useSync((modal) => modal.chainOpen.changes)
+      ).pipe(Stream.map((open) => ChainModalMessage.ChangedOpen({ open })))
+    ),
+    leaveGuardedSubscription((guarded) =>
+      ChainModalMessage.ChangedLeaveGuarded({ guarded })
+    ),
+    Subscription.make(
+      "selection",
+      selectionStream.pipe(
+        Stream.map((selection) =>
+          ChainModalMessage.ChangedSelection({ selection })
+        )
+      )
+    ),
+    chain !== null &&
+      Subscription.make("icon", chain.id, (chainId) =>
+        Stream.fromEffect(
+          resolveWalletIcon(walletChainIcon(chain).iconUrl)
+        ).pipe(
+          Stream.map((src) => ChainModalMessage.ResolvedIcon({ chainId, src }))
         )
       ),
-      chain !== null &&
-        Subscription.make("icon", chain.id, (chainId) =>
-          Stream.fromEffect(
-            resolveWalletIcon(walletChainIcon(chain).iconUrl)
-          ).pipe(
-            Stream.map((src) =>
-              ChainModalMessage.ResolvedIcon({ chainId, src })
-            )
-          )
-        ),
-    ];
-  },
+  ],
   view: (h, model) => {
     const { connection, choices } = h.reads.wallet;
     const { translator } = h.reads.instance;

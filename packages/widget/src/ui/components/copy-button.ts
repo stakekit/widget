@@ -21,12 +21,10 @@ const WriteClipboard = Command.make(
   "WriteClipboard",
   { args: { value: Schema.String } },
   ({ value }) =>
-    Effect.tryPromise(() => navigator.clipboard.writeText(value)).pipe(
-      Effect.match({
-        onSuccess: () => CopyMessage.Copied(),
-        onFailure: () => CopyMessage.FailedCopy(),
-      })
-    )
+    Effect.tryPromise({
+      try: () => navigator.clipboard.writeText(value),
+      catch: () => CopyMessage.FailedCopy(),
+    }).pipe(Effect.as(CopyMessage.Copied()), Effect.catch(Effect.succeed))
 );
 
 const ExpireCopied = Command.make(

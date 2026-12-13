@@ -24,6 +24,8 @@ export const defineYieldWidget = (): CustomElementConstructor => {
   }
   const other = versionOf(existing);
   if (existing !== YieldWidgetElement && other !== version) {
+    // This warns the host before a Widget Instance or its logger exists.
+    // @effect-diagnostics-next-line globalConsole:off
     console.warn(
       `<yield-widget> is already defined by version ${other}; version ${version} is not used.`
     );

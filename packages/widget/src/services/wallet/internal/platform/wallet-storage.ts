@@ -9,6 +9,7 @@
  */
 import { createStorage, noopStorage, type Storage } from "@wagmi/core";
 import type { IKeyValueStorage } from "@walletconnect/keyvaluestorage";
+import { Option, Schema } from "effect";
 
 import { config } from "../../../../shared/config/widget-defaults.ts";
 
@@ -119,12 +120,14 @@ export const walletConnectStore = "keyvaluestorage";
 // Plain Promise constructors: `Promise.withResolvers` (Safari 17.4, Chrome
 // 119) is above the browser floor.
 export const settled = <T>(request: IDBRequest<T>) =>
+  // @effect-diagnostics-next-line newPromise:off
   new Promise<T>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
 
 export const completed = (tx: IDBTransaction) =>
+  // @effect-diagnostics-next-line newPromise:off
   new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
@@ -136,15 +139,24 @@ export const completed = (tx: IDBTransaction) =>
 const normalizedKey = (key: string) =>
   key.replaceAll(/[/\\:]+/g, ":").replaceAll(/^:|:$/g, "");
 
+const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
+
 // As the SDK's storage: a stored string reads back as the JSON it holds, or
 // as itself when it holds none.
-const decoded = (value: unknown): unknown => {
-  if (typeof value !== "string") return value;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
+export const decodeWalletConnectValue = (value: unknown): unknown =>
+  typeof value === "string"
+    ? Option.getOrElse(decodeJson(value), () => value)
+    : value;
+
+// The SDK stores strings verbatim, bigints as `<digits>n` in JSON, and
+// values without a JSON representation as the empty string.
+const encodeWalletConnectValue = (value: unknown) => {
+  if (typeof value === "string") return value;
+  // @effect-diagnostics-next-line globalJson:off
+  const json = JSON.stringify(value, (_, field: unknown) =>
+    typeof field === "bigint" ? `${field}n` : field
+  );
+  return json ?? "";
 };
 
 /**
@@ -198,7 +210,7 @@ const makeWalletConnectDatabaseStorage = (): IKeyValueStorage => {
       return keys.flatMap((key, index): Array<[string, T]> =>
         typeof key === "string"
           ? // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK names the type each of its stores reads
-            [[key, decoded(values[index]) as T]]
+            [[key, decodeWalletConnectValue(values[index]) as T]]
           : []
       );
     },
@@ -207,17 +219,10 @@ const makeWalletConnectDatabaseStorage = (): IKeyValueStorage => {
         store.get(normalizedKey(key))
       );
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK names the type each of its stores reads
-      return value === undefined ? undefined : (decoded(value) as T);
+      return decodeWalletConnectValue(value) as T | undefined;
     },
-    // As the SDK's storage: a string is stored as it is, anything else as
-    // JSON with each bigint as `<digits>n`.
     setItem: async (key, value) => {
-      const encoded =
-        typeof value === "string"
-          ? value
-          : (JSON.stringify(value, (_, field: unknown) =>
-              typeof field === "bigint" ? `${field}n` : field
-            ) ?? "");
+      const encoded = encodeWalletConnectValue(value);
       await run("readwrite", (store) => store.put(encoded, normalizedKey(key)));
     },
     removeItem: async (key) => {

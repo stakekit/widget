@@ -34,7 +34,9 @@ export class TransactionExecutions extends Context.Service<
     /** Retries the failed step of running Execution `id`; nothing otherwise. */
     readonly retry: (id: string) => Effect.Effect<void>;
   }
->()("@stakekit/widget/services/transaction-workflow/TransactionExecutions") {
+>()(
+  "@stakekit/widget/services/transaction-workflow/transaction-executions/TransactionExecutions"
+) {
   static readonly layer = Layer.effect(
     TransactionExecutions,
     Effect.gen(function* () {

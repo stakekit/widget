@@ -135,12 +135,14 @@ export const makeZamaSdk = Effect.gen(function* () {
   // Read-only, so wallet events never fire.
   const widgetRpcProvider = (chainId: ConfidentialChainId) =>
     wallet.getEvmClient(chainId).pipe(
-      Effect.mapError((cause) => new ZamaError({ cause, operation: "chain" })),
-      Effect.map((client): EIP1193Provider => ({
-        on: () => {},
-        removeListener: () => {},
-        request: client.request as EIP1193Provider["request"],
-      }))
+      Effect.mapBoth({
+        onFailure: (cause) => new ZamaError({ cause, operation: "chain" }),
+        onSuccess: (client): EIP1193Provider => ({
+          on: () => {},
+          removeListener: () => {},
+          request: client.request as EIP1193Provider["request"],
+        }),
+      })
     );
 
   const getChain = (zama: ZamaModules, chainId: ConfidentialChainId) =>

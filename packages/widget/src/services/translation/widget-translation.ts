@@ -231,7 +231,8 @@ const makeWidgetTranslation = Effect.fn("makeWidgetTranslation")(
     // Local resources are applied before the service is exposed; remote
     // error copy and later configurations follow in the background for the
     // life of the Widget Instance.
-    yield* applyConfig(settingsOf(yield* config.current));
+    const initialConfig = yield* config.current;
+    yield* applyConfig(settingsOf(initialConfig));
     yield* config.values.pipe(
       Stream.map(settingsOf),
       Stream.changesWith(
@@ -263,7 +264,9 @@ export class WidgetTranslation extends Context.Service<
     /** The current `Translator`, then one per change. */
     readonly translators: Stream.Stream<Translator>;
   }
->()("@stakekit/widget/services/translation/WidgetTranslation") {
+>()(
+  "@stakekit/widget/services/translation/widget-translation/WidgetTranslation"
+) {
   static readonly layerNoDeps = Layer.effect(
     WidgetTranslation,
     makeWidgetTranslation()

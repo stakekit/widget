@@ -15,7 +15,9 @@ export class ExternalNavigation extends Context.Service<
     /** Opens `url` in a new tab that cannot reach the widget's window. */
     readonly openTab: (url: string) => Effect.Effect<void>;
   }
->()("@stakekit/widget/services/navigation/ExternalNavigation") {
+>()(
+  "@stakekit/widget/services/navigation/external-navigation/ExternalNavigation"
+) {
   /** Navigates the element's document, or opens a tab from it. */
   static readonly layer = Layer.effect(
     ExternalNavigation,

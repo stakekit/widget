@@ -13,6 +13,11 @@
         "ignoreEffectSuggestionsInTscExitCode": false,
         "ignoreEffectWarningsInTscExitCode": false,
         "ignoreEffectErrorsInTscExitCode": false,
+        // The widget runs on Effect UI. Other experimental APIs still need review.
+        "allowedExperimentalApis": [
+          "effect/ui",
+          "@effect/ui-devtools/node/DevToolsVite#plugin"
+        ],
         // Rules on by default already fail `lint`; the default-off rules are
         // enforced in `src` (override below). These stay off everywhere:
         "diagnosticSeverity": {
@@ -85,6 +90,35 @@
                 "unsafeEffectTypeAssertion": "error",
                 "yieldInCallArgument": "error"
               }
+            }
+          },
+          {
+            // Promise interfaces imposed by wagmi, injected wallets, SDKs and
+            // IndexedDB. Keep asyncFunction enforced in the wallet service,
+            // drivers and the rest of the runtime.
+            "include": [
+              "src/services/wallet/internal/adapters/*/*-connector.ts",
+              "src/services/wallet/internal/adapters/config.ts",
+              "src/services/wallet/internal/adapters/cardano/cip30.ts",
+              "src/services/wallet/internal/adapters/cosmos/extension-wallet.ts",
+              "src/services/wallet/internal/adapters/cosmos/wallet-connect.ts",
+              "src/services/wallet/internal/adapters/evm/config.ts",
+              "src/services/wallet/internal/adapters/evm/injected-availability.ts",
+              "src/services/wallet/internal/adapters/evm/wallets.ts",
+              "src/services/wallet/internal/adapters/external-provider/index.ts",
+              "src/services/wallet/internal/adapters/substrate/extension-wallet.ts",
+              "src/services/wallet/internal/adapters/substrate/substrate-wallet-connect.ts",
+              "src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts",
+              "src/services/wallet/internal/platform/wagmi-operations.ts",
+              "src/services/wallet/internal/platform/wallet-connect-page-clients.ts",
+              "src/services/wallet/internal/platform/wallet-connect-presentation.ts",
+              "src/services/wallet/internal/platform/wallet-connect-protocol.ts",
+              "src/services/wallet/internal/platform/wallet-storage.ts",
+              "src/services/wallet/internal/runtime/solana-wallet-connect-adapter.ts",
+              "src/services/wallet/internal/runtime/wallet-storage-cleanup.ts"
+            ],
+            "options": {
+              "diagnosticSeverity": { "asyncFunction": "off" }
             }
           }
         ]

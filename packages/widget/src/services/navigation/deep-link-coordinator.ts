@@ -110,7 +110,9 @@ export class DeepLinkCoordinator extends Context.Service<
     ) => Stream.Stream<DeepLinkClaim<Target>>;
     readonly settle: (key: string, followed: boolean) => Effect.Effect<void>;
   }
->()("@stakekit/widget/services/navigation/DeepLinkCoordinator") {
+>()(
+  "@stakekit/widget/services/navigation/deep-link-coordinator/DeepLinkCoordinator"
+) {
   static readonly layer = Layer.effect(
     DeepLinkCoordinator,
     Effect.gen(function* () {

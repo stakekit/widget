@@ -162,8 +162,8 @@ export const entryProviders = (
   const providerSheet = (
     title: string,
     options: ReturnType<typeof providerOptions>
-  ) => {
-    return SelectSheet(h, {
+  ) =>
+    SelectSheet(h, {
       key: "provider-sheet",
       title,
       closeLabel: t("shared.close"),
@@ -182,7 +182,6 @@ export const entryProviders = (
       selectedId: options.selected ?? undefined,
       onSelect: (id) => Msg.SelectedProvider({ id }),
     });
-  };
 
   /** A validator's facts on one line, such as "0% commission · 76M POL staked". */
   const validatorMeta = (

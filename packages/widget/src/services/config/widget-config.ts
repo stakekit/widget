@@ -152,7 +152,7 @@ export class WidgetConfigService extends Context.Service<
     /** Decoded once at connect (spec §7); later URL changes are ignored. */
     readonly initParams: InitParams;
   }
->()("@stakekit/widget/services/config/WidgetConfigService") {
+>()("@stakekit/widget/services/config/widget-config/WidgetConfigService") {
   static readonly make = Effect.fn("WidgetConfigService.make")(function* (
     initial: WidgetConfig,
     initParams: InitParams

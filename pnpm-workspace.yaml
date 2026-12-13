@@ -49,9 +49,8 @@ catalog:
   "@effect/platform-browser": 4.2.1
   "@effect/platform-node": 4.2.1
   # Bundles the Effect-patched tsrs that runs type-aware lint and type checking
-  # in one pass. Upgrade with oxlint: 0.76.2 restores skipped Effect diagnostics
-  # in --tsrs-lint (Effect-TS/tsgo#1171), including experimental Effect UI usage.
-  "@effect/tsgo": 0.76.0
+  # in one pass. Upgrade with a supported oxlint version.
+  "@effect/tsgo": 0.76.2
   "@effect/ui-devtools": 4.2.1
   "@effect/vitest": 4.2.1
   "@ledgerhq/wallet-api-client": ^1.19.1
@@ -127,7 +126,7 @@ catalog:
   msw: ^3.0.10
   next: ^16.5.1
   oxfmt: 0.82.0
-  oxlint: 1.96.0
+  oxlint: 1.97.0
   playwright: ^1.65.2
   postcss: ^8.5.34
   # The React example hosts and the widget's host-dialog tests (see @types/react).
