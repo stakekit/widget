@@ -364,6 +364,10 @@ by TypeScript. Missing or non-callable wallet methods now report
 corresponding `detail.properties` fields. In React 19, replace any local
 `yield-widget` JSX declaration with the type-only `/react` import.
 
+IRISnet now uses `irishub-2`. If your wallet integration uses the Cosmos
+chain ID, replace `irishub-1` with `irishub-2`. The Yield network name
+remains `irisnet`.
+
 Borrow, Manage, Activity, position details and transaction screens now load
 on demand. On a slow connection, users may see a spinner when first opening
 a screen. If it fails to load, they can select **Try again**. If you serve

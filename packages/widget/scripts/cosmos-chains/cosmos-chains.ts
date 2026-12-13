@@ -38,7 +38,7 @@ const pickerNames: Readonly<Record<string, string>> = {
   "laozi-mainnet": "Band Chain",
   "secret-4": "Secret Network",
   "fetchhub-4": "Fetch.AI",
-  "irishub-1": "IRISnet",
+  "irishub-2": "IRISnet",
   "gravity-bridge-3": "Gravity Bridge",
   "cosmoshub-4": "Cosmos",
   "mantra-1": "Mantra",

@@ -95,7 +95,7 @@ run = "pnpm --filter @stakekit/widget dev"
 run = "pnpm exec oxfmt --check ."
 
 # Uncached: the advisories change without the lockfile changing. Accepted ones are
-# listed in `auditConfig` in pnpm-workspace.yaml.
+# listed in `audit.ignore` in pnpm-workspace.yaml.
 [tasks.audit]
 description = "Known advisories in the locked dependencies"
 run = "pnpm audit"

@@ -118,7 +118,7 @@ const walletNetworkCatalog = {
   cudos: cosmos("cudos-1"),
   "fetch-ai": cosmos("fetchhub-4"),
   "gravity-bridge": cosmos("gravity-bridge-3"),
-  irisnet: cosmos("irishub-1"),
+  irisnet: cosmos("irishub-2"),
   "ki-network": cosmos("kichain-2"),
   "mars-protocol": cosmos("mars-1"),
   regen: cosmos("regen-1"),

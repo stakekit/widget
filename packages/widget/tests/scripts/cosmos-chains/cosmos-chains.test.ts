@@ -25,7 +25,12 @@ describe("Cosmos chain data", () => {
       );
     }
     expect(chainIds).toEqual(
-      expect.arrayContaining(["cosmoshub-4", "osmosis-1", "mantra-1"])
+      expect.arrayContaining([
+        "cosmoshub-4",
+        "osmosis-1",
+        "mantra-1",
+        "irishub-2",
+      ])
     );
     // Chains the registry marks killed have no wallet chain.
     expect(chainIds).not.toContain("comdex-1");
