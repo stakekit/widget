@@ -37,6 +37,8 @@ it.live("moves withdrawal actions below the balance before stacking them", () =>
     const stacked = resize(300);
     expect(stacked.first.top).toBeGreaterThan(stacked.amount.bottom);
     expect(stacked.second.top).toBeGreaterThan(stacked.first.bottom);
+    // Each small button has a centered 44px touch target.
+    expect(stacked.second.top - stacked.first.top).toBeGreaterThanOrEqual(44);
     expect(stacked.second.left).toBe(stacked.amount.left);
     expect(stacked.second.width).toBe(stacked.first.width);
   })

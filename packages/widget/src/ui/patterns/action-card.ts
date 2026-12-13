@@ -7,6 +7,8 @@ import { Card } from "../components/card.ts";
 import { Stack } from "../primitives/stack.ts";
 import { Text } from "../primitives/text.ts";
 import { sx } from "../sx.ts";
+import { controlHeight, hitArea } from "../tokens/size.stylex.ts";
+import { space } from "../tokens/space.stylex.ts";
 
 /** A button of an action card: its label names the verb, such as "Claim". */
 type ActionCardAction<M> = Readonly<{
@@ -117,16 +119,15 @@ export const ActionCard = <M>(
               )
           ),
         actions.length > 0 &&
-          Stack(h, {
-            direction: "row",
-            wrap: true,
-            gap: 8,
-            grow: true,
-          }).children(
-            ...actions.map((action) =>
-              actionButton(h, action).key(action.label).pipe(sx(styles.button))
+          h.div
+            .pipe(sx(styles.buttons))
+            .children(
+              ...actions.map((action) =>
+                actionButton(h, action)
+                  .key(action.label)
+                  .pipe(sx(styles.button))
+              )
             )
-          )
       ),
       ...items.map((item) =>
         Stack(h, {
@@ -151,5 +152,14 @@ const styles = stylex.create({
   // Give the summary virtually all spare space while inline. On its own
   // line the button group gets all of it, shared between its actions.
   summary: { flexGrow: 999 },
+  buttons: {
+    columnGap: space[8],
+    display: "flex",
+    flexGrow: 1,
+    flexWrap: "wrap",
+    // Leave room for both buttons' touch targets, even in shorter themes.
+    rowGap: `max(${space[8]}, ${hitArea.coarse} - ${controlHeight.sm})`,
+    minWidth: 0,
+  },
   button: { flexGrow: 1 },
 });
