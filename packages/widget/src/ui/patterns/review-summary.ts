@@ -95,7 +95,8 @@ export const ReviewSummary = <M>(
     Stack(h, { gap: 8 }).children(
       Text(h, { variant: "title", as }).children(title),
       Stack(h, { direction: "row", align: "center", gap: 12 }).children(
-        token !== undefined && TokenAvatar(h, { ...token, size: "card" }),
+        token !== undefined &&
+          TokenAvatar(h, { ...token, key: "review-token", size: "card" }),
         h.div
           .pipe(sx(styles.amount))
           .children(
@@ -113,7 +114,12 @@ export const ReviewSummary = <M>(
             destination === undefined
               ? Skeleton(h, { shape: "circle", size: "sm" })
               : provider !== undefined &&
-                  TokenAvatar(h, { ...provider, size: "sm", decorative: true }),
+                  TokenAvatar(h, {
+                    ...provider,
+                    key: "review-provider",
+                    size: "sm",
+                    decorative: true,
+                  }),
             destination === undefined
               ? Skeleton(h, { shape: "line", width: "half" })
               : Text(h, { as: "p", tone: "muted" }).children(destination)

@@ -261,6 +261,7 @@ export const CompleteSummary = <M>(
                     )
                 : completeMark.probe(h.span.key(completeMark.src)).children(
                     TokenAvatar(h, {
+                      key: "complete-mark",
                       src: completeMark.src,
                       name: mark?.name ?? "",
                       decorative: true,
@@ -284,7 +285,12 @@ export const CompleteSummary = <M>(
           gap: 6,
         }).children(
           provider !== undefined &&
-            TokenAvatar(h, { ...provider, size: "sm", decorative: true }),
+            TokenAvatar(h, {
+              ...provider,
+              key: "complete-provider",
+              size: "sm",
+              decorative: true,
+            }),
           Text(h, { as: "p", tone: "muted", align: "center" }).children(detail)
         )
     ),

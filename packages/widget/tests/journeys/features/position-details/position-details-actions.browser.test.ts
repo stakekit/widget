@@ -1,5 +1,6 @@
 import { userEvent } from "vitest/browser";
 
+import { setup as setupClaim } from "../../deep-links-flow/setup.ts";
 import { enableAnimations, mountWidget } from "../../support/mount-widget.ts";
 import { describe, expect, it } from "../../support/test-extend.ts";
 import { setup } from "../../trust-incentive-apy/setup.ts";
@@ -8,6 +9,34 @@ import { setup } from "../../trust-incentive-apy/setup.ts";
 const moreThanHeld = "2000000";
 
 describe("Position details actions", () => {
+  it("opens Claim review when the reward token and provider share a name", async ({
+    worker,
+  }) => {
+    const { account, avaxLiquidStaking, customConnectors, setUrl } =
+      await setupClaim(worker);
+    setUrl({ accountId: account, yieldId: avaxLiquidStaking.id });
+    const app = await mountWidget(
+      { layout: "dashboard" },
+      { wallets: customConnectors }
+    );
+
+    await app.getByRole("tab", { name: "Manage" }).click();
+    await app.getByText("AVAX Liquid Staking").first().click();
+    const claim = app.getByRole("button", { name: "Claim", exact: true });
+    await claim.click();
+
+    const review = app.getByTestId("yield-review");
+    await expect.element(review.getByText(/QI/)).toBeVisible();
+    await expect.element(review.getByText(/Benqi/)).toBeVisible();
+    await expect
+      .element(review.getByRole("button", { name: "Confirm", exact: true }))
+      .toBeEnabled();
+    await expect.element(app.getByTestId("position-summary")).toBeVisible();
+    await app.getByRole("button", { name: "Back" }).click();
+    await expect.element(claim).toBeVisible();
+    await app.unmount();
+  });
+
   it("opens on the exit and switches to entering further without changing the URL", async ({
     worker,
   }) => {

@@ -151,7 +151,14 @@ export const setup = async (
       amount: pendingActionAmount,
       amountRaw: "19258000000000000",
       pendingActions,
-      token,
+      // A reward token can share the provider's name, as COMP does on Compound.
+      token: {
+        name: "Benqi",
+        symbol: "QI",
+        network: token.network,
+        decimals: 18,
+        address: "0x8729438EB15e2C8B576fCc6AeCdA6A148776C0F5",
+      },
       amountUsd: "0.84",
       isEarning: false,
     },

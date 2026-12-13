@@ -134,7 +134,12 @@ export const FlowSteps = <M>(
     summary !== undefined &&
       Stack(h, { direction: "row", align: "center", gap: 12 }).children(
         summary.token !== undefined &&
-          TokenAvatar(h, { ...summary.token, size: "md", decorative: true }),
+          TokenAvatar(h, {
+            ...summary.token,
+            key: "steps-token",
+            size: "md",
+            decorative: true,
+          }),
         Stack(h, { gap: 2, grow: true }).children(
           Text(h, { weight: "semibold", breakAnywhere: true }).children(
             summary.title
@@ -144,6 +149,7 @@ export const FlowSteps = <M>(
               summary.provider !== undefined &&
                 TokenAvatar(h, {
                   ...summary.provider,
+                  key: "steps-provider",
                   size: "xs",
                   decorative: true,
                 }),
@@ -189,6 +195,7 @@ export const FlowSteps = <M>(
           walletLogo === undefined
             ? IconAvatar(h, { icon: "WalletIcon", size: "card" })
             : TokenAvatar(h, {
+                key: "steps-wallet",
                 src: walletLogo,
                 name: signaturePrompt.wallet?.name ?? "",
                 shape: "square",

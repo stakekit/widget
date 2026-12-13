@@ -54,6 +54,7 @@ export const AssetHeader = <M>(
   Stack(h, { direction: "row", align: "center", gap: 12 }).children(
     TokenAvatar(h, {
       ...token,
+      key: "asset-token",
       size: density === "compact" ? "card" : "lg",
       decorative: true,
     }),
@@ -73,6 +74,7 @@ export const AssetHeader = <M>(
           provider !== undefined &&
             Stack(h, { direction: "row", align: "center", gap: 4 }).children(
               TokenAvatar(h, {
+                key: "asset-provider",
                 size: "xs",
                 name: provider.name,
                 decorative: true,
