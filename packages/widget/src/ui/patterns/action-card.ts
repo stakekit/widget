@@ -7,7 +7,6 @@ import { Card } from "../components/card.ts";
 import { Stack } from "../primitives/stack.ts";
 import { Text } from "../primitives/text.ts";
 import { sx } from "../sx.ts";
-import { space } from "../tokens/space.stylex.ts";
 
 /** A button of an action card: its label names the verb, such as "Claim". */
 type ActionCardAction<M> = Readonly<{
@@ -44,8 +43,8 @@ const actionButton = <M>(h: Html.H<M>, action: ActionCardAction<M>) =>
 /**
  * What a position offers on one of its balances, as a summary beside the
  * buttons that run it, such as a position's Claim and Restake or a borrow
- * position's Repay: a filled card, a muted label over the figure, the text
- * wrapping beside small soft buttons that keep their row at every width. An
+ * position's Repay: a filled card, a muted label over the figure. The buttons
+ * move below the figure together before wrapping onto separate lines. An
  * action offered several times is a row of its own under the title. With a
  * `tone` the card tints as the screen's lead. Sibling action cards stack 8px
  * apart. Returns the card's builder: `children` are what a button opened,
@@ -103,25 +102,31 @@ export const ActionCard = <M>(
       Stack(h, {
         direction: "row",
         align: "center",
-        justify: "between",
+        wrap: true,
         gap: 12,
       }).children(
-        Stack(h, { gap: 4, grow: true }).children(
-          label !== undefined &&
-            Text(h, { variant: "caption", tone: "muted" }).children(label),
-          Text(h, { numeric: true, breakAnywhere: true }).children(title),
-          description !== undefined &&
-            Text(h, { variant: "caption", tone: "muted" }).children(description)
-        ),
-        actions.length > 0 &&
-          // The buttons keep their width; the title wraps beside them.
-          h.div
-            .pipe(sx(styles.buttons))
-            .children(
-              ...actions.map((action) =>
-                actionButton(h, action).key(action.label)
+        Stack(h, { gap: 4 })
+          .pipe(sx(styles.summary))
+          .children(
+            label !== undefined &&
+              Text(h, { variant: "caption", tone: "muted" }).children(label),
+            Text(h, { numeric: true, breakAnywhere: true }).children(title),
+            description !== undefined &&
+              Text(h, { variant: "caption", tone: "muted" }).children(
+                description
               )
+          ),
+        actions.length > 0 &&
+          Stack(h, {
+            direction: "row",
+            wrap: true,
+            gap: 8,
+            grow: true,
+          }).children(
+            ...actions.map((action) =>
+              actionButton(h, action).key(action.label).pipe(sx(styles.button))
             )
+          )
       ),
       ...items.map((item) =>
         Stack(h, {
@@ -143,10 +148,8 @@ export const ActionCard = <M>(
   );
 
 const styles = stylex.create({
-  buttons: {
-    gap: space[8],
-    alignItems: "center",
-    display: "flex",
-    flexShrink: 0,
-  },
+  // Give the summary virtually all spare space while inline. On its own
+  // line the button group gets all of it, shared between its actions.
+  summary: { flexGrow: 999 },
+  button: { flexGrow: 1 },
 });

@@ -31,6 +31,30 @@ export const ActionCardCases = controlledCases("ActionCard", Pressed, {
         Text(h, { as: "p" }).children(`Pressed: ${state.last}`)
       ),
   },
+  withdrawalOptions: {
+    initial,
+    view: (h, state, set) =>
+      ActionCard(h, {
+        tone: "accent",
+        label: "Deposited",
+        title: [
+          TextStrong(h).children("0.01 USDC"),
+          " ",
+          Text(h, { variant: "caption", tone: "muted" }).children("$0.01"),
+        ],
+        actions: [
+          {
+            label: "Request withdrawal",
+            primary: true,
+            onPress: set({ ...state, last: "Request withdrawal" }),
+          },
+          {
+            label: "Instant withdraw",
+            onPress: set({ ...state, last: "Instant withdraw" }),
+          },
+        ],
+      }),
+  },
   setOffTheCard: {
     initial,
     view: (h, state, set) =>

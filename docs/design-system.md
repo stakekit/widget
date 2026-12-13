@@ -153,8 +153,10 @@ One look per concept:
   own in the card, its button at the row's end. An action that takes an
   amount opens it in its card
   (its button says it is expanded), with the amount's own button running
-  it. Sibling action cards sit 8px apart; the buttons keep their row at
-  every width. The card the screen leads with, such as a withdrawal that is
+  it. Sibling action cards sit 8px apart. When the balance and buttons no
+  longer fit side by side, the buttons move together to a full row below
+  the balance. They stack only when their labels cannot fit on that row.
+  The card the screen leads with, such as a withdrawal that is
   ready or rewards to claim, tints in the accent and its leading button
   fills; an action the position needs because something is wrong, such as
   moving off a jailed validator, tints in `warning` instead and says why.
