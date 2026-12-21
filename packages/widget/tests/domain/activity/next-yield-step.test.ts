@@ -6,6 +6,7 @@ import {
   nextYieldStep,
 } from "../../../src/domain/activity/action-capabilities.ts";
 import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
+import { ExternalRequest } from "../../../src/domain/earn/external-request.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
@@ -21,9 +22,9 @@ const broadcastExternally = yieldApiTransactionFixture({
   stepIndex: 0,
   status: "CONFIRMED",
   hash: hash as never,
-  externalId: "workspace:request-1",
-  externalStatus: "BROADCASTED",
+  external: ExternalRequest.cases.Broadcast.make({ id: "workspace:request-1" }),
 });
+const held = ExternalRequest.cases.Pending.make({ id: "workspace:request-2" });
 const nextStep = yieldApiTransactionFixture({
   id: "stake",
   stepIndex: 1,
@@ -53,14 +54,14 @@ describe("nextYieldStep", () => {
   it("never signs a step the host still holds, approved or not", () => {
     const pending = yieldApiTransactionFixture({
       ...nextStep,
-      externalId: "workspace:request-2",
-      externalStatus: "PENDING",
+      external: held,
     });
 
     expect(
       nextYieldStep(action([broadcastExternally, pending]), monthLater)
     ).toEqual({
       _tag: "AwaitingExternal",
+      externalId: "workspace:request-2",
       transaction: pending,
     });
     // The first step of an action the API has not advanced yet.
@@ -72,8 +73,10 @@ describe("nextYieldStep", () => {
   it("offers nothing to sign once the host reported an unsuccessful outcome", () => {
     const rejected = yieldApiTransactionFixture({
       ...nextStep,
-      externalId: "workspace:request-2",
-      externalStatus: "REJECTED",
+      external: ExternalRequest.cases.Ended.make({
+        id: "workspace:request-2",
+        outcome: "REJECTED",
+      }),
     });
 
     expect(
@@ -110,8 +113,7 @@ describe("nextYieldStep", () => {
   it("keeps a STALE action's held request awaited, never signable", () => {
     const pending = yieldApiTransactionFixture({
       ...nextStep,
-      externalId: "workspace:request-2",
-      externalStatus: "PENDING",
+      external: held,
     });
 
     expect(
@@ -238,8 +240,7 @@ describe("isContinuableYieldAction", () => {
   it("does not continue while an External Request holds the next step", () => {
     const pending = yieldApiTransactionFixture({
       ...nextStep,
-      externalId: "workspace:request-2",
-      externalStatus: "PENDING",
+      external: held,
     });
 
     expect(

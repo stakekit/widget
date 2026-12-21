@@ -7,6 +7,7 @@ import {
 } from "../action/rules.ts";
 import type { ActionTransaction, YieldAction } from "../earn/action-models.ts";
 import type { EarnYield } from "../earn/yield-schema.ts";
+import type { ExternalRequestId } from "../identity/identifiers.ts";
 import {
   type WalletScopeKey,
   walletScopeOwnerKey,
@@ -34,48 +35,9 @@ export const getActivityActionCapabilities = (
   }
 };
 
-/** An External Request Outcome that ends the request without a broadcast. */
-export type UnsuccessfulExternalStatus = Exclude<
-  NonNullable<ActionTransaction["externalStatus"]>,
-  "PENDING" | "BROADCASTED"
->;
-
-/** The host's terminal outcomes, in the vocabulary Yield persists. */
-export const externalOutcomeByHostStatus = {
-  cancelled: "CANCELLED",
-  expired: "EXPIRED",
-  failed: "FAILED",
-  rejected: "REJECTED",
-} as const satisfies Record<
-  Lowercase<UnsuccessfulExternalStatus>,
-  UnsuccessfulExternalStatus
->;
-
-/** The unsuccessful outcome the host reported for `transaction`, if any. */
-export const unsuccessfulExternalStatus = (
-  transaction: Pick<ActionTransaction, "externalStatus">
-): UnsuccessfulExternalStatus | null => {
-  const status = transaction.externalStatus;
-  if (!status || status === "PENDING" || status === "BROADCASTED") return null;
-  return status;
-};
-
-/**
- * Whether the host still holds `transaction` as an External Request: it
- * reported no outcome and Yield has no hash. Approval alone is still pending.
- */
-export const isExternalRequestPending = (
-  transaction: ActionTransaction
-): boolean =>
-  transaction.externalId !== undefined &&
-  transaction.hash === null &&
-  unsuccessfulExternalStatus(transaction) === null;
-
 /** Whether any of the action's transactions went through an External Request. */
 export const isExternallyExecutedYieldAction = (action: YieldAction): boolean =>
-  action.transactions.some(
-    (transaction) => transaction.externalId !== undefined
-  );
+  action.transactions.some(({ external }) => external !== null);
 
 /**
  * The action's next step at `now`, as far as signing goes:
@@ -97,6 +59,7 @@ export type NextYieldStep =
     }
   | {
       readonly _tag: "AwaitingExternal";
+      readonly externalId: ExternalRequestId;
       readonly transaction: ActionTransaction;
     }
   | {
@@ -165,13 +128,16 @@ export const nextYieldStep = (
     )
     .toSorted(byStep)[0];
   if (next === undefined) return unavailable;
-  if (isExternalRequestPending(next)) {
-    return { _tag: "AwaitingExternal", transaction: next };
+  if (next.external?._tag === "Pending") {
+    return {
+      _tag: "AwaitingExternal",
+      externalId: next.external.id,
+      transaction: next,
+    };
   }
   if (
     !signing ||
-    next.externalId !== undefined ||
-    next.externalStatus !== undefined ||
+    next.external !== null ||
     (next.status !== TransactionStatus.CREATED &&
       next.status !== TransactionStatus.WAITING_FOR_SIGNATURE)
   ) {

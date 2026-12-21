@@ -13,14 +13,10 @@ import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
 import {
-  unsuccessfulExternalStatus,
-  externalOutcomeByHostStatus,
-} from "../../domain/activity/action-capabilities.ts";
-import {
-  type ActionTransaction,
   type ActionTransactionReceipt,
   YieldAction,
 } from "../../domain/earn/action-models.ts";
+import type { UnsuccessfulExternalStatus } from "../../domain/earn/external-request.ts";
 import {
   TransactionHash,
   type TransactionId,
@@ -112,10 +108,10 @@ const discover = Effect.fn("ExternalRequests.discover")(function* (
           owner
         ) &&
         action.transactions.some(
-          (tx) =>
-            tx.network === owner.network &&
-            (tx.externalStatus === "PENDING" ||
-              (tx.externalStatus === "BROADCASTED" &&
+          ({ external, network }) =>
+            network === owner.network &&
+            (external?._tag === "Pending" ||
+              (external?._tag === "Broadcast" &&
                 action.status === "WAITING_FOR_NEXT"))
         )
       ) {
@@ -127,14 +123,28 @@ const discover = Effect.fn("ExternalRequests.discover")(function* (
   }
 });
 
+/** The host's terminal outcomes, in the vocabulary Yield persists. */
+const outcomeByHostStatus = {
+  cancelled: "CANCELLED",
+  expired: "EXPIRED",
+  failed: "FAILED",
+  rejected: "REJECTED",
+} as const satisfies Record<
+  Lowercase<UnsuccessfulExternalStatus>,
+  UnsuccessfulExternalStatus
+>;
+
+type PendingRequest = Readonly<{
+  externalId: ExternalRequestId;
+  transactionId: TransactionId;
+}>;
+
 const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
   operations: YieldOperations["Service"],
   provider: ExternalProvider,
-  transaction: ActionTransaction,
+  { externalId, transactionId }: PendingRequest,
   isCurrent: Effect.Effect<boolean>
 ) {
-  const { id: transactionId, externalId } = transaction;
-  if (!externalId) return null;
   const status = yield* provider
     .getTransactionStatus(externalId)
     .pipe(Effect.timeout("10 seconds"));
@@ -158,7 +168,7 @@ const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
       return yield* operations.reportExternalTransaction({
         transactionId,
         externalId,
-        status: externalOutcomeByHostStatus[status.status],
+        status: outcomeByHostStatus[status.status],
       });
   }
 });
@@ -249,46 +259,49 @@ const makePendingExternalRequests = Effect.gen(function* () {
       delay = interval;
       const actions = result.value;
       const pending = actions.flatMap((action) =>
-        action.transactions.filter(
-          (tx) =>
-            tx.network === owner.network &&
-            tx.externalStatus === "PENDING" &&
-            !tx.hash
+        action.transactions.flatMap(
+          ({ external, id, network }): ReadonlyArray<PendingRequest> =>
+            network === owner.network && external?._tag === "Pending"
+              ? [{ externalId: external.id, transactionId: id }]
+              : []
         )
       );
       // The host's last answer stands until it gives another.
       const progress = new Map<string, ExternalProgress>();
-      for (const { id } of pending) {
-        const last = previous.progress.get(id);
-        if (last) progress.set(id, last);
+      for (const { transactionId } of pending) {
+        const last = previous.progress.get(transactionId);
+        if (last) progress.set(transactionId, last);
       }
       const resolved = new Set<TransactionId>();
       for (const id of retries.keys())
-        if (!pending.some((tx) => tx.id === id)) retries.delete(id);
+        if (!pending.some(({ transactionId }) => transactionId === id))
+          retries.delete(id);
       yield* Effect.forEach(
         pending,
-        Effect.fnUntraced(function* (tx) {
-          const retry = retries.get(tx.id);
+        Effect.fnUntraced(function* (request) {
+          const { transactionId } = request;
+          const retry = retries.get(transactionId);
           if (!forced && retry && retry.after > now) return;
           const outcome = yield* reconcile(
             operations,
             provider,
-            tx,
+            request,
             isCurrent
           ).pipe(Effect.option);
           if (Option.isNone(outcome) || outcome.value === null) {
             // A host that no longer shows the request takes its progress back.
-            if (Option.isSome(outcome)) progress.delete(tx.id);
+            if (Option.isSome(outcome)) progress.delete(transactionId);
             const attempts = (retry?.attempts ?? 0) + 1;
-            retries.set(tx.id, {
+            retries.set(transactionId, {
               attempts,
               after: now + Math.min(maxBackoff, interval * 2 ** attempts),
             });
             return;
           }
-          retries.delete(tx.id);
-          if ("approved" in outcome.value) progress.set(tx.id, outcome.value);
-          else resolved.add(tx.id);
+          retries.delete(transactionId);
+          if ("approved" in outcome.value)
+            progress.set(transactionId, outcome.value);
+          else resolved.add(transactionId);
         }),
         { concurrency: 4, discard: true }
       );
@@ -308,7 +321,7 @@ const makePendingExternalRequests = Effect.gen(function* () {
             action.status !== next.status ||
             action.transactions.some(
               (tx, i) =>
-                tx.externalStatus !== next.transactions[i]?.externalStatus ||
+                tx.external?._tag !== next.transactions[i]?.external?._tag ||
                 tx.status !== next.transactions[i]?.status
             )
           );
@@ -391,8 +404,8 @@ const makePendingExternalRequests = Effect.gen(function* () {
                 action.transactions.some(
                   (tx) =>
                     tx.id === txId &&
-                    tx.externalId === externalId &&
-                    tx.externalStatus === "PENDING"
+                    tx.external?._tag === "Pending" &&
+                    tx.external.id === externalId
                 )
               )
             ) {
@@ -414,9 +427,8 @@ const makePendingExternalRequests = Effect.gen(function* () {
               return Option.none<ActionTransactionReceipt>();
             return Option.filter(
               receipt,
-              (tx) =>
-                tx.externalId === externalId &&
-                (tx.hash !== null || unsuccessfulExternalStatus(tx) !== null)
+              ({ external }) =>
+                external?.id === externalId && external._tag !== "Pending"
             );
           });
           const wait = PendingExternalRequests.changes({

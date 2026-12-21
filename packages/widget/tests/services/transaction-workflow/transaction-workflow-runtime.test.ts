@@ -899,6 +899,7 @@ describe("transaction workflow runtime", () => {
           Effect.succeed({
             error: "execution reverted: insufficient allowance",
             explorerUrl: null,
+            external: null,
             hash: transactionHash,
             status,
           })
