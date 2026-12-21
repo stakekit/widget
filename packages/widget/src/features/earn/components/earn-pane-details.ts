@@ -180,7 +180,9 @@ export const EarnPaneDetails = Html.component({
       props: {
         yieldDto,
         selectedValidators: validators,
-        selectionKey: intake?.request.yieldId ?? "no-intake",
+        // The captured entry's key: the details it showed stay mounted.
+        selectionKey:
+          model.preview?.selectionKey ?? intake?.request.yieldId ?? "no-intake",
         loading: intake !== null && yieldDto === null,
       },
       slots: {
