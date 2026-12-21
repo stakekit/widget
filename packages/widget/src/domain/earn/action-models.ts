@@ -98,18 +98,8 @@ export const ActionTransaction = Schema.Struct({
       external: Schema.NullOr(ExternalRequest),
     }),
     SchemaTransformation.transform({
-      decode: ({ externalId, externalStatus, ...transaction }) => ({
-        ...transaction,
-        external: decodeExternalRequest({
-          externalId,
-          externalStatus,
-          hash: transaction.hash,
-        }),
-      }),
-      encode: ({ external, ...transaction }) => ({
-        ...transaction,
-        ...encodeExternalRequest(external),
-      }),
+      decode: (transaction) => decodeExternalRequest(transaction),
+      encode: (transaction) => encodeExternalRequest(transaction),
     })
   )
 );
@@ -139,18 +129,8 @@ export const ActionTransactionReceipt = Schema.Struct({
       external: Schema.NullOr(ExternalRequest),
     }),
     SchemaTransformation.transform({
-      decode: ({ externalId, externalStatus, ...receipt }) => ({
-        ...receipt,
-        external: decodeExternalRequest({
-          externalId,
-          externalStatus,
-          hash: receipt.hash,
-        }),
-      }),
-      encode: ({ external, ...receipt }) => ({
-        ...receipt,
-        ...encodeExternalRequest(external),
-      }),
+      decode: (transaction) => decodeExternalRequest(transaction),
+      encode: (transaction) => encodeExternalRequest(transaction),
     })
   )
 );

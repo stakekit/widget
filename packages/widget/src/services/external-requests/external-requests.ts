@@ -1,6 +1,6 @@
 import {
-  Clock,
   Context,
+  DateTime,
   Duration,
   Effect,
   Layer,
@@ -89,11 +89,11 @@ type Reading = {
 
 const empty: ExternalRequestsSnapshot = { actions: [], progress: new Map() };
 
-/** How often requests are read: faster for the first minute Steps waits for one. */
-const idleInterval = 30_000;
-const waitingInterval = 3_000;
-const waitingFor = 60_000;
-const maxBackoff = 120_000;
+/** How often requests are read: faster at the start of a wait. */
+const idleInterval = Duration.seconds(30);
+const waitingInterval = Duration.seconds(3);
+const waitingWindow = Duration.minutes(1);
+const maxBackoff = Duration.minutes(2);
 
 const makeExternalRequests = Effect.gen(function* () {
   const [wallet, config, api, operations, events, visibility] =
@@ -107,7 +107,7 @@ const makeExternalRequests = Effect.gen(function* () {
     ]);
   const wake = yield* Queue.dropping<void>(1);
   const refresh = Queue.offer(wake, undefined).pipe(Effect.asVoid);
-  const waitingUntil = yield* Ref.make(0);
+  const waitingUntil = yield* Ref.make<DateTime.Utc | null>(null);
   const readings = yield* SubscriptionRef.make<Reading | null>(null);
   yield* Effect.addFinalizer(() => PubSub.shutdown(readings.pubsub));
 
@@ -136,29 +136,36 @@ const makeExternalRequests = Effect.gen(function* () {
     );
     const retries = new Map<
       TransactionId,
-      { attempts: number; after: number }
+      { attempts: number; after: DateTime.Utc }
     >();
     let previous = empty;
-    let delay = 0;
+    let delay: Duration.Duration | null = null;
     // On a hidden page only a wake reads again: the page showing, or a command.
-    const nextWake = Effect.suspend(() =>
-      Queue.take(wake).pipe(Effect.timeoutOption(Duration.millis(delay)))
-    ).pipe(
-      Effect.filterOrElse(
-        (woken) => Option.isSome(woken) || visibility.get(),
-        () => Effect.asSome(Queue.take(wake))
-      )
-    );
+    const wakeWithin = (interval: Duration.Duration) =>
+      Queue.take(wake).pipe(
+        Effect.timeoutOption(interval),
+        Effect.filterOrElse(
+          (woken) => Option.isSome(woken) || visibility.get(),
+          () => Effect.asSome(Queue.take(wake))
+        )
+      );
     const read = Effect.gen(function* () {
-      const woken = delay > 0 ? yield* nextWake : Option.none();
+      const woken = delay === null ? Option.none() : yield* wakeWithin(delay);
       const forced = Option.isSome(woken);
-      const now = yield* Clock.currentTimeMillis;
+      const now = yield* DateTime.now;
+      const until = yield* Ref.get(waitingUntil);
       const interval =
-        now < (yield* Ref.get(waitingUntil)) ? waitingInterval : idleInterval;
+        until !== null && DateTime.isLessThan(now, until)
+          ? waitingInterval
+          : idleInterval;
       const listed = yield* discover(api, owner).pipe(Effect.option);
       if (Option.isNone(listed)) {
-        delay = Math.min(maxBackoff, Math.max(interval, delay) * 2);
-        // Still a reading: a wait checks its receipt while the list fails.
+        delay = Duration.min(
+          maxBackoff,
+          Duration.times(Duration.max(interval, delay ?? interval), 2)
+        );
+        // Still a reading: a wait for a request it no longer lists checks
+        // the receipt while the list fails.
         return previous;
       }
       delay = interval;
@@ -179,7 +186,8 @@ const makeExternalRequests = Effect.gen(function* () {
         Effect.fnUntraced(function* (request) {
           const { transactionId } = request;
           const retry = retries.get(transactionId);
-          if (!forced && retry && retry.after > now) return;
+          if (!forced && retry && DateTime.isGreaterThan(retry.after, now))
+            return;
           const answer = yield* reconcile(
             operations,
             provider,
@@ -204,7 +212,10 @@ const makeExternalRequests = Effect.gen(function* () {
           const attempts = (retry?.attempts ?? 0) + 1;
           retries.set(transactionId, {
             attempts,
-            after: now + Math.min(maxBackoff, interval * 2 ** attempts),
+            after: DateTime.addDuration(
+              now,
+              Duration.min(maxBackoff, Duration.times(interval, 2 ** attempts))
+            ),
           });
         }),
         { concurrency: 4, discard: true }
@@ -302,11 +313,13 @@ const makeExternalRequests = Effect.gen(function* () {
       )
     );
     return yield* Effect.acquireUseRelease(
-      Effect.flatMap(Clock.currentTimeMillis, (now) =>
-        Ref.set(waitingUntil, now + waitingFor)
+      Effect.map(DateTime.now, DateTime.addDuration(waitingWindow)).pipe(
+        Effect.tap((until) => Ref.set(waitingUntil, until))
       ),
       () => refresh.pipe(Effect.andThen(wait)),
-      () => Ref.set(waitingUntil, 0)
+      // A later wait has set its own.
+      (until) =>
+        Ref.update(waitingUntil, (latest) => (latest === until ? null : latest))
     );
   });
 

@@ -4,8 +4,8 @@
  * with: their yields with providers, the validators they name, and Borrow's
  * markets and integrations. A component declares `feedQueries` and
  * `enrichmentQueries` and derives its rows with `enrichedFeed`. The feed and
- * the discovery of External Requests can hold the same Yield Action: every
- * view reads both through here, so all show its newest copy.
+ * the discovery of External Requests can hold the same Yield Action: the list
+ * and the details read both through here, so they show its newest copy.
  */
 import { Cause, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
