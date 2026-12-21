@@ -19,17 +19,19 @@ import { waitForMs } from "./support/wait.ts";
 const zerionIcons = "https://token-icons.s3.amazonaws.com";
 const apiIcons = "https://assets.stakek.it";
 
-/** The logo the Earn page's token trigger shows. */
-const earnTokenLogo = async (config: WidgetConfigChanges) => {
+const expectEarnTokenLogo = async (
+  config: WidgetConfigChanges,
+  src: string
+) => {
   const app = await mountWidget(config);
   const trigger = app.getByTestId("select-token");
   await expect.element(trigger).toBeVisible();
-  const logo = () =>
-    trigger.element().querySelector("img")?.getAttribute("src") ?? null;
-  await expect.poll(logo).not.toBeNull();
-  const shown = logo();
+  // The network badge can finish loading before the token. Once both are
+  // rendered the token must be the first image, not just any matching image.
+  await expect
+    .poll(() => trigger.element().querySelector("img")?.getAttribute("src"))
+    .toBe(src);
   await app.unmount();
-  return shown;
 };
 
 type MixpanelEvent = {
@@ -102,10 +104,9 @@ describe("Zerion host token icons", () => {
   it("shows Zerion's ETH icon for a Zerion host and the API's for others", async () => {
     await serveImagesFrom(zerionIcons, apiIcons);
 
-    expect(await earnTokenLogo({ variant: "zerion" })).toBe(
-      `${zerionIcons}/eth.png`
-    );
-    expect(await earnTokenLogo({ variant: "default" })).toBe(
+    await expectEarnTokenLogo({ variant: "zerion" }, `${zerionIcons}/eth.png`);
+    await expectEarnTokenLogo(
+      { variant: "default" },
       `${apiIcons}/tokens/eth.svg`
     );
   });
