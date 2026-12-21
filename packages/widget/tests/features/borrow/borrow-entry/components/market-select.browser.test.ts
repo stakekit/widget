@@ -139,14 +139,15 @@ const markets = [
 const imageSources = (element: Element) =>
   [...element.querySelectorAll("img")].map((image) => image.src);
 
-/** The group header: the nearest ancestor of its label holding an avatar. */
-const headerOf = (label: Element) => {
-  let element = label.parentElement;
-  while (element && element.querySelector("img") === null) {
-    element = element.parentElement;
-  }
-  if (!element) throw new Error("No group header");
-  return element;
+// Both the header and its market rows can contain the symbol. The header is
+// a presentation row even before its avatar finishes loading.
+const groupHeader = (sheet: Element, symbol: string) => {
+  const label = withText(sheet, symbol).find(
+    (item) => item.closest('[role="option"]') === null
+  );
+  const header = label?.closest('[role="presentation"][data-index]');
+  if (!label || !header) throw new Error(`No ${symbol} group header`);
+  return { label, header };
 };
 
 /** The sheet's elements with exactly `text`. */
@@ -193,21 +194,23 @@ describe("borrow market select sheet", () => {
 
         // The header names the lent token in normal case, beside its logo,
         // with the group's best rate at its end.
-        const wbtcLabel = withText(sheet, "WBTC")[0];
-        if (wbtcLabel === undefined) throw new Error("No WBTC group");
+        const { label: wbtcLabel, header: wbtcHeader } = groupHeader(
+          sheet,
+          "WBTC"
+        );
         expect(getComputedStyle(wbtcLabel).textTransform).toBe("none");
-        const wbtcHeader = headerOf(wbtcLabel);
         expect(wbtcHeader.textContent).toContain("from 0.02%");
         yield* Effect.promise(() =>
           expect.poll(() => imageSources(wbtcHeader)).toContain(logos.wbtc)
         );
 
         // A group of one market shows its rate without "from".
-        const usdcLabel = withText(sheet, "USDC")[0];
-        if (usdcLabel === undefined) throw new Error("No USDC group");
-        const usdcHeader = headerOf(usdcLabel);
+        const { header: usdcHeader } = groupHeader(sheet, "USDC");
         expect(usdcHeader.textContent).toContain("5.00%");
         expect(usdcHeader.textContent).not.toContain("from");
+        yield* Effect.promise(() =>
+          expect.poll(() => imageSources(usdcHeader)).toContain(logos.usdc)
+        );
 
         const row = (id: string) => {
           const found = sheet.querySelector(

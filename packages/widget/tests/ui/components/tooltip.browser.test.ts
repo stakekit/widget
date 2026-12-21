@@ -22,14 +22,25 @@ describe("Tooltip", () => {
 
       yield* step(() => userEvent.tab());
       expect(focusedElement()).toBe(trigger);
+      // The popover renders before its overlay subscription may have started.
       yield* step(() =>
-        expect.poll(() => hint(shadow)?.textContent).toBe("Copy address")
+        expect
+          .poll(() => ({
+            text: hint(shadow)?.textContent,
+            registered: stack.isOpen(),
+          }))
+          .toEqual({ text: "Copy address", registered: true })
       );
-      expect(stack.isOpen()).toBe(true);
 
       yield* step(() => userEvent.keyboard("{Escape}"));
-      yield* step(() => expect.poll(() => hint(shadow)).toBeUndefined());
-      expect(stack.isOpen()).toBe(false);
+      yield* step(() =>
+        expect
+          .poll(() => ({
+            hint: hint(shadow),
+            registered: stack.isOpen(),
+          }))
+          .toEqual({ hint: undefined, registered: false })
+      );
       expect(focusedElement()).toBe(trigger);
     })
   );
