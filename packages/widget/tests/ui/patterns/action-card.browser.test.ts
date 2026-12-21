@@ -34,7 +34,9 @@ it.live("moves withdrawal actions below the balance before stacking them", () =>
       grouped.amount.left - root.getBoundingClientRect().left
     );
 
-    const stacked = resize(300);
+    // System fonts differ across hosts. Give the whole card the width the
+    // buttons used side by side: after card padding, only one fits per row.
+    const stacked = resize(wide.second.right - wide.first.left);
     expect(stacked.first.top).toBeGreaterThan(stacked.amount.bottom);
     expect(stacked.second.top).toBeGreaterThan(stacked.first.bottom);
     // Each small button has a centered 44px touch target.
