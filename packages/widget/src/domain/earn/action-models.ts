@@ -1,4 +1,4 @@
-import { Effect, Schema, Struct } from "effect";
+import { Effect, Schema, SchemaTransformation, Struct } from "effect";
 
 import * as YieldApi from "../../generated/api/yield-schema.ts";
 import { TolerantArray, TolerantNullOr } from "../decoding/response-schema.ts";
@@ -21,6 +21,12 @@ import {
   YieldId,
 } from "../identity/identifiers.ts";
 import { Token } from "../token/token.ts";
+import {
+  decodeExternalRequest,
+  encodeExternalRequest,
+  ExternalRequest,
+  externalRequestFields,
+} from "./external-request.ts";
 
 const PendingActionArgumentField = Schema.Struct({
   ...Struct.pick(YieldApi.ArgumentFieldDto.fields, ["name", "required"]),
@@ -55,7 +61,7 @@ export const TransactionGasEstimateJson = Schema.fromJsonString(
   TransactionGasEstimate
 );
 
-export const ActionTransaction = Schema.Struct({
+const actionTransactionFields = {
   ...Struct.pick(YieldApi.TransactionDto.fields, [
     "network",
     "status",
@@ -68,9 +74,7 @@ export const ActionTransaction = Schema.Struct({
     "gasEstimate",
     "explorerUrl",
     "isMessage",
-    "externalStatus",
   ]),
-  externalId: Schema.optionalKey(ExternalRequestId),
   broadcastedAt: TolerantNullableUtcDateTimeFromString({
     operation: "yield-action-transaction",
     field: "broadcastedAt",
@@ -82,24 +86,74 @@ export const ActionTransaction = Schema.Struct({
     field: "hash",
   }),
   id: TransactionId,
-});
+};
+
+export const ActionTransaction = Schema.Struct({
+  ...actionTransactionFields,
+  ...externalRequestFields,
+}).pipe(
+  Schema.decodeTo(
+    Schema.Struct({
+      ...Struct.map(actionTransactionFields, Schema.toType),
+      external: Schema.NullOr(ExternalRequest),
+    }),
+    SchemaTransformation.transform({
+      decode: ({ externalId, externalStatus, ...transaction }) => ({
+        ...transaction,
+        external: decodeExternalRequest({
+          externalId,
+          externalStatus,
+          hash: transaction.hash,
+        }),
+      }),
+      encode: ({ external, ...transaction }) => ({
+        ...transaction,
+        ...encodeExternalRequest(external),
+      }),
+    })
+  )
+);
 export type ActionTransaction = typeof ActionTransaction.Type;
 
 // Status polling and submission only read these fields; validating the rest
 // would let unrelated additions fail an in-flight transaction.
-export const ActionTransactionReceipt = Schema.Struct({
+const receiptFields = {
   ...Struct.pick(YieldApi.TransactionDto.fields, [
     "status",
     "explorerUrl",
     "error",
-    "externalStatus",
   ]),
-  externalId: Schema.optionalKey(ExternalRequestId),
   hash: TolerantNullOr(TransactionHash, {
     operation: "yield-transaction-receipt",
     field: "hash",
   }),
-});
+};
+
+export const ActionTransactionReceipt = Schema.Struct({
+  ...receiptFields,
+  ...externalRequestFields,
+}).pipe(
+  Schema.decodeTo(
+    Schema.Struct({
+      ...Struct.map(receiptFields, Schema.toType),
+      external: Schema.NullOr(ExternalRequest),
+    }),
+    SchemaTransformation.transform({
+      decode: ({ externalId, externalStatus, ...receipt }) => ({
+        ...receipt,
+        external: decodeExternalRequest({
+          externalId,
+          externalStatus,
+          hash: receipt.hash,
+        }),
+      }),
+      encode: ({ external, ...receipt }) => ({
+        ...receipt,
+        ...encodeExternalRequest(external),
+      }),
+    })
+  )
+);
 export type ActionTransactionReceipt = typeof ActionTransactionReceipt.Type;
 
 /**

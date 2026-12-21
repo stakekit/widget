@@ -1,12 +1,9 @@
 import { Match, Predicate } from "effect";
 
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
-import {
-  type UnsuccessfulExternalStatus,
-  unsuccessfulExternalStatus,
-} from "../../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { YieldAction } from "../../../domain/earn/action-models.ts";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
 import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import {
@@ -66,9 +63,9 @@ const toTransaction = (
     done: isTransactionWorkflowDoneStatus(source.transaction.status),
     // An External Request Yield records is already registered.
     external:
-      source._tag === "Yield" && source.transaction.externalId != null
+      source._tag === "Yield" && source.transaction.external !== null
         ? {
-            id: source.transaction.externalId,
+            id: source.transaction.external.id,
             progress: null,
             registered: true,
           }
@@ -391,16 +388,19 @@ export const initializeTransactionWorkflow = (
     return { _tag: "Disabled", context };
   }
 
-  // A hash wins over a host report: a broadcast one is confirmed.
-  const ended =
-    current.meta.broadcasted || current.source._tag !== "Yield"
-      ? null
-      : unsuccessfulExternalStatus(current.source.transaction);
-  if (ended) {
+  // A broadcast wins over a host report: it is confirmed.
+  if (
+    !current.meta.broadcasted &&
+    current.source._tag === "Yield" &&
+    current.source.transaction.external?._tag === "Ended"
+  ) {
     return {
       _tag: "ExternalEnded",
       context,
-      error: makeExternalRequestEndedError(context, ended),
+      error: makeExternalRequestEndedError(
+        context,
+        current.source.transaction.external.outcome
+      ),
     };
   }
 

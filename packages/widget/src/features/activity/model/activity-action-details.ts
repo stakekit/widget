@@ -4,16 +4,14 @@ import { DateTime } from "effect";
 import {
   isContinuableYieldAction,
   isExternallyExecutedYieldAction,
-  isExternalRequestPending,
   nextYieldStep,
-  type UnsuccessfulExternalStatus,
-  unsuccessfulExternalStatus,
 } from "../../../domain/activity/action-capabilities.ts";
 import { getBorrowMarketPairLabel } from "../../../domain/borrow/market.ts";
 import type { BorrowActivityAction } from "../../../domain/borrow/responses.ts";
 import type { BorrowToken } from "../../../domain/borrow/token.ts";
 import type { ActionTransaction } from "../../../domain/earn/action-models.ts";
 import type { ConfidentialSettlement } from "../../../domain/earn/confidential.ts";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import { formatDateTime } from "../../../shared/lib/date.ts";
 import { formatAddress } from "../../../shared/lib/general.ts";
@@ -278,8 +276,10 @@ const projectYieldActivityDetails = ({
     .toSorted(compareTransactionSteps)
     .map((transaction): ActivityDetailsTransaction => {
       const apiStatus = projectTransactionStatus(transaction.status);
-      const externalOutcome = unsuccessfulExternalStatus(transaction);
-      const requestPending = isExternalRequestPending(transaction);
+      const { external } = transaction;
+      const externalOutcome =
+        external?._tag === "Ended" ? external.outcome : null;
+      const requestPending = external?._tag === "Pending";
       const progress = requestPending
         ? (externalProgress.get(transaction.id) ?? null)
         : null;

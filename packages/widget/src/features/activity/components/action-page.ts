@@ -23,7 +23,6 @@ import { Html } from "effect/ui/html";
 import {
   isContinuableYieldAction,
   isExternallyExecutedYieldAction,
-  isExternalRequestPending,
 } from "../../../domain/activity/action-capabilities.ts";
 import { isEthenaUsdeStaking } from "../../../domain/earn/yield.ts";
 import {
@@ -184,10 +183,10 @@ const listedEntryOf = (
   if (
     discovered &&
     cached?.transactions.some(
-      (step) =>
-        isExternalRequestPending(step) &&
+      ({ id, external }) =>
+        external?._tag === "Pending" &&
         !discovered.transactions.some(
-          (tx) => tx.id === step.id && tx.externalId === step.externalId
+          (tx) => tx.id === id && tx.external?.id === external.id
         )
     )
   )
@@ -198,7 +197,7 @@ const listedEntryOf = (
     action.status === "WAITING_FOR_NEXT" &&
     action.transactions.some((tx) => tx.network === "solana") &&
     isExternallyExecutedYieldAction(action) &&
-    !action.transactions.some(isExternalRequestPending)
+    !action.transactions.some(({ external }) => external?._tag === "Pending")
   )
     return null;
   return discovered === undefined ? row : { _tag: "yield", action: discovered };

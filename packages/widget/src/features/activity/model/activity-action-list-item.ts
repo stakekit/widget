@@ -9,8 +9,6 @@ import {
 import {
   isContinuableYieldAction,
   isExternallyExecutedYieldAction,
-  type UnsuccessfulExternalStatus,
-  unsuccessfulExternalStatus,
 } from "../../../domain/activity/action-capabilities.ts";
 import { toBorrowNetworkToken } from "../../../domain/borrow/token.ts";
 import {
@@ -20,6 +18,7 @@ import {
   getConfidentialSettlement,
 } from "../../../domain/earn/confidential.ts";
 import { getExitAmountToken } from "../../../domain/earn/denomination.ts";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
 import type { Token } from "../../../domain/token/token.ts";
@@ -334,9 +333,9 @@ const projectActivityStatusLabel = (
 ): ActivityStatusLabel | null => {
   if (settlement) return SETTLEMENT_STATUS_LABEL[settlement._tag];
   if (action.status !== ActionStatus.SUCCESS) {
-    for (const transaction of action.transactions) {
-      const outcome = unsuccessfulExternalStatus(transaction);
-      if (outcome !== null) return REQUEST_OUTCOME_LABEL[outcome];
+    for (const { external } of action.transactions) {
+      if (external?._tag === "Ended")
+        return REQUEST_OUTCOME_LABEL[external.outcome];
     }
   }
   const awaiting =

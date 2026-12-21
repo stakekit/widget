@@ -1,7 +1,7 @@
 import { Match } from "effect";
 import type { TFunction } from "i18next";
 
-import type { UnsuccessfulExternalStatus } from "../../../domain/activity/action-capabilities.ts";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 
 /**

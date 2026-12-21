@@ -1,11 +1,8 @@
 import { DateTime, Effect, Equal, Option } from "effect";
 
-import {
-  nextYieldStep,
-  unsuccessfulExternalStatus,
-  type UnsuccessfulExternalStatus,
-} from "../../../domain/activity/action-capabilities.ts";
+import { nextYieldStep } from "../../../domain/activity/action-capabilities.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
@@ -102,8 +99,9 @@ export const settleExternalRequest = (
       }),
     };
   }
-  const outcome = unsuccessfulExternalStatus(receipt);
-  return outcome === null ? null : { _tag: "Ended", outcome };
+  return receipt.external?._tag === "Ended"
+    ? { _tag: "Ended", outcome: receipt.external.outcome }
+    : null;
 };
 
 /**
@@ -233,8 +231,6 @@ export const makeCheckNextStep = Effect.gen(function* () {
         : yield* invalid;
     }
 
-    const externalId = next.transaction.externalId;
-    if (externalId == null) return yield* invalid;
     return {
       _tag: "Await",
       context: updateCurrentTransactionWorkflowTransaction({
@@ -243,7 +239,11 @@ export const makeCheckNextStep = Effect.gen(function* () {
           ...current,
           meta: {
             ...current.meta,
-            external: { id: externalId, progress: null, registered: true },
+            external: {
+              id: next.externalId,
+              progress: null,
+              registered: true,
+            },
           },
         }),
       }),

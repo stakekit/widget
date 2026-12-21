@@ -1,10 +1,10 @@
 import { Predicate } from "effect";
 
 import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
-import type { UnsuccessfulExternalStatus } from "../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
 import type { Transaction as BorrowTransaction } from "../../domain/borrow/transaction.ts";
 import type { ActionTransaction } from "../../domain/earn/action-models.ts";
+import type { UnsuccessfulExternalStatus } from "../../domain/earn/external-request.ts";
 import type { TransactionHash } from "../../domain/identity/identifiers.ts";
 import { opaque } from "../../shared/effect/held-schema.ts";
 import type { ExternalProgress } from "../external-requests/external-requests.ts";

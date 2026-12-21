@@ -4,6 +4,7 @@ import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
+import { ExternalRequest } from "../../../../src/domain/earn/external-request.ts";
 import {
   ActionId,
   TransactionHash,
@@ -215,8 +216,9 @@ describe("Activity action page", () => {
           id: "approval",
           status: "CONFIRMED",
           hash: Schema.decodeSync(TransactionHash)("2".repeat(88)),
-          externalStatus: "BROADCASTED",
-          externalId: "workspace:approval",
+          external: ExternalRequest.cases.Broadcast.make({
+            id: "workspace:approval",
+          }),
         });
         const step = yieldApiTransactionFixture({
           network: "solana",
@@ -300,12 +302,12 @@ describe("Activity action page", () => {
     () =>
       Effect.gen(function* () {
         const share = yield* instanceShare();
-        const request = (externalStatus: "PENDING" | "REJECTED") =>
+        const id = "workspace:t1";
+        const request = (external: ExternalRequest) =>
           yieldApiActionFixture({
             id: actionId,
             yieldId: stake.id,
-            status:
-              externalStatus === "PENDING" ? "WAITING_FOR_NEXT" : "FAILED",
+            status: external._tag === "Pending" ? "WAITING_FOR_NEXT" : "FAILED",
             amount: "1.25",
             createdAt: DateTime.makeUnsafe("2026-01-02T09:00:00Z"),
             transactions: [
@@ -313,11 +315,10 @@ describe("Activity action page", () => {
                 id: "t1",
                 type: "STAKE",
                 status:
-                  externalStatus === "PENDING"
+                  external._tag === "Pending"
                     ? "WAITING_FOR_SIGNATURE"
                     : "FAILED",
-                externalId: "workspace:t1",
-                externalStatus,
+                external,
               }),
             ],
           });
@@ -348,11 +349,18 @@ describe("Activity action page", () => {
           .keepPending("categoryCounts")
           // Discovery last saw the request held and approved by the host...
           .loaded("external", {
-            actions: [request("PENDING")],
+            actions: [request(ExternalRequest.cases.Pending.make({ id }))],
             progress: new Map([["t1", { approved: true }]]),
           })
           // ...while the feed's refresh already holds the host's rejection.
-          .loaded("feed", feedOf([request("REJECTED")]))
+          .loaded(
+            "feed",
+            feedOf([
+              request(
+                ExternalRequest.cases.Ended.make({ id, outcome: "REJECTED" })
+              ),
+            ])
+          )
           .loaded("yields", { yieldId: stake.id }, stake)
           .expect(Locator.text("Rejected in your wallet"))
           .toExist()

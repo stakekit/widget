@@ -8,6 +8,7 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
 import type { ActionTransaction } from "../../../../src/domain/earn/action-models.ts";
+import { ExternalRequest } from "../../../../src/domain/earn/external-request.ts";
 import { TransactionHash } from "../../../../src/domain/identity/identifiers.ts";
 import { projectActivityActionDetails } from "../../../../src/features/activity/model/activity-action-details.ts";
 import { projectActivityActionListItem } from "../../../../src/features/activity/model/activity-action-list-item.ts";
@@ -38,8 +39,7 @@ const broadcastExternally = yieldApiTransactionFixture({
   stepIndex: 0,
   status: "CONFIRMED",
   hash,
-  externalId: "workspace:request-1",
-  externalStatus: "BROADCASTED",
+  external: ExternalRequest.cases.Broadcast.make({ id: "workspace:request-1" }),
 });
 const nextStep = yieldApiTransactionFixture({
   id: "stake",
@@ -49,8 +49,7 @@ const nextStep = yieldApiTransactionFixture({
 });
 const heldStep = yieldApiTransactionFixture({
   ...nextStep,
-  externalId: "workspace:request-2",
-  externalStatus: "PENDING",
+  external: ExternalRequest.cases.Pending.make({ id: "workspace:request-2" }),
 });
 
 const item = (
@@ -103,7 +102,10 @@ describe("External Request status", () => {
           ...heldStep,
           status: "FAILED",
           error: "execution reverted",
-          externalStatus: "REJECTED",
+          external: ExternalRequest.cases.Ended.make({
+            id: "workspace:request-2",
+            outcome: "REJECTED",
+          }),
         }),
       ],
       "FAILED"

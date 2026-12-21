@@ -28,6 +28,7 @@ import type {
   ActionTransactionReceipt,
   YieldAction,
 } from "../../../src/domain/earn/action-models.ts";
+import { ExternalRequest } from "../../../src/domain/earn/external-request.ts";
 import {
   SignedTransactionPayload,
   TransactionHash,
@@ -73,6 +74,8 @@ const yieldId = Schema.decodeSync(YieldId)("yield-1");
 const walletScope = new WalletScopeKey({ address, network: "ethereum" });
 const actionId = "yield-action-1";
 const externalId = "host-request-1";
+const pending = ExternalRequest.cases.Pending.make({ id: externalId });
+const broadcast = ExternalRequest.cases.Broadcast.make({ id: externalId });
 const signedPayload = SignedTransactionPayload.make("0xsigned-payload");
 const transactionHash = TransactionHash.make(
   "0x1111111111111111111111111111111111111111111111111111111111111111"
@@ -126,13 +129,13 @@ const receipt = (fields: Partial<ActionTransactionReceipt>) =>
   ({
     error: null,
     explorerUrl: null,
-    externalId,
+    external: null,
     hash: null,
     status: "WAITING_FOR_SIGNATURE",
     ...fields,
   }) as ActionTransactionReceipt;
 
-const registeredReceipt = receipt({ externalStatus: "PENDING" });
+const registeredReceipt = receipt({ external: pending });
 
 const registrationRequest = HttpClientRequest.put(
   "https://api.test/v1/transactions/tx-1/external"
@@ -259,8 +262,7 @@ describe("External Request execution", () => {
             Option.some(
               readAction([
                 transaction("tx-1", 0, {
-                  externalId,
-                  externalStatus: "BROADCASTED",
+                  external: broadcast,
                   hash: transactionHash,
                   status: "CONFIRMED",
                 }),
@@ -326,7 +328,7 @@ describe("External Request execution", () => {
           requests.outcome,
           receipt({
             explorerUrl: "https://explorer.test/tx-1",
-            externalStatus: "BROADCASTED",
+            external: broadcast,
             hash: transactionHash,
             status: "BROADCASTED",
           })
@@ -419,7 +421,13 @@ describe("External Request execution", () => {
 
         yield* Deferred.succeed(
           requests.outcome,
-          receipt({ externalStatus: outcome, status: "FAILED" })
+          receipt({
+            external: ExternalRequest.cases.Ended.make({
+              id: externalId,
+              outcome,
+            }),
+            status: "FAILED",
+          })
         );
         const ended = projectTransactionExecution(
           yield* reach(machine, tagged("ExternalEnded"))
@@ -446,9 +454,7 @@ describe("External Request execution", () => {
         ]);
         const { machine } = yield* startWorkflow({
           externalRequests: requests.service,
-          key: input([
-            transaction("tx-1", 0, { externalId, externalStatus: "PENDING" }),
-          ]),
+          key: input([transaction("tx-1", 0, { external: pending })]),
           signTransaction,
         });
 
@@ -489,10 +495,7 @@ describe("External Request execution", () => {
             getActivityAction: () =>
               Effect.succeed(
                 Option.some(
-                  readAction([
-                    confirmed,
-                    { ...deposit, externalId, externalStatus: "PENDING" },
-                  ])
+                  readAction([confirmed, { ...deposit, external: pending }])
                 )
               ),
           },
@@ -523,7 +526,12 @@ describe("External Request execution", () => {
       const { machine } = yield* startWorkflow({
         externalRequests: requests.service,
         key: input([
-          transaction("tx-1", 0, { externalId, externalStatus: "REJECTED" }),
+          transaction("tx-1", 0, {
+            external: ExternalRequest.cases.Ended.make({
+              id: externalId,
+              outcome: "REJECTED",
+            }),
+          }),
         ]),
         signTransaction,
       });
@@ -613,8 +621,7 @@ describe("External Request registration after leaving", () => {
 
 describe("next step after an External Request", () => {
   const confirmedExternally = transaction("tx-1", 0, {
-    externalId,
-    externalStatus: "BROADCASTED",
+    external: broadcast,
     hash: transactionHash,
     status: "CONFIRMED",
   });
@@ -859,8 +866,9 @@ describe("next step after an External Request", () => {
                   readAction([
                     ...previous,
                     transaction("tx-2", 1, {
-                      externalId: "host-request-2",
-                      externalStatus: "PENDING",
+                      external: ExternalRequest.cases.Pending.make({
+                        id: "host-request-2",
+                      }),
                     }),
                   ])
                 )

@@ -5,6 +5,7 @@ import { Query } from "effect/ui";
 import { mainnet } from "viem/chains";
 
 import type { YieldAction } from "../../src/domain/earn/action-models.ts";
+import { ExternalRequest } from "../../src/domain/earn/external-request.ts";
 import {
   ExternalRequestId,
   TransactionId,
@@ -46,8 +47,7 @@ const request = (externalId: string) =>
     transactions: [
       yieldApiTransactionFixture({
         id: `tx-${externalId}`,
-        externalId,
-        externalStatus: "PENDING",
+        external: ExternalRequest.cases.Pending.make({ id: externalId }),
       }),
     ],
   });
@@ -271,8 +271,7 @@ describe("Pending External Transaction Requests", () => {
           transactions: [
             yieldApiTransactionFixture({
               status: "CONFIRMED",
-              externalId: "host-1",
-              externalStatus: "BROADCASTED",
+              external: ExternalRequest.cases.Broadcast.make({ id: "host-1" }),
             }),
             yieldApiTransactionFixture({
               stepIndex: 1,

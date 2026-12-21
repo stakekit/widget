@@ -2,7 +2,6 @@ import type BigNumber from "bignumber.js";
 import { Data, Match, Ref, type Schema } from "effect";
 
 import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
-import type { UnsuccessfulExternalStatus } from "../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
 import type { Transaction as BorrowTransaction } from "../../domain/borrow/transaction.ts";
 import type {
@@ -11,6 +10,7 @@ import type {
 } from "../../domain/earn/action-models.ts";
 import type { ConfidentialPreparation } from "../../domain/earn/confidential-vault.ts";
 import type { ConfidentialChainId } from "../../domain/earn/confidential.ts";
+import type { UnsuccessfulExternalStatus } from "../../domain/earn/external-request.ts";
 import { toRepresentationNumber } from "../../domain/finance/exact.ts";
 import type {
   TransactionHash,
