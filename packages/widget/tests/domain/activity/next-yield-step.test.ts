@@ -153,6 +153,27 @@ describe("nextYieldStep", () => {
     ).toBe(false);
   });
 
+  it("refuses a payload once the deadline Yield read from it passed", () => {
+    const expiringAt = (expiresAt: DateTime.Utc) =>
+      action([
+        broadcastExternally,
+        yieldApiTransactionFixture({ ...nextStep, expiresAt }),
+      ]);
+
+    expect(nextYieldStep(expiringAt(monthLater), monthLater)._tag).toBe(
+      "Expired"
+    );
+    expect(isContinuableYieldAction(expiringAt(monthLater), monthLater)).toBe(
+      false
+    );
+    expect(
+      nextYieldStep(
+        expiringAt(DateTime.add(monthLater, { minutes: 1 })),
+        monthLater
+      )._tag
+    ).toBe("Signable");
+  });
+
   it("offers nothing for an action that ended", () => {
     expect(
       nextYieldStep(

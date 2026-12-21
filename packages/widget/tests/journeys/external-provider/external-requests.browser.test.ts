@@ -59,7 +59,11 @@ describe("External Transaction Requests", () => {
       async () => ({ type: "pending", externalId }) as const
     );
     const getTransactionStatus = vi.fn(
-      async () => ({ status: "approved" }) as const
+      async () =>
+        ({
+          status: "approved",
+          url: "https://wallet.example/approval",
+        }) as const
     );
     const registrations: Array<unknown> = [];
     const duplicateReports = vi.fn();
@@ -131,6 +135,25 @@ describe("External Transaction Requests", () => {
         )
       )
       .toBeVisible();
+    const walletLink = app.getByRole("link", {
+      name: /^View the request in your wallet/,
+    });
+    await expect.element(walletLink).toBeVisible();
+    const denied = vi.fn(async () => ({ status: "not_found" }) as const);
+    await app.update({
+      externalProviders: {
+        ...externalProviders,
+        currentChain: avalanche.id,
+        supportedChainIds: [avalanche.id],
+        provider: {
+          ...externalProviders.provider,
+          getTransactionStatus: denied,
+          sendTransaction,
+        },
+      },
+    });
+    await expect.poll(() => denied).toHaveBeenCalledWith(externalId);
+    await expect.element(walletLink).not.toBeInTheDocument();
     confirmed = true;
     document.dispatchEvent(new Event("visibilitychange"));
     await expect

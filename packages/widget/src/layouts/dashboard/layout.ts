@@ -27,6 +27,7 @@ import {
   WalletKey,
 } from "../../features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../features/widget-instance/index.ts";
+import { canTrackExternalRequests } from "../../services/wallet/external-provider.ts";
 import { walletScopeFromState } from "../../services/wallet/wallet-scope-adapter.ts";
 import {
   Box,
@@ -389,8 +390,7 @@ export const DashboardLayoutNoDeps = Html.component({
             },
           }),
           // Only a host wallet that tracks its requests has any.
-          typeof configuration.externalProviders?.provider
-            .getTransactionStatus === "function" &&
+          canTrackExternalRequests(configuration.externalProviders) &&
             ExternalRequestsBanner(h, {
               key: "external-requests",
               props: { onActivity: section === "activity" },

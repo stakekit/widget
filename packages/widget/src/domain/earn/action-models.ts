@@ -75,6 +75,7 @@ export const ActionTransaction = Schema.Struct({
     field: "broadcastedAt",
   }),
   createdAt: UtcDateTimeFromString,
+  expiresAt: Schema.optionalKey(UtcDateTimeFromString),
   hash: TolerantNullOr(TransactionHash, {
     operation: "yield-action-transaction",
     field: "hash",

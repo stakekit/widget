@@ -2,6 +2,7 @@ import { DateTime, Effect, Equal, Option } from "effect";
 
 import {
   nextYieldStep,
+  unsuccessfulExternalStatus,
   type UnsuccessfulExternalStatus,
 } from "../../../domain/activity/action-capabilities.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
@@ -100,10 +101,8 @@ export const settleExternalRequest = (
       }),
     };
   }
-  const status = receipt.externalStatus;
-  return status == null || status === "PENDING" || status === "BROADCASTED"
-    ? null
-    : { _tag: "Ended", outcome: status };
+  const outcome = unsuccessfulExternalStatus(receipt);
+  return outcome === null ? null : { _tag: "Ended", outcome };
 };
 
 /**

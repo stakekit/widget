@@ -910,6 +910,7 @@ export type TransactionDto = {
   readonly isMessage?: boolean;
   readonly externalId?: string;
   readonly externalStatus?: ExternalTransactionStatus;
+  readonly expiresAt?: string;
 };
 export type ActionEventDto = {
   readonly id: string;

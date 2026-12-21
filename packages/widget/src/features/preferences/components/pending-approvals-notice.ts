@@ -3,6 +3,7 @@ import type { Html } from "effect/ui/html";
 import type { SKWallet } from "../../../domain/wallet/contract.ts";
 import type { HostProfile } from "../../../services/config/host-profile.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { canTrackExternalRequests } from "../../../services/wallet/external-provider.ts";
 import { Notice } from "../../../ui/index.ts";
 
 /**
@@ -29,7 +30,7 @@ export const PendingApprovalsNotice = <M>(
     }>;
   }>
 ) => {
-  if (typeof externalProviders?.provider.getTransactionStatus === "function") {
+  if (canTrackExternalRequests(externalProviders)) {
     return Notice(h, {
       tone: "info",
       title: t("steps.pending_requests"),

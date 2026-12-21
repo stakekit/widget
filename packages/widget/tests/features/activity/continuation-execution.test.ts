@@ -34,7 +34,7 @@ import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
 } from "../../fixtures/index.ts";
-import { externalRequestsStub } from "../../support/external-requests.ts";
+import { pendingExternalRequestsStub } from "../../support/external-requests.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import { connectedWallet } from "../../support/wallet.ts";
 import { stake } from "../yield-transaction-flow/fixtures.ts";
@@ -129,7 +129,7 @@ const openWaitingStake = Effect.fn("openWaitingStake")(function* (
   placement: "page" | "pane" = "page"
 ) {
   const workflows = yield* scriptedWorkflows(answers, scope);
-  const external = yield* externalRequestsStub();
+  const external = yield* pendingExternalRequestsStub();
   const seed = yield* instanceSeed({ apiKey: "key" });
   const play = yield* HtmlPlay.make(
     routedApp(seed, (h, route) => {

@@ -4,32 +4,34 @@
  * opens Activity's Pending filter. Nothing shows while there are none, or
  * while that filter already shows them.
  */
-import { Schema } from "effect";
-import { Command, Route, Router, UiSchema } from "effect/ui";
+import { DateTime, Schedule, Schema, Stream } from "effect";
+import { Command, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import { Box, Button, Notice } from "../../../ui/index.ts";
+import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { countExternalRequests } from "../model/external-requests.ts";
 import {
   ActivityFilterKey,
   SelectedActivityFilter,
 } from "./activity-filter-key.ts";
+import { type SourceReads, walletScope } from "./activity-source.ts";
 import {
-  ExternalRequestsSnapshotSchema,
-  externalRequestsSubscription,
+  pendingExternalOf,
+  pendingExternalQuery,
 } from "./external-requests-source.ts";
 
 const navigation = Router.navigable(
   Route.union({ Activity: yieldRoutes.Activity })
 );
 
+/** How often the presentation clock ticks: a wait to continue runs out. */
+const clockInterval = "1 minute";
+
 const Msg = UiSchema.TaggedEnum({
-  ChangedExternalRequests: {
-    snapshot: ExternalRequestsSnapshotSchema,
-    now: Schema.DateTimeUtc,
-  },
+  Ticked: { now: Schema.DateTimeUtc },
   PressedView: {},
 });
 
@@ -40,16 +42,24 @@ export const ExternalRequestsBanner = Html.component({
     onActivity: Schema.Boolean,
   }),
   model: Schema.Struct({
+    /** The presentation clock; null until it first ticked. */
     now: Schema.NullOr(Schema.DateTimeUtc),
-    external: Schema.NullOr(ExternalRequestsSnapshotSchema),
   }),
   message: Msg,
-  reads: { instance: WidgetInstanceKey, filter: ActivityFilterKey },
+  reads: {
+    wallet: WalletKey,
+    instance: WidgetInstanceKey,
+    filter: ActivityFilterKey,
+  },
+  queries: {
+    external: pendingExternalQuery(({ reads }: SourceReads) =>
+      walletScope(reads.wallet)
+    ),
+  },
 }).make({
-  init: () => ({ now: null, external: null }),
+  init: () => ({ now: null }),
   update: {
-    ChangedExternalRequests: ($, { snapshot, now }) =>
-      $.evolve({ external: snapshot, now }),
+    Ticked: ($, { now }) => $.evolve({ now }),
     PressedView: ($) =>
       $.send(
         ActivityFilterKey,
@@ -57,14 +67,17 @@ export const ExternalRequestsBanner = Html.component({
       ).run(navigation.Activity.push().pipe(Command.asNoop)),
   },
   subscriptions: () => [
-    externalRequestsSubscription((snapshot, now) =>
-      Msg.ChangedExternalRequests({ snapshot, now })
+    Subscription.make("clock", clockInterval, (interval) =>
+      Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
+        Stream.map((now) => Msg.Ticked({ now }))
+      )
     ),
   ],
-  view: (h, { external, now }) => {
+  view: (h, { now }) => {
     const { t } = h.reads.instance.translator;
     // It shows nothing, as a component must still render a node.
     const none = () => Box(h);
+    const external = pendingExternalOf(h.queries.external);
     if (external === null || now === null) return none();
     if (h.props.onActivity && h.reads.filter === "pending") return none();
     const { pending, ready, total } = countExternalRequests(external, now);

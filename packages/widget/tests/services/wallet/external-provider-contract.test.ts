@@ -25,6 +25,7 @@ import type {
 } from "../../../src/public-api/types.ts";
 import type { ExternalProviderSnapshot } from "../../../src/services/config/external-provider-snapshot.ts";
 import {
+  canTrackExternalRequests,
   ExternalProvider,
   ExternalProviderCancelled,
 } from "../../../src/services/wallet/external-provider.ts";
@@ -556,7 +557,6 @@ describe("External Transaction Request status lookup", () => {
         const getTransactionStatus = vi.fn(async () => status);
         const provider = statusOf(getTransactionStatus);
 
-        expect(provider.canTrackExternalRequests()).toBe(true);
         expect(yield* provider.getTransactionStatus("request-28")).toEqual(
           status
         );
@@ -624,14 +624,14 @@ describe("External Transaction Request status lookup", () => {
       const ref = makeProviderRef(wallet);
       const provider = new ExternalProvider(ref);
       const lookup = provider.getTransactionStatus("id");
-      expect(provider.canTrackExternalRequests()).toBe(false);
+      expect(canTrackExternalRequests(ref.current)).toBe(false);
 
       ref.current = makeProviderRef({
         ...wallet,
         getTransactionStatus: async () => ({ status: "approved" }),
       }).current;
 
-      expect(provider.canTrackExternalRequests()).toBe(true);
+      expect(canTrackExternalRequests(ref.current)).toBe(true);
       expect(yield* lookup).toEqual({ status: "approved" });
     })
   );

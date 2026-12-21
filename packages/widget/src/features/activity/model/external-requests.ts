@@ -10,16 +10,10 @@ import {
   nextYieldStep,
 } from "../../../domain/activity/action-capabilities.ts";
 import type { YieldAction } from "../../../domain/earn/action-models.ts";
-import type { ExternalProgress } from "../../../services/external-requests/external-requests.ts";
+import type { ExternalRequestsSnapshot } from "../../../services/external-requests/external-requests.ts";
 
 /** The host's progress on its requests, by Yield transaction id. */
-export type ExternalProgressById = ReadonlyMap<string, ExternalProgress>;
-
-/** What ExternalRequests holds for the connected wallet. */
-export type ExternalRequestsSnapshot = Readonly<{
-  actions: ReadonlyArray<YieldAction>;
-  progress: ExternalProgressById;
-}>;
+export type ExternalProgressById = ExternalRequestsSnapshot["progress"];
 
 /**
  * Where an action stands with its External Request: the host waits for
