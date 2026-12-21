@@ -62,8 +62,8 @@ export type TimeSeriesPlotProps = typeof TimeSeriesPlotProps.Type;
 const PlotFrame = Schema.Struct({
   width: Schema.Number,
   height: Schema.Number,
-  /** The widest value label, as drawn; 0 before the first is. */
-  labelWidth: Schema.Number,
+  /** The widest value label, as drawn; null until the drawing is. */
+  labelWidth: Schema.NullOr(Schema.Number),
   hovered: Schema.NullOr(Schema.Number),
 });
 
@@ -107,7 +107,7 @@ const plotGeometry = (
     valueAxis.ticks.at(-1) ?? Math.max(...data.map(({ value }) => value));
   const plotRight = Math.max(
     margin.inline,
-    width - labelWidth - margin.valueGap
+    width - (labelWidth ?? 0) - margin.valueGap
   );
   const plotBottom = Math.max(margin.top, height - margin.timeBand);
   const span = (from: number, to: number) => (to === from ? 1 : to - from);
@@ -183,13 +183,18 @@ const TrackPlot = Mount.makeStream(
           Queue.offerUnsafe(queue, {
             width: frame.clientWidth,
             height: frame.clientHeight,
-            labelWidth: Math.max(
-              0,
-              ...Array.from(
-                frame.querySelectorAll<SVGTextElement>("[data-value-label]"),
-                (label) => Math.ceil(label.getBBox().width)
-              )
-            ),
+            labelWidth:
+              frame.querySelector("svg") === null
+                ? null
+                : Math.max(
+                    0,
+                    ...Array.from(
+                      frame.querySelectorAll<SVGTextElement>(
+                        "[data-value-label]"
+                      ),
+                      (label) => Math.ceil(label.getBBox().width)
+                    )
+                  ),
             hovered,
           });
         const onMove = (event: PointerEvent) => {
@@ -240,7 +245,9 @@ const TimeSeriesPlotMessage = UiSchema.TaggedEnum({
  * A line over a soft area for values sampled through time, with dashed grid
  * lines at the value ticks, the value labels at the end, the time labels
  * under it (the edge ones aligned to the edges), the latest point marked
- * and labelled, and a hint for the hovered point. It takes its frame's size.
+ * and labelled, and a hint for the hovered point. It takes its frame's size,
+ * and shows once its value labels are measured, so the plot never shows
+ * running under them.
  */
 export const TimeSeriesPlot = Html.component({
   name: "TimeSeriesPlot",
@@ -248,7 +255,7 @@ export const TimeSeriesPlot = Html.component({
   model: PlotFrame,
   message: TimeSeriesPlotMessage,
 }).make({
-  init: () => ({ width: 0, height: 0, labelWidth: 0, hovered: null }),
+  init: () => ({ width: 0, height: 0, labelWidth: null, hovered: null }),
   update: {
     ChangedFrame: (_, { frame }) => frame,
   },
@@ -301,7 +308,9 @@ export const TimeSeriesPlot = Html.component({
               "aria-hidden": "true",
               "data-testid": "time-series-plot",
             })
-            .pipe(sx(styles.svg))
+            .pipe(
+              sx([styles.svg, frame.labelWidth === null && styles.measuring])
+            )
             .children(
               h.defs(
                 h.linearGradient
@@ -329,11 +338,14 @@ export const TimeSeriesPlot = Html.component({
                     stroke: color.border,
                     "stroke-dasharray": chartStroke.dash,
                   }),
+                  // Aligned to the drawing's end, so a label stays inside it
+                  // even while a new one waits to be measured.
                   h.svgText
                     .attrs({
-                      x: String(geometry.plotRight + margin.valueGap),
+                      x: String(width),
                       y: String(geometry.y(tick)),
                       "dominant-baseline": "middle",
+                      "text-anchor": "end",
                       "data-value-label": "",
                     })
                     .pipe(sx(styles.tick))
@@ -441,6 +453,7 @@ export const TimeSeriesPlot = Html.component({
 const styles = stylex.create({
   frame: { position: "relative", height: "100%", width: "100%" },
   svg: { overflow: "visible", display: "block" },
+  measuring: { visibility: "hidden" },
   tick: {
     fill: color.textMuted,
     fontFamily: font.figure,

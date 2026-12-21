@@ -15,7 +15,12 @@ describe("TimeSeriesChart", () => {
       const root = yield* mountCase(TimeSeriesChartCases.history);
       const chart = root.querySelector<HTMLElement>('[role="img"]');
       expect(chart?.getAttribute("aria-label")).toBe("Reward rate history");
-      yield* step(() => expect.poll(() => plot(root)).not.toBeNull());
+      // Shown only once its value labels are measured and placed.
+      yield* step(() =>
+        expect
+          .poll(() => plot(root)?.checkVisibility({ visibilityProperty: true }))
+          .toBe(true)
+      );
 
       expect(chart?.getBoundingClientRect().height).toBe(160);
       const line = root.querySelector("[data-testid=time-series-line]");
