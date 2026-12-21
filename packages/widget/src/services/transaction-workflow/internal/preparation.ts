@@ -29,7 +29,7 @@ import {
   getTransactionWorkflowId,
   validateTransactionWorkflowInput,
 } from "./model.ts";
-import { findTransaction, type TransactionWorkflowContext } from "./state.ts";
+import type { TransactionWorkflowContext } from "./state.ts";
 
 /** The API does not list the unwrap yet; its indexer runs once it confirms. */
 class UnwrapNotListedError extends Data.TaggedError("UnwrapNotListedError") {}
@@ -160,17 +160,10 @@ export const makePrepareAction = Effect.gen(function* () {
     }) {
       const fail = failFor(context);
       const owner = input.walletScope.address;
-      const unwrap = findTransaction(
-        context,
-        ({ meta, source }) =>
-          source._tag === "Yield" &&
-          source.transaction.type === "UNWRAP" &&
-          meta.done
+      const submission = context.submissions.find(
+        ({ source }) =>
+          source._tag === "Yield" && source.transaction.type === "UNWRAP"
       );
-      const submission =
-        unwrap?.meta.submissionIndex == null
-          ? null
-          : (context.submissions[unwrap.meta.submissionIndex] ?? null);
       // The API may not return the hash; a signed EVM transaction's keccak256
       // is its hash.
       const signedPayload = submission?.signedPayload ?? null;

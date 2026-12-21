@@ -36,58 +36,85 @@ export type TransactionWorkflowSource =
       readonly transaction: BorrowTransaction;
     };
 
-/** A transaction's id, branded by the source it came from. */
-type TransactionWorkflowTransactionId =
-  TransactionWorkflowSource["transaction"]["id"];
-
+/** A transaction as it went out; the workflow logs them in send order. */
 export type TransactionWorkflowSubmission = {
-  readonly batchId: string;
   readonly hash: TransactionHash | null;
   readonly link: string | null;
   readonly signedPayload: SignedTransactionPayload | WalletSignature | null;
   readonly source: TransactionWorkflowSource;
-  readonly status: string | null;
-  readonly transactionId: TransactionWorkflowTransactionId;
 };
 
-/**
- * What the wallet returned. A broadcast transaction holds its hash, or none
- * when only its API status says it was broadcast; a signed one holds the
- * payload, or for a message or typed data the signature, an API submits.
- */
-type TransactionWorkflowSignedMeta =
-  | { readonly broadcasted: null; readonly signedTx: null }
-  | { readonly broadcasted: true; readonly signedTx: TransactionHash | null }
+/** How far one transaction got. */
+export type TransactionWorkflowTransactionState =
+  /** The wallet returned nothing that is kept. */
+  | { readonly _tag: "Unsigned" }
+  /**
+   * The wallet signed without broadcasting: an API, or for a Direct
+   * Transaction a node, still has to receive the payload or signature.
+   */
   | {
-      readonly broadcasted: false;
-      readonly signedTx: SignedTransactionPayload | WalletSignature;
-    };
-
-/**
- * The External Request a host wallet accepted for a Yield transaction in
- * place of a hash: its ID, whether Yield acknowledged it, and the progress
- * the host last reported. Nothing is signed for the transaction again.
- */
-type TransactionWorkflowExternalRequest = {
-  readonly id: ExternalRequestId;
-  readonly progress: ExternalProgress | null;
-  readonly registered: boolean;
-};
-
-export type TransactionWorkflowTransactionMeta =
-  TransactionWorkflowSignedMeta & {
-    readonly confirmationError: TransactionConfirmationError | null;
-    readonly done: boolean;
-    /** Null unless the host accepted an External Request for it. */
-    readonly external: TransactionWorkflowExternalRequest | null;
-    readonly signError: TransactionSignError | null;
-    readonly submissionIndex: number | null;
-    readonly url: string | null;
-  };
+      readonly _tag: "Signed";
+      readonly payload: SignedTransactionPayload | WalletSignature;
+    }
+  /**
+   * The host accepted an External Transaction Request, so nothing is signed
+   * for it again. It is `registered` once Yield acknowledged its ID.
+   */
+  | {
+      readonly _tag: "HostHeld";
+      readonly id: ExternalRequestId;
+      /** What the host last reported. */
+      readonly progress: ExternalProgress | null;
+      readonly registered: boolean;
+    }
+  /**
+   * The wallet broadcast it and its hash is not submitted yet: a Held Hash if
+   * the workflow ends now, unless it is a Direct Transaction, whose hash the
+   * Direct Transaction Ledger holds.
+   */
+  | {
+      readonly _tag: "Broadcast";
+      readonly hash: TransactionHash;
+      readonly link: null;
+      readonly recorded: false;
+    }
+  /**
+   * An API or the Direct Transaction Ledger recorded it as sent. The hash is
+   * null when the API gave none.
+   */
+  | {
+      readonly _tag: "Broadcast";
+      readonly hash: TransactionHash | null;
+      readonly link: string | null;
+      readonly recorded: true;
+    }
+  | {
+      readonly _tag: "Confirmed";
+      readonly hash: TransactionHash | null;
+      readonly link: string | null;
+    }
+  /** Nothing needs it, so it was never sent. */
+  | { readonly _tag: "Skipped" };
 
 export type TransactionWorkflowTransaction = {
-  readonly meta: TransactionWorkflowTransactionMeta;
   readonly source: TransactionWorkflowSource;
+  readonly state: TransactionWorkflowTransactionState;
+};
+
+/** Whether nothing is left to run for the transaction. */
+export const isTransactionDone = ({
+  state,
+}: TransactionWorkflowTransaction): boolean => {
+  switch (state._tag) {
+    case "Confirmed":
+    case "Skipped":
+      return true;
+    case "Unsigned":
+    case "Signed":
+    case "HostHeld":
+    case "Broadcast":
+      return false;
+  }
 };
 
 export type TransactionWorkflowTransactionFor<
@@ -226,7 +253,9 @@ export const isTransactionWorkflowLeaveGuarded = (
         state.context.submissions.length > 0 ||
         findTransaction(
           state.context,
-          ({ meta }) => meta.done || meta.broadcasted === true
+          (transaction) =>
+            transaction.state._tag === "Broadcast" ||
+            isTransactionDone(transaction)
         ) !== undefined
       );
   }

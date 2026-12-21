@@ -181,26 +181,25 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
   const registerHeldState = (
     state: TransactionWorkflowState
   ): Effect.Effect<void> => {
-    const transaction = getCurrentTransactionWorkflowTransaction(state.context);
-    const external = transaction?.meta.external;
-    if (
-      transaction?.source._tag === "Yield" &&
-      external &&
-      !external.registered
-    ) {
-      return registerExternalRequest(transaction.source, external.id);
+    const current = getCurrentTransactionWorkflowTransaction(state.context);
+    if (!current) return Effect.void;
+    const { source, state: held } = current;
+    switch (held._tag) {
+      case "HostHeld":
+        return source._tag === "Yield" && !held.registered
+          ? registerExternalRequest(source, held.id)
+          : Effect.void;
+      case "Broadcast":
+        // No API records a Direct transaction; its Ledger holds the hash.
+        return held.recorded || source._tag === "Direct"
+          ? Effect.void
+          : registerHash(source, held.hash);
+      case "Unsigned":
+      case "Signed":
+      case "Confirmed":
+      case "Skipped":
+        return Effect.void;
     }
-    // A wallet-returned hash the API has not acknowledged for this transaction.
-    const hash =
-      transaction?.meta.broadcasted === true &&
-      transaction.meta.submissionIndex === null
-        ? transaction.meta.signedTx
-        : null;
-    // No API records a Direct transaction; its Ledger holds the hash.
-    if (!transaction || !hash || transaction.source._tag === "Direct") {
-      return Effect.void;
-    }
-    return registerHash(transaction.source, hash);
   };
 
   /**

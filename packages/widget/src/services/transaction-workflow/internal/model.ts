@@ -16,6 +16,7 @@ import {
 import {
   getCurrentTransactionWorkflowBatch,
   getCurrentTransactionWorkflowTransaction,
+  isTransactionDone,
   type TransactionWorkflowBatch,
   type TransactionWorkflowContext,
   type TransactionWorkflowDomainContext,
@@ -23,60 +24,84 @@ import {
   type TransactionWorkflowTransaction,
   type TransactionWorkflowState,
   type TransactionWorkflowTransactionFor,
+  type TransactionWorkflowTransactionState,
 } from "./state.ts";
 
 // Yield and Borrow transactions share one status set.
 type TransactionWorkflowRemoteStatus =
   YieldAction["transactions"][number]["status"];
 
-/** Every remote status is classified, so a new one must be placed here. */
-const transactionWorkflowStatusProgress = {
-  NOT_FOUND: { broadcast: false, done: false },
-  CREATED: { broadcast: false, done: false },
-  BLOCKED: { broadcast: false, done: false },
-  WAITING_FOR_SIGNATURE: { broadcast: false, done: false },
-  SIGNED: { broadcast: false, done: false },
-  BROADCASTED: { broadcast: true, done: false },
-  PENDING: { broadcast: false, done: false },
-  CONFIRMED: { broadcast: true, done: true },
-  FAILED: { broadcast: false, done: false },
-  SKIPPED: { broadcast: false, done: true },
+/**
+ * How far each remote status says a transaction got, `null` when it does not
+ * say. Every status is classified, so a new one must be placed here.
+ */
+const remoteProgress = {
+  NOT_FOUND: null,
+  CREATED: null,
+  BLOCKED: null,
+  WAITING_FOR_SIGNATURE: null,
+  SIGNED: null,
+  BROADCASTED: "Broadcast",
+  PENDING: null,
+  CONFIRMED: "Confirmed",
+  FAILED: null,
+  SKIPPED: "Skipped",
 } as const satisfies Record<
   TransactionWorkflowRemoteStatus,
-  { readonly broadcast: boolean; readonly done: boolean }
+  "Broadcast" | "Confirmed" | "Skipped" | null
 >;
 
 export const isTransactionWorkflowDoneStatus = (
   status: TransactionWorkflowRemoteStatus
-) => transactionWorkflowStatusProgress[status].done;
+) =>
+  remoteProgress[status] === "Confirmed" ||
+  remoteProgress[status] === "Skipped";
 
-const toTransaction = (
-  source: Exclude<TransactionWorkflowSource, { readonly _tag: "Direct" }>
-): TransactionWorkflowTransaction => ({
-  source,
-  meta: {
-    broadcasted: transactionWorkflowStatusProgress[source.transaction.status]
-      .broadcast
-      ? true
-      : null,
-    confirmationError: null,
-    done: isTransactionWorkflowDoneStatus(source.transaction.status),
-    // An External Request Yield records is already registered.
-    external:
-      source._tag === "Yield" && source.transaction.external !== null
+/** The explorer link a Yield transaction was created with. */
+export const createdLink = (source: TransactionWorkflowSource): string | null =>
+  source._tag === "Yield" ? (source.transaction.explorerUrl ?? null) : null;
+
+type ApiSource = Exclude<
+  TransactionWorkflowSource,
+  { readonly _tag: "Direct" }
+>;
+
+const createdState = (
+  source: ApiSource
+): TransactionWorkflowTransactionState => {
+  switch (remoteProgress[source.transaction.status]) {
+    case "Broadcast":
+      return { _tag: "Broadcast", hash: null, link: null, recorded: true };
+    case "Confirmed":
+      return { _tag: "Confirmed", hash: null, link: createdLink(source) };
+    case "Skipped":
+      return { _tag: "Skipped" };
+    case null:
+      // An External Request Yield records is already registered.
+      return source._tag === "Yield" && source.transaction.external !== null
         ? {
+            _tag: "HostHeld",
             id: source.transaction.external.id,
             progress: null,
             registered: true,
           }
-        : null,
-    signError: null,
-    signedTx: null,
-    submissionIndex: null,
-    url:
-      source._tag === "Yield" ? (source.transaction.explorerUrl ?? null) : null,
-  },
+        : { _tag: "Unsigned" };
+  }
+};
+
+const toTransaction = (source: ApiSource): TransactionWorkflowTransaction => ({
+  source,
+  state: createdState(source),
 });
+
+const recordedState = (
+  record: DirectTransactionRecord | undefined
+): TransactionWorkflowTransactionState => {
+  if (!record) return { _tag: "Unsigned" };
+  return record._tag === "Confirmed"
+    ? { _tag: "Confirmed", hash: record.hash, link: null }
+    : { _tag: "Broadcast", hash: record.hash, link: null, recorded: true };
+};
 
 /**
  * A Direct transaction resumes from what its Ledger recorded: a sent one is
@@ -92,27 +117,14 @@ const toDirectTransaction = ({
   readonly recorded: DirectTransactionRecord | undefined;
   readonly transaction: DirectTransaction;
   readonly wrapped: boolean;
-}): TransactionWorkflowTransaction => {
-  const record =
+}): TransactionWorkflowTransaction => ({
+  source: { _tag: "Direct", transaction },
+  state: recordedState(
     recorded?._tag === "Confirmed" && transaction.approval && !wrapped
       ? undefined
-      : recorded;
-
-  return {
-    source: { _tag: "Direct", transaction },
-    meta: {
-      ...(record
-        ? { broadcasted: true, signedTx: record.hash }
-        : { broadcasted: null, signedTx: null }),
-      confirmationError: null,
-      done: record?._tag === "Confirmed",
-      external: null,
-      signError: null,
-      submissionIndex: null,
-      url: null,
-    },
-  };
-};
+      : recorded
+  ),
+});
 
 const makeYieldTransactionWorkflowBatch = (
   transactions: YieldAction["transactions"]
@@ -251,7 +263,7 @@ const withCurrentTransaction = (
   > & { readonly batches: readonly [TransactionWorkflowBatch] }
 ): TransactionWorkflowContext => {
   const currentTransactionIndex = context.batches[0].transactions.findIndex(
-    ({ meta }) => !meta.done
+    (transaction) => !isTransactionDone(transaction)
   );
 
   return {
@@ -317,23 +329,6 @@ const initializeTransactionWorkflowContext = (
     Match.exhaustive
   );
 
-const shouldConfirmWithoutSigning = (
-  transaction: TransactionWorkflowTransaction
-) =>
-  transaction.meta.broadcasted === true ||
-  (transaction.source._tag === "Borrow" &&
-    transaction.source.transaction.signablePayload == null);
-
-/**
- * A registered External Request the host has not broadcast yet: it is
- * awaited, never signed again. Its hash, once known, makes it confirmed.
- */
-export const isAwaitingExternalRequest = (
-  transaction: TransactionWorkflowTransaction
-) =>
-  transaction.meta.external?.registered === true &&
-  transaction.meta.broadcasted !== true;
-
 /** The failure of `context`'s current transaction its host ended. */
 export const makeExternalRequestEndedError = (
   context: TransactionWorkflowContext,
@@ -349,14 +344,28 @@ export const makeExternalRequestEndedError = (
     workflowId: getTransactionWorkflowId(context.domain),
   });
 
-/** What runs for a current transaction: awaited, confirmed, or signed. */
-const stageOf = (
-  current: TransactionWorkflowTransaction
-): TransactionWorkflowStage => {
-  if (isAwaitingExternalRequest(current)) return { _tag: "AwaitExternal" };
-  return shouldConfirmWithoutSigning(current)
-    ? { _tag: "Confirm" }
-    : { _tag: "Sign" };
+/** What runs next for a current transaction. */
+const stageOf = ({
+  source,
+  state,
+}: TransactionWorkflowTransaction): TransactionWorkflowStage => {
+  switch (state._tag) {
+    case "Unsigned":
+      // A Borrow transaction with nothing to sign is only confirmed.
+      return source._tag === "Borrow" &&
+        source.transaction.signablePayload == null
+        ? { _tag: "Confirm" }
+        : { _tag: "Sign" };
+    case "Signed":
+      return { _tag: "Submit" };
+    case "HostHeld":
+      return { _tag: state.registered ? "AwaitExternal" : "Submit" };
+    case "Broadcast":
+      return { _tag: state.recorded ? "Confirm" : "Submit" };
+    case "Confirmed":
+    case "Skipped":
+      return { _tag: "Confirm" };
+  }
 };
 
 /**
@@ -390,7 +399,7 @@ export const initializeTransactionWorkflow = (
 
   // A broadcast wins over a host report: it is confirmed.
   if (
-    !current.meta.broadcasted &&
+    current.state._tag === "HostHeld" &&
     current.source._tag === "Yield" &&
     current.source.transaction.external?._tag === "Ended"
   ) {
@@ -510,10 +519,58 @@ export const updateCurrentTransactionWorkflowTransaction = ({
 };
 
 /**
+ * The state of a transaction once confirmed, linked at `explorerUrl` when the
+ * confirmation gave one. One nothing needed stays skipped.
+ */
+const confirmedState = (
+  { source, state }: TransactionWorkflowTransaction,
+  explorerUrl: string | null
+): TransactionWorkflowTransactionState => {
+  switch (state._tag) {
+    case "Skipped":
+      return state;
+    case "Broadcast":
+    case "Confirmed":
+      return {
+        _tag: "Confirmed",
+        hash: state.hash,
+        link: explorerUrl ?? state.link ?? createdLink(source),
+      };
+    case "Unsigned":
+    case "Signed":
+    case "HostHeld":
+      return {
+        _tag: "Confirmed",
+        hash: null,
+        link: explorerUrl ?? createdLink(source),
+      };
+  }
+};
+
+/**
+ * A local state after the API reported `status`: only a finished transaction
+ * changes it. One this workflow sent is never skipped.
+ */
+const reconciledState = (
+  transaction: TransactionWorkflowTransaction,
+  status: TransactionWorkflowRemoteStatus
+): TransactionWorkflowTransactionState => {
+  if (
+    isTransactionDone(transaction) ||
+    !isTransactionWorkflowDoneStatus(status)
+  ) {
+    return transaction.state;
+  }
+  return remoteProgress[status] === "Skipped" &&
+    transaction.state._tag !== "Broadcast"
+    ? { _tag: "Skipped" }
+    : confirmedState(transaction, null);
+};
+
+/**
  * Applies a Borrow action response to every transaction of the current batch,
  * matched by transaction identity. Remote status and payload facts replace the
- * local snapshot; local submission facts (signed payload, broadcast flag,
- * submission) are kept.
+ * local snapshot; what this workflow signed and sent is kept.
  */
 export const reconcileBorrowTransactionWorkflowBatch = ({
   action,
@@ -540,13 +597,8 @@ export const reconcileBorrowTransactionWorkflowBatch = ({
 
               return remote
                 ? {
-                    meta: {
-                      ...transaction.meta,
-                      done:
-                        transaction.meta.done ||
-                        isTransactionWorkflowDoneStatus(remote.status),
-                    },
                     source: { _tag: "Borrow", transaction: remote },
+                    state: reconciledState(transaction, remote.status),
                   }
                 : transaction;
             }),
@@ -566,7 +618,8 @@ const selectNextTransactionWorkflowTransaction = (
 
   const currentIndex = context.currentTransactionIndex ?? -1;
   const nextIndex = batch.transactions.findIndex(
-    ({ meta }, index) => index > currentIndex && !meta.done
+    (transaction, index) =>
+      index > currentIndex && !isTransactionDone(transaction)
   );
 
   return {
@@ -582,37 +635,29 @@ export const skipCurrentTransactionWorkflowTransaction = (
   selectNextTransactionWorkflowTransaction(
     updateCurrentTransactionWorkflowTransaction({
       context,
-      update: (current) => ({
-        ...current,
-        meta: { ...current.meta, done: true },
-      }),
+      update: ({ source }) => ({ source, state: { _tag: "Skipped" } }),
     })
   );
 
 /**
- * Marks the current transaction confirmed, linked at `url`, then selects the
- * next one; a `terminal` confirmation leaves nothing current.
+ * Marks the current transaction confirmed, then selects the next one; a
+ * `terminal` confirmation leaves nothing current.
  */
 export const confirmCurrentTransactionWorkflowTransaction = ({
   context,
+  explorerUrl,
   terminal,
-  url,
 }: {
   readonly context: TransactionWorkflowContext;
+  /** The link the confirmation gave, if any. */
+  readonly explorerUrl: string | null;
   readonly terminal: boolean;
-  readonly url: (current: TransactionWorkflowTransaction) => string | null;
 }): TransactionWorkflowContext => {
   const confirmed = updateCurrentTransactionWorkflowTransaction({
     context,
     update: (current) => ({
-      ...current,
-      meta: {
-        ...current.meta,
-        confirmationError: null,
-        done: true,
-        signError: null,
-        url: url(current),
-      },
+      source: current.source,
+      state: confirmedState(current, explorerUrl),
     }),
   });
 
@@ -668,7 +713,7 @@ export const appendTransactionWorkflowBatch = ({
     existingIndex === -1 ? [...context.batches, batch] : context.batches;
   const batchIndex = existingIndex === -1 ? batches.length - 1 : existingIndex;
   const currentTransactionIndex = batches[batchIndex]?.transactions.findIndex(
-    ({ meta }) => !meta.done
+    (transaction) => !isTransactionDone(transaction)
   );
 
   return {
@@ -752,7 +797,8 @@ export const getNextTransactionWorkflowStage = (
       if (!retry) return null;
       // A reverted or dropped Direct transaction left no hash to wait on.
       const current = getCurrentTransactionWorkflowTransaction(state.context);
-      return current?.source._tag === "Direct" && current.meta.signedTx === null
+      return current?.source._tag === "Direct" &&
+        current.state._tag === "Unsigned"
         ? { _tag: "Sign" }
         : { _tag: "Confirm" };
     }

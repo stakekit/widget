@@ -360,13 +360,13 @@ export const confidentialExecutionFixture = (
       _tag: "Confirming",
       context: updateCurrentTransactionWorkflowTransaction({
         context,
-        update: (current) => ({
-          ...current,
-          meta: {
-            ...current.meta,
-            broadcasted: true,
-            signedTx: progress.broadcast,
-            url: progress.explorerUrl,
+        update: ({ source }) => ({
+          source,
+          state: {
+            _tag: "Broadcast",
+            hash: progress.broadcast,
+            link: progress.explorerUrl,
+            recorded: true,
           },
         }),
       }),

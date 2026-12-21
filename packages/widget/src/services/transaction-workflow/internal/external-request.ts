@@ -2,7 +2,10 @@ import { DateTime, Effect, Equal, Option } from "effect";
 
 import { nextYieldStep } from "../../../domain/activity/action-capabilities.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
-import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
+import {
+  ExternalRequest,
+  type UnsuccessfulExternalStatus,
+} from "../../../domain/earn/external-request.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
@@ -35,22 +38,16 @@ export const withExternalProgress = (
 ): TransactionWorkflowContext =>
   updateCurrentTransactionWorkflowTransaction({
     context,
-    update: (current) =>
-      current.meta.external === null
-        ? current
-        : {
-            ...current,
-            meta: {
-              ...current.meta,
-              external: { ...current.meta.external, progress },
-            },
-          },
+    update: ({ source, state }) => ({
+      source,
+      state: state._tag === "HostHeld" ? { ...state, progress } : state,
+    }),
   });
 
 /**
  * What the host's answer to a registered External Request leads to: the hash
- * it broadcast, recorded as the transaction's submission so it is confirmed
- * like any other, or how the host ended the request.
+ * it broadcast, logged as a submission so it is confirmed like any other, or
+ * how the host ended the request.
  */
 export const settleExternalRequest = (
   context: TransactionWorkflowContext,
@@ -60,11 +57,12 @@ export const settleExternalRequest = (
   | { readonly _tag: "Ended"; readonly outcome: UnsuccessfulExternalStatus }
   | null => {
   const current = getCurrentTransactionWorkflowTransactionFor(context, "Yield");
-  const batch = getCurrentTransactionWorkflowBatch(context);
-  if (!current || !batch) return null;
+  if (current?.state._tag !== "HostHeld") return null;
+  const { id } = current.state;
+  const { source } = current;
   const { hash } = receipt;
   if (hash !== null) {
-    const submissionIndex = context.submissions.length;
+    const link = receipt.explorerUrl ?? null;
     return {
       _tag: "Broadcast",
       context: updateCurrentTransactionWorkflowTransaction({
@@ -72,29 +70,20 @@ export const settleExternalRequest = (
           ...context,
           submissions: [
             ...context.submissions,
-            {
-              batchId: batch.id,
-              hash,
-              link: receipt.explorerUrl ?? null,
-              signedPayload: null,
-              source: current.source,
-              status: receipt.status ?? null,
-              transactionId: current.source.transaction.id,
-            },
+            { hash, link, signedPayload: null, source },
           ],
         },
-        update: (transaction) => ({
-          ...transaction,
-          meta: {
-            ...transaction.meta,
-            broadcasted: true,
-            external:
-              transaction.meta.external === null
-                ? null
-                : { ...transaction.meta.external, progress: null },
-            signedTx: hash,
-            submissionIndex,
+        // The source keeps the request as Yield records it, so the action is
+        // read again before any later step is signed.
+        update: () => ({
+          source: {
+            ...source,
+            transaction: {
+              ...source.transaction,
+              external: ExternalRequest.cases.Broadcast.make({ id }),
+            },
           },
+          state: { _tag: "Broadcast", hash, link, recorded: true },
         }),
       }),
     };
@@ -119,8 +108,7 @@ export const makeAwaitExternalOutcome = Effect.gen(function* () {
       context,
       "Yield"
     );
-    const external = current?.meta.external;
-    if (!current || !external?.registered) {
+    if (current?.state._tag !== "HostHeld" || !current.state.registered) {
       return Effect.die(
         new TransactionWorkflowInvariantError({
           message: "Only a registered External Request can be awaited.",
@@ -130,7 +118,7 @@ export const makeAwaitExternalOutcome = Effect.gen(function* () {
     }
     return requests.awaitOutcome(
       current.source.transaction.id,
-      external.id,
+      current.state.id,
       onProgress
     );
   };
@@ -174,7 +162,11 @@ export const makeCheckNextStep = Effect.gen(function* () {
       index !== context.finalize?.position &&
       batch?.transactions[index - 1]?.source._tag === "Yield";
     if (
-      !findTransaction(context, ({ meta }) => meta.external !== null) &&
+      !findTransaction(
+        context,
+        ({ source }) =>
+          source._tag === "Yield" && source.transaction.external !== null
+      ) &&
       (transaction.isMessage ||
         !(continuation || advancing) ||
         !(yield* requests.enabled))
@@ -235,15 +227,13 @@ export const makeCheckNextStep = Effect.gen(function* () {
       _tag: "Await",
       context: updateCurrentTransactionWorkflowTransaction({
         context,
-        update: (current) => ({
-          ...current,
-          meta: {
-            ...current.meta,
-            external: {
-              id: next.externalId,
-              progress: null,
-              registered: true,
-            },
+        update: ({ source }) => ({
+          source,
+          state: {
+            _tag: "HostHeld",
+            id: next.externalId,
+            progress: null,
+            registered: true,
           },
         }),
       }),

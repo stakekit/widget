@@ -43,7 +43,10 @@ import type {
 } from "./held-hash-registration.ts";
 import { recordDirectTransaction } from "./ledger.ts";
 import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
-import type { TransactionWorkflowContext } from "./state.ts";
+import type {
+  TransactionWorkflowContext,
+  TransactionWorkflowTransactionState,
+} from "./state.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -100,6 +103,22 @@ type WorkflowSignedResult =
   | WalletTransactionResult
   | { readonly broadcasted: false; readonly signedTx: WalletSignature };
 
+const signedState = (
+  signed: WorkflowSignedResult
+): TransactionWorkflowTransactionState => {
+  if ("externalId" in signed) {
+    return {
+      _tag: "HostHeld",
+      id: signed.externalId,
+      progress: null,
+      registered: false,
+    };
+  }
+  return signed.broadcasted
+    ? { _tag: "Broadcast", hash: signed.signedTx, link: null, recorded: false }
+    : { _tag: "Signed", payload: signed.signedTx };
+};
+
 /** `context` with its current transaction holding what the wallet returned. */
 export const withSignedTransaction = (
   context: TransactionWorkflowContext,
@@ -107,27 +126,7 @@ export const withSignedTransaction = (
 ): TransactionWorkflowContext =>
   updateCurrentTransactionWorkflowTransaction({
     context,
-    update: (current) => ({
-      ...current,
-      meta:
-        "externalId" in signed
-          ? {
-              ...current.meta,
-              confirmationError: null,
-              external: {
-                id: signed.externalId,
-                progress: null,
-                registered: false,
-              },
-              signError: null,
-            }
-          : {
-              ...current.meta,
-              ...signed,
-              confirmationError: null,
-              signError: null,
-            },
-    }),
+    update: ({ source }) => ({ source, state: signedState(signed) }),
   });
 
 /**

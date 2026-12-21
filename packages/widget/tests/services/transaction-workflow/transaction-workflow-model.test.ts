@@ -250,14 +250,15 @@ describe("transaction workflow model", () => {
     ).context;
     const updated = updateCurrentTransactionWorkflowTransaction({
       context: initial,
-      update: (transaction) => ({
-        ...transaction,
-        meta: { ...transaction.meta, done: true },
-      }),
+      update: ({ source }) => ({ source, state: { _tag: "Skipped" } }),
     });
 
-    expect(initial.batches[0]?.transactions[0]?.meta.done).toBe(false);
-    expect(updated.batches[0]?.transactions[0]?.meta.done).toBe(true);
+    expect(initial.batches[0]?.transactions[0]?.state).toEqual({
+      _tag: "Unsigned",
+    });
+    expect(updated.batches[0]?.transactions[0]?.state).toEqual({
+      _tag: "Skipped",
+    });
   });
 
   it("appends a borrow batch while retaining history and deduplicating a server step", () => {
@@ -444,9 +445,9 @@ describe("transaction workflow model", () => {
     ).context;
     const firstDone = updateCurrentTransactionWorkflowTransaction({
       context,
-      update: (current) => ({
-        ...current,
-        meta: { ...current.meta, done: true },
+      update: ({ source }) => ({
+        source,
+        state: { _tag: "Confirmed", hash: null, link: null },
       }),
     });
     const common = {
@@ -617,17 +618,13 @@ describe("transaction workflow model", () => {
         yieldId,
       })
     ).context;
-    const firstDone = {
-      ...context,
-      batches: context.batches.map((batch) => ({
-        ...batch,
-        transactions: batch.transactions.map((transaction, index) =>
-          index === 0
-            ? { ...transaction, meta: { ...transaction.meta, done: true } }
-            : transaction
-        ),
-      })),
-    };
+    const firstDone = updateCurrentTransactionWorkflowTransaction({
+      context,
+      update: ({ source }) => ({
+        source,
+        state: { _tag: "Confirmed", hash: null, link: null },
+      }),
+    });
     const signError = new TransactionSignError({
       batchId: "yield",
       message: "declined",

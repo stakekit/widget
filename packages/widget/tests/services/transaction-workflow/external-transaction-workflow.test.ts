@@ -621,6 +621,37 @@ describe("External Request registration after leaving", () => {
 });
 
 describe("next step after an External Request", () => {
+  it.effect(
+    "reads the action before a message that follows a request this workflow sent",
+    () =>
+      Effect.gen(function* () {
+        const requests = yield* makeExternalRequests();
+        const getActivityAction = vi.fn(() => Effect.succeed(Option.none()));
+        const { machine } = yield* startWorkflow({
+          externalRequests: requests.service,
+          key: input([
+            transaction("tx-1", 0),
+            transaction("message", 1, { isMessage: true }),
+          ]),
+          signTransaction: scriptedWallet([{ externalId }]),
+          yieldOperations: {
+            reportExternalTransaction: () => Effect.succeed(registeredReceipt),
+          },
+          yieldResources: { getActivityAction },
+        });
+        yield* Deferred.succeed(
+          requests.outcome,
+          receipt({ hash: transactionHash, status: "BROADCASTED" })
+        );
+
+        const failed = projectTransactionExecution(
+          yield* reach(machine, tagged("SignFailed"))
+        );
+        expect(getActivityAction).toHaveBeenCalledExactlyOnceWith(actionId);
+        expect(failed.failure).toEqual({ _tag: "NextStepInvalid" });
+      })
+  );
+
   const confirmedExternally = transaction("tx-1", 0, {
     external: broadcast,
     hash: transactionHash,

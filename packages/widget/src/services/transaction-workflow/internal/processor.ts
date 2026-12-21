@@ -19,10 +19,8 @@ import type { HeldHashRegistration } from "./held-hash-registration.ts";
 import {
   getNextTransactionWorkflowStage,
   getTransactionWorkflowId,
-  isAwaitingExternalRequest,
   makeExternalRequestEndedError,
   type TransactionWorkflowStage,
-  updateCurrentTransactionWorkflowTransaction,
 } from "./model.ts";
 import { makePrepareAction } from "./preparation.ts";
 import { makePrepareAndSign, withSignedTransaction } from "./signing.ts";
@@ -31,6 +29,7 @@ import {
   getCurrentTransactionWorkflowBatch,
   getCurrentTransactionWorkflowTransaction,
   isFinalizePending,
+  isTransactionDone,
   type TransactionWorkflowContext,
   type TransactionWorkflowState,
 } from "./state.ts";
@@ -85,10 +84,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     ) =>
       SubscriptionRef.set(stateRef, state).pipe(
         Effect.andThen(
-          findTransaction(
-            state.context,
-            (transaction) => transaction.meta.done
-          ) ||
+          findTransaction(state.context, isTransactionDone) ||
             (state.context.domain._tag === "Borrow" &&
               state.context.domain.action.transactions.some(
                 (transaction) => transaction.status === "CONFIRMED"
@@ -218,21 +214,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           )
         ),
         onFailure: (error) =>
-          SubscriptionRef.set(stateRef, {
-            _tag: "SignFailed",
-            context: updateCurrentTransactionWorkflowTransaction({
-              context,
-              update: (current) => ({
-                ...current,
-                meta: {
-                  ...current.meta,
-                  confirmationError: null,
-                  signError: error,
-                },
-              }),
-            }),
-            error,
-          }),
+          SubscriptionRef.set(stateRef, { _tag: "SignFailed", context, error }),
         onSuccess: (result) => {
           // An approval that was skipped, or now resets first, moves on.
           if (result._tag === "Continue") return continueFrom(result.context);
@@ -267,15 +249,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
             context,
             error,
           }),
-        onSuccess: ({ context: submitted }) => {
-          const current = getCurrentTransactionWorkflowTransaction(submitted);
-          return run(
-            current && isAwaitingExternalRequest(current)
-              ? { _tag: "AwaitExternal" }
-              : { _tag: "Confirm" },
-            submitted
-          );
-        },
+        onSuccess: continueFrom,
       });
 
     /**
@@ -337,13 +311,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
                 Effect.flatMap((latestContext) =>
                   settleFailed({
                     _tag: "ConfirmationFailed",
-                    context: updateCurrentTransactionWorkflowTransaction({
-                      context: latestContext,
-                      update: (current) => ({
-                        ...current,
-                        meta: { ...current.meta, confirmationError: error },
-                      }),
-                    }),
+                    context: latestContext,
                     error,
                   })
                 )

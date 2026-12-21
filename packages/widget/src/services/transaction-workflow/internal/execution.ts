@@ -5,11 +5,11 @@ import {
   type TransactionPhaseStatus,
   type TransactionWorkflowError,
 } from "../transaction-workflow-model.ts";
-import { getNextTransactionWorkflowStage } from "./model.ts";
+import { createdLink, getNextTransactionWorkflowStage } from "./model.ts";
 import {
   getCurrentTransactionWorkflowTransaction,
+  isTransactionDone,
   isTransactionWorkflowLeaveGuarded,
-  type TransactionWorkflowContext,
   type TransactionWorkflowState,
   type TransactionWorkflowTransaction,
 } from "./state.ts";
@@ -114,26 +114,51 @@ const stages = {
 
 type Transaction = TransactionExecution["transactions"][number];
 
+/**
+ * What a transaction's state shows of it. It counts as sent while it is being
+ * submitted and once a host accepted it, unless the host `ended` it: neither
+ * can be cancelled here.
+ */
+const projectState = (
+  { source, state }: TransactionWorkflowTransaction,
+  sending: boolean,
+  ended: boolean
+): Pick<Transaction, "explorerUrl" | "external" | "hash" | "sent"> => {
+  const explorerUrl = createdLink(source);
+  switch (state._tag) {
+    case "Unsigned":
+    case "Signed":
+      return { explorerUrl, external: null, hash: null, sent: sending };
+    case "HostHeld": {
+      const { progress, registered } = state;
+      const external = ended ? null : { progress, registered };
+      return { explorerUrl, external, hash: null, sent: !ended };
+    }
+    case "Broadcast":
+      return {
+        explorerUrl: explorerUrl ?? state.link,
+        external: null,
+        hash: state.hash,
+        sent: true,
+      };
+    case "Confirmed":
+      return {
+        explorerUrl: state.link,
+        external: null,
+        hash: state.hash,
+        sent: true,
+      };
+    case "Skipped":
+      return { explorerUrl, external: null, hash: null, sent: false };
+  }
+};
+
 const projectTransaction = (
-  { source, meta }: TransactionWorkflowTransaction,
-  context: TransactionWorkflowContext,
+  transaction: TransactionWorkflowTransaction,
   phases: TransactionPhaseProgress,
   ended: boolean
 ): Transaction => {
-  const submission =
-    meta.submissionIndex === null
-      ? undefined
-      : context.submissions[meta.submissionIndex];
-  const hash =
-    submission?.hash ?? (meta.broadcasted === true ? meta.signedTx : null);
-  // What the host holds until it broadcasts; nothing once it ended it.
-  const external =
-    meta.external === null || meta.broadcasted === true || meta.done || ended
-      ? null
-      : {
-          registered: meta.external.registered,
-          progress: meta.external.progress,
-        };
+  const { source } = transaction;
   const step = <
     Kind extends typeof source._tag,
     Type extends typeof source.transaction.type,
@@ -145,18 +170,9 @@ const projectTransaction = (
       kind,
       id: source.transaction.id,
       type,
-      done: meta.done,
-      explorerUrl: meta.url ?? submission?.link ?? null,
-      external,
-      hash,
+      done: isTransactionDone(transaction),
       phases,
-      // A remote broadcast counts even when this workflow never saw a hash,
-      // and so does a request the host accepted: it cannot be cancelled here.
-      sent:
-        hash !== null ||
-        meta.broadcasted === true ||
-        external !== null ||
-        phases.broadcast === "active",
+      ...projectState(transaction, phases.broadcast === "active", ended),
     }) as const;
   switch (source._tag) {
     case "Borrow":
@@ -202,8 +218,7 @@ export const projectTransactionExecution = (
       transactions.push(
         projectTransaction(
           transaction,
-          context,
-          transaction.meta.done ? done : pending,
+          isTransactionDone(transaction) ? done : pending,
           state._tag === "ExternalEnded"
         )
       );
@@ -222,7 +237,7 @@ export const projectTransactionExecution = (
               current.source._tag === "Yield" &&
               !current.source.transaction.isMessage,
             inFlight:
-              !current.meta.done &&
+              !isTransactionDone(current) &&
               state._tag !== "AwaitingExternal" &&
               (phases.broadcast === "active" || phases.confirm === "active"),
           },
