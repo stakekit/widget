@@ -83,7 +83,7 @@ export const settleExternalRequest = (
               external: ExternalRequest.cases.Broadcast.make({ id }),
             },
           },
-          state: { _tag: "Broadcast", hash, link, recorded: true },
+          state: { _tag: "Broadcast", hash, link, submitted: true },
         }),
       }),
     };

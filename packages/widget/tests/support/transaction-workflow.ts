@@ -366,7 +366,7 @@ export const confidentialExecutionFixture = (
             _tag: "Broadcast",
             hash: progress.broadcast,
             link: progress.explorerUrl,
-            recorded: true,
+            submitted: true,
           },
         }),
       }),

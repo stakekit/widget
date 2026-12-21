@@ -1149,9 +1149,9 @@ describe("transaction workflow runtime", () => {
     "never signs a batch transaction the first poll reports finished",
     () =>
       Effect.gen(function* () {
-        for (const [remoteStatus, state] of [
-          ["CONFIRMED", { _tag: "Confirmed", hash: null, link: null }],
-          ["SKIPPED", { _tag: "Skipped" }],
+        for (const [remoteStatus, sent] of [
+          ["CONFIRMED", true],
+          ["SKIPPED", false],
         ] as const) {
           const first = borrowAction({
             transactions: [
@@ -1201,7 +1201,9 @@ describe("transaction workflow runtime", () => {
           expect(submit).toHaveBeenCalledWith(
             expect.objectContaining({ transactionId: "borrow-1" })
           );
-          expect(second?.state).toEqual(state);
+          expect(
+            projectTransactionExecution(result.finalState).transactions[1]
+          ).toMatchObject({ done: true, explorerUrl: null, hash: null, sent });
           expect(
             second?.source._tag === "Borrow" && second.source.transaction.status
           ).toBe(remoteStatus);
@@ -1255,10 +1257,13 @@ describe("transaction workflow runtime", () => {
           _tag: "Borrow",
           transaction: succeeded.transactions[0],
         });
-        expect(reconciled?.state).toEqual({
-          _tag: "Confirmed",
+        expect(
+          projectTransactionExecution(result.finalState).transactions[0]
+        ).toMatchObject({
+          done: true,
+          explorerUrl: "https://explorer.test/borrow",
           hash: transactionHash,
-          link: "https://explorer.test/borrow",
+          sent: true,
         });
         expect(context.submissions[0]).toMatchObject({
           hash: transactionHash,

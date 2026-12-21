@@ -753,6 +753,62 @@ describe("confidential transaction workflow", () => {
   );
 
   it.effect(
+    "signs an approval the node refused again after the reset its Retry adds",
+    () =>
+      Effect.gen(function* () {
+        const signed: Array<string> = [];
+        const broadcast: Array<string> = [];
+        let allowance = 0n;
+        const workflow = yield* startWorkflow(
+          capabilities({
+            evmRpc: {
+              awaitOutcome: () => Effect.succeed("Confirmed" as const),
+              broadcast: ({ signedTx }) =>
+                Effect.suspend(() => {
+                  if (broadcast.push(signedTx) > 1) return Effect.void;
+                  // Meanwhile another approval landed, short of the amount.
+                  allowance = 2n;
+                  return Effect.fail(
+                    new EvmBroadcastRejectedError({ cause: null })
+                  );
+                }),
+              prepare: () => Effect.succeed("unsigned-direct"),
+              readAllowance: () => Effect.sync(() => allowance),
+            },
+            signTransaction: (input) =>
+              Effect.sync(() => {
+                const { txId } = input.txMeta;
+                if (txId === "conversion-approval-reset") allowance = 0n;
+                return {
+                  broadcasted: false,
+                  signedTx: SignedTransactionPayload.make(
+                    `0x0${signed.push(txId)}`
+                  ),
+                } as const;
+              }),
+          }),
+          makeInput({ conversion: [approve, wrap] })
+        );
+
+        yield* awaitState(
+          workflow,
+          (state) => state._tag === "SubmissionFailed"
+        );
+        yield* workflow.dispatch({ _tag: "Retry" });
+        yield* awaitState(workflow, (state) => state._tag === "Completed");
+
+        expect(signed).toEqual([
+          "conversion-approval",
+          "conversion-approval-reset",
+          "conversion-approval",
+          "conversion-wrap",
+          "deposit",
+        ]);
+        expect(broadcast).toEqual(["0x01", "0x02", "0x03", "0x04"]);
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect(
     "keeps a wrap whose broadcast may have reached the node, and sends it again on Retry",
     () =>
       Effect.gen(function* () {

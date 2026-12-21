@@ -1,4 +1,4 @@
-import { Match, Predicate } from "effect";
+import { Match } from "effect";
 
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
@@ -71,7 +71,7 @@ const createdState = (
 ): TransactionWorkflowTransactionState => {
   switch (remoteProgress[source.transaction.status]) {
     case "Broadcast":
-      return { _tag: "Broadcast", hash: null, link: null, recorded: true };
+      return { _tag: "Broadcast", hash: null, link: null, submitted: true };
     case "Confirmed":
       return { _tag: "Confirmed", hash: null, link: createdLink(source) };
     case "Skipped":
@@ -100,7 +100,7 @@ const recordedState = (
   if (!record) return { _tag: "Unsigned" };
   return record._tag === "Confirmed"
     ? { _tag: "Confirmed", hash: record.hash, link: null }
-    : { _tag: "Broadcast", hash: record.hash, link: null, recorded: true };
+    : { _tag: "Broadcast", hash: record.hash, link: null, submitted: true };
 };
 
 /**
@@ -361,7 +361,7 @@ const stageOf = ({
     case "HostHeld":
       return { _tag: state.registered ? "AwaitExternal" : "Submit" };
     case "Broadcast":
-      return { _tag: state.recorded ? "Confirm" : "Submit" };
+      return { _tag: state.submitted ? "Confirm" : "Submit" };
     case "Confirmed":
     case "Skipped":
       return { _tag: "Confirm" };
@@ -789,8 +789,9 @@ export const getNextTransactionWorkflowStage = (
         : null;
     case "SubmissionFailed":
       if (!retry) return null;
-      // A Direct broadcast the node refused cannot be sent again as signed.
-      return Predicate.isTagged(state.error.cause, "EvmBroadcastRejectedError")
+      // Nothing is left to submit once the node refused what was signed.
+      return getCurrentTransactionWorkflowTransaction(state.context)?.state
+        ._tag === "Unsigned"
         ? { _tag: "Sign" }
         : { _tag: "Submit" };
     case "ConfirmationFailed": {

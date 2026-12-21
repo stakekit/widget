@@ -5,6 +5,7 @@ import { Action } from "../../../src/domain/borrow/action.ts";
 import { Transaction } from "../../../src/domain/borrow/transaction.ts";
 import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
 import {
+  SignedTransactionPayload,
   TransactionId,
   TransactionWorkflowId,
   WalletAddress,
@@ -312,6 +313,16 @@ describe("transaction workflow model", () => {
       transactionId: TransactionId.make("yield-1"),
       workflowId: TransactionWorkflowId.make("action-1"),
     };
+    const signed = updateCurrentTransactionWorkflowTransaction({
+      context,
+      update: ({ source }) => ({
+        source,
+        state: {
+          _tag: "Signed",
+          payload: SignedTransactionPayload.make("0xsigned"),
+        },
+      }),
+    });
     const states = [
       {
         state: {
@@ -328,7 +339,7 @@ describe("transaction workflow model", () => {
       {
         state: {
           _tag: "SubmissionFailed",
-          context,
+          context: signed,
           error: new TransactionSubmissionError({
             ...common,
             broadcasted: false,

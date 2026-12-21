@@ -115,7 +115,7 @@ const signedState = (
     };
   }
   return signed.broadcasted
-    ? { _tag: "Broadcast", hash: signed.signedTx, link: null, recorded: false }
+    ? { _tag: "Broadcast", hash: signed.signedTx, link: null, submitted: false }
     : { _tag: "Signed", payload: signed.signedTx };
 };
 

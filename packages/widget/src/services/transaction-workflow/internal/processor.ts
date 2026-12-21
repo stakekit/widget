@@ -1,4 +1,4 @@
-import { Effect, Match, Queue, Ref, SubscriptionRef } from "effect";
+import { Effect, Match, Predicate, Queue, Ref, SubscriptionRef } from "effect";
 
 import {
   makeDirectTransactionLedger,
@@ -21,6 +21,7 @@ import {
   getTransactionWorkflowId,
   makeExternalRequestEndedError,
   type TransactionWorkflowStage,
+  updateCurrentTransactionWorkflowTransaction,
 } from "./model.ts";
 import { makePrepareAction } from "./preparation.ts";
 import { makePrepareAndSign, withSignedTransaction } from "./signing.ts";
@@ -246,7 +247,19 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         onFailure: (error) =>
           SubscriptionRef.set(stateRef, {
             _tag: "SubmissionFailed",
-            context,
+            // A payload the node refused cannot be sent again: it is not kept.
+            context: Predicate.isTagged(
+              error.cause,
+              "EvmBroadcastRejectedError"
+            )
+              ? updateCurrentTransactionWorkflowTransaction({
+                  context,
+                  update: ({ source }) => ({
+                    source,
+                    state: { _tag: "Unsigned" },
+                  }),
+                })
+              : context,
             error,
           }),
         onSuccess: continueFrom,

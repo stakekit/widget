@@ -68,25 +68,26 @@ export type TransactionWorkflowTransactionState =
       readonly registered: boolean;
     }
   /**
-   * The wallet broadcast it and its hash is not submitted yet: a Held Hash if
-   * the workflow ends now, unless it is a Direct Transaction, whose hash the
-   * Direct Transaction Ledger holds.
+   * The wallet broadcast it and Submit has yet to succeed. Its hash is a Held
+   * Hash if the workflow ends now, except a Direct Transaction's, which the
+   * Direct Transaction Ledger already holds.
    */
   | {
       readonly _tag: "Broadcast";
       readonly hash: TransactionHash;
       readonly link: null;
-      readonly recorded: false;
+      readonly submitted: false;
     }
   /**
-   * An API or the Direct Transaction Ledger recorded it as sent. The hash is
-   * null when the API gave none.
+   * It is on its way and nothing is left to submit, only to confirm. The hash
+   * is null when the API that took its payload gave none, and for one created
+   * as BROADCASTED, whose own hash is not read.
    */
   | {
       readonly _tag: "Broadcast";
       readonly hash: TransactionHash | null;
       readonly link: string | null;
-      readonly recorded: true;
+      readonly submitted: true;
     }
   | {
       readonly _tag: "Confirmed";

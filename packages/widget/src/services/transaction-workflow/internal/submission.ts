@@ -83,7 +83,8 @@ export const makeSubmitCurrent = Effect.gen(function* () {
 
     // Only what the wallet returned and nobody received yet is submitted.
     const signed =
-      state._tag === "Signed" || (state._tag === "Broadcast" && !state.recorded)
+      state._tag === "Signed" ||
+      (state._tag === "Broadcast" && !state.submitted)
         ? state
         : null;
     if (!signed) {
@@ -224,7 +225,7 @@ export const makeSubmitCurrent = Effect.gen(function* () {
       },
       update: ({ source }) => ({
         source,
-        state: { _tag: "Broadcast", hash, link, recorded: true },
+        state: { _tag: "Broadcast", hash, link, submitted: true },
       }),
     });
 

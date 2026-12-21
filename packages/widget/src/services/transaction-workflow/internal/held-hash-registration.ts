@@ -191,7 +191,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
           : Effect.void;
       case "Broadcast":
         // No API records a Direct transaction; its Ledger holds the hash.
-        return held.recorded || source._tag === "Direct"
+        return held.submitted || source._tag === "Direct"
           ? Effect.void
           : registerHash(source, held.hash);
       case "Unsigned":
