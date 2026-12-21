@@ -154,6 +154,24 @@ const exitAction = (worker: TestWorker, yieldId: string, account: string) => {
   );
 };
 
+const tabPages = {
+  Activity: "Activity",
+  Borrow: "Borrow",
+  Manage: "Positions",
+} as const satisfies Readonly<Record<string, PageView["page"]>>;
+
+/**
+ * Opens a tab and waits for its page to report its view. The first visit
+ * loads the page's module, and a tab left before that never showed its page.
+ */
+const openTab = async (
+  { app, views }: Awaited<ReturnType<typeof mountRecording>>,
+  tab: keyof typeof tabPages
+) => {
+  await app.getByRole("tab", { name: tab, exact: true }).click();
+  await expect.poll(() => views).toContainEqual(view(tabPages[tab]));
+};
+
 const confirm = (app: MountedWidget) =>
   userEvent.click(app.getByRole("button", { exact: true, name: "Confirm" }));
 
@@ -212,7 +230,7 @@ describe.each(layouts)("Page views in the %s Layout", (layout) => {
       { wallets: avalancheWallet(account) }
     );
 
-    await app.getByRole("tab", { name: "Manage", exact: true }).click();
+    await openTab({ app, views }, "Manage");
     await app.getByText("Trust USDA Earn").first().click();
     const tabs = app.getByRole("tablist", { name: "Position actions" });
     await expect
@@ -316,8 +334,8 @@ describe.each(layouts)("Page views in the %s Layout", (layout) => {
       { wallets: mockWalletListFactory({ accounts: [account] }) }
     );
 
-    await app.getByRole("tab", { name: "Manage", exact: true }).click();
-    await app.getByRole("tab", { name: "Activity", exact: true }).click();
+    await openTab({ app, views }, "Manage");
+    await openTab({ app, views }, "Activity");
     // The dashboard opens the newest action's receipt beside the list;
     // choosing it again would open it again.
     if (layout === "compact") await app.getByText("Deposited ETH").click();
@@ -350,8 +368,8 @@ describe("Page view count", () => {
       { wallets: mockWalletListFactory({ accounts: [account] }) }
     );
 
-    await app.getByRole("tab", { name: "Manage", exact: true }).click();
-    await app.getByRole("tab", { name: "Activity", exact: true }).click();
+    await openTab({ app, views }, "Manage");
+    await openTab({ app, views }, "Activity");
     await expect
       .element(
         app.getByRole("tab", {
@@ -376,7 +394,7 @@ describe("Dashboard page views", () => {
       { wallets: mockWalletListFactory({ accounts: [account] }) }
     );
 
-    await app.getByRole("tab", { name: "Manage", exact: true }).click();
+    await openTab({ app, views }, "Manage");
     await expect
       .element(
         app.getByRole("tab", { name: "Manage", exact: true, selected: true })
@@ -393,7 +411,7 @@ describe("Dashboard page views", () => {
       { wallets: customConnectors }
     );
 
-    await app.getByRole("tab", { name: "Manage", exact: true }).click();
+    await openTab({ app, views }, "Manage");
     await app.getByText("Trust USDA Earn").first().click();
     await expect
       .element(app.getByRole("tablist", { name: "Position actions" }))
@@ -530,8 +548,8 @@ describe("Page views of Borrow in the dashboard Layout", () => {
       },
     });
 
-    await app.getByRole("tab", { name: "Borrow", exact: true }).click();
-    await app.getByRole("tab", { name: "Manage", exact: true }).click();
+    await openTab({ app, views }, "Borrow");
+    await openTab({ app, views }, "Manage");
     await userEvent.click(app.getByText("WETH/USDC"));
     await userEvent.click(app.getByTestId("number-input"));
     await userEvent.keyboard("0.1");

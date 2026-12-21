@@ -37,7 +37,12 @@ const tokens: ReadonlyArray<TokenDto> = [
   })),
 ];
 
-/** 45 yields in runs of three types, so the yield sheet has three groups. */
+/**
+ * 45 yields in runs of three types, so the yield sheet has three groups. One
+ * reward rate keeps them in this order: the sheet opens on the chosen yield,
+ * and from the first the list starts at its top. Opened further down, it
+ * measures the rows above only as they scroll in, and moves to keep its place.
+ */
 const yields = (["staking", "lending", "vault"] as const).flatMap((type) =>
   Array.from({ length: 15 }, (_, index) =>
     yieldApiYieldDtoFixture({
@@ -51,6 +56,7 @@ const yields = (["staking", "lending", "vault"] as const).flatMap((type) =>
         ...yieldApiYieldDtoFixture().metadata,
         name: `${type} yield ${index}`,
       },
+      rewardRate: { total: 0.05, rateType: "APY", components: [] },
       mechanics: {
         ...yieldApiYieldDtoFixture().mechanics,
         type,
