@@ -3,6 +3,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
+import { ExternalRequestsBanner } from "../../features/activity/pages.ts";
 import { CompactEarnPage } from "../../features/earn/pages.ts";
 import {
   type DetailsTab,
@@ -113,6 +114,13 @@ export const drawCompactPage = (
               CompactMessage.CountedPendingActions({ count }),
           },
         }),
+        // Only a host wallet that tracks its requests has any.
+        typeof configuration.externalProviders?.provider
+          .getTransactionStatus === "function" &&
+          ExternalRequestsBanner(h, {
+            key: "external-requests",
+            props: { onActivity: shownTab === "activity" },
+          }),
         CompactTabs(h, {
           translator,
           selected: shownTab,

@@ -24,6 +24,7 @@ import {
   projectActivityActionListItem,
 } from "../model/activity-action-list-item.ts";
 import type { ActivityActionItem } from "../model/activity-action.ts";
+import type { ExternalProgressById } from "../model/external-requests.ts";
 
 const DIRECTION_ICON: Record<ActivityDirection, FixedIconName> = {
   deposit: "ArrowUpIcon",
@@ -90,6 +91,15 @@ const warning: ActivityStatusLook = {
   callout: { tone: "warning", icon: "WarningIcon" },
   factTone: "warning",
 };
+const failed: ActivityStatusLook = {
+  callout: { tone: "danger", icon: "XIcon" },
+  factTone: "danger",
+};
+// Like a cancellation, declining a request is not an error or a risk.
+const neutral: ActivityStatusLook = {
+  callout: { tone: "neutral", icon: "MinusIcon" },
+  factTone: "default",
+};
 
 /** How each status reads wherever Activity shows it. */
 export const activityStatusLook: Readonly<
@@ -97,20 +107,27 @@ export const activityStatusLook: Readonly<
 > = {
   awaiting_settlement: pending,
   // Cancelling is not an error or a risk, so it reads neutral.
-  canceled: {
-    callout: { tone: "neutral", icon: "MinusIcon" },
-    factTone: "default",
-  },
+  canceled: neutral,
   completed: { callout: null, factTone: "default" },
   created: pending,
   expired: warning,
-  failed: {
-    callout: { tone: "danger", icon: "XIcon" },
-    factTone: "danger",
-  },
+  failed,
   in_progress: pending,
   processing: pending,
   stale: warning,
+  awaiting_approval: {
+    callout: { tone: "info", icon: "ClockIcon" },
+    factTone: "default",
+  },
+  awaiting_broadcast: pending,
+  ready_to_continue: {
+    callout: { tone: "info", icon: "ChevronRightIcon" },
+    factTone: "default",
+  },
+  request_cancelled: neutral,
+  request_expired: warning,
+  request_failed: failed,
+  request_rejected: failed,
 };
 
 /** The status a row or the receipt's head calls out, with its text. */
@@ -167,6 +184,7 @@ export const ActionRow = <M>(
   {
     action,
     configuration,
+    externalProgress,
     locale,
     presentationTime,
     selected,
@@ -175,6 +193,8 @@ export const ActionRow = <M>(
   }: Readonly<{
     action: ActivityActionItem;
     configuration: WidgetConfig;
+    /** The host's progress on the wallet's External Requests. */
+    externalProgress: ExternalProgressById;
     locale: string;
     presentationTime: ActivityPresentationTime | null;
     selected: boolean;
@@ -184,6 +204,7 @@ export const ActionRow = <M>(
 ) => {
   const row = projectActivityActionListItem({
     action,
+    externalProgress,
     locale,
     presentationTime,
   });

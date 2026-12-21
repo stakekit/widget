@@ -18,6 +18,7 @@ import {
   getCurrentWorkflowTrackingYieldId,
   requireCurrentWorkflow,
 } from "./current.ts";
+import { retryTransientRegistration } from "./held-hash-registration.ts";
 import { recordDirectTransaction } from "./ledger.ts";
 import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
 import type {
@@ -66,15 +67,45 @@ export const makeSubmitCurrent = Effect.gen(function* () {
     const { source } = transaction;
     const signed = getSubmittableSigned(transaction.meta);
     const broadcasted = transaction.meta.broadcasted === true;
+    const { external } = transaction.meta;
     const fail = (message: string, cause?: unknown) =>
       new TransactionSubmissionError({
         batchId: batch.id,
         broadcasted,
         cause,
+        external: external !== null,
         message,
         transactionId: source.transaction.id,
         workflowId,
       });
+
+    // The host accepted an External Request: Yield records its ID, retried
+    // with the same ID and never by asking the wallet again.
+    if (current._tag === "Yield" && external && !external.registered) {
+      yield* retryTransientRegistration(
+        yieldOperations.reportExternalTransaction({
+          externalId: external.id,
+          status: "PENDING",
+          transactionId: current.transaction.source.transaction.id,
+        })
+      ).pipe(
+        Effect.mapError((cause) =>
+          fail("The External Request could not be registered.", cause)
+        )
+      );
+      return {
+        context: updateCurrentTransactionWorkflowTransaction({
+          context,
+          update: (current) => ({
+            ...current,
+            meta: {
+              ...current.meta,
+              external: { ...external, registered: true },
+            },
+          }),
+        }),
+      };
+    }
 
     if (!signed) {
       return yield* fail("The signed transaction payload is not available.");

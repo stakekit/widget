@@ -10,10 +10,12 @@ import type {
   TransactionHash,
   WalletSignature,
 } from "../../../domain/identity/identifiers.ts";
+import type { ExternalProgress } from "../../external-requests/external-requests.ts";
 import type { YieldActionMeta } from "../../wallet/wallet-transactions.ts";
 import type {
   TransactionAdvanceError,
   TransactionConfirmationError,
+  TransactionExternalRequestError,
   TransactionPrepareError,
   TransactionSignError,
   TransactionSubmissionError,
@@ -60,10 +62,23 @@ type TransactionWorkflowSignedMeta =
       readonly signedTx: SignedTransactionPayload | WalletSignature;
     };
 
+/**
+ * The External Request a host wallet accepted for a Yield transaction in
+ * place of a hash: its ID, whether Yield acknowledged it, and the progress
+ * the host last reported. Nothing is signed for the transaction again.
+ */
+type TransactionWorkflowExternalRequest = {
+  readonly id: string;
+  readonly progress: ExternalProgress | null;
+  readonly registered: boolean;
+};
+
 export type TransactionWorkflowTransactionMeta =
   TransactionWorkflowSignedMeta & {
     readonly confirmationError: TransactionConfirmationError | null;
     readonly done: boolean;
+    /** Null unless the host accepted an External Request for it. */
+    readonly external: TransactionWorkflowExternalRequest | null;
     readonly signError: TransactionSignError | null;
     readonly submissionIndex: number | null;
     readonly url: string | null;
@@ -146,6 +161,12 @@ export type TransactionWorkflowState =
   | (WorkflowState<"SubmissionFailed"> & {
       readonly error: TransactionSubmissionError;
     })
+  /** The host holds the registered External Request until it broadcasts. */
+  | WorkflowState<"AwaitingExternal">
+  /** The host ended the External Request without a broadcast. */
+  | (WorkflowState<"ExternalEnded"> & {
+      readonly error: TransactionExternalRequestError;
+    })
   | WorkflowState<"Confirming">
   | (WorkflowState<"ConfirmationFailed"> & {
       readonly error: TransactionConfirmationError;
@@ -176,7 +197,9 @@ export const getCurrentTransactionWorkflowTransaction = (
 /**
  * Whether ending the workflow now abandons work already under way: a wallet
  * request or broadcast in flight, or a transaction signed, sent, or done.
- * Nothing is lost by leaving before the first signature.
+ * Nothing is lost by leaving before the first signature, nor once Yield
+ * holds the External Request the host awaits approvals for: it resumes from
+ * Activity. Until Yield acknowledges it, Submitting keeps the guard.
  */
 export const isTransactionWorkflowLeaveGuarded = (
   state: TransactionWorkflowState
@@ -184,6 +207,8 @@ export const isTransactionWorkflowLeaveGuarded = (
   switch (state._tag) {
     case "Disabled":
     case "Completed":
+    case "AwaitingExternal":
+    case "ExternalEnded":
       return false;
     case "Signing":
     case "Submitting":

@@ -6,7 +6,12 @@ import {
   findYieldToken,
   getActionInputToken,
 } from "../../../domain/action/rules.ts";
-import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities.ts";
+import {
+  isContinuableYieldAction,
+  isExternallyExecutedYieldAction,
+  type UnsuccessfulExternalStatus,
+  unsuccessfulExternalStatus,
+} from "../../../domain/activity/action-capabilities.ts";
 import { toBorrowNetworkToken } from "../../../domain/borrow/token.ts";
 import {
   type ConfidentialActionKind,
@@ -33,6 +38,11 @@ import type {
   YieldActivityItem,
 } from "./activity-action.ts";
 import { getActivityDayKey } from "./activity-days.ts";
+import {
+  awaitingExternalStage,
+  type ExternalProgressById,
+  noExternalProgress,
+} from "./external-requests.ts";
 
 export type ActivityDirection = "deposit" | "withdraw" | "rewards" | "neutral";
 
@@ -47,7 +57,18 @@ export type ActivityStatusLabel =
   /** Waiting for its next transaction; a yield action continues from Activity. */
   | "in_progress"
   | "processing"
-  | "stale";
+  | "stale"
+  /** Its External Request waits for approvals in the host. */
+  | "awaiting_approval"
+  /** The host approved its External Request but has not broadcast it. */
+  | "awaiting_broadcast"
+  /** An External Request ran its last step; its next step can continue. */
+  | "ready_to_continue"
+  /** The host ended its External Request without broadcasting it. */
+  | "request_cancelled"
+  | "request_expired"
+  | "request_failed"
+  | "request_rejected";
 
 type BorrowActivityActionType = BorrowActivityItem["actionData"]["action"];
 
@@ -187,7 +208,21 @@ const VOIDED_STATUS: Record<ActivityStatusLabel, boolean> = {
   in_progress: false,
   processing: false,
   stale: false,
+  awaiting_approval: false,
+  awaiting_broadcast: false,
+  ready_to_continue: false,
+  request_cancelled: true,
+  request_expired: true,
+  request_failed: true,
+  request_rejected: true,
 };
+
+const REQUEST_OUTCOME_LABEL = {
+  CANCELLED: "request_cancelled",
+  EXPIRED: "request_expired",
+  FAILED: "request_failed",
+  REJECTED: "request_rejected",
+} as const satisfies Record<UnsuccessfulExternalStatus, ActivityStatusLabel>;
 
 /**
  * When a voided Yield action ended: its batch's cancellation, its completion,
@@ -285,23 +320,43 @@ const SETTLEMENT_STATUS_LABEL: Record<
   Settled: "completed",
 };
 
-/** A waiting action is in progress until its continuation window closes. */
+/**
+ * A waiting action is in progress until its continuation window closes. An
+ * External Request's unsuccessful outcome reads as the host reported it,
+ * apart from a failure on chain; one still in the host reads as where it
+ * stands there.
+ */
 const projectActivityStatusLabel = (
   action: YieldActivityItem["actionData"],
   settlement: ConfidentialSettlement | null,
-  presentationTime: ActivityPresentationTime | null
+  presentationTime: ActivityPresentationTime | null,
+  externalProgress: ExternalProgressById
 ): ActivityStatusLabel | null => {
   if (settlement) return SETTLEMENT_STATUS_LABEL[settlement._tag];
+  if (action.status !== ActionStatus.SUCCESS) {
+    for (const transaction of action.transactions) {
+      const outcome = unsuccessfulExternalStatus(transaction);
+      if (outcome !== null) return REQUEST_OUTCOME_LABEL[outcome];
+    }
+  }
+  const awaiting =
+    presentationTime === null
+      ? null
+      : awaitingExternalStage(action, externalProgress, presentationTime.now);
+  if (awaiting !== null) return awaiting;
   switch (action.status) {
     case ActionStatus.SUCCESS:
       return "completed";
     case ActionStatus.FAILED:
       return "failed";
     case ActionStatus.WAITING_FOR_NEXT:
-      return presentationTime &&
-        !isContinuableYieldAction(action, presentationTime.now)
-        ? "expired"
-        : "in_progress";
+      if (presentationTime === null) return "in_progress";
+      if (isContinuableYieldAction(action, presentationTime.now)) {
+        return isExternallyExecutedYieldAction(action)
+          ? "ready_to_continue"
+          : "in_progress";
+      }
+      return "expired";
     case ActionStatus.CANCELED:
       return "canceled";
     case ActionStatus.CREATED:
@@ -571,10 +626,13 @@ const projectBorrowActivityListItem = ({
 
 export const projectActivityActionListItem = ({
   action,
+  externalProgress = noExternalProgress,
   locale,
   presentationTime,
 }: {
   readonly action: ActivityActionItem;
+  /** The host's progress on the wallet's External Requests. */
+  readonly externalProgress?: ExternalProgressById;
   readonly locale: string;
   readonly presentationTime: ActivityPresentationTime | null;
 }): ActivityActionListItemProjection => {
@@ -608,7 +666,8 @@ export const projectActivityActionListItem = ({
   const statusLabel = projectActivityStatusLabel(
     action.actionData,
     settlement,
-    presentationTime
+    presentationTime,
+    externalProgress
   );
   const voided = statusLabel !== null && VOIDED_STATUS[statusLabel];
   const { createdAt } = action.actionData;

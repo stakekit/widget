@@ -6,6 +6,7 @@ import {
   FiberMap,
   FiberSet,
   Match,
+  Option,
   Schedule,
 } from "effect";
 
@@ -15,10 +16,8 @@ import {
   isTransientApiFailure,
   YieldOperations,
 } from "../../api/operations.ts";
-import type {
-  WalletBroadcastResult,
-  WalletSignedPayloadResult,
-} from "../../wallet/wallet-transactions.ts";
+import { ExternalRequests } from "../../external-requests/external-requests.ts";
+import type { WalletTransactionResult } from "../../wallet/wallet-transactions.ts";
 import {
   getCurrentTransactionWorkflowTransaction,
   type TransactionWorkflowState,
@@ -34,6 +33,23 @@ export type ApiRecordedSource = TransactionWorkflowTransactionFor<
   "Borrow" | "Yield"
 >["source"];
 
+type YieldSource = TransactionWorkflowTransactionFor<"Yield">["source"];
+
+/** A failed registration retries only while its failure is transient. */
+export const retryTransientRegistration = <
+  A,
+  E extends Parameters<typeof isTransientApiFailure>[0],
+>(
+  register: Effect.Effect<A, E>
+) =>
+  register.pipe(
+    Effect.retry({
+      schedule: Schedule.exponential(registrationBackoff),
+      times: registrationRetries,
+      while: isTransientApiFailure,
+    })
+  );
+
 /**
  * Registers Held Hashes. A wallet that broadcast a transaction returns its
  * hash; until the API acknowledges it, the transaction can land on-chain with
@@ -44,12 +60,18 @@ export type ApiRecordedSource = TransactionWorkflowTransactionFor<
  * This is an engine policy keyed by the hash, not a transport retry: one hash
  * registers once at a time, a bounded number of attempts, and only while the
  * failure is transient. It neither navigates nor presents errors.
+ *
+ * An External Request ID the host accepted is held the same way: until Yield
+ * acknowledges it, nobody can resume the request, so it is registered with
+ * the same ID — never by asking the wallet again — after the workflow ends.
  */
 export const makeHeldHashRegistration = Effect.gen(function* () {
-  const [borrowOperations, yieldOperations] = yield* Effect.all([
-    BorrowOperations,
-    YieldOperations,
-  ]);
+  const [borrowOperations, yieldOperations, externalRequests] =
+    yield* Effect.all([
+      BorrowOperations,
+      YieldOperations,
+      Effect.serviceOption(ExternalRequests),
+    ]);
   const registrations = yield* FiberMap.make<string>();
   const walletRequests = yield* FiberSet.make();
 
@@ -79,12 +101,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
       workflowKind: source._tag,
     };
 
-    return register.pipe(
-      Effect.retry({
-        schedule: Schedule.exponential(registrationBackoff),
-        times: registrationRetries,
-        while: isTransientApiFailure,
-      }),
+    return retryTransientRegistration(register).pipe(
       Effect.matchEffect({
         onFailure: (cause) =>
           Effect.logWarning("Held broadcast hash was not registered").pipe(
@@ -102,11 +119,77 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
     );
   };
 
-  /** Registers the hash a closed workflow's state still held. */
+  /** Registers an External Request ID no Execution is left to register. */
+  const registerExternalRequest = (
+    source: YieldSource,
+    externalId: string
+  ): Effect.Effect<void> => {
+    const annotations = {
+      event: "held_external_request_registration",
+      externalId,
+      transactionId: source.transaction.id,
+    };
+
+    return retryTransientRegistration(
+      yieldOperations.reportExternalTransaction({
+        externalId,
+        status: "PENDING",
+        transactionId: source.transaction.id,
+      })
+    ).pipe(
+      Effect.matchEffect({
+        onFailure: (cause) =>
+          Effect.logWarning("Held External Request was not registered").pipe(
+            Effect.annotateLogs({ ...annotations, cause })
+          ),
+        // Reconciliation tracks it from now on, as for any request it finds.
+        onSuccess: () =>
+          Effect.logInfo("Held External Request registered").pipe(
+            Effect.annotateLogs(annotations),
+            Effect.andThen(
+              Option.match(externalRequests, {
+                onNone: () => Effect.void,
+                onSome: ({ refresh }) => refresh,
+              })
+            )
+          ),
+      }),
+      FiberMap.run(registrations, `external:${externalId}`, {
+        onlyIfMissing: true,
+      }),
+      Effect.exit,
+      Effect.asVoid
+    );
+  };
+
+  /** Registers what a late wallet answer holds: a hash or a request ID. */
+  const registerLateAnswer = (
+    source: ApiRecordedSource,
+    answer: WalletTransactionResult
+  ): Effect.Effect<void> => {
+    if ("externalId" in answer) {
+      return source._tag === "Yield"
+        ? registerExternalRequest(source, answer.externalId)
+        : Effect.void;
+    }
+    return answer.broadcasted
+      ? registerHash(source, answer.signedTx)
+      : Effect.void;
+  };
+
+  /** Registers the hash or External Request a closed workflow still held. */
   const registerHeldState = (
     state: TransactionWorkflowState
   ): Effect.Effect<void> => {
     const transaction = getCurrentTransactionWorkflowTransaction(state.context);
+    const external = transaction?.meta.external;
+    if (
+      transaction?.source._tag === "Yield" &&
+      external &&
+      !external.registered
+    ) {
+      return registerExternalRequest(transaction.source, external.id);
+    }
     // A wallet-returned hash the API has not acknowledged for this transaction.
     const hash =
       transaction?.meta.broadcasted === true &&
@@ -124,7 +207,8 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
    * Runs a wallet request under the Application Runtime Generation and awaits
    * it. A wallet can keep signing after the user leaves the Transaction Flow;
    * if the workflow ends first, a hash the wallet still broadcasts is
-   * registered as a Held Hash. A payload it only signed is dropped.
+   * registered as a Held Hash, and an External Request the host accepts is
+   * registered by its ID. A payload it only signed is dropped.
    *
    * `record` hands the answer to the workflow's state before the workflow can
    * be interrupted again, so a workflow ending right after it still holds the
@@ -132,13 +216,8 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
    */
   const runWalletRequest = <E>(
     source: ApiRecordedSource,
-    request: Effect.Effect<
-      WalletBroadcastResult | WalletSignedPayloadResult,
-      E
-    >,
-    record: (
-      result: WalletBroadcastResult | WalletSignedPayloadResult
-    ) => Effect.Effect<void>
+    request: Effect.Effect<WalletTransactionResult, E>,
+    record: (result: WalletTransactionResult) => Effect.Effect<void>
   ) =>
     // The hand-off is attached before the workflow can be interrupted, so no
     // request is forked without it.
@@ -149,8 +228,8 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
             Effect.onInterrupt(() =>
               Fiber.await(pending).pipe(
                 Effect.flatMap((exit) =>
-                  Exit.isSuccess(exit) && exit.value.broadcasted
-                    ? registerHash(source, exit.value.signedTx)
+                  Exit.isSuccess(exit)
+                    ? registerLateAnswer(source, exit.value)
                     : Effect.void
                 ),
                 FiberSet.run(walletRequests),

@@ -1,11 +1,13 @@
 import { Predicate } from "effect";
 
 import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
+import type { UnsuccessfulExternalStatus } from "../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
 import type { Transaction as BorrowTransaction } from "../../domain/borrow/transaction.ts";
 import type { ActionTransaction } from "../../domain/earn/action-models.ts";
 import type { TransactionHash } from "../../domain/identity/identifiers.ts";
 import { opaque } from "../../shared/effect/held-schema.ts";
+import type { ExternalProgress } from "../external-requests/external-requests.ts";
 import type {
   TransactionWorkflowPreparation,
   TransactionWorkflowFinalize,
@@ -32,6 +34,19 @@ type ExecutionFailure =
     }
   | { readonly _tag: "WalletFailed"; readonly detail: string | null }
   | { readonly _tag: "NotSent" }
+  /** The host accepted the request, but Yield has not recorded it yet. */
+  | { readonly _tag: "NotRegistered" }
+  /** The host ended the request without broadcasting it: the action ended. */
+  | {
+      readonly _tag: "ExternalRequestEnded";
+      readonly outcome: UnsuccessfulExternalStatus;
+    }
+  /** The action could not be read before signing its next step. */
+  | { readonly _tag: "NextStepUnavailable" }
+  /** The action's next step can no longer be signed: a fresh Review can. */
+  | { readonly _tag: "NextStepInvalid" }
+  /** The step's payload expired while it waited: a fresh Review rebuilds it. */
+  | { readonly _tag: "NextStepExpired" }
   | {
       readonly _tag: "ConfirmationFailed";
       readonly outcome: TransactionConfirmationOutcome;
@@ -43,6 +58,14 @@ type ExecutionTransaction = Readonly<{
   id: string;
   done: boolean;
   explorerUrl: string | null;
+  /**
+   * The External Request the host holds until it broadcasts: whether Yield
+   * recorded it yet, and the host's latest progress. Null once broadcast.
+   */
+  external: Readonly<{
+    registered: boolean;
+    progress: ExternalProgress | null;
+  }> | null;
   hash: TransactionHash | null;
   phases: TransactionPhaseProgress;
   sent: boolean;
@@ -72,10 +95,14 @@ export type TransactionExecution = Readonly<{
     | "preparing"
     | "signing"
     | "submitting"
+    | "awaiting"
     | "confirming"
     | "advancing"
     | "completed";
-  /** Only a broadcast or confirmation in flight is timed by Steps. */
+  /**
+   * Only a broadcast or confirmation in flight is timed by Steps, never one
+   * awaiting a host's approvals.
+   */
   current: Readonly<{ id: string; inFlight: boolean }> | null;
   transactions: ReadonlyArray<ExecutionTransaction>;
   failure: ExecutionFailure | null;

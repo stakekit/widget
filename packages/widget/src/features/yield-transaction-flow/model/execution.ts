@@ -51,6 +51,8 @@ export type YieldStepRow = Readonly<{
   readonly done: boolean;
   /** The transaction on a block explorer, once it has been sent. */
   readonly explorerUrl: string | null;
+  /** The External Request the host holds for a transaction, until broadcast. */
+  readonly external?: TransactionExecution["transactions"][number]["external"];
   /** The sent transaction's hash, once it has one. */
   readonly hash: TransactionHash | null;
   readonly id: string;

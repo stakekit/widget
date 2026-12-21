@@ -1893,6 +1893,47 @@ export const CampaignQualificationStatus = Schema.Literals([
     "qualified: the counted balance meets the minimum. below_threshold: it does not. not_eligible: the wallet is excluded from payouts.",
   identifier: "CampaignQualificationStatus",
 });
+export type ExternalTransactionStatus =
+  | "PENDING"
+  | "BROADCASTED"
+  | "CANCELLED"
+  | "REJECTED"
+  | "FAILED"
+  | "EXPIRED";
+export const ExternalTransactionStatus = Schema.Literals([
+  "PENDING",
+  "BROADCASTED",
+  "CANCELLED",
+  "REJECTED",
+  "FAILED",
+  "EXPIRED",
+]).annotate({
+  description:
+    "Outcome of the External Transaction Request, tracked separately from the chain status. PENDING until the host broadcasts (BROADCASTED) or definitively rejects, cancels, expires or fails the request. Present only with externalId.",
+  identifier: "ExternalTransactionStatus",
+});
+export type ReportExternalTransactionDto = {
+  readonly externalId: string;
+  readonly status: ExternalTransactionStatus;
+};
+export const ReportExternalTransactionDto = Schema.Struct({
+  externalId: Schema.String.annotate({
+    description:
+      "The host wallet's permanent identifier for the request that executes this transaction. Unique within the project.",
+    examples: ["b6c1f0de-5f7a-4f43-9a0e-3c8e2f1d9a42"],
+  }).check(
+    Schema.isMaxCodePoints(255).annotate({
+      expected: "a string with at most 255 code points",
+    })
+  ),
+  status: Schema.suspend(
+    (): Schema.Codec<ExternalTransactionStatus> => ExternalTransactionStatus
+  ).annotate({
+    description:
+      "PENDING registers a request the host accepted. CANCELLED, REJECTED and EXPIRED end the action as CANCELED; FAILED ends it as FAILED. BROADCASTED is not accepted: submit the hash with submit-hash instead.",
+    examples: ["PENDING"],
+  }),
+}).annotate({ identifier: "ReportExternalTransactionDto" });
 export type TransactionDto = {
   readonly id: string;
   readonly title: string;
@@ -2091,6 +2132,8 @@ export type TransactionDto = {
   readonly gasEstimate?: string;
   readonly explorerUrl?: string | null;
   readonly isMessage?: boolean;
+  readonly externalId?: string;
+  readonly externalStatus?: ExternalTransactionStatus;
 };
 export const TransactionDto = Schema.Struct({
   id: Schema.String.annotate({
@@ -2383,6 +2426,22 @@ export const TransactionDto = Schema.Struct({
       description:
         "Whether this transaction is a message rather than a value transfer",
       examples: [false],
+    })
+  ),
+  externalId: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "ID of the External Transaction Request the host wallet created for this transaction. Opaque and unique within the project. Present only once registered with PUT /v1/transactions/{transactionId}/external.",
+      examples: ["host-request-42"],
+    })
+  ),
+  externalStatus: Schema.optionalKey(
+    Schema.suspend(
+      (): Schema.Codec<ExternalTransactionStatus> => ExternalTransactionStatus
+    ).annotate({
+      description:
+        "Outcome of the External Transaction Request, tracked separately from the chain status. PENDING until the host broadcasts (BROADCASTED) or definitively rejects, cancels, expires or fails the request. Present only with externalId.",
+      examples: ["PENDING"],
     })
   ),
 }).annotate({ identifier: "TransactionDto" });
@@ -8887,6 +8946,7 @@ export type ActionsControllerGetActionsParams = {
     | "ton"
     | "ton-testnet"
     | "hyperliquid";
+  readonly pendingExternal?: boolean;
 };
 export const ActionsControllerGetActionsParams = Schema.Struct({
   offset: Schema.optionalKey(
@@ -9097,6 +9157,9 @@ export const ActionsControllerGetActionsParams = Schema.Struct({
       "ton-testnet",
       "hyperliquid",
     ])
+  ),
+  pendingExternal: Schema.optionalKey(
+    Schema.Boolean.annotate({ examples: [true] })
   ),
 });
 export type ActionsControllerGetActions200 = {
@@ -10156,6 +10219,99 @@ export const ActionsControllerManageYield500 = Schema.Struct({
     )
   ),
 });
+export type TransactionsControllerReportExternalTransactionRequestJson =
+  ReportExternalTransactionDto;
+export const TransactionsControllerReportExternalTransactionRequestJson =
+  ReportExternalTransactionDto;
+export type TransactionsControllerReportExternalTransaction200 = TransactionDto;
+export const TransactionsControllerReportExternalTransaction200 =
+  TransactionDto;
+export type TransactionsControllerReportExternalTransaction400 = {
+  readonly message?: string;
+  readonly error?: string;
+  readonly statusCode?: number;
+};
+export const TransactionsControllerReportExternalTransaction400 = Schema.Struct(
+  {
+    message: Schema.optionalKey(
+      Schema.String.annotate({ examples: ["Validation failed"] })
+    ),
+    error: Schema.optionalKey(
+      Schema.String.annotate({ examples: ["Bad Request"] })
+    ),
+    statusCode: Schema.optionalKey(
+      Schema.Number.annotate({ examples: [400] }).check(
+        Schema.isFinite().annotate({ expected: "a finite number" })
+      )
+    ),
+  }
+);
+export type TransactionsControllerReportExternalTransaction401 = {
+  readonly message?: string;
+  readonly error?: string;
+  readonly statusCode?: number;
+};
+export const TransactionsControllerReportExternalTransaction401 = Schema.Struct(
+  {
+    message: Schema.optionalKey(
+      Schema.String.annotate({ examples: ["Invalid API key"] })
+    ),
+    error: Schema.optionalKey(
+      Schema.String.annotate({ examples: ["Unauthorized"] })
+    ),
+    statusCode: Schema.optionalKey(
+      Schema.Number.annotate({ examples: [401] }).check(
+        Schema.isFinite().annotate({ expected: "a finite number" })
+      )
+    ),
+  }
+);
+export type TransactionsControllerReportExternalTransaction429 = {
+  readonly message?: string;
+  readonly error?: string;
+  readonly statusCode?: number;
+  readonly retryAfter?: number;
+};
+export const TransactionsControllerReportExternalTransaction429 = Schema.Struct(
+  {
+    message: Schema.optionalKey(
+      Schema.String.annotate({ examples: ["Rate limit exceeded"] })
+    ),
+    error: Schema.optionalKey(
+      Schema.String.annotate({ examples: ["Too Many Requests"] })
+    ),
+    statusCode: Schema.optionalKey(
+      Schema.Number.annotate({ examples: [429] }).check(
+        Schema.isFinite().annotate({ expected: "a finite number" })
+      )
+    ),
+    retryAfter: Schema.optionalKey(
+      Schema.Number.annotate({ examples: [30] }).check(
+        Schema.isFinite().annotate({ expected: "a finite number" })
+      )
+    ),
+  }
+);
+export type TransactionsControllerReportExternalTransaction500 = {
+  readonly message?: string;
+  readonly error?: string;
+  readonly statusCode?: number;
+};
+export const TransactionsControllerReportExternalTransaction500 = Schema.Struct(
+  {
+    message: Schema.optionalKey(
+      Schema.String.annotate({ examples: ["Internal server error"] })
+    ),
+    error: Schema.optionalKey(
+      Schema.String.annotate({ examples: ["Internal Server Error"] })
+    ),
+    statusCode: Schema.optionalKey(
+      Schema.Number.annotate({ examples: [500] }).check(
+        Schema.isFinite().annotate({ expected: "a finite number" })
+      )
+    ),
+  }
+);
 export type TransactionsControllerSubmitTransactionHashRequestJson =
   SubmitHashDto;
 export const TransactionsControllerSubmitTransactionHashRequestJson =

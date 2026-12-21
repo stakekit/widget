@@ -735,11 +735,15 @@ export const YieldFlowNoDeps = flow.component(
           const content = TransactionFlowStepsPage(h, {
             translator,
             header: header("Steps", YieldFlowMessage.PressedExit()),
-            title: t("steps.title"),
-            notice: PendingApprovalsNotice(h, {
-              translator,
-              hostProfile: configuration.hostProfile,
-            }),
+            title: t(
+              state.phase === "awaiting"
+                ? "steps.transaction_status"
+                : "steps.title"
+            ),
+            notice:
+              state.phase === "awaiting"
+                ? null
+                : PendingApprovalsNotice(h, { translator, configuration }),
             rows: stepsRows(t, steps),
             numbered: steps.numbered,
             execution: state,

@@ -23,6 +23,7 @@ export type {
   SKSignMessageResult,
   SKToken,
   SKTransactionResult,
+  SKTransactionStatus,
   SKTransactionType,
   SKTx,
   SKTxMeta,

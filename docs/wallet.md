@@ -166,6 +166,24 @@ Wallet Command Context even if Wallet State changes. The runtime routes the
 request to the family's driver, which can sign through an extension or use
 the WalletConnect Protocol Client for a non-EVM session.
 
+### External Transaction Requests
+
+A host's External Provider may accept a transaction and broadcast it later
+([ADR 0017](adr/0017-external-transaction-requests.md)). The Transaction
+Workflow opts in per call with `externalRequest: true` on a `yield`
+`signTransaction` input, only for a transaction Yield records. The External
+Provider passes the host `txMeta.externalRequest: true` only when that call
+opted in and the live host wallet implements `getTransactionStatus`; every
+other call, a Direct Transaction or Borrow included, sends `txMeta`
+unchanged and treats a `pending` result as invalid. An accepted request comes
+back as `{ externalId }` instead of a broadcast hash.
+
+Reconciliation reads the live host wallet through
+`ExternalProvider.getTransactionStatus`, which validates the host's answer
+(whole approval counts, an http(s) link, a non-empty broadcast hash). A
+rejection, an invalid answer and `not_found` are lookup failures, never
+outcomes. No lookup prompts the wallet.
+
 ## Wallet availability policy
 
 | Wallet                                                  | Picker shows                                                     |

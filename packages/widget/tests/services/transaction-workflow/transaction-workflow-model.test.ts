@@ -331,6 +331,7 @@ describe("transaction workflow model", () => {
           error: new TransactionSubmissionError({
             ...common,
             broadcasted: false,
+            external: false,
           }),
         } as const,
         stage: { _tag: "Submit" },
@@ -483,6 +484,7 @@ describe("transaction workflow model", () => {
           error: new TransactionSubmissionError({
             ...common,
             broadcasted: false,
+            external: false,
           }),
         },
         phases("done", "failed", "idle"),

@@ -87,8 +87,34 @@ describe("public external providers", () => {
         | { type: "success"; txHash: string }
         | { type: "cancelled" }
         | { type: "error"; error: string; txHash?: string }
+        | { type: "pending"; externalId: string }
       >
     >();
+  });
+
+  it("opts a wallet into External Transaction Requests with a status lookup", () => {
+    const getTransactionStatus = async (externalId: string) =>
+      externalId === "missing"
+        ? ({ status: "not_found" } as const)
+        : ({
+            status: "approved",
+            approvals: { received: 2, required: 3 },
+            url: "https://host.example/requests/1",
+          } as const);
+
+    expectTypeOf({
+      ...provider,
+      getTransactionStatus,
+    }).toMatchTypeOf<SKWallet>();
+    expectTypeOf({
+      ...provider,
+      ...borrow,
+      getTransactionStatus,
+    }).toMatchTypeOf<SKBorrowWallet>();
+    expectTypeOf({
+      ...provider,
+      getTransactionStatus: async () => ({ status: "broadcast" }) as const,
+    }).not.toMatchTypeOf<SKWallet>();
   });
 });
 
@@ -147,6 +173,7 @@ const publishedRootExports = [
   "SKTrackEvent",
   "SKTrackPage",
   "SKTransactionResult",
+  "SKTransactionStatus",
   "SKTransactionType",
   "SKTranslationTree",
   "SKTx",

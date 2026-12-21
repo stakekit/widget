@@ -67,6 +67,8 @@ export const ActionTransaction = Schema.Struct({
     "gasEstimate",
     "explorerUrl",
     "isMessage",
+    "externalId",
+    "externalStatus",
   ]),
   broadcastedAt: TolerantNullableUtcDateTimeFromString({
     operation: "yield-action-transaction",
@@ -88,6 +90,8 @@ export const ActionTransactionReceipt = Schema.Struct({
     "status",
     "explorerUrl",
     "error",
+    "externalId",
+    "externalStatus",
   ]),
   hash: TolerantNullOr(TransactionHash, {
     operation: "yield-transaction-receipt",
@@ -202,6 +206,15 @@ export const PendingAction = Schema.Struct({
   ),
 });
 export type PendingAction = typeof PendingAction.Type;
+
+export type ReportExternalTransactionCommand = {
+  readonly transactionId: TransactionId;
+  readonly externalId: string;
+  readonly status: Exclude<
+    NonNullable<ActionTransaction["externalStatus"]>,
+    "BROADCASTED"
+  >;
+};
 
 export const SubmitTransactionHashCommand = Schema.Struct({
   payload: Schema.Struct({ hash: TransactionHash }),

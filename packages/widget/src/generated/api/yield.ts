@@ -699,6 +699,17 @@ export type CampaignQualificationStatus =
   | "qualified"
   | "below_threshold"
   | "not_eligible";
+export type ExternalTransactionStatus =
+  | "PENDING"
+  | "BROADCASTED"
+  | "CANCELLED"
+  | "REJECTED"
+  | "FAILED"
+  | "EXPIRED";
+export type ReportExternalTransactionDto = {
+  readonly externalId: string;
+  readonly status: ExternalTransactionStatus;
+};
 export type TransactionDto = {
   readonly id: string;
   readonly title: string;
@@ -897,6 +908,8 @@ export type TransactionDto = {
   readonly gasEstimate?: string;
   readonly explorerUrl?: string | null;
   readonly isMessage?: boolean;
+  readonly externalId?: string;
+  readonly externalStatus?: ExternalTransactionStatus;
 };
 export type ActionEventDto = {
   readonly id: string;
@@ -2935,6 +2948,7 @@ export type ActionsControllerGetActionsParams = {
     | "ton"
     | "ton-testnet"
     | "hyperliquid";
+  readonly pendingExternal?: boolean;
 };
 export type ActionsControllerGetActions200 = {
   readonly total: number;
@@ -3177,6 +3191,30 @@ export type ActionsControllerManageYield429 = {
   readonly retryAfter?: number;
 };
 export type ActionsControllerManageYield500 = {
+  readonly message?: string;
+  readonly error?: string;
+  readonly statusCode?: number;
+};
+export type TransactionsControllerReportExternalTransactionRequestJson =
+  ReportExternalTransactionDto;
+export type TransactionsControllerReportExternalTransaction200 = TransactionDto;
+export type TransactionsControllerReportExternalTransaction400 = {
+  readonly message?: string;
+  readonly error?: string;
+  readonly statusCode?: number;
+};
+export type TransactionsControllerReportExternalTransaction401 = {
+  readonly message?: string;
+  readonly error?: string;
+  readonly statusCode?: number;
+};
+export type TransactionsControllerReportExternalTransaction429 = {
+  readonly message?: string;
+  readonly error?: string;
+  readonly statusCode?: number;
+  readonly retryAfter?: number;
+};
+export type TransactionsControllerReportExternalTransaction500 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
@@ -3791,6 +3829,7 @@ export const make = <E, R>(
           yieldId: options.params["yieldId"] as any,
           yieldTypes: options.params["yieldTypes"] as any,
           network: options.params["network"] as any,
+          pendingExternal: options.params["pendingExternal"] as any,
         }),
         onRequest(options.config)(["2xx"], {
           "400": "ActionsControllerGetActions400",
@@ -3906,6 +3945,34 @@ export const make = <E, R>(
             "500": "ActionsControllerManageYield500",
           },
           { binary: [], voidSuccess: [], voidError: ["404"] }
+        )
+      ),
+    TransactionsControllerReportExternalTransaction: (
+      transactionId,
+      options: Parameters<
+        YieldApi["TransactionsControllerReportExternalTransaction"]
+      >[1]
+    ) =>
+      __makePathRequest(
+        HttpClientRequest.put,
+        [transactionId],
+        () =>
+          "/v1/transactions/" + __encodePathParam(transactionId) + "/external"
+      ).pipe(
+        Effect.flatMap((request) =>
+          request.pipe(
+            HttpClientRequest.bodyJsonUnsafe(options.payload),
+            onRequest(options.config)(
+              ["2xx"],
+              {
+                "400": "TransactionsControllerReportExternalTransaction400",
+                "401": "TransactionsControllerReportExternalTransaction401",
+                "429": "TransactionsControllerReportExternalTransaction429",
+                "500": "TransactionsControllerReportExternalTransaction500",
+              },
+              { binary: [], voidSuccess: [], voidError: ["404", "409", "412"] }
+            )
+          )
         )
       ),
     TransactionsControllerSubmitTransactionHash: (
@@ -5201,6 +5268,79 @@ export interface YieldApi<E = HttpClientError.HttpClientError, R = never> {
           ActionsControllerManageYield500
         >
       | YieldApiError<"404", undefined>,
+      R
+    >;
+  };
+  /**
+   * Register the host wallet's request ID once it accepts this transaction but has not broadcast it yet (PENDING), or report that the request ended unsuccessfully. Repeating the same registration is a no-op. After broadcast, submit the hash with submit-hash.
+   */
+  readonly TransactionsControllerReportExternalTransaction: {
+    <Config extends OperationConfig | undefined = undefined>(
+      transactionId: string,
+      options: {
+        readonly payload: TransactionsControllerReportExternalTransactionRequestJson;
+        readonly config: Config;
+      }
+    ): Effect.Effect<
+      WithOptionalResponse<
+        TransactionsControllerReportExternalTransaction200,
+        Config
+      >,
+      | E
+      | HttpClientError.HttpClientError
+      | YieldApiError<
+          "TransactionsControllerReportExternalTransaction400",
+          TransactionsControllerReportExternalTransaction400
+        >
+      | YieldApiError<
+          "TransactionsControllerReportExternalTransaction401",
+          TransactionsControllerReportExternalTransaction401
+        >
+      | YieldApiError<
+          "TransactionsControllerReportExternalTransaction429",
+          TransactionsControllerReportExternalTransaction429
+        >
+      | YieldApiError<
+          "TransactionsControllerReportExternalTransaction500",
+          TransactionsControllerReportExternalTransaction500
+        >
+      | YieldApiError<"404", undefined>
+      | YieldApiError<"409", undefined>
+      | YieldApiError<"412", undefined>,
+      R
+    >;
+    <Config extends OperationConfig | undefined = undefined>(
+      transactionId: string,
+      options: {
+        readonly payload: TransactionsControllerReportExternalTransactionRequestJson;
+        readonly config?: Config | undefined;
+      }
+    ): Effect.Effect<
+      WithOptionalResponse<
+        TransactionsControllerReportExternalTransaction200,
+        Config | undefined
+      >,
+      | E
+      | HttpClientError.HttpClientError
+      | YieldApiError<
+          "TransactionsControllerReportExternalTransaction400",
+          TransactionsControllerReportExternalTransaction400
+        >
+      | YieldApiError<
+          "TransactionsControllerReportExternalTransaction401",
+          TransactionsControllerReportExternalTransaction401
+        >
+      | YieldApiError<
+          "TransactionsControllerReportExternalTransaction429",
+          TransactionsControllerReportExternalTransaction429
+        >
+      | YieldApiError<
+          "TransactionsControllerReportExternalTransaction500",
+          TransactionsControllerReportExternalTransaction500
+        >
+      | YieldApiError<"404", undefined>
+      | YieldApiError<"409", undefined>
+      | YieldApiError<"412", undefined>,
       R
     >;
   };

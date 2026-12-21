@@ -15,6 +15,7 @@ import type {
   ActionCommand,
   ActionTransactionReceipt,
   ManageActionCommand,
+  ReportExternalTransactionCommand,
   SubmitSignedTransactionCommand,
   SubmitTransactionHashCommand,
   TransactionStatusCommand,
@@ -80,11 +81,16 @@ type YieldOperationsService = {
     readonly yieldId: YieldId;
   }) => Effect.Effect<EarnYieldBalancesResponse, ApiOperationFailure>;
   readonly getTransactionStatus: (
-    command: TransactionStatusCommand
+    command: TransactionStatusCommand,
+    options?: { readonly background: boolean }
   ) => Effect.Effect<ActionTransactionReceipt, ApiOperationFailure>;
   readonly previewAction: (
     request: ActionPreviewRequest
   ) => Effect.Effect<YieldAction, ApiOperationFailure | InputValidationError>;
+  /** Registration retries and background reconciliation never present a Rich Error. */
+  readonly reportExternalTransaction: (
+    command: ReportExternalTransactionCommand
+  ) => Effect.Effect<ActionTransactionReceipt, ApiOperationFailure>;
   readonly submitSignedTransaction: (
     command: SubmitSignedTransactionCommand
   ) => Effect.Effect<ActionTransactionReceipt, ApiOperationFailure>;

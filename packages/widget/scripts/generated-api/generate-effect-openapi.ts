@@ -174,6 +174,7 @@ const specs: SpecConfig[] = [
         "NetworksController_getNetworks",
         "ProvidersController_getProviders",
         "TransactionsController_getTransaction",
+        "TransactionsController_reportExternalTransaction",
         "TransactionsController_submitTransaction",
         "TransactionsController_submitTransactionHash",
         "YieldsController_getAggregateBalances",

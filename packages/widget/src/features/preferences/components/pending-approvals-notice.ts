@@ -1,28 +1,46 @@
 import type { Html } from "effect/ui/html";
 
+import type { SKWallet } from "../../../domain/wallet/contract.ts";
 import type { HostProfile } from "../../../services/config/host-profile.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { Notice } from "../../../ui/index.ts";
 
 /**
- * The warning a host whose wallets wait for approvals shows on the Steps
- * pages (Host Profile `showsPendingApprovalsNotice`): the transactions wait
- * in the wallet for the user to review and sign. Nothing for other hosts.
+ * The notice the Steps pages show while a wallet may hold the transaction
+ * for approvals. A host wallet that tracks its requests
+ * (`getTransactionStatus`, read live from the configuration) says the
+ * request waits there and the action resumes from Activity. Otherwise, a
+ * host whose wallets wait for approvals (Host Profile
+ * `showsPendingApprovalsNotice`) tells the user to review and sign in the
+ * wallet. Nothing for other hosts.
  */
 export const PendingApprovalsNotice = <M>(
   h: Html.H<M>,
   {
     translator: { t },
-    hostProfile,
+    configuration: { externalProviders, hostProfile },
   }: Readonly<{
     translator: Translator;
-    hostProfile: Pick<HostProfile, "showsPendingApprovalsNotice">;
+    configuration: Readonly<{
+      externalProviders?:
+        | Readonly<{ provider: Pick<SKWallet, "getTransactionStatus"> }>
+        | undefined;
+      hostProfile: Pick<HostProfile, "showsPendingApprovalsNotice">;
+    }>;
   }>
-) =>
-  hostProfile.showsPendingApprovalsNotice
+) => {
+  if (typeof externalProviders?.provider.getTransactionStatus === "function") {
+    return Notice(h, {
+      tone: "info",
+      title: t("steps.pending_requests"),
+      body: t("steps.pending_requests_desc"),
+    });
+  }
+  return hostProfile.showsPendingApprovalsNotice
     ? Notice(h, {
         tone: "warning",
         title: t("steps.pending_approvals"),
         body: t("steps.pending_approvals_desc"),
       })
     : null;
+};
