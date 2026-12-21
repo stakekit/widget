@@ -55,11 +55,11 @@ describe("Modal", () => {
         yield* step(() => userEvent.tab());
         expect(focusWithin(dialog(shadow))).toBe(true);
       }
-      expect(stack.isOpen()).toBe(true);
+      yield* step(() => expect.poll(() => stack.isOpen()).toBe(true));
 
       yield* step(() => userEvent.keyboard("{Escape}"));
       yield* step(() => expect.poll(() => dialog(shadow)).toBeNull());
-      expect(stack.isOpen()).toBe(false);
+      yield* step(() => expect.poll(() => stack.isOpen()).toBe(false));
       expect(focusedElement()).toBe(opener);
     })
   );
@@ -125,7 +125,7 @@ describe("Modal", () => {
         yield* step(() => expect.poll(() => shows(shadow)).toBe(false));
         // As the old Modal's `suspended`: out of the document, its opener kept.
         expect(dialog(shadow)).toBeNull();
-        expect(stack.isOpen()).toBe(false);
+        yield* step(() => expect.poll(() => stack.isOpen()).toBe(false));
 
         const close = byTestId(shadow, "wallet-modal-close");
         yield* step(() => userEvent.click(close));
@@ -133,7 +133,7 @@ describe("Modal", () => {
         yield* step(() =>
           expect.poll(() => focusWithin(dialog(shadow))).toBe(true)
         );
-        expect(stack.isOpen()).toBe(true);
+        yield* step(() => expect.poll(() => stack.isOpen()).toBe(true));
 
         yield* step(() => userEvent.keyboard("{Escape}"));
         yield* step(() => expect.poll(() => dialog(shadow)).toBeNull());
@@ -180,7 +180,7 @@ describe("Modal", () => {
 
         yield* step(() => userEvent.keyboard("{Escape}"));
         yield* step(() => expect.poll(() => dialog(shadow)).toBeNull());
-        expect(stack.isOpen()).toBe(false);
+        yield* step(() => expect.poll(() => stack.isOpen()).toBe(false));
       })
   );
 

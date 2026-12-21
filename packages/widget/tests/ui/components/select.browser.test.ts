@@ -31,7 +31,7 @@ describe("Select", () => {
       yield* step(() => userEvent.keyboard("{ArrowDown}"));
       yield* step(() => expect.poll(() => shown(shadow)).toBe(true));
       expect(listbox(shadow)?.getAttribute("aria-label")).toBe("Network");
-      expect(stack.isOpen()).toBe(true);
+      yield* step(() => expect.poll(() => stack.isOpen()).toBe(true));
       expect(focusedElement()).toBe(option(shadow, "Ethereum"));
 
       yield* step(() => userEvent.keyboard("{ArrowDown}"));
@@ -40,7 +40,7 @@ describe("Select", () => {
       yield* step(() => expect.poll(() => shown(shadow)).toBe(false));
       expect(trigger?.textContent).toBe("Solana");
       expect(focusedElement()).toBe(trigger);
-      expect(stack.isOpen()).toBe(false);
+      yield* step(() => expect.poll(() => stack.isOpen()).toBe(false));
     })
   );
 

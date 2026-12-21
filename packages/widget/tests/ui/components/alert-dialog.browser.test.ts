@@ -42,7 +42,8 @@ describe("AlertDialog", () => {
         yield* step(() =>
           expect.poll(() => focusedElement()).toBe(button(shadow, "Stay"))
         );
-        expect(stack.isOpen()).toBe(true);
+        // Focus can move before the dialog's overlay subscription starts.
+        yield* step(() => expect.poll(() => stack.isOpen()).toBe(true));
 
         yield* step(() =>
           page
@@ -53,7 +54,7 @@ describe("AlertDialog", () => {
 
         yield* step(() => userEvent.keyboard("{Escape}"));
         yield* step(() => expect.poll(() => alert(shadow)).toBeNull());
-        expect(stack.isOpen()).toBe(false);
+        yield* step(() => expect.poll(() => stack.isOpen()).toBe(false));
         expect(focusedElement()).toBe(opener);
       })
   );

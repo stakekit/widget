@@ -59,12 +59,12 @@ describe("InfoTip", () => {
         expect(shadow.getElementById(described ?? "")?.textContent).toBe(
           "The yearly rate, compounded as rewards are restaked."
         );
-        expect(stack.isOpen()).toBe(true);
+        yield* step(() => expect.poll(() => stack.isOpen()).toBe(true));
 
         yield* step(() => userEvent.keyboard("{Escape}"));
         yield* step(() => expect.poll(() => tip(shadow)).toBeNull());
         expect(focusedElement()).toBe(button);
-        expect(stack.isOpen()).toBe(false);
+        yield* step(() => expect.poll(() => stack.isOpen()).toBe(false));
       })
   );
 
