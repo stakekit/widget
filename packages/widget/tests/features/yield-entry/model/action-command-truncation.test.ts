@@ -34,6 +34,70 @@ const projectEnter = (
     })
   );
 
+// Manages a claimable balance, all of it claimable, with the amount typed.
+const prepareClaim = ({
+  amount,
+  balance,
+  decimals,
+}: {
+  readonly amount: string;
+  readonly balance: string;
+  readonly decimals?: number;
+}) => {
+  const integration = yieldApiYieldFixture();
+  const yieldBalance = Schema.decodeSync(EarnBalance)(
+    yieldBalanceFixture({
+      address,
+      amount: balance,
+      pendingActions: [
+        {
+          intent: "manage" as const,
+          passthrough: "claim",
+          type: "CLAIM_REWARDS" as const,
+          arguments: {
+            fields: [
+              {
+                label: "Amount",
+                maximum: balance,
+                minimum: "0.1",
+                name: "amount" as const,
+                required: true,
+                type: "string" as const,
+              },
+            ],
+          },
+        },
+      ],
+      token: {
+        ...integration.token,
+        decimals: decimals ?? integration.token.decimals,
+      },
+      type: "claimable",
+    })
+  );
+  const pendingAction = yieldBalance.pendingActions[0]!;
+
+  return preparePendingActionCommand({
+    additionalAddresses: null,
+    address,
+    integration,
+    pendingAction,
+    pendingActionsState: new Map([
+      [
+        getPendingActionStateKey({
+          actionType: pendingAction.type,
+          balanceType: yieldBalance.type,
+          passthrough: pendingAction.passthrough,
+          token: yieldBalance.token,
+        }),
+        new BigNumber(amount),
+      ],
+    ]),
+    selectedValidators: [],
+    yieldBalance,
+  });
+};
+
 describe("executable token amount truncation", () => {
   it("truncates excess Enter precision and rejects dust that becomes zero", () => {
     const precise = projectEnter("1.123456789");
@@ -74,54 +138,10 @@ describe("executable token amount truncation", () => {
   });
 
   it("preserves a high-precision Pending Action amount through Manage command construction", () => {
-    const integration = yieldApiYieldFixture();
     const preciseAmount = "1.123456789012345678";
-    const pendingActionEncoded = {
-      intent: "manage" as const,
-      passthrough: "claim",
-      type: "CLAIM_REWARDS" as const,
-      arguments: {
-        fields: [
-          {
-            label: "Amount",
-            maximum: preciseAmount,
-            minimum: "0.1",
-            name: "amount" as const,
-            required: true,
-            type: "string" as const,
-          },
-        ],
-      },
-    };
-    const yieldBalance = Schema.decodeSync(EarnBalance)(
-      yieldBalanceFixture({
-        address,
-        amount: preciseAmount,
-        pendingActions: [pendingActionEncoded],
-        token: integration.token,
-        type: "claimable",
-      })
-    );
-    const pendingAction = yieldBalance.pendingActions[0]!;
-    const amount = new BigNumber(preciseAmount);
-    const prepared = preparePendingActionCommand({
-      additionalAddresses: null,
-      address,
-      integration,
-      pendingAction,
-      pendingActionsState: new Map([
-        [
-          getPendingActionStateKey({
-            actionType: pendingAction.type,
-            balanceType: yieldBalance.type,
-            passthrough: pendingAction.passthrough,
-            token: yieldBalance.token,
-          }),
-          amount,
-        ],
-      ]),
-      selectedValidators: [],
-      yieldBalance,
+    const prepared = prepareClaim({
+      amount: preciseAmount,
+      balance: preciseAmount,
     });
 
     expect(Result.getOrThrow(prepared).command.arguments?.amount).toBe(
@@ -130,109 +150,22 @@ describe("executable token amount truncation", () => {
   });
 
   it("truncates a Pending Action amount to the token's base unit", () => {
-    const integration = yieldApiYieldFixture();
-    const token = { ...integration.token, decimals: 6 };
-    const yieldBalance = Schema.decodeSync(EarnBalance)(
-      yieldBalanceFixture({
-        address,
-        amount: "2",
-        pendingActions: [
-          {
-            intent: "manage" as const,
-            passthrough: "claim",
-            type: "CLAIM_REWARDS" as const,
-            arguments: {
-              fields: [
-                {
-                  label: "Amount",
-                  maximum: "2",
-                  minimum: "0.1",
-                  name: "amount" as const,
-                  required: true,
-                  type: "string" as const,
-                },
-              ],
-            },
-          },
-        ],
-        token,
-        type: "claimable",
-      })
-    );
-    const pendingAction = yieldBalance.pendingActions[0]!;
-    const prepared = preparePendingActionCommand({
-      additionalAddresses: null,
-      address,
-      integration,
-      pendingAction,
-      pendingActionsState: new Map([
-        [
-          getPendingActionStateKey({
-            actionType: pendingAction.type,
-            balanceType: yieldBalance.type,
-            passthrough: pendingAction.passthrough,
-            token,
-          }),
-          new BigNumber("1.123456789"),
-        ],
-      ]),
-      selectedValidators: [],
-      yieldBalance: { ...yieldBalance, token },
+    const prepared = prepareClaim({
+      amount: "1.123456789",
+      balance: "2",
+      decimals: 6,
     });
-    const commandAmount = Result.getOrThrow(prepared).command.arguments?.amount;
 
-    expect(commandAmount).toBe("1.123456");
+    expect(Result.getOrThrow(prepared).command.arguments?.amount).toBe(
+      "1.123456"
+    );
   });
 
   it("rejects a Manage amount that truncates below one base unit", () => {
-    const integration = yieldApiYieldFixture();
-    const token = { ...integration.token, decimals: 6 };
-    const yieldBalance = Schema.decodeSync(EarnBalance)(
-      yieldBalanceFixture({
-        address,
-        amount: "1",
-        pendingActions: [
-          {
-            intent: "manage" as const,
-            passthrough: "claim",
-            type: "CLAIM_REWARDS" as const,
-            arguments: {
-              fields: [
-                {
-                  label: "Amount",
-                  maximum: "1",
-                  minimum: "0.1",
-                  name: "amount" as const,
-                  required: true,
-                  type: "string" as const,
-                },
-              ],
-            },
-          },
-        ],
-        token,
-        type: "claimable",
-      })
-    );
-    const pendingAction = yieldBalance.pendingActions[0]!;
-    const prepared = preparePendingActionCommand({
-      additionalAddresses: null,
-      address,
-      integration,
-      pendingAction,
-      pendingActionsState: new Map([
-        [
-          getPendingActionStateKey({
-            actionType: pendingAction.type,
-            balanceType: yieldBalance.type,
-            passthrough: pendingAction.passthrough,
-            token: yieldBalance.token,
-          }),
-          new BigNumber("0.0000001"),
-        ],
-      ]),
-      selectedValidators: [],
-      yieldBalance: { ...yieldBalance, token },
+    const prepared = prepareClaim({
+      amount: "0.0000001",
+      balance: "1",
+      decimals: 6,
     });
 
     expect(Result.isFailure(prepared)).toBe(true);
