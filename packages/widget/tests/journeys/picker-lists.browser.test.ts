@@ -142,6 +142,9 @@ const coverOnOpen = async (app: MountedWidget, open: () => Promise<void>) => {
  * the list settles there.
  */
 const scrollThrough = async (scroller: HTMLElement, step: number) => {
+  // First-frame coverage doesn't mean the virtualizer has measured its rows.
+  // A scroll during initial sizing is anchored to a row, not a pixel offset.
+  expect(await settles(scroller)).toBe(true);
   const end = scroller.scrollHeight - scroller.clientHeight;
   const landed: Array<readonly [number, number, number, boolean]> = [];
   for (let top = step; top < Math.min(end, step * 12); top += step) {
