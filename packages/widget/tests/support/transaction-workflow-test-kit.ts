@@ -4,15 +4,18 @@ import {
   type BorrowOperations,
   YieldOperations,
 } from "../../src/services/api/operations.ts";
+import type { YieldResourceSource } from "../../src/services/api/resource-sources.ts";
 import {
   type WidgetDomainEvent,
   WidgetDomainEvents,
 } from "../../src/services/events/widget-domain-events.ts";
 import { EvmRpc } from "../../src/services/evm-rpc/evm-rpc.ts";
+import { ExternalRequests } from "../../src/services/external-requests/external-requests.ts";
 import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import { WalletService } from "../../src/services/wallet/wallet-service.ts";
 import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
 import type { ZamaService } from "../../src/services/zama/zama-service.ts";
+import { yieldResourceSourceLayer } from "./queries.ts";
 import { borrowOperationsLayer } from "./services/borrow-operations.ts";
 import {
   makeTestTracking,
@@ -27,6 +30,10 @@ import { makeTestZamaLayer } from "./services/zama-service.ts";
 type TransactionWorkflowTestKitBehavior = Readonly<{
   readonly borrow?: Partial<BorrowOperations["Service"]>;
   readonly evmRpc?: Partial<EvmRpc["Service"]>;
+  /** The shared reconciliation an External Request is awaited through. */
+  readonly externalRequests?: ExternalRequests["Service"];
+  /** Yield reads, such as the action read again before its next step. */
+  readonly yieldResources?: Partial<YieldResourceSource["Service"]>;
   readonly tracking?: TestTrackingOptions;
   readonly yieldOperations?: Partial<YieldOperations["Service"]>;
   readonly zama?: Partial<ZamaService["Service"]>;
@@ -107,6 +114,12 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
       })
     ),
     makeTestZamaLayer(options.zama),
+    options.externalRequests
+      ? Layer.succeed(ExternalRequests, options.externalRequests)
+      : Layer.empty,
+    options.yieldResources
+      ? yieldResourceSourceLayer(options.yieldResources)
+      : Layer.empty,
     events.layer,
     tracking.layer,
     wallet.layer,
@@ -119,6 +132,8 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
           unexpectedWorkflowCall("YieldOperations.getYieldBalances"),
         previewAction: () =>
           unexpectedWorkflowCall("YieldOperations.previewAction"),
+        reportExternalTransaction: () =>
+          unexpectedWorkflowCall("YieldOperations.reportExternalTransaction"),
         submitSignedTransaction: () =>
           unexpectedWorkflowCall("YieldOperations.submitSignedTransaction"),
         submitTransactionHash: () =>

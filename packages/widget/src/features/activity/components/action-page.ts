@@ -34,6 +34,7 @@ import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import {
+  Button,
   EmptyState,
   ErrorState,
   LoadingRegion,
@@ -54,6 +55,10 @@ import {
   type ActivityHistoryEntry,
   ActivityTarget,
 } from "../model/activity-action.ts";
+import {
+  type ExternalRequestsSnapshot,
+  noExternalProgress,
+} from "../model/external-requests.ts";
 import type { ActivityFilter } from "../model/filters.ts";
 import { resolveActivityPageFilter } from "../model/page-view.ts";
 import { ActivityFilterKey } from "./activity-filter-key.ts";
@@ -70,10 +75,17 @@ import {
   filterOptionsOf,
   type SourceReads,
 } from "./activity-source.ts";
+import {
+  ExternalRequestsSnapshotSchema,
+  externalRequestsSubscription,
+} from "./external-requests-source.ts";
 import { Receipt } from "./receipt.ts";
 
 /** Where an action with nothing to show leaves for. */
 const ActivityListRoute = Route.union({ Activity: yieldRoutes.Activity });
+
+/** Where a fresh Review of an action starts. */
+const EarnRoute = Route.union({ Earn: yieldRoutes.Earn });
 
 /** A Yield action's routes, which its continuation runs through. */
 export const ContinuationRoute = Route.union({
@@ -100,8 +112,11 @@ export class OpenExplorer extends Command.Service<OpenExplorer>()(
 
 export const ActionPageMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
+  ChangedExternalRequests: { snapshot: ExternalRequestsSnapshotSchema },
   ToggledErrorDetails: { id: Schema.String, open: Schema.Boolean },
   PressedExplorer: { url: Schema.String },
+  PressedRequestLink: { url: Schema.String },
+  PressedStartAgain: {},
   PressedRetry: {},
   LostAction: {},
   Continued: {},
@@ -140,13 +155,20 @@ const feedRowOf = (target: ActivityTarget, feed: FeedResult) =>
   ) ?? null;
 
 /**
- * The action as its page reads it: its feed row, else what reading it on
- * its own found. Null while it loads, or when the wallet has no such action.
+ * The action as its page reads it: as ExternalRequests last reconciled it,
+ * else its feed row, else what reading it on its own found. Null while it
+ * loads, or when the wallet has no such action.
  */
 const entryOf = (
   target: ActivityTarget,
-  queries: ActionQueries
+  queries: ActionQueries,
+  external: ExternalRequestsSnapshot | null
 ): ActivityHistoryEntry | null => {
+  const tracked =
+    target._tag === "yield"
+      ? external?.actions.find(({ id }) => id === target.actionId)
+      : undefined;
+  if (tracked !== undefined) return { _tag: "yield", action: tracked };
   const row = feedRowOf(target, queries.feed);
   if (row !== null) return row;
   if (target._tag === "yield") {
@@ -160,9 +182,10 @@ const entryOf = (
 const itemOf = (
   target: ActivityTarget,
   owner: WalletScopeKey | null,
-  queries: ActionQueries & EnrichmentResults
+  queries: ActionQueries & EnrichmentResults,
+  external: ExternalRequestsSnapshot | null
 ): ActivityActionItem | null => {
-  const entry = entryOf(target, queries);
+  const entry = entryOf(target, queries, external);
   return entry === null || owner === null
     ? null
     : enrichedEntry(entry, owner, queries);
@@ -234,6 +257,8 @@ export const ActivityActionPageNoDeps = Html.component({
     continued: Schema.Boolean,
     /** The transactions whose raw error shows. */
     openErrors: Schema.Array(Schema.String),
+    /** The wallet's External Requests; null until first read. */
+    external: Schema.NullOr(ExternalRequestsSnapshotSchema),
   }),
   message: ActionPageMessage,
   reads: {
@@ -289,13 +314,15 @@ export const ActivityActionPageNoDeps = Html.component({
     },
     ...enrichmentQueries(
       ({
+        model,
         props,
         queries,
       }: Readonly<{
+        model: Readonly<{ external: ExternalRequestsSnapshot | null }>;
         props: Readonly<{ target: ActivityTarget }>;
         queries: ActionQueries;
       }>) => {
-        const entry = entryOf(props.target, queries);
+        const entry = entryOf(props.target, queries, model.external);
         return entry === null ? [] : [entry];
       }
     ),
@@ -305,7 +332,7 @@ export const ActivityActionPageNoDeps = Html.component({
   children: ({ model, props, queries }) => {
     const { route } = props;
     const continuation = continuationOf(
-      itemOf(props.target, props.owner, queries),
+      itemOf(props.target, props.owner, queries, model.external),
       model.now
     );
     return {
@@ -329,6 +356,7 @@ export const ActivityActionPageNoDeps = Html.component({
     now: null,
     continued: $.props.route?._tag === "ActivityActionSteps",
     openErrors: [],
+    external: null,
   }),
   onPropsChange: (props, previous) =>
     props.route?._tag === "ActivityActionSteps" &&
@@ -337,6 +365,8 @@ export const ActivityActionPageNoDeps = Html.component({
       : undefined,
   update: {
     Ticked: ($, { now }) => $.evolve({ now }),
+    ChangedExternalRequests: ($, { snapshot }) =>
+      $.evolve({ external: snapshot }),
     ToggledErrorDetails: ($, { id, open }) =>
       $.evolve({
         openErrors: open
@@ -347,6 +377,10 @@ export const ActivityActionPageNoDeps = Html.component({
       $.run(OpenExplorer.make({ url }).pipe(Command.asNoop)).run(
         trackEvent("View transaction clicked")
       ),
+    PressedRequestLink: ($, { url }) =>
+      $.run(OpenExplorer.make({ url }).pipe(Command.asNoop)),
+    PressedStartAgain: ($) =>
+      $.run(Router.push(EarnRoute, EarnRoute.Earn()).pipe(Command.asNoop)),
     PressedRetry: ($) =>
       $.props.owner === null
         ? $.model
@@ -377,9 +411,12 @@ export const ActivityActionPageNoDeps = Html.component({
     },
   },
   subscriptions: ({ model, props, queries }) => {
-    const entry = entryOf(props.target, queries);
+    const entry = entryOf(props.target, queries, model.external);
     const selectedByDefault = props.selectedByDefault === true;
     return [
+      externalRequestsSubscription((snapshot) =>
+        Msg.ChangedExternalRequests({ snapshot })
+      ),
       Subscription.make("clock", clockInterval, (interval) =>
         Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
           Stream.map((now) => Msg.Ticked({ now }))
@@ -392,7 +429,7 @@ export const ActivityActionPageNoDeps = Html.component({
         trackPage(reviewPageByIntent[entry.action.intent]),
       selectedByDefault &&
         continuationOf(
-          itemOf(props.target, props.owner, queries),
+          itemOf(props.target, props.owner, queries, model.external),
           model.now
         ) !== null &&
         Subscription.make("continue", props.target.actionId, () =>
@@ -412,11 +449,12 @@ export const ActivityActionPageNoDeps = Html.component({
       return h.children.flow() ?? PageContainer(h);
     }
 
-    const entry = entryOf(target, h.queries);
-    const item = itemOf(target, owner, h.queries);
+    const entry = entryOf(target, h.queries, model.external);
+    const item = itemOf(target, owner, h.queries, model.external);
     const receipt = () => {
       if (item === null || model.now === null) return null;
       const view = projectActivityActionDetails({
+        externalProgress: model.external?.progress ?? noExternalProgress,
         item,
         locale,
         presentationTime: {
@@ -428,6 +466,7 @@ export const ActivityActionPageNoDeps = Html.component({
         actions: {
           onOpen: (url) => Msg.PressedExplorer({ url }),
           onErrorDetails: (id, open) => Msg.ToggledErrorDetails({ id, open }),
+          onOpenRequest: (url) => Msg.PressedRequestLink({ url }),
         },
         configuration,
         openErrors: model.openErrors,
@@ -439,12 +478,26 @@ export const ActivityActionPageNoDeps = Html.component({
             : undefined,
         view,
         children:
-          (!pane || view.continuationUnavailable) &&
+          (!pane || view.continuationUnavailable || view.continuationExpired) &&
           Stack(h, { gap: 12 }).children(
             view.continuationUnavailable &&
               Notice(h, {
                 tone: "neutral",
                 body: t("activity.details.continuation_unavailable"),
+              }),
+            view.continuationExpired &&
+              Notice(h, {
+                tone: "warning",
+                testId: "activity-details-continuation-expired",
+                title: t("activity.details.continuation_expired_title"),
+                body: t("activity.details.continuation_expired"),
+                actions: [
+                  Button(h, {
+                    size: "sm",
+                    label: t("activity.details.start_again"),
+                    onPress: Msg.PressedStartAgain(),
+                  }),
+                ],
               }),
             !pane && route?._tag === "ActivityAction" && h.children.flow()
           ),

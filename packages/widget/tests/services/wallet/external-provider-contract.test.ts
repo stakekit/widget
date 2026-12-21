@@ -19,6 +19,7 @@ import type {
   SKBorrowTxResult,
   SKBorrowWallet,
   SKTransactionResult,
+  SKTransactionStatus,
   SKTx,
   SKWallet,
 } from "../../../src/public-api/types.ts";
@@ -521,5 +522,128 @@ describe("generic external provider callback contract", () => {
           message: "Invalid external provider result",
         });
       })
+  );
+});
+
+describe("External Transaction Request status lookup", () => {
+  const statusOf = (getTransactionStatus?: SKWallet["getTransactionStatus"]) =>
+    new ExternalProvider(
+      makeProviderRef({
+        signMessage: async () => ({ type: "cancelled" }),
+        switchChain: async () => undefined,
+        sendTransaction: async () => ({ type: "cancelled" }),
+        ...(getTransactionStatus === undefined ? {} : { getTransactionStatus }),
+      })
+    );
+
+  it.effect.each([
+    { status: "pending" },
+    {
+      status: "approved",
+      approvals: { received: 2, required: 3 },
+      url: "https://host.example/requests/28",
+    },
+    { status: "broadcast", txHash: "0xhash" },
+    { status: "rejected" },
+    { status: "cancelled" },
+    { status: "failed" },
+    { status: "expired" },
+    { status: "not_found" },
+  ] satisfies ReadonlyArray<SKTransactionStatus>)(
+    "answers the host's $status status",
+    (status) =>
+      Effect.gen(function* () {
+        const getTransactionStatus = vi.fn(async () => status);
+        const provider = statusOf(getTransactionStatus);
+
+        expect(provider.canTrackExternalRequests()).toBe(true);
+        expect(yield* provider.getTransactionStatus("request-28")).toEqual(
+          status
+        );
+        expect(getTransactionStatus).toHaveBeenCalledWith("request-28");
+      })
+  );
+
+  it.effect.each([
+    { name: "a broadcast without a hash", answer: { status: "broadcast" } },
+    {
+      name: "an empty broadcast hash",
+      answer: { status: "broadcast", txHash: "" },
+    },
+    {
+      name: "a script link",
+      answer: { status: "pending", url: "javascript:alert(1)" },
+    },
+    {
+      name: "fractional approvals",
+      answer: { status: "approved", approvals: { received: 0.5, required: 2 } },
+    },
+    {
+      name: "no required approval",
+      answer: { status: "approved", approvals: { received: 0, required: 0 } },
+    },
+    { name: "an unknown status", answer: { status: "confirmed" } },
+    { name: "a bare string", answer: "pending" },
+  ])("treats $name as an unavailable status, not an outcome", ({ answer }) =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(
+        statusOf(async () => answer as never).getTransactionStatus("id")
+      );
+
+      expect(failure).toMatchObject({
+        _tag: "ExternalProviderError",
+        message: "Invalid external transaction status",
+      });
+    })
+  );
+
+  it.effect(
+    "reports a rejected lookup as an error with the host's reason",
+    () =>
+      Effect.gen(function* () {
+        const failure = yield* Effect.flip(
+          statusOf(async () => {
+            throw new Error("Access denied");
+          }).getTransactionStatus("id")
+        );
+
+        expect(failure).toMatchObject({
+          _tag: "ExternalProviderError",
+          customMessage: "Access denied",
+        });
+      })
+  );
+
+  it.effect("asks the live host wallet when the lookup starts", () =>
+    Effect.gen(function* () {
+      const wallet: SKWallet = {
+        signMessage: async () => ({ type: "cancelled" }),
+        switchChain: async () => undefined,
+        sendTransaction: async () => ({ type: "cancelled" }),
+      };
+      const ref = makeProviderRef(wallet);
+      const provider = new ExternalProvider(ref);
+      const lookup = provider.getTransactionStatus("id");
+      expect(provider.canTrackExternalRequests()).toBe(false);
+
+      ref.current = makeProviderRef({
+        ...wallet,
+        getTransactionStatus: async () => ({ status: "approved" }),
+      }).current;
+
+      expect(provider.canTrackExternalRequests()).toBe(true);
+      expect(yield* lookup).toEqual({ status: "approved" });
+    })
+  );
+
+  it.effect("fails a lookup on a wallet without the capability", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(statusOf().getTransactionStatus("id"));
+
+      expect(failure).toMatchObject({
+        _tag: "ExternalProviderError",
+        message: "Transaction status capability is unavailable",
+      });
+    })
   );
 });

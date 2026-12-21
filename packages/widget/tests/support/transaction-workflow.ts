@@ -180,6 +180,8 @@ export const makeTransactionWorkflowKit = Effect.fn(
           unexpected("YieldOperations.getTransactionStatus"),
         getYieldBalances: () => unexpected("YieldOperations.getYieldBalances"),
         previewAction: () => unexpected("YieldOperations.previewAction"),
+        reportExternalTransaction: () =>
+          unexpected("YieldOperations.reportExternalTransaction"),
         submitSignedTransaction: () =>
           unexpected("YieldOperations.submitSignedTransaction"),
         submitTransactionHash: () =>
@@ -289,7 +291,11 @@ export const executionFailures = {
     ),
   submission: () =>
     projectTransactionFailure(
-      new TransactionSubmissionError({ ...failureFields, broadcasted: false })
+      new TransactionSubmissionError({
+        ...failureFields,
+        broadcasted: false,
+        external: false,
+      })
     ),
   advance: () =>
     projectTransactionFailure(new TransactionAdvanceError(failureFields)),

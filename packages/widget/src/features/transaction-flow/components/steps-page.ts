@@ -5,7 +5,7 @@ import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 import type { TransactionPhaseProgress } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
-import { Button, Stack, Text } from "../../../ui/index.ts";
+import { Button, ExternalLink, Stack, Text } from "../../../ui/index.ts";
 import { LeaveConfirmationDialog } from "../../leave-confirmation/views.ts";
 import {
   describeTransactionFailure,
@@ -23,6 +23,8 @@ import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
 export type TransactionFlowStepsRow = Readonly<{
   done: boolean;
   explorerUrl: string | null;
+  /** The External Request the host holds for it, until it broadcasts. */
+  external?: TransactionExecution["transactions"][number]["external"];
   hash: TransactionHash | null;
   id: string;
   phases: TransactionPhaseProgress;
@@ -131,11 +133,24 @@ export const TransactionFlowStepsPage = <M, R = never>(
     ...(row.placed ??
       getTransactionStepState(t, {
         done: row.done,
+        external: row.external ?? null,
         failure: stepFailure,
         phases: row.phases,
         slow: row.id === slowStepId,
       })),
   }));
+
+  // A request the host holds: where to follow it, and whether leaving is safe.
+  const external = rows.find((row) => row.external)?.external ?? null;
+  const requestUrl = external?.progress?.url;
+  const sentNote =
+    external === null
+      ? t("steps.sent_note")
+      : t(
+          external.registered
+            ? "steps.external.leave_note"
+            : "steps.external.recording_note"
+        );
 
   return PageContainer(h, { testId }).children(
     Stack(h, { gap: 16 }).children(
@@ -155,6 +170,14 @@ export const TransactionFlowStepsPage = <M, R = never>(
           summary,
           details,
         }),
+      requestUrl &&
+        Text(h, { as: "p", variant: "caption" }).children(
+          ExternalLink(h, {
+            href: requestUrl,
+            label: t("steps.external.view_request"),
+            newTabLabel: t("shared.opens_in_new_tab"),
+          })
+        ),
       status
     ),
     Stack(h, { gap: 12 }).children(
@@ -184,7 +207,7 @@ export const TransactionFlowStepsPage = <M, R = never>(
               variant: "caption",
               tone: "muted",
               align: "center",
-            }).children(t("steps.sent_note"))
+            }).children(sentNote)
           : undefined,
       })
     ),

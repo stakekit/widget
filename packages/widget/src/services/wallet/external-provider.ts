@@ -1,4 +1,4 @@
-import { Data, Effect, Schema } from "effect";
+import { Data, Effect, Result, Schema } from "effect";
 
 import {
   TransactionHash,
@@ -6,6 +6,7 @@ import {
 } from "../../domain/identity/identifiers.ts";
 import type {
   SKBorrowTx,
+  SKTransactionStatus,
   SKTx,
   SKWallet,
   SKZamaPermitMeta,
@@ -14,6 +15,7 @@ import type { ExternalProviderSnapshot } from "../config/external-provider-snaps
 import type { Eip712TypedData } from "./wallet-commands.ts";
 import type {
   BorrowTransactionMeta,
+  WalletExternalRequestResult,
   YieldTransactionMeta,
 } from "./wallet-transactions.ts";
 
@@ -35,7 +37,7 @@ export type CurrentRef<A> = {
 };
 
 /** A host call: its broadcast hash or signature, or why it failed. */
-type HostOutcome<A extends TransactionHash | WalletSignature> = Effect.Effect<
+type HostOutcome<A> = Effect.Effect<
   A,
   ExternalProviderError | ExternalProviderCancelled
 >;
@@ -43,27 +45,74 @@ type HostOutcome<A extends TransactionHash | WalletSignature> = Effect.Effect<
 export class ExternalProvider {
   constructor(private variantProvider: CurrentRef<ExternalProviderSnapshot>) {}
 
+  /**
+   * Sends a transaction through the live host wallet. With `externalRequest`,
+   * for a transaction Yield records, a wallet that implements
+   * `getTransactionStatus` may accept it as an External Transaction Request:
+   * the host then sees `txMeta.externalRequest: true`. Otherwise the host
+   * sees `txMeta` unchanged and a `pending` result is invalid.
+   */
   sendTransaction(
     tx: SKTx,
-    txMeta: YieldTransactionMeta
-  ): HostOutcome<TransactionHash> {
+    txMeta: YieldTransactionMeta,
+    options?: { readonly externalRequest?: boolean }
+  ): HostOutcome<TransactionHash | WalletExternalRequestResult> {
     return Effect.suspend(() => {
       const { provider } = this.variantProvider.current;
-      const sendTransaction = provider.sendTransaction?.bind(provider);
-
-      if (!sendTransaction) {
-        return Effect.fail(
-          new ExternalProviderError({
-            customMessage: null,
-            message: "Invalid provider type",
-          })
+      if (
+        options?.externalRequest === true &&
+        hasTransactionStatusLookup(provider)
+      ) {
+        return callHost(
+          () =>
+            provider.sendTransaction(tx, { ...txMeta, externalRequest: true }),
+          ExternalRequestTransactionOutcome
+        ).pipe(
+          Effect.flatMap(
+            (
+              result
+            ): HostOutcome<TransactionHash | WalletExternalRequestResult> =>
+              result.type === "pending"
+                ? Effect.succeed({ externalId: result.externalId })
+                : toTransactionHash("yield")(result)
+          )
         );
       }
 
       return callHost(
-        () => sendTransaction(tx, txMeta),
+        () => provider.sendTransaction(tx, txMeta),
         TransactionOutcome
       ).pipe(Effect.flatMap(toTransactionHash("yield")));
+    });
+  }
+
+  /** Whether the live host wallet can follow External Transaction Requests. */
+  canTrackExternalRequests(): boolean {
+    return hasTransactionStatusLookup(this.variantProvider.current.provider);
+  }
+
+  /**
+   * The live host wallet's status of an External Transaction Request. A
+   * rejection or an invalid answer is an error, never an outcome.
+   */
+  getTransactionStatus(
+    externalId: string
+  ): Effect.Effect<SKTransactionStatus, ExternalProviderError> {
+    return Effect.suspend(() => {
+      const { provider } = this.variantProvider.current;
+      if (!hasTransactionStatusLookup(provider)) {
+        return Effect.fail(
+          new ExternalProviderError({
+            customMessage: null,
+            message: "Transaction status capability is unavailable",
+          })
+        );
+      }
+
+      return Effect.tryPromise({
+        try: () => provider.getTransactionStatus(externalId),
+        catch: toExternalProviderError,
+      }).pipe(Effect.flatMap(decodeExternalTransactionStatus));
     });
   }
 
@@ -159,6 +208,12 @@ export class ExternalProvider {
   }
 }
 
+const hasTransactionStatusLookup = (
+  provider: ExternalProviderSnapshot["provider"]
+): provider is ExternalProviderSnapshot["provider"] &
+  Required<Pick<SKWallet, "getTransactionStatus">> =>
+  typeof provider.getTransactionStatus === "function";
+
 const hasZamaPermitSigner = (
   provider: ExternalProviderSnapshot["provider"]
 ): provider is ExternalProviderSnapshot["provider"] &
@@ -197,6 +252,84 @@ const TransactionOutcome = Schema.Union([
   HostCancelled,
   TransactionError,
 ]);
+
+/** Opaque and non-secret; Yield stores 1 to 255 characters. */
+const ExternalRequestId = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(255)
+);
+
+const ExternalRequestTransactionOutcome = Schema.Union([
+  ...TransactionOutcome.members,
+  Schema.Struct({
+    type: Schema.Literal("pending"),
+    externalId: ExternalRequestId,
+  }),
+]);
+
+const ApprovalCount = Schema.Finite.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0)
+);
+
+/** A link the Widget can show the user: http(s) only. */
+const RequestUrl = Schema.String.check(
+  Schema.makeFilter((value) => {
+    const isHttp = Result.try(() => new URL(value)).pipe(
+      Result.match({
+        onFailure: () => false,
+        onSuccess: (url) =>
+          url.protocol === "https:" || url.protocol === "http:",
+      })
+    );
+    return isHttp ? true : "expected an http(s) URL";
+  })
+);
+
+const ExternalTransactionStatus = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literals(["pending", "approved"]),
+    approvals: Schema.optionalKey(
+      Schema.Struct({
+        received: ApprovalCount,
+        required: ApprovalCount.check(Schema.isGreaterThanOrEqualTo(1)),
+      })
+    ),
+    url: Schema.optionalKey(RequestUrl),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("broadcast"),
+    txHash: TransactionHash,
+  }),
+  Schema.Struct({
+    status: Schema.Literals([
+      "rejected",
+      "cancelled",
+      "failed",
+      "expired",
+      "not_found",
+    ]),
+  }),
+]);
+
+/**
+ * A host's `getTransactionStatus` answer, validated: approval counts are
+ * whole numbers with at least one required, `url` is http(s) and a
+ * broadcast carries a non-empty hash. Unknown fields are dropped.
+ */
+const decodeExternalTransactionStatus = (
+  input: unknown
+): Effect.Effect<SKTransactionStatus, ExternalProviderError> =>
+  Schema.decodeUnknownEffect(ExternalTransactionStatus)(input).pipe(
+    Effect.mapError(
+      (cause) =>
+        new ExternalProviderError({
+          cause,
+          customMessage: null,
+          message: "Invalid external transaction status",
+        })
+    )
+  );
 
 const SignatureOutcome = Schema.Union([
   SignatureSuccess,

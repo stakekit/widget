@@ -34,6 +34,7 @@ import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
 } from "../../fixtures/index.ts";
+import { externalRequestsStub } from "../../support/external-requests.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import { connectedWallet } from "../../support/wallet.ts";
 import { stake } from "../yield-transaction-flow/fixtures.ts";
@@ -128,6 +129,7 @@ const openWaitingStake = Effect.fn("openWaitingStake")(function* (
   placement: "page" | "pane" = "page"
 ) {
   const workflows = yield* scriptedWorkflows(answers, scope);
+  const external = yield* externalRequestsStub();
   const seed = yield* instanceSeed({ apiKey: "key" });
   const play = yield* HtmlPlay.make(
     routedApp(seed, (h, route) => {
@@ -151,7 +153,7 @@ const openWaitingStake = Effect.fn("openWaitingStake")(function* (
       }
     }),
     Router.props(YieldFlowRoute)
-  ).pipe(Effect.provide(workflows.services));
+  ).pipe(Effect.provide(workflows.services), Effect.provide(external.layer));
   yield* play.click(activityLink);
   yield* play.click(openAction);
   yield* play.expect(receipt).toHaveCount(1);

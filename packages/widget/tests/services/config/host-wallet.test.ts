@@ -114,7 +114,10 @@ describe("hostWalletGuard", () => {
       );
       const { adapter, issues } = adapterOver(wallet);
 
-      assert.strictEqual(yield* adapter.sendTransaction(tx, meta), hash);
+      assert.strictEqual<unknown>(
+        yield* adapter.sendTransaction(tx, meta),
+        hash
+      );
       assert.strictEqual(yield* adapter.signMessage("0xmessage"), "0xsigned");
       yield* adapter.switchChain({ chainId: 10 });
 

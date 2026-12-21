@@ -1,4 +1,5 @@
 export { ActivityFilter } from "./components/activity-filter.ts";
+export { ExternalRequestsBanner } from "./components/external-requests-banner.ts";
 
 export const loadActivityActionPage = () =>
   import("./components/action-page.ts").then(

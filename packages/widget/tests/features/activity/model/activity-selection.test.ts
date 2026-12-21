@@ -60,6 +60,7 @@ const projectFeed = (actionsResult: ActivityActionsResult) =>
   projectActivityPageView({
     actionsResult,
     filterOptionsResult: AsyncResult.success([]),
+    pendingActions: null,
     selectedFilter: "all",
     walletStatus: "connected",
   });

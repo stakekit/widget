@@ -125,6 +125,7 @@ describe("decodeHostConfiguration", () => {
           sendTransaction: async () => ({ type: "cancelled" }),
           signMessage: "sign",
           signZamaPermit: { sign: async () => ({ type: "cancelled" }) },
+          getTransactionStatus: "https://host.example/status",
         },
         type: "generic",
       },
@@ -138,6 +139,7 @@ describe("decodeHostConfiguration", () => {
         "host-configuration-decode-failed",
       ]);
       expect([...result.failure.issuePaths].sort()).toEqual([
+        "externalProviders.provider.getTransactionStatus",
         "externalProviders.provider.signMessage",
         "externalProviders.provider.signZamaPermit",
         "externalProviders.provider.switchChain",
@@ -161,10 +163,14 @@ describe("decodeHostConfiguration", () => {
     }
   });
 
-  it("accepts a wallet without signZamaPermit or with it unset", () => {
+  it("accepts a wallet without its optional callbacks or with them unset", () => {
     for (const provider of [
       decliningHostWallet,
-      { ...decliningHostWallet, signZamaPermit: undefined },
+      {
+        ...decliningHostWallet,
+        getTransactionStatus: undefined,
+        signZamaPermit: undefined,
+      },
     ]) {
       const result = withProvider(provider);
 

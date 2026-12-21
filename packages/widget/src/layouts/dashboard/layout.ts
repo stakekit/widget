@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 
 import { isBorrowNetwork } from "../../domain/borrow/network.ts";
 import type { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
+import { ExternalRequestsBanner } from "../../features/activity/pages.ts";
 import { EarnCategories } from "../../features/earn/pages.ts";
 import {
   completedMountAnimationStep,
@@ -386,7 +387,14 @@ export const DashboardLayoutNoDeps = Html.component({
               Counted: ({ count }) =>
                 DashboardMessage.CountedPendingActions({ count }),
             },
-          })
+          }),
+          // Only a host wallet that tracks its requests has any.
+          typeof configuration.externalProviders?.provider
+            .getTransactionStatus === "function" &&
+            ExternalRequestsBanner(h, {
+              key: "external-requests",
+              props: { onActivity: section === "activity" },
+            })
         ),
       onRevealed: DashboardMessage.RevealedFrame(),
       onExitComplete: DashboardMessage.ExitedPages(),

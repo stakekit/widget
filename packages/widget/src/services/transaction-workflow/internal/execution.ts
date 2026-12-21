@@ -26,7 +26,9 @@ export const projectTransactionFailure = (
     case "TransactionAdvanceError":
       return { _tag: "AdvanceFailed" };
     case "TransactionSubmissionError":
-      return { _tag: "NotSent" };
+      return error.external ? { _tag: "NotRegistered" } : { _tag: "NotSent" };
+    case "TransactionExternalRequestError":
+      return { _tag: "ExternalRequestEnded", outcome: error.outcome };
     case "TransactionConfirmationError":
       return {
         _tag: "ConfirmationFailed",
@@ -49,6 +51,12 @@ export const projectTransactionFailure = (
           return { _tag: "WalletUnavailable", detail: reason.detail };
         case "EstimateFailed":
           return { _tag: "EstimateFailed" };
+        case "NextStepUnavailable":
+          return { _tag: "NextStepUnavailable" };
+        case "NextStepInvalid":
+          return { _tag: "NextStepInvalid" };
+        case "NextStepExpired":
+          return { _tag: "NextStepExpired" };
         case "MissingBorrowMeta":
         case "UnsupportedBorrowSigningFormat":
         case "DecodeFailed":
@@ -85,6 +93,15 @@ const stages = {
     phase: "submitting",
     phases: progress("done", "failed", "idle"),
   },
+  // Signed in the host; it broadcasts once its approvals are in.
+  AwaitingExternal: {
+    phase: "awaiting",
+    phases: progress("done", "active", "idle"),
+  },
+  ExternalEnded: {
+    phase: "awaiting",
+    phases: progress("done", "failed", "idle"),
+  },
   Confirming: { phase: "confirming", phases: confirming },
   ConfirmationFailed: { phase: "confirming", phases: confirmationFailed },
   Advancing: { phase: "advancing", phases: confirming },
@@ -100,7 +117,8 @@ type Transaction = TransactionExecution["transactions"][number];
 const projectTransaction = (
   { source, meta }: TransactionWorkflowTransaction,
   context: TransactionWorkflowContext,
-  phases: TransactionPhaseProgress
+  phases: TransactionPhaseProgress,
+  ended: boolean
 ): Transaction => {
   const submission =
     meta.submissionIndex === null
@@ -108,6 +126,14 @@ const projectTransaction = (
       : context.submissions[meta.submissionIndex];
   const hash =
     submission?.hash ?? (meta.broadcasted === true ? meta.signedTx : null);
+  // What the host holds until it broadcasts; nothing once it ended it.
+  const external =
+    meta.external === null || meta.broadcasted === true || meta.done || ended
+      ? null
+      : {
+          registered: meta.external.registered,
+          progress: meta.external.progress,
+        };
   const step = <
     Kind extends typeof source._tag,
     Type extends typeof source.transaction.type,
@@ -121,12 +147,15 @@ const projectTransaction = (
       type,
       done: meta.done,
       explorerUrl: meta.url ?? submission?.link ?? null,
+      external,
       hash,
       phases,
-      // A remote broadcast counts even when this workflow never saw a hash.
+      // A remote broadcast counts even when this workflow never saw a hash,
+      // and so does a request the host accepted: it cannot be cancelled here.
       sent:
         hash !== null ||
         meta.broadcasted === true ||
+        external !== null ||
         phases.broadcast === "active",
     }) as const;
   switch (source._tag) {
@@ -174,7 +203,8 @@ export const projectTransactionExecution = (
         projectTransaction(
           transaction,
           context,
-          transaction.meta.done ? done : pending
+          transaction.meta.done ? done : pending,
+          state._tag === "ExternalEnded"
         )
       );
     }
@@ -190,6 +220,7 @@ export const projectTransactionExecution = (
             id: current.source.transaction.id,
             inFlight:
               !current.meta.done &&
+              state._tag !== "AwaitingExternal" &&
               (phases.broadcast === "active" || phases.confirm === "active"),
           },
     failure,

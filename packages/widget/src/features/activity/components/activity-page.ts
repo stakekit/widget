@@ -69,9 +69,16 @@ import {
   groupActivityActionsByDay,
 } from "../model/activity-days.ts";
 import {
+  type ExternalProgressById,
+  type ExternalRequestsSnapshot,
+  noExternalProgress,
+  pendingExternalActions,
+} from "../model/external-requests.ts";
+import {
   type ActivityFilter,
   type ActivityFilterOption,
   getActivityFeedFilter,
+  withPendingFilterOption,
 } from "../model/filters.ts";
 import {
   needsNextOtherPage,
@@ -91,6 +98,7 @@ import {
   SelectedActivityFilter,
 } from "./activity-filter-key.ts";
 import {
+  enrichedEntry,
   enrichedFeed,
   type EnrichmentResults,
   enrichmentQueries,
@@ -104,6 +112,10 @@ import {
   type SourceReads,
   walletScope,
 } from "./activity-source.ts";
+import {
+  ExternalRequestsSnapshotSchema,
+  externalRequestsSubscription,
+} from "./external-requests-source.ts";
 
 /** The routes the Activity list leads to. */
 const ActivityRoute = Route.union({
@@ -162,6 +174,7 @@ export class PrefetchFeeds extends Command.Service<PrefetchFeeds>()(
 
 export const ActivityPageMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
+  ChangedExternalRequests: { snapshot: ExternalRequestsSnapshotSchema },
   SelectedFilter: { filter: ActivityFilterShare },
   ChangedFeed: {},
   ChangedListHold: { key: Schema.String, holding: Schema.Boolean },
@@ -218,6 +231,8 @@ export const ActivityPageNoDeps = Html.component({
     heldList: Schema.NullOr(Schema.String),
     /** The presentation clock; null until it first ticked. */
     now: Schema.NullOr(Schema.DateTimeUtc),
+    /** The wallet's External Requests; null until first read. */
+    external: Schema.NullOr(ExternalRequestsSnapshotSchema),
   }),
   message: ActivityPageMessage,
   events: ActivityPageEvents,
@@ -250,24 +265,39 @@ export const ActivityPageNoDeps = Html.component({
       onChange: changedFeed,
     },
     ...enrichmentQueries(
-      ({ queries }: Readonly<{ queries: Readonly<{ feed: FeedResult }> }>) =>
-        feedEntries(queries.feed),
+      ({
+        model,
+        queries,
+      }: Readonly<{
+        model: PageState;
+        queries: Readonly<{ feed: FeedResult }>;
+      }>) => [
+        ...feedEntries(queries.feed),
+        ...pendingOf(model).map((action) => ({
+          _tag: "yield" as const,
+          action,
+        })),
+      ],
       changedFeed
     ),
   },
 }).make({
-  init: () => ({ now: null, heldList: null }),
+  init: () => ({ now: null, heldList: null, external: null }),
   update: {
     Ticked: ($, { now }) => $.evolve({ now }),
+    ChangedExternalRequests: ($, { snapshot }) =>
+      $.evolve({ external: snapshot }),
     SelectedFilter: ($, { filter }) =>
       $.send(ActivityFilterKey, SelectedActivityFilter.make({ filter })),
     ChangedListHold: ($, { key, holding }) => {
-      if (key !== listKey($)) return $.model;
+      if (key !== listKey($, $.model)) return $.model;
       const next = $.evolve({ heldList: holding ? key : null });
       return holding
         ? next
         : next.emit(
-            ActivityPageEvents.Listed({ newest: newestOf(pageView($)) })
+            ActivityPageEvents.Listed({
+              newest: newestOf(pageView($, $.model)),
+            })
           );
     },
     // Other finds its actions in the All feed, which the API can't filter
@@ -276,9 +306,9 @@ export const ActivityPageNoDeps = Html.component({
       // Where it selects its newest action, its parent shows its details.
       const listed = (() => {
         if (!$.props.selectsNewest) return $;
-        const view = pageView($);
+        const view = pageView($, $.model);
         const held =
-          $.model.heldList === listKey($) &&
+          $.model.heldList === listKey($, $.model) &&
           view.status !== "failed" &&
           view.status !== "connect-wallet";
         const next =
@@ -294,7 +324,7 @@ export const ActivityPageNoDeps = Html.component({
           $.queries
         ),
         filterOptionsResult: filterOptionsOf($.queries),
-        selectedFilter: shownFilter($),
+        selectedFilter: shownFilter($, $.model),
       })
         ? listed.loadMore("feed")
         : listed;
@@ -331,7 +361,7 @@ export const ActivityPageNoDeps = Html.component({
         )
       ),
     PressedLoadMore: ($) => {
-      const view = pageView($);
+      const view = pageView($, $.model);
       return view.status === "ready" &&
         (view.pagination.status === "idle" ||
           view.pagination.status === "load-more-failed")
@@ -351,6 +381,9 @@ export const ActivityPageNoDeps = Html.component({
   },
   subscriptions: ({ queries }) => [
     trackPage("Activity"),
+    externalRequestsSubscription((snapshot) =>
+      Msg.ChangedExternalRequests({ snapshot })
+    ),
     Subscription.make("clock", clockInterval, (interval) =>
       Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
         Stream.map((now) => Msg.Ticked({ now }))
@@ -366,7 +399,7 @@ export const ActivityPageNoDeps = Html.component({
   view: (h, model) => {
     const { configuration, translator } = h.reads.instance;
     const { t, language: locale } = translator;
-    const view = pageView(h);
+    const view = pageView(h, model);
     // The wallet to connect and a feed that failed show at once, past the
     // loading region and its pacing.
     if (view.status === "connect-wallet") {
@@ -397,13 +430,13 @@ export const ActivityPageNoDeps = Html.component({
           )
       );
     }
-    const selectedFilter = shownFilter(h);
+    const selectedFilter = shownFilter(h, model);
     // The chips the counts read so far stay while a filter's feed loads
     // under them.
     const filterOptions: ReadonlyArray<ActivityFilterOption> =
       view.status === "loading"
         ? Option.getOrElse(
-            AsyncResult.value(filterOptionsOf(h.queries)),
+            AsyncResult.value(shownFilterOptions(h, model)),
             () => []
           )
         : [];
@@ -428,6 +461,7 @@ export const ActivityPageNoDeps = Html.component({
         case "ready":
           return readyList(h, view, {
             configuration,
+            externalProgress: model.external?.progress ?? noExternalProgress,
             locale,
             now: model.now,
             t,
@@ -445,7 +479,7 @@ export const ActivityPageNoDeps = Html.component({
       LoadingRegion(h, {
         // One region per wallet and filter: another wallet's or filter's
         // feed loads afresh rather than in place of the one shown.
-        key: listKey(h),
+        key: listKey(h, model),
         ...(h.props.selectsNewest ? { onHoldChange: Msg.ChangedListHold } : {}),
         loading: view.status === "connecting" || view.status === "loading",
         fill: true,
@@ -466,27 +500,71 @@ type PageInput = SourceReads &
     queries: FeedQueryResults & EnrichmentResults;
   }>;
 
+/** What the page holds of the wallet's External Requests and the clock. */
+type PageState = Readonly<{
+  external: ExternalRequestsSnapshot | null;
+  now: DateTime.Utc | null;
+}>;
+
+/** The actions the Pending filter lists. */
+const pendingOf = ({ external, now }: PageState) =>
+  external === null || now === null
+    ? []
+    : pendingExternalActions(external, now);
+
+/** The chips, with Pending while External Requests are pending or ready. */
+const shownFilterOptions = ({ queries }: PageInput, state: PageState) =>
+  AsyncResult.map(filterOptionsOf(queries), (options) =>
+    withPendingFilterOption({
+      allCount: Option.getOrElse(AsyncResult.value(queries.allCount), () => 0),
+      options,
+      pendingCount: pendingOf(state).length,
+    })
+  );
+
 /** The filter the page shows: the shell's, while its chip shows. */
-const shownFilter = ({ reads, queries }: PageInput) =>
+const shownFilter = (input: PageInput, state: PageState) =>
   resolveActivityPageFilter({
-    filterOptionsResult: filterOptionsOf(queries),
-    selectedFilter: reads.filter,
+    filterOptionsResult: shownFilterOptions(input, state),
+    selectedFilter: input.reads.filter,
   });
 
-const listKey = (input: PageInput) =>
-  `activity-list:${walletScopeOwnerId(walletScope(input.reads.wallet))}:${shownFilter(input)}`;
+const listKey = (input: PageInput, state: PageState) =>
+  `activity-list:${walletScopeOwnerId(walletScope(input.reads.wallet))}:${shownFilter(input, state)}`;
+
+/**
+ * The Pending filter's rows, once the facts they need are known; null
+ * until then.
+ */
+const pendingRows = (
+  input: PageInput,
+  state: PageState
+): ReadonlyArray<ActivityActionItem> | null => {
+  const scope = walletScope(input.reads.wallet);
+  if (scope === null) return [];
+  const rows: Array<ActivityActionItem> = [];
+  for (const action of pendingOf(state)) {
+    const row = enrichedEntry({ _tag: "yield", action }, scope, input.queries);
+    if (row === null) return null;
+    rows.push(row);
+  }
+  return rows;
+};
 
 /** What the page shows, from its reads and queries. */
-const pageView = (input: PageInput): ActivityPageView => {
+const pageView = (input: PageInput, state: PageState): ActivityPageView => {
   const { wallet } = input.reads;
+  const selectedFilter = shownFilter(input, state);
   return projectActivityPageView({
     actionsResult: enrichedFeed(
       input.queries.feed,
       walletScope(wallet),
       input.queries
     ),
-    filterOptionsResult: filterOptionsOf(input.queries),
-    selectedFilter: shownFilter(input),
+    filterOptionsResult: shownFilterOptions(input, state),
+    pendingActions:
+      selectedFilter === "pending" ? pendingRows(input, state) : null,
+    selectedFilter,
     walletStatus: resolveActivityPageWalletStatus({
       connectionStatus: wallet.connection.status,
       ready: wallet.ready,
@@ -539,6 +617,7 @@ type Presentation = Readonly<{
   /** The action shown selected. */
   highlight: ActivityTarget | null;
   configuration: WidgetConfig;
+  externalProgress: ExternalProgressById;
   locale: string;
   now: DateTime.Utc | null;
   t: TFunction;
@@ -581,7 +660,7 @@ const FilterChips = (
 const readyList = (
   h: Html.H<typeof Msg.Type>,
   view: Extract<ActivityPageView, { status: "ready" }>,
-  { configuration, locale, now, t, highlight }: Presentation
+  { configuration, externalProgress, locale, now, t, highlight }: Presentation
 ) => {
   // Once every action is on screen the count says nothing the list does not.
   const showsCount =
@@ -593,6 +672,7 @@ const readyList = (
     return ActionRow(h, {
       action: item,
       configuration,
+      externalProgress,
       locale,
       presentationTime,
       selected:

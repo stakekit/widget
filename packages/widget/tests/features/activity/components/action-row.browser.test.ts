@@ -109,6 +109,7 @@ const mountRows = (
             ActionRow(h, {
               action: rows[name],
               configuration,
+              externalProgress: new Map(),
               locale: "en-US",
               presentationTime: { now, timeZone: DateTime.zoneMakeLocal() },
               selected: name === selected,

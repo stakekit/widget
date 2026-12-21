@@ -1,6 +1,7 @@
 import { Match } from "effect";
 import type { TFunction } from "i18next";
 
+import type { UnsuccessfulExternalStatus } from "../../../domain/activity/action-capabilities.ts";
 import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 
 /**
@@ -15,6 +16,13 @@ export type TransactionFailure = Readonly<{
   readonly detail: string | null;
   readonly message: string;
 }>;
+
+const externalRequestEndedMessages = {
+  CANCELLED: "steps.failure.external_cancelled",
+  EXPIRED: "steps.failure.external_expired",
+  FAILED: "steps.failure.external_failed",
+  REJECTED: "steps.failure.external_rejected",
+} as const satisfies Record<UnsuccessfulExternalStatus, string>;
 
 /** A reason short enough to finish the sentence it explains. */
 const SHORT_REASON_LENGTH = 80;
@@ -72,6 +80,13 @@ export const describeTransactionFailure = (
     PreparationFailed: () => plain(t("steps.failure.prepare_failed")),
     PreparationRejected: () => plain(t("steps.prepare_rejected")),
     NotSent: () => plain(t("steps.failure.not_sent")),
+    NotRegistered: () => plain(t("steps.failure.external_not_registered")),
+    // The host's outcome, not the chain's: nothing reached the network.
+    ExternalRequestEnded: ({ outcome }) =>
+      plain(t(externalRequestEndedMessages[outcome])),
+    NextStepUnavailable: () => plain(t("steps.failure.next_step_unavailable")),
+    NextStepInvalid: () => plain(t("steps.failure.next_step_invalid")),
+    NextStepExpired: () => plain(t("steps.failure.next_step_expired")),
     Unsignable: () => plain(t("steps.failure.unsignable")),
     EstimateFailed: () => plain(t("steps.failure.estimate_failed")),
     Cancelled: () => declined(t),

@@ -295,6 +295,13 @@ export type SKTxMeta = ActionMeta & {
   structuredTransaction?: NonNullishValue | null | undefined;
   annotatedTransaction?: NonNullishValue | null | undefined;
   gasEstimate?: string | undefined;
+  /**
+   * Present, and `true`, only when `sendTransaction` may resolve to
+   * `{ type: "pending", externalId }` for this call: the wallet implements
+   * `getTransactionStatus` and Yield records the transaction. Absent
+   * otherwise; then resolve to an immediate result.
+   */
+  externalRequest?: true;
 };
 
 /**
@@ -304,11 +311,47 @@ export type SKTxMeta = ActionMeta & {
  * - `error`: the request failed. Include `txHash` whenever the transaction
  *   was broadcast before the failure (for example a receipt timeout): the
  *   Widget then tracks that transaction instead of asking to sign it again.
+ * - `pending`: the host accepted the request and will broadcast it later,
+ *   for example after approvals. `externalId` is the host's permanent,
+ *   non-secret ID for the request, 1 to 255 characters, unique within the
+ *   Yield project; the Widget follows it through `getTransactionStatus`.
+ *   Only valid when `txMeta.externalRequest` is `true`.
  */
 export type SKTransactionResult =
   | { type: "success"; txHash: string }
   | { type: "cancelled" }
-  | { type: "error"; error: string; txHash?: string };
+  | { type: "error"; error: string; txHash?: string }
+  | { type: "pending"; externalId: string };
+
+/**
+ * Status of an External Transaction Request, from
+ * `SKWallet.getTransactionStatus`.
+ * - `pending`: waiting for approval. `approved`: approved, not yet broadcast.
+ *   Both may carry approval counts and a link to the request in the host.
+ * - `broadcast`: broadcast on-chain with `txHash`.
+ * - `rejected`, `cancelled`, `failed`, `expired`: definitive; the Yield
+ *   Action ends.
+ * - `not_found`: no such request is visible to this user. Not an outcome:
+ *   the Widget keeps waiting and never asks to sign again.
+ */
+export type SKTransactionStatus =
+  | {
+      readonly status: "pending" | "approved";
+      readonly approvals?: {
+        readonly received: number;
+        readonly required: number;
+      };
+      readonly url?: string;
+    }
+  | { readonly status: "broadcast"; readonly txHash: string }
+  | {
+      readonly status:
+        | "rejected"
+        | "cancelled"
+        | "failed"
+        | "expired"
+        | "not_found";
+    };
 
 /**
  * Outcome of `SKWallet.signMessage`: the signature, or `cancelled` when the
@@ -328,8 +371,23 @@ export type SKWallet = {
    * the widget then uses that chain. Keep `currentChain` in sync afterwards.
    */
   switchChain: (chainId: number) => Promise<void>;
-  /** Signs and broadcasts a staking transaction. Resolve once it is broadcast. */
+  /**
+   * Signs and broadcasts a staking transaction. Resolve once it is broadcast,
+   * or, when `txMeta.externalRequest` is `true`, once the host accepted it
+   * as an External Transaction Request (`pending`). Calls and retries for
+   * the same `txMeta.txId` must resolve to the same request.
+   */
   sendTransaction(tx: SKTx, txMeta: SKTxMeta): Promise<SKTransactionResult>;
+  /**
+   * Looks up an External Transaction Request by the `externalId` a
+   * `pending` result returned, read-only, for any user the host lets see
+   * it. Implementing it lets `sendTransaction` return `pending`. Reject, or
+   * resolve to `not_found`, when the status is unavailable; neither ends the
+   * request.
+   */
+  readonly getTransactionStatus?: (
+    externalId: string
+  ) => Promise<SKTransactionStatus>;
   /**
    * Signs the EIP-712 permit that reveals Zama confidential balances. Without
    * it, Zama deposits are blocked: balances could not be revealed to withdraw.

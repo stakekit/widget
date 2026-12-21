@@ -1,12 +1,17 @@
 import { Match, Predicate } from "effect";
 
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
+import {
+  type UnsuccessfulExternalStatus,
+  unsuccessfulExternalStatus,
+} from "../../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
 import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import {
   type DirectTransactionRecord,
+  TransactionExternalRequestError,
   type TransactionWorkflowInput,
   TransactionWorkflowInputError,
   type YieldTransactionWorkflowInput,
@@ -59,6 +64,15 @@ const toTransaction = (
       : null,
     confirmationError: null,
     done: isTransactionWorkflowDoneStatus(source.transaction.status),
+    // An External Request Yield records is already registered.
+    external:
+      source._tag === "Yield" && source.transaction.externalId != null
+        ? {
+            id: source.transaction.externalId,
+            progress: null,
+            registered: true,
+          }
+        : null,
     signError: null,
     signedTx: null,
     submissionIndex: null,
@@ -95,6 +109,7 @@ const toDirectTransaction = ({
         : { broadcasted: null, signedTx: null }),
       confirmationError: null,
       done: record?._tag === "Confirmed",
+      external: null,
       signError: null,
       submissionIndex: null,
       url: null,
@@ -313,6 +328,41 @@ const shouldConfirmWithoutSigning = (
     transaction.source.transaction.signablePayload == null);
 
 /**
+ * A registered External Request the host has not broadcast yet: it is
+ * awaited, never signed again. Its hash, once known, makes it confirmed.
+ */
+export const isAwaitingExternalRequest = (
+  transaction: TransactionWorkflowTransaction
+) =>
+  transaction.meta.external?.registered === true &&
+  transaction.meta.broadcasted !== true;
+
+/** The failure of `context`'s current transaction its host ended. */
+export const makeExternalRequestEndedError = (
+  context: TransactionWorkflowContext,
+  outcome: UnsuccessfulExternalStatus
+) =>
+  new TransactionExternalRequestError({
+    batchId: getCurrentTransactionWorkflowBatch(context)?.id ?? "unknown",
+    message: `The host ended the External Request as ${outcome}.`,
+    outcome,
+    transactionId:
+      getCurrentTransactionWorkflowTransaction(context)?.source.transaction
+        .id ?? null,
+    workflowId: getTransactionWorkflowId(context.domain),
+  });
+
+/** What runs for a current transaction: awaited, confirmed, or signed. */
+const stageOf = (
+  current: TransactionWorkflowTransaction
+): TransactionWorkflowStage => {
+  if (isAwaitingExternalRequest(current)) return { _tag: "AwaitExternal" };
+  return shouldConfirmWithoutSigning(current)
+    ? { _tag: "Confirm" }
+    : { _tag: "Sign" };
+};
+
+/**
  * The state a workflow starts in. A confidential one resumes the Direct
  * transactions its Ledger `recorded`.
  */
@@ -341,9 +391,27 @@ export const initializeTransactionWorkflow = (
     return { _tag: "Disabled", context };
   }
 
-  return shouldConfirmWithoutSigning(current)
-    ? { _tag: "Confirming", context }
-    : { _tag: "Signing", context };
+  // A hash wins over a host report: a broadcast one is confirmed.
+  const ended =
+    current.meta.broadcasted || current.source._tag !== "Yield"
+      ? null
+      : unsuccessfulExternalStatus(current.source.transaction);
+  if (ended) {
+    return {
+      _tag: "ExternalEnded",
+      context,
+      error: makeExternalRequestEndedError(context, ended),
+    };
+  }
+
+  switch (stageOf(current)._tag) {
+    case "AwaitExternal":
+      return { _tag: "AwaitingExternal", context };
+    case "Confirm":
+      return { _tag: "Confirming", context };
+    default:
+      return { _tag: "Signing", context };
+  }
 };
 
 /**
@@ -620,6 +688,8 @@ export type TransactionWorkflowStage =
   | { readonly _tag: "Prepare" }
   | { readonly _tag: "Sign" }
   | { readonly _tag: "Submit" }
+  /** The host broadcasts or ends the registered External Request. */
+  | { readonly _tag: "AwaitExternal" }
   | { readonly _tag: "Confirm" }
   /** A retried Advance first reconciles the Borrow action it failed on. */
   | { readonly _tag: "Advance"; readonly reconcile: boolean }
@@ -642,9 +712,7 @@ export const getNextTransactionWorkflowStage = (
 
     if (!current) return { _tag: "Advance", reconcile: false };
 
-    return shouldConfirmWithoutSigning(current)
-      ? { _tag: "Confirm" }
-      : { _tag: "Sign" };
+    return stageOf(current);
   }
 
   const { state } = step;
@@ -655,6 +723,11 @@ export const getNextTransactionWorkflowStage = (
       return retry ? null : { _tag: "Prepare" };
     case "Signing":
       return retry ? null : { _tag: "Sign" };
+    case "AwaitingExternal":
+      return retry ? null : { _tag: "AwaitExternal" };
+    // The action ended with the request: a new attempt is a new action.
+    case "ExternalEnded":
+      return null;
     case "Confirming":
       return retry ? null : { _tag: "Confirm" };
     case "Advancing":
@@ -664,7 +737,11 @@ export const getNextTransactionWorkflowStage = (
     case "PrepareFailed":
       return retry && state.error.retryable ? { _tag: "Prepare" } : null;
     case "SignFailed":
-      return retry ? { _tag: "Sign" } : null;
+      return retry &&
+        state.error.reason._tag !== "NextStepInvalid" &&
+        state.error.reason._tag !== "NextStepExpired"
+        ? { _tag: "Sign" }
+        : null;
     case "SubmissionFailed":
       if (!retry) return null;
       // A Direct broadcast the node refused cannot be sent again as signed.

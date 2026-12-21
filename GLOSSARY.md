@@ -158,8 +158,9 @@ code, wallet explorer, or wallet deep link. It never owns protocol sessions.
 identity, supported networks, and operations.
 
 **Cancelled Wallet Request**: A connection, signature, or transaction request
-the user declined in their wallet. It is reported as cancelled, never as a
-failure.
+the user declined in their wallet before acceptance. It is reported as
+cancelled, never as a failure. A host reporting cancellation after acceptance
+instead ends the **External Transaction Request**, not a broadcast.
 _Avoid_: rejection, rejected request
 
 ### Tokens and amounts
@@ -510,6 +511,21 @@ user intends before the action is created.
 **Yield Action**: The created yield action and transactions required to carry
 out an Action Command.
 
+**External Transaction Request**: A host wallet's request to execute one
+transaction of a **Yield Action**. It remains pending, even after approval,
+until broadcast or an unsuccessful **External Request Outcome**. Neither age
+nor an unavailable status ends the wait.
+_Avoid_: pending approval, pending action
+
+**External Request ID**: The host's permanent identifier for an **External
+Transaction Request**, unique within the Yield project. It identifies the
+same request across retries and is distinct from the on-chain transaction hash.
+
+**External Request Outcome**: The host's report of broadcast, rejection,
+cancellation, expiry, or failure of an **External Transaction Request**.
+An unsuccessful outcome ends the **Yield Action** unless verified evidence
+of broadcast supersedes it. Broadcast alone does not establish confirmation.
+
 **Handoff**: What Review gives Steps on confirmation: a previewed Yield Action,
 a Confidential Vault's Action Preparation and Confidential Conversion, or a
 created Borrow action. A Flow Session holds at most one, waiting for Steps or
@@ -548,8 +564,9 @@ authoritative balances and positions after a Transaction Workflow ends.
 **Activity**: The Wallet Scope Owner's feed of recent Yield Actions and their
 details.
 
-**Continuable Yield Action**: A Yield Action waiting for its next step that is
-still recent enough to continue.
+**Continuable Yield Action**: A **Yield Action** waiting for a valid next
+step. An action with a prior **External Transaction Request** can continue
+regardless of its age; other actions must still be recent enough.
 
 **Yield Action Continuation**: A Yield Transaction Flow confirmed from an
 Activity details Review for a Continuable Yield Action. It executes the existing

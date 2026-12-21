@@ -480,12 +480,18 @@ const projectValues = (host: Readonly<Record<string, unknown>>) => ({
 
 const providerPath = "externalProviders.provider";
 const walletMethods = [
+  "getTransactionStatus",
   "sendTransaction",
   "signMessage",
   "signZamaPermit",
   "switchChain",
 ] as const;
 const borrowMethods = ["sendBorrowTransaction", "signTypedData"] as const;
+/** Callbacks a wallet may leave out; set, they must be functions. */
+const optionalMethods: Partial<Record<keyof SKBorrowWallet, true>> = {
+  getTransactionStatus: true,
+  signZamaPermit: true,
+};
 
 /** Inspect methods on the original receiver, including prototype methods. */
 const hasMethods = <Key extends keyof SKBorrowWallet>(
@@ -496,7 +502,7 @@ const hasMethods = <Key extends keyof SKBorrowWallet>(
   const before = missing.length;
   for (const key of keys) {
     const method: unknown = Reflect.get(provider, key);
-    if (key === "signZamaPermit" && method === undefined) continue;
+    if (method === undefined && optionalMethods[key]) continue;
     if (typeof method !== "function") missing.push(`${providerPath}.${key}`);
   }
   return missing.length === before;

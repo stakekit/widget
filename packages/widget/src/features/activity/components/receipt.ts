@@ -95,7 +95,56 @@ export type ReceiptActions<M> = Readonly<{
   onOpen: (url: string) => M;
   /** Shows or hides a transaction's raw error. */
   onErrorDetails: (id: string, open: boolean) => M;
+  /** Opens the host's page for an External Request. */
+  onOpenRequest: (url: string) => M;
 }>;
+
+/** What a transaction's line says of its status. */
+const transactionStatusText = (t: TFunction, transaction: Transaction) => {
+  const { externalOutcome, externalRequest } = transaction;
+  if (externalRequest !== null) {
+    return externalRequest.approved
+      ? t("activity.external.awaiting_broadcast")
+      : t("activity.external.awaiting_approval");
+  }
+  return externalOutcome === null
+    ? t(statusLabelKey[transaction.status])
+    : t(`activity.external.outcome.${toLowerCase(externalOutcome)}`);
+};
+
+/**
+ * What the host shared of an External Request it holds: its approvals and
+ * a link to its page.
+ */
+const externalRequestFacts = <M>(
+  h: Html.H<M>,
+  {
+    actions,
+    request,
+    t,
+  }: Readonly<{
+    actions: ReceiptActions<M>;
+    request: NonNullable<Transaction["externalRequest"]>;
+    t: TFunction;
+  }>
+) =>
+  (request.approvals !== null || request.url !== null) &&
+  Stack(h, { direction: "row", align: "center", gap: 8, wrap: true })
+    .attr("data-testid", "activity-details-external-request")
+    .children(
+      request.approvals !== null &&
+        Text(h, { variant: "caption", tone: "muted", numeric: true }).children(
+          t("activity.external.approvals", request.approvals)
+        ),
+      request.url !== null &&
+        Button(h, {
+          size: "sm",
+          label: t("activity.external.open_request"),
+          iconEnd: "ExternalLinkIcon",
+          onPress: actions.onOpenRequest(request.url),
+          testId: "activity-details-open-request",
+        })
+    );
 
 /**
  * One transaction on one line: its status, its type over when it was sent,
@@ -134,7 +183,7 @@ const transactionRow = <M>(
           })
     )
   );
-  const statusLabel = t(statusLabelKey[transaction.status]);
+  const statusLabel = transactionStatusText(t, transaction);
   const sentAt =
     transaction.status === "confirmed" ? transaction.broadcastedAt : null;
   const { error, errorReason, explorerUrl, hash } = transaction;
@@ -191,6 +240,12 @@ const transactionRow = <M>(
               onPress: actions.onOpen(explorerUrl),
             }).attr("aria-describedby", describedBy)
         ),
+        transaction.externalRequest !== null &&
+          externalRequestFacts(h, {
+            actions,
+            request: transaction.externalRequest,
+            t,
+          }),
         errorReason !== null &&
           Stack(h, { gap: 2 }).children(
             Text(h, {

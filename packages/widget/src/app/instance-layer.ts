@@ -51,6 +51,7 @@ import { apiLayer } from "../services/api/runtime.ts";
 import { RichErrorService } from "../services/errors/rich-error-service.ts";
 import { WidgetDomainEvents } from "../services/events/widget-domain-events.ts";
 import { EvmRpc } from "../services/evm-rpc/evm-rpc.ts";
+import { ExternalRequests } from "../services/external-requests/external-requests.ts";
 import { GeoBlockService } from "../services/geoblocking.ts";
 import { DeepLinkCoordinator } from "../services/navigation/deep-link-coordinator.ts";
 import { WidgetPersistence } from "../services/persistence/widget-persistence.ts";
@@ -212,13 +213,15 @@ export const walletLayer = (() => {
   );
   const evmRpc = EvmRpc.layer.pipe(Layer.provide(wallet));
   const zama = ZamaService.layer.pipe(Layer.provide(wallet));
+  const requests = ExternalRequests.layer.pipe(Layer.provide(wallet));
   const workflows = TransactionWorkflowService.layer.pipe(
-    Layer.provide([wallet, evmRpc, zama])
+    Layer.provide([wallet, evmRpc, zama, requests])
   );
   return Layer.mergeAll(
     wallet,
     evmRpc,
     zama,
+    requests,
     WalletChainSelection.layer.pipe(Layer.provide(wallet)),
     workflows,
     TransactionExecutions.layer.pipe(Layer.provide(workflows))

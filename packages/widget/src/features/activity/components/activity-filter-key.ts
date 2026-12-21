@@ -9,6 +9,7 @@ export const ActivityFilterShare = Schema.Literals([
   "rwa",
   "borrow",
   "other",
+  "pending",
 ]);
 
 /** The user chose a filter chip. */

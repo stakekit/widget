@@ -43,6 +43,7 @@ export type {
   SKTrackEvent,
   SKTrackPage,
   SKTransactionResult,
+  SKTransactionStatus,
   SKTransactionType,
   SKTranslationTree,
   SKTx,

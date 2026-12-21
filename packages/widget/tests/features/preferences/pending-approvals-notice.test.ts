@@ -11,7 +11,11 @@ const translator = standaloneTranslator();
 
 const StepsNotice = Html.component({
   name: "StepsNotice",
-  props: Schema.Struct({ showsPendingApprovalsNotice: Schema.Boolean }),
+  props: Schema.Struct({
+    showsPendingApprovalsNotice: Schema.Boolean,
+    /** The host wallet implements `getTransactionStatus`. */
+    tracksRequests: Schema.Boolean,
+  }),
   model: Schema.Null,
   message: Schema.Never,
 }).make({
@@ -19,17 +23,31 @@ const StepsNotice = Html.component({
   update: ($) => $.model,
   view: (h) =>
     h.div.children(
-      PendingApprovalsNotice(h, { translator, hostProfile: h.props })
+      PendingApprovalsNotice(h, {
+        translator,
+        configuration: {
+          hostProfile: h.props,
+          externalProviders: h.props.tracksRequests
+            ? {
+                provider: {
+                  getTransactionStatus: async () => ({ status: "pending" }),
+                },
+              }
+            : undefined,
+        },
+      })
     ),
 });
 
 const title = Locator.text("Pending approvals");
+const requestsTitle = Locator.text("Approvals happen in your wallet");
 
 describe("PendingApprovalsNotice", () => {
   it.effect("warns a host whose wallets wait for approvals", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(StepsNotice, {
         showsPendingApprovalsNotice: true,
+        tracksRequests: false,
       });
       s.expect(title).toExist();
       s.expect(
@@ -40,12 +58,27 @@ describe("PendingApprovalsNotice", () => {
     })
   );
 
+  it.effect(
+    "tells a wallet that tracks its requests they resume from Activity",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(StepsNotice, {
+          showsPendingApprovalsNotice: true,
+          tracksRequests: true,
+        });
+        s.expect(title).toBeAbsent();
+        s.expect(requestsTitle).toExist();
+      })
+  );
+
   it.effect("shows nothing for other hosts", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(StepsNotice, {
         showsPendingApprovalsNotice: false,
+        tracksRequests: false,
       });
       s.expect(title).toBeAbsent();
+      s.expect(requestsTitle).toBeAbsent();
     })
   );
 });

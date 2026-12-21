@@ -312,6 +312,7 @@ export const stepsRows = (
     return {
       done: row.done,
       explorerUrl: row.explorerUrl,
+      external: row.external ?? null,
       hash: row.hash,
       id: row.id,
       phases: row.phases,

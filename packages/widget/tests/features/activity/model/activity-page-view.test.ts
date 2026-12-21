@@ -102,6 +102,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: actionsFailure,
         filterOptionsResult: filtersFailure,
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connect-wallet",
       })
@@ -110,6 +111,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: actionsFailure,
         filterOptionsResult: filtersFailure,
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connecting",
       })
@@ -123,6 +125,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: AsyncResult.initial(true),
         filterOptionsResult: noFilters,
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -131,6 +134,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: failedActionsResult(),
         filterOptionsResult: noFilters,
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -139,6 +143,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: makeActionsResult(),
         filterOptionsResult: noFilters,
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -150,6 +155,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: makeActionsResult(),
         filterOptionsResult: AsyncResult.initial(true),
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -158,6 +164,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: makeActionsResult(),
         filterOptionsResult: AsyncResult.success([], { waiting: true }),
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -169,6 +176,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: makeActionsResult(),
         filterOptionsResult: failedFilterOptionsResult(),
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -184,6 +192,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: makeActionsResult({ waiting: true }),
         filterOptionsResult: AsyncResult.success([]),
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -195,6 +204,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: makeActionsResult(),
         filterOptionsResult: filterOptions,
+        pendingActions: null,
         selectedFilter: "defi",
         walletStatus: "connected",
       })
@@ -231,6 +241,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult,
         filterOptionsResult: filterOptions,
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -259,6 +270,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: AsyncResult.waiting(previous),
         filterOptionsResult: filterOptions,
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -271,6 +283,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: failedNextPage,
         filterOptionsResult: filterOptions,
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -297,6 +310,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: failedRefresh,
         filterOptionsResult: filterOptions,
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -314,6 +328,7 @@ describe("Activity page projection", () => {
       projectActivityPageView({
         actionsResult: makeActionsResult({ actions: [action] }),
         filterOptionsResult: failedFilterOptionsResult(),
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -334,6 +349,7 @@ describe("Activity page projection", () => {
           Cause.fail(undefined as never),
           { previous: Option.some(filterOptions) }
         ),
+        pendingActions: null,
         selectedFilter: "all",
         walletStatus: "connected",
       })
@@ -366,7 +382,11 @@ describe("Activity page projection", () => {
       } as const;
 
       expect(
-        projectActivityPageView({ ...input, walletStatus: "connected" })
+        projectActivityPageView({
+          ...input,
+          pendingActions: null,
+          walletStatus: "connected",
+        })
       ).toMatchObject({
         actions: [firstUncategorized],
         pagination: { status: "loading-more" },
@@ -405,7 +425,11 @@ describe("Activity page projection", () => {
       } as const;
 
       expect(
-        projectActivityPageView({ ...found, walletStatus: "connected" })
+        projectActivityPageView({
+          ...found,
+          pendingActions: null,
+          walletStatus: "connected",
+        })
       ).toMatchObject({
         actions: [firstUncategorized, secondUncategorized],
         pagination: { status: "loading-more" },
@@ -413,7 +437,11 @@ describe("Activity page projection", () => {
       });
       expect(needsNextOtherPage(found)).toBe(true);
       expect(
-        projectActivityPageView({ ...ended, walletStatus: "connected" })
+        projectActivityPageView({
+          ...ended,
+          pendingActions: null,
+          walletStatus: "connected",
+        })
       ).toMatchObject({
         actions: [firstUncategorized],
         pagination: { status: "complete" },
@@ -431,6 +459,7 @@ describe("Activity page projection", () => {
             total: 3,
           }),
           filterOptionsResult: otherOptions,
+          pendingActions: null,
           selectedFilter: "other",
           walletStatus: "connected",
         })
@@ -453,7 +482,11 @@ describe("Activity page projection", () => {
       } as const;
 
       expect(
-        projectActivityPageView({ ...input, walletStatus: "connected" })
+        projectActivityPageView({
+          ...input,
+          pendingActions: null,
+          walletStatus: "connected",
+        })
       ).toMatchObject({
         actions: [firstUncategorized],
         pagination: { status: "load-more-failed" },

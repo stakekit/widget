@@ -21,8 +21,10 @@ export type ActivityFeedFilter = "all" | ActivityFilterCategory;
 /**
  * `other` holds what no category counts: Yield actions whose yield is gone or
  * has no category. The API cannot query them, so it reads the All feed.
+ * `pending` holds the wallet's External Requests: those the host still holds
+ * and those ready to continue, as ExternalRequests tracks them.
  */
-export type ActivityFilter = ActivityFeedFilter | "other";
+export type ActivityFilter = ActivityFeedFilter | "other" | "pending";
 
 export type ActivityFilterOption = {
   readonly count: number;
@@ -39,7 +41,33 @@ export const activityFilterCategories = [
 /** The feed a filter shows its actions from. */
 export const getActivityFeedFilter = (
   filter: ActivityFilter
-): ActivityFeedFilter => (filter === "other" ? "all" : filter);
+): ActivityFeedFilter =>
+  filter === "other" || filter === "pending" ? "all" : filter;
+
+/**
+ * The chips with Pending first after All while External Requests are
+ * pending or ready, All included even when no category tells actions apart.
+ */
+export const withPendingFilterOption = ({
+  allCount,
+  options,
+  pendingCount,
+}: {
+  readonly allCount: number;
+  readonly options: ReadonlyArray<ActivityFilterOption>;
+  readonly pendingCount: number;
+}): ReadonlyArray<ActivityFilterOption> => {
+  if (pendingCount <= 0) return options;
+  const [all, ...categories] =
+    options.length > 0
+      ? options
+      : [{ count: allCount, filter: "all" as const }];
+  return [
+    ...(all === undefined ? [] : [all]),
+    { count: pendingCount, filter: "pending" },
+    ...categories,
+  ];
+};
 
 /** Whether no category counts an action, so the Other filter shows it. */
 export const isUncategorizedActivityAction = (

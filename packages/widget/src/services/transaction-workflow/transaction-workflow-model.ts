@@ -2,6 +2,7 @@ import type BigNumber from "bignumber.js";
 import { Data, Match, Ref, type Schema } from "effect";
 
 import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
+import type { UnsuccessfulExternalStatus } from "../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
 import type { Transaction as BorrowTransaction } from "../../domain/borrow/transaction.ts";
 import type {
@@ -258,7 +259,19 @@ export type TransactionSignFailureReason =
       readonly _tag: "WalletOperationFailed";
       readonly cause: TransactionSignWalletOperationCause;
       readonly operation: "message" | "transaction" | "typed-data";
-    };
+    }
+  /**
+   * The action an External Request executed could not be read again before
+   * its next step is signed; retrying reads it again, never signs unread.
+   */
+  | { readonly _tag: "NextStepUnavailable"; readonly cause: unknown }
+  /**
+   * The action an External Request executed no longer offers this step to
+   * sign, or offers a changed payload: only a fresh Review can replace it.
+   */
+  | { readonly _tag: "NextStepInvalid" }
+  /** The step's payload expired while it waited: a fresh Review rebuilds it. */
+  | { readonly _tag: "NextStepExpired" };
 
 const transactionSignFailureMessage = (
   reason: TransactionSignFailureReason
@@ -292,6 +305,9 @@ const transactionSignFailureMessage = (
     DecodeFailed: () => "The transaction payload could not be decoded.",
     EstimateFailed: () => "The transaction could not be estimated.",
     WalletRequestCancelled: () => "The request was cancelled in the wallet.",
+    NextStepUnavailable: () => "The action could not be read before signing.",
+    NextStepInvalid: () => "The action's next step can no longer be signed.",
+    NextStepExpired: () => "The action's next step payload expired.",
     WalletOperationFailed: ({ operation }) =>
       Match.value(operation).pipe(
         Match.when("transaction", () => "Transaction signing failed."),
@@ -346,7 +362,18 @@ export const getTransactionSignCustomMessage = (
 
 export class TransactionSubmissionError extends Data.TaggedError(
   "TransactionSubmissionError"
-)<WorkflowErrorFields & { readonly broadcasted: boolean }> {}
+)<
+  WorkflowErrorFields & {
+    readonly broadcasted: boolean;
+    /** Yield did not acknowledge an External Request the host accepted. */
+    readonly external: boolean;
+  }
+> {}
+
+/** The host ended the External Request: the action ends with it. */
+export class TransactionExternalRequestError extends Data.TaggedError(
+  "TransactionExternalRequestError"
+)<WorkflowErrorFields & { readonly outcome: UnsuccessfulExternalStatus }> {}
 
 /**
  * The transaction did not confirm. `Failed`: the chain or the API says it
@@ -386,6 +413,7 @@ export type TransactionWorkflowError =
   | TransactionSignError
   | TransactionSubmissionError
   | TransactionConfirmationError
+  | TransactionExternalRequestError
   | TransactionAdvanceError;
 
 export type TransactionPhaseStatus = "idle" | "active" | "failed" | "done";

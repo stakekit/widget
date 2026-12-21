@@ -29,6 +29,7 @@ type StepsMock = Readonly<{
   numbered: boolean;
   failure?: TransactionExecution["failure"];
   retryable?: boolean;
+  sent?: boolean;
   summary?: Readonly<{
     title: string;
     detail?: string;
@@ -71,7 +72,7 @@ const stepsScene = (mock: StepsMock) =>
             execution: {
               failure: mock.failure ?? null,
               retryable: mock.retryable === true,
-              sent: false,
+              sent: mock.sent === true,
             },
             slowStepId: null,
             onRetry: "Retry",
@@ -313,6 +314,118 @@ describe("Yield Steps page progress", () => {
           .expect(Locator.testId("flow-steps-signature-prompt"))
           .toBeAbsent();
         sending.expect(Locator.testId("flow-steps-details")).toBeAbsent();
+      })
+  );
+});
+
+describe("Yield Steps page with an External Request", () => {
+  const awaitingHost = {
+    broadcast: "active",
+    confirm: "idle",
+    sign: "done",
+  } as const;
+  const requestUrl = "https://wallet.test/requests/1";
+
+  it.effect(
+    "counts the host's approvals on the step, links the request and says leaving is safe",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* stepsScene({
+          numbered: true,
+          sent: true,
+          txStates: [
+            {
+              ...row("STAKE"),
+              external: {
+                progress: {
+                  approvals: { received: 1, required: 3 },
+                  approved: false,
+                  url: requestUrl,
+                },
+                registered: true,
+              },
+              phases: awaitingHost,
+            },
+          ],
+        });
+
+        s.expect(step("Stake")).toHaveText(
+          /In progress[\s\S]*1 of 3 approvals received/
+        );
+        s.expect(
+          HtmlLocator.role("link", { name: /View the request in your wallet/ })
+        ).toHaveAttribute("href", requestUrl);
+        s.expect(
+          Locator.text(
+            "The request is saved. You can leave and continue from Activity."
+          )
+        ).toHaveCount(1);
+      })
+  );
+
+  it.effect("says an approved request waits for its broadcast", () =>
+    Effect.gen(function* () {
+      const s = yield* stepsScene({
+        numbered: true,
+        sent: true,
+        txStates: [
+          {
+            ...row("STAKE"),
+            external: { progress: { approved: true }, registered: true },
+            phases: awaitingHost,
+          },
+        ],
+      });
+
+      s.expect(step("Stake")).toHaveText(
+        /Approved\. Waiting for your wallet to send it/
+      );
+      s.expect(HtmlLocator.role("link")).toBeAbsent();
+    })
+  );
+
+  it.effect("asks to stay until Yield saved the request", () =>
+    Effect.gen(function* () {
+      const s = yield* stepsScene({
+        numbered: true,
+        sent: true,
+        txStates: [
+          {
+            ...row("STAKE"),
+            external: { progress: null, registered: false },
+            phases: awaitingHost,
+          },
+        ],
+      });
+
+      s.expect(step("Stake")).toHaveText(/Saving the request/);
+      s.expect(
+        Locator.text("Keep this page open until the request is saved.")
+      ).toHaveCount(1);
+    })
+  );
+
+  it.effect(
+    "names the host's rejection apart from an on-chain failure, without a retry",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* stepsScene({
+          failure: { _tag: "ExternalRequestEnded", outcome: "REJECTED" },
+          numbered: true,
+          txStates: [
+            {
+              ...row("STAKE"),
+              phases: { broadcast: "failed", confirm: "idle", sign: "done" },
+            },
+          ],
+        });
+
+        s.expect(step("Stake")).toHaveText(
+          /^(?![\s\S]*on chain)[\s\S]*Failed[\s\S]*The request was rejected in your wallet\. Nothing was sent\./
+        );
+        s.expect(
+          HtmlLocator.role("button", { name: "Try again" })
+        ).toBeAbsent();
       })
   );
 });
