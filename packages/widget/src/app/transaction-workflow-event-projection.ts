@@ -15,13 +15,15 @@ import { WalletService } from "../services/wallet/wallet-service.ts";
 import type { WalletState } from "../services/wallet/wallet-state.ts";
 
 /**
- * Workflow facts after which wallet-owned resources may differ on-chain:
- * confirmations and settlement while the workflow is open, and disposal.
+ * Facts after which wallet-owned resources may differ on-chain: a workflow's
+ * confirmations and settlement while it is open, its disposal, and a change
+ * of the owner's External Transaction Requests.
  */
 type TransactionWorkflowResourceEvent = Extract<
   WidgetDomainEvent,
   {
     readonly _tag:
+      | "ExternalRequestsChanged"
       | "TransactionWorkflowEnded"
       | "TransactionWorkflowResourcesChanged";
   }
@@ -37,13 +39,17 @@ type TransactionWorkflowResourceInvalidation =
       readonly event: TransactionWorkflowResourceEvent;
     };
 
+/** Only Yield Actions have External Transaction Requests. */
+const changesYield = (event: TransactionWorkflowResourceEvent) =>
+  event._tag === "ExternalRequestsChanged" || event.workflowKind === "Yield";
+
 const keysFor = (
   request: TransactionWorkflowResourceInvalidation
 ): ReadonlyArray<unknown> => {
   const owner = request.event.owner;
   return Match.valueTags(request, {
     Immediate: ({ event }) => {
-      if (event.workflowKind === "Yield") {
+      if (changesYield(event)) {
         return [
           ...resourceInvalidationKeys.walletBalances(owner),
           ...resourceInvalidationKeys.yieldPositions(owner),
@@ -64,7 +70,7 @@ const keysFor = (
       ];
     },
     Reconciliation: ({ event }) => {
-      if (event.workflowKind === "Yield") {
+      if (changesYield(event)) {
         return [
           ...resourceInvalidationKeys.walletBalances(owner),
           ...resourceInvalidationKeys.yieldPositions(owner),
@@ -93,11 +99,11 @@ const isCurrentWalletScopeOwner = (
   sameWalletScopeOwner(state.connection, owner);
 
 /**
- * Refreshes what a Transaction Workflow changed on-chain (copied from the old
- * package's `app/runtime`): on each confirmation and when a workflow ends,
- * the owner's balances, positions and activity at once, then a few rounds of
- * reconciliation while that owner stays connected. The Wallet Scope runs it
- * as a Subscription.
+ * Refreshes what a Transaction Workflow or an External Transaction Request
+ * changed on-chain: on each confirmation, when a workflow ends and when the
+ * owner's requests change, the owner's balances, positions and activity at
+ * once, then a few rounds of reconciliation while that owner stays
+ * connected. The Wallet Scope runs it as a Subscription.
  */
 export const transactionWorkflowResourceEventProjection = Stream.unwrap(
   Effect.gen(function* () {
@@ -121,6 +127,7 @@ export const transactionWorkflowResourceEventProjection = Stream.unwrap(
     return domainEvents.events.pipe(
       Stream.filter(
         (event): event is TransactionWorkflowResourceEvent =>
+          event._tag === "ExternalRequestsChanged" ||
           event._tag === "TransactionWorkflowEnded" ||
           event._tag === "TransactionWorkflowResourcesChanged"
       ),

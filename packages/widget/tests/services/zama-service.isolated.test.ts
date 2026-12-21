@@ -24,6 +24,7 @@ import {
   WalletScopeKey,
   walletScopeOwnerKey,
 } from "../../src/domain/wallet/wallet-scope.ts";
+import type { WidgetDomainEvent } from "../../src/services/events/widget-domain-events.ts";
 import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
 import { RevealedBalances } from "../../src/services/zama/revealed-balances.ts";
 import { ZamaService } from "../../src/services/zama/zama-service.ts";
@@ -539,9 +540,19 @@ describe("ZamaService", () => {
     })
   );
 
-  it.effect(
-    "forgets the owner's revealed balances once a Yield workflow moves funds",
-    () =>
+  it.effect.each([
+    {
+      _tag: "TransactionWorkflowResourcesChanged",
+      owner: walletScopeOwnerKey(scope),
+      workflowKind: "Yield",
+    },
+    {
+      _tag: "ExternalRequestsChanged",
+      owner: walletScopeOwnerKey(scope),
+    },
+  ] satisfies ReadonlyArray<WidgetDomainEvent>)(
+    "forgets the owner's revealed balances on $_tag",
+    (event) =>
       Effect.gen(function* () {
         const { events, layer } = yield* makeLayer({});
         const [token] = confidentialYieldFixture().inputTokens;
@@ -561,11 +572,7 @@ describe("ZamaService", () => {
           yield* values.addTokenBalance(otherBalance, 2n);
           yield* values.addHandles([[revealedHandle, 3n]]);
           yield* Effect.yieldNow;
-          yield* events.publish({
-            _tag: "TransactionWorkflowResourcesChanged",
-            owner: walletScopeOwnerKey(scope),
-            workflowKind: "Yield",
-          });
+          yield* events.publish(event);
           return yield* values.changes.pipe(
             Stream.filter(
               (current) => !HashMap.has(current.tokenBalances, ownBalance)

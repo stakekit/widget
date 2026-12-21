@@ -1,5 +1,6 @@
 import { Effect, Layer, Option, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
+import { Query } from "effect/ui";
 
 import { TrackEvent } from "../features/tracking/views.ts";
 import { ActionSimulation } from "../queries/action-simulation/action-simulation.ts";
@@ -23,7 +24,7 @@ import {
 } from "../queries/earn-token-catalog/earn-token-catalog.ts";
 import { GasTokenBalances } from "../queries/gas-token-balances/gas-token-balances.ts";
 import { InFlightCancels } from "../queries/in-flight-cancels/in-flight-cancels.ts";
-import { pendingExternalRequestsLayer } from "../queries/pending-external-requests/pending-external-requests.ts";
+import { PendingExternalRequests } from "../queries/pending-external-requests/pending-external-requests.ts";
 import { ProjectCampaigns } from "../queries/project-campaigns/project-campaigns.ts";
 import {
   RevealedHandles,
@@ -52,6 +53,8 @@ import { apiLayer } from "../services/api/runtime.ts";
 import { RichErrorService } from "../services/errors/rich-error-service.ts";
 import { WidgetDomainEvents } from "../services/events/widget-domain-events.ts";
 import { EvmRpc } from "../services/evm-rpc/evm-rpc.ts";
+import { ExternalRequests } from "../services/external-requests/external-requests.ts";
+import { PageVisibility } from "../services/external-requests/page-visibility.ts";
 import { GeoBlockService } from "../services/geoblocking.ts";
 import { DeepLinkCoordinator } from "../services/navigation/deep-link-coordinator.ts";
 import { WidgetPersistence } from "../services/persistence/widget-persistence.ts";
@@ -213,7 +216,9 @@ export const walletLayer = (() => {
   );
   const evmRpc = EvmRpc.layer.pipe(Layer.provide(wallet));
   const zama = ZamaService.layer.pipe(Layer.provide(wallet));
-  const requests = pendingExternalRequestsLayer.pipe(Layer.provide(wallet));
+  const requests = ExternalRequests.layer.pipe(
+    Layer.provide([wallet, Layer.effect(PageVisibility, Query.Visibility)])
+  );
   const workflows = TransactionWorkflowService.layer.pipe(
     Layer.provide([wallet, evmRpc, zama, requests])
   );
@@ -222,6 +227,7 @@ export const walletLayer = (() => {
     evmRpc,
     zama,
     requests,
+    PendingExternalRequests.layer.pipe(Layer.provide(requests)),
     WalletChainSelection.layer.pipe(Layer.provide(wallet)),
     workflows,
     TransactionExecutions.layer.pipe(Layer.provide(workflows))

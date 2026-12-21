@@ -18,10 +18,16 @@ same Yield Action without keeping the initiating tab open.
   separately from chain status. Approval is not broadcast, and broadcast is
   not confirmation. A verified broadcast takes precedence over a conflicting
   host report. Approval counts, progress and links stay with the host.
-- The Widget registers the ID as soon as the host accepts the request. One
-  shared Resource (ADR 0003) reconciles requests for the current Wallet Scope
+- The Widget registers the ID as soon as the host accepts the request. The
+  External Requests service reconciles requests for the current Wallet Scope
   Owner with the host and Yield, whether or not Steps is open. A lookup
   failure or loss of access is not permission to sign again.
+- Reconciliation belongs to a service (ADR 0002), not to a Resource, because
+  it writes: it registers hashes, reports outcomes and publishes Widget
+  Domain Events. It must also run while no component watches it, and the
+  Transaction Workflow, a service, waits on it. The Resource components
+  declare (ADR 0003) only reads the service's latest snapshot and leaves
+  polling and freshness to it.
 
 ## Consequences
 
