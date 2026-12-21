@@ -18,7 +18,7 @@ import {
   getCurrentWorkflowTrackingYieldId,
   requireCurrentWorkflow,
 } from "./current.ts";
-import { retryTransientRegistration } from "./held-hash-registration.ts";
+import { registerPendingRequest } from "./held-hash-registration.ts";
 import { recordDirectTransaction } from "./ledger.ts";
 import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
 import type {
@@ -82,12 +82,10 @@ export const makeSubmitCurrent = Effect.gen(function* () {
     // The host accepted an External Request: Yield records its ID, retried
     // with the same ID and never by asking the wallet again.
     if (current._tag === "Yield" && external && !external.registered) {
-      yield* retryTransientRegistration(
-        yieldOperations.reportExternalTransaction({
-          externalId: external.id,
-          status: "PENDING",
-          transactionId: current.transaction.source.transaction.id,
-        })
+      yield* registerPendingRequest(
+        yieldOperations,
+        current.transaction.source,
+        external.id
       ).pipe(
         Effect.mapError((cause) =>
           fail("The External Request could not be registered.", cause)

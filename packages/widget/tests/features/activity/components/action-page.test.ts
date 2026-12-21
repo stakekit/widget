@@ -250,6 +250,72 @@ describe("Activity action page", () => {
       })
   );
 
+  it.effect(
+    "shows the feed's refreshed outcome over a request discovery still holds",
+    () =>
+      Effect.gen(function* () {
+        const share = yield* instanceShare();
+        const request = (externalStatus: "PENDING" | "REJECTED") =>
+          yieldApiActionFixture({
+            id: actionId,
+            yieldId: stake.id,
+            status:
+              externalStatus === "PENDING" ? "WAITING_FOR_NEXT" : "FAILED",
+            amount: "1.25",
+            createdAt: DateTime.makeUnsafe("2026-01-02T09:00:00Z"),
+            transactions: [
+              yieldApiTransactionFixture({
+                id: "t1",
+                type: "STAKE",
+                status:
+                  externalStatus === "PENDING"
+                    ? "WAITING_FOR_SIGNATURE"
+                    : "FAILED",
+                externalId: "workspace:t1",
+                externalStatus,
+              }),
+            ],
+          });
+        const s = yield* HtmlScene.make(ActivityActionPageNoDeps, props);
+        s.shared(WidgetInstanceKey, {
+          ...share,
+          configuration: {
+            ...share.configuration,
+            externalProviders: {
+              type: "generic",
+              borrow: false,
+              currentAddress: scope.address,
+              supportedChainIds: [1],
+              provider: {
+                signMessage: async () => ({ type: "cancelled" }),
+                switchChain: async () => undefined,
+                sendTransaction: async () => ({ type: "cancelled" }),
+                getTransactionStatus: async () => ({ status: "approved" }),
+              },
+            },
+          },
+        })
+          .shared(WalletKey, walletShare(wallet))
+          .shared(ActivityFilterKey, "all")
+          .given((model) => ({ ...model, now }))
+          .loaded("providers", new Map())
+          .loaded("allCount", 1)
+          .keepPending("categoryCounts")
+          // Discovery last saw the request held and approved by the host...
+          .loaded("external", {
+            actions: [request("PENDING")],
+            progress: new Map([["t1", { approved: true }]]),
+          })
+          // ...while the feed's refresh already holds the host's rejection.
+          .loaded("feed", feedOf([request("REJECTED")]))
+          .loaded("yields", { yieldId: stake.id }, stake)
+          .expect(Locator.text("Rejected in your wallet"))
+          .toExist()
+          .expect(Locator.text("Approved, waiting for broadcast"))
+          .toBeAbsent();
+      })
+  );
+
   it.effect("gives a default selection that can continue its own route", () =>
     Effect.gen(function* () {
       const s = yield* defaultSelection([action("WAITING_FOR_NEXT")]);

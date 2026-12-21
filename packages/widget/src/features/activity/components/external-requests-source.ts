@@ -1,35 +1,49 @@
 /**
  * What Activity's views read of the wallet's External Requests: the one
- * shared ExternalRequests reconciliation, as each change arrives.
+ * Resource, PendingExternalRequests, while the host wallet tracks its
+ * requests. Views render its result; they never hold a copy of it.
  */
-import { DateTime, Effect, Predicate, Stream, SubscriptionRef } from "effect";
-import { Subscription } from "effect/ui";
+import { Option } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import type { Query } from "effect/ui";
 
-import { ExternalRequests } from "../../../services/external-requests/external-requests.ts";
-import { opaque } from "../../../shared/effect/held-schema.ts";
-import type { ExternalRequestsSnapshot } from "../model/external-requests.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
+import { PendingExternalRequests } from "../../../queries/pending-external-requests/pending-external-requests.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
+import type { ExternalRequestsSnapshot } from "../../../services/external-requests/external-requests.ts";
+import { canTrackExternalRequests } from "../../../services/wallet/external-provider.ts";
 
-/** Held values: service-owned and compared by reference. */
-export const ExternalRequestsSnapshotSchema = opaque(
-  "ExternalRequestsSnapshot",
-  (value: unknown): value is ExternalRequestsSnapshot =>
-    Predicate.isObject(value) && "actions" in value && "progress" in value
-);
+export type PendingExternalResult = AsyncResult.AsyncResult<
+  Query.Success<typeof PendingExternalRequests>,
+  Query.Error<typeof PendingExternalRequests>
+>;
 
 /**
- * Tells a view of every change to the wallet's External Requests, with
- * when it arrived: each reconciliation updates it, so it also keeps time.
+ * The query declaration of the owner's External Requests: none without an
+ * owner, or while the host wallet can't track its requests.
  */
-export const externalRequestsSubscription = <M>(
-  toMessage: (snapshot: ExternalRequestsSnapshot, now: DateTime.Utc) => M
-) =>
-  Subscription.make(
-    "external-requests",
-    Stream.unwrap(
-      ExternalRequests.useSync(({ state }) => SubscriptionRef.changes(state))
-    ).pipe(
-      Stream.mapEffect((snapshot) =>
-        Effect.map(DateTime.now, (now) => toMessage(snapshot, now))
+export const pendingExternalQuery = <
+  I extends Readonly<{
+    reads: Readonly<{ instance: Readonly<{ configuration: WidgetConfig }> }>;
+  }>,
+>(
+  ownerOf: (input: I) => WalletScopeKey | null
+) => ({
+  query: PendingExternalRequests,
+  args: (input: I) => {
+    const owner = ownerOf(input);
+    return owner === null ||
+      !canTrackExternalRequests(
+        input.reads.instance.configuration.externalProviders
       )
-    )
-  );
+      ? undefined
+      : { owner: walletScopeOwnerArgs(owner) };
+  },
+});
+
+/** The External Requests read so far; null until first read. */
+export const pendingExternalOf = (
+  result: PendingExternalResult
+): ExternalRequestsSnapshot | null =>
+  Option.getOrNull(AsyncResult.value(result));

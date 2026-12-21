@@ -7,6 +7,7 @@
  */
 import { describe, expect, it, vi } from "@effect/vitest";
 import {
+  DateTime,
   Deferred,
   Effect,
   Exit,
@@ -15,7 +16,6 @@ import {
   Schema,
   Scope,
   Stream,
-  SubscriptionRef,
 } from "effect";
 import {
   HttpClientError,
@@ -148,13 +148,6 @@ const rejectedRegistration = new ApiRequestError({
   operation: "yield-transaction-external",
 } as never);
 
-type ReconciliationSnapshot =
-  ExternalRequests["Service"]["state"] extends SubscriptionRef.SubscriptionRef<
-    infer A
-  >
-    ? A
-    : never;
-
 /** Answers `awaitOutcome` once the test settles the request. */
 const makeExternalRequests = Effect.fn("test.makeExternalRequests")(
   function* () {
@@ -171,10 +164,7 @@ const makeExternalRequests = Effect.fn("test.makeExternalRequests")(
           Effect.andThen(Deferred.await(outcome))
         ),
       refresh: Deferred.succeed(refreshed, undefined).pipe(Effect.asVoid),
-      state: yield* SubscriptionRef.make<ReconciliationSnapshot>({
-        actions: [],
-        progress: new Map(),
-      }),
+      snapshots: () => Stream.never,
     });
     return { awaited, outcome, refreshed, service } as const;
   }
@@ -673,21 +663,32 @@ describe("next step after an External Request", () => {
     })
   );
 
-  it.effect(
-    "asks for a fresh Review, never the wallet, when the payload expired while it waited",
-    () =>
+  // The test clock starts at the epoch: both expiries have passed.
+  it.effect.each([
+    {
+      name: "TRON payload's own expiry",
+      expired: {
+        unsignedTransaction: JSON.stringify({ raw_data: { expiration: 0 } }),
+      },
+    },
+    {
+      name: "calldata deadline Yield read",
+      expired: {
+        expiresAt: DateTime.makeUnsafe(0),
+        unsignedTransaction: JSON.stringify({ data: "0x219f5d17", to: "0x1" }),
+      },
+    },
+  ])(
+    "asks for a fresh Review, never the wallet, when the $name passed while it waited",
+    ({ expired }) =>
       Effect.gen(function* () {
         const requests = yield* makeExternalRequests();
-        const expired = JSON.stringify({ raw_data: { expiration: 0 } });
         const signTransaction = scriptedWallet([
           { broadcasted: false, signedTx: signedPayload },
         ]);
         const { machine } = yield* startWorkflow({
           externalRequests: requests.service,
-          key: input([
-            confirmedExternally,
-            transaction("tx-2", 1, { unsignedTransaction: expired }),
-          ]),
+          key: input([confirmedExternally, transaction("tx-2", 1, expired)]),
           signTransaction,
           yieldResources: {
             getActivityAction: () =>
@@ -695,7 +696,7 @@ describe("next step after an External Request", () => {
                 Option.some(
                   readAction([
                     confirmedExternally,
-                    transaction("tx-2", 1, { unsignedTransaction: expired }),
+                    transaction("tx-2", 1, expired),
                   ])
                 )
               ),

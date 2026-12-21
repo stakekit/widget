@@ -86,11 +86,6 @@ export class ExternalProvider {
     });
   }
 
-  /** Whether the live host wallet can follow External Transaction Requests. */
-  canTrackExternalRequests(): boolean {
-    return hasTransactionStatusLookup(this.variantProvider.current.provider);
-  }
-
   /**
    * The live host wallet's status of an External Transaction Request. A
    * rejection or an invalid answer is an error, never an outcome.
@@ -208,11 +203,23 @@ export class ExternalProvider {
   }
 }
 
-const hasTransactionStatusLookup = (
-  provider: ExternalProviderSnapshot["provider"]
-): provider is ExternalProviderSnapshot["provider"] &
-  Required<Pick<SKWallet, "getTransactionStatus">> =>
+const hasTransactionStatusLookup = <
+  P extends Pick<SKWallet, "getTransactionStatus">,
+>(
+  provider: P
+): provider is P & Required<Pick<SKWallet, "getTransactionStatus">> =>
   typeof provider.getTransactionStatus === "function";
+
+/**
+ * Whether the host wallet, as configured now, can follow External
+ * Transaction Requests (`getTransactionStatus`): the one gate for the
+ * reconciliation, the Layouts' banner and the Steps notice.
+ */
+export const canTrackExternalRequests = <
+  H extends Readonly<{ provider: Pick<SKWallet, "getTransactionStatus"> }>,
+>(
+  host: H | undefined
+): host is H => host !== undefined && hasTransactionStatusLookup(host.provider);
 
 const hasZamaPermitSigner = (
   provider: ExternalProviderSnapshot["provider"]

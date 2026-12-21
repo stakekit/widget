@@ -13,6 +13,7 @@ import { PendingActionsCount } from "../../features/portfolio/pages.ts";
 import type { WidgetInstanceShare } from "../../features/widget-instance/index.ts";
 import { CompactTabs } from "../../features/widget-shell/pages.ts";
 import { MountAnimatedPage } from "../../features/widget-shell/views.ts";
+import { canTrackExternalRequests } from "../../services/wallet/external-provider.ts";
 import {
   ActivityActionPage,
   ActivityPage,
@@ -115,8 +116,7 @@ export const drawCompactPage = (
           },
         }),
         // Only a host wallet that tracks its requests has any.
-        typeof configuration.externalProviders?.provider
-          .getTransactionStatus === "function" &&
+        canTrackExternalRequests(configuration.externalProviders) &&
           ExternalRequestsBanner(h, {
             key: "external-requests",
             props: { onActivity: shownTab === "activity" },

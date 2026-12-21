@@ -36,7 +36,7 @@ export type ApiRecordedSource = TransactionWorkflowTransactionFor<
 type YieldSource = TransactionWorkflowTransactionFor<"Yield">["source"];
 
 /** A failed registration retries only while its failure is transient. */
-export const retryTransientRegistration = <
+const retryTransientRegistration = <
   A,
   E extends Parameters<typeof isTransientApiFailure>[0],
 >(
@@ -47,6 +47,19 @@ export const retryTransientRegistration = <
       schedule: Schedule.exponential(registrationBackoff),
       times: registrationRetries,
       while: isTransientApiFailure,
+    })
+  );
+
+export const registerPendingRequest = (
+  operations: YieldOperations["Service"],
+  source: YieldSource,
+  externalId: string
+) =>
+  retryTransientRegistration(
+    operations.reportExternalTransaction({
+      transactionId: source.transaction.id,
+      externalId,
+      status: "PENDING",
     })
   );
 
@@ -130,13 +143,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
       transactionId: source.transaction.id,
     };
 
-    return retryTransientRegistration(
-      yieldOperations.reportExternalTransaction({
-        externalId,
-        status: "PENDING",
-        transactionId: source.transaction.id,
-      })
-    ).pipe(
+    return registerPendingRequest(yieldOperations, source, externalId).pipe(
       Effect.matchEffect({
         onFailure: (cause) =>
           Effect.logWarning("Held External Request was not registered").pipe(

@@ -23,6 +23,7 @@ import {
 } from "../queries/earn-token-catalog/earn-token-catalog.ts";
 import { GasTokenBalances } from "../queries/gas-token-balances/gas-token-balances.ts";
 import { InFlightCancels } from "../queries/in-flight-cancels/in-flight-cancels.ts";
+import { PendingExternalRequests } from "../queries/pending-external-requests/pending-external-requests.ts";
 import { ProjectCampaigns } from "../queries/project-campaigns/project-campaigns.ts";
 import {
   RevealedHandles,
@@ -222,6 +223,7 @@ export const walletLayer = (() => {
     evmRpc,
     zama,
     requests,
+    PendingExternalRequests.layer.pipe(Layer.provide(requests)),
     WalletChainSelection.layer.pipe(Layer.provide(wallet)),
     workflows,
     TransactionExecutions.layer.pipe(Layer.provide(workflows))

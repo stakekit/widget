@@ -70,7 +70,6 @@ import {
 } from "../model/activity-days.ts";
 import {
   type ExternalProgressById,
-  type ExternalRequestsSnapshot,
   noExternalProgress,
   pendingExternalActions,
 } from "../model/external-requests.ts";
@@ -113,8 +112,9 @@ import {
   walletScope,
 } from "./activity-source.ts";
 import {
-  ExternalRequestsSnapshotSchema,
-  externalRequestsSubscription,
+  pendingExternalOf,
+  pendingExternalQuery,
+  type PendingExternalResult,
 } from "./external-requests-source.ts";
 
 /** The routes the Activity list leads to. */
@@ -174,7 +174,6 @@ export class PrefetchFeeds extends Command.Service<PrefetchFeeds>()(
 
 export const ActivityPageMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
-  ChangedExternalRequests: { snapshot: ExternalRequestsSnapshotSchema },
   SelectedFilter: { filter: ActivityFilterShare },
   ChangedFeed: {},
   ChangedListHold: { key: Schema.String, holding: Schema.Boolean },
@@ -231,8 +230,6 @@ export const ActivityPageNoDeps = Html.component({
     heldList: Schema.NullOr(Schema.String),
     /** The presentation clock; null until it first ticked. */
     now: Schema.NullOr(Schema.DateTimeUtc),
-    /** The wallet's External Requests; null until first read. */
-    external: Schema.NullOr(ExternalRequestsSnapshotSchema),
   }),
   message: ActivityPageMessage,
   events: ActivityPageEvents,
@@ -243,6 +240,9 @@ export const ActivityPageNoDeps = Html.component({
   },
   queries: {
     ...feedQueries,
+    external: pendingExternalQuery(({ reads }: SourceReads) =>
+      walletScope(reads.wallet)
+    ),
     categoryCounts: {
       ...feedQueries.categoryCounts,
       onChange: () => Msg.ChangedCounts(),
@@ -270,10 +270,13 @@ export const ActivityPageNoDeps = Html.component({
         queries,
       }: Readonly<{
         model: PageState;
-        queries: Readonly<{ feed: FeedResult }>;
+        queries: Readonly<{
+          feed: FeedResult;
+          external: PendingExternalResult;
+        }>;
       }>) => [
         ...feedEntries(queries.feed),
-        ...pendingOf(model).map((action) => ({
+        ...pendingOf({ queries }, model).map((action) => ({
           _tag: "yield" as const,
           action,
         })),
@@ -282,11 +285,9 @@ export const ActivityPageNoDeps = Html.component({
     ),
   },
 }).make({
-  init: () => ({ now: null, heldList: null, external: null }),
+  init: () => ({ now: null, heldList: null }),
   update: {
     Ticked: ($, { now }) => $.evolve({ now }),
-    ChangedExternalRequests: ($, { snapshot }) =>
-      $.evolve({ external: snapshot }),
     SelectedFilter: ($, { filter }) =>
       $.send(ActivityFilterKey, SelectedActivityFilter.make({ filter })),
     ChangedListHold: ($, { key, holding }) => {
@@ -381,9 +382,6 @@ export const ActivityPageNoDeps = Html.component({
   },
   subscriptions: ({ queries }) => [
     trackPage("Activity"),
-    externalRequestsSubscription((snapshot) =>
-      Msg.ChangedExternalRequests({ snapshot })
-    ),
     Subscription.make("clock", clockInterval, (interval) =>
       Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
         Stream.map((now) => Msg.Ticked({ now }))
@@ -461,7 +459,9 @@ export const ActivityPageNoDeps = Html.component({
         case "ready":
           return readyList(h, view, {
             configuration,
-            externalProgress: model.external?.progress ?? noExternalProgress,
+            externalProgress:
+              pendingExternalOf(h.queries.external)?.progress ??
+              noExternalProgress,
             locale,
             now: model.now,
             t,
@@ -497,20 +497,26 @@ export const ActivityPageNoDeps = Html.component({
 type PageInput = SourceReads &
   Readonly<{
     reads: Readonly<{ filter: ActivityFilter }>;
-    queries: FeedQueryResults & EnrichmentResults;
+    queries: FeedQueryResults &
+      EnrichmentResults &
+      Readonly<{ external: PendingExternalResult }>;
   }>;
 
-/** What the page holds of the wallet's External Requests and the clock. */
-type PageState = Readonly<{
-  external: ExternalRequestsSnapshot | null;
-  now: DateTime.Utc | null;
-}>;
+/** The presentation clock the page holds. */
+type PageState = Readonly<{ now: DateTime.Utc | null }>;
 
 /** The actions the Pending filter lists. */
-const pendingOf = ({ external, now }: PageState) =>
-  external === null || now === null
+const pendingOf = (
+  {
+    queries,
+  }: Readonly<{ queries: Readonly<{ external: PendingExternalResult }> }>,
+  { now }: PageState
+) => {
+  const external = pendingExternalOf(queries.external);
+  return external === null || now === null
     ? []
     : pendingExternalActions(external, now);
+};
 
 /** The chips, with Pending while External Requests are pending or ready. */
 const shownFilterOptions = ({ queries }: PageInput, state: PageState) =>
@@ -518,7 +524,7 @@ const shownFilterOptions = ({ queries }: PageInput, state: PageState) =>
     withPendingFilterOption({
       allCount: Option.getOrElse(AsyncResult.value(queries.allCount), () => 0),
       options,
-      pendingCount: pendingOf(state).length,
+      pendingCount: pendingOf({ queries }, state).length,
     })
   );
 
@@ -543,7 +549,7 @@ const pendingRows = (
   const scope = walletScope(input.reads.wallet);
   if (scope === null) return [];
   const rows: Array<ActivityActionItem> = [];
-  for (const action of pendingOf(state)) {
+  for (const action of pendingOf(input, state)) {
     const row = enrichedEntry({ _tag: "yield", action }, scope, input.queries);
     if (row === null) return null;
     rows.push(row);

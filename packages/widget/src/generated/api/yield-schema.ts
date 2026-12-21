@@ -2134,6 +2134,7 @@ export type TransactionDto = {
   readonly isMessage?: boolean;
   readonly externalId?: string;
   readonly externalStatus?: ExternalTransactionStatus;
+  readonly expiresAt?: string;
 };
 export const TransactionDto = Schema.Struct({
   id: Schema.String.annotate({
@@ -2442,6 +2443,14 @@ export const TransactionDto = Schema.Struct({
       description:
         "Outcome of the External Transaction Request, tracked separately from the chain status. PENDING until the host broadcasts (BROADCASTED) or definitively rejects, cancels, expires or fails the request. Present only with externalId.",
       examples: ["PENDING"],
+    })
+  ),
+  expiresAt: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "When unsignedTransaction stops being executable: the deadline its contract call carries. After it, sign nothing; create a new action instead. Present only when the payload states a deadline Yield knows.",
+      examples: ["2026-01-01T12:20:00.000Z"],
+      format: "date-time",
     })
   ),
 }).annotate({ identifier: "TransactionDto" });

@@ -55,10 +55,7 @@ import {
   type ActivityHistoryEntry,
   ActivityTarget,
 } from "../model/activity-action.ts";
-import {
-  type ExternalRequestsSnapshot,
-  noExternalProgress,
-} from "../model/external-requests.ts";
+import { noExternalProgress } from "../model/external-requests.ts";
 import type { ActivityFilter } from "../model/filters.ts";
 import { resolveActivityPageFilter } from "../model/page-view.ts";
 import { ActivityFilterKey } from "./activity-filter-key.ts";
@@ -76,8 +73,8 @@ import {
   type SourceReads,
 } from "./activity-source.ts";
 import {
-  ExternalRequestsSnapshotSchema,
-  externalRequestsSubscription,
+  pendingExternalOf,
+  pendingExternalQuery,
 } from "./external-requests-source.ts";
 import { Receipt } from "./receipt.ts";
 
@@ -112,7 +109,6 @@ export class OpenExplorer extends Command.Service<OpenExplorer>()(
 
 export const ActionPageMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
-  ChangedExternalRequests: { snapshot: ExternalRequestsSnapshotSchema },
   ToggledErrorDetails: { id: Schema.String, open: Schema.Boolean },
   PressedExplorer: { url: Schema.String },
   PressedRequestLink: { url: Schema.String },
@@ -155,20 +151,15 @@ const feedRowOf = (target: ActivityTarget, feed: FeedResult) =>
   ) ?? null;
 
 /**
- * The action as its page reads it: as ExternalRequests last reconciled it,
- * else its feed row, else what reading it on its own found. Null while it
- * loads, or when the wallet has no such action.
+ * The action as its page reads it: its feed row, else what reading it on
+ * its own found. Null while it loads, or when the wallet has no such action.
+ * External Requests only add the host's progress: a reconciled outcome
+ * reaches these reads through their invalidation.
  */
 const entryOf = (
   target: ActivityTarget,
-  queries: ActionQueries,
-  external: ExternalRequestsSnapshot | null
+  queries: ActionQueries
 ): ActivityHistoryEntry | null => {
-  const tracked =
-    target._tag === "yield"
-      ? external?.actions.find(({ id }) => id === target.actionId)
-      : undefined;
-  if (tracked !== undefined) return { _tag: "yield", action: tracked };
   const row = feedRowOf(target, queries.feed);
   if (row !== null) return row;
   if (target._tag === "yield") {
@@ -182,10 +173,9 @@ const entryOf = (
 const itemOf = (
   target: ActivityTarget,
   owner: WalletScopeKey | null,
-  queries: ActionQueries & EnrichmentResults,
-  external: ExternalRequestsSnapshot | null
+  queries: ActionQueries & EnrichmentResults
 ): ActivityActionItem | null => {
-  const entry = entryOf(target, queries, external);
+  const entry = entryOf(target, queries);
   return entry === null || owner === null
     ? null
     : enrichedEntry(entry, owner, queries);
@@ -257,8 +247,6 @@ export const ActivityActionPageNoDeps = Html.component({
     continued: Schema.Boolean,
     /** The transactions whose raw error shows. */
     openErrors: Schema.Array(Schema.String),
-    /** The wallet's External Requests; null until first read. */
-    external: Schema.NullOr(ExternalRequestsSnapshotSchema),
   }),
   message: ActionPageMessage,
   reads: {
@@ -268,6 +256,7 @@ export const ActivityActionPageNoDeps = Html.component({
   },
   queries: {
     ...feedQueries,
+    external: pendingExternalQuery(({ props }: ActionInput) => props.owner),
     // The feed Activity shows, from the cache when the page opened from it.
     feed: feedQuery(
       (
@@ -314,15 +303,13 @@ export const ActivityActionPageNoDeps = Html.component({
     },
     ...enrichmentQueries(
       ({
-        model,
         props,
         queries,
       }: Readonly<{
-        model: Readonly<{ external: ExternalRequestsSnapshot | null }>;
         props: Readonly<{ target: ActivityTarget }>;
         queries: ActionQueries;
       }>) => {
-        const entry = entryOf(props.target, queries, model.external);
+        const entry = entryOf(props.target, queries);
         return entry === null ? [] : [entry];
       }
     ),
@@ -332,7 +319,7 @@ export const ActivityActionPageNoDeps = Html.component({
   children: ({ model, props, queries }) => {
     const { route } = props;
     const continuation = continuationOf(
-      itemOf(props.target, props.owner, queries, model.external),
+      itemOf(props.target, props.owner, queries),
       model.now
     );
     return {
@@ -356,7 +343,6 @@ export const ActivityActionPageNoDeps = Html.component({
     now: null,
     continued: $.props.route?._tag === "ActivityActionSteps",
     openErrors: [],
-    external: null,
   }),
   onPropsChange: (props, previous) =>
     props.route?._tag === "ActivityActionSteps" &&
@@ -365,8 +351,6 @@ export const ActivityActionPageNoDeps = Html.component({
       : undefined,
   update: {
     Ticked: ($, { now }) => $.evolve({ now }),
-    ChangedExternalRequests: ($, { snapshot }) =>
-      $.evolve({ external: snapshot }),
     ToggledErrorDetails: ($, { id, open }) =>
       $.evolve({
         openErrors: open
@@ -411,12 +395,9 @@ export const ActivityActionPageNoDeps = Html.component({
     },
   },
   subscriptions: ({ model, props, queries }) => {
-    const entry = entryOf(props.target, queries, model.external);
+    const entry = entryOf(props.target, queries);
     const selectedByDefault = props.selectedByDefault === true;
     return [
-      externalRequestsSubscription((snapshot) =>
-        Msg.ChangedExternalRequests({ snapshot })
-      ),
       Subscription.make("clock", clockInterval, (interval) =>
         Stream.fromEffectSchedule(DateTime.now, Schedule.spaced(interval)).pipe(
           Stream.map((now) => Msg.Ticked({ now }))
@@ -429,7 +410,7 @@ export const ActivityActionPageNoDeps = Html.component({
         trackPage(reviewPageByIntent[entry.action.intent]),
       selectedByDefault &&
         continuationOf(
-          itemOf(props.target, props.owner, queries, model.external),
+          itemOf(props.target, props.owner, queries),
           model.now
         ) !== null &&
         Subscription.make("continue", props.target.actionId, () =>
@@ -449,12 +430,13 @@ export const ActivityActionPageNoDeps = Html.component({
       return h.children.flow() ?? PageContainer(h);
     }
 
-    const entry = entryOf(target, h.queries, model.external);
-    const item = itemOf(target, owner, h.queries, model.external);
+    const entry = entryOf(target, h.queries);
+    const item = itemOf(target, owner, h.queries);
     const receipt = () => {
       if (item === null || model.now === null) return null;
       const view = projectActivityActionDetails({
-        externalProgress: model.external?.progress ?? noExternalProgress,
+        externalProgress:
+          pendingExternalOf(h.queries.external)?.progress ?? noExternalProgress,
         item,
         locale,
         presentationTime: {
