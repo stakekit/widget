@@ -543,6 +543,42 @@ describe("ActivityHistory", () => {
 });
 
 describe("ActivityCount", () => {
+  it.effect(
+    "keeps external cancellations in the opted-in history and tally only",
+    () => {
+      const canceled = yieldApiActionFixture({
+        id: "external-cancellation",
+        status: "CANCELED",
+        yieldId,
+      });
+      const listActivity: ListActivity = (request) => {
+        const items =
+          request.includeExternalCancellations === true ? [canceled] : [];
+        return Effect.succeed({
+          items,
+          limit: request.limit ?? 1,
+          offset: 0,
+          total: items.length,
+        });
+      };
+      return Effect.gen(function* () {
+        const ordinary = feed({ includeBorrow: false });
+        const optedIn = activityHistoryArgs({
+          ...ordinary,
+          scope,
+          includeExternalCancellations: true,
+        });
+        expect(yield* ActivityCount.get(ordinary)).toBe(0);
+        expect(yield* ActivityCount.get(optedIn)).toBe(1);
+        expect(yield* ActivityHistory.get(optedIn)).toMatchObject([
+          { actions: [{ action: canceled }] },
+        ]);
+        expect(yield* ActivityHistory.get(ordinary)).toMatchObject([
+          { actions: [] },
+        ]);
+      }).pipe(provideActivity({ listActivity }));
+    }
+  );
   it.effect("loads a bounded count without collecting history", () => {
     const listActivity = vi.fn<ListActivity>((request) =>
       Effect.succeed({

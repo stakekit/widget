@@ -18,6 +18,7 @@ import {
 import {
   makeTransactionSignError,
   type TransactionSignFailureReason,
+  TransactionWorkflowInvariantError,
 } from "../transaction-workflow-model.ts";
 import {
   getCurrentTransactionWorkflowTransactionFor,
@@ -107,12 +108,10 @@ export const settleExternalRequest = (
 
 /**
  * Awaits the host's answer to a registered External Request through the
- * shared reconciliation, reporting its progress meanwhile. Without it, as in
- * a runtime that tracks no requests, nothing answers: the request stays
- * awaited, and it resumes from Activity.
+ * shared reconciliation, reporting its progress meanwhile.
  */
 export const makeAwaitExternalOutcome = Effect.gen(function* () {
-  const externalRequests = yield* Effect.serviceOption(ExternalRequests);
+  const requests = yield* ExternalRequests;
 
   return (
     context: TransactionWorkflowContext,
@@ -123,35 +122,42 @@ export const makeAwaitExternalOutcome = Effect.gen(function* () {
       "Yield"
     );
     const external = current?.meta.external;
-    if (!current || !external?.registered) return Effect.never;
-    return Option.match(externalRequests, {
-      onNone: () => Effect.never,
-      onSome: (requests) =>
-        requests.awaitOutcome(
-          current.source.transaction.id,
-          external.id,
-          onProgress
-        ),
-    });
+    if (!current || !external?.registered) {
+      return Effect.die(
+        new TransactionWorkflowInvariantError({
+          message: "Only a registered External Request can be awaited.",
+          workflowId: getTransactionWorkflowId(context.domain),
+        })
+      );
+    }
+    return requests.awaitOutcome(
+      current.source.transaction.id,
+      external.id,
+      onProgress
+    );
   };
 });
 
 /**
- * Before the next step of an action an External Request executed is signed,
- * its action is read again: that step may have waited days for approvals.
+ * Read the action again before continuing or advancing in an opted-in
+ * wallet. Even after an immediate result another session may have registered
+ * the next step. A known External Request always requires this check.
  * It is signed only while Yield still offers it, with the same payload, to
  * the same wallet; a request another session registered for it is awaited
  * instead.
  * A read that fails only stops this attempt: retrying reads again.
  */
 export const makeCheckNextStep = Effect.gen(function* () {
-  const resources = yield* Effect.serviceOption(YieldResourceSource);
+  const resources = yield* YieldResourceSource;
+  const requests = yield* ExternalRequests;
 
   return Effect.fn("TransactionWorkflow.checkNextStep")(function* ({
     context,
+    continuation,
     expectedOwner,
   }: {
     readonly context: TransactionWorkflowContext;
+    readonly continuation: boolean;
     readonly expectedOwner: WalletScopeOwner;
   }) {
     const current = getCurrentTransactionWorkflowTransactionFor(
@@ -160,42 +166,37 @@ export const makeCheckNextStep = Effect.gen(function* () {
     );
     const actionMeta =
       context.domain._tag === "Yield" ? context.domain.actionMeta : null;
-    const external = findTransaction(
-      context,
-      ({ meta, source }) =>
-        meta.external !== null ||
-        (source._tag === "Yield" && source.transaction.externalId != null)
-    );
-    if (!current || !actionMeta || !external) {
+    if (!current || !actionMeta) return { _tag: "Sign" } as const;
+    const transaction = current.source.transaction;
+    const batch = getCurrentTransactionWorkflowBatch(context);
+    const index = context.currentTransactionIndex ?? 0;
+    // Neither Direct conversion nor the preceding action of an instant exit
+    // makes the first transaction of a freshly prepared action a next step.
+    const advancing =
+      index !== context.finalize?.position &&
+      batch?.transactions[index - 1]?.source._tag === "Yield";
+    if (
+      !findTransaction(context, ({ meta }) => meta.external !== null) &&
+      (transaction.isMessage ||
+        !(continuation || advancing) ||
+        !(yield* requests.enabled))
+    ) {
       return { _tag: "Sign" } as const;
     }
-    const transaction = current.source.transaction;
     const fail = (reason: TransactionSignFailureReason) =>
       makeTransactionSignError({
-        batchId: getCurrentTransactionWorkflowBatch(context)?.id ?? "unknown",
+        batchId: batch?.id ?? "unknown",
         network: transaction.network,
         reason,
         transactionId: transaction.id,
         workflowId: getTransactionWorkflowId(context.domain),
       });
 
-    const read = yield* Option.match(resources, {
-      onNone: () =>
-        Effect.fail(
-          fail({
-            _tag: "NextStepUnavailable",
-            cause: "No Yield resource source is available.",
-          })
-        ),
-      onSome: (source) =>
-        source
-          .getActivityAction(actionMeta.actionId)
-          .pipe(
-            Effect.mapError((cause) =>
-              fail({ _tag: "NextStepUnavailable", cause })
-            )
-          ),
-    });
+    const read = yield* resources
+      .getActivityAction(actionMeta.actionId)
+      .pipe(
+        Effect.mapError((cause) => fail({ _tag: "NextStepUnavailable", cause }))
+      );
     const invalid = fail({ _tag: "NextStepInvalid" });
     if (Option.isNone(read)) return yield* invalid;
     const action = read.value;

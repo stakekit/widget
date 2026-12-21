@@ -26,6 +26,7 @@ import { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
 import { ActionId as BorrowActionId } from "../../../domain/borrow/ids.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import { getConfidentialSettlement } from "../../../domain/earn/confidential.ts";
 import { ActionId } from "../../../domain/identity/identifiers.ts";
 import {
@@ -81,6 +82,8 @@ import {
 } from "../model/filters.ts";
 import {
   needsNextOtherPage,
+  type ActivityActionsResult,
+  type ActivityFilterOptionsResult,
   type ActivityPageView,
   projectActivityPageView,
   resolveActivityPageFilter,
@@ -291,25 +294,27 @@ export const ActivityPageNoDeps = Html.component({
     SelectedFilter: ($, { filter }) =>
       $.send(ActivityFilterKey, SelectedActivityFilter.make({ filter })),
     ChangedListHold: ($, { key, holding }) => {
-      if (key !== listKey($, $.model)) return $.model;
+      const page = pageProjection($, $.model);
+      if (key !== page.listKey) return $.model;
       const next = $.evolve({ heldList: holding ? key : null });
       return holding
         ? next
         : next.emit(
             ActivityPageEvents.Listed({
-              newest: newestOf(pageView($, $.model)),
+              newest: newestOf(pageView($, page)),
             })
           );
     },
     // Other finds its actions in the All feed, which the API can't filter
     // for them, so it reads the feed's next page until it found them all.
     ChangedFeed: ($) => {
+      const page = pageProjection($, $.model);
       // Where it selects its newest action, its parent shows its details.
       const listed = (() => {
         if (!$.props.selectsNewest) return $;
-        const view = pageView($, $.model);
+        const view = pageView($, page);
         const held =
-          $.model.heldList === listKey($, $.model) &&
+          $.model.heldList === page.listKey &&
           view.status !== "failed" &&
           view.status !== "connect-wallet";
         const next =
@@ -318,21 +323,12 @@ export const ActivityPageNoDeps = Html.component({
           ActivityPageEvents.Listed({ newest: held ? null : newestOf(view) })
         );
       })();
-      return needsNextOtherPage({
-        actionsResult: enrichedFeed(
-          $.queries.feed,
-          walletScope($.reads.wallet),
-          $.queries
-        ),
-        filterOptionsResult: filterOptionsOf($.queries),
-        selectedFilter: shownFilter($, $.model),
-      })
-        ? listed.loadMore("feed")
-        : listed;
+      return needsNextOtherPage(page) ? listed.loadMore("feed") : listed;
     },
     ChangedCounts: ($) => {
       const scope = walletScope($.reads.wallet);
-      const { borrowEnabled } = $.reads.instance.configuration;
+      const { borrowEnabled, externalProviders } =
+        $.reads.instance.configuration;
       const options = AsyncResult.getOrElse(
         filterOptionsOf($.queries),
         () => []
@@ -341,7 +337,8 @@ export const ActivityPageNoDeps = Html.component({
         const args = feedArgs(
           scope,
           getActivityFeedFilter(filter),
-          borrowEnabled
+          borrowEnabled,
+          externalProviders
         );
         return args === undefined ? [] : [args];
       });
@@ -362,7 +359,7 @@ export const ActivityPageNoDeps = Html.component({
         )
       ),
     PressedLoadMore: ($) => {
-      const view = pageView($, $.model);
+      const view = pageView($, pageProjection($, $.model));
       return view.status === "ready" &&
         (view.pagination.status === "idle" ||
           view.pagination.status === "load-more-failed")
@@ -397,7 +394,8 @@ export const ActivityPageNoDeps = Html.component({
   view: (h, model) => {
     const { configuration, translator } = h.reads.instance;
     const { t, language: locale } = translator;
-    const view = pageView(h, model);
+    const page = pageProjection(h, model);
+    const view = pageView(h, page);
     // The wallet to connect and a feed that failed show at once, past the
     // loading region and its pacing.
     if (view.status === "connect-wallet") {
@@ -428,15 +426,12 @@ export const ActivityPageNoDeps = Html.component({
           )
       );
     }
-    const selectedFilter = shownFilter(h, model);
+    const { selectedFilter, filterOptionsResult } = page;
     // The chips the counts read so far stay while a filter's feed loads
     // under them.
     const filterOptions: ReadonlyArray<ActivityFilterOption> =
       view.status === "loading"
-        ? Option.getOrElse(
-            AsyncResult.value(shownFilterOptions(h, model)),
-            () => []
-          )
+        ? Option.getOrElse(AsyncResult.value(filterOptionsResult), () => [])
         : [];
     const content = () => {
       switch (view.status) {
@@ -479,7 +474,7 @@ export const ActivityPageNoDeps = Html.component({
       LoadingRegion(h, {
         // One region per wallet and filter: another wallet's or filter's
         // feed loads afresh rather than in place of the one shown.
-        key: listKey(h, model),
+        key: page.listKey,
         ...(h.props.selectsNewest ? { onHoldChange: Msg.ChangedListHold } : {}),
         loading: view.status === "connecting" || view.status === "loading",
         fill: true,
@@ -518,25 +513,43 @@ const pendingOf = (
     : pendingExternalActions(external, now);
 };
 
-/** The chips, with Pending while External Requests are pending or ready. */
-const shownFilterOptions = ({ queries }: PageInput, state: PageState) =>
-  AsyncResult.map(filterOptionsOf(queries), (options) =>
-    withPendingFilterOption({
-      allCount: Option.getOrElse(AsyncResult.value(queries.allCount), () => 0),
-      options,
-      pendingCount: pendingOf({ queries }, state).length,
-    })
+type PageProjection = Readonly<{
+  actionsResult: ActivityActionsResult<unknown>;
+  filterOptionsResult: ActivityFilterOptionsResult<unknown>;
+  listKey: string;
+  pending: ReadonlyArray<YieldAction>;
+  selectedFilter: ActivityFilter;
+}>;
+
+/** The key, chips and rows share the same pending actions and resolved filter. */
+const pageProjection = (input: PageInput, state: PageState): PageProjection => {
+  const { queries, reads } = input;
+  const scope = walletScope(reads.wallet);
+  const pending = pendingOf(input, state);
+  const filterOptionsResult = AsyncResult.map(
+    filterOptionsOf(queries),
+    (options) =>
+      withPendingFilterOption({
+        allCount: Option.getOrElse(
+          AsyncResult.value(queries.allCount),
+          () => 0
+        ),
+        options,
+        pendingCount: pending.length,
+      })
   );
-
-/** The filter the page shows: the shell's, while its chip shows. */
-const shownFilter = (input: PageInput, state: PageState) =>
-  resolveActivityPageFilter({
-    filterOptionsResult: shownFilterOptions(input, state),
-    selectedFilter: input.reads.filter,
+  const selectedFilter = resolveActivityPageFilter({
+    filterOptionsResult,
+    selectedFilter: reads.filter,
   });
-
-const listKey = (input: PageInput, state: PageState) =>
-  `activity-list:${walletScopeOwnerId(walletScope(input.reads.wallet))}:${shownFilter(input, state)}`;
+  return {
+    actionsResult: enrichedFeed(queries.feed, scope, queries),
+    filterOptionsResult,
+    listKey: `activity-list:${walletScopeOwnerId(scope)}:${selectedFilter}`,
+    pending,
+    selectedFilter,
+  };
+};
 
 /**
  * The Pending filter's rows, once the facts they need are known; null
@@ -544,12 +557,12 @@ const listKey = (input: PageInput, state: PageState) =>
  */
 const pendingRows = (
   input: PageInput,
-  state: PageState
+  pending: ReadonlyArray<YieldAction>
 ): ReadonlyArray<ActivityActionItem> | null => {
   const scope = walletScope(input.reads.wallet);
   if (scope === null) return [];
   const rows: Array<ActivityActionItem> = [];
-  for (const action of pendingOf(input, state)) {
+  for (const action of pending) {
     const row = enrichedEntry({ _tag: "yield", action }, scope, input.queries);
     if (row === null) return null;
     rows.push(row);
@@ -558,18 +571,21 @@ const pendingRows = (
 };
 
 /** What the page shows, from its reads and queries. */
-const pageView = (input: PageInput, state: PageState): ActivityPageView => {
+const pageView = (
+  input: PageInput,
+  {
+    actionsResult,
+    filterOptionsResult,
+    pending,
+    selectedFilter,
+  }: PageProjection
+): ActivityPageView => {
   const { wallet } = input.reads;
-  const selectedFilter = shownFilter(input, state);
   return projectActivityPageView({
-    actionsResult: enrichedFeed(
-      input.queries.feed,
-      walletScope(wallet),
-      input.queries
-    ),
-    filterOptionsResult: shownFilterOptions(input, state),
+    actionsResult,
+    filterOptionsResult,
     pendingActions:
-      selectedFilter === "pending" ? pendingRows(input, state) : null,
+      selectedFilter === "pending" ? pendingRows(input, pending) : null,
     selectedFilter,
     walletStatus: resolveActivityPageWalletStatus({
       connectionStatus: wallet.connection.status,

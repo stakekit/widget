@@ -156,8 +156,11 @@ export const getYieldTransactionStepsView = (
   }
   return {
     numbered: preparation === null,
-    // Only a confirmed API leg lets Activity continue the action.
-    resumable: transactions.some(({ done, kind }) => kind === "Yield" && done),
+    // A previous confirmation cannot recover a request Yield hasn't saved.
+    resumable:
+      transactions.find(({ external }) => external !== null)?.external
+        ?.registered ??
+      transactions.some(({ done, kind }) => kind === "Yield" && done),
     txStates,
     yieldId,
   } as const;

@@ -743,7 +743,12 @@ export const YieldFlowNoDeps = flow.component(
             notice:
               state.phase === "awaiting"
                 ? null
-                : PendingApprovalsNotice(h, { translator, configuration }),
+                : PendingApprovalsNotice(h, {
+                    translator,
+                    configuration,
+                    acceptsExternalRequest:
+                      state.current?.acceptsExternalRequest === true,
+                  }),
             rows: stepsRows(t, steps),
             numbered: steps.numbered,
             execution: state,

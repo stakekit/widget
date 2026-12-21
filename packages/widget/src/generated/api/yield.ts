@@ -708,7 +708,7 @@ export type ExternalTransactionStatus =
   | "EXPIRED";
 export type ReportExternalTransactionDto = {
   readonly externalId: string;
-  readonly status: ExternalTransactionStatus;
+  readonly status: "PENDING" | "CANCELLED" | "REJECTED" | "FAILED" | "EXPIRED";
 };
 export type TransactionDto = {
   readonly id: string;
@@ -2950,6 +2950,7 @@ export type ActionsControllerGetActionsParams = {
     | "ton-testnet"
     | "hyperliquid";
   readonly pendingExternal?: boolean;
+  readonly includeExternalCancellations?: boolean;
 };
 export type ActionsControllerGetActions200 = {
   readonly total: number;
@@ -3831,6 +3832,9 @@ export const make = <E, R>(
           yieldTypes: options.params["yieldTypes"] as any,
           network: options.params["network"] as any,
           pendingExternal: options.params["pendingExternal"] as any,
+          includeExternalCancellations: options.params[
+            "includeExternalCancellations"
+          ] as any,
         }),
         onRequest(options.config)(["2xx"], {
           "400": "ActionsControllerGetActions400",
@@ -3858,7 +3862,7 @@ export const make = <E, R>(
                 "429": "ActionsControllerGetAction429",
                 "500": "ActionsControllerGetAction500",
               },
-              { binary: [], voidSuccess: [], voidError: ["404"] }
+              { binary: [], voidSuccess: [], voidError: ["404", "503"] }
             )
           )
         )
@@ -4000,7 +4004,11 @@ export const make = <E, R>(
                 "429": "TransactionsControllerSubmitTransactionHash429",
                 "500": "TransactionsControllerSubmitTransactionHash500",
               },
-              { binary: [], voidSuccess: [], voidError: ["400", "404", "412"] }
+              {
+                binary: [],
+                voidSuccess: [],
+                voidError: ["400", "404", "409", "412", "503"],
+              }
             )
           )
         )
@@ -4903,7 +4911,8 @@ export interface YieldApi<E = HttpClientError.HttpClientError, R = never> {
           "ActionsControllerGetAction500",
           ActionsControllerGetAction500
         >
-      | YieldApiError<"404", undefined>,
+      | YieldApiError<"404", undefined>
+      | YieldApiError<"503", undefined>,
       R
     >;
     <Config extends OperationConfig | undefined = undefined>(
@@ -4929,7 +4938,8 @@ export interface YieldApi<E = HttpClientError.HttpClientError, R = never> {
           "ActionsControllerGetAction500",
           ActionsControllerGetAction500
         >
-      | YieldApiError<"404", undefined>,
+      | YieldApiError<"404", undefined>
+      | YieldApiError<"503", undefined>,
       R
     >;
   };
@@ -5376,7 +5386,9 @@ export interface YieldApi<E = HttpClientError.HttpClientError, R = never> {
         >
       | YieldApiError<"400", undefined>
       | YieldApiError<"404", undefined>
-      | YieldApiError<"412", undefined>,
+      | YieldApiError<"409", undefined>
+      | YieldApiError<"412", undefined>
+      | YieldApiError<"503", undefined>,
       R
     >;
     <Config extends OperationConfig | undefined = undefined>(
@@ -5406,7 +5418,9 @@ export interface YieldApi<E = HttpClientError.HttpClientError, R = never> {
         >
       | YieldApiError<"400", undefined>
       | YieldApiError<"404", undefined>
-      | YieldApiError<"412", undefined>,
+      | YieldApiError<"409", undefined>
+      | YieldApiError<"412", undefined>
+      | YieldApiError<"503", undefined>,
       R
     >;
   };

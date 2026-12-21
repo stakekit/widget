@@ -20,7 +20,11 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities.ts";
+import {
+  isContinuableYieldAction,
+  isExternallyExecutedYieldAction,
+  isExternalRequestPending,
+} from "../../../domain/activity/action-capabilities.ts";
 import { isEthenaUsdeStaking } from "../../../domain/earn/yield.ts";
 import {
   type WalletScopeKey,
@@ -75,6 +79,7 @@ import {
 import {
   pendingExternalOf,
   pendingExternalQuery,
+  type PendingExternalResult,
 } from "./external-requests-source.ts";
 import { Receipt } from "./receipt.ts";
 
@@ -134,6 +139,7 @@ type ResultOf<Q> = AsyncResult.AsyncResult<Query.Success<Q>, Query.Error<Q>>;
 
 type ActionQueries = FeedQueryResults &
   Readonly<{
+    external: PendingExternalResult;
     yieldAction: ResultOf<typeof ActivityAction>;
     borrowAction: ResultOf<typeof BorrowActivityAction>;
   }>;
@@ -144,23 +150,69 @@ type ActionInput = SourceReads &
     reads: Readonly<{ filter: ActivityFilter }>;
   }>;
 
-/** The action's feed row, when the feed shown on Activity holds it. */
-const feedRowOf = (target: ActivityTarget, feed: FeedResult) =>
-  feedEntries(feed).find(
-    (entry) => entry._tag === target._tag && entry.action.id === target.actionId
-  ) ?? null;
+type ListedQueries = Readonly<{
+  feed: FeedResult;
+  external: PendingExternalResult;
+}>;
 
 /**
- * The action as its page reads it: its feed row, else what reading it on
- * its own found. Null while it loads, or when the wallet has no such action.
- * External Requests only add the host's progress: a reconciled outcome
- * reaches these reads through their invalidation.
+ * Discovery follows the open receipt even while its feed refreshes. A ready
+ * Solana step needs the detail read: only it checks the recent blockhash.
+ */
+const listedEntryOf = (
+  target: ActivityTarget,
+  queries: ListedQueries
+): ActivityHistoryEntry | null => {
+  const row =
+    feedEntries(queries.feed).find(
+      (entry) =>
+        entry._tag === target._tag && entry.action.id === target.actionId
+    ) ?? null;
+  if (target._tag === "borrow" || row?._tag === "borrow") return row;
+  const cached = row?.action;
+  if (
+    cached?.status === "SUCCESS" ||
+    cached?.status === "FAILED" ||
+    cached?.status === "CANCELED"
+  )
+    return row;
+  const discovered = pendingExternalOf(queries.external)?.actions.find(
+    ({ id }) => id === target.actionId
+  );
+  // A list response can also arrive after discovery. The request ID is
+  // permanent, so a snapshot missing an already registered step is older.
+  if (
+    discovered &&
+    cached?.transactions.some(
+      (step) =>
+        isExternalRequestPending(step) &&
+        !discovered.transactions.some(
+          (tx) => tx.id === step.id && tx.externalId === step.externalId
+        )
+    )
+  )
+    return row;
+  const action = discovered ?? cached;
+  if (!action) return null;
+  if (
+    action.status === "WAITING_FOR_NEXT" &&
+    action.transactions.some((tx) => tx.network === "solana") &&
+    isExternallyExecutedYieldAction(action) &&
+    !action.transactions.some(isExternalRequestPending)
+  )
+    return null;
+  return discovered === undefined ? row : { _tag: "yield", action: discovered };
+};
+
+/**
+ * The listed action or its own detail. Null while it loads, or when the
+ * wallet has no such action.
  */
 const entryOf = (
   target: ActivityTarget,
   queries: ActionQueries
 ): ActivityHistoryEntry | null => {
-  const row = feedRowOf(target, queries.feed);
+  const row = listedEntryOf(target, queries);
   if (row !== null) return row;
   if (target._tag === "yield") {
     const action = Option.getOrNull(AsyncResult.value(queries.yieldAction));
@@ -201,12 +253,12 @@ const continuationOf = (
       }
     : null;
 
-/** The owner whose action is read on its own: only when the feed doesn't hold it. */
+/** Read the action on its own when neither list can supply its receipt. */
 const ownReadOwner = ({
   props,
   queries,
-}: ActionInput & Readonly<{ queries: FeedQueryResults }>) =>
-  props.owner === null || feedRowOf(props.target, queries.feed) !== null
+}: ActionInput & Readonly<{ queries: ListedQueries }>) =>
+  props.owner === null || listedEntryOf(props.target, queries) !== null
     ? null
     : walletScopeOwnerArgs(props.owner);
 
@@ -273,7 +325,7 @@ export const ActivityActionPageNoDeps = Html.component({
     yieldAction: {
       query: ActivityAction,
       dropPrevious: true,
-      args: (input: ActionInput & Readonly<{ queries: FeedQueryResults }>) => {
+      args: (input: ActionInput & Readonly<{ queries: ListedQueries }>) => {
         const owner = ownReadOwner(input);
         const { target } = input.props;
         return owner === null || target._tag !== "yield"
@@ -289,7 +341,7 @@ export const ActivityActionPageNoDeps = Html.component({
     borrowAction: {
       query: BorrowActivityAction,
       dropPrevious: true,
-      args: (input: ActionInput & Readonly<{ queries: FeedQueryResults }>) => {
+      args: (input: ActionInput & Readonly<{ queries: ListedQueries }>) => {
         const owner = ownReadOwner(input);
         const { target } = input.props;
         return owner === null || target._tag !== "borrow"

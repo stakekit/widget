@@ -1,6 +1,7 @@
 import { Data, Effect, Result, Schema } from "effect";
 
 import {
+  ExternalRequestId,
   TransactionHash,
   WalletSignature,
 } from "../../domain/identity/identifiers.ts";
@@ -259,12 +260,6 @@ const TransactionOutcome = Schema.Union([
   HostCancelled,
   TransactionError,
 ]);
-
-/** Opaque and non-secret; Yield stores 1 to 255 characters. */
-const ExternalRequestId = Schema.String.check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(255)
-);
 
 const ExternalRequestTransactionOutcome = Schema.Union([
   ...TransactionOutcome.members,

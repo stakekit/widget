@@ -103,7 +103,12 @@ export type TransactionExecution = Readonly<{
    * Only a broadcast or confirmation in flight is timed by Steps, never one
    * awaiting a host's approvals.
    */
-  current: Readonly<{ id: string; inFlight: boolean }> | null;
+  current: Readonly<{
+    id: string;
+    inFlight: boolean;
+    /** Only a Yield transaction, never a message or Direct Transaction. */
+    acceptsExternalRequest: boolean;
+  }> | null;
   transactions: ReadonlyArray<ExecutionTransaction>;
   failure: ExecutionFailure | null;
   retryable: boolean;

@@ -31,6 +31,7 @@ export const pendingExternalQuery = <
   ownerOf: (input: I) => WalletScopeKey | null
 ) => ({
   query: PendingExternalRequests,
+  dropPrevious: true,
   args: (input: I) => {
     const owner = ownerOf(input);
     return owner === null ||

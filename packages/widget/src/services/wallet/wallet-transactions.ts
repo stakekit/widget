@@ -9,6 +9,7 @@ import type {
   YieldAction,
 } from "../../domain/earn/action-models.ts";
 import {
+  type ExternalRequestId,
   SignedTransactionPayload,
   TransactionHash,
   WalletSignature,
@@ -135,7 +136,7 @@ export type WalletSignTransactionInput = WalletSignTransactionInputFields &
  * to broadcast later. Only answered to an `externalRequest` input.
  */
 export type WalletExternalRequestResult = {
-  readonly externalId: string;
+  readonly externalId: ExternalRequestId;
 };
 
 /** What a wallet answered for a transaction; tell them apart by `externalId` and `broadcasted`. */

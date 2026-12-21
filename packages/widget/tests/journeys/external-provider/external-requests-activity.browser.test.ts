@@ -82,6 +82,14 @@ const held = yieldApiActionDtoFixture({
   ],
 });
 
+const beforeRegistration = yieldApiActionDtoFixture({
+  ...held,
+  transactions: [
+    broadcastApproval("held-approval"),
+    { ...nextStep, id: "held-stake" },
+  ],
+});
+
 /** Its first step's request broadcast; its next step waits to continue. */
 const ready = yieldApiActionDtoFixture({
   id: "ready-action",
@@ -92,41 +100,74 @@ const ready = yieldApiActionDtoFixture({
   transactions: [broadcastApproval("ready-approval"), nextStep],
 });
 
-/** The host rejected its second step's request. */
-const rejected = yieldApiActionDtoFixture({
-  id: "rejected-action",
-  address,
-  amount: "3",
-  createdAt,
-  status: "FAILED",
-  transactions: [
-    broadcastApproval("rejected-approval"),
-    yieldApiTransactionDtoFixture({
-      id: "rejected-stake",
-      createdAt,
-      stepIndex: 1,
-      status: "FAILED",
-      type: "STAKE",
-      externalId: "workspace:rejected-stake",
-      externalStatus: "REJECTED",
-    }),
-  ],
-});
+/** An unsuccessful request ends the action, but preserves its confirmed step. */
+const ended = (outcome: "REJECTED" | "CANCELLED" | "EXPIRED" | "FAILED") =>
+  yieldApiActionDtoFixture({
+    id: "rejected-action",
+    address,
+    amount: "3",
+    createdAt,
+    status: outcome === "FAILED" ? "FAILED" : "CANCELED",
+    transactions: [
+      broadcastApproval("rejected-approval"),
+      yieldApiTransactionDtoFixture({
+        id: "rejected-stake",
+        createdAt,
+        stepIndex: 1,
+        status: "FAILED",
+        type: "STAKE",
+        externalId: "workspace:rejected-stake",
+        externalStatus: outcome,
+      }),
+    ],
+  });
 
 /** Yield answers the wallet's actions, its pending External Requests included. */
 const answerActions = (
   worker: TestWorker,
-  actions: ReadonlyArray<typeof held> = [held, ready]
+  actions: ReadonlyArray<typeof held> = [held, ready],
+  discovery = actions
 ) =>
   worker.use(
-    http.get(yieldApiRoute("/v1/actions"), () =>
-      HttpResponse.json({
-        items: actions,
-        limit: 20,
-        offset: 0,
-        total: actions.length,
-      })
-    ),
+    http.get(yieldApiRoute("/v1/actions"), ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const pending = params.get("pendingExternal") === "true";
+      const statuses = params
+        .getAll("statuses")
+        .flatMap((value) => value.split(","));
+      const types = params
+        .getAll("yieldTypes")
+        .flatMap((value) => value.split(","));
+      const limit = Number(params.get("limit") ?? 20);
+      const offset = Number(params.get("offset") ?? 0);
+      const items = (pending ? discovery : actions).filter((action) => {
+        if (types.length > 0 && !types.includes("staking")) return false;
+        if (pending)
+          return action.transactions.some(
+            (tx) =>
+              tx.externalStatus === "PENDING" ||
+              (tx.externalStatus === "BROADCASTED" &&
+                action.status === "WAITING_FOR_NEXT")
+          );
+        return (
+          statuses.includes(action.status) ||
+          (params.get("includeExternalCancellations") === "true" &&
+            action.status === "CANCELED" &&
+            action.transactions.some(
+              ({ externalStatus }) =>
+                externalStatus === "REJECTED" ||
+                externalStatus === "CANCELLED" ||
+                externalStatus === "EXPIRED"
+            ))
+        );
+      });
+      return HttpResponse.json({
+        items: items.slice(offset, offset + limit),
+        limit,
+        offset,
+        total: items.length,
+      });
+    }),
     http.get(yieldApiRoute("/v1/actions/:actionId"), ({ params }) => {
       const action = actions.find(({ id }) => id === params.actionId);
       return action === undefined
@@ -204,10 +245,29 @@ describe("External Requests in Activity", () => {
     expect(sendTransaction).not.toHaveBeenCalled();
   });
 
+  it("keeps a registered step non-signable when discovery still lists it as ready", async ({
+    worker,
+  }) => {
+    answerActions(worker, [held], [beforeRegistration]);
+    const { app: mounted, sendTransaction } = mountTrackingHost();
+    const app = await mounted;
+    await app.getByRole("tab", { name: "Activity" }).click();
+    await expect.poll(() => rows(app.root).length).toBe(1);
+    rows(app.root)[0]?.click();
+    await expect
+      .element(app.getByText("Waiting for approval in your wallet"))
+      .toBeVisible();
+    await expect
+      .element(app.getByRole("button", { exact: true, name: "Continue" }))
+      .not.toBeInTheDocument();
+    expect(sendTransaction).not.toHaveBeenCalled();
+  });
+
   it("shows a held request's approvals and link, and continues the ready action's next step", async ({
     worker,
   }) => {
-    answerActions(worker);
+    // Another device registered step two since the history page was read.
+    answerActions(worker, [beforeRegistration, ready], [held, ready]);
     const { app: mounted, sendTransaction } = mountTrackingHost();
     const app = await mounted;
 
@@ -247,24 +307,103 @@ describe("External Requests in Activity", () => {
     });
   });
 
-  it("shows the host's rejection in Activity apart from a chain failure", async ({
+  it("updates an open receipt as discovery advances beyond the cached history", async ({
     worker,
   }) => {
-    answerActions(worker, [rejected]);
-    const { app: mounted } = mountTrackingHost();
+    const processing = yieldApiActionDtoFixture({
+      ...ready,
+      status: "PROCESSING",
+      transactions: [
+        { ...broadcastApproval("ready-approval"), status: "BROADCASTED" },
+        nextStep,
+      ],
+    });
+    const discovery = [
+      yieldApiActionDtoFixture({
+        ...processing,
+        transactions: [
+          {
+            ...broadcastApproval("ready-approval"),
+            status: "CREATED",
+            hash: null,
+            externalStatus: "PENDING",
+          },
+          nextStep,
+        ],
+      }),
+    ];
+    answerActions(worker, [processing], discovery);
+    const { app: mounted, sendTransaction } = mountTrackingHost();
     const app = await mounted;
-
-    await app.getByRole("tab", { name: "Activity" }).click();
+    await app
+      .getByTestId("external-requests-banner")
+      .getByRole("button", { name: "View" })
+      .click();
     await expect.poll(() => rows(app.root).length).toBe(1);
-    expect(rows(app.root)[0]?.textContent).toContain("Request rejected");
-    expect(app.getByTestId("external-requests-banner").query()).toBeNull();
-
     rows(app.root)[0]?.click();
     await expect
-      .element(app.getByText("Rejected in your wallet"))
+      .element(app.getByText("Approved, waiting for broadcast"))
       .toBeVisible();
+    const proceed = app.getByRole("button", { exact: true, name: "Continue" });
+    discovery.length = 0;
+    document.dispatchEvent(new Event("visibilitychange"));
     await expect
-      .element(app.getByText("The transaction failed on the network"))
+      .element(app.getByText("Approved, waiting for broadcast"))
       .not.toBeInTheDocument();
+    await expect.element(proceed).not.toBeInTheDocument();
+    discovery.push(ready);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect.element(proceed).toBeVisible();
+    discovery[0] = yieldApiActionDtoFixture({
+      ...ready,
+      transactions: [
+        broadcastApproval("ready-approval"),
+        {
+          ...nextStep,
+          externalId: "workspace:ready-stake",
+          externalStatus: "PENDING",
+        },
+      ],
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect
+      .element(app.getByText("Approved, waiting for broadcast"))
+      .toBeVisible();
+    await expect.element(proceed).not.toBeInTheDocument();
+    expect(sendTransaction).not.toHaveBeenCalled();
   });
+
+  it.for([
+    ["REJECTED", "Request rejected", "Rejected in your wallet"],
+    ["CANCELLED", "Request cancelled", "Cancelled in your wallet"],
+    ["EXPIRED", "Request expired", "Expired in your wallet"],
+    ["FAILED", "Request failed", "Failed in your wallet"],
+  ] as const)(
+    "counts and shows a host outcome (%s) without ordinary cancellations",
+    async ([outcome, label, reason], { worker }) => {
+      answerActions(worker, [
+        ended(outcome),
+        yieldApiActionDtoFixture({ address, status: "CANCELED" }),
+      ]);
+      const { app: mounted } = mountTrackingHost();
+      const app = await mounted;
+
+      await app.getByRole("tab", { name: "Activity" }).click();
+      await expect.poll(() => rows(app.root).length).toBe(1);
+      await expect
+        .element(app.getByRole("button", { name: /^All\s*1$/ }))
+        .toBeVisible();
+      await expect
+        .element(app.getByRole("button", { name: /^Stake\s*1$/ }))
+        .toBeVisible();
+      expect(rows(app.root)[0]?.textContent).toContain(label);
+      expect(app.getByTestId("external-requests-banner").query()).toBeNull();
+
+      rows(app.root)[0]?.click();
+      await expect.element(app.getByText(reason)).toBeVisible();
+      await expect
+        .element(app.getByText("The transaction failed on the network"))
+        .not.toBeInTheDocument();
+    }
+  );
 });

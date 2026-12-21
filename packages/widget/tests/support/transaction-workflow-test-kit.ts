@@ -57,6 +57,28 @@ export type TransactionWorkflowTestKitOptions =
 const unexpectedWorkflowCall = <A>(method: string): Effect.Effect<A> =>
   Effect.die(`makeTransactionWorkflowTestKit: unexpected call to ${method}`);
 
+/** The workflow's own reads and reconciliation, never a view's query sources. */
+export const workflowRequestLayers = ({
+  externalRequests,
+  yieldResources,
+}: Pick<
+  TransactionWorkflowTestKitBehavior,
+  "externalRequests" | "yieldResources"
+> = {}) =>
+  Layer.merge(
+    Layer.succeed(
+      ExternalRequests,
+      externalRequests ??
+        ExternalRequests.of({
+          enabled: Effect.succeed(false),
+          awaitOutcome: () =>
+            unexpectedWorkflowCall("ExternalRequests.awaitOutcome"),
+          refresh: unexpectedWorkflowCall("ExternalRequests.refresh"),
+        })
+    ),
+    yieldResourceSourceLayer(yieldResources ?? {})
+  );
+
 export const makeTestDomainEvents = Effect.fn("makeTestDomainEvents")(
   function* () {
     const publishedEvents = yield* Ref.make<ReadonlyArray<WidgetDomainEvent>>(
@@ -114,12 +136,6 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
       })
     ),
     makeTestZamaLayer(options.zama),
-    options.externalRequests
-      ? Layer.succeed(ExternalRequests, options.externalRequests)
-      : Layer.empty,
-    options.yieldResources
-      ? yieldResourceSourceLayer(options.yieldResources)
-      : Layer.empty,
     events.layer,
     tracking.layer,
     wallet.layer,
@@ -151,7 +167,9 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
     events,
     layer: Layer.merge(
       dependencies,
-      TransactionWorkflowService.layer.pipe(Layer.provide(dependencies))
+      TransactionWorkflowService.layer.pipe(
+        Layer.provide([dependencies, workflowRequestLayers(options)])
+      )
     ),
     tracking,
     wallet,

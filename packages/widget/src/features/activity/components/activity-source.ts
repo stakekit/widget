@@ -34,6 +34,7 @@ import {
 } from "../../../queries/yield-opportunity/yield-opportunity.ts";
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
+import { canTrackExternalRequests } from "../../../services/wallet/external-provider.ts";
 import { walletScopeFromState } from "../../../services/wallet/wallet-scope-adapter.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import type {
@@ -79,7 +80,8 @@ export const walletScope = (wallet: WalletShare): WalletScopeKey | null =>
 export const feedArgs = (
   scope: WalletScopeKey | null,
   filter: ActivityFeedFilter,
-  borrowEnabled: boolean
+  borrowEnabled: boolean,
+  externalProviders?: WidgetConfig["externalProviders"]
 ) => {
   const { includeBorrow, includeYield, yieldTypes } = getActivityFilterSources(
     filter,
@@ -89,6 +91,8 @@ export const feedArgs = (
     ? undefined
     : activityHistoryArgs({
         includeBorrow,
+        includeExternalCancellations:
+          canTrackExternalRequests(externalProviders),
         includeYield,
         scope,
         statuses: feedStatuses,
@@ -181,7 +185,8 @@ export const feedQueries = {
       feedArgs(
         walletScope(reads.wallet),
         "all",
-        reads.instance.configuration.borrowEnabled
+        reads.instance.configuration.borrowEnabled,
+        reads.instance.configuration.externalProviders
       ),
   },
   categoryCounts: {
@@ -194,7 +199,8 @@ export const feedQueries = {
         const args = feedArgs(
           walletScope(reads.wallet),
           filter,
-          reads.instance.configuration.borrowEnabled
+          reads.instance.configuration.borrowEnabled,
+          reads.instance.configuration.externalProviders
         );
         return args === undefined ? [] : [args];
       }),
@@ -212,7 +218,8 @@ export const feedQuery = <I extends SourceReads>(
     feedArgs(
       walletScope(input.reads.wallet),
       getActivityFeedFilter(selected(input)),
-      input.reads.instance.configuration.borrowEnabled
+      input.reads.instance.configuration.borrowEnabled,
+      input.reads.instance.configuration.externalProviders
     ),
 });
 
