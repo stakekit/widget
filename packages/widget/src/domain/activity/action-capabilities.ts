@@ -40,6 +40,18 @@ export const isExternallyExecutedYieldAction = (action: YieldAction): boolean =>
   action.transactions.some(({ external }) => external !== null);
 
 /**
+ * Whether only the action's own read can tell if it can continue. A Solana
+ * step is valid while its recent blockhash is, which Yield checks when it
+ * reads one action, never when it lists them: a listed step can look ready
+ * after its blockhash expired.
+ */
+export const needsBlockhashCheck = (action: YieldAction): boolean =>
+  action.status === ActionStatus.WAITING_FOR_NEXT &&
+  action.transactions.some(({ network }) => network === "solana") &&
+  isExternallyExecutedYieldAction(action) &&
+  !action.transactions.some(({ external }) => external?._tag === "Pending");
+
+/**
  * The action's next step at `now`, as far as signing goes:
  * - `Signable`: an unsent transaction with its payload, never handed to the
  *   host as an External Request, of an action waiting for it or processing,

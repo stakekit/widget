@@ -33,6 +33,7 @@ import { instanceShare } from "../../../support/instance-share.ts";
 import { unreachable } from "../../../support/queries.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { stake } from "../../yield-transaction-flow/fixtures.ts";
+import { trackingInstanceShare } from "../fixtures.ts";
 
 const wallet = connectedWallet();
 const scope = walletScopeFromState(wallet)!;
@@ -301,7 +302,6 @@ describe("Activity action page", () => {
     "shows the feed's refreshed outcome over a request discovery still holds",
     () =>
       Effect.gen(function* () {
-        const share = yield* instanceShare();
         const id = "workspace:t1";
         const request = (external: ExternalRequest) =>
           yieldApiActionFixture({
@@ -323,24 +323,7 @@ describe("Activity action page", () => {
             ],
           });
         const s = yield* HtmlScene.make(ActivityActionPageNoDeps, props);
-        s.shared(WidgetInstanceKey, {
-          ...share,
-          configuration: {
-            ...share.configuration,
-            externalProviders: {
-              type: "generic",
-              borrow: false,
-              currentAddress: scope.address,
-              supportedChainIds: [1],
-              provider: {
-                signMessage: async () => ({ type: "cancelled" }),
-                switchChain: async () => undefined,
-                sendTransaction: async () => ({ type: "cancelled" }),
-                getTransactionStatus: async () => ({ status: "approved" }),
-              },
-            },
-          },
-        })
+        s.shared(WidgetInstanceKey, yield* trackingInstanceShare(scope.address))
           .shared(WalletKey, walletShare(wallet))
           .shared(ActivityFilterKey, "all")
           .given((model) => ({ ...model, now }))

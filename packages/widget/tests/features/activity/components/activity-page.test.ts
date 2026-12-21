@@ -5,6 +5,8 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { ToggleGroup } from "effect/ui/kit";
 import { Locator, Story } from "effect/ui/testing";
 
+import type { YieldAction } from "../../../../src/domain/earn/action-models.ts";
+import { ExternalRequest } from "../../../../src/domain/earn/external-request.ts";
 import { ActionId } from "../../../../src/domain/identity/identifiers.ts";
 import {
   ActivityFilterKey,
@@ -27,12 +29,14 @@ import { walletScopeFromState } from "../../../../src/services/wallet/wallet-sco
 import {
   confidentialYieldFixture,
   yieldApiActionFixture,
+  yieldApiTransactionFixture,
 } from "../../../fixtures/index.ts";
 import { childOf } from "../../../support/child-locator.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { unreachable } from "../../../support/queries.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { stake } from "../../yield-transaction-flow/fixtures.ts";
+import { trackingInstanceShare } from "../fixtures.ts";
 
 const wallet = connectedWallet();
 const scope = walletScopeFromState(wallet)!;
@@ -232,6 +236,118 @@ describe("Activity page", () => {
         .toHaveCount(1)
         .expect(rows)
         .toHaveCount(1);
+    })
+  );
+});
+
+describe("Activity page with External Requests", () => {
+  const request = { id: "workspace:t1" };
+  /** One read of the wallet's only action, whose step stands at `external`. */
+  const read = (
+    status: "FAILED" | "WAITING_FOR_NEXT",
+    external: ExternalRequest | null
+  ) =>
+    yieldApiActionFixture({
+      id: "a1",
+      yieldId: stake.id,
+      status,
+      amount: "1",
+      createdAt: DateTime.makeUnsafe("2026-01-01T10:00:00Z"),
+      transactions: [
+        yieldApiTransactionFixture({
+          id: "t1",
+          type: "STAKE",
+          status: status === "FAILED" ? "FAILED" : "WAITING_FOR_SIGNATURE",
+          unsignedTransaction: "payload",
+          external,
+        }),
+      ],
+    });
+  const held = read(
+    "WAITING_FOR_NEXT",
+    ExternalRequest.cases.Pending.make(request)
+  );
+
+  /** The tab while discovery holds the action pending and the feed `listed`. */
+  const tracked = (filter: "all" | "pending", listed: YieldAction) =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityPageNoDeps, {});
+      return s
+        .shared(WidgetInstanceKey, yield* trackingInstanceShare(scope.address))
+        .shared(WalletKey, walletShare(wallet))
+        .shared(ActivityFilterKey, filter)
+        .given((model) => ({
+          ...model,
+          now: DateTime.makeUnsafe("2026-01-01T11:00:00Z"),
+        }))
+        .loaded("providers", new Map())
+        .loaded("allCount", 1)
+        .keepPending("categoryCounts")
+        .loaded("external", { actions: [held], progress: new Map() })
+        .loaded("feed", [
+          {
+            actions: [{ _tag: "yield", action: listed }],
+            total: 1,
+            next: null,
+          },
+        ])
+        .loaded("yields", { yieldId: stake.id }, stake);
+    });
+
+  it.effect("shows on a feed row the request discovery already knows of", () =>
+    Effect.gen(function* () {
+      const s = yield* tracked("all", read("WAITING_FOR_NEXT", null));
+      s.expect(rows)
+        .toHaveCount(1)
+        .expect(rows)
+        .toHaveText(/Waiting for approval/);
+    })
+  );
+
+  it.effect(
+    "keeps a feed row that ended over a request discovery still holds",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* tracked(
+          "all",
+          read(
+            "FAILED",
+            ExternalRequest.cases.Ended.make({
+              ...request,
+              outcome: "REJECTED",
+            })
+          )
+        );
+        s.expect(rows)
+          .toHaveCount(1)
+          .expect(rows)
+          .toHaveText(/Request rejected/);
+      })
+  );
+
+  it.effect("lists under Pending a request the feed has not caught up to", () =>
+    Effect.gen(function* () {
+      const s = yield* tracked("pending", read("WAITING_FOR_NEXT", null));
+      s.expect(rows)
+        .toHaveCount(1)
+        .expect(rows)
+        .toHaveText(/Waiting for approval/);
+    })
+  );
+
+  it.effect("drops from Pending a request the feed saw end", () =>
+    Effect.gen(function* () {
+      const s = yield* tracked(
+        "pending",
+        read(
+          "FAILED",
+          ExternalRequest.cases.Ended.make({ ...request, outcome: "REJECTED" })
+        )
+      );
+      s.expect(rows)
+        .toBeAbsent()
+        .expect(HtmlLocator.role("button", { name: /Pending/ }))
+        .toBeAbsent();
     })
   );
 });

@@ -11,6 +11,7 @@ import {
   type EnrichmentResults,
   feedArgs,
   filterOptionsOf,
+  type ListedQueries,
 } from "../../../../src/features/activity/components/activity-source.ts";
 import type { ActivityHistoryEntry } from "../../../../src/features/activity/model/activity-action.ts";
 import {
@@ -54,20 +55,21 @@ const pageOf = (
     : null,
 });
 
-type Feed = Parameters<typeof enrichedFeed>[0];
-
+/** The feed's pages, for a host that tracks no External Requests. */
 const feed = (
   pages: ReadonlyArray<ReturnType<typeof pageOf>>,
   more: "End" | "Available" | "Failed" = "End"
-): Feed =>
-  AsyncResult.success({
+): ListedQueries => ({
+  external: AsyncResult.initial(),
+  feed: AsyncResult.success({
     items: pages.flatMap(({ actions }) => actions),
     pages,
     more:
       more === "Failed"
         ? { _tag: "Failed", error: unreachable("activity") }
         : { _tag: more },
-  });
+  }),
+});
 
 const known = (
   yields: ReadonlyArray<typeof staking>,
