@@ -24,6 +24,16 @@ const dialog = (shadow: ShadowRoot, name: string) => {
 const shows = (shadow: ShadowRoot, name: string) =>
   dialog(shadow, name)?.checkVisibility({ visibilityProperty: true }) === true;
 
+/**
+ * Whether the sheet has finished entering: past its starting style, which
+ * it holds until a frame after it opens, and through its transition from it.
+ * Reading its animations flushes its style, so a transition just begun counts.
+ */
+const entered = (sheet: Element | null) =>
+  sheet !== null &&
+  !sheet.hasAttribute("data-starting-style") &&
+  sheet.getAnimations().length === 0;
+
 const byRole = (root: ParentNode, role: string, name: RegExp | string) => {
   const matches = [
     ...root.querySelectorAll<HTMLElement>(`[role="${role}"], ${role}`),
@@ -165,11 +175,8 @@ describe("SelectSheet", () => {
         if (!startsOpen) yield* openSheet(shadow, title);
         yield* step(() => expect.poll(() => shows(shadow, title)).toBe(true));
         // Checked once it has faded in, so its colors are its own.
-        yield* Effect.sleep("50 millis");
         yield* step(() =>
-          expect
-            .poll(() => dialog(shadow, title)?.getAnimations().length)
-            .toBe(0)
+          expect.poll(() => entered(dialog(shadow, title))).toBe(true)
         );
         const { violations } = yield* Effect.promise(() =>
           axe.run(host, {
@@ -248,10 +255,7 @@ describe("SelectSheet", () => {
         });
         yield* step(() => expect.poll(() => focusedElement()).toBe(search));
         // Measured once the sheet has finished entering.
-        yield* Effect.sleep("50 millis");
-        yield* step(() =>
-          expect.poll(() => sheet.getAnimations().length).toBe(0)
-        );
+        yield* step(() => expect.poll(() => entered(sheet)).toBe(true));
         const start = place();
 
         for (const query of ["usd", "zzzq", "ust"]) {
@@ -1063,9 +1067,7 @@ describe("SelectSheet", () => {
         );
         const sheet = dialog(shadow, "Switch networks");
         if (sheet === null) throw new Error("No sheet");
-        yield* step(() =>
-          expect.poll(() => sheet.getAnimations().length).toBe(0)
-        );
+        yield* step(() => expect.poll(() => entered(sheet)).toBe(true));
         expect(sheet.getBoundingClientRect().width).toBe(400);
         expect(sheet.textContent).toContain(
           "Your wallet is on another network."
