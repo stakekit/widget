@@ -92,22 +92,20 @@ describe("nextYieldStep", () => {
     ).toBe("Unavailable");
   });
 
-  it("requires a new Review when Yield withholds an expired Solana blockhash", () => {
-    const step = yieldApiTransactionFixture({
-      ...nextStep,
-      network: "solana",
-      unsignedTransaction: null,
-      error: "Recent blockhash expired; create a new action",
-    });
-    const expired = action([broadcastExternally, step]);
-    expect(nextYieldStep(expired, monthLater)._tag).toBe("Expired");
-    expect(isContinuableYieldAction(expired, monthLater)).toBe(false);
-    expect(
-      nextYieldStep(
-        action([broadcastExternally, { ...step, error: null }]),
-        monthLater
-      )._tag
-    ).toBe("Unavailable");
+  it("requires a new Review once Yield withholds a payload it found expired, even on a slow clock", () => {
+    for (const minutes of [-1, 0, 1]) {
+      const expired = action([
+        broadcastExternally,
+        yieldApiTransactionFixture({
+          ...nextStep,
+          network: "solana",
+          unsignedTransaction: null,
+          expiresAt: DateTime.add(monthLater, { minutes }),
+        }),
+      ]);
+      expect(nextYieldStep(expired, monthLater)._tag).toBe("Expired");
+      expect(isContinuableYieldAction(expired, monthLater)).toBe(false);
+    }
   });
   it("keeps a STALE action's held request awaited, never signable", () => {
     const pending = yieldApiTransactionFixture({

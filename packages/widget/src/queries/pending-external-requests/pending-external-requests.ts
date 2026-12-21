@@ -51,6 +51,13 @@ import type { WalletState } from "../../services/wallet/wallet-state.ts";
 import { WalletScopeOwnerArgs, walletScopeOwnerArgs } from "../conventions.ts";
 
 const empty: ExternalRequestsSnapshot = { actions: [], progress: new Map() };
+
+/** How often requests are read: faster for the first minute Steps waits for one. */
+const idleInterval = 30_000;
+const waitingInterval = 3_000;
+const waitingFor = 60_000;
+const maxBackoff = 120_000;
+
 type Observer = {
   readonly owner: WalletScopeOwnerKey;
   readonly host: ExternalProviderSnapshot;
@@ -188,7 +195,8 @@ const makePendingExternalRequests = Effect.gen(function* () {
   ]);
   const wake = yield* Queue.dropping<void>(1);
   const refresh = Queue.offer(wake, undefined).pipe(Effect.asVoid);
-  const active = yield* Ref.make(0);
+  const visibility = yield* Query.Visibility;
+  const waitingUntil = yield* Ref.make(0);
   const current = Effect.all([wallet.state, config.current]).pipe(
     Effect.map(([value, settings]) =>
       observer(value, settings.externalProviders)
@@ -211,25 +219,32 @@ const makePendingExternalRequests = Effect.gen(function* () {
     const isCurrent = Effect.map(current, (value) =>
       sameObserver(scope, value)
     );
-    let previous: ReadonlyArray<YieldAction> = [];
+    let previous = empty;
     const retries = new Map<
       TransactionId,
       { attempts: number; after: number }
     >();
     let delay = 0;
+    // On a hidden page only a wake reads again: the page showing, or a command.
+    const nextWake = Effect.suspend(() =>
+      Queue.take(wake).pipe(Effect.timeoutOption(Duration.millis(delay)))
+    ).pipe(
+      Effect.filterOrElse(
+        (woken) => Option.isSome(woken) || visibility.get(),
+        () => Effect.asSome(Queue.take(wake))
+      )
+    );
     const tick = Effect.gen(function* () {
-      const signal =
-        delay > 0
-          ? yield* Queue.take(wake).pipe(
-              Effect.timeoutOption(Duration.millis(delay))
-            )
-          : Option.none();
-      const forced = Option.isSome(signal);
-      const interval = (yield* Ref.get(active)) > 0 ? 3000 : 30000;
+      const woken = delay > 0 ? yield* nextWake : Option.none();
+      const forced = Option.isSome(woken);
+      const now = yield* Clock.currentTimeMillis;
+      const interval =
+        now < (yield* Ref.get(waitingUntil)) ? waitingInterval : idleInterval;
       const result = yield* discover(api, owner).pipe(Effect.option);
       if (Option.isNone(result)) {
-        delay = Math.min(120000, Math.max(interval, delay) * 2);
-        return { actions: previous, progress: empty.progress };
+        delay = Math.min(maxBackoff, Math.max(interval, delay) * 2);
+        // A new value, so a wait still checks its receipt while the list fails.
+        return { ...previous };
       }
       delay = interval;
       const actions = result.value;
@@ -241,9 +256,13 @@ const makePendingExternalRequests = Effect.gen(function* () {
             !tx.hash
         )
       );
+      // The host's last answer stands until it gives another.
       const progress = new Map<string, ExternalProgress>();
+      for (const { id } of pending) {
+        const last = previous.progress.get(id);
+        if (last) progress.set(id, last);
+      }
       const resolved = new Set<TransactionId>();
-      const now = yield* Clock.currentTimeMillis;
       for (const id of retries.keys())
         if (!pending.some((tx) => tx.id === id)) retries.delete(id);
       yield* Effect.forEach(
@@ -256,17 +275,19 @@ const makePendingExternalRequests = Effect.gen(function* () {
             provider,
             tx,
             isCurrent
-          ).pipe(Effect.orElseSucceed(() => null));
-          if (!outcome) {
+          ).pipe(Effect.option);
+          if (Option.isNone(outcome) || outcome.value === null) {
+            // A host that no longer shows the request takes its progress back.
+            if (Option.isSome(outcome)) progress.delete(tx.id);
             const attempts = (retry?.attempts ?? 0) + 1;
             retries.set(tx.id, {
               attempts,
-              after: now + Math.min(120000, interval * 2 ** attempts),
+              after: now + Math.min(maxBackoff, interval * 2 ** attempts),
             });
             return;
           }
           retries.delete(tx.id);
-          if ("approved" in outcome) progress.set(tx.id, outcome);
+          if ("approved" in outcome.value) progress.set(tx.id, outcome.value);
           else resolved.add(tx.id);
         }),
         { concurrency: 4, discard: true }
@@ -278,8 +299,8 @@ const makePendingExternalRequests = Effect.gen(function* () {
         : actions;
       if (
         resolved.size ||
-        previous.length !== remaining.length ||
-        previous.some((action, index) => {
+        previous.actions.length !== remaining.length ||
+        previous.actions.some((action, index) => {
           const next = remaining[index];
           return (
             !next ||
@@ -298,8 +319,8 @@ const makePendingExternalRequests = Effect.gen(function* () {
           owner,
           workflowKind: "Yield",
         });
-      previous = remaining;
-      return { actions: remaining, progress };
+      previous = { actions: remaining, progress };
+      return previous;
     });
     return Stream.concat(Stream.succeed(empty), Stream.fromEffectRepeat(tick));
   };
@@ -331,13 +352,14 @@ const makePendingExternalRequests = Effect.gen(function* () {
           Stream.runDrain,
           Effect.forkScoped
         );
-        if (typeof document !== "undefined") {
-          yield* Stream.fromEventListener(document, "visibilitychange").pipe(
-            Stream.filter(() => document.visibilityState === "visible"),
-            Stream.runForEach(() => refresh),
-            Effect.forkScoped
-          );
-        }
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            visibility.subscribe((visible) => {
+              if (visible) Queue.offerUnsafe(wake, undefined);
+            })
+          ),
+          (unsubscribe) => Effect.sync(unsubscribe)
+        );
       }
       const awaitOutcome = Effect.fn("ExternalRequests.awaitOutcome")(
         function* (
@@ -418,9 +440,11 @@ const makePendingExternalRequests = Effect.gen(function* () {
             Effect.provide(resources)
           );
           return yield* Effect.acquireUseRelease(
-            Ref.update(active, (n) => n + 1),
+            Effect.flatMap(Clock.currentTimeMillis, (now) =>
+              Ref.set(waitingUntil, now + waitingFor)
+            ),
             () => refresh.pipe(Effect.andThen(wait)),
-            () => Ref.update(active, (n) => n - 1)
+            () => Ref.set(waitingUntil, 0)
           );
         }
       );

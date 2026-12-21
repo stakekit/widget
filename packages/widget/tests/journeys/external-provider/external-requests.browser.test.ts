@@ -9,6 +9,7 @@ import {
 import { yieldApiRoute } from "../../mocks/api-routes.ts";
 import { setup } from "../staking-flow/setup.ts";
 import { mountWidget } from "../support/mount-widget.ts";
+import { returnToPage } from "../support/page-visibility.ts";
 import { describe, expect, it, vi } from "../support/test-extend.ts";
 
 const address = "0xB6c5273e79E2aDD234EBC07d87F3824e0f94B2F7";
@@ -155,7 +156,7 @@ describe("External Transaction Requests", () => {
     await expect.poll(() => denied).toHaveBeenCalledWith(externalId);
     await expect.element(walletLink).not.toBeInTheDocument();
     confirmed = true;
-    document.dispatchEvent(new Event("visibilitychange"));
+    returnToPage();
     await expect
       .element(app.getByText("Successfully staked 0.1 AVAX"))
       .toBeVisible();
@@ -212,10 +213,10 @@ describe("External Transaction Requests", () => {
     });
     await expect.poll(() => second).toHaveBeenCalledWith(externalId);
     held.resolve({ status: "broadcast", txHash });
-    document.dispatchEvent(new Event("visibilitychange"));
+    returnToPage();
     await expect.poll(() => second).toHaveBeenCalledTimes(2);
     expect(outcomes).toEqual([]);
-    document.dispatchEvent(new Event("visibilitychange"));
+    returnToPage();
     await expect
       .poll(() => outcomes)
       .toEqual([{ externalId, status: "REJECTED" }]);

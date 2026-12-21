@@ -239,7 +239,7 @@ describe("Activity action page", () => {
               {
                 ...step,
                 unsignedTransaction: null,
-                error: "Recent blockhash expired; create a new action",
+                expiresAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
               },
             ],
           })

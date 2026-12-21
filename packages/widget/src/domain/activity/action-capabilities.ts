@@ -128,13 +128,15 @@ const decodeTronExpiry = Schema.decodeUnknownOption(
 /**
  * Whether the step's payload expired by `now`: Yield's `expiresAt` (the
  * deadline its calldata carries) or a TRON payload's own expiry passed.
- * Unknown is not expired.
+ * Yield withholds a payload it found expired and dates the check: that one
+ * is expired whatever this device's clock says. Unknown is not expired.
  */
 const isPayloadExpired = (
   { expiresAt, unsignedTransaction }: ActionTransaction,
   now: DateTime.Utc
 ) =>
-  (expiresAt !== undefined && !DateTime.isGreaterThan(expiresAt, now)) ||
+  (expiresAt !== undefined &&
+    (unsignedTransaction == null || !DateTime.isGreaterThan(expiresAt, now))) ||
   Option.match(decodeTronExpiry(unsignedTransaction), {
     onNone: () => false,
     onSome: ({ raw_data }) =>
@@ -175,14 +177,10 @@ export const nextYieldStep = (
   ) {
     return unavailable;
   }
-  if (next.unsignedTransaction == null) {
-    return next.network === "solana" &&
-      next.error === "Recent blockhash expired; create a new action"
-      ? { _tag: "Expired", transaction: next }
-      : unavailable;
-  }
-  return isPayloadExpired(next, now)
-    ? { _tag: "Expired", transaction: next }
+  if (isPayloadExpired(next, now))
+    return { _tag: "Expired", transaction: next };
+  return next.unsignedTransaction == null
+    ? unavailable
     : { _tag: "Signable", transaction: next };
 };
 

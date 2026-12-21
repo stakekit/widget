@@ -249,12 +249,14 @@ device, and continue the original action.
 Approval alone is still pending. A rejected Promise or an invalid status, for
 example a broadcast without a hash, is a temporary lookup failure: the widget
 retries later and never ends the request or asks to sign again for it. The
-widget checks outstanding requests while it is open for the same wallet;
-when nobody has it open, Yield learns the outcome the next time someone does.
-To update Yield without the widget, report the outcome yourself with
-`PUT /v1/external-transactions/:externalId/outcome` (`{ status: "BROADCASTED",
-hash }` or an unsuccessful status). It answers 404 until the widget registered
-the ID; retry later.
+widget checks outstanding requests while it is open for the same wallet: every
+30 seconds, or every 3 seconds for the first minute the transaction steps wait
+for one. It pauses while its page is hidden and checks at once when the page
+shows again. When nobody has it open, Yield learns the outcome the next time
+someone does. To update Yield without the widget, report the outcome yourself
+with `PUT /v1/external-transactions/:externalId/outcome`
+(`{ status: "BROADCASTED", hash }` or an unsuccessful status). It answers 404
+until the widget registered the ID; retry later.
 
 ### Live updates
 
