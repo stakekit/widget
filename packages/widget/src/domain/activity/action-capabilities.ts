@@ -59,8 +59,8 @@ export const needsBlockhashCheck = (action: YieldAction): boolean =>
  * - `AwaitingExternal`: the host holds it, for an action that has not
  *   ended (a STALE action's request included); nothing may sign it again.
  * - `Expired`: it would be signable, but its payload expired (the deadline
- *   Yield read from it, or a TRON payload's own expiry); only a fresh Review
- *   builds a new one.
+ *   Yield read from it, a TRON payload's own expiry, or one Yield found
+ *   expired and withheld); only a fresh Review builds a new one.
  * - `Unavailable`: nothing to sign: the action ended, the step was sent or
  *   failed, or its payload is missing.
  */

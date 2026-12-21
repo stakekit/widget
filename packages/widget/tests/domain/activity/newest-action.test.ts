@@ -123,16 +123,4 @@ describe("newestYieldAction", () => {
     expect(newestYieldAction(first, second)).toBe(first);
     expect(newestYieldAction(second, first)).toBe(second);
   });
-
-  it("finds the newest among any number of reads", () => {
-    const unsent = read("CREATED", {});
-    const held = read("WAITING_FOR_NEXT", { external: Pending.make(request) });
-    const ended = read("SUCCESS", {
-      status: "CONFIRMED",
-      external: Broadcast.make(request),
-    });
-
-    expect(newestYieldAction(unsent)).toBe(unsent);
-    expect(newestYieldAction(unsent, ended, held)).toBe(ended);
-  });
 });

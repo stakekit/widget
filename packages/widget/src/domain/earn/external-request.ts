@@ -33,12 +33,11 @@ export const externalRequestFields = {
 };
 
 /**
- * Reads a transaction's External Request, the only place its raw fields are
- * interpreted. A hash wins over what the host reported: a broadcast
- * supersedes any other outcome. A broadcast whose hash Yield does not give
- * is still pending, as there is nothing to confirm.
+ * The only place the raw fields are interpreted. A hash wins over what the
+ * host reported: a broadcast supersedes any other outcome. A broadcast whose
+ * hash Yield does not give is still pending, as there is nothing to confirm.
  */
-export const decodeExternalRequest = ({
+const readRequest = ({
   externalId: id,
   externalStatus,
   hash,
@@ -56,7 +55,7 @@ export const decodeExternalRequest = ({
     : { _tag: "Ended", id, outcome: externalStatus };
 };
 
-export const encodeExternalRequest = (request: ExternalRequest | null) => {
+const writeRequest = (request: ExternalRequest | null) => {
   if (request === null) return {};
   const externalId = request.id;
   switch (request._tag) {
@@ -68,3 +67,28 @@ export const encodeExternalRequest = (request: ExternalRequest | null) => {
       return { externalId, externalStatus: request.outcome } as const;
   }
 };
+
+type RawFields = Readonly<{
+  externalId?: ExternalRequestId;
+  externalStatus?: YieldApi.ExternalTransactionStatus;
+  hash: TransactionHash | null;
+}>;
+
+/** A transaction with its raw fields read as its `external` request. */
+export const decodeExternalRequest = <T extends RawFields>({
+  externalId,
+  externalStatus,
+  hash,
+  ...transaction
+}: T) => ({
+  ...transaction,
+  hash,
+  external: readRequest({ externalId, externalStatus, hash }),
+});
+
+export const encodeExternalRequest = <
+  T extends Readonly<{ external: ExternalRequest | null }>,
+>({
+  external,
+  ...transaction
+}: T) => ({ ...transaction, ...writeRequest(external) });

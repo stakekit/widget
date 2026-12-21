@@ -51,7 +51,7 @@ const isFurtherAlong = (candidate: YieldAction, than: YieldAction) => {
 };
 
 /**
- * The newest of several reads of one Yield Action. Reads carry no version
+ * The newer of two reads of one Yield Action. Reads carry no version
  * and can arrive out of order, but progress only moves forward: the newest
  * is the one whose External Requests got furthest, then an ended action,
  * then the one whose transactions got furthest. The earlier argument wins a
@@ -59,9 +59,5 @@ const isFurtherAlong = (candidate: YieldAction, than: YieldAction) => {
  */
 export const newestYieldAction = (
   first: YieldAction,
-  ...others: ReadonlyArray<YieldAction>
-): YieldAction =>
-  others.reduce(
-    (newest, read) => (isFurtherAlong(read, newest) ? read : newest),
-    first
-  );
+  second: YieldAction
+): YieldAction => (isFurtherAlong(second, first) ? second : first);

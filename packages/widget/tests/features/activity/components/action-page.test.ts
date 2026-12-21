@@ -254,6 +254,55 @@ describe("Activity action page", () => {
       })
   );
 
+  it.effect(
+    "stops offering a Solana step from its detail once the list saw it sent",
+    () =>
+      Effect.gen(function* () {
+        const step = (
+          id: string,
+          stepIndex: number,
+          external: ExternalRequest | null
+        ) =>
+          yieldApiTransactionFixture({
+            network: "solana",
+            id,
+            stepIndex,
+            status: external === null ? "CREATED" : "CONFIRMED",
+            unsignedTransaction: external === null ? "payload" : null,
+            external,
+          });
+        const sent = (id: string) =>
+          ExternalRequest.cases.Broadcast.make({ id });
+        const approval = step("approval", 0, sent("workspace:approval"));
+        const read = (...transactions: ReadonlyArray<typeof approval>) => ({
+          ...action("WAITING_FOR_NEXT"),
+          transactions,
+        });
+        const before = read(
+          approval,
+          step("stake", 1, null),
+          step("lock", 2, null)
+        );
+        const after = read(
+          approval,
+          step("stake", 1, sent("workspace:stake")),
+          step("lock", 2, null)
+        );
+        const s = yield* actionPage([before]);
+        s.loaded("yieldAction", before)
+          .loaded("yields", { yieldId: stake.id }, stake)
+          .expect(childOf(YieldFlow, "continuation"))
+          .toExist()
+          .loaded("feed", feedOf([after]))
+          .expect(childOf(YieldFlow, "continuation"))
+          .toBeAbsent()
+          .loaded("yieldAction", after)
+          .loaded("yields", { yieldId: stake.id }, stake)
+          .expect(childOf(YieldFlow, "continuation"))
+          .toExist();
+      })
+  );
+
   it.effect("offers no continuation once the action can't continue", () =>
     Effect.gen(function* () {
       // A week after the action was created, its wait has run out.

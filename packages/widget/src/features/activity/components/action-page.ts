@@ -24,6 +24,7 @@ import {
   isContinuableYieldAction,
   needsBlockhashCheck,
 } from "../../../domain/activity/action-capabilities.ts";
+import { newestYieldAction } from "../../../domain/activity/newest-action.ts";
 import { isEthenaUsdeStaking } from "../../../domain/earn/yield.ts";
 import {
   type WalletScopeKey,
@@ -173,11 +174,17 @@ const entryOf = (
 ): ActivityHistoryEntry | null => {
   const row = listedEntryOf(target, queries);
   if (row !== null) return row;
-  if (target._tag === "yield") {
-    const action = Option.getOrNull(AsyncResult.value(queries.yieldAction));
-    return action === null ? null : { _tag: "yield", action };
+  if (target._tag === "borrow") {
+    return Option.getOrNull(AsyncResult.value(queries.borrowAction));
   }
-  return Option.getOrNull(AsyncResult.value(queries.borrowAction));
+  const action = Option.getOrNull(AsyncResult.value(queries.yieldAction));
+  if (action === null) return null;
+  // The list can be ahead of the action's own read, which then loads again.
+  const listed = listedEntry(target, queries);
+  return listed?._tag === "yield" &&
+    newestYieldAction(action, listed.action) !== action
+    ? null
+    : { _tag: "yield", action };
 };
 
 /** The action as the page shows it, once the facts it needs settled. */

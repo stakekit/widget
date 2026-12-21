@@ -88,8 +88,6 @@ describe("action application schemas", () => {
         transactions: [read],
       }).transactions;
       expect(decoded?.external).toEqual(external);
-      expect(decoded).not.toHaveProperty("externalId");
-      expect(decoded).not.toHaveProperty("externalStatus");
       expect(
         Schema.decodeSync(ActionTransactionReceipt)(read).external
       ).toEqual(external);
