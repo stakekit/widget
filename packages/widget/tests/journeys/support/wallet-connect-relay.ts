@@ -1,7 +1,7 @@
 /**
- * WalletConnect offline: a stand-in for the WalletConnect relay and the
- * AppKit API, so the Widget's real WalletConnect wallets and AppKit modal run
- * without the network. The relay accepts every subscription and publish and
+ * WalletConnect offline: a stand-in for the WalletConnect relay, its Verify
+ * server and the AppKit API, so the Widget's real WalletConnect wallets and
+ * AppKit modal run without the network. The relay accepts every subscription and publish and
  * never delivers a message, so a pairing stays pending until the user closes
  * AppKit.
  */
@@ -29,7 +29,40 @@ const relayResult = ({ id, method, params }: RelayRequest): unknown => {
   return true;
 };
 
-/** Serves the relay and AppKit's API until the test ends. */
+const base64Url = (text: string) =>
+  new TextEncoder()
+    .encode(text)
+    .toBase64({ alphabet: "base64url", omitPadding: true });
+
+/**
+ * Answers WalletConnect Verify. Before each pairing the SDK loads a hidden
+ * Verify iframe and waits for its message. An iframe that cannot load reports
+ * no error, so unanswered, every pairing waits out the SDK's 5 seconds.
+ */
+const answerVerify = () => {
+  const observer = new MutationObserver((records) => {
+    for (const node of records.flatMap(({ addedNodes }) => [...addedNodes])) {
+      if (!(node instanceof HTMLIFrameElement)) continue;
+      const url = new URL(node.src, window.location.href);
+      if (url.hostname !== "verify.walletconnect.org") continue;
+      // The SDK reads the attestation's ID and leaves its signature unchecked.
+      const attestation = [
+        { alg: "ES256", typ: "JWT" },
+        { id: url.searchParams.get("id") },
+        "signature",
+      ]
+        .map((part) => base64Url(JSON.stringify(part)))
+        .join(".");
+      window.postMessage(
+        JSON.stringify({ type: "verify_attestation", attestation })
+      );
+    }
+  });
+  observer.observe(document.body, { childList: true });
+  onTestFinished(() => observer.disconnect());
+};
+
+/** Serves the relay, Verify and AppKit's API until the test ends. */
 export const serveWalletConnectOffline = (worker: TestWorker) => {
   const relayMethods: Array<string> = [];
   const interceptor = new WebSocketInterceptor();
@@ -51,6 +84,7 @@ export const serveWalletConnectOffline = (worker: TestWorker) => {
   });
   interceptor.apply();
   onTestFinished(() => interceptor.dispose());
+  answerVerify();
 
   worker.use(
     http.get("https://api.web3modal.org/getWallets", () =>
