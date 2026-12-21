@@ -22,7 +22,7 @@ import { Html } from "effect/ui/html";
 
 import {
   isContinuableYieldAction,
-  isExternallyExecutedYieldAction,
+  needsBlockhashCheck,
 } from "../../../domain/activity/action-capabilities.ts";
 import { isEthenaUsdeStaking } from "../../../domain/earn/yield.ts";
 import {
@@ -68,11 +68,11 @@ import {
   enrichedEntry,
   enrichmentQueries,
   type FeedQueryResults,
-  type FeedResult,
-  feedEntries,
   feedQueries,
   feedQuery,
   filterOptionsOf,
+  listedEntry,
+  type ListedQueries,
   type SourceReads,
 } from "./activity-source.ts";
 import {
@@ -149,58 +149,18 @@ type ActionInput = SourceReads &
     reads: Readonly<{ filter: ActivityFilter }>;
   }>;
 
-type ListedQueries = Readonly<{
-  feed: FeedResult;
-  external: PendingExternalResult;
-}>;
-
 /**
- * Discovery follows the open receipt even while its feed refreshes. A ready
- * Solana step needs the detail read: only it checks the recent blockhash.
+ * The action as a list holds it; null when none does, or when only its own
+ * read can tell whether it continues.
  */
 const listedEntryOf = (
   target: ActivityTarget,
   queries: ListedQueries
 ): ActivityHistoryEntry | null => {
-  const row =
-    feedEntries(queries.feed).find(
-      (entry) =>
-        entry._tag === target._tag && entry.action.id === target.actionId
-    ) ?? null;
-  if (target._tag === "borrow" || row?._tag === "borrow") return row;
-  const cached = row?.action;
-  if (
-    cached?.status === "SUCCESS" ||
-    cached?.status === "FAILED" ||
-    cached?.status === "CANCELED"
-  )
-    return row;
-  const discovered = pendingExternalOf(queries.external)?.actions.find(
-    ({ id }) => id === target.actionId
-  );
-  // A list response can also arrive after discovery. The request ID is
-  // permanent, so a snapshot missing an already registered step is older.
-  if (
-    discovered &&
-    cached?.transactions.some(
-      ({ id, external }) =>
-        external?._tag === "Pending" &&
-        !discovered.transactions.some(
-          (tx) => tx.id === id && tx.external?.id === external.id
-        )
-    )
-  )
-    return row;
-  const action = discovered ?? cached;
-  if (!action) return null;
-  if (
-    action.status === "WAITING_FOR_NEXT" &&
-    action.transactions.some((tx) => tx.network === "solana") &&
-    isExternallyExecutedYieldAction(action) &&
-    !action.transactions.some(({ external }) => external?._tag === "Pending")
-  )
-    return null;
-  return discovered === undefined ? row : { _tag: "yield", action: discovered };
+  const listed = listedEntry(target, queries);
+  return listed?._tag === "yield" && needsBlockhashCheck(listed.action)
+    ? null
+    : listed;
 };
 
 /**

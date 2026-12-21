@@ -100,17 +100,18 @@ import {
   SelectedActivityFilter,
 } from "./activity-filter-key.ts";
 import {
+  discoveredActions,
   enrichedEntry,
   enrichedFeed,
   type EnrichmentResults,
   enrichmentQueries,
   type FeedQueryResults,
-  type FeedResult,
   feedArgs,
   feedEntries,
   feedQueries,
   feedQuery,
   filterOptionsOf,
+  type ListedQueries,
   type SourceReads,
   walletScope,
 } from "./activity-source.ts";
@@ -273,12 +274,9 @@ export const ActivityPageNoDeps = Html.component({
         queries,
       }: Readonly<{
         model: PageState;
-        queries: Readonly<{
-          feed: FeedResult;
-          external: PendingExternalResult;
-        }>;
+        queries: ListedQueries;
       }>) => [
-        ...feedEntries(queries.feed),
+        ...feedEntries(queries),
         ...pendingOf({ queries }, model).map((action) => ({
           _tag: "yield" as const,
           action,
@@ -502,15 +500,16 @@ type PageState = Readonly<{ now: DateTime.Utc | null }>;
 
 /** The actions the Pending filter lists. */
 const pendingOf = (
-  {
-    queries,
-  }: Readonly<{ queries: Readonly<{ external: PendingExternalResult }> }>,
+  { queries }: Readonly<{ queries: ListedQueries }>,
   { now }: PageState
 ) => {
   const external = pendingExternalOf(queries.external);
   return external === null || now === null
     ? []
-    : pendingExternalActions(external, now);
+    : pendingExternalActions(
+        { ...external, actions: discoveredActions(queries) },
+        now
+      );
 };
 
 type PageProjection = Readonly<{
@@ -543,7 +542,7 @@ const pageProjection = (input: PageInput, state: PageState): PageProjection => {
     selectedFilter: reads.filter,
   });
   return {
-    actionsResult: enrichedFeed(queries.feed, scope, queries),
+    actionsResult: enrichedFeed(queries, scope, queries),
     filterOptionsResult,
     listKey: `activity-list:${walletScopeOwnerId(scope)}:${selectedFilter}`,
     pending,
@@ -608,14 +607,11 @@ const reloadOf = (wallet: WalletShare) => {
  * Whether the feed's first and only page holds a confidential request
  * still awaiting its batch.
  */
-const awaitsSettlement = (
-  queries: Readonly<{ feed: FeedResult }> & EnrichmentResults
-) => {
+const awaitsSettlement = (queries: ListedQueries & EnrichmentResults) => {
   const data = AsyncResult.value(queries.feed);
   if (Option.isNone(data) || queries.feed.waiting) return false;
-  const [first, ...others] = data.value.pages;
-  if (first === undefined || others.length > 0) return false;
-  return first.actions.some((entry) => {
+  if (data.value.pages.length !== 1) return false;
+  return feedEntries(queries).some((entry) => {
     if (entry._tag !== "yield") return false;
     const yieldDto = Option.getOrNull(
       Option.flatMap(

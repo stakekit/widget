@@ -3,19 +3,26 @@
  * wallet's feed for the shell's filter, and the facts its rows are enriched
  * with: their yields with providers, the validators they name, and Borrow's
  * markets and integrations. A component declares `feedQueries` and
- * `enrichmentQueries` and derives its rows with `enrichedBatches`.
+ * `enrichmentQueries` and derives its rows with `enrichedFeed`. The feed and
+ * the discovery of External Requests can hold the same Yield Action: every
+ * view reads both through here, so all show its newest copy.
  */
 import { Cause, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type { Component, Query } from "effect/ui";
 
 import { getActionValidatorAddresses } from "../../../domain/action/rules.ts";
+import { newestYieldAction } from "../../../domain/activity/newest-action.ts";
 import type { IntegrationId, MarketId } from "../../../domain/borrow/ids.ts";
 import type { Integration } from "../../../domain/borrow/integration.ts";
 import type { Market } from "../../../domain/borrow/market.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
-import type { YieldId } from "../../../domain/identity/identifiers.ts";
+import type {
+  ActionId,
+  YieldId,
+} from "../../../domain/identity/identifiers.ts";
 import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
   ActivityCount,
@@ -40,6 +47,7 @@ import type { WalletShare } from "../../wallet/index.ts";
 import type {
   ActivityActionItem,
   ActivityHistoryEntry,
+  ActivityTarget,
 } from "../model/activity-action.ts";
 import {
   type ActivityEnrichmentFacts,
@@ -60,6 +68,10 @@ import type {
   ActivityActionsResult,
   ActivityFilterOptionsResult,
 } from "../model/page-view.ts";
+import {
+  pendingExternalOf,
+  type PendingExternalResult,
+} from "./external-requests-source.ts";
 
 export type SourceReads = Readonly<{
   reads: Readonly<{
@@ -223,12 +235,79 @@ export const feedQuery = <I extends SourceReads>(
     ),
 });
 
+/** The two reads that list the wallet's actions. */
+export type ListedQueries = Readonly<{
+  feed: FeedResult;
+  external: PendingExternalResult;
+}>;
+
 /** Every row a feed holds, as its pages read them. */
-export const feedEntries = (feed: FeedResult) =>
+const feedRows = (feed: FeedResult) =>
   Option.match(AsyncResult.value(feed), {
     onNone: (): ReadonlyArray<ActivityHistoryEntry> => [],
     onSome: ({ items }) => items,
   });
+
+/**
+ * The newest copy of each action discovery holds, in discovery's order. It
+ * polls, so it wins a tie with the feed.
+ */
+const discoveredById = ({
+  external,
+  feed,
+}: ListedQueries): ReadonlyMap<ActionId, YieldAction> => {
+  const newest = new Map<ActionId, YieldAction>();
+  for (const action of pendingExternalOf(external)?.actions ?? []) {
+    newest.set(action.id, action);
+  }
+  if (newest.size === 0) return newest;
+  for (const entry of feedRows(feed)) {
+    if (entry._tag !== "yield") continue;
+    const discovered = newest.get(entry.action.id);
+    if (discovered !== undefined) {
+      newest.set(discovered.id, newestYieldAction(discovered, entry.action));
+    }
+  }
+  return newest;
+};
+
+/** Feed rows with each Yield Action in its newest copy. */
+const newestRows = (
+  rows: ReadonlyArray<ActivityHistoryEntry>,
+  discovered: ReadonlyMap<ActionId, YieldAction>
+): ReadonlyArray<ActivityHistoryEntry> =>
+  discovered.size === 0
+    ? rows
+    : rows.map((row) => {
+        if (row._tag === "borrow") return row;
+        const action = discovered.get(row.action.id);
+        return action === undefined ? row : { _tag: "yield", action };
+      });
+
+/** The actions discovery holds. */
+export const discoveredActions = (
+  queries: ListedQueries
+): ReadonlyArray<YieldAction> => [...discoveredById(queries).values()];
+
+/** Every row the feed holds. */
+export const feedEntries = (queries: ListedQueries) =>
+  newestRows(feedRows(queries.feed), discoveredById(queries));
+
+/** The action as the feed or discovery lists it; null when neither does. */
+export const listedEntry = (
+  target: ActivityTarget,
+  queries: ListedQueries
+): ActivityHistoryEntry | null => {
+  if (target._tag === "yield") {
+    const action = discoveredById(queries).get(target.actionId);
+    if (action !== undefined) return { _tag: "yield", action };
+  }
+  return (
+    feedRows(queries.feed).find(
+      (row) => row._tag === target._tag && row.action.id === target.actionId
+    ) ?? null
+  );
+};
 
 const yieldIdsOf = (entries: ReadonlyArray<ActivityHistoryEntry>) => [
   ...new Set(
@@ -396,13 +475,14 @@ export const enrichedEntry = (
  * a failed refresh over the rows shown.
  */
 export const enrichedFeed = (
-  feed: FeedResult,
+  queries: ListedQueries,
   scope: WalletScopeKey | null,
   results: EnrichmentResults
 ): ActivityActionsResult<unknown> => {
   if (scope === null) {
     return AsyncResult.success({ done: true, items: [] });
   }
+  const { feed } = queries;
   const data = AsyncResult.value(feed);
   if (Option.isNone(data)) {
     return AsyncResult.isFailure(feed) && !feed.waiting
@@ -411,11 +491,13 @@ export const enrichedFeed = (
   }
   const { pages, more } = data.value;
   const { facts, known } = enrichmentFacts(results);
+  const discovered = discoveredById(queries);
   const batches: Array<ActivityActionsBatch> = [];
   for (const page of pages) {
-    if (!page.actions.every(known)) break;
+    const rows = newestRows(page.actions, discovered);
+    if (!rows.every(known)) break;
     batches.push({
-      actions: page.actions.map((entry) =>
+      actions: rows.map((entry) =>
         projectActivityActionItem(entry, scope, facts)
       ),
       hasNextPage: page.next !== null,
