@@ -4,15 +4,7 @@
  * them, however often it mounts and removes one. Chromium only: forced
  * garbage collection goes through the DevTools Protocol.
  */
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { cdp } from "vitest/browser";
 
 import { network } from "../mocks/network.ts";
@@ -47,14 +39,36 @@ const earnReady = (root: ShadowRoot) =>
       button.getAttribute("aria-disabled") !== "true"
   );
 
-/** Mounts and removes one widget, keeping only weak references to it. */
-const mountAndRemove = async () => {
-  const widget = await mountYieldWidget({ apiKey: "api-key" });
-  // `vi.waitFor`, not `expect.poll`: a poll's assertion stays with the test
-  // until it ends, and would keep the widget it read.
-  await vi.waitFor(() => {
-    if (!earnReady(widget.root)) throw new Error("Earn is not ready");
+// Wait for the DOM that the wallet and initial queries produce, not a one-second
+// startup budget. Disconnect before collecting: even an assertion's saved
+// callback would keep the Widget Instance under test alive.
+const waitForEarn = async (root: ShadowRoot, signal: AbortSignal) => {
+  if (earnReady(root)) return;
+  const ready = Promise.withResolvers<void>();
+  const observer = new MutationObserver(() => {
+    if (earnReady(root)) ready.resolve();
   });
+  const abort = () => ready.reject(signal.reason);
+  signal.throwIfAborted();
+  signal.addEventListener("abort", abort);
+  observer.observe(root, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributeFilter: ["disabled", "aria-disabled", "data-testid"],
+  });
+  try {
+    await ready.promise;
+  } finally {
+    signal.removeEventListener("abort", abort);
+    observer.disconnect();
+  }
+};
+
+/** Mounts and removes one widget, keeping only weak references to it. */
+const mountAndRemove = async (signal: AbortSignal) => {
+  const widget = await mountYieldWidget({ apiKey: "api-key" });
+  await waitForEarn(widget.root, signal);
   const root = widget.root.querySelector("[data-sk-root]");
   if (root === null) throw new Error("the widget rendered no root");
   const references = [
@@ -81,10 +95,12 @@ const collectGarbage = async () => {
 };
 
 describe("widget removal", () => {
-  it(`leaves no removed widget reachable after ${String(cycles)} mount/remove cycles`, async () => {
+  it(`leaves no removed widget reachable after ${String(cycles)} mount/remove cycles`, async ({
+    signal,
+  }) => {
     const references: Array<WeakRef<object>> = [];
     for (let cycle = 0; cycle < cycles; cycle += 1) {
-      references.push(...(await mountAndRemove()));
+      references.push(...(await mountAndRemove(signal)));
     }
 
     await collectGarbage();

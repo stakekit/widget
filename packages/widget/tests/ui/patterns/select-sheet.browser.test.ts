@@ -24,15 +24,19 @@ const dialog = (shadow: ShadowRoot, name: string) => {
 const shows = (shadow: ShadowRoot, name: string) =>
   dialog(shadow, name)?.checkVisibility({ visibilityProperty: true }) === true;
 
-/**
- * Whether the sheet has finished entering: past its starting style, which
- * it holds until a frame after it opens, and through its transition from it.
- * Reading its animations flushes its style, so a transition just begun counts.
- */
-const entered = (sheet: Element | null) =>
-  sheet !== null &&
-  !sheet.hasAttribute("data-starting-style") &&
-  sheet.getAnimations().length === 0;
+// The first frame schedules the entrance, so getAnimations() alone can be
+// empty before it starts. Await the actual transition, not a polling deadline.
+const waitForEntrance = (sheet: Element) =>
+  Effect.promise(async (signal) => {
+    while (sheet.isConnected && sheet.hasAttribute("data-starting-style")) {
+      signal.throwIfAborted();
+      await frames(1);
+    }
+    await Promise.all(
+      sheet.getAnimations().map((animation) => animation.finished)
+    );
+    expect(sheet.isConnected).toBe(true);
+  });
 
 const byRole = (root: ParentNode, role: string, name: RegExp | string) => {
   const matches = [
@@ -174,10 +178,10 @@ describe("SelectSheet", () => {
         );
         if (!startsOpen) yield* openSheet(shadow, title);
         yield* step(() => expect.poll(() => shows(shadow, title)).toBe(true));
+        const sheet = dialog(shadow, title);
+        if (!sheet) throw new Error(`No ${title} sheet`);
         // Checked once it has faded in, so its colors are its own.
-        yield* step(() =>
-          expect.poll(() => entered(dialog(shadow, title))).toBe(true)
-        );
+        yield* waitForEntrance(sheet);
         const { violations } = yield* Effect.promise(() =>
           axe.run(host, {
             runOnly: {
@@ -255,7 +259,7 @@ describe("SelectSheet", () => {
         });
         yield* step(() => expect.poll(() => focusedElement()).toBe(search));
         // Measured once the sheet has finished entering.
-        yield* step(() => expect.poll(() => entered(sheet)).toBe(true));
+        yield* waitForEntrance(sheet);
         const start = place();
 
         for (const query of ["usd", "zzzq", "ust"]) {
@@ -1067,7 +1071,7 @@ describe("SelectSheet", () => {
         );
         const sheet = dialog(shadow, "Switch networks");
         if (sheet === null) throw new Error("No sheet");
-        yield* step(() => expect.poll(() => entered(sheet)).toBe(true));
+        yield* waitForEntrance(sheet);
         expect(sheet.getBoundingClientRect().width).toBe(400);
         expect(sheet.textContent).toContain(
           "Your wallet is on another network."
