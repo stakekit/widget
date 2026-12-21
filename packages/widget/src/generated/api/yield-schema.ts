@@ -2452,7 +2452,7 @@ export const TransactionDto = Schema.Struct({
   expiresAt: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "When unsignedTransaction stops being executable: the deadline its contract call carries. After it, sign nothing; create a new action instead. Present only when the payload states a deadline Yield knows.",
+        "When unsignedTransaction stops being executable: the deadline its contract call carries. After it, sign nothing; create a new action instead. Present only when the payload states a deadline Yield knows, or when Yield found the payload expired: unsignedTransaction is then null and this is the time of that check.",
       examples: ["2026-01-01T12:20:00.000Z"],
       format: "date-time",
     })

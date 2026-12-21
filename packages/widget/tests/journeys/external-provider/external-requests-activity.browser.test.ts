@@ -13,6 +13,7 @@ import {
 } from "../../fixtures/index.ts";
 import { yieldApiRoute } from "../../mocks/api-routes.ts";
 import { mountWidget } from "../support/mount-widget.ts";
+import { returnToPage } from "../support/page-visibility.ts";
 import {
   describe,
   expect,
@@ -346,13 +347,13 @@ describe("External Requests in Activity", () => {
       .toBeVisible();
     const proceed = app.getByRole("button", { exact: true, name: "Continue" });
     discovery.length = 0;
-    document.dispatchEvent(new Event("visibilitychange"));
+    returnToPage();
     await expect
       .element(app.getByText("Approved, waiting for broadcast"))
       .not.toBeInTheDocument();
     await expect.element(proceed).not.toBeInTheDocument();
     discovery.push(ready);
-    document.dispatchEvent(new Event("visibilitychange"));
+    returnToPage();
     await expect.element(proceed).toBeVisible();
     discovery[0] = yieldApiActionDtoFixture({
       ...ready,
@@ -365,7 +366,7 @@ describe("External Requests in Activity", () => {
         },
       ],
     });
-    document.dispatchEvent(new Event("visibilitychange"));
+    returnToPage();
     await expect
       .element(app.getByText("Approved, waiting for broadcast"))
       .toBeVisible();
