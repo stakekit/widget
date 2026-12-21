@@ -76,18 +76,20 @@ const opener = (shadow: ShadowRoot) => {
   return button;
 };
 
-/**
- * Opens the sheet from its opener by the keyboard (WebKit leaves a pressed
- * button unfocused) and waits until it shows with its search focused.
- */
-const openSheet = (shadow: ShadowRoot, name = "Select a token") =>
+const visibleSheet = (shadow: ShadowRoot, name: string) =>
   Effect.gen(function* () {
-    opener(shadow).focus();
-    yield* step(() => userEvent.keyboard("{Enter}"));
     yield* step(() => expect.poll(() => shows(shadow, name)).toBe(true));
     const sheet = dialog(shadow, name);
     if (sheet === null) throw new Error(`No ${name} sheet`);
     return sheet;
+  });
+
+/** Use the keyboard: WebKit leaves a pressed button unfocused. */
+const openSheet = (shadow: ShadowRoot, name = "Select a token") =>
+  Effect.gen(function* () {
+    opener(shadow).focus();
+    yield* step(() => userEvent.keyboard("{Enter}"));
+    return yield* visibleSheet(shadow, name);
   });
 
 const picked = (shadow: ShadowRoot) =>
@@ -176,10 +178,9 @@ describe("SelectSheet", () => {
         const { host, shadow } = yield* mountOverlayCase(
           SelectSheetCases[name]
         );
-        if (!startsOpen) yield* openSheet(shadow, title);
-        yield* step(() => expect.poll(() => shows(shadow, title)).toBe(true));
-        const sheet = dialog(shadow, title);
-        if (!sheet) throw new Error(`No ${title} sheet`);
+        const sheet = yield* startsOpen
+          ? visibleSheet(shadow, title)
+          : openSheet(shadow, title);
         // Checked once it has faded in, so its colors are its own.
         yield* waitForEntrance(sheet);
         const { violations } = yield* Effect.promise(() =>
