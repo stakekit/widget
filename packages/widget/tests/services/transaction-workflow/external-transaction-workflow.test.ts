@@ -170,6 +170,7 @@ const makeExternalRequests = Effect.fn("test.makeExternalRequests")(
           Effect.andThen(Deferred.await(outcome))
         ),
       refresh: Deferred.succeed(refreshed, undefined).pipe(Effect.asVoid),
+      snapshots: () => Stream.die("the workflow reads no snapshots"),
       enabled: Effect.succeed(true),
     });
     return { awaited, outcome, refreshed, service } as const;

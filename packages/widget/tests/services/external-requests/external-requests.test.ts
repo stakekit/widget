@@ -1,0 +1,325 @@
+import { describe, expect, it, vi } from "@effect/vitest";
+import { Deferred, Effect, Fiber, Queue } from "effect";
+
+import type {
+  ActionTransactionReceipt,
+  YieldAction,
+} from "../../../src/domain/earn/action-models.ts";
+import { ExternalRequest } from "../../../src/domain/earn/external-request.ts";
+import {
+  ExternalRequestId,
+  TransactionHash,
+  TransactionId,
+} from "../../../src/domain/identity/identifiers.ts";
+import type { SKWallet } from "../../../src/public-api/types.ts";
+import {
+  type ExternalProgress,
+  ExternalRequests,
+} from "../../../src/services/external-requests/external-requests.ts";
+import {
+  yieldApiActionFixture,
+  yieldApiTransactionFixture,
+} from "../../fixtures/index.ts";
+import {
+  currentSnapshot,
+  externalRequestsKit,
+  firstRead,
+  heldAction,
+  readAfter,
+  readIn,
+  replaceProvider,
+  requestsOwner,
+} from "../../support/external-requests.ts";
+import { advance, flush } from "../../support/queries.ts";
+
+type HostStatus = NonNullable<SKWallet["getTransactionStatus"]>;
+
+const pending: HostStatus = async () => ({ status: "pending" });
+
+const hash = TransactionHash.make(`0x${"11".repeat(32)}`);
+const broadcastReceipt: ActionTransactionReceipt = {
+  error: null,
+  explorerUrl: null,
+  external: ExternalRequest.cases.Broadcast.make({ id: "held" }),
+  hash,
+  status: "BROADCASTED",
+};
+
+/** Waits for `tx-held` as Steps does, queueing the progress it reports. */
+const awaitHeld = Effect.gen(function* () {
+  const requests = yield* ExternalRequests;
+  const progress = yield* Queue.unbounded<ExternalProgress>();
+  const outcome = yield* requests
+    .awaitOutcome(
+      TransactionId.make("tx-held"),
+      ExternalRequestId.make("held"),
+      (value) => Queue.offer(progress, value).pipe(Effect.asVoid)
+    )
+    .pipe(Effect.forkScoped);
+  return { outcome, progress } as const;
+});
+
+describe("ExternalRequests", () => {
+  it.effect(
+    "keeps the host's last progress while Yield or the host can't be read, until the host denies the request",
+    () =>
+      Effect.gen(function* () {
+        const progress = {
+          approved: true,
+          approvals: { received: 2, required: 2 },
+        };
+        const host = vi
+          .fn<HostStatus>()
+          .mockResolvedValueOnce({
+            status: "approved",
+            approvals: { received: 2, required: 2 },
+          })
+          .mockRejectedValueOnce(new Error("host offline"))
+          .mockResolvedValue({ status: "not_found" });
+        let actions: ReadonlyArray<YieldAction> | null = [heldAction("held")];
+        const { layer } = yield* externalRequestsKit({
+          actions: () => actions,
+          getTransactionStatus: host,
+        });
+        yield* Effect.gen(function* () {
+          const first = yield* firstRead;
+          expect(first.progress.get("tx-held")).toEqual(progress);
+
+          // The host fails, then its request waits out the backoff.
+          const failed = yield* readIn("30 seconds");
+          expect(host).toHaveBeenCalledTimes(2);
+          expect(failed.progress.get("tx-held")).toEqual(progress);
+          const waiting = yield* readIn("30 seconds");
+          expect(waiting.progress.get("tx-held")).toEqual(progress);
+
+          actions = null;
+          const offline = yield* readIn("30 seconds");
+          expect(offline.actions.map(({ id }) => id)).toEqual(["action-held"]);
+          expect(offline.progress.get("tx-held")).toEqual(progress);
+
+          actions = [heldAction("held")];
+          const denied = yield* readIn("60 seconds");
+          expect(host).toHaveBeenCalledTimes(3);
+          expect(denied.progress.size).toBe(0);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "reads a request Steps waits for every three seconds for a minute, then every thirty",
+    () =>
+      Effect.gen(function* () {
+        let reads = 0;
+        const { layer } = yield* externalRequestsKit({
+          actions: () => {
+            reads += 1;
+            return [heldAction("held")];
+          },
+          getTransactionStatus: pending,
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          yield* readAfter(awaitHeld);
+
+          const readsOver = Effect.fnUntraced(function* (seconds: number) {
+            const before = reads;
+            for (let elapsed = 0; elapsed < seconds; elapsed += 3) {
+              yield* advance("3 seconds");
+            }
+            return reads - before;
+          });
+          expect(yield* readsOver(30)).toBe(10);
+          yield* readsOver(60);
+          expect(yield* readsOver(60)).toBe(2);
+        }).pipe(Effect.scoped, Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "reads nothing while the page is hidden, and at once when it shows again",
+    () =>
+      Effect.gen(function* () {
+        let reads = 0;
+        const { layer, setVisible } = yield* externalRequestsKit({
+          actions: () => {
+            reads += 1;
+            return [heldAction("held")];
+          },
+          getTransactionStatus: pending,
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          expect(reads).toBe(1);
+          setVisible(false);
+          for (let i = 0; i < 4; i++) yield* advance("30 seconds");
+          expect(reads).toBe(1);
+          yield* readAfter(Effect.sync(() => setVisible(true)));
+          expect(reads).toBe(2);
+          yield* readIn("30 seconds");
+          expect(reads).toBe(3);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "backs off a missing request without slowing down another, until a refresh",
+    () =>
+      Effect.gen(function* () {
+        const missing = vi.fn<HostStatus>(async () => ({
+          status: "not_found",
+        }));
+        const available = vi.fn(pending);
+        const { layer } = yield* externalRequestsKit({
+          actions: () => [heldAction("missing"), heldAction("available")],
+          getTransactionStatus: (id) =>
+            id === "missing" ? missing(id) : available(id),
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          const { actions, progress } = yield* readIn("30 seconds");
+          expect(actions.map(({ id }) => id)).toEqual([
+            "action-missing",
+            "action-available",
+          ]);
+          expect([...progress.keys()]).toEqual(["tx-available"]);
+          expect(missing).toHaveBeenCalledTimes(1);
+          expect(available).toHaveBeenCalledTimes(2);
+          yield* readIn("30 seconds");
+          expect(missing).toHaveBeenCalledTimes(2);
+          expect(available).toHaveBeenCalledTimes(3);
+          yield* readAfter(
+            ExternalRequests.use((requests) => requests.refresh)
+          );
+          expect(missing).toHaveBeenCalledTimes(3);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "reports a change once when a step becomes ready after a broadcast",
+    () =>
+      Effect.gen(function* () {
+        const ready = yieldApiActionFixture({
+          address: requestsOwner.address,
+          status: "WAITING_FOR_NEXT",
+          transactions: [
+            yieldApiTransactionFixture({
+              status: "CONFIRMED",
+              external: ExternalRequest.cases.Broadcast.make({ id: "host-1" }),
+            }),
+            yieldApiTransactionFixture({
+              stepIndex: 1,
+              unsignedTransaction: "next",
+            }),
+          ],
+        });
+        const actions: Array<typeof ready> = [];
+        const { layer, events } = yield* externalRequestsKit({
+          actions: () => actions,
+          getTransactionStatus: pending,
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          expect(yield* events).toEqual([]);
+          actions.push(ready);
+          yield* readIn("30 seconds");
+          expect(yield* events).toEqual([
+            { _tag: "ExternalRequestsChanged", owner: requestsOwner },
+          ]);
+          yield* readIn("30 seconds");
+          expect(yield* events).toHaveLength(1);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect("registers the hash of a request the host broadcast", () =>
+    Effect.gen(function* () {
+      const submitted = vi.fn((_command: unknown) =>
+        Effect.succeed(broadcastReceipt)
+      );
+      const { layer, events } = yield* externalRequestsKit({
+        actions: () => [heldAction("held")],
+        getTransactionStatus: async () => ({
+          status: "broadcast",
+          txHash: hash,
+        }),
+        yieldOperations: { submitTransactionHashInBackground: submitted },
+      });
+      yield* Effect.gen(function* () {
+        expect((yield* firstRead).actions).toEqual([]);
+        expect(submitted.mock.calls).toEqual([
+          [{ transactionId: "tx-held", payload: { hash } }],
+        ]);
+        expect(yield* events).toEqual([
+          { _tag: "ExternalRequestsChanged", owner: requestsOwner },
+        ]);
+      }).pipe(Effect.provide(layer));
+    })
+  );
+
+  it.effect(
+    "settles a wait by Yield's receipt while the list can't be read",
+    () =>
+      Effect.gen(function* () {
+        const { layer } = yield* externalRequestsKit({
+          actions: () => null,
+          getTransactionStatus: pending,
+          yieldOperations: {
+            getTransactionStatus: () => Effect.succeed(broadcastReceipt),
+          },
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          const { outcome } = yield* awaitHeld;
+          expect(yield* Fiber.join(outcome)).toEqual(broadcastReceipt);
+        }).pipe(Effect.scoped, Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "starts from nothing for a new provider, and drops the old one's late answer",
+    () =>
+      Effect.gen(function* () {
+        const asked = yield* Deferred.make<void>();
+        const lateAnswer =
+          Promise.withResolvers<Awaited<ReturnType<HostStatus>>>();
+        const oldHost = vi
+          .fn<HostStatus>()
+          .mockResolvedValueOnce({ status: "approved" })
+          .mockImplementationOnce(() => {
+            Deferred.doneUnsafe(asked, Effect.void);
+            return lateAnswer.promise;
+          });
+        const newAnswer =
+          Promise.withResolvers<Awaited<ReturnType<HostStatus>>>();
+        const submitted = vi.fn(() => Effect.succeed(broadcastReceipt));
+        const { layer } = yield* externalRequestsKit({
+          actions: () => [heldAction("held")],
+          getTransactionStatus: oldHost,
+          yieldOperations: { submitTransactionHashInBackground: submitted },
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          const { progress } = yield* awaitHeld;
+          expect(yield* Queue.take(progress)).toEqual({ approved: true });
+          yield* Deferred.await(asked);
+
+          yield* replaceProvider(() => newAnswer.promise);
+          expect(yield* Queue.take(progress)).toEqual({ approved: false });
+          expect(yield* currentSnapshot).toBeNull();
+          lateAnswer.resolve({ status: "broadcast", txHash: hash });
+          yield* flush;
+          expect(submitted).not.toHaveBeenCalled();
+
+          newAnswer.resolve({
+            status: "approved",
+            approvals: { received: 1, required: 2 },
+          });
+          expect(yield* Queue.take(progress)).toEqual({
+            approved: true,
+            approvals: { received: 1, required: 2 },
+          });
+        }).pipe(Effect.scoped, Effect.provide(layer));
+      })
+  );
+});

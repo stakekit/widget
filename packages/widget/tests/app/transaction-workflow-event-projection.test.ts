@@ -157,6 +157,10 @@ const makeProjectionHarness = Effect.fn("makeProjectionHarness")(function* (
         owner,
         workflowKind,
       }),
+    changeExternalRequests: SubscriptionRef.set(eventRef, {
+      _tag: "ExternalRequestsChanged",
+      owner,
+    }),
     invalidations: SubscriptionRef.get(invalidationRef),
     setWalletState: (state: WalletState) =>
       wallet.setState(state).pipe(Effect.andThen(Effect.yieldNow)),
@@ -405,6 +409,35 @@ describe("Transaction Workflow resource event projection", () => {
               new YieldPositionsInvalidationKey({ scope: owner }),
               new SingleYieldBalancesInvalidationKey({ scope: owner }),
             ]),
+          ]);
+        })
+      )
+  );
+
+  it.effect(
+    "refreshes and reconciles Yield resources when the owner's External Transaction Requests change",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const projection = yield* makeProjectionHarness(connectedWalletState);
+
+          yield* projection.changeExternalRequests;
+          yield* projection.awaitInvalidationCount(1);
+          yield* projection.advanceTime("10 seconds");
+          yield* projection.awaitInvalidationCount(2);
+
+          expect(yield* projection.invalidations).toEqual([
+            [
+              new WalletBalancesInvalidationKey({ scope: owner }),
+              new YieldPositionsInvalidationKey({ scope: owner }),
+              new SingleYieldBalancesInvalidationKey({ scope: owner }),
+              new ActivityInvalidationKey({ scope: owner }),
+            ],
+            [
+              new WalletBalancesInvalidationKey({ scope: owner }),
+              new YieldPositionsInvalidationKey({ scope: owner }),
+              new SingleYieldBalancesInvalidationKey({ scope: owner }),
+            ],
           ]);
         })
       )

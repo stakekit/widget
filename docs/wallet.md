@@ -178,6 +178,9 @@ other call, a Direct Transaction or Borrow included, sends `txMeta`
 unchanged and treats a `pending` result as invalid. An accepted request comes
 back as `{ externalId }` instead of a broadcast hash.
 
+The External Requests service (`services/external-requests`) reconciles
+accepted requests while their wallet is connected; the
+`PendingExternalRequests` query only shows what it last read.
 Reconciliation reads the live host wallet through
 `ExternalProvider.getTransactionStatus`, which validates the host's answer
 (whole approval counts, an http(s) link, a non-empty broadcast hash). A

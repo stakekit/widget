@@ -1,0 +1,150 @@
+import { Effect } from "effect";
+
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
+import {
+  type ExternalRequestId,
+  TransactionHash,
+  type TransactionId,
+} from "../../../domain/identity/identifiers.ts";
+import {
+  sameWalletScopeOwner,
+  type WalletScopeOwnerKey,
+} from "../../../domain/wallet/wallet-scope.ts";
+import type { YieldOperations } from "../../api/operations.ts";
+import type { YieldResourceSource } from "../../api/resource-sources.ts";
+import type { ExternalProvider } from "../../wallet/external-provider.ts";
+
+/**
+ * The owner's Yield Actions with a pending External Transaction Request, or
+ * with a next step after a broadcast one.
+ */
+export const discover = Effect.fn("ExternalRequests.discover")(function* (
+  api: YieldResourceSource["Service"],
+  owner: WalletScopeOwnerKey
+) {
+  const found = new Map<string, YieldAction>();
+  let offset = 0;
+  while (true) {
+    const page = yield* api.listActivity({
+      address: owner.address,
+      network: owner.network,
+      pendingExternal: true,
+      offset,
+      limit: 50,
+    });
+    for (const action of page.items ?? []) {
+      if (
+        sameWalletScopeOwner(
+          { address: action.address, network: owner.network },
+          owner
+        ) &&
+        action.transactions.some(
+          ({ external, network }) =>
+            network === owner.network &&
+            (external?._tag === "Pending" ||
+              (external?._tag === "Broadcast" &&
+                action.status === "WAITING_FOR_NEXT"))
+        )
+      ) {
+        found.set(action.id, action);
+      }
+    }
+    offset += page.limit;
+    if (page.limit <= 0 || offset >= page.total) return [...found.values()];
+  }
+});
+
+export type PendingRequest = Readonly<{
+  externalId: ExternalRequestId;
+  transactionId: TransactionId;
+}>;
+
+export const pendingRequests = (
+  actions: ReadonlyArray<YieldAction>,
+  owner: WalletScopeOwnerKey
+): ReadonlyArray<PendingRequest> =>
+  actions.flatMap((action) =>
+    action.transactions.flatMap(
+      ({ external, id, network }): ReadonlyArray<PendingRequest> =>
+        network === owner.network && external?._tag === "Pending"
+          ? [{ externalId: external.id, transactionId: id }]
+          : []
+    )
+  );
+
+/** Whether two lists differ in their actions, or in how far any of them got. */
+export const actionsChanged = (
+  previous: ReadonlyArray<YieldAction>,
+  next: ReadonlyArray<YieldAction>
+) =>
+  previous.length !== next.length ||
+  previous.some((action, index) => {
+    const other = next[index];
+    return (
+      !other ||
+      action.id !== other.id ||
+      action.status !== other.status ||
+      action.transactions.some(
+        (transaction, i) =>
+          transaction.external?._tag !==
+            other.transactions[i]?.external?._tag ||
+          transaction.status !== other.transactions[i]?.status
+      )
+    );
+  });
+
+/** The host's terminal outcomes, in the vocabulary Yield persists. */
+const outcomeByHostStatus = {
+  cancelled: "CANCELLED",
+  expired: "EXPIRED",
+  failed: "FAILED",
+  rejected: "REJECTED",
+} as const satisfies Record<
+  Lowercase<UnsuccessfulExternalStatus>,
+  UnsuccessfulExternalStatus
+>;
+
+/**
+ * Asks the host about one request and records its outcome with Yield.
+ * `isCurrent` is checked once the host answers: an answer for a wallet or
+ * provider that was replaced meanwhile is dropped, never recorded.
+ */
+export const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
+  operations: YieldOperations["Service"],
+  provider: ExternalProvider,
+  { externalId, transactionId }: PendingRequest,
+  isCurrent: Effect.Effect<boolean>
+) {
+  const status = yield* provider
+    .getTransactionStatus(externalId)
+    .pipe(Effect.timeout("10 seconds"));
+  if (!(yield* isCurrent)) return { _tag: "Unanswered" } as const;
+  switch (status.status) {
+    case "not_found":
+      return { _tag: "NotFound" } as const;
+    case "approved":
+    case "pending":
+      return {
+        _tag: "Waiting",
+        progress: {
+          approved: status.status === "approved",
+          ...(status.approvals && { approvals: status.approvals }),
+          ...(status.url && { url: status.url }),
+        },
+      } as const;
+    case "broadcast":
+      yield* operations.submitTransactionHashInBackground({
+        transactionId,
+        payload: { hash: TransactionHash.make(status.txHash) },
+      });
+      return { _tag: "Recorded" } as const;
+    default:
+      yield* operations.reportExternalTransaction({
+        transactionId,
+        externalId,
+        status: outcomeByHostStatus[status.status],
+      });
+      return { _tag: "Recorded" } as const;
+  }
+});

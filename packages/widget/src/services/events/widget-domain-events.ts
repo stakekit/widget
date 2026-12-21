@@ -21,6 +21,11 @@ export type WidgetDomainEvent =
       readonly _tag: "TransactionWorkflowResourcesChanged";
       readonly owner: WalletScopeOwnerKey;
       readonly workflowKind: "Borrow" | "Yield";
+    }>
+  /** What Yield lists of `owner`'s External Transaction Requests changed. */
+  | Readonly<{
+      readonly _tag: "ExternalRequestsChanged";
+      readonly owner: WalletScopeOwnerKey;
     }>;
 
 type WidgetDomainEventsApi = Readonly<{

@@ -74,6 +74,10 @@ export const workflowRequestLayers = ({
           awaitOutcome: () =>
             unexpectedWorkflowCall("ExternalRequests.awaitOutcome"),
           refresh: unexpectedWorkflowCall("ExternalRequests.refresh"),
+          snapshots: () =>
+            Stream.fromEffect(
+              unexpectedWorkflowCall("ExternalRequests.snapshots")
+            ),
         })
     ),
     yieldResourceSourceLayer(yieldResources ?? {})
