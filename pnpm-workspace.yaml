@@ -165,10 +165,12 @@ overrides:
   # Freighter pin vulnerable 7.x releases. Keep each on its own major.
   "semver@>=6 <6.3.2": ^6.3.2
   "semver@>=7 <7.8.6": ^7.8.6
-  # ethers (via tronweb) pins ws 8 exactly. The other ws dependents take ranges, which
-  # resolve to the patched 7.5.14 and 8.23.1. A `ws@<range>` selector would also rewrite the
-  # `ws: *` peer of isows and isomorphic-ws, so this selects the parent.
-  "ethers>ws": ^8.23.0
+  # GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525. ethers (via tronweb) and viem pin ws 8
+  # exactly. The other ws dependents take ranges, which resolve to the patched 7.5.16 and
+  # 8.23.4. A `ws@<range>` selector would also rewrite the `ws: *` peer of isows and
+  # isomorphic-ws, so these select the parent.
+  "ethers>ws": ^8.23.4
+  "viem>ws": ^8.23.4
   # @solana/web3.js 1.x takes jayson ^4, which pins uuid 8 and stream-json 1. jayson 5 drops
   # both and keeps the browser client web3.js imports; it makes request IDs with Web Crypto.
   "@solana/web3.js>jayson": ^5.1.0
