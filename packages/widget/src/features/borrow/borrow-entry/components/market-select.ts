@@ -169,6 +169,7 @@ export const marketSelect = <M>(
         return {
           key: group.key,
           label: group.loanToken.symbol,
+          testId: "borrow-market-select__group",
           logo: { ...loanLogo, name: group.loanToken.symbol },
           caption:
             group.marketItems.length > 1

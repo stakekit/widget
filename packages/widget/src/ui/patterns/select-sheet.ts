@@ -87,6 +87,7 @@ export type SelectSheetOption<M> = Readonly<{
 type SelectSheetGroup<M> = Readonly<{
   key: string;
   label: string;
+  testId?: string | undefined;
   /** Heads the run with the avatar, its label in normal case. */
   logo?: TokenLogo | undefined;
   /** Ends over its options' values, such as "from 0.02%". */
@@ -606,6 +607,7 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
                 groups: sheet.groups.map((group) => ({
                   key: group.key,
                   label: group.label,
+                  testId: group.testId,
                   caption: group.caption,
                   items: group.options,
                   leading:

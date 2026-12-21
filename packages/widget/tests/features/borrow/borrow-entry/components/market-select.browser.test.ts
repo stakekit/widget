@@ -139,15 +139,15 @@ const markets = [
 const imageSources = (element: Element) =>
   [...element.querySelectorAll("img")].map((image) => image.src);
 
-// Both the header and its market rows can contain the symbol. The header is
-// a presentation row even before its avatar finishes loading.
+// The network badge and token logo load independently of the group label.
 const groupHeader = (sheet: Element, symbol: string) => {
-  const label = withText(sheet, symbol).find(
-    (item) => item.closest('[role="option"]') === null
-  );
-  const header = label?.closest('[role="presentation"][data-index]');
-  if (!label || !header) throw new Error(`No ${symbol} group header`);
-  return { label, header };
+  for (const header of sheet.querySelectorAll(
+    '[data-testid="borrow-market-select__group"]'
+  )) {
+    const label = withText(header, symbol)[0];
+    if (label) return { label, header };
+  }
+  throw new Error(`No ${symbol} group header`);
 };
 
 /** The sheet's elements with exactly `text`. */

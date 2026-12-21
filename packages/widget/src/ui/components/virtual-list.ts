@@ -30,6 +30,8 @@ import { Spinner } from "./spinner.ts";
 export type VirtualListGroup<M, T> = Readonly<{
   key: string;
   label: string;
+  /** Identifies the in-list header, not its pinned copy. */
+  testId?: string | undefined;
   /**
    * Drawn once in the title's row and again while the title is pinned, each
    * time with its own `key` for the component it draws.
@@ -511,6 +513,10 @@ export const VirtualList = <M, T>(
               .item({
                 element: h.div
                   .key(row.key)
+                  .attr(
+                    "data-testid",
+                    row.kind === "header" ? row.group.testId : undefined
+                  )
                   .attrs(
                     row.kind === "header" && listbox
                       ? { role: "presentation", "aria-hidden": "true" }
