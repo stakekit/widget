@@ -34,6 +34,20 @@ const action = yieldApiActionDtoFixture({
 });
 
 describe("action application schemas", () => {
+  it.each(["", "x".repeat(256)])(
+    "never resumes a request with an invalid external ID",
+    (externalId) => {
+      expect(() =>
+        Schema.decodeSync(YieldAction)({
+          ...action,
+          transactions: [
+            { ...transaction, externalId, externalStatus: "PENDING" },
+          ],
+        })
+      ).toThrow();
+    }
+  );
+
   it("strictly rejects a malformed nested transaction", () => {
     expect(() =>
       Schema.decodeSync(YieldAction)({

@@ -13,6 +13,7 @@ const StepsNotice = Html.component({
   name: "StepsNotice",
   props: Schema.Struct({
     showsPendingApprovalsNotice: Schema.Boolean,
+    acceptsExternalRequest: Schema.Boolean,
     /** The host wallet implements `getTransactionStatus`. */
     tracksRequests: Schema.Boolean,
   }),
@@ -25,6 +26,7 @@ const StepsNotice = Html.component({
     h.div.children(
       PendingApprovalsNotice(h, {
         translator,
+        acceptsExternalRequest: h.props.acceptsExternalRequest,
         configuration: {
           hostProfile: h.props,
           externalProviders: h.props.tracksRequests
@@ -48,6 +50,7 @@ describe("PendingApprovalsNotice", () => {
       const s = yield* HtmlScene.make(StepsNotice, {
         showsPendingApprovalsNotice: true,
         tracksRequests: false,
+        acceptsExternalRequest: true,
       });
       s.expect(title).toExist();
       s.expect(
@@ -65,9 +68,24 @@ describe("PendingApprovalsNotice", () => {
         const s = yield* HtmlScene.make(StepsNotice, {
           showsPendingApprovalsNotice: true,
           tracksRequests: true,
+          acceptsExternalRequest: true,
         });
         s.expect(title).toBeAbsent();
         s.expect(requestsTitle).toExist();
+      })
+  );
+
+  it.effect(
+    "keeps the legacy warning instead of promising Activity for an unsupported step",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(StepsNotice, {
+          showsPendingApprovalsNotice: true,
+          tracksRequests: true,
+          acceptsExternalRequest: false,
+        });
+        s.expect(requestsTitle).toBeAbsent();
+        s.expect(title).toExist();
       })
   );
 
@@ -76,6 +94,7 @@ describe("PendingApprovalsNotice", () => {
       const s = yield* HtmlScene.make(StepsNotice, {
         showsPendingApprovalsNotice: false,
         tracksRequests: false,
+        acceptsExternalRequest: true,
       });
       s.expect(title).toBeAbsent();
       s.expect(requestsTitle).toBeAbsent();

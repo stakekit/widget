@@ -40,17 +40,24 @@ export type UnsuccessfulExternalStatus = Exclude<
   "PENDING" | "BROADCASTED"
 >;
 
+/** The host's terminal outcomes, in the vocabulary Yield persists. */
+export const externalOutcomeByHostStatus = {
+  cancelled: "CANCELLED",
+  expired: "EXPIRED",
+  failed: "FAILED",
+  rejected: "REJECTED",
+} as const satisfies Record<
+  Lowercase<UnsuccessfulExternalStatus>,
+  UnsuccessfulExternalStatus
+>;
+
 /** The unsuccessful outcome the host reported for `transaction`, if any. */
 export const unsuccessfulExternalStatus = (
   transaction: Pick<ActionTransaction, "externalStatus">
 ): UnsuccessfulExternalStatus | null => {
   const status = transaction.externalStatus;
-  return status === "CANCELLED" ||
-    status === "REJECTED" ||
-    status === "FAILED" ||
-    status === "EXPIRED"
-    ? status
-    : null;
+  if (!status || status === "PENDING" || status === "BROADCASTED") return null;
+  return status;
 };
 
 /**
@@ -164,10 +171,15 @@ export const nextYieldStep = (
     next.externalId !== undefined ||
     next.externalStatus !== undefined ||
     (next.status !== TransactionStatus.CREATED &&
-      next.status !== TransactionStatus.WAITING_FOR_SIGNATURE) ||
-    next.unsignedTransaction == null
+      next.status !== TransactionStatus.WAITING_FOR_SIGNATURE)
   ) {
     return unavailable;
+  }
+  if (next.unsignedTransaction == null) {
+    return next.network === "solana" &&
+      next.error === "Recent blockhash expired; create a new action"
+      ? { _tag: "Expired", transaction: next }
+      : unavailable;
   }
   return isPayloadExpired(next, now)
     ? { _tag: "Expired", transaction: next }

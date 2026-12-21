@@ -52,6 +52,7 @@ import { WalletService } from "../../src/services/wallet/wallet-service.ts";
 import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
 import { RevealedBalances } from "../../src/services/zama/revealed-balances.ts";
 import { ZamaService } from "../../src/services/zama/zama-service.ts";
+import { workflowRequestLayers } from "./transaction-workflow-test-kit.ts";
 
 const unexpected = <A>(method: string): Effect.Effect<A> =>
   Effect.die(`transaction workflow test kit: unexpected call to ${method}`);
@@ -237,7 +238,9 @@ export const makeTransactionWorkflowKit = Effect.fn(
   return {
     layer: Layer.merge(
       dependencies,
-      TransactionWorkflowService.layer.pipe(Layer.provide(dependencies))
+      TransactionWorkflowService.layer.pipe(
+        Layer.provide([dependencies, workflowRequestLayers()])
+      )
     ),
     setWalletState: wallet.setState,
     published: events.published,

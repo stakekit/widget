@@ -52,6 +52,8 @@ export const makeDirectTransactionLedger = (): DirectTransactionLedger =>
 
 type YieldTransactionWorkflowInputFields = {
   readonly actionMeta: YieldActionMeta;
+  /** An action resumed from Activity, even if no prior step is in the list. */
+  readonly continuation?: boolean;
   readonly transactions: YieldAction["transactions"];
   readonly walletScope: WalletScopeKey;
   readonly yieldId: YieldAction["yieldId"];
@@ -63,6 +65,7 @@ export class YieldTransactionWorkflowInput extends Data.TaggedClass(
   constructor(input: YieldTransactionWorkflowInputFields) {
     super({
       actionMeta: { ...input.actionMeta },
+      continuation: input.continuation ?? false,
       transactions: [...input.transactions],
       walletScope: new WalletScopeKey(input.walletScope),
       yieldId: input.yieldId,
@@ -119,6 +122,7 @@ export const makeYieldTransactionWorkflowInput = ({
           logo: provider.logo,
         })) ?? [],
     },
+    continuation: action.status === "WAITING_FOR_NEXT",
     transactions: action.transactions,
     walletScope,
     yieldId: action.yieldId,

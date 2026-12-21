@@ -10,6 +10,7 @@ import {
 } from "../finance/scalars.ts";
 import {
   ActionId,
+  ExternalRequestId,
   ProviderOption,
   SignedTransactionPayload,
   TransactionHash,
@@ -67,9 +68,9 @@ export const ActionTransaction = Schema.Struct({
     "gasEstimate",
     "explorerUrl",
     "isMessage",
-    "externalId",
     "externalStatus",
   ]),
+  externalId: Schema.optionalKey(ExternalRequestId),
   broadcastedAt: TolerantNullableUtcDateTimeFromString({
     operation: "yield-action-transaction",
     field: "broadcastedAt",
@@ -91,9 +92,9 @@ export const ActionTransactionReceipt = Schema.Struct({
     "status",
     "explorerUrl",
     "error",
-    "externalId",
     "externalStatus",
   ]),
+  externalId: Schema.optionalKey(ExternalRequestId),
   hash: TolerantNullOr(TransactionHash, {
     operation: "yield-transaction-receipt",
     field: "hash",
@@ -210,11 +211,8 @@ export type PendingAction = typeof PendingAction.Type;
 
 export type ReportExternalTransactionCommand = {
   readonly transactionId: TransactionId;
-  readonly externalId: string;
-  readonly status: Exclude<
-    NonNullable<ActionTransaction["externalStatus"]>,
-    "BROADCASTED"
-  >;
+  readonly externalId: ExternalRequestId;
+  readonly status: typeof YieldApi.ReportExternalTransactionDto.Type.status;
 };
 
 export const SubmitTransactionHashCommand = Schema.Struct({

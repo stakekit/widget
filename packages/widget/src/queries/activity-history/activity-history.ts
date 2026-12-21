@@ -43,6 +43,7 @@ type YieldType = typeof YieldType.Type;
 /** One Activity feed's args, as `ActivityHistory` reads them. */
 export const ActivityHistoryArgs = Schema.Struct({
   includeBorrow: Schema.Boolean,
+  includeExternalCancellations: Schema.Boolean,
   includeYield: Schema.Boolean,
   owner: WalletScopeOwnerArgs,
   statuses: Schema.Array(ActionStatus),
@@ -58,12 +59,15 @@ type ActivityHistoryArgs = typeof ActivityHistoryArgs.Type;
  */
 export const activityHistoryArgs = (input: {
   readonly includeBorrow: boolean;
+  readonly includeExternalCancellations?: boolean;
   readonly includeYield: boolean;
   readonly scope: Pick<WalletScopeKey, "address" | "network">;
   readonly statuses: ReadonlyArray<ActionStatus>;
   readonly yieldTypes?: ReadonlyArray<YieldType>;
 }): ActivityHistoryArgs => ({
   includeBorrow: input.includeBorrow,
+  includeExternalCancellations:
+    input.includeYield && input.includeExternalCancellations === true,
   includeYield: input.includeYield,
   owner: walletScopeOwnerArgs(input.scope),
   statuses: [...new Set(input.statuses)].sort(),
@@ -290,6 +294,9 @@ const activityRequest = (
   network: args.owner.network,
   offset: pagination.offset,
   statuses: args.statuses,
+  ...(args.includeExternalCancellations
+    ? { includeExternalCancellations: true }
+    : {}),
   ...(args.yieldTypes.length > 0 ? { yieldTypes: args.yieldTypes } : {}),
 });
 

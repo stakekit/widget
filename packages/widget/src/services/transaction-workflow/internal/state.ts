@@ -6,6 +6,7 @@ import type {
   YieldAction,
 } from "../../../domain/earn/action-models.ts";
 import type {
+  ExternalRequestId,
   SignedTransactionPayload,
   TransactionHash,
   WalletSignature,
@@ -68,7 +69,7 @@ type TransactionWorkflowSignedMeta =
  * the host last reported. Nothing is signed for the transaction again.
  */
 type TransactionWorkflowExternalRequest = {
-  readonly id: string;
+  readonly id: ExternalRequestId;
   readonly progress: ExternalProgress | null;
   readonly registered: boolean;
 };

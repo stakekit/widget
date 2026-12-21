@@ -1914,7 +1914,7 @@ export const ExternalTransactionStatus = Schema.Literals([
 });
 export type ReportExternalTransactionDto = {
   readonly externalId: string;
-  readonly status: ExternalTransactionStatus;
+  readonly status: "PENDING" | "CANCELLED" | "REJECTED" | "FAILED" | "EXPIRED";
 };
 export const ReportExternalTransactionDto = Schema.Struct({
   externalId: Schema.String.annotate({
@@ -1926,9 +1926,13 @@ export const ReportExternalTransactionDto = Schema.Struct({
       expected: "a string with at most 255 code points",
     })
   ),
-  status: Schema.suspend(
-    (): Schema.Codec<ExternalTransactionStatus> => ExternalTransactionStatus
-  ).annotate({
+  status: Schema.Literals([
+    "PENDING",
+    "CANCELLED",
+    "REJECTED",
+    "FAILED",
+    "EXPIRED",
+  ]).annotate({
     description:
       "PENDING registers a request the host accepted. CANCELLED, REJECTED and EXPIRED end the action as CANCELED; FAILED ends it as FAILED. BROADCASTED is not accepted: submit the hash with submit-hash instead.",
     examples: ["PENDING"],
@@ -8956,6 +8960,7 @@ export type ActionsControllerGetActionsParams = {
     | "ton-testnet"
     | "hyperliquid";
   readonly pendingExternal?: boolean;
+  readonly includeExternalCancellations?: boolean;
 };
 export const ActionsControllerGetActionsParams = Schema.Struct({
   offset: Schema.optionalKey(
@@ -9170,6 +9175,7 @@ export const ActionsControllerGetActionsParams = Schema.Struct({
   pendingExternal: Schema.optionalKey(
     Schema.Boolean.annotate({ examples: [true] })
   ),
+  includeExternalCancellations: Schema.optionalKey(Schema.Boolean),
 });
 export type ActionsControllerGetActions200 = {
   readonly total: number;

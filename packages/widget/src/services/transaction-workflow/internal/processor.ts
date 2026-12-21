@@ -166,6 +166,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         active: { _tag: "Signing", context },
         operation: checkNextStep({
           context,
+          continuation: input._tag === "Yield" && input.continuation === true,
           expectedOwner: input.walletScope,
         }).pipe(
           Effect.flatMap(

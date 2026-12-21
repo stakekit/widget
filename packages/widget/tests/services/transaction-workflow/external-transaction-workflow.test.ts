@@ -46,7 +46,10 @@ import {
 } from "../../../src/services/external-requests/external-requests.ts";
 import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
 import type { TransactionWorkflowState } from "../../../src/services/transaction-workflow/internal/state.ts";
-import { YieldTransactionWorkflowInput } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import {
+  makeYieldTransactionWorkflowInput,
+  YieldTransactionWorkflowInput,
+} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   type TransactionWorkflowHandle,
   TransactionWorkflowService,
@@ -164,7 +167,7 @@ const makeExternalRequests = Effect.fn("test.makeExternalRequests")(
           Effect.andThen(Deferred.await(outcome))
         ),
       refresh: Deferred.succeed(refreshed, undefined).pipe(Effect.asVoid),
-      snapshots: () => Stream.never,
+      enabled: Effect.succeed(true),
     });
     return { awaited, outcome, refreshed, service } as const;
   }
@@ -291,7 +294,11 @@ describe("External Request execution", () => {
         // Yield holds the request: leaving now loses nothing.
         expect(awaiting.leaveGuarded).toBe(false);
         expect(awaiting.sent).toBe(true);
-        expect(awaiting.current).toEqual({ id: "tx-1", inFlight: false });
+        expect(awaiting.current).toEqual({
+          id: "tx-1",
+          inFlight: false,
+          acceptsExternalRequest: true,
+        });
         expect(awaiting.transactions[0]?.external).toEqual({
           progress: null,
           registered: true,
@@ -345,9 +352,9 @@ describe("External Request execution", () => {
       })
   );
 
-  it.effect(
-    "retries a failed registration with the same ID, never the wallet",
-    () =>
+  it.effect.each([false, true])(
+    "retries a failed registration with the same ID, never the wallet (after immediate step: %s)",
+    (afterImmediate) =>
       Effect.gen(function* () {
         const requests = yield* makeExternalRequests();
         const signTransaction = scriptedWallet([{ externalId }]);
@@ -355,11 +362,21 @@ describe("External Request execution", () => {
           .fn<YieldOperations["Service"]["reportExternalTransaction"]>()
           .mockReturnValueOnce(Effect.fail(rejectedRegistration))
           .mockReturnValue(Effect.succeed(registeredReceipt));
+        const transactions = afterImmediate
+          ? [
+              transaction("approval", 0, { status: "CONFIRMED" }),
+              transaction("tx-1", 1),
+            ]
+          : [transaction("tx-1", 0)];
         const { machine } = yield* startWorkflow({
           externalRequests: requests.service,
-          key: input([transaction("tx-1", 0)]),
+          key: input(transactions),
           signTransaction,
           yieldOperations: { reportExternalTransaction: report },
+          yieldResources: {
+            getActivityAction: () =>
+              Effect.succeed(Option.some(readAction(transactions))),
+          },
         });
 
         const failed = projectTransactionExecution(
@@ -370,6 +387,7 @@ describe("External Request execution", () => {
         // Only Yield's record lets anyone resume the request.
         expect(failed.leaveGuarded).toBe(true);
         expect(failed.sent).toBe(true);
+        expect(failed.transactions.at(-1)?.external?.registered).toBe(false);
 
         yield* machine.dispatch({ _tag: "Retry" });
         yield* reach(machine, tagged("AwaitingExternal"));
@@ -440,6 +458,59 @@ describe("External Request execution", () => {
         );
         expect(projectTransactionExecution(awaiting).leaveGuarded).toBe(false);
         expect(signTransaction).not.toHaveBeenCalled();
+      })
+  );
+
+  it.effect(
+    "after an immediate broadcast, awaits the next request registered on another device",
+    () =>
+      Effect.gen(function* () {
+        const requests = yield* makeExternalRequests();
+        const signTransaction = scriptedWallet([
+          { broadcasted: true, signedTx: transactionHash },
+        ]);
+        const approval = transaction("approval", 0);
+        const deposit = transaction("deposit", 1);
+        const confirmed = {
+          ...approval,
+          status: "CONFIRMED",
+          hash: transactionHash,
+        } as const;
+        const { machine } = yield* startWorkflow({
+          externalRequests: requests.service,
+          key: input([approval, deposit]),
+          signTransaction,
+          yieldOperations: {
+            submitTransactionHash: () =>
+              Effect.succeed({ ...confirmed, status: "BROADCASTED" as const }),
+            getTransactionStatus: () => Effect.succeed(confirmed),
+          },
+          yieldResources: {
+            getActivityAction: () =>
+              Effect.succeed(
+                Option.some(
+                  readAction([
+                    confirmed,
+                    { ...deposit, externalId, externalStatus: "PENDING" },
+                  ])
+                )
+              ),
+          },
+        });
+
+        expect(yield* Deferred.await(requests.awaited)).toMatchObject({
+          txId: deposit.id,
+          externalId,
+        });
+        const waiting = projectTransactionExecution(
+          yield* reach(machine, tagged("AwaitingExternal"))
+        );
+        expect(waiting.transactions[0]?.done).toBe(true);
+        expect(signTransaction).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            txMeta: expect.objectContaining({ txId: approval.id }),
+          })
+        );
       })
   );
 
@@ -752,9 +823,21 @@ describe("next step after an External Request", () => {
     })
   );
 
-  it.effect(
-    "awaits the next step when another session already handed it to the host",
-    () =>
+  it.effect.each([
+    { name: "external first step", previous: [confirmedExternally] },
+    {
+      name: "immediate first step",
+      previous: [
+        transaction("tx-1", 0, {
+          hash: transactionHash,
+          status: "CONFIRMED",
+        }),
+      ],
+    },
+    { name: "continuation without prior rows", previous: [] },
+  ])(
+    "awaits the next step another session handed to the host after $name",
+    ({ previous }) =>
       Effect.gen(function* () {
         const requests = yield* makeExternalRequests();
         const signTransaction = scriptedWallet([
@@ -762,14 +845,19 @@ describe("next step after an External Request", () => {
         ]);
         const { machine } = yield* startWorkflow({
           externalRequests: requests.service,
-          key,
+          key: makeYieldTransactionWorkflowInput({
+            action: readAction([...previous, transaction("tx-2", 1)]),
+            inputToken: undefined,
+            providersDetails: [],
+            walletScope,
+          }),
           signTransaction,
           yieldResources: {
             getActivityAction: () =>
               Effect.succeed(
                 Option.some(
                   readAction([
-                    confirmedExternally,
+                    ...previous,
                     transaction("tx-2", 1, {
                       externalId: "host-request-2",
                       externalStatus: "PENDING",

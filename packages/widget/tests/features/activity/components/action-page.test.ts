@@ -206,6 +206,51 @@ describe("Activity action page", () => {
     })
   );
 
+  it.effect(
+    "checks the Solana detail before offering an external continuation from the list",
+    () =>
+      Effect.gen(function* () {
+        const approval = yieldApiTransactionFixture({
+          network: "solana",
+          id: "approval",
+          status: "CONFIRMED",
+          hash: Schema.decodeSync(TransactionHash)("2".repeat(88)),
+          externalStatus: "BROADCASTED",
+          externalId: "workspace:approval",
+        });
+        const step = yieldApiTransactionFixture({
+          network: "solana",
+          id: "stake",
+          stepIndex: 1,
+          unsignedTransaction: "payload",
+        });
+        const listed = {
+          ...action("WAITING_FOR_NEXT"),
+          transactions: [approval, step],
+        };
+        const s = yield* actionPage([listed]);
+        s.keepPending("yieldAction")
+          .expect(childOf(YieldFlow, "continuation"))
+          .toBeAbsent()
+          .loaded("yieldAction", {
+            ...listed,
+            transactions: [
+              approval,
+              {
+                ...step,
+                unsignedTransaction: null,
+                error: "Recent blockhash expired; create a new action",
+              },
+            ],
+          })
+          .loaded("yields", { yieldId: stake.id }, stake)
+          .expect(Locator.testId("activity-details-continuation-expired"))
+          .toExist()
+          .expect(childOf(YieldFlow, "continuation"))
+          .toBeAbsent();
+      })
+  );
+
   it.effect("offers no continuation once the action can't continue", () =>
     Effect.gen(function* () {
       // A week after the action was created, its wait has run out.

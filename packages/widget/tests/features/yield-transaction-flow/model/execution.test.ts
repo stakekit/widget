@@ -175,6 +175,41 @@ describe("Yield Steps view", () => {
     ]);
   });
 
+  it("offers external recovery for a Yield transaction, never a Direct approval or a message", () => {
+    const signing = (
+      conversion: ReadonlyArray<DirectTransaction>,
+      isMessage: boolean
+    ) =>
+      confidentialExecutionFixture(makeInput(conversion), {
+        prepared: preparedAction([{ ...deposit, isMessage }]),
+      }).current?.acceptsExternalRequest;
+    expect(signing([approve], false)).toBe(false);
+    expect(signing([], true)).toBe(false);
+    expect(signing([], false)).toBe(true);
+  });
+
+  it("does not promise Activity recovery while the host's second step is still unregistered", () => {
+    const execution = confidentialExecutionFixture(makeInput([]), {
+      prepared: preparedAction([
+        yieldApiTransactionFixture({
+          id: "approve",
+          status: "CONFIRMED",
+          stepIndex: 0,
+        }),
+        { ...deposit, stepIndex: 1 },
+      ]),
+    });
+    const accepted = (registered: boolean) =>
+      view({
+        ...execution,
+        transactions: execution.transactions.map((tx) =>
+          tx.done ? tx : { ...tx, external: { registered, progress: null } }
+        ),
+      });
+    expect(accepted(false).resumable).toBe(false);
+    expect(accepted(true).resumable).toBe(true);
+  });
+
   it("is resumable from Activity only once an API transaction is done", () => {
     const input = makeInput([approve, wrap]);
     const prepared = preparedAction();

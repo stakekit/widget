@@ -6,11 +6,13 @@ import {
   FiberMap,
   FiberSet,
   Match,
-  Option,
   Schedule,
 } from "effect";
 
-import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
+import type {
+  ExternalRequestId,
+  TransactionHash,
+} from "../../../domain/identity/identifiers.ts";
 import {
   BorrowOperations,
   isTransientApiFailure,
@@ -53,7 +55,7 @@ const retryTransientRegistration = <
 export const registerPendingRequest = (
   operations: YieldOperations["Service"],
   source: YieldSource,
-  externalId: string
+  externalId: ExternalRequestId
 ) =>
   retryTransientRegistration(
     operations.reportExternalTransaction({
@@ -80,11 +82,7 @@ export const registerPendingRequest = (
  */
 export const makeHeldHashRegistration = Effect.gen(function* () {
   const [borrowOperations, yieldOperations, externalRequests] =
-    yield* Effect.all([
-      BorrowOperations,
-      YieldOperations,
-      Effect.serviceOption(ExternalRequests),
-    ]);
+    yield* Effect.all([BorrowOperations, YieldOperations, ExternalRequests]);
   const registrations = yield* FiberMap.make<string>();
   const walletRequests = yield* FiberSet.make();
 
@@ -135,7 +133,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
   /** Registers an External Request ID no Execution is left to register. */
   const registerExternalRequest = (
     source: YieldSource,
-    externalId: string
+    externalId: ExternalRequestId
   ): Effect.Effect<void> => {
     const annotations = {
       event: "held_external_request_registration",
@@ -153,12 +151,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
         onSuccess: () =>
           Effect.logInfo("Held External Request registered").pipe(
             Effect.annotateLogs(annotations),
-            Effect.andThen(
-              Option.match(externalRequests, {
-                onNone: () => Effect.void,
-                onSome: ({ refresh }) => refresh,
-              })
-            )
+            Effect.andThen(externalRequests.refresh)
           ),
       }),
       FiberMap.run(registrations, `external:${externalId}`, {

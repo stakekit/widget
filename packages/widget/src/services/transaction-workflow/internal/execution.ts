@@ -218,6 +218,9 @@ export const projectTransactionExecution = (
         ? null
         : {
             id: current.source.transaction.id,
+            acceptsExternalRequest:
+              current.source._tag === "Yield" &&
+              !current.source.transaction.isMessage,
             inFlight:
               !current.meta.done &&
               state._tag !== "AwaitingExternal" &&
