@@ -1,8 +1,15 @@
-import { Effect, Match, Predicate, Queue, Ref, SubscriptionRef } from "effect";
+import {
+  Effect,
+  Match,
+  Option,
+  Predicate,
+  Queue,
+  Ref,
+  SubscriptionRef,
+} from "effect";
 
 import {
   makeDirectTransactionLedger,
-  type TransactionSignError,
   type TransactionWorkflowInput,
   TransactionWorkflowInvariantError,
 } from "../transaction-workflow-model.ts";
@@ -15,7 +22,6 @@ import {
   settleExternalRequest,
   withExternalProgress,
 } from "./external-request.ts";
-import type { HeldHashRegistration } from "./held-hash-registration.ts";
 import {
   getNextTransactionWorkflowStage,
   getTransactionWorkflowId,
@@ -24,7 +30,7 @@ import {
   updateCurrentTransactionWorkflowTransaction,
 } from "./model.ts";
 import { makePrepareAction } from "./preparation.ts";
-import { makePrepareAndSign, withSignedTransaction } from "./signing.ts";
+import { makeSignCurrent, withSignedTransaction } from "./signing.ts";
 import {
   findTransaction,
   getCurrentTransactionWorkflowBatch,
@@ -33,19 +39,22 @@ import {
   isTransactionDone,
   type TransactionWorkflowContext,
   type TransactionWorkflowState,
+  type WalletAnswer,
 } from "./state.ts";
 import { makeSubmitCurrent } from "./submission.ts";
+import type { WalletRequests } from "./wallet-requests.ts";
 
 export const makeTransactionWorkflowProcessor = Effect.fn(
   "makeTransactionWorkflowProcessor"
-)(function* (heldHashes: HeldHashRegistration) {
+)(function* (requests: WalletRequests) {
   const advanceBatch = yield* makeAdvanceBatch;
   const awaitExternalOutcome = yield* makeAwaitExternalOutcome;
   const checkApproval = yield* makeCheckApproval;
   const checkNextStep = yield* makeCheckNextStep;
   const confirmCurrent = yield* makeConfirmCurrent;
   const { finalizeUnwrap, prepareAction } = yield* makePrepareAction;
-  const prepareAndSign = yield* makePrepareAndSign(heldHashes);
+  const { joinWalletRequest, prepareAndSign } =
+    yield* makeSignCurrent(requests);
   const submitCurrent = yield* makeSubmitCurrent;
 
   return ({
@@ -61,7 +70,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     readonly resourcesChanged: Effect.Effect<void>;
     readonly stateRef: SubscriptionRef.SubscriptionRef<TransactionWorkflowState>;
   }) => {
-    const execution = Symbol("TransactionWorkflow execution");
+    const execution = Ref.makeUnsafe(Symbol("TransactionWorkflow execution"));
     // Only a confidential workflow holds Direct transactions.
     const ledger =
       input._tag === "Confidential"
@@ -159,63 +168,46 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
       });
     };
 
+    /** Signs the current transaction, or finds what it needs instead. */
+    const signCurrent = Effect.fnUntraced(function* (
+      context: TransactionWorkflowContext
+    ) {
+      const signing = {
+        context,
+        execution,
+        expectedOwner: input.walletScope,
+        ledger,
+        // The wallet's answer is the workflow's at once: a workflow ending
+        // before Submitting still holds a broadcast hash or External Request
+        // to register.
+        record: (answer: WalletAnswer) =>
+          SubscriptionRef.update(stateRef, (state) => ({
+            ...state,
+            context: withSignedTransaction(state.context, answer),
+          })),
+      };
+      const joined = yield* joinWalletRequest(signing);
+      if (Option.isSome(joined)) {
+        return { _tag: "Signed", signed: joined.value } as const;
+      }
+      const next = yield* checkNextStep({
+        context,
+        continuation: input._tag === "Yield" && input.continuation === true,
+        expectedOwner: input.walletScope,
+      });
+      if (next._tag === "Await") return next;
+      const check = yield* checkApproval(context);
+      if (check._tag === "Continue") return check;
+      return {
+        _tag: "Signed",
+        signed: yield* prepareAndSign(signing),
+      } as const;
+    });
+
     const sign = (context: TransactionWorkflowContext): Effect.Effect<void> =>
       runStage({
         active: { _tag: "Signing", context },
-        operation: checkNextStep({
-          context,
-          continuation: input._tag === "Yield" && input.continuation === true,
-          expectedOwner: input.walletScope,
-        }).pipe(
-          Effect.flatMap(
-            (
-              next
-            ): Effect.Effect<
-              | {
-                  readonly _tag: "Await";
-                  readonly context: TransactionWorkflowContext;
-                }
-              | {
-                  readonly _tag: "Continue";
-                  readonly context: TransactionWorkflowContext;
-                }
-              | {
-                  readonly _tag: "Signed";
-                  readonly signed: TransactionWorkflowContext;
-                },
-              TransactionSignError
-            > =>
-              next._tag === "Await"
-                ? Effect.succeed(next)
-                : checkApproval(context).pipe(
-                    Effect.filterOrElse(
-                      (check) => check._tag === "Continue",
-                      () =>
-                        prepareAndSign({
-                          context,
-                          execution,
-                          expectedOwner: input.walletScope,
-                          ledger,
-                          // The wallet's answer is the workflow's at once: a
-                          // workflow ending before Submitting still holds a
-                          // broadcast hash or External Request to register.
-                          recordSigned: (signed) =>
-                            SubscriptionRef.update(stateRef, (state) => ({
-                              ...state,
-                              context: withSignedTransaction(
-                                state.context,
-                                signed
-                              ),
-                            })),
-                        }).pipe(
-                          Effect.map(
-                            (signed) => ({ _tag: "Signed", signed }) as const
-                          )
-                        )
-                    )
-                  )
-          )
-        ),
+        operation: signCurrent(context),
         onFailure: (error) =>
           SubscriptionRef.set(stateRef, { _tag: "SignFailed", context, error }),
         onSuccess: (result) => {

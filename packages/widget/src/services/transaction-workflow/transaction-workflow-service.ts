@@ -23,6 +23,7 @@ import {
   isTransactionWorkflowLeaveGuarded,
   type TransactionWorkflowState,
 } from "./internal/state.ts";
+import { makeWalletRequests } from "./internal/wallet-requests.ts";
 import type {
   TransactionWorkflowInput,
   TransactionWorkflowInputError,
@@ -40,7 +41,8 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
   {
     make: Effect.gen(function* () {
       const heldHashes = yield* makeHeldHashRegistration;
-      const process = yield* makeTransactionWorkflowProcessor(heldHashes);
+      const walletRequests = yield* makeWalletRequests(heldHashes);
+      const process = yield* makeTransactionWorkflowProcessor(walletRequests);
       const events = yield* WidgetDomainEvents;
       // The live workflows, and whether each is leave-guarded now.
       const live = yield* SubscriptionRef.make<ReadonlyMap<object, boolean>>(

@@ -54,6 +54,7 @@ import {
   TransactionWorkflowService,
 } from "../../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import { WalletRequestCancelledError } from "../../../src/services/wallet/wallet-errors.ts";
+import type { WalletTransactionResult } from "../../../src/services/wallet/wallet-transactions.ts";
 import { ConfidentialPreparationError } from "../../../src/services/zama/confidential-preparation.ts";
 import {
   yieldApiActionFixture,
@@ -736,6 +737,92 @@ describe("confidential transaction workflow", () => {
         expect((yield* Ref.get(ledger)).get(wrap.id)?._tag).toBe("Sent");
       }).pipe(Effect.scoped)
   );
+
+  describe("a wrap prompt left open", () => {
+    const wrapHash = TransactionHash.make("0xeeee");
+
+    /** A Flow Session whose first Execution left while the wallet asked. */
+    const leftWhileAsked = Effect.fn("test.leftWhileAsked")(function* () {
+      const asked: Array<string> = [];
+      const wrapAnswer = yield* Deferred.make<WalletTransactionResult>();
+      const prepared = yield* Deferred.make<void>();
+      let previews = 0;
+      const ledger = makeDirectTransactionLedger();
+      const kit = yield* makeTransactionWorkflowTestKit(
+        capabilities({
+          evmRpc: {
+            awaitOutcome: () => Effect.succeed("Confirmed" as const),
+            prepare: () => Effect.succeed("unsigned-wrap"),
+          },
+          signTransaction: ({ txMeta }) =>
+            Effect.suspend((): Effect.Effect<WalletTransactionResult> => {
+              asked.push(txMeta.txId);
+              return asked.length === 1
+                ? Deferred.await(wrapAnswer)
+                : Effect.succeed(signedPayload);
+            }),
+          yieldOperations: {
+            // Only the second Execution waits for its preparation.
+            previewAction: () =>
+              (++previews === 1 ? Effect.void : Deferred.await(prepared)).pipe(
+                Effect.as(preparedAction())
+              ),
+          },
+        })
+      );
+      const services = yield* Layer.build(kit.layer);
+      const start = Effect.fnUntraced(function* () {
+        const scope = yield* Scope.make();
+        const workflow = yield* TransactionWorkflowService.use(({ make }) =>
+          make(makeInput({ conversion: [wrap], ledger }))
+        ).pipe(Effect.provide(services), Scope.provide(scope));
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        return { leave: Scope.close(scope, Exit.void), workflow } as const;
+      });
+      yield* (yield* start()).leave;
+      return {
+        approve: Deferred.succeed(wrapAnswer, {
+          broadcasted: true,
+          signedTx: wrapHash,
+        }).pipe(Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 20 }))),
+        asked,
+        ledger,
+        prepare: Deferred.succeed(prepared, undefined).pipe(
+          Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 20 }))
+        ),
+        returnToSteps: Effect.map(start(), ({ workflow }) => workflow),
+      } as const;
+    });
+
+    it.effect("is resumed, never asked again, once approved", () =>
+      Effect.gen(function* () {
+        const session = yield* leftWhileAsked();
+        yield* session.approve;
+        expect((yield* Ref.get(session.ledger)).get(wrap.id)).toEqual({
+          _tag: "Sent",
+          hash: wrapHash,
+          transaction: wrap,
+        });
+
+        yield* session.prepare;
+        const workflow = yield* session.returnToSteps;
+        yield* awaitState(workflow, (state) => state._tag === "Completed");
+        expect(session.asked).toEqual(["conversion-wrap", "deposit"]);
+      }).pipe(Effect.scoped)
+    );
+
+    it.effect("is joined by the Execution that comes back to it", () =>
+      Effect.gen(function* () {
+        const session = yield* leftWhileAsked();
+        yield* session.prepare;
+        const workflow = yield* session.returnToSteps;
+        yield* session.approve;
+        yield* awaitState(workflow, (state) => state._tag === "Completed");
+
+        expect(session.asked).toEqual(["conversion-wrap", "deposit"]);
+      }).pipe(Effect.scoped)
+    );
+  });
 
   it.effect("signs a wrap the node refused again on Retry", () =>
     Effect.gen(function* () {

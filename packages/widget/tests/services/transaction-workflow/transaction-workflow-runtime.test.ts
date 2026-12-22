@@ -6,6 +6,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Queue,
   Schema,
   Scope,
   Stream,
@@ -55,12 +56,14 @@ import {
 } from "../../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import {
   WalletOwnerMismatchError,
+  WalletRequestCancelledError,
   WalletSigningError,
 } from "../../../src/services/wallet/wallet-errors.ts";
 import type { WalletState } from "../../../src/services/wallet/wallet-state.ts";
 import type {
   WalletBroadcastResult,
   WalletSignedPayloadResult,
+  WalletTransactionResult,
   YieldActionMeta,
 } from "../../../src/services/wallet/wallet-transactions.ts";
 import {
@@ -1741,6 +1744,214 @@ describe("a step after the first", () => {
         Effect.flatMap(Fiber.join)
       );
       expect(signTransaction).toHaveBeenCalledOnce();
+    })
+  );
+});
+
+describe("two Executions of one action", () => {
+  const key = new YieldTransactionWorkflowInput({
+    actionMeta,
+    transactions: [yieldTransaction("shared")],
+    walletScope: yieldWalletScope,
+    yieldId,
+  });
+  type WalletReply = Effect.Effect<
+    WalletTransactionResult,
+    WalletRequestCancelledError | WalletSigningError
+  >;
+  const hashAnswer = {
+    broadcasted: true,
+    signedTx: transactionHash,
+  } as const;
+
+  /**
+   * One Transaction Workflow service over a wallet that answers each request
+   * once the test does, and the hashes submitted, in a flow or after it.
+   */
+  const sharedWallet = Effect.fn("test.sharedWallet")(function* (
+    yieldOperations: Partial<YieldOperations["Service"]> = {}
+  ) {
+    const executions: Array<symbol> = [];
+    const answers = yield* Queue.unbounded<WalletReply>();
+    const submitted: Array<string> = [];
+    const submitHash =
+      (from: string): YieldOperations["Service"]["submitTransactionHash"] =>
+      () =>
+        Effect.sync(() => {
+          submitted.push(from);
+          return {
+            error: undefined,
+            explorerUrl: null,
+            external: null,
+            hash: transactionHash,
+            status: "BROADCASTED",
+          } as never;
+        });
+    const kit = yield* makeTransactionWorkflowTestKit(
+      makeCapabilities({
+        wallet: {
+          signTransaction: ({ execution }) => {
+            executions.push(execution);
+            return Effect.flatten(Queue.take(answers));
+          },
+        },
+        yieldOperations: {
+          submitTransactionHash: submitHash("flow"),
+          submitTransactionHashInBackground: submitHash("background"),
+          ...yieldOperations,
+        },
+      })
+    );
+    const services = yield* Layer.build(kit.layer);
+    const start = Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const machine = yield* TransactionWorkflowService.use(({ make }) =>
+        make(key)
+      ).pipe(Effect.provide(services), Scope.provide(scope));
+      const reach = (tag: TransactionWorkflowState["_tag"]) =>
+        machine.states.pipe(
+          Stream.filter((state) => state._tag === tag),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          Effect.map(projectTransactionExecution)
+        );
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      return {
+        leave: Scope.close(scope, Exit.void),
+        reach,
+        retry: machine.dispatch({ _tag: "Retry" }),
+      } as const;
+    });
+    return {
+      answer: (answer: WalletReply) => Queue.offer(answers, answer),
+      events: kit.events.publishedEvents,
+      executions,
+      setWalletState: kit.wallet.setState,
+      start,
+      submitted,
+    } as const;
+  });
+
+  it.effect("ask the wallet once and both confirm its answer", () =>
+    Effect.gen(function* () {
+      const wallet = yield* sharedWallet();
+      const first = yield* wallet.start;
+      const second = yield* wallet.start;
+      yield* wallet.answer(Effect.succeed(hashAnswer));
+
+      for (const execution of [first, second]) {
+        const completed = yield* execution.reach("Completed");
+        expect(completed.transactions[0]?.hash).toBe(transactionHash);
+      }
+      expect(wallet.executions).toHaveLength(1);
+    })
+  );
+
+  it.effect(
+    "hand a request left open to the one that needs it next, not to the background",
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* sharedWallet();
+        const first = yield* wallet.start;
+        yield* first.leave;
+        const second = yield* wallet.start;
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        yield* second.reach("Completed");
+
+        expect(wallet.executions).toHaveLength(1);
+        expect(wallet.submitted).toEqual(["flow"]);
+      })
+  );
+
+  it.effect(
+    "both end when the user declines, and only a Retry asks again",
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* sharedWallet();
+        const first = yield* wallet.start;
+        const second = yield* wallet.start;
+        yield* wallet.answer(
+          Effect.fail(
+            new WalletRequestCancelledError({ operation: "transaction" })
+          )
+        );
+        for (const execution of [first, second]) {
+          expect(yield* execution.reach("SignFailed")).toMatchObject({
+            failure: { _tag: "Cancelled" },
+            retryable: true,
+          });
+        }
+        expect(wallet.executions).toHaveLength(1);
+
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        yield* second.retry;
+        yield* second.reach("Completed");
+        expect(wallet.executions).toHaveLength(2);
+      })
+  );
+
+  it.effect(
+    "stay one confirmation to the wallet once the second joined the first",
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* sharedWallet();
+        const first = yield* wallet.start;
+        yield* first.leave;
+        const second = yield* wallet.start;
+        const failed = Effect.fail(
+          new WalletSigningError({ cause: null, operation: "transaction" })
+        );
+        yield* wallet.answer(failed);
+        yield* second.reach("SignFailed");
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        yield* second.retry;
+        yield* second.reach("Completed");
+
+        const [asked, retried] = wallet.executions;
+        expect(wallet.executions).toHaveLength(2);
+        expect(retried).toBe(asked);
+      })
+  );
+
+  it.effect("refuse to join for a wallet that is no longer the owner's", () =>
+    Effect.gen(function* () {
+      const wallet = yield* sharedWallet();
+      yield* (yield* wallet.start).leave;
+      yield* wallet.setWalletState(
+        makeConnectedWalletState(
+          new WalletScopeKey({ address: otherAddress, network: "ethereum" })
+        )
+      );
+      const second = yield* wallet.start;
+
+      expect((yield* second.reach("SignFailed")).failure).toEqual({
+        _tag: "WalletUnavailable",
+        detail: "account-changed",
+      });
+      expect(wallet.executions).toHaveLength(1);
+    })
+  );
+
+  it.effect("both await a transaction the host accepted for later", () =>
+    Effect.gen(function* () {
+      const registered: Array<string> = [];
+      const wallet = yield* sharedWallet({
+        reportExternalTransaction: ({ externalId }) =>
+          Effect.sync(() => registered.push(externalId)).pipe(
+            Effect.andThen(Effect.never)
+          ),
+      });
+      const first = yield* wallet.start;
+      const second = yield* wallet.start;
+      yield* wallet.answer(Effect.succeed({ externalId: "host-request" }));
+
+      for (const execution of [first, second]) {
+        expect(
+          (yield* execution.reach("Submitting")).transactions[0]?.external
+        ).toEqual({ progress: null, registered: false });
+      }
+      expect(wallet.executions).toHaveLength(1);
+      expect(new Set(registered)).toEqual(new Set(["host-request"]));
     })
   );
 });

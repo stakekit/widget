@@ -129,6 +129,10 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
       return {
         layer: Layer.succeed(WalletService, options.walletService),
         service: options.walletService,
+        setState: () =>
+          unexpectedWorkflowCall<void>(
+            "setState of a wallet service it was given"
+          ),
         walletState: options.walletService.state,
       } as const;
     }

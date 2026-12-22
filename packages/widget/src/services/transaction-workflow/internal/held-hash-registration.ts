@@ -1,13 +1,4 @@
-import {
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  FiberMap,
-  FiberSet,
-  Match,
-  Schedule,
-} from "effect";
+import { Duration, Effect, FiberMap, Match, Schedule } from "effect";
 
 import type {
   ExternalRequestId,
@@ -20,11 +11,11 @@ import {
 } from "../../api/operations.ts";
 import { ExternalRequests } from "../../external-requests/external-requests.ts";
 import { HostEvents } from "../../host-events/host-events.ts";
-import type { WalletTransactionResult } from "../../wallet/wallet-transactions.ts";
 import {
   getCurrentTransactionWorkflowTransaction,
   type TransactionWorkflowState,
   type TransactionWorkflowTransactionFor,
+  type WalletAnswer,
 } from "./state.ts";
 
 /** Retries after the first attempt: five attempts in all, 1s, 2s, 4s, 8s apart. */
@@ -99,7 +90,6 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
       HostEvents,
     ]);
   const registrations = yield* FiberMap.make<string>();
-  const walletRequests = yield* FiberSet.make();
 
   const registerHash = (
     source: ApiRecordedSource,
@@ -188,10 +178,13 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
     );
   };
 
-  /** Registers what a late wallet answer holds: a hash or a request ID. */
+  /**
+   * Registers what a wallet answered once no workflow was left to use it: a
+   * hash or a request ID. A payload it only signed is dropped.
+   */
   const registerLateAnswer = (
     source: ApiRecordedSource,
-    answer: WalletTransactionResult
+    answer: WalletAnswer
   ): Effect.Effect<void> => {
     if ("externalId" in answer) {
       return source._tag === "Yield"
@@ -228,46 +221,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
     }
   };
 
-  /**
-   * Runs a wallet request under the Application Runtime Generation and awaits
-   * it. A wallet can keep signing after the user leaves the Transaction Flow;
-   * if the workflow ends first, a hash the wallet still broadcasts is
-   * registered as a Held Hash, and an External Request the host accepts is
-   * registered by its ID. A payload it only signed is dropped.
-   *
-   * `record` hands the answer to the workflow's state before the workflow can
-   * be interrupted again, so a workflow ending right after it still holds the
-   * hash for `registerHeldState`.
-   */
-  const runWalletRequest = <E>(
-    source: ApiRecordedSource,
-    request: Effect.Effect<WalletTransactionResult, E>,
-    record: (result: WalletTransactionResult) => Effect.Effect<void>
-  ) =>
-    // The hand-off is attached before the workflow can be interrupted, so no
-    // request is forked without it.
-    Effect.uninterruptibleMask((restore) =>
-      FiberSet.run(walletRequests, request).pipe(
-        Effect.flatMap((pending) =>
-          restore(Fiber.join(pending)).pipe(
-            Effect.onInterrupt(() =>
-              Fiber.await(pending).pipe(
-                Effect.flatMap((exit) =>
-                  Exit.isSuccess(exit)
-                    ? registerLateAnswer(source, exit.value)
-                    : Effect.void
-                ),
-                FiberSet.run(walletRequests),
-                Effect.asVoid
-              )
-            ),
-            Effect.tap(record)
-          )
-        )
-      )
-    );
-
-  return { registerHeldState, runWalletRequest } as const;
+  return { registerHeldState, registerLateAnswer } as const;
 });
 
 export type HeldHashRegistration = Effect.Success<
