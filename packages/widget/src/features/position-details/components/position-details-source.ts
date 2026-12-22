@@ -372,11 +372,7 @@ export const positionDetailsSources = ({
     campaign,
     entryReads: {
       positions: queries.positions,
-      // What the wallet holds in an Unchecked Yield is unknown, and so is
-      // where a deposit would leave it in a campaign.
-      campaignRewards: checked
-        ? queries.campaignRewards
-        : AsyncResult.initial(),
+      campaignRewards: queries.campaignRewards,
     },
     impact: impactStatus(queries.positions, checked),
     upToDate: checked,

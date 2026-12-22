@@ -77,21 +77,22 @@ const handlesOf = (handles: EarnPositionsResults["handles"]) =>
     (): Query.Success<typeof RevealedHandles> => new Map()
   );
 
-const heldIn = ({
+/**
+ * The positions a read says the wallet holds: those read now, and an
+ * Unchecked Yield's as last read.
+ */
+export const heldIn = ({
   items,
   kept,
 }: Query.Success<typeof YieldPositions>): ReadonlyArray<EarnPosition> =>
   kept.length === 0 ? items : [...items, ...kept];
 
-/**
- * The positions the wallet holds as far as the widget knows: those read now,
- * and an Unchecked Yield's as last read.
- */
+/** `heldIn` of the last read; none before the first. */
 export const heldEarnPositions = (positions: PositionsResult) =>
   heldIn(positionsRead(positions));
 
 /** The Unchecked Yields no earlier read of this session had a position in. */
-const unseenYieldIds = ({
+export const unseenYieldIds = ({
   kept,
   uncheckedYieldIds,
 }: Query.Success<typeof YieldPositions>) => {
