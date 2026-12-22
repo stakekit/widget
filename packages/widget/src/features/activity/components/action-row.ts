@@ -145,7 +145,7 @@ export const statusCallout = (
 export const activityTitle = (t: TFunction, title: ActivityActionTitle) => {
   switch (title._tag) {
     case "borrow": {
-      const group = title.inProgress ? "borrow_in_progress" : "borrow";
+      const group = title.completed ? "borrow" : "borrow_in_progress";
       return title.tokenSymbol
         ? t(`activity.item.${group}.${title.action}`, {
             token: title.tokenSymbol,

@@ -186,9 +186,9 @@ describe("Activity rows", () => {
       Effect.gen(function* () {
         const root = yield* mountRows(400);
         // Each line's start and end share a row; the lines are apart.
-        expect(sameLine(root, "\u22121 POL", "Withdrew POL")).toBe(true);
+        expect(sameLine(root, "\u22121 POL", "Unstake POL")).toBe(true);
         expect(sameLine(root, "Ended 21m ago", "via Lido")).toBe(true);
-        expect(sameLine(root, "Withdrew POL", "via Lido")).toBe(false);
+        expect(sameLine(root, "Unstake POL", "via Lido")).toBe(false);
         // A decoration a box inside the row draws reaches the text in it.
         const struck = (text: string) => {
           const row = exactText(root, text).closest("button");
