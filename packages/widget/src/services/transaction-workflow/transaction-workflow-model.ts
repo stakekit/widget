@@ -259,6 +259,8 @@ export type TransactionSignFailureReason =
   /** The user declined in the wallet; nothing was signed or sent. */
   | {
       readonly _tag: "WalletRequestCancelled";
+      /** Its payload expired meanwhile, so asking again cannot help. */
+      readonly expired: boolean;
       readonly operation: "message" | "transaction" | "typed-data";
     }
   | {

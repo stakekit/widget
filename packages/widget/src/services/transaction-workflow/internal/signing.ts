@@ -48,11 +48,20 @@ import type {
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+/**
+ * What became of a request the wallet did not sign. Once its step `expired`,
+ * only a fresh Review can replace it, whatever the wallet says, but a decline
+ * is still the user's own.
+ */
 const walletSignFailureReason = (
   cause: WalletRequestFailure,
-  operation: WalletRequester["operation"]
-): TransactionSignFailureReason =>
-  Match.valueTags(cause, {
+  operation: WalletRequester["operation"],
+  expired: boolean
+): TransactionSignFailureReason => {
+  if (expired && cause._tag !== "WalletRequestCancelledError") {
+    return { _tag: "NextStepExpired" };
+  }
+  return Match.valueTags(cause, {
     WalletBroadcastError: (cause) => ({
       _tag: "WalletOperationFailed" as const,
       cause,
@@ -70,6 +79,7 @@ const walletSignFailureReason = (
     }),
     WalletRequestCancelledError: ({ operation }) => ({
       _tag: "WalletRequestCancelled" as const,
+      expired,
       operation,
     }),
     WalletOwnerMismatchError: ({ reason }) => ({
@@ -87,6 +97,7 @@ const walletSignFailureReason = (
       operation,
     }),
   });
+};
 
 const signature = (signedTx: WalletSignature) =>
   ({ broadcasted: false, signedTx }) as const;
@@ -252,16 +263,16 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     return {
       current,
       fail,
-      // Whatever the wallet says of a step that expired meanwhile, only a
-      // fresh Review can replace it.
       failWallet: (cause: WalletRequestFailure) =>
         Effect.flatMap(DateTime.now, (now) =>
           Effect.fail(
             fail(
-              source._tag === "Yield" &&
-                isPayloadExpired(source.transaction, now)
-                ? { _tag: "NextStepExpired" }
-                : walletSignFailureReason(cause, operation)
+              walletSignFailureReason(
+                cause,
+                operation,
+                source._tag === "Yield" &&
+                  isPayloadExpired(source.transaction, now)
+              )
             )
           )
         ),

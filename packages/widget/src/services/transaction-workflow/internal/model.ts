@@ -12,6 +12,7 @@ import {
 import {
   type DirectTransactionRecord,
   TransactionExternalRequestError,
+  type TransactionSignFailureReason,
   type TransactionWorkflowInput,
   TransactionWorkflowInputError,
   type YieldTransactionWorkflowInput,
@@ -763,6 +764,20 @@ export type TransactionWorkflowStep =
   /** A Retry answers the failed state it was dispatched from. */
   | { readonly _tag: "Retry"; readonly state: TransactionWorkflowState };
 
+/** Whether asking the wallet again may help. */
+const canSignAgain = (reason: TransactionSignFailureReason): boolean => {
+  switch (reason._tag) {
+    case "NextStepInvalid":
+    case "NextStepExpired":
+    case "OutsideWalletScope":
+      return false;
+    case "WalletRequestCancelled":
+      return !reason.expired;
+    default:
+      return true;
+  }
+};
+
 /** The stage `step` leads to, or `null` when the workflow waits. */
 export const getNextTransactionWorkflowStage = (
   step: TransactionWorkflowStep
@@ -797,10 +812,7 @@ export const getNextTransactionWorkflowStage = (
     case "PrepareFailed":
       return retry && state.error.retryable ? { _tag: "Prepare" } : null;
     case "SignFailed":
-      return retry &&
-        state.error.reason._tag !== "NextStepInvalid" &&
-        state.error.reason._tag !== "OutsideWalletScope" &&
-        state.error.reason._tag !== "NextStepExpired"
+      return retry && canSignAgain(state.error.reason)
         ? { _tag: "Sign" }
         : null;
     case "SubmissionFailed": {

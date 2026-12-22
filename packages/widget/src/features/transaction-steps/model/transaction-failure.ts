@@ -36,10 +36,12 @@ const plain = (message: string): TransactionFailure => ({
   message,
 });
 
-const declined = (t: TFunction): TransactionFailure => ({
+const declined = (t: TFunction, expired: boolean): TransactionFailure => ({
   cancelled: true,
   detail: null,
-  message: t("steps.failure.rejected"),
+  message: t(
+    expired ? "steps.failure.rejected_expired" : "steps.failure.rejected"
+  ),
 });
 
 /** A failed transaction, named by its reason when the reason is short. */
@@ -95,7 +97,7 @@ export const describeTransactionFailure = (
     NextStepExpired: () => plain(t("steps.failure.next_step_expired")),
     Unsignable: () => plain(t("steps.failure.unsignable")),
     EstimateFailed: () => plain(t("steps.failure.estimate_failed")),
-    Cancelled: () => declined(t),
+    Cancelled: ({ expired }) => declined(t, expired),
     WalletFailed: ({ detail }) => ({
       cancelled: false,
       detail,

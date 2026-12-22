@@ -1500,6 +1500,7 @@
     "prepare_rejected": "This request can't be completed. Go back and change it.",
     "failure": {
       "rejected": "Nothing was sent. Try again when you're ready.",
+      "rejected_expired": "Nothing was sent. This step has expired, so go back and review it again.",
       "wallet_failed": "Your wallet couldn't complete the request. Try again.",
       "network_changed": "Your wallet switched networks. Switch back and try again.",
       "account_changed": "Your wallet switched accounts. Switch back and try again.",

@@ -48,10 +48,10 @@ export const projectTransactionFailure = (
       const { reason } = error;
       switch (reason._tag) {
         case "WalletRequestCancelled":
-          return { _tag: "Cancelled" };
+          return { _tag: "Cancelled", expired: reason.expired };
         case "WalletOperationFailed":
           return reason.cause._tag === "WalletRequestCancelledError"
-            ? { _tag: "Cancelled" }
+            ? { _tag: "Cancelled", expired: false }
             : {
                 _tag: "WalletFailed",
                 detail: getTransactionSignCustomMessage(error),

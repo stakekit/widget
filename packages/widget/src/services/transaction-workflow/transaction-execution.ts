@@ -24,7 +24,8 @@ type ExecutionFailure =
   | { readonly _tag: "PreparationRejected" }
   | { readonly _tag: "Unsignable" }
   | { readonly _tag: "EstimateFailed" }
-  | { readonly _tag: "Cancelled" }
+  /** The user declined; once the step `expired`, only a new Review helps. */
+  | { readonly _tag: "Cancelled"; readonly expired: boolean }
   | {
       readonly _tag: "WalletUnavailable";
       readonly detail: Extract<

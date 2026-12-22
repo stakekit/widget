@@ -2659,9 +2659,8 @@ describe("a first step that expires during Steps", () => {
     // The test clock starts at the epoch.
     expiresAt: DateTime.makeUnsafe(Duration.toMillis("5 minutes")),
   });
-  const cancelled = Effect.fail(
-    new WalletRequestCancelledError({ operation: "transaction" })
-  );
+  const decline = new WalletRequestCancelledError({ operation: "transaction" });
+  const cancelled = Effect.fail(decline);
   const signedAnswer = Effect.succeed({
     broadcasted: false as const,
     signedTx: signedPayload,
@@ -2706,21 +2705,37 @@ describe("a first step that expires during Steps", () => {
     })
   );
 
-  it.effect("offers no Retry when the wallet fails after it expired", () =>
-    Effect.gen(function* () {
-      const answer = yield* Deferred.make<void>();
-      const flow = yield* startExpiring({
-        wallet: {
-          signTransaction: () =>
-            Deferred.await(answer).pipe(Effect.andThen(cancelled)),
-        },
-      });
-      yield* TestClock.adjust("5 minutes");
-      yield* Deferred.succeed(answer, undefined);
+  const walletFailure = new WalletSigningError({
+    cause: null,
+    operation: "transaction",
+  });
+  it.effect.each([
+    ["the wallet fails", walletFailure, { _tag: "NextStepExpired" }],
+    // A decline is never a failure, whatever else happened meanwhile.
+    ["the user declines", decline, { _tag: "Cancelled", expired: true }],
+  ] as const)(
+    "offers no Retry when %s after it expired",
+    ([, reply, failure]) =>
+      Effect.gen(function* () {
+        const answer = yield* Deferred.make<void>();
+        const flow = yield* startExpiring({
+          wallet: {
+            signTransaction: () =>
+              Deferred.await(answer).pipe(
+                Effect.andThen(
+                  Effect.fail<WalletRequestCancelledError | WalletSigningError>(
+                    reply
+                  )
+                )
+              ),
+          },
+        });
+        yield* TestClock.adjust("5 minutes");
+        yield* Deferred.succeed(answer, undefined);
 
-      const expired = yield* flow.failed("SignFailed", "NextStepExpired");
-      expect(expired.retryable).toBe(false);
-    })
+        const expired = yield* flow.failed("SignFailed", failure._tag);
+        expect(expired).toMatchObject({ failure, retryable: false });
+      })
   );
 
   it.effect("is not submitted again once the API never got it", () =>

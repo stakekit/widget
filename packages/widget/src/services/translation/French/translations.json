@@ -955,6 +955,7 @@
     "prepare_rejected": "Cette demande ne peut pas aboutir. Revenez en arrière pour la modifier.",
     "failure": {
       "rejected": "Rien n'a été envoyé. Réessayez quand vous êtes prêt.",
+      "rejected_expired": "Rien n'a été envoyé. Cette étape a expiré : revenez en arrière et vérifiez-la à nouveau.",
       "wallet_failed": "Votre portefeuille n'a pas pu traiter la demande. Réessayez.",
       "network_changed": "Votre portefeuille a changé de réseau. Revenez au réseau d'origine et réessayez.",
       "account_changed": "Votre portefeuille a changé de compte. Revenez au compte d'origine et réessayez.",
