@@ -162,14 +162,21 @@ export const earnEntry = ({
     view: EarnSelectionView;
     submittedValidationKey: string | null;
   }>) => {
-  const { selection, form, resources } = view;
+  const { selection, form, loading, resources } = view;
+  const { network } = context.wallet.connection;
+  // After a network switch the last network's catalog shows until its own loads.
+  const awaitingNetwork =
+    resources.tokenOptions.waiting &&
+    network !== null &&
+    selection.token !== null &&
+    selection.token.token.network !== network;
   const readiness = (() => {
     if (view.empty.yields) return "Empty";
     if (
-      view.loading.positions ||
-      view.loading.balance ||
-      resources.tokenOptions.waiting ||
-      resources.yields.waiting
+      loading.positions ||
+      loading.balance ||
+      loading.yields ||
+      awaitingNetwork
     ) {
       return "Refreshing";
     }

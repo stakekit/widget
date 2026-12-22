@@ -12,8 +12,10 @@ import {
   type BalanceInput,
   catalogOf,
   earnReads,
+  shownEntry,
 } from "../../../support/earn-reads.ts";
 import { unreachable } from "../../../support/queries.ts";
+import { connectedWallet } from "../../../support/wallet.ts";
 
 const stake = yieldApiYieldFixture();
 const fiveEth: ReadonlyArray<BalanceInput> = [
@@ -47,6 +49,24 @@ describe("Earn after a failed refetch", () => {
 });
 
 describe("Earn background refetch", () => {
+  it("waits on a new network's catalog while it still holds the last network's", () => {
+    const earn = earnReads();
+    earn.resolve({ catalog, yields: [stake], balances: fiveEth });
+
+    const wallet = { ...connectedWallet(), network: "polygon" } as const;
+    earn.connect(wallet);
+    // The first view still reads what the last network's queries answered.
+    const [view] = earn.resolve({ catalog, yields: [stake] }).views;
+
+    expect(view?.selection.token?.token.network).toBe("ethereum");
+    expect(shownEntry(view!, { wallet }).cta).toEqual({
+      _tag: "Submit",
+      blocker: null,
+      disabled: true,
+      loading: true,
+    });
+  });
+
   it("keeps the yield selection and its list loaded while the yields revalidate", () => {
     const { view } = earnReads().resolve({
       catalog,

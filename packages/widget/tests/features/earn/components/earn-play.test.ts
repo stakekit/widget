@@ -1,8 +1,11 @@
 /** What Earn says when a read leaves it without a balance, price or yield. */
 import { describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
+import { Reactivity } from "effect/reactivity";
+import { TestClock } from "effect/testing";
 import { Locator } from "effect/ui/testing";
 
+import { resourceInvalidationKeys } from "../../../../src/services/resource-invalidation.ts";
 import {
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
@@ -130,4 +133,55 @@ describe("A wallet balance that can't be read", () => {
       { wallet: walletShare() }
     )
   );
+});
+
+describe("A background refresh", () => {
+  it.effect(
+    "leaves the button as it is while the balance is read again",
+    () => {
+      const reads = loaded();
+      return earnPlay(reads, ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.type(amountInput, "1.5");
+          yield* play.expect(enabledButton("Stake")).toExist();
+
+          const scanning = yield* Deferred.make<void>();
+          reads.balances = Deferred.succeed(scanning, undefined).pipe(
+            Effect.andThen(Effect.never)
+          );
+          yield* TestClock.adjust("1 minute");
+          yield* Deferred.await(scanning);
+          yield* play.expect(enabledButton("Stake")).toExist();
+        })
+      );
+    }
+  );
+
+  it.effect(
+    "leaves the button as it is while the catalog is read again",
+    () => {
+      const reads = loaded();
+      return earnPlay(reads, ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.type(amountInput, "1.5");
+          reads.catalog = Effect.never;
+          yield* Reactivity.invalidate(resourceInvalidationKeys.yieldCatalog());
+          yield* play.expect(enabledButton("Stake")).toExist();
+        })
+      );
+    }
+  );
+
+  it.effect("keeps the last balance when it can't be read again", () => {
+    const reads = loaded();
+    return earnPlay(reads, ({ play }) =>
+      Effect.gen(function* () {
+        yield* play.type(amountInput, "1.5");
+        reads.balances = Effect.fail(unreachable("token-balances-scan"));
+        yield* TestClock.adjust("1 minute");
+        yield* play.expect(amountSection).toHaveText(/10 ETH available/);
+        yield* play.expect(enabledButton("Stake")).toExist();
+      })
+    );
+  });
 });
