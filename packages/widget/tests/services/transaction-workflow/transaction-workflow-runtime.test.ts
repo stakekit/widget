@@ -2519,6 +2519,27 @@ describe("two Executions of one action", () => {
     })
   );
 
+  it.effect("end with a request left behind that its host ended", () =>
+    Effect.gen(function* () {
+      const { execution, wallet } = yield* comeBack(
+        { externalId: "host-request" } as never,
+        recordedAs("CREATED", {
+          external: {
+            _tag: "Ended",
+            id: "host-request",
+            outcome: "REJECTED",
+          },
+        })
+      );
+      expect(yield* execution.reach("ExternalEnded")).toMatchObject({
+        failure: { _tag: "ExternalRequestEnded", outcome: "REJECTED" },
+        leaveGuarded: false,
+        retryable: false,
+      });
+      expect(wallet.executions).toHaveLength(1);
+    })
+  );
+
   it.effect("refresh Activity once a hash left behind is registered", () =>
     Effect.gen(function* () {
       const registering = yield* Deferred.make<void>();

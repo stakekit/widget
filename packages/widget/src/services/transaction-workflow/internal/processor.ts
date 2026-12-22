@@ -8,6 +8,7 @@ import {
   SubscriptionRef,
 } from "effect";
 
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import {
   makeDirectTransactionLedger,
   type TransactionWorkflowInput,
@@ -108,6 +109,17 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
             : Effect.void
         )
       );
+
+    /** The host ended the External Request, and with it the action. */
+    const endExternal = (
+      context: TransactionWorkflowContext,
+      outcome: UnsuccessfulExternalStatus
+    ) =>
+      settleFailed({
+        _tag: "ExternalEnded",
+        context,
+        error: makeExternalRequestEndedError(context, outcome),
+      });
 
     /**
      * Publishes a stage's active state and runs its operation, then publishes
@@ -289,11 +301,17 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
             )
           ),
         // The answer is only still to be sent if nothing about it changed.
-        onSuccess: (reconciled) =>
+        onSuccess: ({ context: reconciled, ended }) =>
           (reconciled === context
             ? Effect.void
             : requests.settle(execution)
-          ).pipe(Effect.andThen(continueFrom(reconciled))),
+          ).pipe(
+            Effect.andThen(
+              ended === null
+                ? continueFrom(reconciled)
+                : endExternal(reconciled, ended)
+            )
+          ),
       });
 
     /**
@@ -329,11 +347,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           }
           return settled._tag === "Broadcast"
             ? run({ _tag: "Confirm" }, settled.context)
-            : settleFailed({
-                _tag: "ExternalEnded",
-                context,
-                error: makeExternalRequestEndedError(context, settled.outcome),
-              });
+            : endExternal(context, settled.outcome);
         },
       });
 
