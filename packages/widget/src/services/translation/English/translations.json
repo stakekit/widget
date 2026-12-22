@@ -1763,7 +1763,8 @@
     },
     "widget_unavailable": {
       "title": "Something went wrong",
-      "description": "The widget couldn't load. Please refresh the page or try again later."
+      "description": "The widget couldn't load. Please refresh the page or try again later.",
+      "try_again_description": "The widget couldn't load. Try again, or refresh the page if it keeps happening."
     }
   },
   "yield_types": {

@@ -3,7 +3,7 @@ import { HttpResponse, http } from "msw";
 import { yieldApiRoute } from "../mocks/api-routes.ts";
 import { type MountedWidget, mountWidget } from "./support/mount-widget.ts";
 import type { TestWorker } from "./support/test-extend.ts";
-import { describe, expect, it } from "./support/test-extend.ts";
+import { describe, expect, it, vi } from "./support/test-extend.ts";
 
 /** Health polls every 30 s; one poll and the request after it fit in here. */
 const healthPollTimeout = 35_000;
@@ -73,4 +73,66 @@ describe("Under maintenance", () => {
     },
     healthPollTimeout + 10_000
   );
+});
+
+/** Every endpoint answers 503 until the worker's handlers are reset. */
+const failEveryEndpoint = (worker: TestWorker) =>
+  worker.use(http.all("*", () => new HttpResponse(null, { status: 503 })));
+
+/** Mounts the Widget; `failures` hears each `yield-error` it reports. */
+const mountListening = async () => {
+  const failures = vi.fn();
+  const app = await mountWidget({}, { listeners: { "yield-error": failures } });
+  return { app, failures };
+};
+
+/** The wallets give up on the enabled networks after a few retries. */
+const walletsFailed = { timeout: 10_000 };
+
+describe("An outage while the Widget starts", () => {
+  it("starts the wallets again from the unavailable notice", async ({
+    worker,
+  }) => {
+    failEveryEndpoint(worker);
+    reportHealth(worker, "OK");
+    const { app, failures } = await mountListening();
+    const unavailable = app.getByTestId("widget-unavailable");
+    const tryAgain = app.getByRole("button", { name: "Try again" });
+    await expect.element(unavailable, walletsFailed).toBeInTheDocument();
+    expect(failures).toHaveBeenCalledOnce();
+
+    // The API is still down: the next attempt fails too, and is reported.
+    await tryAgain.click();
+    await expect.element(unavailable).not.toBeInTheDocument();
+    await expect.element(unavailable, walletsFailed).toBeInTheDocument();
+    expect(failures).toHaveBeenCalledTimes(2);
+
+    worker.resetHandlers();
+    await tryAgain.click();
+
+    await expect
+      .element(app.getByRole("button", { name: "Connect wallet" }))
+      .toBeInTheDocument();
+    await expect.element(unavailable).not.toBeInTheDocument();
+  }, 30_000);
+
+  it("starts the wallets again once maintenance ends", async ({ worker }) => {
+    failEveryEndpoint(worker);
+    const { app, failures } = await mountListening();
+    await expect
+      .element(app.getByTestId("under-maintenance"), walletsFailed)
+      .toBeInTheDocument();
+    await expect.poll(() => failures.mock.calls.length, walletsFailed).toBe(1);
+
+    worker.resetHandlers();
+    await app.getByRole("button", { name: "Try again" }).click();
+
+    await expectLayoutBack(app);
+    await expect
+      .element(app.getByRole("button", { name: "Connect wallet" }))
+      .toBeInTheDocument();
+    await expect
+      .element(app.getByTestId("widget-unavailable"))
+      .not.toBeInTheDocument();
+  }, 30_000);
 });

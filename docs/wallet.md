@@ -8,7 +8,9 @@ callers don't construct a wagmi configuration or choose who signs.
 
 **One Widget Instance.** Wallet Bootstrap captures Wallet Topology once:
 the project's Enabled Wallet Networks, Connector Mode and rules for building
-connectors. Wallet Policy can still change which wallets the picker shows and
+connectors. A Wallet Bootstrap that failed captured none: the unavailable
+notice offers to run it again, and the end of maintenance runs it again by
+itself, each time in a new Scope. Wallet Policy can still change which wallets the picker shows and
 in what order. The runtime becomes available after initial connection work
 finishes. It derives Wallet State from wagmi and the family adapters.
 
