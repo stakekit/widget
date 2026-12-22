@@ -18,6 +18,7 @@ import {
   hostConfigurationFields,
   HostConfigurationStore,
   type HostInput,
+  rejectedPresentation,
 } from "../../services/config/host-configuration.ts";
 import { hostWalletGuard } from "../../services/config/host-wallet.ts";
 import {
@@ -30,6 +31,7 @@ import {
 } from "../../services/host-events/host-events.ts";
 import { ExternalNavigation } from "../../services/navigation/external-navigation.ts";
 import { HostWindow } from "../../services/navigation/router.ts";
+import { trackEventDetail } from "../../services/tracking/types.ts";
 import { standaloneTranslator } from "../../services/translation/widget-translation.ts";
 import {
   WalletConnectorSource,
@@ -129,9 +131,10 @@ const clearsSearch = (
  * The element's window-capture `keydown` listener (spec §6): Escape pressed
  * inside the widget while one of its popups is open closes the topmost popup
  * and never reaches the host's listeners, such as a host dialog that would
- * close around the widget. On a search field with a query, the field clears
- * it first: the key goes to the field inside the shadow root only, where no
- * host listener hears it.
+ * close around the widget; nor does the browser close a host's native dialog
+ * or popover. On a search field with a query, the field clears it first: the
+ * key goes to the field inside the shadow root only, where no host listener
+ * hears it.
  */
 export const escapeGuard =
   (element: Element, overlays: OverlayStack) =>
@@ -161,6 +164,7 @@ export const escapeGuard =
       if (!target.dispatchEvent(retargeted)) event.preventDefault();
       return;
     }
+    event.preventDefault();
     overlays.escape();
   };
 
@@ -273,10 +277,8 @@ export class YieldWidgetElement extends ElementBase {
 
   constructor() {
     super();
-    const shadow = this.attachShadow({ mode: "open" });
-    shadow.adoptedStyleSheets = [shadowSheet(this.ownerDocument)];
     this.#container = this.ownerDocument.createElement("div");
-    shadow.append(this.#container);
+    this.attachShadow({ mode: "open" }).append(this.#container);
   }
 
   connectedCallback(): void {
@@ -286,11 +288,14 @@ export class YieldWidgetElement extends ElementBase {
       // left (its window, its stylesheets), so this document starts a fresh
       // one, unless it has its own already.
       this.#unmount();
-      if (this.shadowRoot) {
-        this.shadowRoot.adoptedStyleSheets = [shadowSheet(document)];
-      }
     }
     this.#document = document;
+    // The browser drops the shadow root's stylesheets with each change of
+    // document, from the one that created the element too.
+    const sheet = shadowSheet(document);
+    if (this.shadowRoot?.adoptedStyleSheets.includes(sheet) === false) {
+      this.shadowRoot.adoptedStyleSheets = [sheet];
+    }
     installPageCss(document);
     document.defaultView?.addEventListener("keydown", this.#guardEscape, {
       capture: true,
@@ -376,7 +381,10 @@ export class YieldWidgetElement extends ElementBase {
     });
   }
 
-  /** Opens the help dialog inside the widget. */
+  /**
+   * Opens the help dialog inside the widget, over a notice too; without a
+   * widget to open it in, it is a `yield-config-warning`.
+   */
   openHelp(type: HelpType): void {
     queueMicrotask(() => {
       if (!isHelpType(type)) {
@@ -386,9 +394,14 @@ export class YieldWidgetElement extends ElementBase {
         });
         return;
       }
-      if (this.#state?._tag === "Ready") {
-        this.#mounted?.root.send(RootMessage.RequestedHelp({ type }));
+      if (this.#mounted === undefined || this.#state?._tag === "Refused") {
+        this.#dispatch("yield-config-warning", {
+          path: "openHelp",
+          message: "this widget is not shown on the page, so no help opened",
+        });
+        return;
       }
+      this.#mounted.root.send(RootMessage.RequestedHelp({ type }));
     });
   }
 
@@ -429,10 +442,9 @@ export class YieldWidgetElement extends ElementBase {
           "invalid_initial_widget_configuration",
           check.issues
         );
-        const language = this.#host.read("language");
         this.#render({
           _tag: "Unavailable",
-          language: typeof language === "string" ? language : undefined,
+          presentation: rejectedPresentation(this.#host.snapshot()),
         });
       } else {
         logIssues(
@@ -527,6 +539,11 @@ export class YieldWidgetElement extends ElementBase {
               return this.#dispatch("yield-error", { message: event.message });
             case "CompletedMountAnimation":
               return this.#dispatch("yield-mount-animation-complete", null);
+            case "OpenedHelp":
+              return this.#dispatch(
+                "yield-track",
+                trackEventDetail("Help modal opened", { modal: event.modal })
+              );
           }
         },
         // The root itself failed: nothing of it can render the notice.

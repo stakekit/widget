@@ -38,7 +38,12 @@ import {
   type TabOption,
   Tabs,
 } from "../../ui/index.ts";
-import { layoutFrame, LayoutProps } from "../layout-frame.ts";
+import {
+  layoutFrame,
+  LayoutProps,
+  pendingActionsCountFor,
+} from "../layout-frame.ts";
+import { withoutBorrow } from "../layout-path.ts";
 import { PreloadPage, retryPage, routeLoading } from "../lazy-pages.ts";
 import { navigationFor, restoreScroll } from "../navigation-transition.ts";
 import { isYieldFlow } from "../route-identity.ts";
@@ -53,7 +58,6 @@ import {
   dashboardPageKey,
   dashboardPages,
   dashboardWalletGuard,
-  disabledBorrowFallback,
   drawDashboardPage,
 } from "./pages.ts";
 
@@ -181,9 +185,11 @@ export const DashboardLayoutNoDeps = Html.component({
   },
 }).make({
   init: ($) => {
-    const route = Option.getOrElse(
-      DashboardRoute.parse($.props.initialPath),
-      () => DashboardRoute.Earn()
+    const route = navigation.startOn(
+      Option.getOrElse(DashboardRoute.parse($.props.initialPath), () =>
+        DashboardRoute.Earn()
+      ),
+      $.props.walletScope
     );
     return {
       ...navigation.initial(
@@ -198,7 +204,7 @@ export const DashboardLayoutNoDeps = Html.component({
       leavingFlow: null,
       earnFlowIntake:
         route._tag === "EarnReview" ? (route.search.intake ?? null) : null,
-      pendingActionsCount: 0,
+      pendingActions: null,
       earnTokensReady: false,
       borrowMarketsReady: false,
     };
@@ -208,40 +214,55 @@ export const DashboardLayoutNoDeps = Html.component({
       // Borrow off keeps no Borrow route (mount-fixed, so none is open).
       const fallback = $.reads.instance.configuration.borrowEnabled
         ? null
-        : disabledBorrowFallback(route);
+        : withoutBorrow(route);
       if (fallback !== null) {
         return $.run(
           Router.replace(DashboardRoute, fallback).pipe(Command.asNoop)
         );
       }
-      // An accepted category tab opens Earn anew on its category.
+      // An accepted category tab opens Earn anew and asks for its category
+      // once: a route that went on naming it would hide the tab's next press,
+      // and Back would ask again.
       const category =
         route._tag === "Earn" ? (route.search.category ?? null) : null;
-      const { selected } = $.model.categories;
+      if (category !== null) {
+        const earn = DashboardRoute.Earn();
+        const earnVisit = $.model.earnVisit + 1;
+        return navigation
+          .change(
+            $,
+            earn,
+            {
+              // Earn reports a change only: its own category is never pending.
+              pendingCategory:
+                category === $.model.categories.selected ? null : category,
+              earnVisit,
+              leavingFlow: null,
+            },
+            dashboardPageKey(earn, earnVisit)
+          )
+          .run(
+            Router.patchSearch(DashboardRoute, earn, {
+              category: undefined,
+            }).pipe(Command.asNoop)
+          );
+      }
       const previous = $.model.route;
       const returning =
         dashboardPages[previous._tag] === dashboardPages[route._tag] &&
         isYieldFlow(previous) &&
-        !isYieldFlow(route) &&
-        (category === null || category === selected);
-      const earnVisit =
-        category === null || returning
-          ? $.model.earnVisit
-          : $.model.earnVisit + 1;
+        !isYieldFlow(route);
       return navigation.change(
         $,
         route,
         {
-          // Earn reports a change only, so its own category is never pending.
-          pendingCategory: category === selected ? null : category,
-          earnVisit,
           leavingFlow: returning ? previous : null,
           earnFlowIntake:
             route._tag === "EarnReview"
               ? (route.search.intake ?? null)
               : $.model.earnFlowIntake,
         },
-        dashboardPageKey(route, earnVisit)
+        dashboardPageKey(route, $.model.earnVisit)
       );
     },
     OpenedPosition: navigation.openedPosition,
@@ -273,6 +294,10 @@ export const DashboardLayoutNoDeps = Html.component({
             : DashboardRoute.Earn({ search: { category: tab } })
         ).pipe(Command.asNoop)
       ),
+    EarnTookCategory: ($, { category }) =>
+      category === $.model.pendingCategory
+        ? $.evolve({ pendingCategory: null })
+        : $.model,
     ResolvedCategories: ($, { categories }) =>
       $.evolve({
         categories,
@@ -281,10 +306,10 @@ export const DashboardLayoutNoDeps = Html.component({
             ? null
             : $.model.pendingCategory,
       }),
-    CountedPendingActions: ($, { count }) =>
-      count === $.model.pendingActionsCount
+    CountedPendingActions: ($, { scope, count }) =>
+      count === pendingActionsCountFor($.model.pendingActions, scope)
         ? $.model
-        : $.evolve({ pendingActionsCount: count }),
+        : $.evolve({ pendingActions: { scope, count } }),
     EarnTokensReady: ($) =>
       $.model.earnTokensReady ? $.model : $.evolve({ earnTokensReady: true }),
     BorrowMarketsReady: ($) =>
@@ -300,6 +325,7 @@ export const DashboardLayoutNoDeps = Html.component({
     ...tabWarming({
       borrowEnabled: props.borrowEnabled,
       scope: props.walletScope ?? undefined,
+      tracksExternalRequests: props.tracksExternalRequests,
       earnTokensReady: model.earnTokensReady,
       borrowMarketsReady:
         model.borrowMarketsReady ||
@@ -323,6 +349,10 @@ export const DashboardLayoutNoDeps = Html.component({
     const earnTabs: ReadonlyArray<DashboardTab> = grouping
       ? model.categories.available
       : ["earn"];
+    const pendingActionsCount = pendingActionsCountFor(
+      model.pendingActions,
+      h.props.walletScope
+    );
     const tabs: ReadonlyArray<TabOption<DashboardTab>> = [
       ...earnTabs.map((tab) => ({ value: tab, label: t(tabLabelKeys[tab]) })),
       ...(configuration.borrowEnabled
@@ -335,9 +365,9 @@ export const DashboardLayoutNoDeps = Html.component({
           grouping &&
           (model.categories.available.length > 0 ||
             configuration.borrowEnabled),
-        count: model.pendingActionsCount,
+        count: pendingActionsCount,
         countLabel: t("positions.attention_count", {
-          count: model.pendingActionsCount,
+          count: pendingActionsCount,
         }),
       },
       { value: "activity", label: t(tabLabelKeys.activity) },
@@ -388,8 +418,8 @@ export const DashboardLayoutNoDeps = Html.component({
           PendingActionsCount(h, {
             key: "pending-actions",
             onEmit: {
-              Counted: ({ count }) =>
-                DashboardMessage.CountedPendingActions({ count }),
+              Counted: ({ scope, count }) =>
+                DashboardMessage.CountedPendingActions({ scope, count }),
             },
           }),
           // Only a host wallet that tracks its requests has any.

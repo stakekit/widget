@@ -111,7 +111,7 @@ export const TolerantOptionalUtcDateTimeFromString = (
   Schema.Unknown.pipe(
     Schema.decodeTo(Schema.UndefinedOr(Schema.DateTimeUtc), {
       decode: SchemaGetter.transformEffect((input) => {
-        if (input === undefined) {
+        if (input === undefined || input === null) {
           return Effect.undefined;
         }
         return decodeOptionalUtcDateTime(input, options);

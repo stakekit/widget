@@ -16,6 +16,7 @@ import type {
   SKTrackEventDetail,
 } from "../../../src/domain/tracking/contract.ts";
 import {
+  ClosedHelpRequest,
   HelpRequest,
   HelpRequestKey,
 } from "../../../src/features/preferences/index.ts";
@@ -39,8 +40,13 @@ import { instanceSeed } from "../../support/instance-seed.ts";
 const NoHelpRequest = Html.component({
   name: "HelpRequest",
   model: Schema.Null,
-  message: Schema.Never,
-  shares: { key: HelpRequestKey, schema: HelpRequest, value: () => null },
+  message: Schema.Union([ClosedHelpRequest]),
+  shares: {
+    key: HelpRequestKey,
+    schema: HelpRequest,
+    value: () => null,
+    receives: ["ClosedHelpRequest"],
+  },
 }).make({ init: () => null, update: ($) => $.model });
 
 const dialog = HtmlLocator.role("dialog", { name: "Terms of use" });
@@ -89,7 +95,7 @@ const utilaModals = (
         )
       )
     );
-    return yield* HtmlPlay.make(Shell, {});
+    return yield* HtmlPlay.make(Shell, { underMaintenance: false });
   });
 
 const environment = Layer.mergeAll(

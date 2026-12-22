@@ -15,6 +15,7 @@ import type { WidgetInstanceShare } from "../../features/widget-instance/index.t
 import { CompactTabs } from "../../features/widget-shell/pages.ts";
 import { MountAnimatedPage } from "../../features/widget-shell/views.ts";
 import { canTrackExternalRequests } from "../../services/wallet/external-provider.ts";
+import { pendingActionsCountFor } from "../layout-frame.ts";
 import {
   ActivityActionPage,
   ActivityPage,
@@ -67,14 +68,7 @@ const tabPageViews = {
 
 export const drawCompactPage = (
   h: Html.H<CompactMessage>,
-  {
-    route,
-    firstTab,
-    pendingActionsCount,
-    pageRoutes,
-    retries,
-    saved,
-  }: CompactModel,
+  { route, firstTab, pendingActions, pageRoutes, retries, saved }: CompactModel,
   { configuration, translator }: WidgetInstanceShare,
   owner: WalletScopeKey | null,
   /** The block that left the Widget without a wallet; null without one. */
@@ -124,8 +118,8 @@ export const drawCompactPage = (
         PendingActionsCount(h, {
           key: "pending-actions",
           onEmit: {
-            Counted: ({ count }) =>
-              CompactMessage.CountedPendingActions({ count }),
+            Counted: ({ scope, count }) =>
+              CompactMessage.CountedPendingActions({ scope, count }),
           },
         }),
         // Only a host wallet that tracks its requests has any.
@@ -137,7 +131,7 @@ export const drawCompactPage = (
         CompactTabs(h, {
           translator,
           selected: shownTab,
-          pendingActionsCount,
+          pendingActionsCount: pendingActionsCountFor(pendingActions, owner),
           onSelect: (selected) => CompactMessage.SelectedTab({ tab: selected }),
           onIntent: (target) =>
             target === "earn"

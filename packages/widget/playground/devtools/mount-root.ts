@@ -22,6 +22,7 @@ import { type RootState, Root, unavailableNotice } from "../../src/app/root.ts";
 import {
   checkHostConfiguration,
   type HostInput,
+  rejectedPresentation,
 } from "../../src/services/config/host-configuration.ts";
 import {
   connectContextAt,
@@ -33,6 +34,7 @@ import {
 } from "../../src/services/host-events/host-events.ts";
 import { ExternalNavigation } from "../../src/services/navigation/external-navigation.ts";
 import { HostWindow } from "../../src/services/navigation/router.ts";
+import { trackEventDetail } from "../../src/services/tracking/types.ts";
 import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
 import { WalletConnectorSource } from "../../src/services/wallet/wallet-connector-source.ts";
 import { makeOverlayStack, OverlayStack } from "../../src/ui/composition.ts";
@@ -47,9 +49,11 @@ const rootState = (host: HTMLElement, input: HostInput) =>
     );
     if (check._tag === "Rejected") {
       dispatchHostEvent(host, "yield-config-error", { issues: check.issues });
-      const language =
-        typeof input.language === "string" ? input.language : undefined;
-      return { _tag: "Unavailable", language } as const;
+      const unavailable: RootState = {
+        _tag: "Unavailable",
+        presentation: rejectedPresentation(input),
+      };
+      return unavailable;
     }
     for (const warning of check.warnings) {
       dispatchHostEvent(host, "yield-config-warning", warning);
@@ -119,6 +123,12 @@ export const mountRoot = (
               host,
               "yield-mount-animation-complete",
               null
+            );
+          case "OpenedHelp":
+            return dispatchHostEvent(
+              host,
+              "yield-track",
+              trackEventDetail("Help modal opened", { modal: event.modal })
             );
         }
       },

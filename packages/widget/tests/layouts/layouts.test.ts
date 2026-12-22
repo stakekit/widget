@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
-import { Component, Router } from "effect/ui";
+import { Effect, Option, Schema } from "effect";
+import { Component, Mount, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
 
@@ -8,6 +8,10 @@ import {
   completedMountAnimationStep,
   MountAnimationKey,
 } from "../../src/features/mount-animation/index.ts";
+import {
+  PendingActionsCount,
+  PendingActionsCountEvents,
+} from "../../src/features/portfolio/components/pending-actions-count.ts";
 import { TrackEvent } from "../../src/features/tracking/views.ts";
 import { WalletKey } from "../../src/features/wallet/views.ts";
 import {
@@ -21,6 +25,10 @@ import { CompactRoute, DashboardRoute } from "../../src/layouts/routes.ts";
 import type { HostInput } from "../../src/services/config/host-configuration.ts";
 import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
 import { walletScopeFromState } from "../../src/services/wallet/wallet-scope-adapter.ts";
+import {
+  disconnectedNormalizedWalletState,
+  type NormalizedWalletState,
+} from "../../src/services/wallet/wallet-state.ts";
 import { instanceSeed } from "../support/instance-seed.ts";
 import { connectedWallet, walletShare } from "../support/wallet.ts";
 
@@ -30,6 +38,7 @@ const frame = {
   brandName: "StakeKit",
   walletScope: null,
   borrowEnabled: false,
+  tracksExternalRequests: false,
 };
 
 const share = (host: HostInput = { apiKey: "key" }) =>
@@ -43,22 +52,31 @@ const share = (host: HostInput = { apiKey: "key" }) =>
 const mounting = { finished: false, revealReady: false };
 const mounted = { finished: true, revealReady: true };
 
-const compact = (initialPath: string, mountAnimation = mounting) =>
+const compact = (
+  initialPath: string,
+  mountAnimation = mounting,
+  connection: NormalizedWalletState = disconnectedNormalizedWalletState
+) =>
   Effect.gen(function* () {
     const s = yield* Story.make(CompactLayoutNoDeps, {
       initialPath,
       ...frame,
+      walletScope: walletScopeFromState(connection),
     });
     return s
       .shared(WidgetInstanceKey, yield* share())
       .shared(MountAnimationKey, mountAnimation)
-      .shared(WalletKey, walletShare());
+      .shared(WalletKey, walletShare(connection));
   });
 
 describe("CompactLayout", () => {
   it.effect("starts at its initial route and follows the Router", () =>
     Effect.gen(function* () {
-      const s = yield* compact("/activity/action-1");
+      const s = yield* compact(
+        "/activity/action-1",
+        mounting,
+        connectedWallet()
+      );
       assert.strictEqual(s.model.route._tag, "ActivityAction");
 
       s.send({ _tag: "ChangedRoute", route: CompactRoute.Positions() });
@@ -107,19 +125,9 @@ describe("CompactLayout", () => {
     })
   );
 
-  it.effect("counts Manage's positions with an action to take", () =>
-    Effect.gen(function* () {
-      const s = yield* compact("/positions");
-      assert.strictEqual(s.model.pendingActionsCount, 0);
-
-      s.send({ _tag: "CountedPendingActions", count: 2 });
-      assert.strictEqual(s.model.pendingActionsCount, 2);
-    })
-  );
-
   it.effect("tracks Back and goes back", () =>
     Effect.gen(function* () {
-      const s = yield* compact("/review");
+      const s = yield* compact("/review", mounting, connectedWallet());
 
       s.send({ _tag: "PressedBack" })
         .expectExact(TrackEvent, Router.Back)
@@ -326,6 +334,23 @@ describe("the Layouts' wallet-scope routes", () => {
   );
 });
 
+// The wallet can leave while no Layout is shown, as under maintenance.
+describe("A Layout that starts on a wallet's page without the wallet", () => {
+  it.effect("starts where the page's guard leads", () =>
+    Effect.gen(function* () {
+      const position = "/positions/yield-1/default";
+      const narrow = yield* compact(position);
+      assert.strictEqual(narrow.model.route._tag, "Earn");
+
+      const wide = yield* Story.make(DashboardLayoutNoDeps, {
+        initialPath: position,
+        ...frame,
+      });
+      assert.strictEqual(wide.model.route._tag, "Positions");
+    })
+  );
+});
+
 describe("CompactLayout view", () => {
   it.effect("offers Back off the tab pages", () =>
     Effect.gen(function* () {
@@ -333,12 +358,13 @@ describe("CompactLayout view", () => {
       const review = yield* HtmlScene.make(CompactLayoutNoDeps, {
         initialPath: "/review",
         ...frame,
+        walletScope: walletScopeFromState(connectedWallet()),
       });
       review
         .shared(WidgetInstanceKey, yield* share())
         .shared(MountAnimationKey, mounted)
         // Earn's entry owner, above the routes, follows the wallet.
-        .shared(WalletKey, walletShare())
+        .shared(WalletKey, walletShare(connectedWallet()))
         .expect(back)
         .toExist();
     })
@@ -394,12 +420,58 @@ describe("DashboardLayout tabs", () => {
         .resolve(Router.Push, "navigated");
     })
   );
+});
 
-  it.effect("counts Manage's positions with an action to take", () =>
+describe.each([
+  // Compact's header comes and goes with the wallet, starting its tabs anew.
+  { name: "Compact", layout: CompactLayoutNoDeps, restartsTabs: true },
+  { name: "Dashboard", layout: DashboardLayoutNoDeps, restartsTabs: false },
+])("$name Layout's attention count", ({ layout, restartsTabs }) => {
+  const wallet = connectedWallet();
+  const other = connectedWallet({
+    address: "0x2222222222222222222222222222222222222222",
+  });
+  const scope = Option.getOrThrow(
+    Option.fromNullishOr(walletScopeFromState(wallet))
+  );
+  const badge = HtmlLocator.role("tab", { name: /3 actions to take/ });
+  // The tab row's own mount, never run here: a Scene matches it by name.
+  const TabsRail = Mount.make(
+    "TabsRail",
+    { args: { value: Schema.String } },
+    () => Effect.succeed(Component.noop)
+  );
+
+  it.effect("shows only for the wallet it was counted for", () =>
     Effect.gen(function* () {
-      const s = yield* dashboard("/");
-      s.send({ _tag: "CountedPendingActions", count: 3 });
-      assert.strictEqual(s.model.pendingActionsCount, 3);
+      const s = yield* HtmlScene.make(layout as typeof CompactLayoutNoDeps, {
+        initialPath: "/positions",
+        ...frame,
+        walletScope: scope,
+      });
+      s.shared(WidgetInstanceKey, yield* share())
+        .shared(MountAnimationKey, mounted)
+        .shared(WalletKey, walletShare(wallet))
+        .mounted(TabsRail)
+        .childEmit(
+          PendingActionsCount,
+          "pending-actions",
+          PendingActionsCountEvents.Counted({ scope, count: 3 })
+        )
+        .expect(badge)
+        .toExist();
+
+      // Disconnected, then another wallet, whose positions haven't loaded.
+      for (const next of [disconnectedNormalizedWalletState, other]) {
+        s.shared(WalletKey, walletShare(next));
+        if (restartsTabs) s.mounted(TabsRail);
+        s.props((props) => ({
+          ...props,
+          walletScope: walletScopeFromState(next),
+        }))
+          .expect(badge)
+          .toBeAbsent();
+      }
     })
   );
 });
@@ -407,6 +479,18 @@ describe("DashboardLayout tabs", () => {
 describe("DashboardLayout Yield Category tabs", () => {
   // The Dashboard groups Earn by Yield Category unless the host says not to.
   const grouped: HostInput = { apiKey: "key", layout: "dashboard" };
+  type Dashboard = Effect.Success<ReturnType<typeof dashboard>>;
+
+  /** The accepted category leaves the route, which the Router then delivers. */
+  const droppedCategory = (s: Dashboard) =>
+    s
+      .expectExact(
+        Router.patchSearch(DashboardRoute, DashboardRoute.Earn(), {
+          category: undefined,
+        })
+      )
+      .resolve(Router.PatchSearch, "navigated")
+      .send({ _tag: "ChangedRoute", route: DashboardRoute.Earn() });
 
   it.effect(
     "opens Earn anew on a category once its navigation is accepted",
@@ -438,7 +522,7 @@ describe("DashboardLayout Yield Category tabs", () => {
         s.send({
           _tag: "ChangedRoute",
           route: DashboardRoute.Earn({ search: { category: "defi" } }),
-        });
+        }).pipe(droppedCategory);
         assert.strictEqual(s.model.pendingCategory, "defi");
         assert.strictEqual(s.model.earnVisit, 1);
 
@@ -462,6 +546,7 @@ describe("DashboardLayout Yield Category tabs", () => {
         const s = yield* dashboard("/activity", grouped);
         const earn = DashboardRoute.Earn({ search: { category: "defi" } });
         s.send({ _tag: "ChangedRoute", route: earn })
+          .pipe(droppedCategory)
           .send({ _tag: "ExitedPages" })
           .resolve(ScrollToTop, Component.noop)
           .send({
@@ -471,12 +556,23 @@ describe("DashboardLayout Yield Category tabs", () => {
               empty: false,
               selected: "defi",
             },
+          })
+          // A Campaign Offer on Earn selects a yield of another category.
+          .send({
+            _tag: "ResolvedCategories",
+            categories: {
+              available: ["stake", "defi"],
+              empty: false,
+              selected: "stake",
+            },
           });
 
         const visit = s.model.earnVisit;
+        // Back leads to the route Earn was left on.
+        const left = s.model.route;
         s.send({ _tag: "ChangedRoute", route: DashboardRoute.EarnReview() })
           .expectNone()
-          .send({ _tag: "ChangedRoute", route: earn })
+          .send({ _tag: "ChangedRoute", route: left })
           .expectNone();
         assert.strictEqual(s.model.earnVisit, visit);
         assert.isNull(s.model.pendingCategory);
@@ -496,6 +592,7 @@ describe("DashboardLayout Yield Category tabs", () => {
           _tag: "ChangedRoute",
           route: DashboardRoute.Earn({ search: { category: "stake" } }),
         })
+        .pipe(droppedCategory)
         .send({ _tag: "ExitedPages" })
         .resolve(ScrollToTop, Component.noop)
         // A Campaign Offer on Earn selects a yield of another category.
@@ -508,6 +605,25 @@ describe("DashboardLayout Yield Category tabs", () => {
         s.model.pendingCategory ?? s.model.categories.selected,
         "defi"
       );
+    })
+  );
+
+  it.effect("asks once for a category Earn has nothing in", () =>
+    Effect.gen(function* () {
+      const s = yield* dashboard("/", grouped);
+      s.send({
+        _tag: "ResolvedCategories",
+        categories: { available: ["defi"], empty: false, selected: "defi" },
+      })
+        .send({
+          _tag: "ChangedRoute",
+          route: DashboardRoute.Earn({ search: { category: "stake" } }),
+        })
+        .pipe(droppedCategory);
+      assert.strictEqual(s.model.pendingCategory, "stake");
+
+      s.send({ _tag: "EarnTookCategory", category: "stake" });
+      assert.isNull(s.model.pendingCategory);
     })
   );
 

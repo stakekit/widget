@@ -66,10 +66,8 @@ export const helpTitles = (
   }
 };
 
-type H = Html.H<typeof HelpDialogMessage.Type>;
-
-const linkAction = (
-  h: H,
+const linkAction = <M>(
+  h: Html.H<M>,
   t: Translator["t"],
   href: string,
   label: string,
@@ -81,6 +79,108 @@ const linkAction = (
     newTabLabel: t("shared.opens_in_new_tab"),
     button: { variant, size: "cta" },
   });
+
+/**
+ * The help dialog as `HelpDialog` draws it, from the copy it is given: where
+ * no Widget Instance shares its own, the root draws it itself.
+ */
+export const helpModal = <M>(
+  h: Html.H<M>,
+  {
+    key,
+    translator,
+    content,
+    region,
+    open,
+    onClose,
+  }: Readonly<{
+    key?: string;
+    translator: Translator;
+    content: HelpContent;
+    /** The name of the region a geo block names, once known. */
+    region: string | null;
+    open: boolean;
+    onClose: M;
+  }>
+) => {
+  const { t } = translator;
+  const { title } = helpTitles(translator, content, region);
+  const slots = (() => {
+    switch (content._tag) {
+      case "GeoBlock":
+        return {
+          body: Text(h, { as: "p" }).children(
+            geoBlockBody(h, translator, content.geoBlock, region)
+          ),
+          footer: Button(h, {
+            label: t("help_modals.geo_block.dismiss"),
+            variant: "secondary",
+            size: "cta",
+            onPress: onClose,
+          }),
+        };
+      case "Help":
+        return content.topic === "getInTouch"
+          ? {
+              footer: Stack(h, { gap: 8 }).children(
+                linkAction(h, t, faqUrl, t("help_modals.faq"), "primary"),
+                linkAction(
+                  h,
+                  t,
+                  xUrl,
+                  t("help_modals.get_in_touch.button"),
+                  "secondary"
+                )
+              ),
+            }
+          : {
+              // Facts that each carry an icon keep the icons in a column.
+              body: Stack(h, { as: "ul", gap: 8 }).children(
+                ...(["yields", "custody", "flow"] as const).map((point) =>
+                  Stack(h, { as: "li", direction: "row" })
+                    .key(point)
+                    .children(
+                      InlineIcon(h, { variant: "body", gap: 8 }).children(
+                        Icon(h, { name: "CheckIcon", size: "sm" })
+                      ),
+                      Text(h).children(
+                        t(`help_modals.what_is_stakekit.points.${point}`)
+                      )
+                    )
+                )
+              ),
+              footer: Stack(h, { gap: 8 }).children(
+                linkAction(
+                  h,
+                  t,
+                  siteUrl,
+                  t("help_modals.what_is_stakekit.visit"),
+                  "primary"
+                ),
+                linkAction(h, t, faqUrl, t("help_modals.faq"), "secondary")
+              ),
+            };
+    }
+  })();
+  const description = (() => {
+    if (content._tag === "GeoBlock") return undefined;
+    return content.topic === "getInTouch"
+      ? t("help_modals.get_in_touch.description")
+      : t("help_modals.what_is_stakekit.description");
+  })();
+  return Modal(h, {
+    ...(key === undefined ? {} : { key }),
+    props: {
+      open,
+      title,
+      ...(description === undefined ? {} : { description }),
+      closeLabel: t("help_modals.close"),
+      initialFocus: "dialog",
+    },
+    onEmit: { RequestedClose: () => onClose, PressedBack: () => undefined },
+    slots,
+  });
+};
 
 /**
  * The help dialog (spec §2): what Yield.xyz is, where to get help, or why the
@@ -118,85 +218,12 @@ export const HelpDialog = Html.component({
     props.content._tag === "GeoBlock"
       ? [regionNameSubscription(props.content.geoBlock)]
       : [],
-  view: (h, { regionName: region }) => {
-    const { translator } = h.reads.instance;
-    const { t } = translator;
-    const { content, open } = h.props;
-    const { title } = helpTitles(translator, content, region);
-    const close = RequestedClose.make({});
-    const slots = (() => {
-      switch (content._tag) {
-        case "GeoBlock":
-          return {
-            body: Text(h, { as: "p" }).children(
-              geoBlockBody(h, translator, content.geoBlock, region)
-            ),
-            footer: Button(h, {
-              label: t("help_modals.geo_block.dismiss"),
-              variant: "secondary",
-              size: "cta",
-              onPress: close,
-            }),
-          };
-        case "Help":
-          return content.topic === "getInTouch"
-            ? {
-                footer: Stack(h, { gap: 8 }).children(
-                  linkAction(h, t, faqUrl, t("help_modals.faq"), "primary"),
-                  linkAction(
-                    h,
-                    t,
-                    xUrl,
-                    t("help_modals.get_in_touch.button"),
-                    "secondary"
-                  )
-                ),
-              }
-            : {
-                // Facts that each carry an icon keep the icons in a column.
-                body: Stack(h, { as: "ul", gap: 8 }).children(
-                  ...(["yields", "custody", "flow"] as const).map((point) =>
-                    Stack(h, { as: "li", direction: "row" })
-                      .key(point)
-                      .children(
-                        InlineIcon(h, { variant: "body", gap: 8 }).children(
-                          Icon(h, { name: "CheckIcon", size: "sm" })
-                        ),
-                        Text(h).children(
-                          t(`help_modals.what_is_stakekit.points.${point}`)
-                        )
-                      )
-                  )
-                ),
-                footer: Stack(h, { gap: 8 }).children(
-                  linkAction(
-                    h,
-                    t,
-                    siteUrl,
-                    t("help_modals.what_is_stakekit.visit"),
-                    "primary"
-                  ),
-                  linkAction(h, t, faqUrl, t("help_modals.faq"), "secondary")
-                ),
-              };
-      }
-    })();
-    const description = (() => {
-      if (content._tag === "GeoBlock") return undefined;
-      return content.topic === "getInTouch"
-        ? t("help_modals.get_in_touch.description")
-        : t("help_modals.what_is_stakekit.description");
-    })();
-    return Modal(h, {
-      props: {
-        open,
-        title,
-        ...(description === undefined ? {} : { description }),
-        closeLabel: t("help_modals.close"),
-        initialFocus: "dialog",
-      },
-      onEmit: { RequestedClose: () => close, PressedBack: () => undefined },
-      slots,
-    });
-  },
+  view: (h, { regionName }) =>
+    helpModal(h, {
+      translator: h.reads.instance.translator,
+      content: h.props.content,
+      region: regionName,
+      open: h.props.open,
+      onClose: RequestedClose.make({}),
+    }),
 });

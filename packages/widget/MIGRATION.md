@@ -92,7 +92,8 @@ widget.update({ language: "fr" });
 - Handle `yield-config-error` and `yield-config-warning`. A rejected update
   leaves the last valid settings in effect but remains in the requested
   configuration. Correct or undo the offending fields: the next valid write
-  applies all pending values. A patch invalid on its own is discarded.
+  applies all pending values. A patch invalid on its own is reported and
+  discarded, and the other writes made with it apply.
   Some errors affect only a field, such as adding or removing a host wallet.
 - A changed `layout` waits until the user leaves a running transaction or
   its result. Other independent updates still take effect.
@@ -142,9 +143,9 @@ the rest no longer apply.
 | `space.buttonMinHeight`                                                                                                                                                                      | `controlHeight.lg`                                               |
 | Any other `theme` value                                                                                                                                                                      | None                                                             |
 
-Setting `accent` alone also adjusts `accentHover`, `accentSoft`, `accentText`
-and `focusRing`; setting `success`, `warning`, `danger` or `info` adjusts its
-soft tint. A font your theme named must be loaded by the page (an
+Setting `accent` alone also adjusts `accentHover`, `onAccent`, `accentSoft`,
+`accentText` and `focusRing`; setting `success`, `warning`, `danger` or `info`
+adjusts its soft tint. A font your theme named must be loaded by the page (an
 `@font-face` on the page applies inside the widget).
 
 ## Renamed translation keys
@@ -188,12 +189,15 @@ keys are gone, and nothing reads them:
 
 Register listeners before appending the widget. Narrow `detail.event` on
 `yield-track` or `detail.page` on `yield-page-view` before reading the
-corresponding `detail.properties`. The events bubble across shadow roots.
+corresponding `detail.properties`. `properties` is always an object, `{}` when
+there are none; 0.0.x left the argument out. The events bubble across shadow
+roots.
 
 Expect fewer duplicate page views: each is reported once. Dashboard Earn and
 position details now report `"Earn"` and `"Position details"`. Returning to
 Review from transaction steps also reports `"Action steps cancelled"` for
-Borrow, so counts may rise.
+Borrow, so counts may rise. `"Unstake clicked"` no longer carries the `amount`
+of an exit from a confidential vault.
 
 ## Wallet adapter results
 
@@ -221,9 +225,15 @@ sign it again.
   warning. A list leaving none still applies the new wallet and reports
   `yield-config-error`. `SKExternalProviders.supportedChainIds` is now a
   `ReadonlyArray<number>`; copy it before mutating it.
+- A host wallet is offered only networks whose transactions `SKTx` can carry:
+  every EVM network, Solana, TON, Tron and Bittensor. In 0.0.x it was also
+  offered enabled Cosmos, Cardano, NEAR, Tezos and Polkadot networks, where
+  signing always failed. Their IDs in `supportedChainIds` are dropped with a
+  warning.
 - `txMeta.providersDetails` lists who runs the action, as in 0.0.x: the
-  validators, or the yield's own provider when it has none. A validator whose
-  name is missing or blank has its address as `name`.
+  validators (for a redelegation, those it leaves), or the yield's own provider
+  when it has none. A validator whose name is missing, blank or couldn't be
+  read has its address as `name`.
 - Right before each request, the widget compares your wallet's `currentAddress`,
   `currentChain` and `supportedChainIds` with the account and network the
   request is for, and asks nothing when they differ. Once your `switchChain`
@@ -241,6 +251,9 @@ sign it again.
 - `yield-external-request-untracked` is a new event. It names a request your
   wallet holds that Yield refused to track: cancel it, or pass its IDs to
   support.
+- `SKActionType` gains `"WRAP"` and `"UNWRAP"`, and `SKTxMeta.actionType` can
+  also be `"unknown"`, a type the Yield API added after your widget version.
+  Handle all three in exhaustive switches.
 - `SKBorrowTxMeta.txType` gains `"UNWRAP"` and `"unknown"`, a type the Borrow
   API added after your widget version. Handle both in exhaustive switches
   and apply your usual signing checks to the transaction payload.
@@ -307,6 +320,12 @@ can't store the answer, it counts until the page reloads.
   to the host for approval, leaving returns to the starting page, or to action
   details for a continuation. A confidential vault's approval or wrap alone
   returns to Review and resumes without sending it again.
+- **Tron in Ledger Live.** In Ledger Live mode, users can make a first native
+  TRX stake, vote, change their votes and claim rewards. Adding to a stake,
+  unstaking, unlocking and withdrawing are not offered yet, nor are other Tron
+  yields: 0.0.x sent Ledger Live wrong votes for a top-up, and the rest always
+  failed. The widget says so, and links to a hidden action lead nowhere. Users
+  can do these with the same account in another wallet app that supports Ledger.
 - **Activity.** Only actions paid to the connected wallet can be continued.
   Exits created through the API for another receiver cannot be signed here.
 - **Positions and Borrow.** Positions remain manageable when a yield is

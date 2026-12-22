@@ -10,6 +10,7 @@ import type { YieldDto } from "../generated/yield-api-types.ts";
 import { legacyApiRoute, yieldApiRoute } from "../mocks/api-routes.ts";
 import { projectCampaignsHandler } from "../mocks/campaigns.ts";
 import { mockDelay } from "../mocks/delay.ts";
+import { setup } from "./staking-flow/setup.ts";
 import { type MountedWidget, mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
 
@@ -417,6 +418,77 @@ describe("Campaigns on Earn", () => {
     await expect
       .element(app.getByTestId("campaign-offer"))
       .not.toBeInTheDocument();
+
+    await app.unmount();
+  });
+
+  it("keeps the offered yield of another category after a category tab opened Earn", async ({
+    worker,
+  }) => {
+    const { customConnectors, yieldOp } = await setup(worker, {
+      includeDefiYield: true,
+    });
+    const listedYields = {
+      staking: yieldOp.id,
+      lending: "avalanche-avax-lending",
+    };
+    worker.use(
+      http.get(legacyApiRoute("/v1/tokens"), ({ request }) => {
+        const types = new URL(request.url).searchParams
+          .getAll("yieldTypes")
+          .flatMap((value) => value.split(","));
+        const availableYields = Object.entries(listedYields).flatMap(
+          ([type, id]) => (types.includes(type) ? [id] : [])
+        );
+        return HttpResponse.json(
+          availableYields.length === 0
+            ? []
+            : [{ token: yieldOp.token, availableYields }]
+        );
+      }),
+      projectCampaignsHandler([
+        { ...liveCampaign, yieldId: listedYields.lending },
+      ])
+    );
+    const app = await mountWidget(
+      { layout: "dashboard" },
+      { wallets: customConnectors }
+    );
+    const tab = (name: string) => app.getByRole("tab", { name, exact: true });
+    const offer = app.getByTestId("campaign-offer");
+    const shows = async (name: "Stake" | "DeFi") => {
+      await expect.element(tab(name)).toHaveAttribute("aria-selected", "true");
+      // The offer stands only over the yield without the campaign.
+      const offered = expect.element(offer);
+      await (name === "Stake"
+        ? offered.toBeVisible()
+        : offered.not.toBeInTheDocument());
+    };
+
+    await tab("Stake").click();
+    await shows("Stake");
+    await offer.getByRole("button", { name: "Switch" }).click();
+    await expect.element(app.getByTestId("campaign-section")).toBeVisible();
+    await shows("DeFi");
+
+    // The tab that opened Earn before works again.
+    await tab("Stake").click();
+    await shows("Stake");
+    await offer.getByRole("button", { name: "Switch" }).click();
+    await expect.element(app.getByTestId("campaign-section")).toBeVisible();
+
+    await userEvent.click(app.getByTestId("number-input"));
+    await userEvent.keyboard("0.1");
+    await userEvent.click(
+      app.getByRole("button", { name: "Supply", exact: true }).last()
+    );
+    await expect
+      .element(app.getByRole("button", { name: "Confirm", exact: true }))
+      .toBeInTheDocument();
+    await userEvent.click(app.getByRole("button", { name: "Back" }));
+
+    await expect.element(app.getByTestId("number-input")).toHaveValue("0.1");
+    await shows("DeFi");
 
     await app.unmount();
   });

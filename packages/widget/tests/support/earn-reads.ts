@@ -326,7 +326,7 @@ const followingQueries = {
 
 /**
  * `answers` as Effect UI opens them: a query whose args have changed since it
- * was answered keeps its last success, waiting, or loads.
+ * was answered keeps its last success, waiting, unless it drops it, or loads.
  */
 const openedFor = (
   current: Omit<Parameters<typeof queries.namedValidators.args>[0], "queries">,
@@ -340,7 +340,8 @@ const openedFor = (
       answers[name as keyof typeof followingQueries];
     if (!answer) continue;
     const kept =
-      AsyncResult.isSuccess(answer) && name !== "previousDirectory"
+      AsyncResult.isSuccess(answer) &&
+      !("dropPrevious" in queries[name as keyof typeof followingQueries])
         ? AsyncResult.success(answer.value, { waiting: true })
         : loading();
     Object.defineProperty(opened, name, {
@@ -445,6 +446,7 @@ export const earnReads = ({
         previous,
         now: null,
         validatorSearch: "",
+        validatorSearchYieldId: null,
         validatorsViewMore: false,
       },
     };

@@ -20,8 +20,9 @@ For property writes and `config` replacements, a changed fixed field keeps
 its original value and triggers `yield-config-warning`. Adding or removing
 `externalProviders` instead triggers `yield-config-error` and preserves the
 previous provider. Other valid settings can still apply. By contrast,
-`update()` accepts only live fields: a patch containing a fixed field is
-discarded in full. Replace the element to change a fixed setting.
+`update()` accepts only live fields: a patch containing a fixed field, like any
+patch invalid by itself, is reported and discarded in full, and the rest of its
+batch is checked without it. Replace the element to change a fixed setting.
 
 **The Layout** is live but never changes under a running Execution, whose
 Transaction Flow is mounted in it: replacing the Layout would end the

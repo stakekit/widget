@@ -1,4 +1,6 @@
 import { HttpResponse, http } from "msw";
+import { onTestFinished } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { yieldApiRoute } from "../mocks/api-routes.ts";
 import { type MountedWidget, mountWidget } from "./support/mount-widget.ts";
@@ -59,6 +61,55 @@ describe("Under maintenance", () => {
       await expectLayoutBack(app);
     });
   }
+
+  it("returns to the page it left", async ({ worker }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    reportHealth(worker, "OK");
+    const app = await mountWidget();
+    const activity = app.getByRole("tab", { name: "Activity" });
+    await activity.click();
+    await expect.element(activity).toHaveAttribute("aria-selected", "true");
+
+    reportHealth(worker, "FAIL");
+    await vi.advanceTimersByTimeAsync(31_000);
+    await expectMaintenanceInPlaceOfLayout(app);
+    reportHealth(worker, "OK");
+    await app.getByRole("button", { name: "Try again" }).click();
+
+    await expectLayoutBack(app);
+    await expect.element(activity).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("opens help meanwhile, which stays closed once closed", async ({
+    worker,
+  }) => {
+    reportHealth(worker, "FAIL");
+    const tracked = vi.fn();
+    const app = await mountWidget(
+      {},
+      {
+        listeners: { "yield-track": ({ detail }) => tracked(detail.event) },
+      }
+    );
+    await expectMaintenanceInPlaceOfLayout(app);
+
+    await app.openHelp("getInTouch");
+    const dialog = app.getByRole("dialog", { name: "Need help?" });
+    await expect.element(dialog).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+
+    reportHealth(worker, "OK");
+    await app.getByRole("button", { name: "Try again" }).click();
+    await expectLayoutBack(app);
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(
+      tracked.mock.calls.filter(([event]) => event === "Help modal opened")
+    ).toHaveLength(1);
+  });
 
   it(
     "brings the Layout back on the next health poll",

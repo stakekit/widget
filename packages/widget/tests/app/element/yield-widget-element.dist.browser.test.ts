@@ -137,13 +137,15 @@ describe("the CDN file", () => {
   });
 
   it("styles the frame from the shadow sheet, with token defaults on :host", async () => {
-    const { frame, inset } = await mount();
+    const { element, frame, inset } = await mount();
 
     const style = getComputedStyle(frame);
     expect(style.backgroundColor).toBe("rgb(255, 255, 255)");
     expect(style.borderTopLeftRadius).toBe("20px");
     expect(style.display).toBe("flex");
     expect(getComputedStyle(inset).paddingTop).toBe("16px");
+    // A page sizes and positions the element as a block.
+    expect(getComputedStyle(element).display).toBe("block");
   });
 
   it("keeps aggressive page CSS out and its own CSS in", async () => {

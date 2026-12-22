@@ -1,9 +1,15 @@
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import type { ChainState } from "../domain/host-events/contract.ts";
-import { HelpRequest, HelpRequestKey } from "../features/preferences/index.ts";
+import {
+  ClosedHelpRequest,
+  HelpRequest,
+  HelpRequestKey,
+} from "../features/preferences/index.ts";
+import { helpModal, helpTitles } from "../features/preferences/views.ts";
+import type { HostPresentation } from "../services/config/host-configuration.ts";
 import type { HostProfile } from "../services/config/host-profile.ts";
 import type { WidgetLayout } from "../services/config/widget-config-model.ts";
 import type { WidgetConfig } from "../services/config/widget-config-model.ts";
@@ -11,6 +17,7 @@ import {
   standaloneTranslator,
   type Translator,
 } from "../services/translation/widget-translation.ts";
+import { opaque } from "../shared/effect/held-schema.ts";
 import {
   DisplayPreferences,
   type PresentationSettings,
@@ -35,7 +42,8 @@ import {
  *
  * - `Ready`: the Widget Instance the element started on the first accepted
  *   Host Configuration;
- * - `Unavailable`: no Host Configuration was accepted yet;
+ * - `Unavailable`: no Host Configuration was accepted yet; its notice looks
+ *   as the rejected one asks;
  * - `Refused`: another `<yield-widget>` is this document's Widget Instance
  *   (ADR 0001).
  */
@@ -49,17 +57,24 @@ export type RootState =
        */
       configuration: WidgetConfig;
     }>
-  | Readonly<{ _tag: "Unavailable"; language: string | undefined }>
+  | Readonly<{ _tag: "Unavailable"; presentation: HostPresentation }>
   | Readonly<{ _tag: "Refused" }>;
+
+const HostPresentationSchema = opaque(
+  "HostPresentation",
+  (value: unknown): value is HostPresentation =>
+    Predicate.isObjectOrArray(value) &&
+    "appearance" in value &&
+    "hostProfile" in value &&
+    "layout" in value
+);
 
 const RootStateSchema = Schema.Union([
   Schema.TaggedStruct("Ready", {
     seed: InstanceSeedSchema,
     configuration: WidgetConfigSchema,
   }),
-  Schema.TaggedStruct("Unavailable", {
-    language: Schema.UndefinedOr(Schema.String),
-  }),
+  Schema.TaggedStruct("Unavailable", { presentation: HostPresentationSchema }),
   Schema.TaggedStruct("Refused", {}),
 ]);
 
@@ -77,10 +92,18 @@ export const RootMessage = UiSchema.TaggedEnum({
   SwitchedChain: { chainId: Schema.Number },
   /** The wallet's chain state changed; null without a wallet to switch. */
   ChangedChainState: { chainState: Schema.NullOr(ChainStateSchema) },
-  /** The host's `openHelp`: the shell's global modals open the help dialog. */
+  /** The host's `openHelp`: the help dialog opens. */
   RequestedHelp: { type: Schema.Literals(helpTypes) },
+  /** The user closed the dialog of the help request numbered `request`. */
+  ClosedHelp: { request: Schema.Number },
   /** The Widget Instance failed; it shows the widget-unavailable notice. */
   FailedInstance: { message: Schema.String },
+  /** The Widget Instance itself is gone, and the root shows that notice. */
+  LostInstance: {},
+  /** The language the host asks for changed. */
+  ChangedLanguage: {
+    language: Schema.UndefinedOr(Schema.Literals(["en", "fr"])),
+  },
   /** The Layout the Widget Instance shows, which can trail the host's. */
   ChangedLayout: { layout: WidgetLayoutSchema },
   /** The mount animation is done (spec §7): its owner tells it once. */
@@ -96,6 +119,11 @@ export const RootEvents = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   /** The element dispatches it as `yield-mount-animation-complete`. */
   CompletedMountAnimation: {},
+  /**
+   * The help dialog titled `modal` opened without a Widget Instance to track
+   * it: the element dispatches it as `yield-track`.
+   */
+  OpenedHelp: { modal: Schema.String },
 });
 
 const RootModel = Schema.Struct({
@@ -107,9 +135,11 @@ const RootModel = Schema.Struct({
   ),
   /** The host's latest `openHelp`, shared with the shell's global modals. */
   help: HelpRequest,
+  /** The Widget Instance failed as a whole: a notice shows in its place. */
+  instanceLost: Schema.Boolean,
   /** The Layout the Widget Instance changed to; null in the one it mounted. */
   layout: Schema.NullOr(WidgetLayoutSchema),
-  /** The copy of the notices shown without a Widget Instance. */
+  /** The copy of what shows without a Widget Instance. */
   translator: TranslatorSchema,
 });
 
@@ -175,31 +205,38 @@ const presentationSettings = (
   ...hostProfile.presentation,
 });
 
-/** The look of a notice shown without a Widget Configuration. */
-const defaultPresentation: PresentationSettings = presentationSettings(
-  "Compact",
-  { presentation: {} }
-);
+/** The host's presentation as far as it is known; none for a refused widget. */
+const presentationOf = (state: RootState): HostPresentation | undefined => {
+  switch (state._tag) {
+    case "Ready":
+      return state.configuration;
+    case "Unavailable":
+      return state.presentation;
+    case "Refused":
+      return undefined;
+  }
+};
 
 /**
- * The theme for the root's state (spec §6): the Widget Configuration's
- * Appearance and Host Profile and the Layout shown once one is accepted, the
- * light default before. A `system` color scheme follows the operating system's.
+ * The theme for the root's state (spec §6): the Appearance and Host Profile
+ * the host asks for and the Layout shown, or the light default for a refused
+ * widget. A `system` color scheme follows the operating system's.
  */
 const themeSettingsOf = (
   state: RootState,
-  shownLayout: WidgetLayout | null,
+  shownLayout: WidgetLayout | undefined,
   systemColorScheme: ThemeSettings["colorScheme"]
 ): ThemeSettings => {
-  if (state._tag !== "Ready") {
+  const presentation = presentationOf(state);
+  if (presentation === undefined) {
     return {
       appearance: {},
       appearancePreset: "default",
       colorScheme: "light",
-      presentation: defaultPresentation,
+      presentation: presentationSettings("Compact", { presentation: {} }),
     };
   }
-  const { appearance, hostProfile } = state.configuration;
+  const { appearance, hostProfile, layout } = presentation;
   return {
     appearance,
     appearancePreset: hostProfile.appearancePreset,
@@ -207,37 +244,50 @@ const themeSettingsOf = (
       appearance.colorScheme === "system"
         ? systemColorScheme
         : appearance.colorScheme,
-    presentation: presentationSettings(
-      shownLayout ?? state.seed.configuration.layout,
-      hostProfile
-    ),
+    presentation: presentationSettings(shownLayout ?? layout, hostProfile),
   };
 };
 
+/** Whether a Widget Instance shows, whose global modals open help. */
+const showsInstance = (
+  state: RootState,
+  model: Pick<RootModel, "instanceLost">
+) => state._tag === "Ready" && !model.instanceLost;
+
+const HelpRequestEvents = UiSchema.TaggedEnum({
+  Closed: { request: Schema.Number },
+});
+
 /**
  * Shares the host's latest `openHelp` with the shell's global modals, which
- * open the help dialog (spec §2).
+ * open the help dialog (spec §2) and tell once the user closed it.
  */
 const HelpRequestProvider = Html.component({
   name: "HelpRequest",
   props: Schema.Struct({ help: HelpRequest }),
   model: Schema.Null,
-  message: Schema.Never,
+  message: Schema.Union([ClosedHelpRequest]),
+  events: HelpRequestEvents,
   shares: {
     key: HelpRequestKey,
     schema: HelpRequest,
     value: ({ props }) => props.help,
+    receives: ["ClosedHelpRequest"],
   },
-}).make({ init: () => null, update: ($) => $.model });
+}).make({
+  init: () => null,
+  update: ($, { request }) => $.emit(HelpRequestEvents.Closed({ request })),
+});
 
 /**
  * The root the element mounts (spec §4): the theme root with the Widget
  * Instance, whose Layout draws the frame, or a notice in its own frame when
- * there is none, and the `footer` slot below. It owns the state the host's
- * methods change and the mount animation's end, which it reports once; a
- * failure of the Widget Instance becomes the widget-unavailable notice and
- * `yield-error`.
- * It hosts the operating system's display preferences.
+ * there is none, over which it opens help itself; and the `footer` slot
+ * below, outside the theme root, so host content keeps the page's text
+ * styles. It owns the state the host's methods change and the mount
+ * animation's end, which it reports once; a failure of the Widget Instance
+ * becomes the widget-unavailable notice and `yield-error`. It hosts the
+ * operating system's display preferences.
  */
 const RootNoDeps = Html.component({
   name: "YieldWidget",
@@ -247,13 +297,20 @@ const RootNoDeps = Html.component({
   events: RootEvents,
   reads: { display: DisplayPreferences },
 }).make({
-  init: () => ({
+  init: ($) => ({
     chainState: null,
     switchRequest: null,
     help: null,
+    instanceLost: false,
     layout: null,
-    translator: standaloneTranslator(),
+    translator: standaloneTranslator(presentationOf($.props.state)?.language),
   }),
+  onPropsChange: ({ state }, previous) => {
+    const language = presentationOf(state)?.language;
+    return language === presentationOf(previous.state)?.language
+      ? undefined
+      : RootMessage.ChangedLanguage({ language });
+  },
   update: {
     // The wallet reports the switch through its chain state.
     SwitchedChain: ($, { chainId }) =>
@@ -271,16 +328,44 @@ const RootNoDeps = Html.component({
         : $.evolve({ chainState }).emit(
             RootEvents.ChangedChainState(chainState)
           ),
-    RequestedHelp: ($, { type }) =>
-      $.evolve({
-        help: { topic: type, request: ($.model.help?.request ?? 0) + 1 },
-      }),
+    RequestedHelp: ($, { type }) => {
+      const requested = $.evolve({
+        help: {
+          topic: type,
+          request: ($.model.help?.request ?? 0) + 1,
+          open: true,
+        },
+      });
+      if (showsInstance($.props.state, $.model)) return requested;
+      const { trackedTitle } = helpTitles(
+        $.model.translator,
+        { _tag: "Help", topic: type },
+        null
+      );
+      return requested.emit(RootEvents.OpenedHelp({ modal: trackedTitle }));
+    },
+    ClosedHelp: ($, { request }) =>
+      $.model.help?.request === request
+        ? $.evolve({ help: { ...$.model.help, open: false } })
+        : $.model,
     ChangedLayout: ($, { layout }) => $.evolve({ layout }),
+    ChangedLanguage: ($, { language }) =>
+      $.evolve({ translator: standaloneTranslator(language) }),
     FailedInstance: ($, { message }) => $.emit(RootEvents.Failed({ message })),
+    LostInstance: ($) =>
+      $.evolve({ instanceLost: true }).emit(
+        RootEvents.Failed({ message: unexpectedFailure })
+      ),
     MountAnimationComplete: ($) => $.emit(RootEvents.CompletedMountAnimation()),
   },
-  view: (h, { translator, help, layout, switchRequest }) => {
+  view: (h, model) => {
+    const { translator, help, switchRequest } = model;
     const { state } = h.props;
+    const layout =
+      model.layout ??
+      (state._tag === "Ready"
+        ? state.seed.configuration.layout
+        : presentationOf(state)?.layout);
     const content = () => {
       switch (state._tag) {
         case "Ready": {
@@ -298,6 +383,9 @@ const RootNoDeps = Html.component({
               HelpRequestProvider(h, {
                 key: "help-request",
                 props: { help },
+                onEmit: {
+                  Closed: ({ request }) => RootMessage.ClosedHelp({ request }),
+                },
                 view: () =>
                   WidgetInstance(h, {
                     key: "instance",
@@ -310,26 +398,19 @@ const RootNoDeps = Html.component({
                       ChangedLayout: ({ layout }) =>
                         RootMessage.ChangedLayout({ layout }),
                     },
-                    onFailure: () =>
-                      RootMessage.FailedInstance({
-                        message: unexpectedFailure,
-                      }),
+                    onFailure: () => RootMessage.LostInstance(),
                     // Nothing while its services build: the Layout's
                     // frame opens from no height once they are ready.
                     fallback: (result) =>
                       result._tag === "Failure"
-                        ? unavailableNotice(
-                            h,
-                            translator,
-                            layout ?? mounted.layout
-                          )
+                        ? unavailableNotice(h, translator, layout)
                         : Box(h),
                   }),
               }),
           });
         }
         case "Unavailable":
-          return unavailableNotice(h, translator);
+          return unavailableNotice(h, translator, layout);
         case "Refused":
           return ShellNotice(h, {
             translator,
@@ -341,11 +422,26 @@ const RootNoDeps = Html.component({
           });
       }
     };
-    const ready = state._tag === "Ready" ? state.configuration : undefined;
-    return ThemeRoot(h, {
-      ...themeSettingsOf(state, layout, h.reads.display.colorScheme),
-      language: state._tag === "Unavailable" ? state.language : ready?.language,
-    }).children(content(), HostSlot(h, { name: "footer" }));
+    return Box(h).children(
+      ThemeRoot(h, {
+        ...themeSettingsOf(state, layout, h.reads.display.colorScheme),
+        language: translator.language,
+      }).children(
+        content(),
+        help !== null &&
+          !showsInstance(state, model) &&
+          helpModal(h, {
+            // Keyed by the request, as the global modals key theirs.
+            key: `help-${help.request}`,
+            translator,
+            content: { _tag: "Help", topic: help.topic },
+            region: null,
+            open: help.open,
+            onClose: RootMessage.ClosedHelp({ request: help.request }),
+          })
+      ),
+      HostSlot(h, { name: "footer" })
+    );
   },
 });
 

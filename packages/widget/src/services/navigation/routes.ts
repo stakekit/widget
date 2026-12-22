@@ -39,8 +39,8 @@ export const YieldCategorySchema = Schema.Literals(
 /** The Yield routes: Earn, positions and activity. */
 export const yieldRoutes = {
   /**
-   * Earn; `category` is the Yield Category a Dashboard category tab chose,
-   * which Earn selects once the navigation is accepted.
+   * Earn; `category` is the Yield Category a Dashboard category tab asks
+   * for. The Dashboard passes it on once and drops it from the route.
    */
   Earn: Route.make("/", {
     search: { category: Schema.optional(YieldCategorySchema) },
