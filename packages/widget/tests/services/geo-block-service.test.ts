@@ -45,6 +45,14 @@ describe("GeoBlockService", () => {
       })
   );
 
+  it.effect("knows no place when the block names none", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* readGeneration({ data: { type: "GEO_LOCATION" }, status: 403 })
+      ).toEqual({ countryCode: null, regionCode: null, tags: new Set() });
+    })
+  );
+
   it.effect("ignores successful and unrelated failure responses", () =>
     Effect.gen(function* () {
       expect(

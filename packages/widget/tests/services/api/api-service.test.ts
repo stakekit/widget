@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -128,7 +128,8 @@ describe("application API services", () => {
                 ),
             },
           } as never,
-          { present } as never
+          { present } as never,
+          { translators: Stream.empty }
         );
         const command = {
           payload: { hash: TransactionHash.make("0xhash") },

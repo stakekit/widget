@@ -11,6 +11,7 @@ import type { ConfidentialChainId } from "../../../domain/earn/confidential.ts";
 import { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import {
   type ActionPreviewRequest,
+  isActionRefused,
   isTransientApiFailure,
   YieldOperations,
 } from "../../api/operations.ts";
@@ -109,7 +110,7 @@ export const makePrepareAction = Effect.gen(function* () {
             fail(
               "The action preview failed.",
               cause,
-              cause._tag !== "InputValidationError"
+              cause._tag !== "InputValidationError" && !isActionRefused(cause)
             )
           )
         );

@@ -5,13 +5,24 @@ import { Prices } from "../../domain/finance/prices.ts";
 import type { Token } from "../../domain/token/token.ts";
 import { formatUsd } from "./number-format.ts";
 
+/** The country's name, or null when the code names none. */
 export const formatCountryCode = ({
   language,
   countryCode,
 }: {
   language: string;
   countryCode: string;
-}) => new Intl.DisplayNames([language], { type: "region" }).of(countryCode);
+}): string | null => {
+  try {
+    return (
+      new Intl.DisplayNames([language], { type: "region" }).of(countryCode) ??
+      null
+    );
+  } catch {
+    // `of` throws a RangeError for a code that is no region's, such as "".
+    return null;
+  }
+};
 
 /** Several names in one sentence, such as "A, B, and C". */
 export const formatList = (items: ReadonlyArray<string>, locale: string) =>

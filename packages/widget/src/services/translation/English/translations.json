@@ -124,6 +124,11 @@
       "details": "The request got no answer. You may be offline, or the service may be temporarily unavailable",
       "solution": "Check your internet connection and try again"
     },
+    "ActionRefusedError": {
+      "title": "This isn't available",
+      "details": "It may be restricted in your region.",
+      "solution": ""
+    },
     "WithdrawalLimitExceededError": {
       "title": "Withdrawal limit exceeded",
       "details": "The requested amount exceeds the current withdrawal limit",
@@ -1393,6 +1398,7 @@
     "preview_failed": "We couldn’t prepare the transaction preview. Nothing was sent.",
     "preview_invalid": "This transaction can’t be confirmed. Go back and check the details.",
     "preview_changed": "The details changed since you opened this review. Check them, then confirm again.",
+    "action_refused": "This isn't available. It may be restricted in your region.",
     "gas_check_failed": "We couldn’t check whether you have enough funds for gas.",
     "gas_fee_unavailable": "Unavailable",
     "wallet_fee": "{{wallet}} fee",
@@ -1702,6 +1708,7 @@
     "geo_block": {
       "title": "Not available in your region",
       "title_in": "Not available in {{place}}",
+      "unknown_place": "This feature is not available in your region.",
       "dismiss": "Got it",
       "ofac": "{{countryName}} is on the Office of Foreign Assets Control (OFAC) list of sanctioned countries, so this feature is not available there. Learn more about <link0>OFAC sanctions</link0>.",
       "ofsi": "{{countryName}} is on the U.K. Office of Financial Sanctions Implementation (OFSI) list of sanctioned countries, so this feature is not available there. Learn more about <link0>OFSI sanctions</link0>.",

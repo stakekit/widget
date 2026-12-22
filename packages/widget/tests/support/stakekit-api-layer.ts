@@ -5,6 +5,7 @@ import type { ApplicationApiIdentity } from "../../src/services/config/widget-bo
 import { RichErrorService } from "../../src/services/errors/rich-error-service.ts";
 import { GeoBlockService } from "../../src/services/geoblocking.ts";
 import { RevealedBalances } from "../../src/services/zama/revealed-balances.ts";
+import { bundledTranslationLayer } from "./translation.ts";
 import { widgetConfigLayer } from "./widget-config.ts";
 
 const makeTestLayers = (api: ApplicationApiIdentity) => {
@@ -20,6 +21,7 @@ const makeTestLayers = (api: ApplicationApiIdentity) => {
     Layer.provide(RevealedBalances.layer),
     Layer.provide(geoBlockLayer),
     Layer.provide(richErrorLayer),
+    Layer.provide(bundledTranslationLayer),
     Layer.provide(configLayer)
   );
 

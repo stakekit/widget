@@ -155,6 +155,15 @@ export type ApiFailure = typeof ApiFailure.Type;
  */
 const unreachableRichError: RichError = { message: "ApiUnreachableError" };
 
+/**
+ * The Rich Error Identity the widget owns for a 403 to creating an action
+ * that says nothing the widget has Error Copy for. The API answers so where
+ * the user's region is restricted.
+ */
+export const actionRefusedRichError: RichError = {
+  message: "ActionRefusedError",
+};
+
 export class ApiRequestError extends Schema.TaggedError<
   ApiRequestError,
   { readonly brand: unique symbol }

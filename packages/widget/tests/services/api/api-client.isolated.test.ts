@@ -14,7 +14,12 @@ import { HttpResponse, http } from "msw";
 import { version as widgetVersion } from "../../../package.json";
 import { ActionCommand } from "../../../src/domain/earn/action-models.ts";
 import {
+  WalletAddress,
+  YieldId,
+} from "../../../src/domain/identity/identifiers.ts";
+import {
   BorrowOperations,
+  isActionRefused,
   YieldOperations,
 } from "../../../src/services/api/operations.ts";
 import {
@@ -30,6 +35,7 @@ import { RevealedBalances } from "../../../src/services/zama/revealed-balances.t
 import { config } from "../../../src/shared/config/widget-defaults.ts";
 import { yieldApiActionDtoFixture } from "../../fixtures/index.ts";
 import { describe, expect, it } from "../../support/test-extend.ts";
+import { bundledTranslationLayer } from "../../support/translation.ts";
 import { widgetConfigLayer } from "../../support/widget-config.ts";
 
 const waitForEffectValue = <A, E, R>(
@@ -63,6 +69,7 @@ const createTestClient = (options: Partial<ApplicationApiIdentity> = {}) =>
       Layer.provide(RevealedBalances.layer),
       Layer.provide(geoBlockLayer),
       Layer.provide(richErrorLayer),
+      Layer.provide(bundledTranslationLayer),
       Layer.provide(configLayer)
     );
     const context = yield* Layer.build(
@@ -217,6 +224,79 @@ describe("Effect API client", () => {
           yield* richErrors.reset;
         }
       })
+  );
+
+  const refusal = {
+    statusCode: 403,
+    timestamp: "2026-01-01T00:00:00.000Z",
+    path: "/v1/actions",
+  };
+
+  for (const intent of ["enter", "exit", "manage"] as const) {
+    it.live(
+      `names a refused ${intent} action, whatever the API's sentence says`,
+      ({ worker }) =>
+        Effect.gen(function* () {
+          worker.use(
+            http.post(`https://yield.example.com/v1/actions/${intent}`, () =>
+              HttpResponse.json(
+                { ...refusal, message: "Access denied from US (US-CA)" },
+                { status: 403 }
+              )
+            )
+          );
+          const { client, richErrors } = yield* createTestClient();
+          const target = {
+            address: WalletAddress.make("0xWallet"),
+            yieldId: YieldId.make("ethereum-eth-native-staking"),
+          };
+
+          const error = yield* Effect.flip(
+            client.yieldOperations.previewAction(
+              intent === "manage"
+                ? {
+                    intent,
+                    command: {
+                      ...target,
+                      action: "CLAIM_REWARDS",
+                      passthrough: "claim",
+                    },
+                  }
+                : { intent, command: target }
+            )
+          );
+
+          expect(isActionRefused(error)).toBe(true);
+          expect(yield* SubscriptionRef.get(richErrors.current)).toEqual({
+            message: "ActionRefusedError",
+          });
+        })
+    );
+  }
+
+  it.live("keeps a refused action's own rich error", ({ worker }) =>
+    Effect.gen(function* () {
+      const body = { ...refusal, message: "UnauthorizedError" };
+      worker.use(
+        http.post("https://yield.example.com/v1/actions/enter", () =>
+          HttpResponse.json(body, { status: 403 })
+        )
+      );
+      const { client, richErrors } = yield* createTestClient();
+
+      const error = yield* Effect.flip(
+        client.yieldOperations.previewAction({
+          intent: "enter",
+          command: {
+            address: WalletAddress.make("0xWallet"),
+            yieldId: YieldId.make("ethereum-eth-native-staking"),
+          },
+        })
+      );
+
+      expect(isActionRefused(error)).toBe(false);
+      expect(yield* SubscriptionRef.get(richErrors.current)).toEqual(body);
+    })
   );
 
   it.live(
