@@ -108,9 +108,26 @@ export const getHoldings = ({
 const CENT = exactDecimal("0.01");
 const HALF_CENT = exactDecimal("0.005");
 /** Account limits have four decimals, the last one cut. */
-const LIMIT_STEP = exactDecimal("0.0001");
+export const LIMIT_STEP = exactDecimal("0.0001");
 /** Balances and the account total read prices up to 30 seconds apart. */
 const PRICE_DRIFT = exactDecimal("0.01");
+
+/** Whether the collateral the API describes and prices is all there is. */
+export const holdingsMakeTotal = (
+  collateralUsd: BigNumber,
+  holdings: ReadonlyArray<Holding>
+): boolean => {
+  const enabled = holdings.filter((holding) => holding.enabled);
+  const values = enabled.flatMap(({ definition, valueUsd }) =>
+    definition && valueUsd ? [valueUsd] : []
+  );
+  if (values.length !== enabled.length) return false;
+
+  const tolerance = CENT.multipliedBy(values.length + 1).plus(
+    collateralUsd.multipliedBy(PRICE_DRIFT)
+  );
+  return sumExact(values).minus(collateralUsd).abs().lte(tolerance);
+};
 
 /**
  * Whether the account's limits are what its collateral's own limits add up
@@ -132,13 +149,13 @@ export const limitsMatchHoldings = ({
   const known = enabled.flatMap(({ definition, valueUsd }) =>
     definition?.consistent && valueUsd ? [{ definition, valueUsd }] : []
   );
-  if (known.length !== enabled.length) return false;
-
+  if (
+    known.length !== enabled.length ||
+    !holdingsMakeTotal(collateralUsd, holdings)
+  ) {
+    return false;
+  }
   const totalUsd = sumExact(known.map(({ valueUsd }) => valueUsd));
-  const tolerance = CENT.multipliedBy(known.length + 1).plus(
-    collateralUsd.multipliedBy(PRICE_DRIFT)
-  );
-  if (totalUsd.minus(collateralUsd).abs().gt(tolerance)) return false;
   if (totalUsd.isZero()) return true;
 
   const matches = (

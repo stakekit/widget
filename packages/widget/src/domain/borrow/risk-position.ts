@@ -15,6 +15,8 @@ import {
   getDebtUsd,
   getHoldings,
   type Holding,
+  holdingsMakeTotal,
+  LIMIT_STEP,
   limitsMatchHoldings,
 } from "./collateral-state.ts";
 import type { MarketId, TokenId } from "./ids.ts";
@@ -348,6 +350,41 @@ type DisplayAccount = {
 };
 
 /**
+ * Whether a projection leaves limits above the account's and every token's:
+ * what left was worth more than its own limits say, so the rest is worth less.
+ */
+const exceedsAnyLimit = ({
+  account,
+  after,
+  enabled,
+  moves,
+}: {
+  readonly account: DisplayAccount;
+  readonly after: Valuation;
+  readonly enabled: ReadonlyArray<Holding>;
+  readonly moves: ReadonlyArray<CollateralMove>;
+}) => {
+  const definitions = [...enabled, ...moves].flatMap(({ definition }) =>
+    definition ? [definition] : []
+  );
+  const exceeds = (
+    capacity: BigNumber,
+    limitOf: (limits: CollateralDefinition | DisplayAccount) => BigNumber
+  ) =>
+    capacity.gt(
+      BigNumber.max(limitOf(account), ...definitions.map(limitOf))
+        .plus(LIMIT_STEP)
+        .multipliedBy(after.collateral)
+    );
+  return (
+    exceeds(
+      after.liquidationCapacity,
+      ({ liquidationThreshold }) => liquidationThreshold
+    ) || exceeds(after.borrowCapacity, ({ maxLtv }) => maxLtv)
+  );
+};
+
+/**
  * Projects from an account's figures: borrowing and repaying move only its
  * debt, and a collateral change adds or removes that token's value at its own
  * limits.
@@ -411,6 +448,8 @@ const projectAtDisplayPrices = (
     return null;
   }
 
+  const isWhole =
+    enabled.length === 1 || holdingsMakeTotal(collateralUsd, holdings);
   const moved = (
     now: BigNumber,
     whole: BigNumber,
@@ -430,10 +469,9 @@ const projectAtDisplayPrices = (
       )
     );
     if (leaves.isZero()) return now.plus(joins);
-    // What leaves is taken as a share of the whole, because `now` carries the
-    // debt's cent rounding times the health factor: subtracting dollars from
-    // it could empty a position that keeps collateral. The holdings' own sum
-    // is the whole when the API's total is cut below it.
+    // What leaves is taken as a share of the whole, not as dollars: `now` can
+    // rest on other limits than the tokens' own, as in e-mode, and on the
+    // debt's rounding. The holdings are the whole when they are all there is.
     const known = sumExact(
       enabled.map(({ definition, valueUsd }) =>
         definition && valueUsd
@@ -441,7 +479,8 @@ const projectAtDisplayPrices = (
           : exactZero()
       )
     );
-    const base = BigNumber.maximum(whole, known);
+    const base = isWhole ? known : BigNumber.maximum(whole, known);
+    if (base.isZero()) return now.plus(joins);
     return now.multipliedBy(base.minus(leaves)).dividedBy(base).plus(joins);
   };
 
@@ -460,6 +499,15 @@ const projectAtDisplayPrices = (
     ),
   };
 
+  const isExact =
+    moves.length === 0 ||
+    (allLeaves && moves.every(({ joinsUsd }) => joinsUsd.isZero())) ||
+    (moves.every(({ definition }) => definition.consistent) &&
+      limitsMatchHoldings({ ...account, holdings }));
+  if (!isExact && exceedsAnyLimit({ account, after, enabled, moves })) {
+    return null;
+  }
+
   return {
     after,
     before,
@@ -467,12 +515,7 @@ const projectAtDisplayPrices = (
     pricing: "display",
     // The API doesn't see collateral supplied to an isolated market outside
     // it, which could back an estimated borrow.
-    sure:
-      !isEstimate &&
-      (moves.length === 0 ||
-        (allLeaves && moves.every(({ joinsUsd }) => joinsUsd.isZero())) ||
-        (moves.every(({ definition }) => definition.consistent) &&
-          limitsMatchHoldings({ ...account, holdings }))),
+    sure: !isEstimate && isExact,
     totals: {
       collateralUsd: after.collateral,
       debtUsd: totalDebtAfter(reportedDebtUsd, debt, debt.minus(debtUsd)),

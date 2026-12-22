@@ -464,9 +464,9 @@ describe("a pooled account in e-mode", () => {
   });
 
   it("warns, never blocks, on a withdrawal it can't value at e-mode's limits", () => {
-    // At WETH's own 85%: 950 - 340 = 610 of capacity behind $850.
+    // $600 left at the account's 95%: 570 of capacity behind $850.
     expect(riskOf(withdraw(positions, "0.2"))).toEqual({
-      healthFactor: "0.7176",
+      healthFactor: "0.6706",
       ltv: "1.4167",
       verdict: warn,
     });
@@ -476,6 +476,90 @@ describe("a pooled account in e-mode", () => {
     expect(riskOf(withdraw(positions, "0.5")).verdict).toEqual(
       blockHealthFactor
     );
+  });
+});
+
+describe("limits a withdrawal leaves an account in e-mode", () => {
+  const usdeTokenAddress = "0x4c9EDD5852cd905f086C759E8383e09bff1E68B3";
+  const summaryOf = <P>(preparation: BorrowActionPreparation<P>) =>
+    preparation._tag === "Ready" ? preparation.review.summary : null;
+
+  it("keeps the account's own when it holds a single collateral", () => {
+    const market = makeBorrowMarket();
+    const positions = accountOf(
+      {
+        currentLtv: "0.1100",
+        debtBalances: [debtOf("110")],
+        healthFactor: "8.636363636363636363",
+        liquidationThreshold: "0.95",
+        maxLtv: "0.93",
+        supplyBalances: [supplyOf()],
+        totalBorrowedUsd: "110.00",
+        totalCollateralUsd: "1000.00",
+        totalSuppliedUsd: "1000.00",
+      },
+      market
+    );
+    const result = withdraw(positions, "0.45");
+
+    // $100 left at 95%: 95 of capacity behind $110.
+    expect(riskOf(result)).toEqual({
+      healthFactor: "0.8636",
+      ltv: "1.1",
+      verdict: warn,
+    });
+    expect(summaryOf(result)).toMatchObject({ maxLtv: "0.93" });
+  });
+
+  it("is Risk Unavailable rather than above any limit the rest can have", () => {
+    // $500 of WETH counts at 95% and $500 of USDe at its own 90%. Taking out
+    // the WETH at its base 60% would leave the USDe at more than 100%.
+    const market = makeBorrowMarket({
+      collateralTokens: [
+        makeBorrowCollateralTokenDto({
+          liquidationThreshold: "0.6",
+          maxLtv: "0.5",
+        }),
+        makeBorrowCollateralTokenDto({
+          liquidationThreshold: "0.9",
+          maxLtv: "0.88",
+          priceUsd: "1",
+          token: {
+            address: usdeTokenAddress,
+            decimals: 18,
+            name: "USDe",
+            symbol: "USDe",
+          },
+        }),
+      ],
+    });
+    const positions = accountOf(
+      {
+        currentLtv: "0.4000",
+        debtBalances: [debtOf("400")],
+        healthFactor: "2.3125",
+        liquidationThreshold: "0.925",
+        maxLtv: "0.905",
+        supplyBalances: [
+          supplyOf({ balance: "0.25", balanceUsd: "500.00" }),
+          supplyOf({
+            balance: "500",
+            balanceUsd: "500.00",
+            tokenAddress: usdeTokenAddress,
+            tokenSymbol: "USDe",
+          }),
+        ],
+        totalBorrowedUsd: "400.00",
+        totalCollateralUsd: "1000.00",
+        totalSuppliedUsd: "1000.00",
+      },
+      market
+    );
+
+    expect(riskOf(withdraw(positions, "0.25"))).toMatchObject({
+      healthFactor: "unavailable",
+      ltv: "unavailable",
+    });
   });
 });
 
