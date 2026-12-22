@@ -1,7 +1,7 @@
-import * as BrowserKeyValueStore from "@effect/platform-browser/BrowserKeyValueStore";
 import { Context, Data, Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
+import { pageKeyValueStoreLayer } from "../../../persistence/page-storage.ts";
 import {
   completed,
   decodeWalletConnectValue,
@@ -33,12 +33,23 @@ const holdsNoSession = (stored: unknown) => {
   return Array.isArray(sessions) && sessions.length === 0;
 };
 
+/** Asking for the database throws where the page may not open one. */
+const requestWalletConnectDatabase = () => {
+  try {
+    return indexedDB.open(walletConnectDatabase);
+  } catch {
+    return undefined;
+  }
+};
+
 /**
- * The WalletConnect database, or `undefined` when the origin has none:
- * opening a missing database would create it, so its creation is aborted.
+ * The WalletConnect database, or `undefined` when the origin has none or the
+ * page may not open one: opening a missing database would create it, so its
+ * creation is aborted.
  */
-const openWalletConnectDatabase = async (factory: IDBFactory) => {
-  const open = factory.open(walletConnectDatabase);
+const openWalletConnectDatabase = async () => {
+  const open = requestWalletConnectDatabase();
+  if (open === undefined) return undefined;
   let missing = false;
   open.onupgradeneeded = () => {
     missing = true;
@@ -60,8 +71,8 @@ const openWalletConnectDatabase = async (factory: IDBFactory) => {
  * whole. A loaded client keeps its state in memory and writes each store
  * whole again when it next changes.
  */
-const clearIdleWalletConnectClients = async (factory: IDBFactory) => {
-  const db = await openWalletConnectDatabase(factory);
+const clearIdleWalletConnectClients = async () => {
+  const db = await openWalletConnectDatabase();
   if (db === undefined) return;
   try {
     if (!db.objectStoreNames.contains(walletConnectStore)) return;
@@ -112,14 +123,9 @@ export class WalletStorageCleanup extends Context.Service<
     WalletStorageCleanup,
     Effect.gen(function* () {
       const store = yield* KeyValueStore.KeyValueStore;
-      const clearWalletConnect = Effect.suspend(() => {
-        const factory: IDBFactory | undefined = globalThis.indexedDB;
-        return factory === undefined
-          ? Effect.void
-          : Effect.tryPromise({
-              try: () => clearIdleWalletConnectClients(factory),
-              catch: (cause) => new WalletStorageCleanupError({ cause }),
-            });
+      const clearWalletConnect = Effect.tryPromise({
+        try: clearIdleWalletConnectClients,
+        catch: (cause) => new WalletStorageCleanupError({ cause }),
       });
       return WalletStorageCleanup.of({
         clearOwnedStorage: clearWalletConnect.pipe(
@@ -135,5 +141,5 @@ export class WalletStorageCleanup extends Context.Service<
         ),
       });
     })
-  ).pipe(Layer.provide(BrowserKeyValueStore.layerLocalStorage));
+  ).pipe(Layer.provide(pageKeyValueStoreLayer));
 }

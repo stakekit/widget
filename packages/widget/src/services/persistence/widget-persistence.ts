@@ -1,4 +1,3 @@
-import * as BrowserKeyValueStore from "@effect/platform-browser/BrowserKeyValueStore";
 import {
   Context,
   Data,
@@ -14,6 +13,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import { WalletAddress } from "../../domain/identity/identifiers.ts";
 import { config } from "../../shared/config/widget-defaults.ts";
+import { pageKeyValueStoreLayer } from "./page-storage.ts";
 
 const storageKey = <Name extends string>(name: Name) =>
   `${config.appPrefix}@1//${name}` as const;
@@ -150,5 +150,5 @@ export class WidgetPersistence extends Context.Service<WidgetPersistence>()(
   static readonly layer = Layer.effect(
     WidgetPersistence,
     WidgetPersistence.make
-  ).pipe(Layer.provide(BrowserKeyValueStore.layerLocalStorage));
+  ).pipe(Layer.provide(pageKeyValueStoreLayer));
 }

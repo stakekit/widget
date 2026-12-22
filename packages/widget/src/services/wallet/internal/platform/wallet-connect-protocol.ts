@@ -1,4 +1,3 @@
-import * as BrowserKeyValueStore from "@effect/platform-browser/BrowserKeyValueStore";
 import type { ChainNamespace } from "@reown/appkit/networks";
 import {
   Clock,
@@ -18,6 +17,7 @@ import {
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import { config } from "../../../../shared/config/widget-defaults.ts";
+import { pageKeyValueStoreLayer } from "../../../persistence/page-storage.ts";
 import {
   isClosedConnectMessage,
   isWalletRejection,
@@ -862,5 +862,5 @@ export class WalletConnectProtocolPlatform extends Context.Service<
         make: Effect.succeed(protocol),
       });
     })
-  ).pipe(Layer.provide(BrowserKeyValueStore.layerLocalStorage));
+  ).pipe(Layer.provide(pageKeyValueStoreLayer));
 }

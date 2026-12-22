@@ -46,7 +46,6 @@ catalog:
   "@commitlint/config-conventional": ^21.3.0
   "@creit-tech/stellar-wallets-kit": jsr:2.8.0
   "@effect/openapi-generator": 4.2.1
-  "@effect/platform-browser": 4.2.1
   "@effect/platform-node": 4.2.1
   # Bundles the Effect-patched tsrs that runs type-aware lint and type checking
   # in one pass. Upgrade it together with oxlint and typescript: each release patches only

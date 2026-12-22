@@ -77,7 +77,6 @@
     "@base-ui/react": "catalog:",
     "@creit-tech/stellar-wallets-kit": "catalog:",
     "@effect/openapi-generator": "catalog:",
-    "@effect/platform-browser": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/ui-devtools": "catalog:",
     "@effect/vitest": "catalog:",
