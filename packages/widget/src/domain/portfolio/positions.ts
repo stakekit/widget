@@ -353,18 +353,23 @@ export const getTokenSumsUsd = (sums: ReadonlyArray<PositionTokenSum>) =>
   sums.reduce((total, sum) => total.plus(sum.amountUsd), exactZero());
 
 /**
- * Whether the USD value of these balances leaves some of them out for want of
- * a price. The API sends no USD value or zero for a token it has no price of;
+ * The balances whose value their USD total leaves out for want of a price. The API sends no USD value or zero for a token it has no price of;
  * zero beside a priced balance of the token is only too little to count.
  * Points have no price to miss.
  */
-export const hasUnpricedBalance = (balances: ReadonlyArray<EarnBalance>) => {
+export const unpricedBalances = (balances: ReadonlyArray<EarnBalance>) => {
   const valued = balances.filter(
     (balance) => !balance.token.isPoints && balance.amount.isGreaterThan(0)
   );
-  return (
-    valued.some((balance) => balance.amountUsd == null) ||
-    sumBalancesByToken(valued).some(({ amountUsd }) => amountUsd.isZero())
+  const unpricedTokens = new Set(
+    sumBalancesByToken(valued)
+      .filter(({ amountUsd }) => amountUsd.isZero())
+      .map(({ token }) => tokenString(token))
+  );
+  return valued.filter(
+    (balance) =>
+      balance.amountUsd == null ||
+      unpricedTokens.has(tokenString(balance.token))
   );
 };
 
