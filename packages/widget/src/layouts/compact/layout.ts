@@ -7,6 +7,7 @@ import {
   MountAnimationKey,
 } from "../../features/mount-animation/index.ts";
 import { detailsTabOf } from "../../features/navigation/index.ts";
+import { geoBlockOf } from "../../features/preferences/views.ts";
 import { trackEvent } from "../../features/tracking/views.ts";
 import {
   type HeaderWalletControls,
@@ -176,7 +177,13 @@ export const CompactLayoutNoDeps = Html.component({
       }),
       onRevealed: CompactMessage.RevealedFrame(),
       onExitComplete: CompactMessage.ExitedPages(),
-      drawPage: drawCompactPage(h, model, instance, h.props.walletScope),
+      drawPage: drawCompactPage(
+        h,
+        model,
+        instance,
+        h.props.walletScope,
+        wallet.unavailable ? geoBlockOf(instance.geoBlock) : null
+      ),
     });
   },
 });

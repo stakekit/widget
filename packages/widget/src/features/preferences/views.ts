@@ -1,3 +1,4 @@
+export { geoBlockOf } from "./components/geo-block-copy.ts";
 export {
   HelpContent,
   HelpDialog,

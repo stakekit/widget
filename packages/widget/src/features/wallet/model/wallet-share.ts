@@ -12,6 +12,11 @@ export type WalletShare = Readonly<{
    * wallet (its region refused), the wallet reads as disconnected.
    */
   ready: boolean;
+  /**
+   * The Widget goes on without a wallet, which never starts: the API refused
+   * the user's region as the wallets were to start.
+   */
+  unavailable: boolean;
   connection: NormalizedWalletState;
   choices: WalletChoices;
   /**

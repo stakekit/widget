@@ -57,6 +57,68 @@ describe("Geo-blocking", () => {
     });
   }
 
+  // The Dashboard groups Earn by category, and has no category to list here.
+  for (const { layout, tabs, reported } of [
+    {
+      layout: "compact",
+      tabs: ["Manage", "Activity", "Earn"],
+      reported: ["Earn", "Positions", "Activity", "Earn"],
+    },
+    {
+      layout: "dashboard",
+      tabs: ["Manage", "Activity"],
+      reported: ["Positions", "Activity"],
+    },
+  ] as const) {
+    it(`says on every page of the ${layout} Layout that the region is blocked`, async ({
+      worker,
+    }) => {
+      blockCalifornia(worker, "/v1/networks");
+      const views: Array<string> = [];
+      const app = await mountWidget(
+        { layout },
+        {
+          listeners: {
+            "yield-page-view": (event) => views.push(event.detail.page),
+          },
+        }
+      );
+      await app
+        .getByRole("dialog")
+        .getByRole("button", { name: "Got it" })
+        .click();
+      await expect.element(app.getByRole("dialog")).not.toBeInTheDocument();
+
+      for (const tab of [null, ...tabs]) {
+        if (tab !== null) {
+          await app.getByRole("tab", { name: tab, exact: true }).click();
+          await expect
+            .element(app.getByRole("tab", { name: tab, selected: true }))
+            .toBeVisible();
+        }
+        await expect
+          .element(
+            app.getByRole("heading", { name: "Not available in California" })
+          )
+          .toBeVisible();
+        await expect
+          .element(
+            app.getByText(
+              "This feature is not available in California while litigation on staking cryptocurrencies is pending."
+            )
+          )
+          .toBeVisible();
+        await expect
+          .poll(() => app.root.querySelectorAll('[aria-busy="true"]').length)
+          .toBe(0);
+      }
+      await expect.poll(() => views).toEqual(reported);
+      await expect
+        .element(app.getByRole("button", { name: "Connect wallet" }))
+        .not.toBeInTheDocument();
+    });
+  }
+
   it("keeps the tabs working without a wallet behind the notice", async ({
     worker,
   }) => {
@@ -96,5 +158,9 @@ describe("Geo-blocking", () => {
     await expect
       .element(app.getByRole("dialog", { name: "Not available in California" }))
       .toBeVisible();
+    // The wallets run, so the pages say themselves what they can't show.
+    await expect
+      .element(app.getByTestId("region-unavailable"))
+      .not.toBeInTheDocument();
   });
 });

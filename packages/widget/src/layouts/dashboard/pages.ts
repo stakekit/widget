@@ -4,6 +4,7 @@ import type { Html } from "effect/ui/html";
 
 import type { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
 import { DashboardEarnPage } from "../../features/earn/pages.ts";
+import { type GeoBlock, RegionGate } from "../../features/preferences/pages.ts";
 import type { TransactionFlowTrail } from "../../features/transaction-flow/views.ts";
 import type { Translator } from "../../services/translation/widget-translation.ts";
 import {
@@ -165,7 +166,9 @@ export const drawDashboardPage = (
   model: DashboardModel,
   translator: Translator,
   owner: WalletScopeKey | null,
-  trail: TransactionFlowTrail
+  trail: TransactionFlowTrail,
+  /** The block that left the Widget without a wallet; null without one. */
+  regionBlock: GeoBlock | null
 ) => {
   const pageOptions = lazyPageOptions(h, translator, model.retries, (slot) =>
     DashboardMessage.RetriedPage({ slot })
@@ -178,30 +181,49 @@ export const drawDashboardPage = (
     selectedCategory: model.categories.selected,
     trail,
   };
+  /** A tab's page, or why the region has none. */
+  const tabPage = <R>(
+    view: "Earn" | "Positions" | "Activity" | "Borrow",
+    page: View.Input<DashboardMessage, R>
+  ) =>
+    RegionGate(h, {
+      key: "region",
+      props: { blocked: regionBlock, page: view },
+      slots: { page },
+    });
   return (key: string): DashboardPage => {
     const shown = model.pageRoutes[key] ?? model.route;
     switch (dashboardPages[shown._tag]) {
       case "earn":
-        return dashboardEarnPage(context, shown, model.leavingFlow);
+        return tabPage(
+          "Earn",
+          dashboardEarnPage(context, shown, model.leavingFlow)
+        );
       case "manage":
-        return DashboardManagePage(h, {
-          ...pageOptions(
-            positionsPageKey(model.saved.owner),
-            "positions.loading"
-          ),
-          props: { visit: model.saved.visit },
-          onEmit: { OpenedPosition: DashboardMessage.OpenedPosition },
-        });
+        return tabPage(
+          "Positions",
+          DashboardManagePage(h, {
+            ...pageOptions(
+              positionsPageKey(model.saved.owner),
+              "positions.loading"
+            ),
+            props: { visit: model.saved.visit },
+            onEmit: { OpenedPosition: DashboardMessage.OpenedPosition },
+          })
+        );
       case "activity":
-        return dashboardActivityPage(context, shown);
+        return tabPage("Activity", dashboardActivityPage(context, shown));
       case "borrow":
-        return BorrowPage(h, {
-          ...pageOptions("borrow-page", "tabs.borrow"),
-          props: { flow: isBorrowEntryFlow(shown) ? shown : null },
-          onEmit: {
-            MarketsReady: () => DashboardMessage.BorrowMarketsReady(),
-          },
-        });
+        return tabPage(
+          "Borrow",
+          BorrowPage(h, {
+            ...pageOptions("borrow-page", "tabs.borrow"),
+            props: { flow: isBorrowEntryFlow(shown) ? shown : null },
+            onEmit: {
+              MarketsReady: () => DashboardMessage.BorrowMarketsReady(),
+            },
+          })
+        );
       case "position-details":
         return dashboardPositionPage(context, shown, model.leavingFlow);
       case "borrow-position": {
