@@ -638,7 +638,9 @@ The widget no longer waits for a wallet while it loads. A wallet that doesn't
 answer delays the start by five seconds at most, and one that answers later
 still connects unless the user has chosen another. With `?network=` or
 `?yieldId=`, the widget first shows the wallet's current network and moves once
-the wallet switches, so `yield-chain-state` can report the old network first.
+the wallet switches, so `yield-chain-state` can report the old network first. A
+link never asks a wallet for a network it doesn't offer, such as one missing
+from `externalProviders.supportedChainIds`.
 It keeps one wallet connected at a time: connecting another replaces it, and a
 reload restores only the one used last. **Disconnect** always ends the
 connection in the widget, even when the wallet can't be reached. After it, no
@@ -672,7 +674,9 @@ Activity titles use the past tense only for completed actions, unstaking reads
 
 When the API answers 403 to creating a Yield action, the widget offers no
 retry. It says "This isn't available. It may be restricted in your region."
-unless the API's error has its own copy, which it shows instead.
+unless the API's error has its own copy, which it shows instead. When the API
+blocks the user's region before the wallets start, every page keeps saying so
+after the notice is closed, instead of loading without end.
 After opening an identity verification, users can check its status at once.
 
 Earn now says why its button is disabled when the wallet's balance can't be
