@@ -1383,6 +1383,7 @@
     "details_failed": "We couldn’t load the yield details. Nothing was sent.",
     "preview_failed": "We couldn’t prepare the transaction preview. Nothing was sent.",
     "preview_invalid": "This transaction can’t be confirmed. Go back and check the details.",
+    "preview_changed": "The details changed since you opened this review. Check them, then confirm again.",
     "gas_check_failed": "We couldn’t check whether you have enough funds for gas.",
     "gas_fee_unavailable": "Unavailable",
     "wallet_fee": "{{wallet}} fee",

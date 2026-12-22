@@ -184,6 +184,19 @@ export type AppOptions = Readonly<{
   exiting?: boolean;
 }>;
 
+/** The flow, previewing with `preview`. */
+export const flowOf = (
+  preview: Layer.Layer<PreviewYieldAction>,
+  plans: ConfidentialPlans = noConfidentialPlans
+) =>
+  Component.provide(YieldFlowNoDeps, [
+    preview,
+    ...reviewPageLayers,
+    OpenLedgerLiveEarn.layer,
+    RefreshPositions.layer,
+    plans,
+  ]);
+
 /**
  * Earn's Stake button, which opens `start`'s Review, and the flow under one
  * key on its routes, previewing with `preview`. A position's own page is the
@@ -197,17 +210,11 @@ export const app = (
     start = review,
     placement = "page",
     trail = null,
-    plans = noConfidentialPlans,
+    plans,
     exiting = false,
   }: AppOptions = {}
 ) => {
-  const Flow = Component.provide(YieldFlowNoDeps, [
-    preview,
-    ...reviewPageLayers,
-    OpenLedgerLiveEarn.layer,
-    RefreshPositions.layer,
-    plans,
-  ]);
+  const Flow = flowOf(preview, plans);
   return routedApp(seed, (h, route) => {
     const outside = route._tag === "Earn" || route._tag === "PositionDetails";
     return outside && !exiting
