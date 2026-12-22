@@ -26,6 +26,7 @@ import type {
 } from "../../../wallet-descriptors.ts";
 import {
   WalletIntegrationError,
+  WalletOutcomeUnknownError,
   WalletTestnetError,
 } from "../../../wallet-errors.ts";
 import type { WalletModal } from "../../../wallet-modal.ts";
@@ -33,6 +34,7 @@ import { getWalletNetworkLogo } from "../../runtime/assets.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { ton } from "../configured-chains.ts";
+import { pageShownFor } from "../page-visible.ts";
 import {
   broadcastResult,
   requireOwnerAccount,
@@ -71,8 +73,14 @@ const walletId = "tonconnect";
 /** TON mainnet's network id; a testnet wallet reports `-3`. */
 const mainnetId = "-239";
 
-/** How long a wallet has to answer a transaction request. */
+/** How long a wallet can still send a requested transaction. */
 const requestLifetime = Duration.minutes(5);
+
+/**
+ * How long an answer may take to arrive after that. TonConnect receives none
+ * while the page is hidden, and reconnects once it is shown again.
+ */
+const answerDelivery = Duration.seconds(30);
 
 /** TonConnect's `UserRejectsError`; it sets each error's own class name. */
 const asTonRejection = asWalletRejection(
@@ -264,26 +272,34 @@ const createTonConnector = (
               operation: "ton-send-transaction",
             }),
         }).pipe(
-          Effect.timeoutOrElse({
-            duration: requestLifetime,
-            orElse: () =>
-              Effect.fail(
-                new WalletIntegrationError({
-                  message:
-                    "The wallet did not answer before the request expired",
-                  operation: "ton-send-transaction",
-                })
-              ),
-          })
+          Effect.raceFirst(
+            Effect.sleep(requestLifetime).pipe(
+              Effect.andThen(pageShownFor(answerDelivery)),
+              Effect.andThen(
+                Effect.fail(
+                  new WalletOutcomeUnknownError({
+                    cause: new WalletIntegrationError({
+                      message:
+                        "The wallet did not answer before the request expired",
+                      operation: "ton-send-transaction",
+                    }),
+                  })
+                )
+              )
+            )
+          )
         );
 
+        // The wallet sent it, whatever its answer reads like.
         return yield* tonCellHash(result.boc).pipe(
           Effect.mapError(
             (cause) =>
-              new WalletIntegrationError({
-                cause,
-                message: cause.message,
-                operation: "ton-transaction-hash",
+              new WalletOutcomeUnknownError({
+                cause: new WalletIntegrationError({
+                  cause,
+                  message: cause.message,
+                  operation: "ton-transaction-hash",
+                }),
               })
           )
         );

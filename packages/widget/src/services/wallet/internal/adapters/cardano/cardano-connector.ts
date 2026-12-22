@@ -2,6 +2,7 @@ import { createConnector } from "@wagmi/core";
 import { Effect, Stream } from "effect";
 import type { Chain } from "viem";
 
+import { isWalletRejection } from "../../../wallet-cancellation.ts";
 import type {
   WalletDetailsParams,
   WalletList,
@@ -161,7 +162,12 @@ const createCardanoConnector = ({
 
         const { api, address } = await runWalletEffect(
           connectCardanoWallet(wallet.id)
-        );
+        ).catch(async (error: unknown) => {
+          // Lace asks a page it no longer allows, which must happen only once.
+          if (args?.isReconnecting && isWalletRejection(error))
+            await config.storage?.removeItem(storageKey);
+          throw error;
+        });
         connectedApi = api;
 
         await config.storage?.setItem(storageKey, true);

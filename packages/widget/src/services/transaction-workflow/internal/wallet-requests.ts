@@ -1,7 +1,17 @@
-import { Deferred, Effect, Exit, Fiber, FiberSet, Option, Ref } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Option,
+  Ref,
+} from "effect";
 
 import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import type {
+  WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
   WalletRuntimeInvariantError,
 } from "../../wallet/wallet-errors.ts";
@@ -23,6 +33,7 @@ import type {
 
 export type WalletRequestFailure =
   | TransactionSignWalletOperationCause
+  | WalletOutcomeUnknownError
   | WalletOwnerMismatchError
   | WalletRuntimeInvariantError;
 
@@ -38,7 +49,7 @@ export type WalletRequester = Readonly<{
   execution: Ref.Ref<symbol>;
   /** The workflow's Wallet Scope Owner; the wallet signs only for it. */
   expectedOwner: WalletScopeOwner;
-  /** Names the Flow Session a Direct Transaction belongs to. */
+  /** What a Direct Transaction is recorded in, and told apart by. */
   ledger: DirectTransactionLedger;
   operation: WalletRequestOperation;
   /** The age of the payload the wallet is shown; null for a Borrow one. */
@@ -92,6 +103,14 @@ export type JoinedAnswer = Readonly<{
 /** Why a request got no answer, or could not be prepared. */
 type RequestFailure = TransactionSignError | WalletRequestFailure;
 
+/** Whether the wallet may have sent what it gave no answer for. */
+const mayHaveSent = (exit: Exit.Exit<WalletAnswer, RequestFailure>): boolean =>
+  Exit.isFailure(exit) &&
+  Option.exists(
+    Cause.findErrorOption(exit.cause),
+    ({ _tag }) => _tag === "WalletOutcomeUnknownError"
+  );
+
 /** Asks the wallet, under the Execution the request was opened with. */
 type Send = (
   execution: symbol
@@ -108,14 +127,16 @@ type Send = (
  * answer that finds every Execution gone is registered, if it is a hash or an
  * External Request, and dropped if the wallet only signed. Until the API holds
  * a hash or an External Request, only this answer says that asking again would
- * send a second one, so it is kept until then, and no longer.
+ * send a second one, so it is kept until then, and no longer. A request the
+ * wallet may have sent without an answer is kept for good: whoever joins it is
+ * told the same.
  */
 export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
   heldHashes: HeldHashRegistration
 ) {
   const wallet = yield* WalletService;
   const run = yield* FiberSet.makeRuntime();
-  // By transaction; a Direct one's ID is unique only in its Flow Session.
+  // By transaction; a Direct one's ID is unique only in its Ledger.
   const requests = new Map<
     DirectTransactionLedger | "Borrow" | "Yield",
     Map<string, WalletRequest>
@@ -266,7 +287,7 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
         Effect.onExit((exit) =>
           Effect.suspend(() => {
             if (Exit.isSuccess(exit)) request.answer = exit.value;
-            else settle(request);
+            else if (!mayHaveSent(exit)) settle(request);
             return leaveUnattended(request);
           }).pipe(Effect.andThen(Deferred.done(request.outcome, exit)))
         )

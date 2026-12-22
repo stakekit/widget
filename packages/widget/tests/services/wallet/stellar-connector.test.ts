@@ -36,10 +36,11 @@ const clients = [
 
 const createConnectorForTest = ({
   client = clients[0],
-  stored,
+  items = {},
 }: {
   client?: StellarWalletClient;
-  stored?: StellarConnection & { connectorId: string };
+  /** What is stored; share it between connectors of one page or a reload. */
+  items?: Record<string, unknown>;
 } = {}) => {
   const group = getStellarConnectors({
     clients: [client],
@@ -49,9 +50,13 @@ const createConnectorForTest = ({
   if (!wallet) throw new Error("Stellar wallet missing");
   const factory = wallet({} as never).createConnector({} as never);
   const storage = {
-    getItem: vi.fn(async () => stored),
-    removeItem: vi.fn(),
-    setItem: vi.fn(),
+    getItem: vi.fn(async (key: string) => items[key]),
+    removeItem: vi.fn(async (key: string) => {
+      delete items[key];
+    }),
+    setItem: vi.fn(async (key: string, value: unknown) => {
+      items[key] = value;
+    }),
   };
   const emitter = { emit: vi.fn() };
   const connector = factory({
@@ -73,7 +78,7 @@ describe("Stellar connector", () => {
     const client = { ...clients[0], reconnect };
     const { connector } = createConnectorForTest({
       client,
-      stored: { address, connectorId: client.id },
+      items: { "stellar.reconnect.freighter": { address } },
     });
 
     await expect(
@@ -91,12 +96,11 @@ describe("Stellar connector", () => {
       connect: Effect.succeed({ address, topic }),
       reconnect,
     };
-    const { connector, storage } = createConnectorForTest({ client });
+    const items = {};
+    const { connector } = createConnectorForTest({ client, items });
     await connector.connect();
-    const stored = { address, topic, connectorId: client.id };
-    expect(storage.setItem).toHaveBeenCalledWith("stellar.reconnect", stored);
 
-    const reloaded = createConnectorForTest({ client, stored });
+    const reloaded = createConnectorForTest({ client, items });
     await reloaded.connector.connect({ isReconnecting: true });
 
     expect(reconnect).toHaveBeenCalledWith(
@@ -104,20 +108,43 @@ describe("Stellar connector", () => {
     );
   });
 
+  it("keeps the connected wallet restorable when an abandoned connect is approved later", async () => {
+    const items = {};
+    const approval = Promise.withResolvers<void>();
+    const freighter = createConnectorForTest({
+      client: {
+        ...clients[0],
+        connect: Effect.promise(() => approval.promise).pipe(
+          Effect.as({ address })
+        ),
+      },
+      items,
+    });
+    const abandoned = freighter.connector.connect();
+    const walletConnect = createConnectorForTest({ client: clients[4], items });
+    await walletConnect.connector.connect();
+
+    approval.resolve();
+    await abandoned;
+
+    await expect(walletConnect.connector.isAuthorized()).resolves.toBe(true);
+  });
+
   it("clears saved connection state when live validation fails", async () => {
     const client = {
       ...clients[0],
       reconnect: () => Effect.fail(new Error("session expired") as never),
     };
-    const { connector, storage } = createConnectorForTest({
+    const { connector } = createConnectorForTest({
       client,
-      stored: { address, connectorId: client.id },
+      items: { "stellar.reconnect.freighter": { address } },
     });
+    await expect(connector.isAuthorized()).resolves.toBe(true);
 
     await expect(connector.connect({ isReconnecting: true })).rejects.toThrow(
       "session expired"
     );
-    expect(storage.removeItem).toHaveBeenCalledWith("stellar.reconnect");
+    await expect(connector.isAuthorized()).resolves.toBe(false);
   });
 
   it("rolls back a connection when persistence fails", async () => {
@@ -129,7 +156,7 @@ describe("Stellar connector", () => {
     await expect(connector.connect()).rejects.toThrow("storage unavailable");
     await expect(connector.getAccounts()).resolves.toEqual([]);
     expect(disconnect).toHaveBeenCalledOnce();
-    expect(storage.removeItem).toHaveBeenCalledWith("stellar.reconnect");
+    await expect(connector.isAuthorized()).resolves.toBe(false);
   });
 
   it.effect("keeps the connection when signing fails", () =>
@@ -186,11 +213,10 @@ describe("Stellar connector", () => {
       expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
         switched,
       ]);
-      expect(storage.setItem).toHaveBeenLastCalledWith("stellar.reconnect", {
-        address: switched,
-        connectorId: "stellar-wallet-connect",
-        topic,
-      });
+      expect(storage.setItem).toHaveBeenLastCalledWith(
+        "stellar.reconnect.stellar-wallet-connect",
+        { address: switched, topic }
+      );
     })
   );
 });

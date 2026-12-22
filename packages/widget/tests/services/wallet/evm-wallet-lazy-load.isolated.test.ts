@@ -87,7 +87,7 @@ const startOn = Effect.fnUntraced(function* (page = makePage()) {
     storage: page.storage,
     transports: { [mainnet.id]: http() },
   });
-  yield* wagmiOperations.restore(config);
+  yield* wagmiOperations.restore(config, Effect.void);
   return config;
 });
 

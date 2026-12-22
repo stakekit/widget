@@ -730,6 +730,33 @@ describe("Substrate extension wallets", () => {
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
+  it.live("does not ask again after the user declined at page load", () =>
+    Effect.gen(function* () {
+      const { connector, connectorOf, injectedWeb3 } = yield* talisman();
+      const { injected } = fakeExtension();
+      injectedWeb3.talisman = injected;
+      yield* Effect.promise(() => connector.connect());
+
+      // The user removed the site while the page was closed.
+      const reloaded = connectorOf("talisman");
+      injectedWeb3.talisman = {
+        enable: async () => {
+          throw new Error("Extension is locked");
+        },
+      };
+      yield* rejection(reloaded.connect({ isReconnecting: true }));
+      expect(yield* Effect.promise(() => reloaded.isAuthorized())).toBe(true);
+
+      injectedWeb3.talisman = {
+        enable: async () => {
+          throw new Error("Rejected");
+        },
+      };
+      yield* rejection(reloaded.connect({ isReconnecting: true }));
+      expect(yield* Effect.promise(() => reloaded.isAuthorized())).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
   it.live("does not restore after the extension stopped sharing accounts", () =>
     Effect.gen(function* () {
       const { connector, connectorOf, injectedWeb3 } = yield* talisman();

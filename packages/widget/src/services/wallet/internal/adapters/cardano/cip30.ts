@@ -124,11 +124,16 @@ const walletError = (operation: string) => (cause: unknown) =>
     operation,
   });
 
-/** Whether the wallet still allows the page, so enabling it asks nothing. */
+/**
+ * Whether the wallet still allows the page, so enabling it asks nothing. Lace
+ * cannot say: its `isEnabled` is false until the page has enabled it, although
+ * `enable` then asks an allowed page nothing.
+ */
 export const isCardanoWalletEnabled = (id: string) =>
   Effect.gen(function* () {
     const provider = yield* injectedOncePageLoaded(() => injectedProvider(id));
     if (!provider) return false;
+    if (id === "lace") return true;
     const enabled: unknown = yield* Effect.tryPromise({
       try: async () => provider.isEnabled(),
       catch: walletError("cardano-is-enabled"),

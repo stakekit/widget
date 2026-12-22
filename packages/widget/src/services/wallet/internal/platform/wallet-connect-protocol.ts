@@ -394,6 +394,12 @@ const sessionOwnerKeyPrefix = `${config.appPrefix}@1//walletConnectSessionOwner/
 
 const decodeOwnedTopic = Schema.decodeSync(WalletConnectTopic);
 
+const SessionOwner = Schema.Struct({
+  /** When its session expires as far as is known, in seconds since epoch. */
+  expiry: Schema.Finite,
+  namespace: WalletConnectNamespaceSchema,
+});
+
 /**
  * Persisted across page loads: the namespace each topic was approved for,
  * one key per topic so tabs approving concurrently never overwrite each
@@ -406,7 +412,7 @@ export const walletConnectSessionOwners = (
 ) => {
   const owners = KeyValueStore.toSchemaStore(
     KeyValueStore.prefix(store, sessionOwnerKeyPrefix),
-    WalletConnectNamespaceSchema
+    SessionOwner
   );
   return {
     /** Every owned topic, those approved in another tab included. */
@@ -420,8 +426,8 @@ export const walletConnectSessionOwners = (
     // Unreadable storage owns nothing rather than restoring foreign sessions.
     get: (topic: WalletConnectTopic) =>
       owners.get(topic).pipe(Effect.orElseSucceed(() => Option.none())),
-    set: (topic: WalletConnectTopic, namespace: WalletConnectNamespace) =>
-      owners.set(topic, namespace),
+    set: (topic: WalletConnectTopic, owner: typeof SessionOwner.Type) =>
+      owners.set(topic, owner),
     remove: (topic: WalletConnectTopic) => owners.remove(topic),
   };
 };
@@ -486,6 +492,37 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
         ? Effect.fail(protocolError("wallet-connect-disposed"))
         : Effect.void
     );
+    /** Ends what is stored of a session for the pages to come. */
+    const forgetSession = (topic: WalletConnectTopic) =>
+      Effect.suspend(() => {
+        walletAppChoice.forget(topic);
+        return sessionOwners.remove(topic);
+      }).pipe(Effect.ignore);
+    /**
+     * Forgets the sessions that expired while no page was open. That `loaded`
+     * lacks one does not tell that it ended: a client misses what other tabs
+     * approve, and overwrites what they stored.
+     */
+    const forgetExpired = Effect.fnUntraced(function* (
+      loaded: WalletConnectSignClient
+    ) {
+      const stored = yield* Effect.try({
+        try: () => loaded.sessions(),
+        catch: (cause) => protocolError("wallet-connect-sessions", cause),
+      });
+      const held = new Set(
+        stored
+          .flatMap((value) => Option.toArray(decodeStoredSession(value)))
+          .map(({ topic }) => topic)
+      );
+      const now = yield* Clock.currentTimeMillis;
+      for (const topic of yield* sessionOwners.topics) {
+        if (held.has(topic)) continue;
+        const sessionOwner = yield* sessionOwners.get(topic);
+        if (!Option.exists(sessionOwner, ({ expiry }) => expiry * 1000 > now))
+          yield* forgetSession(topic);
+      }
+    });
     const onSessionEvent = (
       signClient: WalletConnectSignClient,
       event: WalletConnectSessionEvent
@@ -494,8 +531,7 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
       // Snapshot: a listener may unsubscribe or subscribe while this runs.
       const following = Array.from(listeners.get(topic) ?? []);
       if (event._tag === "Ended") {
-        runFork(sessionOwners.remove(topic).pipe(Effect.ignore));
-        if (following.length > 0) walletAppChoice.forget();
+        runFork(forgetSession(topic));
         for (const { onEnded } of following) onEnded();
         return;
       }
@@ -508,29 +544,8 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
     const getClient = Effect.gen(function* () {
       yield* disposed;
       if (client) return client;
-      const owned = yield* sessionOwners.topics;
       const loaded = yield* loadClient;
-      // A session that ended while no page was open sends no event. Only a
-      // client just loaded can tell: it misses what other tabs approve later.
-      if (!pageSelectedAccounts.has(loaded))
-        yield* Effect.try({
-          try: () => loaded.sessions(),
-          catch: (cause) => protocolError("wallet-connect-sessions", cause),
-        }).pipe(
-          Effect.flatMap((stored) => {
-            const live = new Set(
-              stored
-                .flatMap((value) => Option.toArray(decodeStoredSession(value)))
-                .map(({ topic }) => topic)
-            );
-            return Effect.forEach(
-              owned.filter((topic) => !live.has(topic)),
-              sessionOwners.remove,
-              { discard: true }
-            );
-          }),
-          Effect.ignore
-        );
+      yield* forgetExpired(loaded).pipe(Effect.ignore);
       yield* disposed;
       // Follows the page's sessions before this runtime reads what changed.
       selectedAccounts(loaded);
@@ -589,7 +604,10 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
               )
             );
             yield* sessionOwners
-              .set(session.topic, proposal.namespace)
+              .set(session.topic, {
+                expiry: session.expiry,
+                namespace: proposal.namespace,
+              })
               .pipe(Effect.ignore);
             // Claimed by the `connect` that receives it; otherwise adopted by
             // the next one with the same key.
@@ -645,12 +663,18 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
           sessionOwners.get(session.topic).pipe(
             Effect.flatMap((owner) => {
               if (Option.isNone(owner)) return Effect.succeedNone;
+              const { expiry, topic } = session;
+              const { namespace } = owner.value;
               // Expired topics never come back; their owner goes with them.
-              return session.expiry * 1000 > now
-                ? Effect.succeedSome([session.topic, owner.value] as const)
+              if (expiry * 1000 <= now)
+                return Effect.as(forgetSession(topic), Option.none());
+              const owned = Option.some([topic, namespace] as const);
+              // A wallet can extend its session.
+              return expiry === owner.value.expiry
+                ? Effect.succeed(owned)
                 : sessionOwners
-                    .remove(session.topic)
-                    .pipe(Effect.ignore, Effect.as(Option.none()));
+                    .set(topic, { expiry, namespace })
+                    .pipe(Effect.ignore, Effect.as(owned));
             })
           )
       );
@@ -696,6 +720,7 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
           connection: pending.connection,
           subscribeUri: pending.subscribeUri,
           ...(namespace && { namespace }),
+          appSession: ({ topic }) => topic,
           opening,
         });
         if (unclaimedSessions.get(key)?.topic === session.topic)
@@ -713,12 +738,14 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
         getClient.pipe(
           Effect.flatMap((signClient) =>
             Effect.tryPromise({
-              try: () =>
-                signClient.request({
+              try: () => {
+                walletAppChoice.use(topic);
+                return signClient.request({
                   topic,
                   chainId,
                   request: { method, params },
-                }),
+                });
+              },
               catch: (cause) =>
                 walletAnswerError("wallet-connect-request", cause),
             })
@@ -736,8 +763,7 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
         function* (topic) {
           // Forgotten first: a session the wallet cannot be told about stays
           // in the SDK, where only its owner could restore it.
-          yield* sessionOwners.remove(topic).pipe(Effect.ignore);
-          walletAppChoice.forget();
+          yield* forgetSession(topic);
           const signClient = yield* getClient;
           yield* Effect.tryPromise({
             try: () => signClient.disconnect(topic),

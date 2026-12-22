@@ -31,8 +31,9 @@ The Widget Instance owns the in-memory history, above both Layouts; each
 mounted Layout has a Router over it. So the page and the way back from it
 survive a live `layout` change and a maintenance spell, which unmount the
 Layout. A page's own state does not: a Transaction Flow's Steps leave for
-where the flow started. The Compact Layout shows Earn or Positions for a
-Borrow entry.
+where the flow started. What a Review's Direct Transactions already sent is
+kept with its history entry (ADR 0011). The Compact Layout shows Earn or
+Positions for a Borrow entry.
 
 The Layouts share what a route represents, including which Transaction Flow
 it belongs to. Neither Layout derives that identity from the other's page

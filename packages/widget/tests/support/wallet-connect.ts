@@ -330,10 +330,12 @@ type WalletConnectTestStore = Readonly<{
 
 /**
  * In-memory page storage. `approved` models sessions approved during an
- * earlier page load: topic → namespace it was proposed for.
+ * earlier page load: topic → namespace it was proposed for. They expire at
+ * `expiry`, in seconds since epoch; by default in 2100.
  */
 export const makeWalletConnectTestStore = (
-  approved: Readonly<Record<string, WalletConnectNamespace>> = {}
+  approved: Readonly<Record<string, WalletConnectNamespace>> = {},
+  expiry = 4_102_444_800
 ) =>
   Effect.gen(function* () {
     const storage = new MemoryStorage();
@@ -347,6 +349,8 @@ export const makeWalletConnectTestStore = (
       );
     const owners = walletConnectSessionOwners(items, keys);
     for (const [topic, namespace] of Object.entries(approved))
-      yield* owners.set(toTopic(topic), namespace).pipe(Effect.orDie);
+      yield* owners
+        .set(toTopic(topic), { expiry, namespace })
+        .pipe(Effect.orDie);
     return { items, keys, owners } satisfies WalletConnectTestStore;
   });

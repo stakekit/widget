@@ -1,7 +1,8 @@
 import { Effect, Ref } from "effect";
-import { isHex } from "viem";
+import { bytesToHex, isHex } from "viem";
 
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
+import { TransactionId } from "../../../domain/identity/identifiers.ts";
 import type { EvmRpc, EvmSender } from "../../evm-rpc/evm-rpc.ts";
 import type {
   DirectTransactionLedger,
@@ -9,8 +10,25 @@ import type {
 } from "../transaction-workflow-model.ts";
 
 /**
+ * What a host wallet knows the transaction's current send by: the same each
+ * time it is asked for, until what became of that send is recorded.
+ */
+export const nameDirectRequest = (
+  ledger: DirectTransactionLedger,
+  { id }: DirectTransaction
+): Effect.Effect<TransactionId> =>
+  Ref.modify(ledger.requestIds, (current) => {
+    const open = current.get(id);
+    if (open) return [open, current];
+    // `crypto.randomUUID` is missing on a page served over HTTP.
+    const unique = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+    const named = TransactionId.make(`${unique}:${id}`);
+    return [named, new Map(current).set(id, named)];
+  });
+
+/**
  * Records what became of a Direct transaction; `null` forgets it, so it signs
- * again.
+ * again. Unless it is on its way, asking for it again is another send.
  */
 export const recordDirectTransaction = (
   ledger: DirectTransactionLedger,
@@ -22,7 +40,17 @@ export const recordDirectTransaction = (
     if (record) next.set(transaction.id, { ...record, transaction });
     else next.delete(transaction.id);
     return next;
-  });
+  }).pipe(
+    Effect.andThen(
+      record?._tag === "Sent"
+        ? Effect.void
+        : Ref.update(ledger.requestIds, (current) => {
+            const next = new Map(current);
+            next.delete(transaction.id);
+            return next;
+          })
+    )
+  );
 
 /**
  * Who sent `hash`, for a sent transaction the Ledger still holds by it: read

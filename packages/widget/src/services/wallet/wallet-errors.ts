@@ -40,6 +40,16 @@ export class WalletBroadcastError extends Data.TaggedError(
   readonly customMessage: string | null;
 }> {}
 
+/**
+ * The wallet was asked to send the transaction, may have sent it, and can no
+ * longer say: asking again could send a second one.
+ */
+export class WalletOutcomeUnknownError extends Data.TaggedError(
+  "WalletOutcomeUnknownError"
+)<{
+  readonly cause: unknown;
+}> {}
+
 /** The user declined the request in the wallet; nothing was signed or sent. */
 export class WalletRequestCancelledError extends Data.TaggedError(
   "WalletRequestCancelledError"
@@ -70,6 +80,7 @@ export type WalletSignFailure =
   | WalletBroadcastError
   | WalletCapabilityUnavailableError
   | WalletDecodeError
+  | WalletOutcomeUnknownError
   | WalletOwnerMismatchError
   | WalletRequestCancelledError
   | WalletSigningError;

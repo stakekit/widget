@@ -10,6 +10,7 @@ import {
   getCurrentTransactionWorkflowTransaction,
   isTransactionDone,
   isTransactionWorkflowLeaveGuarded,
+  isWalletOutcomeUnknown,
   type TransactionWorkflowState,
   type TransactionWorkflowTransaction,
 } from "./state.ts";
@@ -61,6 +62,8 @@ export const projectTransactionFailure = (
                 _tag: "WalletFailed",
                 detail: getTransactionSignCustomMessage(error),
               };
+        case "WalletOutcomeUnknown":
+          return { _tag: "SubmissionExpired" };
         case "WalletUnavailable":
           return { _tag: "WalletUnavailable", detail: reason.detail };
         case "EstimateFailed":
@@ -228,6 +231,7 @@ export const projectTransactionExecution = (
   const currentId = current?.source.transaction.id;
   const sending =
     state._tag === "Submitting" ||
+    isWalletOutcomeUnknown(state) ||
     (state._tag === "SubmissionFailed" &&
       (state.error.outcome === "Unknown" || state.error.outcome === "Expired"));
   const transactions: Array<Transaction> = [];

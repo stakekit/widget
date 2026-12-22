@@ -33,6 +33,7 @@ import type {
   WalletSwitchChainInput,
 } from "../../wallet-commands.ts";
 import type { WalletEvmTransactionInput } from "../../wallet-transactions.ts";
+import { connectedStorageKey } from "../adapters/cardano/cardano-connector-meta.ts";
 import { sharedProvider } from "../adapters/evm/injected-connector.ts";
 import { canDisconnect } from "../runtime/capabilities.ts";
 
@@ -375,10 +376,12 @@ export const wagmiOperations = {
    * first to connect is kept, so a silent one holds up nobody. After
    * `answerLimit` the start goes on: a wallet that answers later still
    * connects, until `connect` or `disconnect` decides otherwise. After a
-   * logout only the wallets the user cannot disconnect are asked.
+   * logout only the wallets the user cannot disconnect are asked. A last
+   * Cardano wallet not offered yet is waited for until `lateListing` ends.
    */
   restore: Effect.fn("restore")(function* (
-    config: Config
+    config: Config,
+    lateListing: Effect.Effect<void>
   ): Effect.fn.Return<WalletRestore, never, Scope.Scope> {
     const owner = connectionOwner(config);
     for (const connector of config.connectors) ownConnector(config, connector);
@@ -432,10 +435,12 @@ export const wagmiOperations = {
     const loggedOut = yield* withStorage(config, (storage) =>
       storage.getItem(loggedOutKey)
     );
-    const offered = Option.exists(loggedOut, Boolean)
-      ? config.connectors.filter((connector) => !canDisconnect(connector))
-      : config.connectors;
-    const last = offered.filter(({ id }) => Option.contains(lastId, id));
+    const offeredNow = () =>
+      Option.exists(loggedOut, Boolean)
+        ? config.connectors.filter((connector) => !canDisconnect(connector))
+        : config.connectors;
+    const lastOffered = () =>
+      offeredNow().filter(({ id }) => Option.contains(lastId, id));
     // An earlier version kept several connections: only one goes on.
     const retireOthers = (kept: string) =>
       withStorage(config, (storage) =>
@@ -444,12 +449,24 @@ export const wagmiOperations = {
           stored.filter(({ id }) => id !== kept)
         )
       );
-    for (const { id } of last) yield* retireOthers(id);
-    const restoring = yield* Effect.raceAll([
-      ...(last.length > 0 ? last : offered).map(restoreFrom),
-      // A race without contenders never ends.
-      Effect.fail(notRestored),
-    ]).pipe(
+    const restoring = yield* Effect.gen(function* () {
+      if (lastOffered().length === 0) {
+        const wasCardano = yield* withStorage(config, (storage) =>
+          Option.match(Option.flatMap(lastId, Option.fromNullishOr), {
+            onNone: () => null,
+            onSome: (id) => storage.getItem(connectedStorageKey(id)),
+          })
+        );
+        if (Option.exists(wasCardano, Boolean)) yield* lateListing;
+      }
+      const last = lastOffered();
+      for (const { id } of last) yield* retireOthers(id);
+      return yield* Effect.raceAll([
+        ...(last.length > 0 ? last : offeredNow()).map(restoreFrom),
+        // A race without contenders never ends.
+        Effect.fail(notRestored),
+      ]);
+    }).pipe(
       Effect.tap(() =>
         // Only what the user did not ask for can still be pending.
         Effect.sync(() => (owner.pending = undefined))
@@ -471,7 +488,7 @@ export const wagmiOperations = {
     return {
       connected: Option.getOrElse(connected, () => false),
       settled,
-      offered,
+      offered: offeredNow(),
     };
   }),
   sendTransaction: Effect.fn("sendTransaction")(function* (

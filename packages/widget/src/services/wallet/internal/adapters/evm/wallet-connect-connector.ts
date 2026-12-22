@@ -83,6 +83,8 @@ export type WalletConnectConnectorParameters = {
 // EVM approvals share one provider, separate from other protocols.
 const storagePrefix = walletConnectStoragePrefixes.evm;
 const namespace = "eip155";
+/** The provider has one session at a time, so its app needs no topic. */
+export const evmAppSession = namespace;
 
 /** The logout under way on each of the page's providers. */
 const logouts = new WeakMap<WalletConnectEvmProvider, Promise<void>>();
@@ -263,6 +265,8 @@ export const walletConnectConnector = (
             const optionalChains = config.chains
               .filter((chain) => chain.id !== targetChainId)
               .map((optionalChain) => optionalChain.id);
+            // A session that ended while no page was open left its app.
+            walletAppChoice.forget(evmAppSession);
             await provider.connect({
               optionalChains: [targetChainId, ...optionalChains],
               ...("pairingTopic" in rest && rest.pairingTopic !== undefined
@@ -324,7 +328,7 @@ export const walletConnectConnector = (
         // Let go before the relay answers: by then the listeners and the
         // requested chains can be a newer connection's.
         stopFollowing();
-        walletAppChoice.forget();
+        walletAppChoice.forget(evmAppSession);
         if (!connect) {
           connect = this.onConnect.bind(this);
           listen("connect", connect);
@@ -457,7 +461,7 @@ export const walletConnectConnector = (
 
         if (!provider_) return;
         stopFollowing();
-        walletAppChoice.forget();
+        walletAppChoice.forget(evmAppSession);
         if (!connect) {
           connect = this.onConnect.bind(this);
           listen("connect", connect);

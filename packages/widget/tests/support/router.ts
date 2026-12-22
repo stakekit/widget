@@ -10,5 +10,8 @@ export const testRouterLayer = (options: {
 }) =>
   Layer.merge(
     Router.memory({ ...options, restore: false }),
-    Layer.succeed(HistoryEntries, { urls: options.history.entries })
+    Layer.succeed(HistoryEntries, {
+      urls: options.history.entries,
+      current: options.history.current,
+    })
   );

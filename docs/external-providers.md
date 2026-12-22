@@ -82,9 +82,12 @@ Implement `signMessage(message)` and `sendTransaction(tx, txMeta)` alongside
 EVM transactions have no `nonce`; the host selects it. `SKTxMeta` includes
 `txId` and `providersDetails` for the signing screen. `txId` is Yield's
 transaction ID. The widget generates its own for the Zama approvals and
-conversions it builds: the same on every retry, a new one when the user starts
-the flow over. `actionType` can be `"unknown"`, for an action type the Yield
-API added after your widget version.
+conversions it builds, one for each send. It stays the same while the send's
+outcome is open and after the user declined it. It is new once that send
+reverted, was dropped, approved too little or is needed again, or when the user
+starts over: send that one, even if the transaction looks the same.
+`actionType` can be `"unknown"`, for an action type the Yield API added after
+your widget version.
 
 | Outcome                                      | Resolve the signing or transaction callback with                                                                 |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |

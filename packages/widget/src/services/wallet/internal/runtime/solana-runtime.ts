@@ -131,7 +131,11 @@ const makeDefaultDependencies = (
       runWalletEffect: options.runWalletEffect,
     }),
   ],
-  createMobileAdapter: makeSolanaMobileAdapter,
+  createMobileAdapter: (input) =>
+    makeSolanaMobileAdapter({
+      ...input,
+      runWalletEffect: options.runWalletEffect,
+    }),
   createStandardAdapter: (wallet) => new StandardWalletAdapter({ wallet }),
   environment: () => ({
     appIdentityUri:

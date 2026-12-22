@@ -1,6 +1,6 @@
 import type { Connection } from "@solana/web3.js";
 import type { Connector } from "@wagmi/core";
-import { Array as EArray, Effect, FiberSet, Predicate } from "effect";
+import { Array as EArray, Effect, Fiber, FiberSet, Predicate } from "effect";
 import { createStore, type Store as MipdStore } from "mipd";
 import { type Chain, mainnet } from "viem/chains";
 
@@ -485,40 +485,42 @@ export const buildWagmiConfig = (
       });
     }
 
-    if (buildConnectors && misc.miscChainsMap.cardano) {
-      // Cardano wallets announce nothing when they inject late: list the ones
-      // the page has once it loaded, without holding up the other wallets.
-      yield* pageLoaded.pipe(
-        Effect.andThen(
-          Effect.promise(
-            () => import("../adapters/cardano/cardano-connector.ts")
+    // Cardano wallets announce nothing when they inject late: list the ones
+    // the page has once it loaded, without holding up the other wallets.
+    const listLateCardanoWallets = pageLoaded.pipe(
+      Effect.andThen(
+        Effect.promise(() => import("../adapters/cardano/cardano-connector.ts"))
+      ),
+      Effect.map(({ getCardanoConnectors }) => {
+        const group = getCardanoConnectors({ runWalletEffect });
+        const listed = new Set(wagmiConfig.connectors.map(({ id }) => id));
+        const late = connectorsForWallets(
+          customizeWalletList([
+            {
+              ...group,
+              wallets: group.wallets.filter(
+                (wallet) => !listed.has(wallet(connectorOptions).id)
+              ),
+            },
+          ]),
+          connectorOptions
+        );
+        if (late.length === 0) return;
+        wagmiConfig._internal.connectors.setState((current) => [
+          ...current,
+          ...late.map((connector) =>
+            wagmiConfig._internal.connectors.setup(connector)
+          ),
+        ]);
+      })
+    );
+    const lateListing =
+      buildConnectors && misc.miscChainsMap.cardano
+        ? yield* listLateCardanoWallets.pipe(
+            Effect.forkScoped,
+            Effect.map((listing) => Effect.asVoid(Fiber.await(listing)))
           )
-        ),
-        Effect.map(({ getCardanoConnectors }) => {
-          const group = getCardanoConnectors({ runWalletEffect });
-          const listed = new Set(wagmiConfig.connectors.map(({ id }) => id));
-          const late = connectorsForWallets(
-            customizeWalletList([
-              {
-                ...group,
-                wallets: group.wallets.filter(
-                  (wallet) => !listed.has(wallet(connectorOptions).id)
-                ),
-              },
-            ]),
-            connectorOptions
-          );
-          if (late.length === 0) return;
-          wagmiConfig._internal.connectors.setState((current) => [
-            ...current,
-            ...late.map((connector) =>
-              wagmiConfig._internal.connectors.setup(connector)
-            ),
-          ]);
-        }),
-        Effect.forkScoped
-      );
-    }
+        : Effect.void;
 
     const actions = buildActions({ config: wagmiConfig });
     /** None for a wallet the Wallet Policy filters. */
@@ -544,6 +546,7 @@ export const buildWagmiConfig = (
       ...val,
       actions,
       createSolanaConnector,
+      lateListing,
       solanaConnectorMode,
       wagmiConfig,
       queryParamsInitChainId,

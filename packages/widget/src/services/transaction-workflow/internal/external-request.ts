@@ -1,4 +1,4 @@
-import { DateTime, Effect, Equal, Option } from "effect";
+import { DateTime, Duration, Effect, Equal, Option } from "effect";
 
 import {
   isBlockhashExpired,
@@ -132,11 +132,13 @@ export const makeAwaitExternalOutcome = Effect.gen(function* () {
 /**
  * Whether the current step's payload expired by `now`, by the same rule that
  * makes Review prepare its preview again: nothing but a fresh one replaces it.
- * A blockhash Yield never checked is as old as the preview it came with.
+ * A blockhash Yield never checked is as old as the preview it came with, and
+ * is counted on for `blockhashGrace` longer than a new signature may take.
  */
 export const isCurrentStepExpired = (
   context: TransactionWorkflowContext,
-  now: DateTime.Utc
+  now: DateTime.Utc,
+  blockhashGrace: Duration.Duration = Duration.zero
 ): boolean => {
   const step = getCurrentTransactionWorkflowTransactionFor(context, "Yield");
   if (!step || context.domain._tag !== "Yield") return false;
@@ -147,7 +149,7 @@ export const isCurrentStepExpired = (
     isBlockhashExpired(
       transaction,
       verifiedAt ?? previewedAt ?? transaction.createdAt,
-      now
+      DateTime.subtractDuration(now, blockhashGrace)
     )
   );
 };

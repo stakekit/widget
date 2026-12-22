@@ -138,7 +138,7 @@ const reset = makeErc20Approval({
   type: "RESET_APPROVAL",
 });
 
-/** What the wallet was asked for; a Direct Transaction's ID follows its Flow Session's. */
+/** What the wallet was asked for; a Direct Transaction's ID follows its send's. */
 const askedFor = ({
   txMeta,
 }: {
@@ -1196,6 +1196,135 @@ describe("confidential transaction workflow", () => {
         // Yield's own transactions keep the ID Yield gave them.
         expect(firstDeposit).toBe("deposit");
       })
+  );
+
+  /** A host that answers each `txId` with one send, as it is told to. */
+  const deduplicatingHost = () => {
+    const sent = new Map<string, TransactionHash>();
+    const send = (txId: string) => {
+      const known = sent.get(txId);
+      if (known) return known;
+      const hash = TransactionHash.make(`0x0${sent.size + 1}`);
+      sent.set(txId, hash);
+      return hash;
+    };
+    return {
+      sent: () => [...sent.keys()].map((txId) => txId.replace(/^.*:/, "")),
+      signTransaction: ({
+        txMeta,
+      }: {
+        readonly txMeta: { readonly txId: string };
+      }) =>
+        Effect.sync(() => ({
+          broadcasted: true as const,
+          signedTx: send(txMeta.txId),
+        })),
+    };
+  };
+
+  it.effect.each(["Reverted", "Dropped"] as const)(
+    "gets a new wrap from a host that deduplicates by ID once one was %s",
+    (outcome) =>
+      Effect.gen(function* () {
+        const host = deduplicatingHost();
+        const workflow = yield* startWorkflow(
+          capabilities({
+            evmRpc: {
+              awaitOutcome: ({ hash }) =>
+                Effect.succeed(
+                  hash === "0x01" ? { _tag: outcome } : minedAs(hash)
+                ),
+              prepare: () => Effect.succeed("unsigned-wrap"),
+            },
+            signTransaction: host.signTransaction,
+            yieldOperations: {
+              submitTransactionHash: () =>
+                Effect.succeed({
+                  explorerUrl: null,
+                  hash: null,
+                  status: "BROADCASTED",
+                } as never),
+            },
+          }),
+          makeInput({ conversion: [wrap] })
+        );
+
+        yield* awaitState(
+          workflow,
+          (state) => state._tag === "ConfirmationFailed"
+        );
+        yield* workflow.dispatch({ _tag: "Retry" });
+        yield* awaitState(workflow, (state) => state._tag === "Completed");
+
+        expect(host.sent()).toEqual([
+          "conversion-wrap",
+          "conversion-wrap",
+          "deposit",
+        ]);
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect(
+    "gets new approvals and resets from a host that deduplicates by ID each time one was too low",
+    () =>
+      Effect.gen(function* () {
+        const host = deduplicatingHost();
+        const approvedAmounts = [2n, 3n, approval.amount];
+        const mined = new Set<string>();
+        let allowance = 0n;
+        const workflow = yield* startWorkflow(
+          capabilities({
+            evmRpc: {
+              awaitOutcome: ({ hash }) =>
+                Effect.sync(() => {
+                  // Only a transaction not mined before changes anything.
+                  if (!mined.has(hash)) {
+                    mined.add(hash);
+                    const id = host.sent()[mined.size - 1];
+                    if (id === reset.id) allowance = 0n;
+                    if (id === approve.id) {
+                      allowance = approvedAmounts.shift() ?? 0n;
+                    }
+                  }
+                  return minedAs(hash);
+                }),
+              prepare: () => Effect.succeed("unsigned-direct"),
+              readAllowance: () => Effect.sync(() => allowance),
+            },
+            signTransaction: host.signTransaction,
+            yieldOperations: {
+              submitTransactionHash: () =>
+                Effect.succeed({
+                  explorerUrl: null,
+                  hash: null,
+                  status: "BROADCASTED",
+                } as never),
+            },
+          }),
+          makeInput({ conversion: [approve, wrap] })
+        );
+        let last: TransactionWorkflowState | null = null;
+        for (let retries = 0; retries < 2; retries += 1) {
+          yield* Effect.repeat(Effect.yieldNow, { times: 40 });
+          yield* TestClock.adjust("10 seconds");
+          last = yield* awaitState(
+            workflow,
+            (state) => state._tag === "ConfirmationFailed" && state !== last
+          );
+          yield* workflow.dispatch({ _tag: "Retry" });
+        }
+        yield* awaitState(workflow, (state) => state._tag === "Completed");
+
+        expect(host.sent()).toEqual([
+          "conversion-approval",
+          "conversion-approval-reset",
+          "conversion-approval",
+          "conversion-approval-reset",
+          "conversion-approval",
+          "conversion-wrap",
+          "deposit",
+        ]);
+      }).pipe(Effect.scoped)
   );
 
   it.effect("signs a cancelled wrap once when Retry is sent twice", () =>

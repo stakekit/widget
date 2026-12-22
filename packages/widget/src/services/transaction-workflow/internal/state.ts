@@ -250,6 +250,13 @@ export const isSubmissionOver = ({
 }: TransactionSubmissionError): boolean =>
   outcome === "Ended" || outcome === "Expired";
 
+/** Whether the wallet may have sent the current transaction without saying. */
+export const isWalletOutcomeUnknown = (
+  state: TransactionWorkflowState
+): boolean =>
+  state._tag === "SignFailed" &&
+  state.error.reason._tag === "WalletOutcomeUnknown";
+
 /**
  * Whether ending the workflow now abandons work already under way: a wallet
  * request or broadcast in flight, or a transaction signed, sent, or done.
@@ -260,6 +267,8 @@ export const isSubmissionOver = ({
 export const isTransactionWorkflowLeaveGuarded = (
   state: TransactionWorkflowState
 ): boolean => {
+  // As for a submission that is over, nothing is left to wait for.
+  if (isWalletOutcomeUnknown(state)) return false;
   switch (state._tag) {
     case "Disabled":
     case "Completed":
