@@ -11,6 +11,7 @@ import { mockDelay } from "../mocks/delay.ts";
 import { setup as setupStakingFlow } from "./staking-flow/setup.ts";
 import type { WidgetConfig } from "./support/contract.ts";
 import { mountWidget } from "./support/mount-widget.ts";
+import { returnToPage } from "./support/page-visibility.ts";
 import { describe, expect, it, vi } from "./support/test-extend.ts";
 import { setup as setupTrustPosition } from "./trust-incentive-apy/setup.ts";
 
@@ -286,7 +287,7 @@ describe("RWA KYC flow", () => {
     await app.unmount();
   });
 
-  it("opens verification externally when iframe is not allowed", async ({
+  it("opens verification externally when iframe is not allowed, and reads the status again on return", async ({
     worker,
   }) => {
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
@@ -309,6 +310,23 @@ describe("RWA KYC flow", () => {
     );
     await expect
       .poll(() => app.getByTestId("kyc-verification-modal").elements().length)
+      .toBe(0);
+
+    // Verified, but not yet known here: the wallet can ask right away.
+    const checkStatus = app.getByTestId("kyc-gate-check-status");
+    await expect.element(checkStatus).toBeVisible();
+    kycStatus.setStatus("rejected");
+    await userEvent.click(checkStatus);
+    await expect
+      .element(app.getByTestId("kyc-gate-card-rejected"))
+      .toBeInTheDocument();
+    await expect.element(checkStatus).toBeVisible();
+
+    // Back from the provider's tab, moments after the last read.
+    kycStatus.setStatus("approved");
+    returnToPage();
+    await expect
+      .poll(() => app.getByTestId(/^kyc-gate-card/).elements().length)
       .toBe(0);
 
     openSpy.mockRestore();

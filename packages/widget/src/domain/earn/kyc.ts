@@ -64,5 +64,3 @@ export const mapKycStatusToGate = (source: {
       return { state: "unknown", retryable: true, ...urlFields };
   }
 };
-
-export const isKycGateBlocking = (gate: KycGate) => gate.state !== "pass";
