@@ -24,6 +24,10 @@ import { GlobalModals } from "../../../src/features/widget-shell/pages.ts";
 import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
 import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
 import { GeoBlockService } from "../../../src/services/geoblocking.ts";
+import {
+  MemoryStorage,
+  pageStoreLayer,
+} from "../../../src/services/persistence/page-storage.ts";
 import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence.ts";
 import {
   standaloneTranslator,
@@ -153,33 +157,42 @@ describe("Terms of use", () => {
     }).pipe(Effect.provide(environment))
   );
 
-  it.effect("keeps asking when the acknowledgement cannot be stored", () =>
-    Effect.gen(function* () {
-      // Storage that reads but refuses writes, as with a full quota.
-      const store = yield* Effect.provide(
-        Effect.gen(function* () {
-          return yield* KeyValueStore.KeyValueStore;
-        }),
-        KeyValueStore.layerStorage(() => ({
+  it.effect(
+    "accepts for this page when the acknowledgement cannot be stored, and asks again after a reload",
+    () =>
+      Effect.gen(function* () {
+        // Storage that reads but refuses writes, as with a full quota.
+        const full: Storage = {
           length: 0,
           clear: () => undefined,
           getItem: () => null,
           key: () => null,
           removeItem: () => undefined,
           setItem: () => {
-            throw new Error("storage blocked");
+            throw new DOMException("", "QuotaExceededError");
           },
-        }))
-      );
-      const play = yield* utilaModals(
-        store,
-        yield* Ref.make<ReadonlyArray<SKTrackEvent>>([])
-      );
+        };
+        /** Mounts the modals on a page, whose memory lasts until it reloads. */
+        const mountOn = Effect.fnUntraced(function* (memory: Storage) {
+          const store = yield* KeyValueStore.KeyValueStore.pipe(
+            Effect.provide(pageStoreLayer(() => full, memory))
+          );
+          return yield* utilaModals(
+            store,
+            yield* Ref.make<ReadonlyArray<SKTrackEvent>>([])
+          );
+        });
+        const page = new MemoryStorage();
+        const play = yield* mountOn(page);
+        yield* play.click(agree);
+        yield* play.click(accept);
+        yield* play.expect(dialog).toBeAbsent();
 
-      yield* play.click(agree);
-      yield* play.click(accept);
+        const again = yield* mountOn(page);
+        yield* again.expect(dialog).toBeAbsent();
 
-      yield* play.expect(dialog).toExist();
-    }).pipe(Effect.provide(environment))
+        const reloaded = yield* mountOn(new MemoryStorage());
+        yield* reloaded.expect(dialog).toExist();
+      }).pipe(Effect.provide(environment))
   );
 });

@@ -1,7 +1,8 @@
+import { Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 /** A `Storage` that lasts as long as the page. */
-class MemoryStorage implements Storage {
+export class MemoryStorage implements Storage {
   readonly #items = new Map<string, string>();
   [name: string]: unknown;
 
@@ -44,5 +45,43 @@ export const pageStorage = (): Storage => {
   }
 };
 
+/**
+ * `storage` as a `KeyValueStore` whose items stay in `memory` when it refuses
+ * to keep them, as with a full quota. They are read back from there until a
+ * later write is kept.
+ */
+export const pageStoreLayer = (storage: () => Storage, memory: Storage) =>
+  Layer.effect(
+    KeyValueStore.KeyValueStore,
+    Effect.gen(function* () {
+      const stored = yield* KeyValueStore.KeyValueStore;
+      const forget = (key: string) => Effect.sync(() => memory.removeItem(key));
+      return KeyValueStore.makeStringOnly({
+        ...stored,
+        get: (key) =>
+          Effect.suspend(() => {
+            const kept = memory.getItem(key);
+            return kept === null ? stored.get(key) : Effect.succeed(kept);
+          }),
+        set: (key, value) =>
+          forget(key).pipe(
+            Effect.andThen(stored.set(key, value)),
+            Effect.catch((cause) =>
+              Effect.logWarning(
+                "Could not store an item; it stays in memory for the page"
+              ).pipe(
+                Effect.annotateLogs({ cause, key }),
+                Effect.andThen(Effect.sync(() => memory.setItem(key, value)))
+              )
+            )
+          ),
+        remove: (key) => forget(key).pipe(Effect.andThen(stored.remove(key))),
+      });
+    })
+  ).pipe(Layer.provide(KeyValueStore.layerStorage(storage)));
+
 /** `pageStorage` as a `KeyValueStore`. */
-export const pageKeyValueStoreLayer = KeyValueStore.layerStorage(pageStorage);
+export const pageKeyValueStoreLayer = pageStoreLayer(
+  pageStorage,
+  memoryStorage
+);
