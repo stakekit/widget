@@ -38,6 +38,34 @@ describe("yieldKycGate", () => {
     });
   });
 
+  it("reads an approved status again without a notice, while Review can wait for it", () => {
+    const refreshing = AsyncResult.waiting(
+      AsyncResult.success({ kycStatus: "approved" as const })
+    );
+    expect(yieldKycGate(subject, refreshing)).toEqual({
+      notice: null,
+      blocking: false,
+      checking: true,
+      loading: false,
+    });
+  });
+
+  it.each([
+    ["no status was read yet", AsyncResult.initial(true)],
+    [
+      "the last status blocks",
+      AsyncResult.waiting(
+        AsyncResult.success({ kycStatus: "pending" as const })
+      ),
+    ],
+  ])("says that it checks while %s", (_, result) => {
+    expect(yieldKycGate(subject, result)).toMatchObject({
+      notice: { state: "checking" },
+      blocking: true,
+      checking: true,
+    });
+  });
+
   it("is unknown when the first status read fails", () => {
     expect(yieldKycGate(subject, AsyncResult.failure(offline))).toMatchObject({
       notice: { state: "unknown" },

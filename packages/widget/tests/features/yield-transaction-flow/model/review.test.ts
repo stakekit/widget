@@ -313,12 +313,13 @@ describe("Yield review KYC", () => {
     ).toBe("start_kyc");
   });
 
-  it("shows the card while a passed gate is being re-checked", () => {
-    expect(
-      reviewView(
-        input({ kyc: yieldKycGate(kycSubject, AsyncResult.waiting(approved)) })
-      ).kyc
-    ).toMatchObject({ state: "checking" });
+  it("waits without a card while a passed gate is being re-checked", () => {
+    const view = reviewView(
+      input({ kyc: yieldKycGate(kycSubject, AsyncResult.waiting(approved)) })
+    );
+
+    expect(view.kyc).toBeNull();
+    expect(view.cta).toMatchObject({ disabled: true, loading: true });
   });
 
   it("disables Confirm while KYC blocks, without a busy button", () => {

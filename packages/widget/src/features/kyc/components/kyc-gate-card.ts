@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, type Query, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlSubscription } from "effect/ui/html";
 
 import {
   WalletAddress,
@@ -110,24 +110,43 @@ const Msg = UiSchema.TaggedEnum({
   PressedVerify: {},
   PressedCheckStatus: {},
   ClosedVerification: {},
+  ChangedVisibility: { visible: Schema.Boolean },
 });
 
 const GateCard = Html.component({
   name: "KycGateCard",
   props: KycNoticeProps,
-  model: Schema.Struct({ open: Schema.Boolean }),
+  model: Schema.Struct({
+    /** The embedded verification shows. */
+    open: Schema.Boolean,
+    /** Verification was opened, so the status may have changed since. */
+    opened: Schema.Boolean,
+    /** The user left the tab after opening verification. */
+    away: Schema.Boolean,
+  }),
   message: Msg,
   reads: { instance: WidgetInstanceKey },
 }).make({
-  init: () => ({ open: false }),
+  init: () => ({ open: false, opened: false, away: false }),
   update: ($, message) => {
     const { address, yieldId, url, embedded } = $.props;
     switch (message._tag) {
       case "PressedVerify":
         if (!url) return $.model;
         return embedded
-          ? $.evolve({ open: true })
-          : $.run(OpenKycVerification.make({ url }).pipe(Command.asNoop));
+          ? $.evolve({ open: true, opened: true })
+          : $.evolve({ opened: true }).run(
+              OpenKycVerification.make({ url }).pipe(Command.asNoop)
+            );
+      case "ChangedVisibility": {
+        const changed = $.evolve({ away: !message.visible });
+        // However fresh the last status, verification may have ended since.
+        return message.visible && $.model.away
+          ? changed.run(
+              CheckKycStatus.make({ address, yieldId }).pipe(Command.asNoop)
+            )
+          : changed;
+      }
       case "PressedCheckStatus":
       case "ClosedVerification":
         return $.evolve({ open: false }).run(
@@ -135,6 +154,15 @@ const GateCard = Html.component({
         );
     }
   },
+  subscriptions: ({ props, model }) => [
+    // Verification in another tab reports nothing back. The embedded one is
+    // read as it closes.
+    model.opened &&
+      !props.embedded &&
+      HtmlSubscription.onVisibility((visible) =>
+        Msg.ChangedVisibility({ visible })
+      ),
+  ],
   view: (h, model) => {
     const { state, url, embedded, providerName } = h.props;
     const { t } = h.reads.instance.translator;
@@ -157,10 +185,13 @@ const GateCard = Html.component({
             testId: "kyc-gate-verify",
             onPress: Msg.PressedVerify(),
           }),
-        (state === "pending" || state === "unknown") &&
+        (state === "pending" ||
+          state === "unknown" ||
+          (model.opened && state !== "checking")) &&
           Button(h, {
             label: t("details.kyc_gate.check_status"),
-            variant: "primary",
+            variant:
+              copy.cta !== null && url !== null ? "secondary" : "primary",
             size: "sm",
             testId: "kyc-gate-check-status",
             onPress: Msg.PressedCheckStatus(),

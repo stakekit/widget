@@ -3,7 +3,6 @@ import { AsyncResult } from "effect/reactivity";
 
 import {
   getKycProviderName,
-  isKycGateBlocking,
   type KycStatus,
   mapKycStatusToGate,
 } from "../../../domain/earn/kyc.ts";
@@ -74,17 +73,17 @@ export const yieldKycGate = (
   const gate = mapKycStatusToGate({ status, yieldDto });
   const loading = !result || AsyncResult.isInitial(result);
   const checking = loading || result.waiting;
-  const state = checking ? "checking" : gate.state;
-  if (state === "pass") return passed;
+  // An approved wallet read again in the background isn't told.
+  if (gate.state === "pass") return { ...passed, checking };
   return {
     notice: {
       ...args,
-      state,
+      state: checking ? "checking" : gate.state,
       providerName: getKycProviderName(yieldDto),
-      url: gate.state === "pass" ? null : (gate.kycUrl ?? null),
-      embedded: gate.state !== "pass" && gate.iframeAllowed === true,
+      url: gate.kycUrl ?? null,
+      embedded: gate.iframeAllowed === true,
     },
-    blocking: loading || isKycGateBlocking(gate),
+    blocking: true,
     checking,
     loading,
   };
