@@ -5,7 +5,6 @@ import { hostTokenKey } from "../../../../domain/token/token.ts";
 import type { EnabledWalletNetworks } from "../../../../domain/wallet/models.ts";
 import type { ExternalProviderSnapshot } from "../../../config/external-provider-snapshot.ts";
 import {
-  decodeInitParams,
   type InitParams,
   InitParams as InitParamsSchema,
 } from "../../../config/init-params.ts";
@@ -50,7 +49,6 @@ type MutableExternalProviderRef = {
 
 type WalletBootstrapSnapshot = {
   readonly browser: {
-    readonly href: string;
     readonly isLedgerDappBrowser: boolean;
     readonly isMobileWallet: boolean;
   };
@@ -111,19 +109,10 @@ export const bootstrapWallet = Effect.gen(function* () {
   const solana = yield* SolanaPlatform;
   const wagmi = yield* WagmiPlatform;
   const settings = yield* config.current;
-  const [href, isMobileWallet] = yield* Effect.all([
-    environment.href,
-    environment.isMobileWallet,
-  ]);
   const configSnapshot = selectWidgetBootstrapSnapshot(settings);
   const browser = Object.freeze({
-    href,
     isLedgerDappBrowser: configSnapshot.wallet.isLedgerLive,
-    isMobileWallet,
-  });
-  const initParams = decodeInitParams({
-    externalProviderInitToken: configSnapshot.wallet.externalProviderInitToken,
-    href: browser.href,
+    isMobileWallet: yield* environment.isMobileWallet,
   });
   const externalProviderSnapshot = settings.externalProviders;
   const externalProviders = externalProviderSnapshot
@@ -139,7 +128,11 @@ export const bootstrapWallet = Effect.gen(function* () {
           WalletBootstrapError.make({ cause, stage: "enabled-networks" })
         )
       ),
-      resolveWalletInitParams(initParams, bootstrapSource.getOpportunity).pipe(
+      resolveWalletInitParams(
+        // As the element connected: a repeated start follows the same link.
+        config.initParams,
+        bootstrapSource.getOpportunity
+      ).pipe(
         Effect.mapError((cause) =>
           WalletBootstrapError.make({ cause, stage: "initial-parameters" })
         )
