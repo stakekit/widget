@@ -44,7 +44,7 @@ describe("earning position amounts", () => {
       false
     );
     const yields = new Map([[yieldDto.id, yieldDto]]);
-    expect(getPositionsTotal(items, yields).toFixed()).toBe("900");
+    expect(getPositionsTotal(items).toFixed()).toBe("900");
     expect(
       getPositionsAverageRate(items, yields, () => null).rate.toFixed()
     ).toBe("0");
@@ -72,7 +72,7 @@ describe("earning position amounts", () => {
       [yieldDto.id, yieldDto],
       [otherYield.id, otherYield],
     ]);
-    expect(getPositionsTotal(items, yields).toFixed()).toBe("1100");
+    expect(getPositionsTotal(items).toFixed()).toBe("1100");
     expect(
       getPositionsAverageRate(items, yields, () => null).rate.toFixed()
     ).toBe("7.5");

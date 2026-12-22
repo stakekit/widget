@@ -7,12 +7,14 @@ import {
   walletScopeOwnerId,
 } from "../../../domain/wallet/wallet-scope.ts";
 import { toPresentable } from "../../../shared/effect/async-result.ts";
+import { formatList } from "../../../shared/lib/formatters.ts";
 import {
   Button,
   EmptyState,
   ErrorState,
   ListSkeleton,
   Notice,
+  Stack,
 } from "../../../ui/index.ts";
 import { ConnectWalletState } from "../../wallet/views.ts";
 import type { PositionsPageState } from "../model/positions-page.ts";
@@ -82,6 +84,68 @@ export const PositionsLoadFailed = <M>(
     body: t("shared.load_failed_description"),
     action: { label: t("shared.retry"), onPress: onRetry },
   });
+
+/**
+ * What the Earn positions leave open: the yields the API couldn't check, by
+ * name, since the wallet may hold none of them, and the positions' own Yields
+ * when their list failed. Null when there is nothing to say.
+ */
+export const EarnPositionsNotices = <M>(
+  h: Html.H<M>,
+  {
+    completeness,
+    t,
+    locale,
+    onRetry,
+  }: Readonly<{
+    completeness: PositionsSources["completeness"];
+    t: TFunction;
+    locale: string;
+    onRetry: M;
+  }>
+) => {
+  if (completeness === null) return null;
+  const { unchecked, yieldsFailed } = completeness;
+  if (unchecked.count === 0 && !yieldsFailed) return null;
+  const retry = () =>
+    Button(h, { size: "sm", label: t("shared.retry"), onPress: onRetry });
+  const notShown = t("positions.unchecked_body");
+  return Stack(h, { gap: 8 }).children(
+    unchecked.count > 0 &&
+      Notice(h, {
+        tone: "warning",
+        testId: "positions-unchecked",
+        title: t("positions.unchecked_title", { count: unchecked.count }),
+        body:
+          unchecked.names === null
+            ? notShown
+            : `${uncheckedNames(unchecked.names, unchecked.count, t, locale)}. ${notShown}`,
+        actions: [retry()],
+      }),
+    yieldsFailed &&
+      Notice(h, {
+        tone: "warning",
+        testId: "positions-details-error",
+        body: t("positions.details_error"),
+        actions: [retry()],
+      })
+  );
+};
+
+const uncheckedNames = (
+  names: ReadonlyArray<string>,
+  count: number,
+  t: TFunction,
+  locale: string
+) => {
+  const more = count - names.length;
+  return formatList(
+    more > 0
+      ? [...names, t("positions.unchecked_more", { count: more })]
+      : names,
+    locale
+  );
+};
 
 /** Some positions failed to load; those that loaded stay listed above it. */
 export const PositionsPartiallyLoaded = <M>(

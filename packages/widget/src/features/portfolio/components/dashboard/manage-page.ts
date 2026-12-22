@@ -32,6 +32,7 @@ import {
 } from "../positions-page.ts";
 import { positionsSources } from "../positions-source.ts";
 import {
+  EarnPositionsNotices,
   managePageLoading,
   managePageRegionKey,
   PositionsConnectWallet,
@@ -65,6 +66,7 @@ export const ManagePageNoDeps = positionsPage.make({
     const borrowPositions = sources.borrow?.positions;
     const page = derivePositionsPageState({
       connection: sources.connection,
+      earnComplete: sources.completeness?.complete ?? false,
       reportsPartialFailure: true,
       rows: positionsListRows({
         earn: AsyncResult.getOrElse(sources.earn, () => []),
@@ -119,6 +121,12 @@ export const ManagePageNoDeps = positionsPage.make({
                   t,
                   onRetry: PositionsPageMessage.PressedRetry(),
                 }),
+              EarnPositionsNotices(h, {
+                completeness: sources.completeness,
+                t,
+                locale,
+                onRetry: PositionsPageMessage.PressedRetry(),
+              }),
               VirtualList(h, {
                 label: t("positions.my_positions"),
                 items: page.rows,
@@ -145,7 +153,6 @@ export const ManagePageNoDeps = positionsPage.make({
                     : positionRowView(h, {
                         visit,
                         item: row.item.position,
-                        yields,
                         sources,
                         configuration,
                         t,
@@ -197,6 +204,7 @@ export const ManagePageNoDeps = positionsPage.make({
                   borrow: sources.borrow,
                   positions: sources.earn,
                   shownCampaignOf: sources.shownCampaignOf,
+                  uncheckedYields: sources.completeness?.unchecked.count ?? 0,
                   yields: sources.yields,
                 })
               ),

@@ -21,23 +21,26 @@ export const earnPosition = ({
   amountUsd = "5",
   type = "active",
   handle,
+  integration = positionYield,
 }: Readonly<{
   amount?: string;
   amountUsd?: string;
   type?: "active" | "locked";
   /** An encrypted balance's handle, for a confidential position. */
   handle?: string;
+  /** The Yield it earns in. */
+  integration?: typeof positionYield;
 }> = {}) =>
   Schema.decodeSync(EarnPosition)({
     balances: [
       yieldBalanceFixture({
         amount,
         amountUsd,
-        token: positionYield.token,
+        token: integration.token,
         type,
         ...(handle ? { isEncrypted: true, shareAmountRaw: handle } : {}),
       }),
     ],
     outputTokenBalance: null,
-    yieldId: positionYield.id,
+    yieldId: integration.id,
   });

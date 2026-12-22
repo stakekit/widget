@@ -8,6 +8,7 @@ import {
   borrowPositionsOf,
   borrowPositionsQueries,
 } from "../../../queries/borrow-positions/borrow-positions.ts";
+import { heldEarnPositions } from "../../../queries/earn-positions/earn-positions.ts";
 import { Box } from "../../../ui/index.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
@@ -47,14 +48,10 @@ export const PendingActionsCount = Html.component({
   init: () => null,
   update: {
     Changed: ($) => {
-      const earn = Option.match(AsyncResult.value($.queries.positions), {
-        onNone: () => [],
-        onSome: ({ items }) =>
-          toPositionItems(
-            toPositionsData(items),
-            $.reads.instance.configuration.hostProfile.earnPresentation.zerion
-          ),
-      });
+      const earn = toPositionItems(
+        toPositionsData(heldEarnPositions($.queries.positions)),
+        $.reads.instance.configuration.hostProfile.earnPresentation.zerion
+      );
       const borrow = Option.match(
         AsyncResult.value(borrowPositionsOf($.queries)),
         { onNone: () => [], onSome: ({ items }) => items }

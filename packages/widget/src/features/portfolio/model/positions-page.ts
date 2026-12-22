@@ -30,7 +30,7 @@ export type PositionsPageSources = {
 
 /**
  * What a positions page shows. `Failed` means every source failed with nothing
- * to show; `retryPositionsAtom` loads them again. `Empty` and `Ready` list
+ * to show; Retry loads them again. `Empty` and `Ready` list
  * `rows`; `Ready` counts the listed positions in `total` and flags
  * `partialFailure` when the page reports a source that failed or whose
  * refetch did.
@@ -54,15 +54,19 @@ export type PositionsPageState<Row> =
  * (`reportsPartialFailure`) keeps its list, flagged, over a failure even with
  * nothing listed. With nothing listed, the page blocks on loading until Earn
  * loaded; once it has, a Borrow source still loading keeps the list on screen
- * rather than the empty state, which waits for every source.
+ * rather than the empty state, which waits for every source and every yield
+ * checked.
  */
 export const derivePositionsPageState = <Row>({
   connection,
+  earnComplete,
   reportsPartialFailure,
   rows,
   sources,
 }: {
   readonly connection: WalletConnection;
+  /** Whether every yield was checked for a position (Portfolio Completeness). */
+  readonly earnComplete: boolean;
   readonly reportsPartialFailure: boolean;
   readonly rows: ReadonlyArray<Row>;
   readonly sources: PositionsPageSources;
@@ -90,7 +94,7 @@ export const derivePositionsPageState = <Row>({
     );
 
   if (total === 0 && !partialFailure) {
-    if (!active.some((source) => source._tag === "Loading")) {
+    if (earnComplete && !active.some((source) => source._tag === "Loading")) {
       return { _tag: "Empty", rows };
     }
     if (sources.earn._tag !== "Ready") return { _tag: "Loading" };

@@ -850,6 +850,14 @@
     "active_other": "{{count}} active",
     "connect_wallet_prompt": "Connect wallet to see your positions",
     "partial_error": "Some positions could not be loaded.",
+    "details_error": "We couldn't load the details of your positions.",
+    "details_unavailable": "Details unavailable",
+    "not_up_to_date": "Not up to date",
+    "unchecked_title_one": "We couldn't check {{count}} yield",
+    "unchecked_title_other": "We couldn't check {{count}} yields",
+    "unchecked_body": "If you have a position there, it isn't shown.",
+    "unchecked_more_one": "{{count}} more",
+    "unchecked_more_other": "{{count}} more",
     "title": "My positions",
     "via_one": "via {{providerName}}",
     "via_other": "via {{providerName}} + {{count}} more",
@@ -1335,7 +1343,13 @@
       "claimable_rewards": "Claimable rewards",
       "partial": "Partial",
       "net_worth": "Net worth",
-      "excludes_confidential": "Totals exclude hidden confidential positions. Reveal their balances to include them."
+      "left_out": "Excludes {{items}}.",
+      "left_out_unpriced_one": "{{count}} position missing a price",
+      "left_out_unpriced_other": "{{count}} positions missing a price",
+      "left_out_unchecked_one": "{{count}} yield we couldn't check",
+      "left_out_unchecked_other": "{{count}} yields we couldn't check",
+      "left_out_hidden_one": "{{count}} hidden confidential balance",
+      "left_out_hidden_other": "{{count}} hidden confidential balances"
     }
   },
   "review": {
