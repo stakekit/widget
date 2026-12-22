@@ -251,7 +251,9 @@ export const earnPlay = <A, E, R>(
     // Earn only listens for workflows and links out; no scenario does either.
     const unused = Layer.mergeAll(
       Layer.mock(ExternalNavigation, {}),
-      Layer.mock(TransactionWorkflowService, {})
+      Layer.mock(TransactionWorkflowService, {
+        leaveGuarded: Stream.make(false),
+      })
     );
     return yield* openPage(arrangement, host, wallet).pipe(
       Effect.flatMap((play) => body({ play, selected })),

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
 import { EnterReviewIntake } from "../../domain/yield-flow/enter-review-intake.ts";
+import { EarnCategoriesState } from "../../features/earn/pages.ts";
 import { YieldCategorySchema } from "../../services/navigation/routes.ts";
 import { layoutMessages } from "../layout-frame.ts";
 import { PageRetries } from "../lazy-pages.ts";
@@ -15,16 +16,11 @@ const DashboardTab = Schema.Union([
 ]);
 export type DashboardTab = typeof DashboardTab.Type;
 
-const Categories = Schema.Struct({
-  available: Schema.Array(YieldCategorySchema),
-  selected: Schema.NullOr(YieldCategorySchema),
-});
-
 export const DashboardMessage = UiSchema.TaggedEnum({
   ...layoutMessages,
   ChangedRoute: { route: DashboardRoute },
   SelectedTab: { tab: DashboardTab },
-  ResolvedCategories: { categories: Categories },
+  ResolvedCategories: { categories: EarnCategoriesState },
   BorrowMarketsReady: {},
 });
 export type DashboardMessage = typeof DashboardMessage.Type;
@@ -33,7 +29,7 @@ export const DashboardModel = Schema.Struct({
   ...navigationFields(DashboardRoute),
   retries: PageRetries,
   /** Earn's Yield Categories with something to earn, and Earn's own. */
-  categories: Categories,
+  categories: EarnCategoriesState,
   /** A category tab's navigation was accepted; Earn has yet to select it. */
   pendingCategory: Schema.NullOr(YieldCategorySchema),
   /** Counts the category tabs' openings of Earn, each a new page. */

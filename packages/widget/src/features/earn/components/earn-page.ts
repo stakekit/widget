@@ -57,7 +57,7 @@ import type { KycStatusResult } from "../../kyc/index.ts";
 import { KycGate } from "../../kyc/views.ts";
 import { MountAnimationKey } from "../../mount-animation/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
-import type { WalletShare } from "../../wallet/index.ts";
+import { showsChainPickerSlot, type WalletShare } from "../../wallet/index.ts";
 import {
   ChainPickerSlot,
   ConnectButton,
@@ -128,6 +128,7 @@ import {
   shownEntryState,
 } from "./earn-reconciliation.ts";
 import { entryProviders, providerOptions } from "./entry-providers.ts";
+import { NoYields } from "./no-yields.ts";
 import {
   ProviderState,
   initialProviders,
@@ -1094,6 +1095,17 @@ export const EarnPageNoDeps = Html.component({
       );
     };
 
+    const noYields =
+      !formLoading && (view.empty.tokens || view.empty.categories);
+    const emptyPage = () =>
+      NoYields(h, {
+        wallet: h.reads.wallet,
+        initialChain: configuration.initialChain,
+        pickerBeside:
+          !split && showsChainPickerSlot(h.reads.wallet, configuration),
+        translator,
+      });
+
     // The host's chain picker stays in place while the form loads.
     const stackedPage = () =>
       PageContainer(h).children(
@@ -1104,14 +1116,17 @@ export const EarnPageNoDeps = Html.component({
             loading: formLoading,
             fill: true,
             placeholder: () => formPlaceholder("gutter"),
-            content: stackedForm,
+            content: noYields ? emptyPage : stackedForm,
           })
         )
       );
 
     // Split, the Dashboard's frame opening ends its mount animation: no
     // stand-in holds the form's place.
-    if (split) return view.blockingFailure ? failedPage() : splitPage();
+    if (split) {
+      if (view.blockingFailure) return failedPage();
+      return noYields ? PageContainer(h).children(emptyPage()) : splitPage();
+    }
     return StandIn(h, {
       show: !h.reads.mountAnimation.finished,
       standIn: PageContainer(h).children(

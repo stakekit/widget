@@ -733,6 +733,13 @@
       }
     },
     "no_opportunities": "No yield opportunities for this token",
+    "no_yields": {
+      "title": "No yields available",
+      "on_network": "No yields on this network",
+      "switch_network": "Switch to another network to see its yields.",
+      "switch_manually": "Switch your wallet to {{networks}} to see other yields.",
+      "other_wallet": "Connect a different wallet to see other yields."
+    },
     "load_failed_title": "Couldn't load yields",
     "selected_validators_one": "{{providerName}}",
     "selected_validators_other": "{{providerName}} + {{count}} more",

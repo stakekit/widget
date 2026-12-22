@@ -163,7 +163,11 @@ const resolveCategorySelection = ({
     ...entry.categoryOrder,
   ]);
 
-  if (selected === "pending") {
+  // An empty list that loads again, such as for another network, may gain some.
+  if (
+    selected === "pending" ||
+    (selected === null && catalogs.some(({ result }) => result.waiting))
+  ) {
     // No tabs until one of them is selected.
     return {
       available: [],

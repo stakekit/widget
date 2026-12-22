@@ -54,3 +54,17 @@ export const headerWalletControls = ({
     disconnect,
   };
 };
+
+/**
+ * Whether a page that has the `chain-picker` slot shows it: only for a Host
+ * Profile that hides the header's wallet controls, such as Zerion's, which
+ * brings its own picker, with a wallet connected on a known chain through a
+ * connector that can switch chains.
+ */
+export const showsChainPickerSlot = (
+  { choices }: Pick<WalletShare, "choices">,
+  configuration: Readonly<{
+    hostProfile: Readonly<{ hidesHeaderWalletControl: boolean }>;
+  }>
+) =>
+  configuration.hostProfile.hidesHeaderWalletControl && choices.host !== null;

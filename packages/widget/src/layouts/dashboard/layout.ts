@@ -191,7 +191,7 @@ export const DashboardLayoutNoDeps = Html.component({
         dashboardPageKey(route, 0)
       ),
       retries: { page: false, flow: false },
-      categories: { available: [], selected: null },
+      categories: { available: [], empty: false, selected: null },
       pendingCategory: null,
       earnVisit: 0,
       leavingFlow: null,
@@ -312,7 +312,9 @@ export const DashboardLayoutNoDeps = Html.component({
     const { configuration, translator } = instance;
     const { t } = translator;
     const section = widgetSectionOf(route._tag);
-    const grouping = configuration.earnCategoryGrouping;
+    // Without a category to show, one tab keeps Earn's empty state in reach.
+    const grouping =
+      configuration.earnCategoryGrouping && !model.categories.empty;
     const category = model.pendingCategory ?? model.categories.selected;
     const earnTab: DashboardTab =
       grouping && category !== null ? category : "earn";
@@ -378,10 +380,8 @@ export const DashboardLayoutNoDeps = Html.component({
           EarnCategories(h, {
             key: "earn-categories",
             onEmit: {
-              Resolved: ({ available, selected }) =>
-                DashboardMessage.ResolvedCategories({
-                  categories: { available, selected },
-                }),
+              Resolved: ({ categories }) =>
+                DashboardMessage.ResolvedCategories({ categories }),
             },
           }),
           PendingActionsCount(h, {

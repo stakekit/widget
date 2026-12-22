@@ -213,7 +213,9 @@ export const tokensReady = (current: Current) => {
     !view.loading.wallet &&
     !view.loading.categories &&
     !view.loading.tokens &&
-    (view.empty.tokens || view.resources.tokenOptions.items.length > 0)
+    (view.empty.categories ||
+      view.empty.tokens ||
+      view.resources.tokenOptions.items.length > 0)
   );
 };
 
@@ -326,7 +328,7 @@ export const resolveEarnCategories = ({
     ? resolveCategories(
         selectionInputs(queries, null, reads.instance, reads.wallet, state)
       )
-    : { available: [], selected: null };
+    : { available: [], empty: false, selected: null };
 };
 
 export const ownerArgs = ({ reads }: Pick<Current, "reads">) => {
