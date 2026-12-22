@@ -39,6 +39,7 @@ import {
 } from "../../../shared/lib/number-format.ts";
 import type { YieldCampaignView } from "../../campaigns/index.ts";
 import type { TransactionFlowStepsRow } from "../../transaction-flow/views.ts";
+import { describeTransactionFailure } from "../../transaction-steps/index.ts";
 import {
   formatNextBatchTiming,
   getYieldEstimatedRewards,
@@ -286,13 +287,19 @@ const preparationStep = (
       return { state: "done" };
     case "active":
       return { message: t(`steps.${kind}_desc`), state: "active" };
-    case "failed":
+    case "failed": {
+      const { failure = null } = row;
+      // What Retry may still fix is named by the preparation; the rest says
+      // why it can't be.
+      const final =
+        failure?._tag === "PreparationFailed"
+          ? null
+          : describeTransactionFailure(t, failure);
       return {
-        message: row.rejected
-          ? t("steps.prepare_rejected")
-          : t(`steps.${kind}_error`),
+        message: final?.message ?? t(`steps.${kind}_error`),
         state: "failed",
       };
+    }
     default:
       return { state: "pending" };
   }
