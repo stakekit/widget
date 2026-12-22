@@ -200,8 +200,9 @@ const itemOf = (
 };
 
 /**
- * The action to continue: a Yield action of a listed yield that waits for
- * its next transaction, until its wait runs out; null for any other.
+ * The action to continue: a Yield action of a listed yield that pays its
+ * owner and waits for its next transaction, until its wait runs out; null for
+ * any other.
  */
 const continuationOf = (
   item: ActivityActionItem | null,
@@ -210,7 +211,7 @@ const continuationOf = (
   item?._tag === "yield" &&
   item.yieldData !== null &&
   now !== null &&
-  isContinuableYieldAction(item.actionData, now)
+  isContinuableYieldAction(item.actionData, item.walletScope, now)
     ? {
         action: item.actionData,
         yieldDto: item.yieldData,
@@ -478,12 +479,20 @@ export const ActivityActionPageNoDeps = Html.component({
             : undefined,
         view,
         children:
-          (!pane || view.continuationUnavailable || view.continuationExpired) &&
+          (!pane ||
+            view.continuationUnavailable ||
+            view.continuationExpired ||
+            view.continuationPaysOther) &&
           Stack(h, { gap: 12 }).children(
             view.continuationUnavailable &&
               Notice(h, {
                 tone: "neutral",
                 body: t("activity.details.continuation_unavailable"),
+              }),
+            view.continuationPaysOther &&
+              Notice(h, {
+                tone: "neutral",
+                body: t("activity.details.continuation_other_receiver"),
               }),
             view.continuationExpired &&
               Notice(h, {

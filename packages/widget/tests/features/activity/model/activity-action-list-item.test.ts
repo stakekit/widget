@@ -270,12 +270,14 @@ describe("Activity action list item projection", () => {
     expect(
       isContinuableYieldAction(
         action,
+        { address: action.address, network: "ethereum" },
         DateTime.makeUnsafe("2026-08-27T09:59:59.999Z")
       )
     ).toBe(true);
     expect(
       isContinuableYieldAction(
         action,
+        { address: action.address, network: "ethereum" },
         DateTime.makeUnsafe("2026-08-27T10:00:00.000Z")
       )
     ).toBe(false);

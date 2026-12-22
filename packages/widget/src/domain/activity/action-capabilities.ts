@@ -7,9 +7,14 @@ import {
 } from "../action/rules.ts";
 import type { ActionTransaction, YieldAction } from "../earn/action-models.ts";
 import type { EarnYield } from "../earn/yield-schema.ts";
-import type { ExternalRequestId } from "../identity/identifiers.ts";
 import {
+  type ExternalRequestId,
+  WalletAddress,
+} from "../identity/identifiers.ts";
+import {
+  sameWalletScopeOwner,
   type WalletScopeKey,
+  type WalletScopeOwner,
   walletScopeOwnerKey,
 } from "../wallet/wallet-scope.ts";
 
@@ -163,12 +168,29 @@ export const nextYieldStep = (
 };
 
 /**
- * Whether Activity offers Continue: the action waits for its next step and
- * no External Request holds that step. An action an External Request ran
- * continues for as long as its next step is valid; any other only within
- * seven days of its creation.
+ * The address an action pays when that is not its owner's; null when it pays
+ * its owner, as an action that names no receiver does.
  */
-export const isContinuableYieldAction = (
+export const otherReceiver = (
+  action: YieldAction,
+  owner: WalletScopeOwner
+): string | null => {
+  const receiver = action.rawArguments?.receiverAddress;
+  return !receiver ||
+    sameWalletScopeOwner(
+      { address: WalletAddress.make(receiver), network: owner.network },
+      owner
+    )
+    ? null
+    : receiver;
+};
+
+/**
+ * Whether the action still waits for its next step, with no External Request
+ * holding that step. An action an External Request ran waits for as long as
+ * its next step is valid; any other only within seven days of its creation.
+ */
+export const awaitsNextStep = (
   action: YieldAction,
   now: DateTime.Utc
 ): boolean => {
@@ -183,6 +205,17 @@ export const isContinuableYieldAction = (
     )
   );
 };
+
+/**
+ * Whether Activity offers Continue: the action still waits for its next step
+ * and pays its owner.
+ */
+export const isContinuableYieldAction = (
+  action: YieldAction,
+  owner: WalletScopeOwner,
+  now: DateTime.Utc
+): boolean =>
+  otherReceiver(action, owner) === null && awaitsNextStep(action, now);
 
 export const isActivityActionOwnedByScope = ({
   action,

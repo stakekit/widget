@@ -156,21 +156,46 @@ describe("Pending filter", () => {
   const held = item([broadcastExternally, heldStep]);
   const ready = item([broadcastExternally, nextStep]);
   const ended = item([broadcastExternally, nextStep], "FAILED");
+  const owner = {
+    address: held.actionData.address,
+    network: "ethereum",
+  } as const;
   const snapshot = {
     actions: [held.actionData, ready.actionData, ended.actionData],
     progress: progressOf([]),
   };
 
   it("counts requests the host holds apart from actions ready to continue", () => {
-    expect(countExternalRequests(snapshot, presentationTime.now)).toEqual({
+    expect(
+      countExternalRequests(snapshot, owner, presentationTime.now)
+    ).toEqual({
       pending: 1,
       ready: 1,
       total: 2,
     });
-    expect(pendingExternalActions(snapshot, presentationTime.now)).toEqual([
-      held.actionData,
-      ready.actionData,
-    ]);
+    expect(
+      pendingExternalActions(snapshot, owner, presentationTime.now)
+    ).toEqual([held.actionData, ready.actionData]);
+  });
+
+  it("holds no action paid to another address as ready to continue", () => {
+    const paidElsewhere = {
+      ...ready.actionData,
+      rawArguments: {
+        amount: "1",
+        receiverAddress: "0x00000000000000000000000000000000000000A2",
+      },
+    };
+    const paid = { ...snapshot, actions: [paidElsewhere] };
+
+    expect(countExternalRequests(paid, owner, presentationTime.now)).toEqual({
+      pending: 0,
+      ready: 0,
+      total: 0,
+    });
+    expect(pendingExternalActions(paid, owner, presentationTime.now)).toEqual(
+      []
+    );
   });
 
   it("puts its chip after All, even when no category tells actions apart", () => {

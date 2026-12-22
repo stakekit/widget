@@ -78,9 +78,14 @@ export const ExternalRequestsBanner = Html.component({
     // It shows nothing, as a component must still render a node.
     const none = () => Box(h);
     const external = pendingExternalOf(h.queries.external);
-    if (external === null || now === null) return none();
+    const owner = walletScope(h.reads.wallet);
+    if (external === null || owner === null || now === null) return none();
     if (h.props.onActivity && h.reads.filter === "pending") return none();
-    const { pending, ready, total } = countExternalRequests(external, now);
+    const { pending, ready, total } = countExternalRequests(
+      external,
+      owner,
+      now
+    );
     if (total === 0) return none();
     return Notice(h, {
       tone: "info",

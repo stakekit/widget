@@ -94,31 +94,35 @@ const waitingStake: YieldAction = yieldApiActionFixture({
 const unread = (query: string) =>
   Effect.succeed(() => Effect.die(`no ${query} read`));
 
-/**
- * The wallet's Activity, for `scenario`: one feed holding `waitingStake`,
- * on its own page.
- */
-const activityQueries = Layer.mergeAll(
-  ActivityCount.toLayer(answering(1)),
-  ActivityHistory.toLayer(
-    Effect.succeed(() =>
-      Effect.succeed({
-        actions: [{ _tag: "yield" as const, action: waitingStake }],
-        total: 1,
-        next: null,
-      })
-    )
-  ),
-  ActivityAction.toLayer(unread("ActivityAction")),
-  BorrowActivityAction.toLayer(unread("BorrowActivityAction")),
-  BorrowMarkets.toLayer(unread("BorrowMarkets")),
-  BorrowIntegrations.toLayer(unread("BorrowIntegrations"))
-);
+/** `waitingStake` paid to `receiverAddress`. */
+const paidTo = (receiverAddress: string): YieldAction => ({
+  ...waitingStake,
+  rawArguments: { amount: "1", receiverAddress },
+});
+
+/** The wallet's Activity, for a scenario: one feed holding `action`. */
+const activityOf = (action: YieldAction) =>
+  Layer.mergeAll(
+    ActivityCount.toLayer(answering(1)),
+    ActivityHistory.toLayer(
+      Effect.succeed(() =>
+        Effect.succeed({
+          actions: [{ _tag: "yield" as const, action }],
+          total: 1,
+          next: null,
+        })
+      )
+    ),
+    ActivityAction.toLayer(unread("ActivityAction")),
+    BorrowActivityAction.toLayer(unread("BorrowActivityAction")),
+    BorrowMarkets.toLayer(unread("BorrowMarkets")),
+    BorrowIntegrations.toLayer(unread("BorrowIntegrations"))
+  );
 
 const ActionPage = Component.provide(ActivityActionPage, [ActivityFilter]);
 
 /** A scenario whose wallet's Activity holds `waitingStake`. */
-const activityScenario = scenarioOver(activityQueries);
+const activityScenario = scenarioOver(activityOf(waitingStake));
 
 /**
  * Activity's world over the real Transaction Workflow, the wallet answering
@@ -329,6 +333,47 @@ describe("Continuing an Activity action", () => {
         yield* play.expect(continueButton).toBeAbsent();
         yield* play.expect(receipt).toHaveCount(1);
         assert.strictEqual(yield* started, 0);
+      })
+    )
+  );
+
+  it.effect.each(["page", "pane"] as const)(
+    "shows the receiver of an action paid to another address, and never continues it (%s)",
+    (placement) => {
+      const receiver = "0x00000000000000000000000000000000000000A2";
+      return scenarioOver(activityOf(paidTo(receiver)))(() =>
+        Effect.gen(function* () {
+          const { play, requests, started } = yield* openWaitingStake(
+            [],
+            placement
+          );
+
+          yield* play
+            .expect(Locator.testId("activity-details-receiver"))
+            .toHaveText(new RegExp(receiver));
+          yield* play
+            .expect(receipt)
+            .toHaveText(/only continues actions paid to your connected wallet/);
+          yield* play.expect(receipt).toHaveText(/In progress/);
+          yield* play.expect(continueButton).toBeAbsent();
+          assert.deepStrictEqual(yield* requests, []);
+          assert.strictEqual(yield* started, 0);
+        })
+      );
+    }
+  );
+
+  it.effect("continues an action paid to its owner in other letter case", () =>
+    scenarioOver(activityOf(paidTo(scope.address.toLowerCase())))(() =>
+      Effect.gen(function* () {
+        const { play, requests } = yield* openWaitingStake();
+        yield* play
+          .expect(Locator.testId("activity-details-receiver"))
+          .toBeAbsent();
+
+        yield* play.click(continueButton);
+        yield* play.expect(complete).toHaveCount(1);
+        assert.deepStrictEqual(yield* requests, ["transaction-1"]);
       })
     )
   );

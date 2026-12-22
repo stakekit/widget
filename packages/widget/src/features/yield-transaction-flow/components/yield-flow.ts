@@ -12,6 +12,7 @@ import { Schema } from "effect";
 import { Command, Component, Route, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { otherReceiver } from "../../../domain/activity/action-capabilities.ts";
 import { YieldAction } from "../../../domain/earn/action-models.ts";
 import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
@@ -327,12 +328,14 @@ export const YieldFlowNoDeps = flow.component(
             message.source
           );
         // A continuation hands off the action itself: nothing is previewed.
+        // Only an action that pays its owner reaches signing.
         case "PressedContinue": {
           const { intake } = $.model;
           if (intake?._tag !== "Continue" || $.model.handoff !== null) {
             return $.model;
           }
-          const { action, yieldDto, validators } = intake.intake;
+          const { action, yieldDto, validators, owner } = intake.intake;
+          if (otherReceiver(action, owner) !== null) return $.model;
           return flow.handOff(
             $.evolve({
               subject: {

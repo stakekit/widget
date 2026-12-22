@@ -276,12 +276,14 @@ export const ActivityPageNoDeps = Html.component({
       ({
         model,
         queries,
-      }: Readonly<{
-        model: PageState;
-        queries: ListedQueries;
-      }>) => [
+        reads,
+      }: SourceReads &
+        Readonly<{
+          model: PageState;
+          queries: ListedQueries;
+        }>) => [
         ...feedEntries(queries),
-        ...pendingOf({ queries }, model).map((action) => ({
+        ...pendingOf({ queries, reads }, model).map((action) => ({
           _tag: "yield" as const,
           action,
         })),
@@ -516,14 +518,16 @@ type PageState = Readonly<{ now: DateTime.Utc | null }>;
 
 /** The actions the Pending filter lists. */
 const pendingOf = (
-  { queries }: Readonly<{ queries: ListedQueries }>,
+  { queries, reads }: SourceReads & Readonly<{ queries: ListedQueries }>,
   { now }: PageState
 ) => {
   const external = pendingExternalOf(queries.external);
-  return external === null || now === null
+  const owner = walletScope(reads.wallet);
+  return external === null || owner === null || now === null
     ? []
     : pendingExternalActions(
         { ...external, actions: discoveredActions(queries) },
+        owner,
         now
       );
 };

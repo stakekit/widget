@@ -5,6 +5,7 @@ import {
   isContinuableYieldAction,
   isExternallyExecutedYieldAction,
   nextYieldStep,
+  otherReceiver,
 } from "../../../domain/activity/action-capabilities.ts";
 import { getBorrowMarketPairLabel } from "../../../domain/borrow/market.ts";
 import type { BorrowActivityAction } from "../../../domain/borrow/responses.ts";
@@ -130,6 +131,8 @@ export type ActivityActionDetailsProjection = Readonly<{
    * payload expired since: only a fresh Review continues it.
    */
   readonly continuationExpired: boolean;
+  /** The action waits for its next step but pays another address. */
+  readonly continuationPaysOther: boolean;
   readonly continuationUnavailable: boolean;
   readonly createdAt: string;
   /** What the action did, which badges the token heading the receipt. */
@@ -137,6 +140,8 @@ export type ActivityActionDetailsProjection = Readonly<{
   readonly network: Token["network"];
   /** Who runs the yield or market. */
   readonly provider: ActivityDetailsEntity | null;
+  /** The address the action pays, in full, when it isn't its owner's. */
+  readonly receiver: string | null;
   readonly statusLabel: ActivityStatusLabel | null;
   readonly title: ActivityActionTitle;
   /** The token beside the title, whose logo heads the receipt. */
@@ -260,11 +265,10 @@ const projectYieldActivityDetails = ({
     locale,
     presentationTime,
   });
-  const canContinue =
-    item.yieldData !== null &&
-    isContinuableYieldAction(action, presentationTime.now);
-  const continuationWindowOpen = isContinuableYieldAction(
+  const receiver = otherReceiver(action, item.walletScope);
+  const continuable = isContinuableYieldAction(
     action,
+    item.walletScope,
     presentationTime.now
   );
   const statusLabel = listItem.statusLabel;
@@ -328,7 +332,7 @@ const projectYieldActivityDetails = ({
     amount,
     amountFiat: listItem.amountFiat,
     borrow: null,
-    canContinue,
+    canContinue: item.yieldData !== null && continuable,
     canceledAt:
       settlement?._tag === "Cancelled"
         ? formatDate(settlement.at, locale, presentationTime.timeZone)
@@ -342,13 +346,13 @@ const projectYieldActivityDetails = ({
       timeZone: presentationTime.timeZone,
     }),
     continuationExpired:
+      receiver === null &&
       action.status === "WAITING_FOR_NEXT" &&
       isExternallyExecutedYieldAction(action) &&
       nextYieldStep(action, presentationTime.now)._tag === "Expired",
-    continuationUnavailable:
-      action.status === "WAITING_FOR_NEXT" &&
-      item.yieldData === null &&
-      continuationWindowOpen,
+    continuationPaysOther:
+      receiver !== null && action.status === "WAITING_FOR_NEXT",
+    continuationUnavailable: item.yieldData === null && continuable,
     createdAt: formatDate(action.createdAt, locale, presentationTime.timeZone),
     direction: listItem.direction,
     network: item.yieldData?.token.network ?? item.walletScope.network,
@@ -358,6 +362,7 @@ const projectYieldActivityDetails = ({
           name: item.yieldData.provider.name,
         }
       : null,
+    receiver,
     statusLabel,
     title: listItem.title,
     titleToken: listItem.token,
@@ -475,6 +480,7 @@ const projectBorrowActivityDetails = ({
     canceledAt: null,
     completedAt: null,
     continuationExpired: false,
+    continuationPaysOther: false,
     continuationUnavailable: false,
     createdAt: formatDate(action.createdAt, locale, presentationTime.timeZone),
     direction: listItem.direction,
@@ -485,6 +491,7 @@ const projectBorrowActivityDetails = ({
           name: formatBorrowProviderName(item.integration.name),
         }
       : null,
+    receiver: null,
     statusLabel: listItem.statusLabel,
     title: listItem.title,
     titleToken: listItem.token,

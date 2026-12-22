@@ -59,6 +59,28 @@ describe("Yield Action Continuation", () => {
     })
   );
 
+  it.effect("hands off no action paid to another address", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(YieldFlowNoDeps, {
+        route: details,
+        owner,
+        continuation: {
+          ...continuation,
+          action: {
+            ...action,
+            rawArguments: {
+              amount: "1",
+              receiverAddress: "0x00000000000000000000000000000000000000A2",
+            },
+          },
+        },
+      });
+
+      s.send(YieldFlowMessage.PressedContinue()).expectNone();
+      assert.isNull(s.model.handoff);
+    })
+  );
+
   it.effect("stays on the details of an action it can't continue", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(YieldFlowNoDeps, {
