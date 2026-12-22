@@ -80,13 +80,19 @@ const SwitchRequestSchema = Schema.NullOr(
 );
 
 const walletScopeEvents = {
-  /** Something the widget cannot recover from: the root shows the notice. */
+  /** A failure the widget reports to the host (`yield-error`). */
   Failed: { message: Schema.String },
   /** The wallet's chain state (`yield-chain-state`); null without one. */
   ChangedChainState: { chainState: Schema.NullOr(ChainStateSchema) },
 };
 
-const WalletScopeEvents = UiSchema.TaggedEnum(walletScopeEvents);
+export const WalletScopeEvents = UiSchema.TaggedEnum({
+  ...walletScopeEvents,
+  /** The wallets could not start: this start is over. */
+  FailedStart: {},
+  /** The user asked for another start. */
+  RequestedStart: {},
+});
 
 export const InstanceEvents = UiSchema.TaggedEnum({
   ...walletScopeEvents,
@@ -97,6 +103,7 @@ export const InstanceEvents = UiSchema.TaggedEnum({
 export const WalletScopeMessage = UiSchema.TaggedEnum({
   FailedWallets: {},
   FailedLayout: {},
+  PressedTryAgain: {},
   ChangedWallet: { chainState: Schema.NullOr(ChainStateSchema) },
   RequestedSwitchChain: { chainId: Schema.Number },
 });
@@ -131,9 +138,10 @@ export const unexpectedFailure = "The widget failed unexpectedly";
  * the wallet picker beside it, or a notice in its place: while the API
  * enables no network the wallets can use, or none the host's External
  * Provider supports. It reports the wallet's chain state and runs the host's
- * `switchChain`. The wallets failing to start is a widget failure, as today:
- * the widget-unavailable notice in place of the Layout, and so is a defect in
- * the Layout. When the API refused the user's region, the wallet layer goes on
+ * `switchChain`. The wallets failing to start is a widget failure: the
+ * widget-unavailable notice in place of the Layout, which offers another
+ * start. So is a defect in the Layout, without that offer: the wallets
+ * started, and their Wallet Topology is fixed. When the API refused the user's region, the wallet layer goes on
  * without a wallet instead, and the Layout keeps working behind the geo-block
  * notice. A `layout` the host changes while an Execution runs waits until the
  * user leaves it, on Steps or Complete. Under maintenance it draws nothing,
@@ -150,7 +158,8 @@ export const WalletScopeNoDeps = Html.component({
     underMaintenance: Schema.Boolean,
   }),
   model: Schema.Struct({
-    failed: Schema.Boolean,
+    /** What failed: the wallets' start or the Layout. */
+    failed: Schema.NullOr(Schema.Literals(["Start", "Layout"])),
     chainState: Schema.NullOr(ChainStateSchema),
   }),
   message: WalletScopeMessage,
@@ -164,7 +173,7 @@ export const WalletScopeNoDeps = Html.component({
     },
   },
 }).make({
-  init: () => ({ failed: false, chainState: null }),
+  init: () => ({ failed: null, chainState: null }),
   onPropsChange: (props, previous) =>
     props.switchRequest !== null &&
     props.switchRequest.id !== previous.switchRequest?.id
@@ -196,13 +205,17 @@ export const WalletScopeNoDeps = Html.component({
   ],
   update: {
     FailedWallets: ($) =>
-      $.evolve({ failed: true }).emit(
-        WalletScopeEvents.Failed({ message: walletFailure })
-      ),
+      $.evolve({ failed: "Start" })
+        .emit(WalletScopeEvents.FailedStart())
+        .emit(WalletScopeEvents.Failed({ message: walletFailure })),
+    // The Layout fails with the services it waits for: that is one failure.
     FailedLayout: ($) =>
-      $.evolve({ failed: true }).emit(
-        WalletScopeEvents.Failed({ message: unexpectedFailure })
-      ),
+      $.model.failed === null
+        ? $.evolve({ failed: "Layout" }).emit(
+            WalletScopeEvents.Failed({ message: unexpectedFailure })
+          )
+        : $.model,
+    PressedTryAgain: ($) => $.emit(WalletScopeEvents.RequestedStart()),
     ChangedWallet: ($, { chainState }) =>
       Equal.equals(chainState, $.model.chainState)
         ? $.model
@@ -218,7 +231,8 @@ export const WalletScopeNoDeps = Html.component({
     const { t } = translator;
     const { layout } = h.props;
     if (h.props.underMaintenance) return Box(h).attr("hidden", "");
-    if (failed) {
+    if (failed !== null) {
+      const startFailed = failed === "Start";
       return ShellNotice(h, {
         translator,
         layout,
@@ -226,7 +240,17 @@ export const WalletScopeNoDeps = Html.component({
         failure: true,
         icon: "WarningIcon",
         title: t("help_modals.widget_unavailable.title"),
-        description: t("help_modals.widget_unavailable.description"),
+        description: t(
+          startFailed
+            ? "help_modals.widget_unavailable.try_again_description"
+            : "help_modals.widget_unavailable.description"
+        ),
+        action: startFailed
+          ? {
+              label: t("shared.retry"),
+              onPress: WalletScopeMessage.PressedTryAgain(),
+            }
+          : undefined,
       });
     }
     if (wallet.noEnabledNetworks) {
@@ -395,7 +419,10 @@ export const WalletModalState = Component.define({
 
 export const WidgetInstanceMessage = UiSchema.TaggedEnum({
   PressedCheckHealth: {},
-  FailedWallets: { message: Schema.String },
+  ChangedHealth: { underMaintenance: Schema.Boolean },
+  Failed: { message: Schema.String },
+  FailedWalletStart: {},
+  RequestedWalletStart: {},
   ChangedChainState: { chainState: Schema.NullOr(ChainStateSchema) },
   ChangedLayout: { layout: WidgetLayoutSchema },
 });
@@ -419,6 +446,13 @@ const prefetchEarn = Subscription.make(
   ).pipe(Stream.drain)
 );
 
+const nextWalletStart = ({
+  walletStart,
+}: Readonly<{ walletStart: number }>) => ({
+  walletStart: walletStart + 1,
+  walletStartFailed: false,
+});
+
 /** Checks the API's health again now, from the maintenance notice. */
 export class CheckHealth extends Command.Service<CheckHealth>()(
   "@stakekit/widget/app/CheckHealth",
@@ -432,7 +466,9 @@ export class CheckHealth extends Command.Service<CheckHealth>()(
  * polls the API's health, and shows the under-maintenance screen in place
  * of the Layout while the API is down. The wallet scope stays mounted under
  * it, so a wallet request in flight still ends in the Transaction Workflow
- * that asked for it.
+ * that asked for it. A start of the wallets that failed can be repeated, from
+ * the unavailable notice or as maintenance ends: each start is a wallet scope
+ * of its own, and a failed one releases what it acquired as it fails.
  */
 export const WidgetInstanceNoDeps = Html.component({
   name: "WidgetInstanceRoot",
@@ -444,6 +480,10 @@ export const WidgetInstanceNoDeps = Html.component({
   model: Schema.Struct({
     /** The Layout the root knows of: the mounted one, then each reported. */
     layout: WidgetLayoutSchema,
+    underMaintenance: Schema.Boolean,
+    /** Which start of the wallets this is; it keys the wallet scope. */
+    walletStart: Schema.Number,
+    walletStartFailed: Schema.Boolean,
   }),
   message: WidgetInstanceMessage,
   events: InstanceEvents,
@@ -454,32 +494,51 @@ export const WidgetInstanceNoDeps = Html.component({
         WidgetInstanceMessage.ChangedLayout({ layout }),
     },
   },
-  queries: { health: { query: WidgetHealth, args: () => ({}) } },
+  queries: {
+    health: {
+      query: WidgetHealth,
+      args: () => ({}),
+      onChange: (health) =>
+        WidgetInstanceMessage.ChangedHealth({
+          underMaintenance: isUnderMaintenance(health),
+        }),
+    },
+  },
 }).make({
-  init: ($) => ({ layout: $.props.seed.configuration.layout }),
+  init: ($) => ({
+    layout: $.props.seed.configuration.layout,
+    underMaintenance: false,
+    walletStart: 0,
+    walletStartFailed: false,
+  }),
   update: {
     ChangedLayout: ($, { layout }) =>
       layout === $.model.layout
         ? $.model
         : $.evolve({ layout }).emit(InstanceEvents.ChangedLayout({ layout })),
     PressedCheckHealth: ($) => $.run(CheckHealth.make().pipe(Command.asNoop)),
-    FailedWallets: ($, { message }) =>
-      $.emit(InstanceEvents.Failed({ message })),
+    // An outage that failed the wallets' start is over with the maintenance.
+    ChangedHealth: ($, { underMaintenance }) =>
+      $.model.underMaintenance && !underMaintenance && $.model.walletStartFailed
+        ? $.evolve({ underMaintenance, ...nextWalletStart($.model) })
+        : $.evolve({ underMaintenance }),
+    Failed: ($, { message }) => $.emit(InstanceEvents.Failed({ message })),
+    FailedWalletStart: ($) => $.evolve({ walletStartFailed: true }),
+    RequestedWalletStart: ($) => $.evolve(nextWalletStart($.model)),
     ChangedChainState: ($, { chainState }) =>
       $.emit(InstanceEvents.ChangedChainState({ chainState })),
   },
-  subscriptions: ({ props, queries }) => [
-    !isUnderMaintenance(queries.health) &&
+  subscriptions: ({ props, model }) => [
+    !model.underMaintenance &&
       initialPath(props.seed) === CompactRoute.Earn.href() &&
       prefetchEarn,
   ],
-  view: (h) => {
+  view: (h, { underMaintenance, walletStart }) => {
     const { configuration, translator } = h.reads.instance;
     const { t } = translator;
-    const underMaintenance = isUnderMaintenance(h.queries.health);
     return Box(h).children(
       WalletScope(h, {
-        key: "wallets",
+        key: `wallets:${walletStart}`,
         props: {
           layout: configuration.layout,
           initialPath: initialPath(h.reads.instance),
@@ -487,15 +546,16 @@ export const WidgetInstanceNoDeps = Html.component({
           underMaintenance,
         },
         onEmit: {
-          Failed: ({ message }) =>
-            WidgetInstanceMessage.FailedWallets({ message }),
+          Failed: ({ message }) => WidgetInstanceMessage.Failed({ message }),
+          FailedStart: () => WidgetInstanceMessage.FailedWalletStart(),
+          RequestedStart: () => WidgetInstanceMessage.RequestedWalletStart(),
           ChangedChainState: ({ chainState }) =>
             WidgetInstanceMessage.ChangedChainState({ chainState }),
         },
         // A wallet failure after the wallets started, such as a broken
         // Wallet Runtime invariant, is a widget failure, as today.
         onFailure: () =>
-          WidgetInstanceMessage.FailedWallets({ message: walletFailure }),
+          WidgetInstanceMessage.Failed({ message: walletFailure }),
       }),
       underMaintenance
         ? ShellNotice(h, {

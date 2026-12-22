@@ -1221,7 +1221,8 @@
     },
     "widget_unavailable": {
       "title": "Une erreur s'est produite",
-      "description": "Le widget n'a pas pu se charger. Veuillez actualiser la page ou réessayer plus tard."
+      "description": "Le widget n'a pas pu se charger. Veuillez actualiser la page ou réessayer plus tard.",
+      "try_again_description": "Le widget n'a pas pu se charger. Réessayez, ou actualisez la page si le problème persiste."
     }
   },
   "positions": {
