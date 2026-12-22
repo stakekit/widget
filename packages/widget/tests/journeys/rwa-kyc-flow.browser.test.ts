@@ -373,6 +373,39 @@ describe("RWA KYC flow", () => {
     await app.unmount();
   });
 
+  it("reads the status again on return once the verification dialog was closed while pending", async ({
+    worker,
+  }) => {
+    const kycStatus = mockKycStatus({ status: "not_started" });
+    worker.use(
+      ...mockKycRequiredDefaultYield({ iframeAllowed: true }),
+      kycStatus.handler
+    );
+    const app = await mountWidget(config);
+    await userEvent.click(app.getByTestId("kyc-gate-verify"));
+    await expect
+      .element(app.getByTestId("kyc-verification-modal"))
+      .toBeVisible();
+
+    // The provider still shows its page: nothing is read under it.
+    const readsBefore = kycStatus.getCalls();
+    returnToPage();
+    kycStatus.setStatus("pending");
+    await userEvent.click(app.getByTestId("kyc-verification-close"));
+    await expect
+      .element(app.getByTestId("kyc-gate-card-pending"))
+      .toBeInTheDocument();
+    expect(kycStatus.getCalls()).toBe(readsBefore + 1);
+
+    // The user finishes elsewhere, such as from a link in an email.
+    kycStatus.setStatus("approved");
+    returnToPage();
+    await expect
+      .poll(() => app.getByTestId(/^kyc-gate-card/).elements().length)
+      .toBe(0);
+    await app.unmount();
+  });
+
   it("refreshes pending status with Check status", async ({ worker }) => {
     const kycStatus = mockKycStatus({ status: "pending" });
 
