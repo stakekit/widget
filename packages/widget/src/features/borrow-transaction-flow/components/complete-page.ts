@@ -10,7 +10,8 @@ import {
   BorrowPositionData,
   borrowPositionsQueries,
   type BorrowPositionsResults,
-  freshBorrowPositionsOf,
+  borrowPositionsAreFresh,
+  lastBorrowPositionsOf,
 } from "../../../queries/borrow-positions/borrow-positions.ts";
 import {
   WalletScopeOwnerArgs,
@@ -34,7 +35,6 @@ import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
 import {
-  BorrowSettledPosition,
   getBorrowCompletionLogos,
   projectBorrowCompletion,
   settleBorrowPosition,
@@ -87,17 +87,17 @@ const CompleteEvents = UiSchema.TaggedEnum({
   ViewPosition: {},
 });
 
-/** The position read after the action; null while a read is under way. */
+/** The position the last read shows. */
 const settledFrom = (
   { review, entry }: BorrowFlowIntake,
   queries: BorrowPositionsResults
 ) => {
-  const fresh = freshBorrowPositionsOf(queries);
+  const last = lastBorrowPositionsOf(queries);
   const { marketId } = review.command.args;
   return (
-    fresh &&
+    last &&
     settleBorrowPosition({
-      ...fresh,
+      ...last,
       action: review.summary.action,
       marketId,
       positionMarketId:
@@ -114,10 +114,13 @@ export const BorrowCompletePage = Html.component({
     owner: WalletScopeKeySchema,
   }),
   model: Schema.Struct({
-    /** The positions were read after the action: they settle the position. */
+    /** The first read after the action ended, whether it succeeded or not. */
     refreshed: Schema.Boolean,
-    /** The last position read since, which a later refetch replaces. */
-    settled: Schema.NullOr(BorrowSettledPosition),
+    /**
+     * A read since then succeeded, so whatever the positions show from now
+     * on, through a refetch or a failed one, is from after the action.
+     */
+    settled: Schema.Boolean,
   }),
   message: CompleteMessage,
   events: CompleteEvents,
@@ -132,7 +135,7 @@ export const BorrowCompletePage = Html.component({
   ),
 }).make({
   init: ($) =>
-    $.set({ refreshed: false, settled: null }).run(
+    $.set({ refreshed: false, settled: false }).run(
       RefreshSettledPosition.make(walletScopeOwnerArgs($.props.owner)).pipe(
         Command.map(() => CompleteMessage.Refreshed())
       )
@@ -141,14 +144,14 @@ export const BorrowCompletePage = Html.component({
     Refreshed: ($) =>
       $.evolve({
         refreshed: true,
-        settled: settledFrom($.props.intake, $.queries),
+        settled: borrowPositionsAreFresh($.queries),
       }),
-    ChangedPositions: ($) => {
-      const settled = $.model.refreshed
-        ? settledFrom($.props.intake, $.queries)
-        : null;
-      return settled === null ? $.model : $.evolve({ settled });
-    },
+    ChangedPositions: ($) =>
+      $.model.refreshed &&
+      !$.model.settled &&
+      borrowPositionsAreFresh($.queries)
+        ? $.evolve({ settled: true })
+        : $.model,
     PressedDone: ($) => $.emit(CompleteEvents.Done()),
     ApproachedPage: ($, message) => $.send(PageIntentKey, message),
     PressedViewPosition: ($) => $.emit(CompleteEvents.ViewPosition()),
@@ -161,7 +164,7 @@ export const BorrowCompletePage = Html.component({
     const { intake } = h.props;
     const { review, entry } = intake;
     const { summary } = review;
-    const { settled } = model;
+    const settled = model.settled ? settledFrom(intake, h.queries) : null;
     const result = h.props.state.borrowResult;
     const completion = projectBorrowCompletion({
       metadata: result?.metadata,
@@ -190,6 +193,11 @@ export const BorrowCompletePage = Html.component({
           : t("borrow.success_page.done"),
       onPress: CompleteMessage.PressedDone(),
     };
+    const positionRows = getBorrowFlowPositionChangeRows({
+      change: position.change,
+      locale,
+      t,
+    });
     const originationRows = getBorrowFlowOriginationRows({
       locale,
       origination,
@@ -255,16 +263,17 @@ export const BorrowCompletePage = Html.component({
           }),
           detail: borrowFlowDestination(review),
           rows,
-          sections: [
-            {
-              heading: t(`borrow.success_page.position.${position.source}`),
-              rows: getBorrowFlowPositionChangeRows({
-                change: position.change,
-                locale,
-                t,
-              }),
-            },
-          ],
+          sections:
+            positionRows.length === 0
+              ? []
+              : [
+                  {
+                    heading: t(
+                      `borrow.success_page.position.${position.source}`
+                    ),
+                    rows: positionRows,
+                  },
+                ],
           transactions: {
             heading: t("borrow.success_page.transactions"),
             newTabLabel: t("shared.opens_in_new_tab"),
