@@ -307,6 +307,8 @@
     "connection_error": "Couldn't connect to the wallet. Try again.",
     "wallet_not_available": "This wallet is no longer available. Enable or install its extension and try again.",
     "testnet_wallet": "This wallet is on a test network. Switch it to mainnet and try again.",
+    "add_account_error": "Couldn't add the account. Try again.",
+    "switch_account_error": "Couldn't switch accounts. Try again.",
     "disconnect": "Disconnect",
     "connected_to": "Connected to {{network}}",
     "other_accounts": "Other accounts",

@@ -1,11 +1,10 @@
 import { Data } from "effect";
 
-type WalletConnectionCommand = "connect" | "disconnect";
 type WalletSwitchCommand = "account" | "chain";
 type WalletSigningCommand = "message" | "transaction" | "typed-data";
 
 type WalletCapability =
-  | WalletConnectionCommand
+  | "connect"
   | WalletSwitchCommand
   | WalletSigningCommand
   | "decode-transaction"
@@ -16,7 +15,7 @@ export class WalletConnectionError extends Data.TaggedError(
   "WalletConnectionError"
 )<{
   readonly cause: unknown;
-  readonly operation: WalletConnectionCommand;
+  readonly operation: "connect";
 }> {}
 
 export class WalletSwitchError extends Data.TaggedError("WalletSwitchError")<{

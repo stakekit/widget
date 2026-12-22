@@ -701,13 +701,15 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
         ),
       disconnect: Effect.fn("WalletConnectProtocol.disconnect")(
         function* (topic) {
+          // Forgotten first: a session the wallet cannot be told about stays
+          // in the SDK, where only its owner could restore it.
+          yield* sessionOwners.remove(topic).pipe(Effect.ignore);
           const signClient = yield* getClient;
           yield* Effect.tryPromise({
             try: () => signClient.disconnect(topic),
             catch: (cause) => protocolError("wallet-connect-disconnect", cause),
           });
           selectedAccounts(signClient).delete(topic);
-          yield* sessionOwners.remove(topic).pipe(Effect.ignore);
           yield* Effect.try({
             try: () => signClient.sessions().length > 0,
             catch: (cause) => protocolError("wallet-connect-sessions", cause),

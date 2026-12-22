@@ -35,19 +35,8 @@ export const makeWagmiActions = Effect.gen(function* () {
         )
       );
     }),
-    disconnect: Effect.fn("disconnect")(function* (
-      input?: WalletDisconnectInput
-    ) {
-      return yield* operations.disconnect(config, input).pipe(
-        Effect.mapError(
-          (error) =>
-            new WalletConnectionError({
-              cause: error.cause,
-              operation: "disconnect",
-            })
-        )
-      );
-    }),
+    disconnect: (input?: WalletDisconnectInput) =>
+      operations.disconnect(config, input),
     sendEvmTransaction: Effect.fn("sendEvmTransaction")(function* (
       input: WalletEvmTransactionInput
     ) {

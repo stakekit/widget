@@ -128,7 +128,9 @@ answers later still connects, unless the user connected or disconnected a
 wallet meanwhile. Each connector answers `isAuthorized` from its own state: extensions from the injected provider, WalletConnect
 families from `WalletConnectProtocol.sessions(namespace)` (a live, unexpired
 session the widget approved for that namespace, holding the stored account).
-Explicit disconnects leave a marker that stops restoration. Restoring never
+Explicit disconnects, and replacing a wallet with another, leave a marker
+(`<connector id>.disconnected`, and the families' own) that stops restoration
+until the user connects the wallet again. Restoring never
 shows a QR.
 Cosmos connectors restore the chain they last connected on: extensions save it
 in wagmi storage and enable it again without suggesting a chain; WalletConnect
@@ -306,8 +308,12 @@ that take no namespace share theirs with the page and keep them: AppKit
 (`@appkit/*`), TON Connect UI (`ton-connect-ui_*`) and Stellar Wallets Kit
 (`@StellarWalletsKit/*`).
 
-Logout runs `WalletStorageCleanup` once the wallet is disconnected, to its end
-even when the disconnect unmounts the view that asked for it. It deletes the
+Logout never fails. The widget first lets go of its connection and marks the
+wallet disconnected, then tells the wallet, for five seconds at most: a wallet
+or relay that cannot be told is only logged. A non-EVM WalletConnect session
+that stays in the SDK then has no owner, so it is never restored. Next logout
+runs `WalletStorageCleanup`, to its end even when the disconnect unmounts the
+view that asked for it. It deletes the
 entries of each widget WalletConnect client that holds no session, and
 `sk-widget@1//wagmi.recentConnectorId`. The disconnect markers stay, so the
 wallet stays disconnected on the next page load; no other database or key is

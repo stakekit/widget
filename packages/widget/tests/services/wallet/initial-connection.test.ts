@@ -6,6 +6,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   type Config,
   createConfig,
+  type CreateConnectorFn,
   createStorage,
   http,
   injected,
@@ -52,15 +53,23 @@ const makePage = () => {
   };
 };
 
-/** One page load's config, over the extensions by connector id, in order. */
+/**
+ * One page load's config, over the extensions by connector id, in order.
+ * `disconnect` stands in for how every wallet takes a disconnect.
+ */
 const load = (
   extensions: Readonly<Record<string, FakeExtension>>,
-  { storage } = makePage()
+  { storage } = makePage(),
+  disconnect?: () => Promise<void>
 ) =>
   createConfig({
     chains: [mainnet, optimism],
-    connectors: Object.entries(extensions).map(([id, { provider }]) =>
-      injected({ target: { id, name: id, provider } })
+    connectors: Object.entries(extensions).map(
+      ([id, { provider }]): CreateConnectorFn =>
+        (config) => ({
+          ...injected({ target: { id, name: id, provider } })(config),
+          ...(disconnect === undefined ? {} : { disconnect }),
+        })
     ),
     multiInjectedProviderDiscovery: false,
     storage,
@@ -363,5 +372,96 @@ describe("Connecting another wallet", () => {
       yield* settle;
       expect(getConnection(config).status).toBe("disconnected");
     })
+  );
+});
+
+describe("Disconnecting", () => {
+  const extensions = () => ({
+    first: makeFakeExtension({ accounts: [firstAddress] }),
+    second: makeFakeExtension({ accounts: [secondAddress] }),
+  });
+  /** Whether a page load after `page`'s last one restores a wallet. */
+  const reloadedStatus = (page: ReturnType<typeof makePage>) =>
+    Effect.gen(function* () {
+      // Logout forgets the wallet used last.
+      page.entries.delete("wagmi.recentConnectorId");
+      const reloaded = load(extensions(), page);
+      yield* start(reloaded);
+      return getConnection(reloaded).connector?.id;
+    });
+
+  it.effect(
+    "leaves no wallet connected, though the site has two approved",
+    () =>
+      Effect.gen(function* () {
+        const config = load(extensions());
+        yield* start(config);
+        expect(getConnection(config).status).toBe("connected");
+
+        yield* wagmiOperations.disconnect(config);
+
+        expect(getConnection(config).status).toBe("disconnected");
+        expect(config.state.connections.size).toBe(0);
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect("ends the wallets connected before it for the next page load", () =>
+    Effect.gen(function* () {
+      const page = makePage();
+      const config = load(extensions(), page);
+      for (const id of ["first", "second"]) {
+        yield* wagmiOperations.connect(config, {
+          connector: connector(config, id),
+        });
+      }
+
+      yield* wagmiOperations.disconnect(config);
+
+      expect(yield* reloadedStatus(page)).toBeUndefined();
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("ends the connection when the wallet cannot be told", () =>
+    Effect.gen(function* () {
+      const page = makePage();
+      const config = load(extensions(), page, async () => {
+        throw new Error("Relay unreachable");
+      });
+      const first = connector(config, "first");
+      yield* wagmiOperations.connect(config, {
+        connector: connector(config, "second"),
+      });
+      yield* wagmiOperations.connect(config, { connector: first });
+
+      yield* wagmiOperations.disconnect(config);
+
+      expect(getConnection(config).status).toBe("disconnected");
+      expect(yield* reloadedStatus(page)).toBeUndefined();
+
+      // Choosing the wallet again undoes its disconnect.
+      yield* wagmiOperations.connect(config, { connector: first });
+      expect(getConnection(config).address).toBe(firstAddress);
+      expect(yield* reloadedStatus(page)).toBe("first");
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("ends the connection at once when the wallet never answers", () =>
+    Effect.gen(function* () {
+      const config = load(
+        extensions(),
+        makePage(),
+        () => Promise.withResolvers<void>().promise
+      );
+      yield* start(config);
+
+      const disconnecting = yield* wagmiOperations
+        .disconnect(config)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* settle;
+      expect(getConnection(config).status).toBe("disconnected");
+
+      yield* TestClock.adjust("5 seconds");
+      yield* Fiber.join(disconnecting);
+    }).pipe(Effect.scoped)
   );
 });

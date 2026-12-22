@@ -43,7 +43,7 @@ export class DisconnectFromHeader extends Command.Service<DisconnectFromHeader>(
       return () =>
         tracking
           .trackEvent(trackEventDetail("Widget disconnect clicked"))
-          .pipe(Effect.andThen(wallet.logout), Effect.orDie);
+          .pipe(Effect.andThen(wallet.logout));
     })
   );
 }
