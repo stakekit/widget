@@ -181,7 +181,12 @@ type ReviewPreview =
   | Readonly<{ _tag: "Idle" }>
   | Readonly<{ _tag: "Loading" }>
   | Readonly<{ _tag: "Loaded"; action: YieldAction }>
-  | Readonly<{ _tag: "Failed"; failure: PreviewFailure }>;
+  | Readonly<{
+      _tag: "Failed";
+      failure: PreviewFailure;
+      /** The Rich Error Identity of a refusal the API has its own error for. */
+      refusal?: string;
+    }>;
 
 /** Whether Review offers confirmation, retry, or neither. */
 export type ConfirmDecision =
@@ -846,7 +851,14 @@ const reviewStatus = (
     };
   }
   if (preview._tag === "Failed" && preview.failure === "Refused") {
-    return { text: t("review.action_refused"), tone: "danger" };
+    const { refusal } = preview;
+    return {
+      text:
+        refusal === undefined
+          ? t("review.action_refused")
+          : t(`errors.${refusal}.title`),
+      tone: "danger",
+    };
   }
   if (decision._tag === "Rejected") {
     return { text: t("review.preview_invalid"), tone: "danger" };

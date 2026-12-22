@@ -274,29 +274,31 @@ describe("Effect API client", () => {
     );
   }
 
-  it.live("keeps a refused action's own rich error", ({ worker }) =>
-    Effect.gen(function* () {
-      const body = { ...refusal, message: "UnauthorizedError" };
-      worker.use(
-        http.post("https://yield.example.com/v1/actions/enter", () =>
-          HttpResponse.json(body, { status: 403 })
-        )
-      );
-      const { client, richErrors } = yield* createTestClient();
+  it.live(
+    "keeps the own rich error of an action it refuses for good",
+    ({ worker }) =>
+      Effect.gen(function* () {
+        const body = { ...refusal, message: "UnauthorizedError" };
+        worker.use(
+          http.post("https://yield.example.com/v1/actions/enter", () =>
+            HttpResponse.json(body, { status: 403 })
+          )
+        );
+        const { client, richErrors } = yield* createTestClient();
 
-      const error = yield* Effect.flip(
-        client.yieldOperations.previewAction({
-          intent: "enter",
-          command: {
-            address: WalletAddress.make("0xWallet"),
-            yieldId: YieldId.make("ethereum-eth-native-staking"),
-          },
-        })
-      );
+        const error = yield* Effect.flip(
+          client.yieldOperations.previewAction({
+            intent: "enter",
+            command: {
+              address: WalletAddress.make("0xWallet"),
+              yieldId: YieldId.make("ethereum-eth-native-staking"),
+            },
+          })
+        );
 
-      expect(isActionRefused(error)).toBe(false);
-      expect(yield* SubscriptionRef.get(richErrors.current)).toEqual(body);
-    })
+        expect(isActionRefused(error)).toBe(true);
+        expect(yield* SubscriptionRef.get(richErrors.current)).toEqual(body);
+      })
   );
 
   it.live(

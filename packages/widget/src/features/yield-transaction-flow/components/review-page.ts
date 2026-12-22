@@ -68,6 +68,7 @@ import {
   isActionRefused,
   YieldOperations,
 } from "../../../services/api/operations.ts";
+import { actionRefusedRichError } from "../../../services/api/resource-sources.ts";
 import { prepareConfidentialCommand } from "../../../services/zama/confidential-preparation.ts";
 import { ZamaService } from "../../../services/zama/zama-service.ts";
 import {
@@ -163,6 +164,12 @@ const gasCheck = (
     Option.isNone(result.previousSuccess),
 });
 
+const PreviewFailed = Schema.TaggedStruct("Failed", {
+  failure: PreviewFailureSchema,
+  /** The Rich Error Identity of a refusal the API has its own error for. */
+  refusal: Schema.optionalKey(Schema.String),
+});
+
 const ReviewPreviewSchema = Schema.Union([
   Schema.TaggedStruct("Idle", {}),
   Schema.TaggedStruct("Loading", {}),
@@ -170,7 +177,7 @@ const ReviewPreviewSchema = Schema.Union([
     action: Action,
     previewedAt: Schema.DateTimeUtc,
   }),
-  Schema.TaggedStruct("Failed", { failure: PreviewFailureSchema }),
+  PreviewFailed,
 ]);
 
 /** How a preview ended: the executable action, or why there is none. */
@@ -180,7 +187,7 @@ const PreviewOutcome = Schema.Union([
     /** When it was asked for, which its payloads are no older than. */
     previewedAt: Schema.DateTimeUtc,
   }),
-  Schema.TaggedStruct("Failed", { failure: PreviewFailureSchema }),
+  PreviewFailed,
 ]);
 
 /**
@@ -213,7 +220,7 @@ export class PreviewYieldAction extends Command.Service<PreviewYieldAction>()(
       const operations = yield* YieldOperations;
       const zama = yield* ZamaService;
       const failed = (failure: PreviewFailure) =>
-        PreviewOutcome.members[1].make({ failure });
+        PreviewFailed.make({ failure });
       return ({ request, confidential }) =>
         (confidential === null
           ? Effect.succeed(request)
@@ -237,12 +244,17 @@ export class PreviewYieldAction extends Command.Service<PreviewYieldAction>()(
               if (error._tag === "InputValidationError") {
                 return failed("InvalidRequest");
               }
-              return failed(
-                error._tag !== "ConfidentialPreparationError" &&
-                  isActionRefused(error)
-                  ? "Refused"
-                  : "Request"
-              );
+              if (
+                error._tag === "ConfidentialPreparationError" ||
+                !isActionRefused(error)
+              ) {
+                return failed("Request");
+              }
+              const identity = error.richError?.message;
+              return identity === undefined ||
+                identity === actionRefusedRichError.message
+                ? failed("Refused")
+                : PreviewFailed.make({ failure: "Refused", refusal: identity });
             })
           )
         );
@@ -794,7 +806,7 @@ export const ReviewPage = Html.component({
                 action: outcome.action,
                 previewedAt: outcome.previewedAt,
               }
-            : { _tag: "Failed", failure: outcome.failure };
+            : outcome;
         const { confirmation } = $.model;
         return confirmation._tag === "Preparing"
           ? settle({ ...confirmation, preview: fresh })

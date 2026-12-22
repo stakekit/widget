@@ -318,6 +318,18 @@ describe("confidential transaction workflow", () => {
         operation: "action-enter-preview",
       }),
     ],
+    [
+      "the API refused with an error of its own",
+      new ApiRequestError({
+        cause: null,
+        failure: {
+          _tag: "ErrorStatus",
+          body: { message: "UnauthorizedError" },
+          status: 403,
+        },
+        operation: "action-enter-preview",
+      }),
+    ],
   ] as const)("does not retry a preparation %s", ([, failure]) =>
     Effect.gen(function* () {
       let previews = 0;
