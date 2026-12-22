@@ -1,9 +1,20 @@
+import { Predicate } from "effect";
 import { UserRejectedRequestError } from "viem";
 
 import {
   isWalletRejection,
   someWalletError,
 } from "../../wallet-cancellation.ts";
+
+/**
+ * How EVM wallets, and any wallet over WalletConnect, word a decline when they
+ * send another code or none. Other wallets use these words for failures.
+ */
+export const isWordedDecline: Parameters<typeof someWalletError>[1] = ({
+  message,
+}) =>
+  Predicate.isString(message) &&
+  /user (?:rejected|rejects|denied)|request rejected/i.test(message);
 
 /**
  * Turns the way one wallet family words a decline into EIP-1193's rejection,

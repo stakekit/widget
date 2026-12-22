@@ -186,14 +186,19 @@ describe("WalletConnect protocol", () => {
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
-  it.live("reports a rejected proposal as a wallet cancellation", () =>
+  it.live.each([
+    { code: 5000, message: "User rejected." },
+    { code: 5002, message: "User rejected methods." },
+    { code: -32_000, message: "User rejected the request" },
+    { message: "Connection request reset. Please try again." },
+  ])("reports a proposal rejected with %o as a wallet cancellation", (cause) =>
     Effect.gen(function* () {
       const { modal, protocol, signClient } = yield* makeTestWalletConnect();
       const connecting = yield* protocol
         .connect(solanaProposal)
         .pipe(Effect.forkScoped);
       yield* Queue.take(modal.opened);
-      signClient.reject({ code: 5000, message: "User rejected." });
+      signClient.reject(cause);
 
       expect(
         isWalletRejection(yield* Effect.flip(Fiber.join(connecting)))

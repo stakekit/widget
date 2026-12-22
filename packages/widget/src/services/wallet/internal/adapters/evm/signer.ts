@@ -10,6 +10,7 @@ import {
 import type { WalletEvmTransactionInput } from "../../../wallet-transactions.ts";
 import type { WagmiActions } from "../../runtime/wagmi-actions.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
+import { asEvmRejection } from "./decline.ts";
 import {
   decodeUnsignedEvmTransactionJson,
   requireEvmAccount,
@@ -70,7 +71,7 @@ const declined =
   <Failure extends WalletBroadcastError | WalletSigningError>(
     error: Failure
   ): Failure | WalletRequestCancelledError =>
-    isWalletRejection(error.cause)
+    isWalletRejection(asEvmRejection(error.cause))
       ? new WalletRequestCancelledError({ operation })
       : error;
 

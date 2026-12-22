@@ -21,7 +21,6 @@ import {
 } from "../../../src/domain/identity/identifiers.ts";
 import type { WalletNetwork } from "../../../src/domain/wallet/network.ts";
 import { WalletScopeOwnerKey } from "../../../src/domain/wallet/wallet-scope.ts";
-import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
 import { asWidgetConnector } from "../../../src/services/wallet/internal/adapters/wallet-signer.ts";
 import { SolanaPlatform } from "../../../src/services/wallet/internal/platform/solana-platform.ts";
 import {
@@ -492,18 +491,32 @@ describe("wallet service contract", () => {
     })
   );
 
-  it.effect("reports a request the user rejected as cancelled", () =>
+  it.effect.each([
+    [
+      "wagmi wraps the wallet's EIP-1193 rejection",
+      new BaseError("Transaction failed.", {
+        cause: new UserRejectedRequestError(
+          new Error("User denied transaction signature.")
+        ),
+      }),
+    ],
+    [
+      "the wallet sends another code",
+      new BaseError("Transaction failed.", {
+        cause: Object.assign(new Error("User rejected the request"), {
+          code: -32_000,
+        }),
+      }),
+    ],
+    [
+      "the wallet sends no code",
+      new Error("MetaMask Message Signature: User denied message signature."),
+    ],
+  ])("reports a rejected request as cancelled when %s", ([, cause]) =>
     Effect.gen(function* () {
       const core = yield* SubscriptionRef.make<WalletCoreState>({
         connection: connection(),
         connectors: [connector],
-      });
-
-      // Wagmi wraps the wallet's EIP-1193 rejection in its own error.
-      const cause = new BaseError("Transaction failed.", {
-        cause: new UserRejectedRequestError(
-          new Error("User denied transaction signature.")
-        ),
       });
 
       expect(
@@ -527,13 +540,6 @@ describe("wallet service contract", () => {
       }),
     ],
     ["a wallet failure without detail", undefined],
-    [
-      "a host provider's own error",
-      new ExternalProviderError({
-        customMessage: "Request rejected by host policy",
-        message: "Request rejected by host policy",
-      }),
-    ],
   ])("keeps %s a failure", ([, cause]) =>
     Effect.gen(function* () {
       const core = yield* SubscriptionRef.make<WalletCoreState>({

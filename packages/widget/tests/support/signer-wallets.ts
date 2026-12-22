@@ -2,7 +2,6 @@ import type { Adapter as SolanaAdapter } from "@solana/wallet-adapter-base";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { StandardWalletAdapter } from "@solana/wallet-standard-wallet-adapter-base";
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
-import { injected } from "@wagmi/connectors";
 import type { CreateConnectorFn } from "@wagmi/core";
 import bs58 from "bs58";
 import { Effect, type Scope } from "effect";
@@ -24,7 +23,10 @@ import {
   makeExtensionWallet,
 } from "../../src/services/wallet/internal/adapters/cosmos/extension-wallet.ts";
 import { makeCosmosWalletConnectWallet } from "../../src/services/wallet/internal/adapters/cosmos/wallet-connect.ts";
-import { createEvmWallets } from "../../src/services/wallet/internal/adapters/evm/wallets.ts";
+import {
+  createEvmWallets,
+  injectedWallet,
+} from "../../src/services/wallet/internal/adapters/evm/wallets.ts";
 import { externalProviderConnector } from "../../src/services/wallet/internal/adapters/external-provider/index.ts";
 import { ledgerLiveConnector } from "../../src/services/wallet/internal/adapters/ledger/ledger-connector.ts";
 import { safeConnector } from "../../src/services/wallet/internal/adapters/safe/safe-connector.ts";
@@ -89,6 +91,8 @@ export type SignerWallet = Readonly<{
   signed: unknown;
   /** The wallet refuses the next requests with `cause`, as the SDK gives it. */
   decline: (cause: unknown) => void;
+  /** The wallet refuses to connect with `cause`; only where the row tests it. */
+  declineConnect?: (cause: unknown) => void;
   /** The user picks another account in the wallet; returns its address. */
   switchAccount: (() => string) | undefined;
   /** The user disconnects the site in the wallet. */
@@ -197,7 +201,14 @@ const evmWallet = {
   signed: { broadcasted: true, signedTx: evmHash },
 } as const;
 
-export const evmExtension: MakeSignerWallet = Effect.sync(() => {
+/** JSON-RPC's answer; viem tries `wallet_sendTransaction` after some errors. */
+const methodNotFound = (method: string) =>
+  Object.assign(new Error(`The method ${method} does not exist`), {
+    code: -32_601,
+  });
+
+export const evmExtension: MakeSignerWallet = Effect.gen(function* () {
+  const access = makeAnswer();
   const answer = makeAnswer();
   const events = makeEvents();
   const provider = {
@@ -206,6 +217,7 @@ export const evmExtension: MakeSignerWallet = Effect.sync(() => {
     request: async ({ method }: { readonly method: string }) => {
       switch (method) {
         case "eth_requestAccounts":
+          return access.give([evmAccount]);
         case "eth_accounts":
           return [evmAccount];
         case "eth_chainId":
@@ -213,22 +225,19 @@ export const evmExtension: MakeSignerWallet = Effect.sync(() => {
         case "eth_sendTransaction":
           return answer.give(evmHash);
         default:
-          throw Object.assign(new Error(`Unsupported ${method}`), {
-            code: 4200,
-          });
+          throw methodNotFound(method);
       }
     },
   };
+  yield* injectPage({ ethereum: provider });
   return {
     ...evmWallet,
-    connector: injected({
-      target: {
-        id: "extension",
-        name: "Extension",
-        provider: () => provider as never,
-      },
+    connector: onlyConnector({
+      groupName: "Ethereum",
+      wallets: [injectedWallet],
     }),
     decline: answer.decline,
+    declineConnect: access.decline,
     switchAccount: () => {
       events.emit("accountsChanged", [evmOtherAccount]);
       return evmOtherAccount;
@@ -240,13 +249,19 @@ export const evmExtension: MakeSignerWallet = Effect.sync(() => {
 
 export const evmWalletConnect: MakeSignerWallet = Effect.sync(() => {
   const answer = makeAnswer();
-  const provider = makeFakeEvmProvider({ accounts: [evmAccount] });
+  const approval = makeAnswer();
+  const provider = makeFakeEvmProvider({
+    accounts: [evmAccount],
+    approve: () => approval.give(undefined),
+  });
   const request = async ({ method }: { readonly method: string }) => {
     if (method === "eth_sendTransaction") return answer.give(evmHash);
+    if (method === "eth_chainId") return "0x1";
     if (method === "wallet_switchEthereumChain") {
       provider.emit("chainChanged", "0x1");
+      return null;
     }
-    return "0x1";
+    throw methodNotFound(method);
   };
   const wallets = createEvmWallets({
     walletConnectPresentation: {
@@ -262,6 +277,7 @@ export const evmWalletConnect: MakeSignerWallet = Effect.sync(() => {
       wallets: [wallets.walletConnectWallet],
     }),
     decline: answer.decline,
+    declineConnect: approval.decline,
     switchAccount: () => {
       provider.emit("accountsChanged", [evmOtherAccount]);
       return evmOtherAccount;

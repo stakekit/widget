@@ -82,8 +82,8 @@ describe("external-provider wallet signer", () => {
         sendTransaction: () =>
           Effect.fail(
             new ExternalProviderError({
-              customMessage: "Open your host wallet",
-              message: "Open your host wallet",
+              customMessage: "Request rejected by host policy",
+              message: "Request rejected by host policy",
             })
           ),
       };
@@ -98,7 +98,7 @@ describe("external-provider wallet signer", () => {
 
       expect(failure._tag).toBe("WalletBroadcastError");
       if (failure._tag === "WalletBroadcastError") {
-        expect(failure.customMessage).toBe("Open your host wallet");
+        expect(failure.customMessage).toBe("Request rejected by host policy");
       }
     })
   );
