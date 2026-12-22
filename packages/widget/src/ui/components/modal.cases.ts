@@ -165,6 +165,7 @@ const withSelect: PopupSample = (h, { open, nestedOpen, value }) =>
           PopupCaseMessage.ChangedNestedOpen({ open: next }),
         onValueChange: (next) => PopupCaseMessage.Picked({ value: next }),
         label: "Network",
+        closeLabel: "Close the list",
         testId: "network",
       }),
     },

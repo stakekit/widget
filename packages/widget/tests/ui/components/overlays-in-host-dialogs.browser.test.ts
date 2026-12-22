@@ -62,6 +62,56 @@ const listShown = (shadow: ShadowRoot) =>
 const dialogOf = (shadow: ShadowRoot) =>
   shadow.querySelector<HTMLElement>('[role="dialog"]');
 
+/**
+ * A host's native layer around the Widget's mount, which the browser itself
+ * closes on Escape, removed with the test.
+ */
+const openNativeHost = (kind: "modal dialog" | "auto popover") =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const mount = document.createElement("div");
+      if (kind === "modal dialog") {
+        const dialog = document.createElement("dialog");
+        dialog.append(mount);
+        document.body.append(dialog);
+        dialog.showModal();
+        return { host: dialog, mount, isOpen: () => dialog.open };
+      }
+      const popover = document.createElement("div");
+      popover.popover = "auto";
+      popover.append(mount);
+      document.body.append(popover);
+      popover.showPopover();
+      return {
+        host: popover,
+        mount,
+        isOpen: () => popover.matches(":popover-open"),
+      };
+    }),
+    ({ host }) => Effect.sync(() => host.remove())
+  );
+
+describe.each(["modal dialog", "auto popover"] as const)(
+  "Popups inside a host's native %s",
+  (kind) => {
+    it.live("closes a Select, then the host on Escape", () =>
+      Effect.gen(function* () {
+        const { mount, isOpen } = yield* openNativeHost(kind);
+        const { shadow } = yield* mountOverlayCase(SelectCases.chosen, mount);
+
+        yield* step(() => userEvent.click(byTestId(shadow, "network")));
+        yield* step(() => expect.poll(() => listShown(shadow)).toBe(true));
+        yield* step(() => userEvent.keyboard("{Escape}"));
+        yield* step(() => expect.poll(() => listShown(shadow)).toBe(false));
+        expect(isOpen()).toBe(true);
+
+        yield* step(() => userEvent.keyboard("{Escape}"));
+        yield* step(() => expect.poll(isOpen).toBe(false));
+      })
+    );
+  }
+);
+
 describe.each(hostDialogLibraries)(
   "Popups inside a host %s dialog",
   (library) => {

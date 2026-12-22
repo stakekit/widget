@@ -28,7 +28,10 @@ export const AvatarCases = sampleCases("Avatar", {
       Avatar(h, { label: "Lido Staked Ether" }),
       Avatar(h, { label: "0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984" }),
       Avatar(h, { label: "Kiln", shape: "square" }),
-      Avatar(h, { label: "Lido", size: "xs", key: "xs" })
+      Avatar(h, { label: "Lido", size: "xs", key: "xs" }),
+      // Letters past the basic plane, each two UTF-16 units long.
+      Avatar(h, { label: "𝗦take 𝗙ish" }),
+      Avatar(h, { label: "𝗦take", size: "xs" })
     ),
   sizes: (h) =>
     Stack(h, { direction: "row", gap: 8, align: "end", wrap: true }).children(

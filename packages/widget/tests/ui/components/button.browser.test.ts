@@ -63,7 +63,7 @@ describe("Button", () => {
       Effect.gen(function* () {
         const root = yield* mountCase(ButtonCases.loading);
         const button = byRole(root, "button", "Stake");
-        expect(button.matches(":disabled")).toBe(true);
+        expect(button.getAttribute("aria-disabled")).toBe("true");
         expect(button.getAttribute("aria-busy")).toBe("true");
         const width = button.getBoundingClientRect().width;
         const sample = (milliseconds: number) => {
@@ -83,6 +83,32 @@ describe("Button", () => {
         expect(button.getBoundingClientRect().width).toBe(width);
         expect(byRole(root, "button", "Stake")).toBe(button);
       })
+  );
+
+  it.effect("keeps focus while busy, sending nothing until it is done", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(ButtonCases.saving);
+      const button = byRole(root, "button", "Stake");
+      button.focus();
+      yield* Effect.promise(() => userEvent.keyboard("{Enter}"));
+      yield* Effect.promise(() =>
+        expect.poll(() => button.getAttribute("aria-busy")).toBe("true")
+      );
+      expect(button.matches(":focus")).toBe(true);
+      yield* Effect.promise(() => userEvent.keyboard("{Enter}"));
+      yield* Effect.promise(() => userEvent.keyboard(" "));
+      expect(pressedText(root)).toBe("Pressed 1 times");
+
+      byRole(root, "button", "Finish").click();
+      yield* Effect.promise(() =>
+        expect.poll(() => button.getAttribute("aria-busy")).toBeNull()
+      );
+      expect(button.matches(":focus")).toBe(true);
+      yield* Effect.promise(() => userEvent.keyboard("{Enter}"));
+      yield* Effect.promise(() =>
+        expect.poll(() => pressedText(root)).toBe("Pressed 3 times")
+      );
+    })
   );
 
   it.effect("leaves the tab order while disabled", () =>

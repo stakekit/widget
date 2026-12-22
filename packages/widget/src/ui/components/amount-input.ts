@@ -271,8 +271,11 @@ const AmountEditor = Html.component({
           ? $.evolve({ refusedPaste: true, composed: null })
           : $.model;
       }
+      // An IME commits as the field is left, and its edit arrives after the
+      // blur: it changes the amount, and the field shows its owner's value.
+      const focused = $.model.draft !== null;
       const updated = $.evolve({
-        draft: { text: next.text, separators },
+        draft: focused ? { text: next.text, separators } : null,
         refusedPaste: false,
         composed:
           edit._tag === "Typed" && edit.composition !== undefined
@@ -280,7 +283,9 @@ const AmountEditor = Html.component({
             : null,
       }).emit(AmountInputEvents.Changed({ value: next.value }));
       // No rewrite: keep the native selection and avoid a command per key.
-      if (edit._tag === "Typed" && next.text === edit.value) return updated;
+      if (!focused || (edit._tag === "Typed" && next.text === edit.value)) {
+        return updated;
+      }
       return updated.run(
         HtmlCommand.select(
           AmountField,

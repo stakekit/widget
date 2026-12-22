@@ -169,6 +169,11 @@ export type SelectSheetOptions<M> = OptionsOrGroups<M> &
           clearLabel: string;
           /** A control at the end of the field's row, such as a sort `Select`. */
           action?: View.Content<M>;
+          /**
+           * Names the options' order when `action` sets it: a new one shows
+           * from the top, as a new query does.
+           */
+          order?: string;
         }>
       | undefined;
     /**
@@ -591,8 +596,15 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
           estimateSize: condensed
             ? Number.parseFloat(listRowHeight.condensed)
             : 64,
-          activeIndex:
+          // It opens on the current choice, then follows the keys alone, so
+          // a pointer changing the choices leaves the list where it is.
+          initialIndex:
             selectSheet.active === -1 ? undefined : selectSheet.active,
+          activeIndex:
+            selectSheet.moved && selectSheet.active !== -1
+              ? selectSheet.active
+              : undefined,
+          resultsKey: `${search?.order ?? ""}:${query}`,
           listId,
           hasMore,
           loadingMore,

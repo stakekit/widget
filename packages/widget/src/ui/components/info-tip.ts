@@ -84,9 +84,10 @@ export const InfoTip = <M>(
         })
           .attr("aria-describedby", open ? contentId : undefined)
           // Only keyboard focus opens it. A press focuses without
-          // `:focus-visible` and opens it with its click.
+          // `:focus-visible` and opens it with its click. A closing tip
+          // returns the focus it held here, which must not open it again.
           .on("focus", ({ focusVisible }: Html.FocusPayload) =>
-            focusVisible && !open ? onOpenChange(true) : undefined
+            focusVisible && !popover.mounted ? onOpenChange(true) : undefined
           ),
         popover.portal(h.div)?.children(
           popover

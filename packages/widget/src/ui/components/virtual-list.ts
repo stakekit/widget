@@ -2,7 +2,11 @@ import * as stylex from "@stylexjs/stylex";
 import { Effect, Equal, Queue, Schema, Stream } from "effect";
 import { Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { VirtualList as KitVirtualList, VirtualListProps } from "effect/ui/kit";
+import {
+  VirtualList as KitVirtualList,
+  VirtualListProps,
+  VirtualListScrollTo,
+} from "effect/ui/kit";
 
 import { scrollStyles } from "../primitives/scroll.ts";
 import { Stack } from "../primitives/stack.ts";
@@ -197,6 +201,25 @@ const PlaceRowActions = Mount.makeStream(
     )
 );
 
+/** The pinned group title's height, which covers the rows under it. */
+const MeasurePinnedTitle = Mount.makeStream(
+  "MeasurePinnedTitle",
+  {},
+  (title: HTMLElement) =>
+    Stream.callback<number>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const resizes = new ResizeObserver(() =>
+            Queue.offerUnsafe(queue, title.offsetHeight)
+          );
+          resizes.observe(title);
+          return resizes;
+        }),
+        (resizes) => Effect.sync(() => resizes.disconnect())
+      )
+    )
+);
+
 export type VirtualListOptions<M, T> = ItemsOrGroups<M, T> &
   ListOrListbox<M, T> &
   Readonly<{
@@ -220,18 +243,34 @@ export type VirtualListOptions<M, T> = ItemsOrGroups<M, T> &
      */
     grow?: boolean;
     /**
-     * The item, by the same index as `renderItem`, kept scrolled into view,
-     * such as the one arrow keys select.
+     * The item, by the same index as `renderItem`, scrolled into view each
+     * time another one becomes it, such as the one arrow keys select.
      */
     activeIndex?: number | undefined;
+    /**
+     * The item in view as the list mounts, such as the current choice; unset,
+     * the active one. A later change scrolls nothing.
+     */
+    initialIndex?: number | undefined;
+    /**
+     * Names the result set the items are, such as the query they match: a
+     * new one shows from its top. Otherwise the rows in view stay in place
+     * as others come and go.
+     */
+    resultsKey?: string;
 
     /** The list element's id, for the control that owns it. */
     listId?: string;
     /**
-     * Sent when the last row comes into view while `hasMore` is set and no
-     * page is loading.
+     * Sent when the last row is in view while `hasMore` is set and no page
+     * is loading: as it scrolls into view, and again as loading ends with it
+     * still there.
      */
     onEndReached?: M | undefined;
+    /**
+     * Whether the next page may be asked for. Unset it once a page fails to
+     * load, or the list asks for that page again and again.
+     */
     hasMore?: boolean;
     /** Shows a spinner under the rows and holds `onEndReached`. */
     loadingMore?: boolean;
@@ -320,14 +359,39 @@ const PositionMessage = UiSchema.TaggedEnum({
     scrolling: Schema.Boolean,
   },
   PlacedActions: { places: RowActionPlaces },
+  MeasuredPinnedTitle: { height: Schema.Number },
+  ChangedList: {
+    /** Another result set shows. */
+    replaced: Schema.Boolean,
+    /** Another row is the active one. */
+    activated: Schema.Boolean,
+    /** The end may ask for more again, such as once a page loaded. */
+    reopened: Schema.Boolean,
+  },
 });
 
 const PositionEvents = UiSchema.TaggedEnum({ EndReached: {} });
 
 /**
+ * Whether the last row is in view with no scroll going on: a scroll to the
+ * end asks for more once, as it comes to rest.
+ */
+const restsAtEnd = (rows: number, last: number, scrolling: boolean) =>
+  !scrolling && rows > 0 && last >= rows - 1;
+
+/**
+ * Brings the row with `key` into view by its nearest edge, its top clear of
+ * `covered` pixels at the list's top.
+ */
+const nearest = (key: string, covered: number): VirtualListScrollTo => ({
+  target: { _tag: "Key", key, offset: -covered },
+  align: "nearest",
+});
+
+/**
  * The kit list with the first row in view, whose group's title is pinned
- * over the rows, and where each row's actions draw. Headless:
- * `VirtualList` draws it.
+ * over the rows, where the list was last asked to scroll, and where each
+ * row's actions draw. Headless: `VirtualList` draws it.
  */
 const VirtualListPosition = Html.component({
   name: "VirtualListPosition",
@@ -335,32 +399,80 @@ const VirtualListPosition = Html.component({
     list: VirtualListProps,
     /** How many rows the list has. */
     rows: Schema.Number,
-    /** Whether the last row coming into view asks for more. */
+    /** Whether the last row in view asks for more. */
     endable: Schema.Boolean,
+    /** Where the list opens; null at its top. */
+    opensAt: Schema.NullOr(VirtualListScrollTo),
+    /** The row to keep in view, by its key. */
+    activeKey: Schema.NullOr(Schema.String),
+    resultsKey: Schema.String,
   }),
   model: Schema.Struct({
     first: Schema.NullOr(Schema.Number),
     firstOffset: Schema.Number,
+    last: Schema.Number,
+    scrolling: Schema.Boolean,
+    /** How much of the top the pinned title covers; 0 until one shows. */
+    pinnedHeight: Schema.Number,
+    scrollTo: Schema.NullOr(VirtualListScrollTo),
     actionPlaces: RowActionPlaces,
   }),
   message: PositionMessage,
   events: PositionEvents,
 }).make({
-  init: () => ({ first: null, firstOffset: 0, actionPlaces: [] }),
+  init: ($) => ({
+    first: null,
+    firstOffset: 0,
+    last: -1,
+    scrolling: false,
+    pinnedHeight: 0,
+    scrollTo: $.props.opensAt,
+    actionPlaces: [],
+  }),
+  onPropsChange: (props, previous) => {
+    const replaced = props.resultsKey !== previous.resultsKey;
+    const activated =
+      props.activeKey !== null && props.activeKey !== previous.activeKey;
+    const reopened = props.endable && !previous.endable;
+    return replaced || activated || reopened
+      ? PositionMessage.ChangedList({ replaced, activated, reopened })
+      : undefined;
+  },
   update: {
-    Scrolled: ($, { first, firstOffset, last, scrolling }) =>
-      // Once a scroll to the end comes to rest, so one scroll asks once.
-      $.props.endable &&
-      !scrolling &&
-      $.props.rows > 0 &&
-      last >= $.props.rows - 1
-        ? $.evolve({ first, firstOffset }).emit(PositionEvents.EndReached())
-        : $.evolve({ first, firstOffset }),
+    Scrolled: ($, { first, firstOffset, last, scrolling }) => {
+      const next = $.evolve({ first, firstOffset, last, scrolling });
+      return $.props.endable && restsAtEnd($.props.rows, last, scrolling)
+        ? next.emit(PositionEvents.EndReached())
+        : next;
+    },
     PlacedActions: ($, { places }) => $.evolve({ actionPlaces: places }),
+    MeasuredPinnedTitle: ($, { height }) => $.evolve({ pinnedHeight: height }),
+    ChangedList: ($, { replaced, activated, reopened }) => {
+      const { activeKey, list, resultsKey, rows } = $.props;
+      const { first, last, pinnedHeight, scrolling } = $.model;
+      const requested = (): VirtualListScrollTo | null => {
+        if (replaced) {
+          return { target: { _tag: "Offset", offset: 0 }, id: resultsKey };
+        }
+        if (!activated || activeKey === null) return $.model.scrollTo;
+        // A row nearer the top comes in from above, under the pinned title.
+        const covered =
+          first !== null &&
+          (list.keys?.indexOf(activeKey) ?? -1) * 2 < first + last;
+        return nearest(activeKey, covered ? pinnedHeight : 0);
+      };
+      const next = $.evolve({ scrollTo: requested() });
+      return reopened && restsAtEnd(rows, last, scrolling)
+        ? next.emit(PositionEvents.EndReached())
+        : next;
+    },
   },
   parts: (p, model) =>
     p.child(KitVirtualList, {
-      props: p.props.list,
+      props: {
+        ...p.props.list,
+        ...(model.scrollTo === null ? {} : { scrollTo: model.scrollTo }),
+      },
       onEmit: {
         Scrolled: ({ first, firstOffset, last, scrolling }) =>
           PositionMessage.Scrolled({ first, firstOffset, last, scrolling }),
@@ -376,6 +488,16 @@ const VirtualListPosition = Html.component({
           b.onMount(
             PlaceRowActions().pipe(
               Mount.map((places) => PositionMessage.PlacedActions({ places }))
+            )
+          )
+        ),
+        /** The pinned title, measured so rows scroll clear of it. */
+        pinnedTitle: p.part("div", (b) =>
+          b.onMount(
+            MeasurePinnedTitle().pipe(
+              Mount.map((height) =>
+                PositionMessage.MeasuredPinnedTitle({ height })
+              )
             )
           )
         ),
@@ -404,6 +526,8 @@ export const VirtualList = <M, T>(
     maxHeight,
     grow = false,
     activeIndex,
+    initialIndex = activeIndex,
+    resultsKey = "",
     restore,
     listId,
     onEndReached,
@@ -420,17 +544,25 @@ export const VirtualList = <M, T>(
   const headers = rows.flatMap((row, index) =>
     row.kind === "header" ? [index] : []
   );
-  const activeRow =
-    activeIndex === undefined
-      ? -1
-      : rows.findIndex(
-          (row) => row.kind === "item" && row.index === activeIndex
-        );
+  const itemCount = rows.length - headers.length;
+  const keyAt = (index: number | undefined) =>
+    index === undefined
+      ? null
+      : (rows.find((row) => row.kind === "item" && row.index === index)?.key ??
+        null);
+  const opensAt = (): VirtualListScrollTo | null => {
+    if (restore) return { target: { _tag: "Key", ...restore } };
+    const initialKey = keyAt(initialIndex);
+    return initialKey === null ? null : nearest(initialKey, 0);
+  };
   return VirtualListPosition(h, {
     ...(key === undefined ? {} : { key }),
     props: {
       rows: rows.length,
       endable: onEndReached !== undefined && hasMore && !loadingMore,
+      opensAt: opensAt(),
+      activeKey: keyAt(activeIndex),
+      resultsKey,
       list: {
         keys,
         itemSize: estimateSize,
@@ -438,16 +570,6 @@ export const VirtualList = <M, T>(
         // While more may load, the set's size is unknown.
         ...(hasMore ? { setSize: -1 } : {}),
         ...(restore === undefined ? {} : { trackScroll: true }),
-        ...(restore
-          ? { scrollTo: { target: { _tag: "Key", ...restore } } }
-          : {}),
-        ...(activeRow >= 0 && {
-          scrollTo: {
-            target: { _tag: "Index", index: activeRow },
-            align: "nearest",
-            id: activeRow,
-          },
-        }),
         ...(listbox ? { scrollContainer: "nearest" } : {}),
       },
     },
@@ -501,7 +623,16 @@ export const VirtualList = <M, T>(
             if (row === undefined) return null;
             if (row.kind === "item" && options.listRole === "listbox") {
               return list.item({
-                element: options.renderOption(row.item, row.index).key(row.key),
+                element: options
+                  .renderOption(row.item, row.index)
+                  .key(row.key)
+                  // Over the kit's own, which count the titles too.
+                  .forward((option) =>
+                    option.attrs({
+                      "aria-posinset": String(row.index + 1),
+                      "aria-setsize": String(hasMore ? -1 : itemCount),
+                    })
+                  ),
                 index: rowIndex,
               });
             }
@@ -563,8 +694,10 @@ export const VirtualList = <M, T>(
               .attr("aria-hidden", "true")
               .pipe(sx(styles.pinned))
               .children(
-                h.div
-                  .pipe(sx([styles.header, styles.pinnedTitle]))
+                list
+                  .pinnedTitle(
+                    h.div.pipe(sx([styles.header, styles.pinnedTitle]))
+                  )
                   .children(groupHeader(h, pinnedRow.group, "pinned"))
               )
           : null;
