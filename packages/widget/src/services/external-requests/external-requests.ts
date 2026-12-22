@@ -6,7 +6,6 @@ import {
   Layer,
   Option,
   PubSub,
-  Queue,
   Ref,
   Stream,
   SubscriptionRef,
@@ -110,8 +109,10 @@ const makeExternalRequests = Effect.gen(function* () {
       WidgetDomainEvents,
       PageVisibility,
     ]);
-  const wake = yield* Queue.dropping<void>(1);
-  const refresh = Queue.offer(wake, undefined).pipe(Effect.asVoid);
+  // Each reader subscribes for itself: a wake is for all of them, and one that
+  // comes during a read waits for its end.
+  const wakes = yield* PubSub.sliding<void>(1);
+  const refresh = PubSub.publish(wakes, undefined).pipe(Effect.asVoid);
   const waitingUntil = yield* Ref.make<DateTime.Utc | null>(null);
   const readings = yield* SubscriptionRef.make<Reading | null>(null);
   yield* Effect.addFinalizer(() => PubSub.shutdown(readings.pubsub));
@@ -131,12 +132,15 @@ const makeExternalRequests = Effect.gen(function* () {
   );
 
   // On a hidden page only a wake reads again: the page showing, or a command.
-  const wakeWithin = (interval: Duration.Duration) =>
-    Queue.take(wake).pipe(
+  const wakeWithin = (
+    wake: PubSub.Subscription<void>,
+    interval: Duration.Duration
+  ) =>
+    PubSub.take(wake).pipe(
       Effect.timeoutOption(interval),
       Effect.filterOrElse(
         (woken) => Option.isSome(woken) || visibility.get(),
-        () => Effect.asSome(Queue.take(wake))
+        () => Effect.asSome(PubSub.take(wake))
       )
     );
   /** How long until the next read: sooner at the start of a wait. */
@@ -149,7 +153,8 @@ const makeExternalRequests = Effect.gen(function* () {
   });
 
   /** Reads one observer's requests from nothing, for as long as it is current. */
-  const poll = (observer: Observer): Stream.Stream<Reading> => {
+  const poll = Effect.fnUntraced(function* (observer: Observer) {
+    const wake = yield* PubSub.subscribe(wakes);
     const { owner, host } = observer;
     const provider = new ExternalProvider({ current: host });
     // The wallet is mutable outside Effect. Check identity at the write boundary;
@@ -165,7 +170,8 @@ const makeExternalRequests = Effect.gen(function* () {
     let delay: Duration.Duration | null = null;
     let emptyReads = 0;
     const read = Effect.gen(function* () {
-      const woken = delay === null ? Option.none() : yield* wakeWithin(delay);
+      const woken =
+        delay === null ? Option.none() : yield* wakeWithin(wake, delay);
       const forced = Option.isSome(woken);
       const now = yield* DateTime.now;
       const interval = yield* readInterval;
@@ -250,20 +256,20 @@ const makeExternalRequests = Effect.gen(function* () {
     return Stream.concat(
       Stream.succeed(null),
       Stream.fromEffectRepeat(read)
-    ).pipe(Stream.map((snapshot) => ({ observer, snapshot })));
-  };
+    ).pipe(Stream.map((snapshot): Reading => ({ observer, snapshot })));
+  });
 
   yield* Effect.acquireRelease(
     Effect.sync(() =>
       visibility.subscribe((visible) => {
-        if (visible) Queue.offerUnsafe(wake, undefined);
+        if (visible) PubSub.publishUnsafe(wakes, undefined);
       })
     ),
     (unsubscribe) => Effect.sync(unsubscribe)
   );
   yield* observers.pipe(
     Stream.switchMap((observer) =>
-      observer ? poll(observer) : Stream.succeed(null)
+      observer ? Stream.unwrap(poll(observer)) : Stream.succeed(null)
     ),
     Stream.runForEach((reading) => SubscriptionRef.set(readings, reading)),
     Effect.forkScoped
@@ -293,16 +299,21 @@ const makeExternalRequests = Effect.gen(function* () {
       );
     // No host wallet tells of its requests here: another device, or the host
     // itself, reports the outcome to Yield.
-    const unobserved = Stream.concat(
-      Stream.fromEffect(
-        onProgress({ approved: false }).pipe(Effect.andThen(readReceipt))
-      ),
-      Stream.fromEffectRepeat(
-        readInterval.pipe(
-          Effect.flatMap(wakeWithin),
-          Effect.andThen(readReceipt)
+    const unobserved = PubSub.subscribe(wakes).pipe(
+      Effect.map((wake) =>
+        Stream.concat(
+          Stream.fromEffect(
+            onProgress({ approved: false }).pipe(Effect.andThen(readReceipt))
+          ),
+          Stream.fromEffectRepeat(
+            readInterval.pipe(
+              Effect.flatMap((interval) => wakeWithin(wake, interval)),
+              Effect.andThen(readReceipt)
+            )
+          )
         )
-      )
+      ),
+      Stream.unwrap
     );
     const receiptAfter = Effect.fnUntraced(function* (reading: Reading) {
       const origin = yield* current;
