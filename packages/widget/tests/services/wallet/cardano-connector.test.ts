@@ -8,13 +8,17 @@ import {
   vi,
 } from "@effect/vitest";
 import type { Connector } from "@wagmi/core";
-import { Effect, Result, Schema } from "effect";
+import { getConnection } from "@wagmi/core/actions";
+import { Effect, Fiber, Result, Schema } from "effect";
 
 import { InitParams } from "../../../src/services/config/init-params.ts";
 import { toBech32Address } from "../../../src/services/wallet/internal/adapters/cardano/address.ts";
 import { getCardanoConnectors } from "../../../src/services/wallet/internal/adapters/cardano/cardano-connector.ts";
 import { StellarWalletsKitPlatform } from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
-import { WagmiOperations } from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
+import {
+  WagmiOperations,
+  wagmiOperations,
+} from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
 import { WalletConnectPresentationPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
 import { WalletConnectProtocolPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
 import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
@@ -667,6 +671,36 @@ describe("Cardano wallet restoration", () => {
     })
   );
 
+  it.effect("restores Lace, whose isEnabled is false on every new page", () =>
+    Effect.gen(function* () {
+      const storage = makeStorage();
+      inject("lace", "Lace");
+      const lace = descriptors().byId("lace");
+      injected.lace = { ...injected.lace!, isEnabled: async () => false };
+      const reloaded = () => makeConnector(lace, { storage });
+      const authorized = () => Effect.promise(() => reloaded().isAuthorized());
+      expect(yield* authorized()).toBe(false);
+      yield* Effect.promise(() => reloaded().connect());
+
+      expect(yield* authorized()).toBe(true);
+      expect(
+        (yield* Effect.promise(() =>
+          reloaded().connect({ isReconnecting: true })
+        )).accounts
+      ).toHaveLength(1);
+
+      // The user removed the site from Lace, and declines what it asks then.
+      injected.lace = {
+        ...injected.lace,
+        enable: () => Promise.reject({ code: -3, info: "user canceled" }),
+      };
+      yield* Effect.promise(() =>
+        expect(reloaded().connect({ isReconnecting: true })).rejects.toThrow()
+      );
+      expect(yield* authorized()).toBe(false);
+    })
+  );
+
   it.effect("does not restore a wallet the user disconnected", () =>
     Effect.gen(function* () {
       const storage = makeStorage();
@@ -747,7 +781,7 @@ describe("late Cardano wallets", () => {
         validator: null,
         yieldId: null,
       });
-      const { wagmiConfig } = yield* buildWagmiConfig(
+      return yield* buildWagmiConfig(
         {
           chainIconMapping: undefined,
           disableInjectedProviderDiscovery: true,
@@ -774,14 +808,29 @@ describe("late Cardano wallets", () => {
         }),
         stubWalletModal()
       );
-      return wagmiConfig;
     }).pipe(Effect.provide(WagmiOperations.layer));
+
+  /** What an earlier page stored, until the test ends. */
+  const storeForTest = (
+    storage: TestStorage,
+    stored: Readonly<Record<string, unknown>>
+  ) =>
+    Effect.acquireRelease(
+      Effect.promise(async () => {
+        for (const [key, value] of Object.entries(stored))
+          await storage.setItem(key, value);
+      }),
+      () =>
+        Effect.promise(async () => {
+          for (const key of Object.keys(stored)) await storage.removeItem(key);
+        })
+    );
 
   it.live("lists a wallet injected while the page loads", () =>
     Effect.gen(function* () {
       const page = yield* loadingPage;
       // The page is still loading, and that holds up no wallet listed now.
-      const config = yield* buildConfig(["hidden"]);
+      const { wagmiConfig: config } = yield* buildConfig(["hidden"]);
       const ids = () => config.connectors.map(({ id }) => id);
       const before = ids();
       expect(before).toContain("eternl");
@@ -795,6 +844,51 @@ describe("late Cardano wallets", () => {
       yield* Effect.promise(() =>
         vi.waitFor(() => expect(ids()).toEqual([...before, "begin"]))
       );
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("restores the last wallet when it is listed late", () =>
+    Effect.gen(function* () {
+      const page = yield* loadingPage;
+      // The site may use this wallet too, but it is not the one used last.
+      inject("eternl", "Eternl");
+      const { lateListing, wagmiConfig } = yield* buildConfig([]);
+      yield* storeForTest(wagmiConfig.storage! as never, {
+        recentConnectorId: "begin",
+        "cardano.connected.begin": true,
+        "cardano.connected.eternl": true,
+      });
+      const restoring = yield* wagmiOperations
+        .restore(wagmiConfig, lateListing)
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Effect.sleep("20 millis");
+      expect(getConnection(wagmiConfig).status).toBe("disconnected");
+
+      inject("begin", "Begin");
+      page.complete();
+
+      expect(yield* Fiber.join(restoring)).toMatchObject({ connected: true });
+      expect(getConnection(wagmiConfig).connector?.id).toBe("begin");
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("does not wait for a missing last wallet of another family", () =>
+    Effect.gen(function* () {
+      yield* loadingPage;
+      inject("eternl", "Eternl");
+      const { lateListing, wagmiConfig } = yield* buildConfig([]);
+      yield* storeForTest(wagmiConfig.storage! as never, {
+        recentConnectorId: "rabby",
+        "cardano.connected.eternl": true,
+      });
+
+      // The page never finishes loading.
+      expect(
+        yield* wagmiOperations
+          .restore(wagmiConfig, lateListing)
+          .pipe(Effect.timeout("2 seconds"))
+      ).toMatchObject({ connected: true });
+      expect(getConnection(wagmiConfig).connector?.id).toBe("eternl");
     }).pipe(Effect.scoped)
   );
 });

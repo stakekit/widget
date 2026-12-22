@@ -39,7 +39,7 @@ describe("solana connector", () => {
   it.effect.each([
     ["words", "sent"],
     ["a shorter signature", Buffer.alloc(63, 7).toString("base64")],
-  ])("reports %s for a sent transaction as a failure, not a hash", ([, sent]) =>
+  ])("reports %s for a sent transaction as an unknown outcome", ([, sent]) =>
     Effect.gen(function* () {
       const { publicKey } = Keypair.fromSeed(solanaPayerSeed);
       const signer = makeSolanaSigner({
@@ -60,7 +60,7 @@ describe("solana connector", () => {
         } as never) ?? Effect.die("Solana signs no transactions")
       );
 
-      expect(failure).toMatchObject({ _tag: "WalletBroadcastError" });
+      expect(failure).toMatchObject({ _tag: "WalletOutcomeUnknownError" });
     })
   );
 

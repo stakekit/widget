@@ -58,6 +58,7 @@ import {
   TransactionWorkflowService,
 } from "../../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import {
+  WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
   WalletRequestCancelledError,
   WalletSigningError,
@@ -3397,6 +3398,64 @@ describe("a Solana step, whose payload does not date itself", () => {
     })
   );
 
+  it.effect(
+    "is still checked two minutes after its preview expired, as one signed last may land that late",
+    () =>
+      Effect.gen(function* () {
+        const answer = yield* Deferred.make<void>();
+        const submit = vi.fn(() =>
+          Effect.fail(
+            new ApiRequestError({
+              cause: new Error("response lost"),
+              failure: { _tag: "Unreachable" },
+              operation: "submit",
+            })
+          )
+        );
+        const flow = yield* start({
+          wallet: {
+            signTransaction: () =>
+              Deferred.await(answer).pipe(
+                Effect.as({ broadcasted: false, signedTx: signedPayload })
+              ),
+          },
+          yieldOperations: {
+            getTransactionStatus: () =>
+              Effect.succeed({
+                explorerUrl: null,
+                external: null,
+                hash: null,
+                status: "SIGNED",
+              }),
+            submitSignedTransaction: submit,
+          },
+        });
+        yield* Effect.repeat(Effect.yieldNow, { times: 40 });
+        yield* TestClock.adjust("59 seconds");
+        yield* Deferred.succeed(answer, undefined);
+        yield* flow.next;
+
+        for (const wait of ["2 seconds", "119 seconds"] as const) {
+          yield* TestClock.adjust(wait);
+          yield* flow.retry;
+          expect(yield* flow.next).toMatchObject({
+            failure: { _tag: "OutcomeUnknown" },
+            leaveGuarded: true,
+            retryable: true,
+          });
+        }
+        yield* TestClock.adjust("1 second");
+        yield* flow.retry;
+        expect(yield* flow.next).toMatchObject({
+          failure: { _tag: "SubmissionExpired" },
+          leaveGuarded: false,
+          retryable: false,
+          sent: true,
+        });
+        expect(submit).toHaveBeenCalledOnce();
+      })
+  );
+
   it.effect("is not signed after a first step that outlasted the preview", () =>
     Effect.gen(function* () {
       const first = step({ id: "first" as never, stepIndex: 0 });
@@ -3630,6 +3689,67 @@ describe("a Solana step, whose payload does not date itself", () => {
       })
     );
   });
+});
+
+describe("a transaction the wallet may have sent without answering", () => {
+  it.effect("is never asked for again, by Retry or another Execution", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      const signTransaction = vi.fn(() =>
+        Deferred.await(answer).pipe(
+          Effect.andThen(
+            Effect.fail(new WalletOutcomeUnknownError({ cause: null }))
+          )
+        )
+      );
+      const kit = yield* makeTransactionWorkflowTestKit(
+        makeCapabilities({ wallet: { signTransaction } })
+      );
+      const services = yield* Layer.build(kit.layer);
+      const ended = Effect.gen(function* () {
+        const machine = yield* TransactionWorkflowService.use(({ make }) =>
+          make(
+            new YieldTransactionWorkflowInput({
+              actionMeta,
+              transactions: [
+                yieldTransaction("unanswered", {
+                  // The test clock starts at the epoch.
+                  expiresAt: DateTime.makeUnsafe(60_000),
+                }),
+              ],
+              walletScope: yieldWalletScope,
+              yieldId,
+            })
+          )
+        );
+        const failed = machine.states.pipe(
+          Stream.filter(({ _tag }) => _tag === "SignFailed"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          Effect.map(projectTransactionExecution)
+        );
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        yield* TestClock.adjust("2 minutes");
+        yield* Deferred.succeed(answer, undefined);
+        const execution = yield* failed;
+        yield* machine.dispatch({ _tag: "Retry" });
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        return execution;
+      }).pipe(Effect.scoped, Effect.provide(services));
+
+      const unknown = {
+        // Its payload expired meanwhile, but not before it was sent.
+        failure: { _tag: "SubmissionExpired" },
+        leaveGuarded: false,
+        retryable: false,
+        // Back must not reach a Review that would send another.
+        sent: true,
+      };
+      expect(yield* ended).toMatchObject(unknown);
+      expect(yield* ended).toMatchObject(unknown);
+      expect(signTransaction).toHaveBeenCalledOnce();
+    })
+  );
 });
 
 describe("transaction workflow leave guard", () => {

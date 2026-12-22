@@ -8,7 +8,7 @@ import {
   schemaRawTransaction,
 } from "@ledgerhq/wallet-api-core";
 import BigNumber from "bignumber.js";
-import { Duration, Effect, Exit, Option, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { hexToBytes } from "viem";
 
 import {
@@ -22,6 +22,7 @@ import {
   isEvmWalletNetwork,
   type WalletEvmNetwork,
 } from "../../../../../domain/wallet/network.ts";
+import { cachedSuccess } from "../../../../../shared/effect/cached-success.ts";
 import type { YieldTransactionMeta } from "../../../wallet-transactions.ts";
 import { decodeWalletPayload } from "../decode-wallet-payload.ts";
 import { unsignedEVMTransactionCodec } from "../evm/transaction.ts";
@@ -91,7 +92,7 @@ const transactionPreparationError = (
  */
 export const makePrepareLedgerLiveTransaction: Effect.Effect<PrepareLedgerLiveTransaction> =
   Effect.gen(function* () {
-    const loadPolkadotBuilder = yield* Effect.cachedWithTTL(
+    const loadPolkadotBuilder = yield* cachedSuccess(
       Effect.tryPromise({
         try: () =>
           import("./polkadot-ledger-transaction.ts").then(
@@ -101,8 +102,7 @@ export const makePrepareLedgerLiveTransaction: Effect.Effect<PrepareLedgerLiveTr
           transactionPreparationError(
             "Could not load Polkadot transaction support"
           ),
-      }),
-      (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)
+      })
     );
 
     return ({ family, network, tx, txMeta }) =>

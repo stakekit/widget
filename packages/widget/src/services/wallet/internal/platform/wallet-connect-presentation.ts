@@ -68,6 +68,8 @@ type WalletConnectInput<A> = Readonly<{
    * unless the user picked another wallet in the dialog.
    */
   app?: () => WalletApp | undefined;
+  /** What `walletAppChoice` knows the approved session by. */
+  appSession?: (approved: A) => string;
   namespace?: ChainNamespace;
   /** The picker opening the attempt began in; the current one by default. */
   opening?: WalletModalOpening;
@@ -194,6 +196,7 @@ export const makeWalletConnectPresentation = Effect.fn(
     // itself is interrupted and closes the QR dialog as it unwinds.
     yield* opening.onEnd(releasePresentation);
     const pending = yield* getConnection(input);
+    let presented = false;
     const request = Effect.gen(function* () {
       const events = yield* Queue.unbounded<PresentationEvent>();
       yield* Effect.addFinalizer(() =>
@@ -212,6 +215,7 @@ export const makeWalletConnectPresentation = Effect.fn(
         yield* Effect.acquireRelease(
           Effect.sync(() => {
             presentationOwner = requestOwner;
+            presented = true;
             const connectedApp = walletAppChoice.stored();
             // The last pairing's wallet must not count as picked in this one.
             modal.resetWcConnection();
@@ -232,7 +236,7 @@ export const makeWalletConnectPresentation = Effect.fn(
                 return;
               }
               modal.resetWcConnection();
-              if (connectedApp !== null) walletAppChoice.restore(connectedApp);
+              walletAppChoice.restore(connectedApp);
             })
         );
         let wasOpen = false;
@@ -300,9 +304,15 @@ export const makeWalletConnectPresentation = Effect.fn(
       ),
       Effect.forkIn(owner)
     );
-    return yield* Fiber.join(fiber).pipe(
+    const approved = yield* Fiber.join(fiber).pipe(
       Effect.ensuring(Fiber.interrupt(fiber))
     );
+    const session = input.appSession?.(approved);
+    if (session === undefined) return approved;
+    // Without a pairing, the choice is still the last connected wallet's.
+    if (presented) walletAppChoice.keep(session);
+    else walletAppChoice.use(session);
+    return approved;
   });
 
   return { connect } satisfies WalletConnectPresentation;
@@ -313,9 +323,6 @@ export const makeWalletConnectPresentation = Effect.fn(
 const loadModal = Effect.tryPromise({
   try: async (): Promise<WalletConnectModal> => {
     const modal = await walletConnectPageClients.appKit();
-    // A previous Widget Instance may have left its request on the page's
-    // AppKit.
-    modal.resetWcConnection();
     let restoreViewport: (() => void) | undefined;
     return {
       open: async (options) => {

@@ -5,11 +5,15 @@ import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
 } from "../../../../domain/wallet/wallet-scope.ts";
-import { isWalletRejection } from "../../wallet-cancellation.ts";
+import {
+  isWalletRejection,
+  someWalletError,
+} from "../../wallet-cancellation.ts";
 import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletIntegrationError,
+  WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
   WalletRequestCancelledError,
   WalletSigningError,
@@ -50,6 +54,21 @@ export const requestWallet = <A>(
         operation,
       }),
   });
+
+/**
+ * Whether WalletConnect's SDK gave up on a request, five minutes after it was
+ * sent. A page suspended for longer loses even an answer given in time, so a
+ * wallet that broadcasts may have sent the transaction. The SDK gives its
+ * expired pairings the same code.
+ */
+export const isExpiredWalletConnectRequest = (cause: unknown): boolean =>
+  someWalletError(
+    cause,
+    ({ code, message }) =>
+      code === 6 &&
+      message !== undefined &&
+      message.startsWith("Request expired")
+  );
 
 /**
  * Refuses a command once the wallet is on another account than its owner.
@@ -104,15 +123,19 @@ export const broadcastResult = <E, R>(
   sign: Effect.Effect<unknown, E, R>
 ): Effect.Effect<
   WalletBroadcastResult,
-  WalletBroadcastError | WalletRequestCancelledError,
+  | WalletBroadcastError
+  | WalletOutcomeUnknownError
+  | WalletRequestCancelledError,
   R
 > =>
   sign.pipe(
-    Effect.mapError(
-      signFailure(
-        "transaction",
-        (cause) => new WalletBroadcastError({ cause, customMessage: null })
-      )
+    Effect.mapError((failure) =>
+      failure instanceof WalletOutcomeUnknownError
+        ? failure
+        : signFailure(
+            "transaction",
+            (cause) => new WalletBroadcastError({ cause, customMessage: null })
+          )(failure)
     ),
     Effect.flatMap(decodeWalletBroadcastResult)
   );

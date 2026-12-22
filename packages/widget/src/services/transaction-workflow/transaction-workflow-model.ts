@@ -1,6 +1,5 @@
 import type BigNumber from "bignumber.js";
 import { Data, type DateTime, Match, Ref, type Schema } from "effect";
-import { bytesToHex } from "viem";
 
 import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
 import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
@@ -15,6 +14,7 @@ import type { UnsuccessfulExternalStatus } from "../../domain/earn/external-requ
 import { toRepresentationNumber } from "../../domain/finance/exact.ts";
 import type {
   TransactionHash,
+  TransactionId,
   TransactionWorkflowId,
 } from "../../domain/identity/identifiers.ts";
 import type { Network } from "../../domain/network/network.ts";
@@ -25,6 +25,7 @@ import type {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletDecodeError,
+  WalletOutcomeUnknownError,
   WalletRequestCancelledError,
   WalletRuntimeInvariantError,
   WalletSigningError,
@@ -41,17 +42,19 @@ export type DirectTransactionRecord = Readonly<{
 }>;
 
 /**
- * The Direct transactions a Flow Session already broadcast. It outlives each
+ * The Direct transactions already broadcast for one Review. It outlives each
  * workflow, so confirming again resumes them instead of signing them again.
  */
 export type DirectTransactionLedger = Ref.Ref<
   ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>
 > & {
   /**
-   * Tells the Flow Session's Direct Transactions from any other's to a host
-   * wallet, which may deduplicate requests by ID.
+   * What a host wallet, which may deduplicate requests by ID, knows each
+   * send by whose outcome is still open.
    */
-  readonly flowSessionId: string;
+  readonly requestIds: Ref.Ref<
+    ReadonlyMap<DirectTransaction["id"], TransactionId>
+  >;
 };
 
 export const makeDirectTransactionLedger = (): DirectTransactionLedger =>
@@ -59,8 +62,11 @@ export const makeDirectTransactionLedger = (): DirectTransactionLedger =>
     Ref.makeUnsafe<
       ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>
     >(new Map()),
-    // `crypto.randomUUID` is missing on a page served over HTTP.
-    { flowSessionId: bytesToHex(crypto.getRandomValues(new Uint8Array(16))) }
+    {
+      requestIds: Ref.makeUnsafe<
+        ReadonlyMap<DirectTransaction["id"], TransactionId>
+      >(new Map()),
+    }
   );
 
 type YieldTransactionWorkflowInputFields = {
@@ -296,6 +302,11 @@ export type TransactionSignFailureReason =
       readonly cause: TransactionSignWalletOperationCause;
       readonly operation: "message" | "transaction" | "typed-data";
     }
+  /** The wallet may have sent it and can't say, so it is never asked again. */
+  | {
+      readonly _tag: "WalletOutcomeUnknown";
+      readonly cause: WalletOutcomeUnknownError;
+    }
   /**
    * The action could not be read again before its next step is signed;
    * retrying reads it again, never signs unread.
@@ -343,6 +354,8 @@ const transactionSignFailureMessage = (
       "The transaction is outside its captured wallet scope.",
     EstimateFailed: () => "The transaction could not be estimated.",
     WalletRequestCancelled: () => "The request was cancelled in the wallet.",
+    WalletOutcomeUnknown: () =>
+      "The wallet may have sent the transaction without saying so.",
     NextStepUnavailable: () => "The action could not be read before signing.",
     NextStepInvalid: () => "The action's next step can no longer be signed.",
     NextStepExpired: () => "The action's next step payload expired.",

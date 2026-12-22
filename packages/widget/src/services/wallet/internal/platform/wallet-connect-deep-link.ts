@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 
+import { config } from "../../../../shared/config/widget-defaults.ts";
 import { pageStorage } from "../../../persistence/page-storage.ts";
 import { isWalletIframe } from "../../browser-environment.ts";
 
@@ -41,30 +42,60 @@ const Choice = Schema.fromJsonString(
 const decodeChoice = Schema.decodeOption(Choice);
 const encodeChoice = Schema.encodeSync(Choice);
 
-const read = () => pageStorage().getItem(choiceKey);
-const write = (stored: string) => {
+const sessionKey = (session: string) =>
+  `${config.appPrefix}@1//walletConnectApp/${session}`;
+
+const read = (key: string) => pageStorage().getItem(key);
+/** Replaces what `key` holds, with nothing if `stored` is `null`. */
+const write = (key: string, stored: string | null) => {
+  const storage = pageStorage();
+  storage.removeItem(key);
+  if (stored === null) return;
   try {
-    pageStorage().setItem(choiceKey, stored);
+    storage.setItem(key, stored);
   } catch {
     // A full storage: the user opens the wallet by hand.
   }
 };
-const forget = () => {
-  pageStorage().removeItem(choiceKey);
-};
 
-/** The app the connected session's requests reopen, one for the page. */
+/** The session whose app the page's choice is; unknown after a reload. */
+let session: string | undefined;
+
+/**
+ * The app the SDK opens. It has one choice for the page, whatever session a
+ * request is for, so each session's own is kept apart and put in its place.
+ */
 export const walletAppChoice = {
   /** As stored, for `restore`. */
-  stored: read,
-  restore: write,
-  set: (app: WalletApp) => write(encodeChoice(app)),
-  forget,
+  stored: () => read(choiceKey),
+  restore: (stored: string | null) => write(choiceKey, stored),
+  set: (app: WalletApp) => write(choiceKey, encodeChoice(app)),
   /** In an iframe the SDK opens any choice, a website too, over the host. */
   forgetWebsiteInIframe: () => {
-    const website = Option.exists(decodeChoice(read() ?? ""), ({ href }) =>
-      isWebAddress(href)
+    const website = Option.exists(
+      decodeChoice(read(choiceKey) ?? ""),
+      ({ href }) => isWebAddress(href)
     );
-    if (website && isWalletIframe()) forget();
+    if (website && isWalletIframe()) write(choiceKey, null);
+  },
+  /** Keeps the choice, made while pairing, as the one of `paired`. */
+  keep: (paired: string) => {
+    session = paired;
+    write(sessionKey(paired), read(choiceKey));
+  },
+  /** Has the SDK open the app of `requested`, if it has one. */
+  use: (requested: string) => {
+    session = requested;
+    write(choiceKey, read(sessionKey(requested)));
+  },
+  /** `ended` asks for nothing anymore; another session's choice stays. */
+  forget: (ended: string) => {
+    const app = read(sessionKey(ended));
+    write(sessionKey(ended), null);
+    const isChoice =
+      session === undefined ? read(choiceKey) === app : session === ended;
+    if (!isChoice) return;
+    session = undefined;
+    write(choiceKey, null);
   },
 };

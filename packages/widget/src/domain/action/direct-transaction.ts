@@ -6,7 +6,7 @@ import type { EvmChainIds } from "../wallet/chain-ids.ts";
 
 type Address = `0x${string}`;
 
-/** Names a Direct Transaction for one Flow Session; no API knows it. */
+/** Names a Direct Transaction in its Ledger; no API knows it. */
 export const DirectTransactionId = Schema.NonEmptyString.pipe(
   Schema.brand("DirectTransactionId")
 );
@@ -32,7 +32,7 @@ export type DirectTransaction = Readonly<{
   readonly approval: Erc20Approval | null;
   readonly chainId: EvmChainIds;
   readonly data: Address;
-  /** Stable for one Flow Session, so a retry finds it again. */
+  /** Stable for one Ledger, so a retry finds it again. */
   readonly id: DirectTransactionId;
   readonly network: Network;
   readonly to: Address;

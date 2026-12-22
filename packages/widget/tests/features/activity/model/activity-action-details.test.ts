@@ -268,6 +268,32 @@ describe("Activity action details projection", () => {
     });
   });
 
+  it("asks for a fresh Review of an ordinary Solana action a minute after its creation", () => {
+    const createdAt = DateTime.subtract(presentationTime.now, { seconds: 61 });
+    const view = projectActivityActionDetails({
+      item: makeItem({
+        createdAt,
+        status: "WAITING_FOR_NEXT",
+        transactions: [
+          yieldApiTransactionFixture({
+            createdAt,
+            network: "solana",
+            status: "CREATED",
+            unsignedTransaction: "payload",
+          }),
+        ],
+      }),
+      locale: "en-US",
+      presentationTime,
+    });
+
+    expect(view).toMatchObject({
+      canContinue: false,
+      continuationExpired: true,
+      statusLabel: "expired",
+    });
+  });
+
   it("keeps an action-only receipt when Yield metadata is unavailable", () => {
     const view = projectActivityActionDetails({
       item: makeItem(

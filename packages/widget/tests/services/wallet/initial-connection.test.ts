@@ -76,6 +76,7 @@ const initialize = (
         hasExternalProvider: false,
         isLedgerDappBrowser: false,
         isMobileWallet: options.isMobileWallet ?? false,
+        lateListing: Effect.void,
         queryParamsInitChainId: options.initialChainId,
         wagmiConfig: config,
       })

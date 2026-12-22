@@ -879,7 +879,7 @@ export const phantomWallet: MakeSignerWallet = Effect.map(
 );
 
 /** A wallet app on Android, over the SDK's own adapter and protocol. */
-export const solanaMobileWallet: MakeSignerWallet = Effect.sync(() => {
+export const makeSolanaMobile = Effect.sync(() => {
   const app = installMobileWallet({
     account: solanaPayer.publicKey.toBytes(),
     signature: solanaSignatureBytes,
@@ -887,20 +887,29 @@ export const solanaMobileWallet: MakeSignerWallet = Effect.sync(() => {
   const adapter = makeSolanaMobileAdapter({
     appIdentityUri: "https://host.test",
     cluster: "mainnet-beta",
+    runWalletEffect,
   });
   return {
-    ...solanaWallet,
-    connector: solanaConnector(adapter, "fallback"),
-    decline: app.answer.decline,
-    requests: app.answer.requests,
-    declineConnect: app.access.decline,
-    holdConnect: app.access.hold,
-    switchAccount: undefined,
-    disconnect: app.revoke,
-    listeners: () =>
-      adapter.listenerCount("connect") + adapter.listenerCount("disconnect"),
+    app,
+    wallet: {
+      ...solanaWallet,
+      connector: solanaConnector(adapter, "fallback"),
+      decline: app.answer.decline,
+      requests: app.answer.requests,
+      declineConnect: app.access.decline,
+      holdConnect: app.access.hold,
+      switchAccount: undefined,
+      disconnect: app.revoke,
+      listeners: () =>
+        adapter.listenerCount("connect") + adapter.listenerCount("disconnect"),
+    } satisfies SignerWallet,
   };
 });
+
+export const solanaMobileWallet: MakeSignerWallet = Effect.map(
+  makeSolanaMobile,
+  ({ wallet }) => wallet
+);
 
 export const solanaWalletConnect: MakeSignerWallet = Effect.gen(function* () {
   const fixture = yield* walletConnect({

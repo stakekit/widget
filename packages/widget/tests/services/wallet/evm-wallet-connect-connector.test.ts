@@ -5,7 +5,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { Config } from "@wagmi/core";
 import { getConnection } from "@wagmi/core/actions";
-import { Effect, Fiber, FiberSet, Queue } from "effect";
+import { Effect, Fiber, FiberSet, Queue, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { mainnet, polygon } from "viem/chains";
 import { afterEach, vi } from "vitest";
@@ -14,13 +14,17 @@ import { pageStorage } from "../../../src/services/persistence/page-storage.ts";
 import type { WalletConnectConnectorParameters } from "../../../src/services/wallet/internal/adapters/evm/wallet-connect-connector.ts";
 import { wagmiOperations } from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
 import type { WalletConnectPresentation } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
+import { CaipChainId } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { makePage } from "../../support/fake-extension.ts";
 import {
   makeFakeEvmProvider,
   mountEvmWallets,
 } from "../../support/wallet-connect-evm-provider.ts";
-import { makeTestWalletConnect } from "../../support/wallet-connect.ts";
+import {
+  makeTestWalletConnect,
+  walletConnectSession,
+} from "../../support/wallet-connect.ts";
 
 const mainnetAccount = "0x0000000000000000000000000000000000000001";
 const polygonAccount = "0x0000000000000000000000000000000000000002";
@@ -147,7 +151,8 @@ describe("The app an EVM wallet's requests reopen", () => {
         await approval.promise;
       },
     });
-    const { modal, presentation } = yield* makeTestWalletConnect();
+    const { modal, presentation, protocol, signClient } =
+      yield* makeTestWalletConnect();
     const { config } = yield* mount(async () => provider, presentation);
     const connecting = yield* connect(config, metaMask).pipe(
       Effect.forkScoped({ startImmediately: true })
@@ -155,9 +160,62 @@ describe("The app an EVM wallet's requests reopen", () => {
     yield* Queue.take(modal.opened);
     approval.resolve();
     yield* Fiber.join(connecting);
-    return { config, provider };
+    /** Connects Phantom instead, by picking its app in AppKit. */
+    const choosePhantom = Effect.gen(function* () {
+      const connecting = yield* protocol
+        .connect({
+          namespace: "solana",
+          chains: [solanaChain],
+          requiredMethods: [],
+        })
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Queue.take(modal.opened);
+      pageStorage().setItem("WALLETCONNECT_DEEPLINK_CHOICE", phantom);
+      signClient.approve(
+        walletConnectSession({
+          topic: "solana-topic",
+          namespace: "solana",
+          accounts: [`${solanaChain}:payer`],
+        })
+      );
+      yield* Fiber.join(connecting);
+    });
+    return { choosePhantom, config, modal, presentation, provider };
   });
   const phone = { userAgent: "iPhone", coarsePointer: true };
+  const solanaChain = Schema.decodeSync(CaipChainId)(
+    "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+  );
+  const phantom = '{"name":"Phantom","href":"phantom://"}';
+
+  it.live("is its own again once its live session is reused", () =>
+    Effect.gen(function* () {
+      const { choosePhantom, config } = yield* chooseMetaMask(phone);
+      yield* choosePhantom;
+      expect(reopenedApp()).toBe(phantom);
+
+      // Its session is still alive, so no QR is shown.
+      config.setState((state) => ({
+        ...state,
+        connections: new Map(),
+        current: null,
+      }));
+      yield* connect(config, metaMask);
+
+      expect(reopenedApp()).toContain("MetaMask");
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("leaves the next wallet's alone when its session ends", () =>
+    Effect.gen(function* () {
+      const { choosePhantom, provider } = yield* chooseMetaMask(phone);
+      yield* choosePhantom;
+
+      provider.emit("session_delete", { topic: "topic" });
+
+      expect(reopenedApp()).toBe(phantom);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
 
   it.live("is the one chosen on a phone, until the user logs out", () =>
     Effect.gen(function* () {
@@ -178,6 +236,37 @@ describe("The app an EVM wallet's requests reopen", () => {
 
       provider.emit("session_delete", { topic: "topic" });
 
+      expect(reopenedApp()).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("is not an ended session's after a late approval", () =>
+    Effect.gen(function* () {
+      const { modal, presentation } = yield* chooseMetaMask(phone);
+      // The session expired while no page was open: the next page has none.
+      const approval = Promise.withResolvers<void>();
+      const provider = makeFakeEvmProvider({
+        accounts: [mainnetAccount],
+        approve: async (native) => {
+          native.emit("display_uri", "wc:proposal@2");
+          await approval.promise;
+        },
+      });
+      const { config } = yield* mount(async () => provider, presentation);
+      const dismissed = yield* connect(config, walletConnect).pipe(
+        Effect.flip,
+        Effect.forkScoped({ startImmediately: true })
+      );
+      yield* Queue.take(modal.opened);
+      yield* Effect.promise(() => modal.modal.close());
+      yield* Fiber.join(dismissed);
+      approval.resolve();
+      yield* settle;
+
+      // Approved by now, so no QR is shown.
+      yield* connect(config, walletConnect);
+
+      expect(getConnection(config).status).toBe("connected");
       expect(reopenedApp()).toBeNull();
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );

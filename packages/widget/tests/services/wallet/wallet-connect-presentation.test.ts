@@ -1,13 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Option, Queue, Scope } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Queue, Scope } from "effect";
 import { afterEach, vi } from "vitest";
 
 import { pageStorage } from "../../../src/services/persistence/page-storage.ts";
 import { openDeepLink } from "../../../src/services/wallet/internal/platform/wallet-connect-deep-link.ts";
+import { walletConnectPageClients } from "../../../src/services/wallet/internal/platform/wallet-connect-page-clients.ts";
 import {
   makeWalletConnectConnection,
   makeWalletConnectPresentation,
   type WalletConnectModal,
+  WalletConnectPresentationPlatform,
 } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
 import { WalletIntegrationError } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
@@ -20,6 +22,7 @@ const choiceKey = "WALLETCONNECT_DEEPLINK_CHOICE";
 describe("The wallet app a session's requests reopen", () => {
   afterEach(() => {
     pageStorage().removeItem(choiceKey);
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -124,6 +127,64 @@ describe("The wallet app a session's requests reopen", () => {
       yield* (yield* show(undefined, metaMask)).approve;
       expect(reopened()).toBe(JSON.stringify(metaMask));
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+});
+
+describe("The page's AppKit", () => {
+  afterEach(() => {
+    pageStorage().removeItem(choiceKey);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.live(
+    "keeps the connected wallet's app when the first pairing after a reload is cancelled",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* Queue.unbounded<string>();
+        const listeners = new Set<(state: unknown) => void>();
+        const report = (open: boolean) =>
+          listeners.forEach((listener) => listener({ open }));
+        const appKit = {
+          getCaipNetwork: () => undefined,
+          open: async (options: { readonly uri: string }) => {
+            report(true);
+            Queue.offerUnsafe(opened, options.uri);
+          },
+          close: async () => report(false),
+          // As AppKit's own, which forgets the wallet picked last.
+          resetWcConnection: () => pageStorage().removeItem(choiceKey),
+          subscribeState: (listener: (state: unknown) => void) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+        };
+        vi.spyOn(walletConnectPageClients, "appKit").mockResolvedValue(
+          appKit as never
+        );
+        vi.stubGlobal("document", { querySelector: () => null });
+        const presentation = yield* WalletConnectPresentationPlatform.pipe(
+          Effect.flatMap(({ make }) => make),
+          Effect.provide(
+            yield* Layer.build(WalletConnectPresentationPlatform.layer)
+          )
+        );
+        pageStorage().setItem(choiceKey, "the connected wallet's app");
+
+        const connecting = yield* presentation
+          .connect({
+            connection: makeWalletConnectConnection(Effect.never),
+            subscribeUri: (publish) => Effect.sync(() => publish(uri)),
+          })
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* Queue.take(opened);
+        report(false);
+        yield* Effect.flip(Fiber.join(connecting));
+
+        expect(pageStorage().getItem(choiceKey)).toBe(
+          "the connected wallet's app"
+        );
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 });
 

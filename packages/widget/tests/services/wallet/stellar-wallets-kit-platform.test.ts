@@ -347,7 +347,10 @@ describe("Stellar Wallets Kit platform", () => {
         });
 
         signClient.state.sessions = [makeSession("restored-topic")];
-        yield* store.owners.set(saved("restored-topic").topic, "stellar");
+        yield* store.owners.set(saved("restored-topic").topic, {
+          expiry: 4_102_444_800,
+          namespace: "stellar",
+        });
         yield* client.reconnect(saved("restored-topic"));
         yield* presentation
           .connect({
@@ -379,7 +382,10 @@ describe("Stellar Wallets Kit platform", () => {
         yield* Queue.take(modal.opened);
 
         signClient.state.sessions = [makeSession("restored-topic")];
-        yield* store.owners.set(saved("restored-topic").topic, "stellar");
+        yield* store.owners.set(saved("restored-topic").topic, {
+          expiry: 4_102_444_800,
+          namespace: "stellar",
+        });
         expect(yield* client.reconnect(saved("restored-topic"))).toEqual(
           saved("restored-topic")
         );
@@ -452,13 +458,7 @@ describe("Stellar Wallets Kit platform", () => {
           makeSession("other-topic"),
         ]);
         const storage = new Map<string, unknown>([
-          [
-            "stellar.reconnect",
-            {
-              ...saved("selected-topic"),
-              connectorId: "stellar-wallet-connect",
-            },
-          ],
+          ["stellar.reconnect.stellar-wallet-connect", saved("selected-topic")],
         ]);
         const emitter = { emit: vi.fn() };
         const runWalletEffect = yield* FiberSet.makeRuntimePromise();
@@ -495,7 +495,7 @@ describe("Stellar Wallets Kit platform", () => {
         expect(yield* Effect.promise(() => connector.getAccounts())).toEqual(
           []
         );
-        expect(storage.has("stellar.reconnect")).toBe(false);
+        expect(storage.size).toBe(0);
         expect(signClient.state.disconnects).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );

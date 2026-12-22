@@ -6,13 +6,18 @@ export class HostWindow extends Context.Service<HostWindow, Window>()(
   "@stakekit/widget/services/navigation/router/HostWindow"
 ) {}
 
-/**
- * What the Router's history holds, which the Router itself doesn't tell: the
- * URL of every entry, by the index `Router.location` reports.
- */
+/** What the Router's history holds, which the Router itself doesn't tell. */
 export class HistoryEntries extends Context.Service<
   HistoryEntries,
-  Readonly<{ urls: () => ReadonlyArray<string> }>
+  Readonly<{
+    /** The URL of every entry, by the index `Router.location` reports. */
+    urls: () => ReadonlyArray<string>;
+    /**
+     * The entry shown: the same object whenever the user is back on it, in
+     * another Layout too, and another one once the entry shows another page.
+     */
+    current: () => object;
+  }>
 >()("@stakekit/widget/services/navigation/router/HistoryEntries") {}
 
 /** What the Router writes for one page: its URL and the Router's own state. */
@@ -76,10 +81,10 @@ export class WidgetHistory extends Context.Service<
       };
       return WidgetHistory.of({
         mount: (urlOf) => {
-          history.entries = history.entries.map((entry) => ({
-            ...entry,
-            url: urlOf(entry.url),
-          }));
+          history.entries = history.entries.map((entry) => {
+            const url = urlOf(entry.url);
+            return url === entry.url ? entry : { ...entry, url };
+          });
           return router;
         },
         urls: () => history.entries.map((entry) => entry.url),
@@ -128,18 +133,22 @@ export const widgetRouterLayer = (options: {
           window.removeEventListener("beforeunload", confirmUnload)
         )
       );
-      const history = yield* WidgetHistory;
+      const widgetHistory = yield* WidgetHistory;
+      const history = widgetHistory.mount(options.urlOf);
       return Layer.merge(
         Router.make({
           routes: options.routes,
-          history: history.mount(options.urlOf),
+          history,
           restore: false,
           onBlocked: (blocked) => {
             if (blocked) window.addEventListener("beforeunload", confirmUnload);
             else window.removeEventListener("beforeunload", confirmUnload);
           },
         }),
-        Layer.succeed(HistoryEntries, { urls: history.urls })
+        Layer.succeed(HistoryEntries, {
+          urls: widgetHistory.urls,
+          current: history.current,
+        })
       );
     })
   );

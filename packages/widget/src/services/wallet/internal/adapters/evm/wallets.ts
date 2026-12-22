@@ -29,6 +29,7 @@ import walletConnectIcon from "./icons/wallet-connect.svg";
 import { failWhenProviderMissing } from "./injected-availability.ts";
 import { injectedConnector } from "./injected-connector.ts";
 import {
+  evmAppSession,
   logoutSettled,
   type ReleasableListeners,
   type WalletConnectConnectorFn,
@@ -249,6 +250,7 @@ const createWalletConnectConnector =
                 (isMobileWalletEnvironment()
                   ? details.walletDetails.mobile?.getUri
                   : details.walletDetails.desktop?.getUri)?.(uri),
+              appSession: () => evmAppSession,
               app: () => {
                 const { mobile, name } = details.walletDetails;
                 return isMobileWalletEnvironment() && mobile?.getUri

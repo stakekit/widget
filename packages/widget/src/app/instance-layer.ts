@@ -59,6 +59,7 @@ import { GeoBlockService } from "../services/geoblocking.ts";
 import { DeepLinkCoordinator } from "../services/navigation/deep-link-coordinator.ts";
 import { WidgetPersistence } from "../services/persistence/widget-persistence.ts";
 import { TrackingService } from "../services/tracking/tracking-service.ts";
+import { DirectTransactionLedgers } from "../services/transaction-workflow/direct-transaction-ledgers.ts";
 import { TransactionExecutions } from "../services/transaction-workflow/transaction-executions.ts";
 import { TransactionWorkflowService } from "../services/transaction-workflow/transaction-workflow-service.ts";
 import { WidgetTranslation } from "../services/translation/widget-translation.ts";
@@ -234,6 +235,7 @@ export const walletLayer = (() => {
     requests,
     PendingExternalRequests.layer.pipe(Layer.provide(requests)),
     WalletChainSelection.layer.pipe(Layer.provide(wallet)),
+    DirectTransactionLedgers.layer,
     workflows,
     TransactionExecutions.layer.pipe(Layer.provide(workflows))
   );

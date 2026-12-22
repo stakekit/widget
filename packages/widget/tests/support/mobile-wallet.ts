@@ -5,6 +5,7 @@
  */
 import { vi } from "vitest";
 
+import { MemoryStorage } from "../../src/services/persistence/page-storage.ts";
 import { makeAnswer } from "./wallet-sdk-fakes.ts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -49,6 +50,64 @@ const cipher = (sequence: Bytes, iv: Bytes) => ({
   tagLength: 128,
 });
 
+/** The document's body, as far as the SDK shows its overlay there. */
+const installOverlay = () => {
+  type Overlay = {
+    readonly localName: string;
+    onDismiss?: (event: Event) => void;
+    readonly remove: () => void;
+  };
+  type Changes = Readonly<
+    Record<"addedNodes" | "removedNodes", ReadonlyArray<Overlay>>
+  >;
+  const observers = new Set<(changes: ReadonlyArray<Changes>) => void>();
+  let shown: Overlay | undefined;
+  const report = (changes: Changes) =>
+    queueMicrotask(() => {
+      for (const observer of Array.from(observers)) observer([changes]);
+    });
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      constructor(
+        private readonly report: (changes: ReadonlyArray<Changes>) => void
+      ) {}
+      observe() {
+        observers.add(this.report);
+      }
+      disconnect() {
+        observers.delete(this.report);
+      }
+    }
+  );
+  vi.stubGlobal("customElements", { get: () => true });
+  Object.assign(document, {
+    body: {
+      appendChild: (overlay: Overlay) => {
+        shown = overlay;
+        report({ addedNodes: [overlay], removedNodes: [] });
+      },
+    },
+    createElement: (localName: string): Overlay => {
+      const overlay: Overlay = {
+        localName,
+        remove: () => {
+          if (shown !== overlay) return;
+          shown = undefined;
+          report({ addedNodes: [], removedNodes: [overlay] });
+        },
+      };
+      return overlay;
+    },
+  });
+  return {
+    /** The user taps beside the SDK's spinner. */
+    dismiss: () => shown?.onDismiss?.(new Event("click")),
+    /** How many observers still watch the body. */
+    observers: () => observers.size,
+  };
+};
+
 /** Installs the app for `account`; `stubPage` removes its globals. */
 export const installMobileWallet = ({
   account,
@@ -61,6 +120,8 @@ export const installMobileWallet = ({
   const answer = makeAnswer();
   let association: Bytes = new Uint8Array();
   let authorized = true;
+  let sends = true;
+  let dropSession = () => {};
   const authorization = {
     auth_token: "token",
     accounts: [{ address: toBase64(account) }],
@@ -70,7 +131,7 @@ export const installMobileWallet = ({
     switch (method) {
       case "get_capabilities":
         return {
-          supports_sign_and_send_transactions: true,
+          supports_sign_and_send_transactions: sends,
           supported_transaction_versions: ["legacy", 0],
         };
       case "authorize":
@@ -80,6 +141,8 @@ export const installMobileWallet = ({
         throw Object.assign(new Error("auth_token not valid"), { code: -1 });
       case "sign_and_send_transactions":
         return answer.give({ signatures: [toBase64(signature)] });
+      case "sign_transactions":
+        return answer.give({ signed_payloads: [] });
       default:
         throw new Error(`Unexpected method ${method}`);
     }
@@ -92,6 +155,15 @@ export const installMobileWallet = ({
 
     constructor() {
       super();
+      dropSession = () => {
+        this.dispatchEvent(
+          Object.assign(new Event("close"), {
+            code: 1006,
+            reason: "",
+            wasClean: false,
+          })
+        );
+      };
       queueMicrotask(() => this.dispatchEvent(new Event("open")));
     }
 
@@ -160,14 +232,11 @@ export const installMobileWallet = ({
     userAgent: "Mozilla/5.0 (Linux; Android 16) Chrome/140.0.0.0 Mobile",
     permissions: { query: async () => ({ state: "granted" }) },
   });
-  // The SDK's spinner, which these tests do not show.
-  vi.stubGlobal("customElements", { get: () => true });
-  Object.assign(document, {
-    body: { appendChild: () => {} },
-    createElement: () => ({ remove: () => {} }),
-  });
+  const overlay = installOverlay();
   Object.assign(window, {
     isSecureContext: true,
+    // Where the SDK keeps the authorization.
+    localStorage: new MemoryStorage(),
     setTimeout,
     clearTimeout,
     location: {
@@ -186,6 +255,14 @@ export const installMobileWallet = ({
   return {
     access,
     answer,
+    dismissOverlay: overlay.dismiss,
+    overlayObservers: overlay.observers,
+    /** The app is killed, which drops its session with the page. */
+    dropSession: () => dropSession(),
+    /** The app only signs, and leaves sending to the page. */
+    signOnly: () => {
+      sends = false;
+    },
     /** The user removes the site in the app, which tells no page about it. */
     revoke: () => {
       authorized = false;

@@ -198,6 +198,30 @@ describe("nextYieldStep", () => {
     ).toBe("Signable");
   });
 
+  it("expires an ordinary Solana step 60 seconds after its creation, but not one an External Request ran", () => {
+    const step = yieldApiTransactionFixture({
+      ...nextStep,
+      createdAt,
+      network: "solana",
+    });
+    const sent = yieldApiTransactionFixture({
+      ...broadcastExternally,
+      external: null,
+    });
+    const at = (seconds: number, first: ActionTransaction) => {
+      const waiting = action([first, step]);
+      const now = DateTime.add(createdAt, { seconds });
+      return [
+        nextYieldStep(waiting, now)._tag,
+        isContinuableYieldAction(waiting, owner, now),
+      ];
+    };
+
+    expect(at(60, sent)).toEqual(["Signable", true]);
+    expect(at(61, sent)).toEqual(["Expired", false]);
+    expect(at(61, broadcastExternally)).toEqual(["Signable", true]);
+  });
+
   it("offers nothing for an action that ended", () => {
     expect(
       nextYieldStep(

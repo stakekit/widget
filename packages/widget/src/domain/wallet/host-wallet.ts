@@ -299,9 +299,11 @@ type NonNullishValue = NonNullable<unknown>;
 
 export type SKTxMeta = ActionMeta & {
   /**
-   * The same whenever this transaction is retried, and never another's. Yield
-   * assigns it, or the widget for a transaction it builds itself, such as a
-   * Zama approval or conversion; that one changes when the flow starts over.
+   * Yield's ID of the transaction, the same whenever it is retried. A
+   * transaction the widget builds itself, such as a Zama approval or
+   * conversion, has an ID for each send: the same while its outcome is open or
+   * after the user declined, and a new one once it reverted, was dropped,
+   * approved too little or is needed again, or when the user starts over.
    */
   txId: string;
   txType: SKTransactionType;
@@ -388,7 +390,8 @@ export type SKWallet = {
    * Signs and broadcasts a staking transaction. Resolve once it is broadcast,
    * or, when `txMeta.externalRequest` is `true`, once the host accepted it
    * as an External Transaction Request (`pending`). Calls and retries for
-   * the same `txMeta.txId` must resolve to the same request.
+   * the same `txMeta.txId` must resolve to the same request, unless the user
+   * declined it or it failed before it was broadcast: then ask again.
    */
   sendTransaction(tx: SKTx, txMeta: SKTxMeta): Promise<SKTransactionResult>;
   /**

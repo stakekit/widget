@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { type Connector, createStorage } from "@wagmi/core";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
 
 import { getTonConnectors } from "../../../src/services/wallet/internal/adapters/ton/ton-connector.ts";
 import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
@@ -190,6 +190,20 @@ const makeConnector = Effect.gen(function* () {
 
 const presentationOpen = (walletModal: WalletModal["Service"]) =>
   runWalletEffect(walletModal.presentationOpen.current);
+
+/** A page the user leaves for another tab or app, and returns to. */
+const stubPageVisibility = () => {
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", page);
+  return (hidden: boolean) => {
+    page.hidden = hidden;
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("TonConnect connector", () => {
   it.effect(
@@ -412,7 +426,7 @@ describe("TonConnect connector", () => {
   );
 
   it.effect(
-    "stops waiting once the wallet can no longer send the request",
+    "cannot say whether the wallet sent a request it never answered",
     () =>
       Effect.gen(function* () {
         const { connector } = yield* makeConnector;
@@ -424,16 +438,62 @@ describe("TonConnect connector", () => {
         const signing = yield* Effect.flip(
           sign(connector, tonInternalMessage)
         ).pipe(Effect.forkScoped({ startImmediately: true }));
-        yield* TestClock.adjust("299 seconds");
+        // The wallet can send for five minutes; its answer then takes a while.
+        yield* TestClock.adjust("5 minutes");
+        yield* TestClock.adjust("29 seconds");
         expect(signing.pollUnsafe()).toBeUndefined();
 
         yield* TestClock.adjust("1 second");
         expect(signing.pollUnsafe()).toBeDefined();
         expect(yield* Fiber.join(signing)).toMatchObject({
-          _tag: "WalletBroadcastError",
+          _tag: "WalletOutcomeUnknownError",
           cause: { operation: "ton-send-transaction" },
         });
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.effect("returns the hash when the page was hidden past the deadline", () =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      tonConnect.emitStatus(tonWallet("ton-address"));
+      const answer = Promise.withResolvers<{ boc: string }>();
+      tonConnect.sendTransaction.mockReturnValueOnce(answer.promise);
+      const setHidden = stubPageVisibility();
+
+      const signing = yield* sign(connector, tonInternalMessage).pipe(
+        Effect.forkScoped({ startImmediately: true })
+      );
+      yield* TestClock.adjust("1 second");
+      setHidden(true);
+      yield* TestClock.adjust("1 hour");
+      setHidden(false);
+      // A short look at the page ends no wait either.
+      yield* TestClock.adjust("20 seconds");
+      setHidden(true);
+      yield* TestClock.adjust("20 seconds");
+      setHidden(false);
+      yield* TestClock.adjust("20 seconds");
+      expect(signing.pollUnsafe()).toBeUndefined();
+      answer.resolve({ boc: "te6cckEBAQEAAgAAAEysuc0=" });
+
+      expect(yield* Fiber.join(signing)).toMatchObject({ broadcasted: true });
+      expect(tonConnect.sendTransaction).toHaveBeenCalledOnce();
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.effect("cannot say what became of a request answered unreadably", () =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      tonConnect.emitStatus(tonWallet("ton-address"));
+      tonConnect.sendTransaction.mockResolvedValueOnce({ boc: "unreadable" });
+
+      expect(
+        yield* Effect.flip(sign(connector, tonInternalMessage))
+      ).toMatchObject({
+        _tag: "WalletOutcomeUnknownError",
+        cause: { operation: "ton-transaction-hash" },
+      });
+    }).pipe(Effect.provide(WalletModal.layer))
   );
 
   it.live(

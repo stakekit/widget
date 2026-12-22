@@ -7,10 +7,7 @@ import {
   decodeBorrowTransactionForWallet,
   decodeBorrowTypedDataForWallet,
 } from "../../../domain/borrow/transaction.ts";
-import {
-  TransactionId,
-  type WalletSignature,
-} from "../../../domain/identity/identifiers.ts";
+import type { WalletSignature } from "../../../domain/identity/identifiers.ts";
 import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../tracking/tracking-service.ts";
@@ -33,7 +30,11 @@ import {
   requireCurrentWorkflow,
 } from "./current.ts";
 import { isCurrentStepExpired } from "./external-request.ts";
-import { recordDirectTransaction, rememberSender } from "./ledger.ts";
+import {
+  nameDirectRequest,
+  recordDirectTransaction,
+  rememberSender,
+} from "./ledger.ts";
 import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
 import type {
   TransactionWorkflowContext,
@@ -53,13 +54,16 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 /**
  * What became of a request the wallet did not sign. Once its step `expired`,
  * only a fresh Review can replace it, whatever the wallet says, but a decline
- * is still the user's own.
+ * is still the user's own, and one it may have sent did not expire before.
  */
 const walletSignFailureReason = (
   cause: WalletRequestFailure,
   operation: WalletRequester["operation"],
   expired: boolean
 ): TransactionSignFailureReason => {
+  if (cause._tag === "WalletOutcomeUnknownError") {
+    return { _tag: "WalletOutcomeUnknown", cause };
+  }
   if (expired && cause._tag !== "WalletRequestCancelledError") {
     return { _tag: "NextStepExpired" };
   }
@@ -376,28 +380,30 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
               Effect.mapBoth({
                 onFailure: (cause) => fail({ _tag: "EstimateFailed", cause }),
                 onSuccess: (tx) => (execution: symbol) =>
-                  withoutExternalRequest(
-                    wallet.signTransaction({
-                      execution,
-                      expectedOwner,
-                      family: "yield",
-                      ledgerHwAppId: null,
-                      network: direct.network,
-                      tx,
-                      txMeta: {
-                        ...domain.actionMeta,
-                        annotatedTransaction: null,
-                        gasEstimate: undefined,
-                        structuredTransaction: null,
-                        txId: TransactionId.make(
-                          `${ledger.flowSessionId}:${direct.id}`
-                        ),
-                        // The wallet labels a reset as the approval it is.
-                        txType: direct.type === "WRAP" ? "WRAP" : "APPROVAL",
-                      },
-                    }),
-                    workflowId
-                  ).pipe(
+                  nameDirectRequest(ledger, direct).pipe(
+                    Effect.flatMap((txId) =>
+                      withoutExternalRequest(
+                        wallet.signTransaction({
+                          execution,
+                          expectedOwner,
+                          family: "yield",
+                          ledgerHwAppId: null,
+                          network: direct.network,
+                          tx,
+                          txMeta: {
+                            ...domain.actionMeta,
+                            annotatedTransaction: null,
+                            gasEstimate: undefined,
+                            structuredTransaction: null,
+                            txId,
+                            // The wallet labels a reset as the approval it is.
+                            txType:
+                              direct.type === "WRAP" ? "WRAP" : "APPROVAL",
+                          },
+                        }),
+                        workflowId
+                      )
+                    ),
                     // Part of the request, so a hash the wallet broadcasts
                     // after the user left still reaches the Ledger.
                     Effect.tap((answer) =>

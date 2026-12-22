@@ -60,6 +60,7 @@ export type WagmiPlatformService = {
     readonly hasExternalProvider: boolean;
     readonly isLedgerDappBrowser: boolean;
     readonly isMobileWallet: boolean;
+    readonly lateListing: Effect.Effect<void>;
     readonly queryParamsInitChainId: number | undefined;
     readonly wagmiConfig: WalletController["wagmiConfig"];
   }) => Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;

@@ -7,12 +7,14 @@ import {
 import {
   type WalletBroadcastError,
   WalletDecodeError,
+  WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
   WalletRequestCancelledError,
   type WalletSigningError,
 } from "../../../wallet-errors.ts";
 import type { WalletEvmTransactionInput } from "../../../wallet-transactions.ts";
 import type { WagmiActions } from "../../runtime/wagmi-actions.ts";
+import { isExpiredWalletConnectRequest } from "../transaction-signing.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
 import { asEvmRejection } from "./decline.ts";
 import {
@@ -123,7 +125,13 @@ export const makeWagmiSigner = (
         : decodeEvmTransaction(tx);
       return yield* actions
         .sendEvmTransaction({ ...input, account })
-        .pipe(Effect.mapError(signingFailure("transaction")));
+        .pipe(
+          Effect.mapError((error) =>
+            isExpiredWalletConnectRequest(error.cause)
+              ? new WalletOutcomeUnknownError({ cause: error.cause })
+              : signingFailure("transaction")(error)
+          )
+        );
     }),
     signMessage: ({ message, owner }) =>
       requireEvmAccount(owner.address).pipe(

@@ -11,6 +11,7 @@ import {
   WalletBroadcastError,
   WalletDecodeError,
   WalletIntegrationError,
+  WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
   type WalletSignFailure,
 } from "../../../wallet-errors.ts";
@@ -90,13 +91,11 @@ const broadcastSignature = (answer: string) =>
   Option.match(toSignature(answer), {
     onNone: () =>
       Effect.fail(
-        new WalletBroadcastError({
+        new WalletOutcomeUnknownError({
           cause: new WalletIntegrationError({
-            message:
-              "The wallet answered without a transaction signature; it may have sent the transaction",
+            message: "The wallet answered without a transaction signature",
             operation: "solana-send-transaction",
           }),
-          customMessage: null,
         })
       ),
     onSome: decodeWalletBroadcastResult,
@@ -177,12 +176,14 @@ export const makeSolanaSigner = ({
           () => signOrSend(adapter, connection, transaction),
           asSolanaRejection
         ).pipe(
-          Effect.mapError(
-            signFailure(
-              "transaction",
-              (cause) =>
-                new WalletBroadcastError({ cause, customMessage: null })
-            )
+          Effect.mapError((failure) =>
+            failure.cause instanceof WalletOutcomeUnknownError
+              ? failure.cause
+              : signFailure(
+                  "transaction",
+                  (cause) =>
+                    new WalletBroadcastError({ cause, customMessage: null })
+                )(failure)
           ),
           Effect.raceFirst(authorizationRefused(adapter))
         )

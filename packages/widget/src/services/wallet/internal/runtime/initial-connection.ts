@@ -19,6 +19,8 @@ export type WalletInitialConnectionInput = {
   readonly hasExternalProvider: boolean;
   readonly isLedgerDappBrowser: boolean;
   readonly isMobileWallet: boolean;
+  /** Ends once every wallet the page injects late is offered. */
+  readonly lateListing: Effect.Effect<void>;
   readonly queryParamsInitChainId: number | undefined;
   readonly wagmiConfig: ReturnType<typeof createConfig>;
 };
@@ -46,11 +48,14 @@ export const makeInitializeWallet = Effect.gen(function* () {
     hasExternalProvider,
     isLedgerDappBrowser,
     isMobileWallet,
+    lateListing,
     queryParamsInitChainId,
     wagmiConfig,
   }: WalletInitialConnectionInput) {
-    const { connected, offered, settled } =
-      yield* operations.restore(wagmiConfig);
+    const { connected, offered, settled } = yield* operations.restore(
+      wagmiConfig,
+      lateListing
+    );
 
     const requestLinkedChain = Effect.gen(function* () {
       const { chainId, connections, current } = wagmiConfig.state;

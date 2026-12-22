@@ -1,14 +1,9 @@
 import { createConnector } from "@wagmi/core";
-import {
-  Array as EArray,
-  Duration,
-  Effect,
-  Exit,
-  Option,
-  Stream,
-} from "effect";
+import { Array as EArray, Effect, Option, Stream } from "effect";
 import type { Chain } from "viem/chains";
 
+import { cachedSuccess } from "../../../../../shared/effect/cached-success.ts";
+import { isWalletRejection } from "../../../wallet-cancellation.ts";
 import type {
   WalletDetailsParams,
   WalletList,
@@ -114,9 +109,14 @@ const createSubstrateConnector = ({
       connect: async (args) => {
         config.emitter.emit("message", { type: "connecting" });
 
-        await wallet.connect({
-          isReconnecting: args?.isReconnecting ?? false,
-        });
+        await wallet
+          .connect({ isReconnecting: args?.isReconnecting ?? false })
+          .catch(async (error: unknown) => {
+            // The extension asked, as it no longer allows the site: only once.
+            if (args?.isReconnecting && isWalletRejection(error))
+              await config.storage?.removeItem(storageKey);
+            throw error;
+          });
 
         // The requested or restored chain if the wallet approved accounts on
         // it, else the first configured chain it did.
@@ -191,11 +191,7 @@ export const getSubstrateConnectors = ({
   readonly runWalletEffect: RunWalletEffect;
 }): Effect.Effect<WalletList[number]> =>
   Effect.gen(function* () {
-    // A failed load is not kept, so Retry loads again.
-    const encodeSignedExtrinsic = yield* Effect.cachedWithTTL(
-      loadExtrinsicEncoder,
-      (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)
-    );
+    const encodeSignedExtrinsic = yield* cachedSuccess(loadExtrinsicEncoder);
 
     return buildSubstrateWalletGroup({
       chains,

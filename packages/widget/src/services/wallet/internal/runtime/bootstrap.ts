@@ -203,6 +203,7 @@ export const bootstrapWallet = Effect.gen(function* () {
     hasExternalProvider: walletConfig.hasExternalProvider,
     isLedgerDappBrowser: browser.isLedgerDappBrowser,
     isMobileWallet: browser.isMobileWallet,
+    lateListing: controller.lateListing,
     queryParamsInitChainId: controller.queryParamsInitChainId,
     wagmiConfig: controller.wagmiConfig,
   });
