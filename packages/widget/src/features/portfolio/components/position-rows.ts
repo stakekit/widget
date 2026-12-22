@@ -29,6 +29,10 @@ import {
 } from "../model/position-row.ts";
 import type { PositionItem } from "../model/positions.ts";
 
+/** The badge of a row whose figures are as last read. */
+const notUpToDateBadges = <M>(h: Html.H<M>, label: string | undefined) =>
+  label === undefined ? [] : [Badge(h, { label, tone: "warning" })];
+
 /** The routes a positions list links to. */
 export const PositionsRoute = Route.union({
   Earn: yieldRoutes.Earn,
@@ -91,9 +95,7 @@ export const EarnPositionListItem = <M>(
               }
         );
   const badges = [
-    ...(row.notUpToDate === undefined
-      ? []
-      : [Badge(h, { label: row.notUpToDate, tone: "warning" })]),
+    ...notUpToDateBadges(h, row.notUpToDate),
     ...(row.campaignBadge
       ? [
           Badge(h, {
@@ -155,6 +157,7 @@ export const BorrowPositionListItem = <M>(
   }>
 ) => {
   const row = borrowPositionRow({ position, t, locale });
+  const badges = notUpToDateBadges(h, row.notUpToDate);
   return Box(h, { paddingBlock: 4 }).children(
     ListRow(h, {
       link: {
@@ -176,6 +179,7 @@ export const BorrowPositionListItem = <M>(
       figure: { text: row.borrowApy, from: "sm" },
       value: row.value,
       subvalue: row.subvalue,
+      badges: badges.length > 0 ? badges : undefined,
     })
   );
 };
@@ -187,6 +191,7 @@ export const UnmanagedBalanceListItem = <M>(
   unmanaged: UnmanagedBalance
 ) => {
   const row = unmanagedBalanceRow({ unmanaged, t, locale });
+  const badges = notUpToDateBadges(h, row.notUpToDate);
   return Box(h, { paddingBlock: 4 }).children(
     ListRow(h, {
       leading: TokenAvatar(h, {
@@ -198,6 +203,7 @@ export const UnmanagedBalanceListItem = <M>(
       value: row.value,
       subvalue: row.subvalue,
       note: { text: row.note, tone: "warning" },
+      badges: badges.length > 0 ? badges : undefined,
     })
   );
 };

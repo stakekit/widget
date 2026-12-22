@@ -536,6 +536,35 @@ describe("Dashboard borrow positions the widget knows only in part", () => {
       })
   );
 
+  it.effect(
+    "marks an account's position and closed market's balance as not up to date",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* loaded;
+        const account = readBorrowAccount(
+          makeBorrowAccountSnapshot({
+            debtBalances: [
+              makeBorrowDebtBalanceDto(),
+              makeBorrowDebtBalanceDto({
+                marketId: "closed-market",
+                tokenSymbol: "DAI",
+              }),
+            ],
+          })
+        );
+        const row = HtmlLocator.role("link", { name: /USDC/ });
+        const marks = Locator.text("Not up to date");
+        s.loaded("positionData", [account])
+          .expect(marks)
+          .toBeAbsent()
+          .loaded("positionData", [{ ...account, _tag: "Kept" }])
+          .expect(row)
+          .toHaveText(/Not up to date/)
+          .expect(marks)
+          .toHaveCount(2);
+      })
+  );
+
   it.effect("counts an account as last read, and names it", () =>
     Effect.gen(function* () {
       const s = yield* loaded;

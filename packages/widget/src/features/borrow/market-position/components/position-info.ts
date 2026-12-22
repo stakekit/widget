@@ -128,6 +128,22 @@ export const borrowPositionSummary = <M>(
     content: ltvGauge(h, translator, model),
   });
 
+/** Says the position is as last read, since its integration's read failed. */
+export const borrowPositionNotUpToDate = <M>(
+  h: Html.H<M>,
+  { t }: Translator,
+  onRetry: M
+) =>
+  Notice(h, {
+    tone: "warning",
+    title: t("positions.not_up_to_date"),
+    body: t("position_details.not_up_to_date_body"),
+    testId: "borrow-position-not-up-to-date",
+    actions: [
+      Button(h, { size: "sm", label: t("shared.retry"), onPress: onRetry }),
+    ],
+  });
+
 /**
  * A position close to liquidation: the alert in its band's tone, and Repay,
  * the way out the position offers. Adding collateral to an open position is

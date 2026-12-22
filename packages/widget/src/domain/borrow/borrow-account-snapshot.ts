@@ -42,6 +42,10 @@ export const DebtBalance = Schema.Struct({
 });
 export type DebtBalance = typeof DebtBalance.Type;
 
+/**
+ * An owner's whole account in one integration. It decodes whole or not at
+ * all: a part left out would read as a debt or collateral the owner lacks.
+ */
 export const BorrowAccountSnapshot = Schema.Struct({
   address: WalletAddress,
   availableToBorrowUsd: Schema.NullOr(NonNegativeRiskValue),

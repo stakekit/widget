@@ -28,6 +28,7 @@ import {
   makeBorrowIntegrationDto,
   makeBorrowMarket,
   makeBorrowMarketDto,
+  makeBorrowSupplyBalanceDto,
 } from "../../fixtures/borrow.ts";
 import {
   advance,
@@ -454,5 +455,61 @@ describe("Borrow positions of several integrations", () => {
         })
       );
     }
+  );
+
+  it.effect(
+    "keeps a loan whose account becomes unreadable, with its risk",
+    () => {
+      let readable = true;
+      const atRisk = {
+        ...morphoAccount,
+        supplyBalances: [
+          makeBorrowSupplyBalanceDto({
+            marketId: morpho.id,
+            positionState: {
+              availableToBorrowUsd: "0",
+              currentLtv: "0.81",
+              healthFactor: "1.05",
+              liquidationThreshold: "0.85",
+            },
+          }),
+        ],
+      };
+      return Effect.gen(function* () {
+        const positions = yield* positionsOf;
+        const loan = () =>
+          AsyncResult.getOrThrow(positions()).items.find(
+            ({ id }) => id === morpho.id
+          );
+        expect(loan()).toBeDefined();
+
+        readable = false;
+        yield* readAgain;
+        expect(loan()?.balances.debt?.balance.toFixed()).toBe("400");
+        expect(loan()?.risk.current?.healthFactor?.toFixed()).toBe("1.05");
+        expect(loan()?.upToDate).toBe(false);
+      }).pipe(
+        api({
+          morpho: () =>
+            Effect.succeed(
+              readable ? atRisk : { ...atRisk, totalBorrowedUsd: "NaN" }
+            ),
+        })
+      );
+    }
+  );
+
+  it.effect("doesn't know an account it never could read", () =>
+    Effect.gen(function* () {
+      expect(summaryOf(yield* positionsOf)).toEqual({
+        positions: [[aave.id, true]],
+        unchecked: [["Morpho Blue", false]],
+        morphoRisk: false,
+      });
+    }).pipe(
+      api({
+        morpho: () => Effect.succeed({ ...morphoAccount, address: "invalid" }),
+      })
+    )
   );
 });

@@ -88,6 +88,7 @@ import {
   borrowPositionDetails,
   borrowPositionHeader,
   borrowPositionInfoSkeleton,
+  borrowPositionNotUpToDate,
   borrowPositionRiskAlert,
   borrowPositionSummary,
 } from "./position-info.ts";
@@ -672,7 +673,10 @@ export const BorrowPositionPageNoDeps = Html.component({
   },
 });
 
-/** The position's summary, its risk alert and its details. */
+/**
+ * The position's summary, its risk alert and its details, under a notice
+ * while they are as last read.
+ */
 const positionInfo = (
   h: Html.H<BorrowPositionPageMessage>,
   {
@@ -689,6 +693,12 @@ const positionInfo = (
     detailsOpen: boolean;
   }>
 ) => [
+  !held.position.upToDate &&
+    borrowPositionNotUpToDate(
+      h,
+      translator,
+      BorrowPositionPageMessage.PressedRetry()
+    ),
   borrowPositionSummary(h, translator, detailsModel),
   borrowPositionRiskAlert(h, {
     translator,
