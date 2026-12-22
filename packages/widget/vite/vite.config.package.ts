@@ -16,9 +16,9 @@ import {
 /**
  * The package build (spec §8): one minified ESM build with every dependency
  * bundled and two entries, the side-effect-free root (`dist/index.js`) and
- * `/define` (`dist/yield-widget.js`, also the CDN file, with its chunks beside
- * it). No stylesheet ships: the StyleX output is split into the element's
- * shadow sheet and page part and inlined (`split-css.ts`).
+ * `/define` (`dist/yield-widget.js`, also the CDN file), with their chunks in
+ * `dist/chunks`. No stylesheet ships: the StyleX output is split into the
+ * element's shadow sheet and page part and inlined (`split-css.ts`).
  */
 export default defineConfig(
   mergeConfig(baseConfig, {
@@ -44,7 +44,15 @@ export default defineConfig(
       manifest: true,
       // Library builds keep whitespace unless the output minifies too.
       minify: true,
-      rolldownOptions: { output: { minify: true } },
+      rolldownOptions: {
+        output: {
+          minify: true,
+          // Their own directory, so `sideEffects` in package.json can name
+          // them: AppKit's chunks register its dialog's elements on import,
+          // and a host drops them if the package calls them side-effect-free.
+          chunkFileNames: "chunks/[name]-[hash].js",
+        },
+      },
       sourcemap: false,
       reportCompressedSize: false,
       lib: {

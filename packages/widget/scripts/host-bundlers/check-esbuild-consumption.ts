@@ -5,32 +5,25 @@
  * package's `exports` as a host resolves them. Run via
  * `pnpm check:host-bundlers` after `build:package` and `build:types`.
  */
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
 import { build, type Message } from "esbuild";
 
 import { packageRoot } from "../paths.ts";
+import { withBundlerHost } from "./bundler-host.ts";
 
 const isBuildFailure = (
   error: unknown
 ): error is { readonly errors: ReadonlyArray<Message> } =>
   error instanceof Error && "errors" in error && Array.isArray(error.errors);
 
-const host = await mkdtemp(join(tmpdir(), "yield-widget-host-bundlers-"));
-try {
-  const installed = join(host, "node_modules/@stakekit/widget");
-  await mkdir(join(host, "node_modules/@stakekit"), { recursive: true });
-  await symlink(packageRoot, installed, "dir");
-  const entries = {
-    "root.js":
-      'import { defineYieldWidget } from "@stakekit/widget";\ndefineYieldWidget();\n',
-    "define.js": 'import "@stakekit/widget/define";\n',
-  };
-  for (const [file, source] of Object.entries(entries)) {
-    await writeFile(join(host, file), source);
-  }
+const entries = {
+  "root.js":
+    'import { defineYieldWidget } from "@stakekit/widget";\ndefineYieldWidget();\n',
+  "define.js": 'import "@stakekit/widget/define";\n',
+};
+
+await withBundlerHost(entries, async (host) => {
   const errors = await build({
     absWorkingDir: host,
     bundle: true,
@@ -69,6 +62,4 @@ try {
       "esbuild bundled the root entry, /define and the CDN file for the browser."
     );
   }
-} finally {
-  await rm(host, { recursive: true, force: true });
-}
+});

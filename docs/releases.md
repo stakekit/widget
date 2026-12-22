@@ -19,10 +19,13 @@ until then every release pull request proposes `1.0.0`.
 
 ## Publishing authority
 
-Stable npm publication uses the `production` GitHub environment, which must
-require approval from a release maintainer.
+The `publish` job runs in the `production` GitHub environment, and trusted
+publishing is bound to `.github/workflows/release.yml`.
 
-Trusted publishing is bound to `.github/workflows/release.yml`.
+Approval is a repository setting that the workflow cannot enforce. A
+repository administrator must add the release maintainers under
+**Settings → Environments → production → Required reviewers**. Until then a
+release publishes as soon as its checks pass.
 
 ## Stable releases
 
@@ -30,13 +33,18 @@ A push to `main` runs Release Please. Release Please maintains the release pull
 request and creates the package Git tag and GitHub release when that pull
 request is merged.
 
-The `production` environment approval gates the release job.
-
 The workflow publishes only when all of these conditions hold:
 
 1. A GitHub release exists for `@stakekit/widget@<version>`.
 2. That exact package version is not already present on npm.
-3. The tagged source builds successfully.
+3. Every CI job passes on the tagged commit. The release workflow runs
+   `ci.yml` on it, since CI does not run on the release pull request.
+4. A reviewer approves, once the environment requires it.
+5. The tagged source builds successfully.
+
+If a check fails, the GitHub release stays without an npm version. Rerun the
+failed jobs if the failure was transient (the next push to `main` also tries
+again); otherwise merge the fix and release a new version.
 
 Stable releases publish without an alternate dist-tag and therefore update
 `latest`.

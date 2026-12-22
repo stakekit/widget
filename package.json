@@ -14,7 +14,6 @@
     "test": "mise run test --",
     "test:smoke": "mise run test:smoke --",
     "format": "mise run format --",
-    "clean": "mise run clean --",
     "prepare": "husky && effect-tsgo patch --typescript --no-oxlint",
     "check-hygiene": "mise run check-hygiene --",
     "check": "mise run check --"

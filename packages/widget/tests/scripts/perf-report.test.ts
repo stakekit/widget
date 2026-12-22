@@ -169,6 +169,27 @@ describe("renderRun", () => {
     expect(markdown).not.toContain("not run");
     expect(markdown).toContain("≤ 8.00 MB");
   });
+
+  it.each([
+    ["a single pass", [latest], false],
+    ["two passes", [latest, latest], true],
+  ])("compares the passes only when there are two: %s", (_, passes, shown) => {
+    const { markdown } = renderRun({
+      label: "1.0.0",
+      date: "2026-12-10",
+      commit: "abc",
+      branch: "branch",
+      browser: "Chromium",
+      runs: 3,
+      cpuThrottling: 4,
+      load: "1.0 → 1.0",
+      measures: ["earnReady"],
+      passes,
+    });
+
+    expect(markdown.includes("### Pass to pass")).toBe(shown);
+    expect(markdown.includes("moved by under 5%")).toBe(shown);
+  });
 });
 
 describe("updatePerfReport", () => {
