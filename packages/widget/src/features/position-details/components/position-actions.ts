@@ -78,6 +78,7 @@ import {
   initialEnter,
   enterOf,
   enterQueries,
+  RetryTokenBalances,
   selectEnterToken,
   type EntryQueries,
 } from "./position-enter-state.ts";
@@ -463,6 +464,12 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         : $.model;
     case "ToggledBalancePrecision":
       return $.evolve({ balanceExpanded: !$.model.balanceExpanded });
+    case "PressedRetryBalance": {
+      const owner = walletScope($.reads.wallet);
+      return owner === null
+        ? $.model
+        : $.run(RetryTokenBalances.make(walletScopeOwnerArgs(owner)));
+    }
     case "ToggledPendingAmount":
       return changeForm({
         openedOffer:
@@ -661,5 +668,5 @@ export const PositionActions = Component.provide(
         model,
       }),
   }),
-  [EntryAmountPanel.layer] as const
+  [EntryAmountPanel.layer, RetryTokenBalances.layer] as const
 );

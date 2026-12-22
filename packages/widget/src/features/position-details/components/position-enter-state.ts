@@ -1,8 +1,12 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import { Command } from "effect/ui";
 
 import { TronResource } from "../../../domain/earn/tron-resource.ts";
 import { tokenString } from "../../../domain/token/token.ts";
-import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
+import {
+  WalletScopeOwnerArgs,
+  walletScopeOwnerArgs,
+} from "../../../queries/conventions.ts";
 import { TokenBalances } from "../../../queries/token-balances/token-balances.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
@@ -37,6 +41,7 @@ export const enterMessages = {
   PressedHideTokenBalance: {},
   EndedTokenReveal: { reveal: EntryBalanceReveal },
   ToggledBalancePrecision: {},
+  PressedRetryBalance: {},
 };
 
 export const EnterControls = Schema.Struct({
@@ -135,6 +140,17 @@ export const enterOf = (
     gate.blocking,
     gate.loading
   );
+
+/** Scans the wallet's tokens again. */
+export class RetryTokenBalances extends Command.Service<RetryTokenBalances>()(
+  "@stakekit/widget/features/position-details/RetryTokenBalances",
+  {
+    args: WalletScopeOwnerArgs,
+    invalidates: (owner) => [TokenBalances.entry(owner)],
+  }
+) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
+}
 
 export const enterQueries = {
   tokenBalances: {

@@ -306,3 +306,6 @@ const openPage = Effect.fn("openPage")(function* (
 export const amountInput = Locator.testId("number-input");
 export const amountSection = Locator.testId("stake-token-section");
 export const button = (name: string) => HtmlLocator.role("button", { name });
+/** The button, only while it can be pressed. */
+export const enabledButton = (name: string) =>
+  Locator.and(button(name), Locator.not(Locator.attr("disabled")));

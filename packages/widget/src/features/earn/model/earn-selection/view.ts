@@ -373,14 +373,21 @@ export const resolveEarnView = ({
   const validatorOptions =
     validatorInput._tag === "enabled" ? validatorInput.options : [];
   // Unknown to the API (not zero); checked at review.
-  const selectionToken = confidentialEntryUnderlying(
-    selectedYield,
-    selectedToken.token
-  )
+  const confidential =
+    confidentialEntryUnderlying(selectedYield, selectedToken.token) !== null;
+  const selectionToken = confidential
     ? { ...selectedToken, amount: null }
     : selectedToken;
   const validatorFacts: EarnViewFacts = {
     ...yieldFacts,
+    loading: {
+      ...yieldFacts.loading,
+      balance:
+        entry.walletScope !== null &&
+        selectedToken.amount === null &&
+        !confidential &&
+        tokenResult.waiting,
+    },
     resources: {
       ...yieldFacts.resources,
       validators:

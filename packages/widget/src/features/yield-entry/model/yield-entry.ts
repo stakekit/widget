@@ -297,7 +297,7 @@ type YieldEntryCtaAction =
         readonly blocker: YieldEntryCtaBlocker | null;
       }>);
 
-type YieldEntryCta =
+export type YieldEntryCta =
   | Readonly<{ readonly _tag: "Hidden" }>
   | YieldEntryCtaAction;
 
@@ -312,6 +312,7 @@ type YieldEntryValidationErrors = Readonly<{
 /** Why a connected entry cannot be submitted, for the CTA to name. */
 export type YieldEntryCtaBlocker =
   | "AboveMaximum"
+  | "BalanceUnavailable"
   | "BelowMinimum"
   | "EnterAmount"
   | "InsufficientBalance"
@@ -488,19 +489,21 @@ const getYieldEntryValidation = ({
 
 /**
  * The first reason, in the order the user can act on them: a yield closed to
- * deposits first, as nothing else helps, then identity, the amount, and last
- * a provider or validator still to choose. The limits hold without a known
- * balance too (a hidden confidential one), as submission checks them either
- * way.
+ * deposits first, as nothing else helps, then identity, an Unknown Earn
+ * Balance, the amount, and last a provider or validator still to choose. The
+ * limits hold for a hidden confidential balance too, as submission checks them
+ * either way.
  */
 const getYieldEntryCtaBlocker = ({
   amountValidation,
+  balanceUnavailable,
   balanceWarning,
   forceMax,
   kycBlocking,
   selectionBlocker,
 }: {
   readonly amountValidation: ReturnType<typeof validateEntryAmount>;
+  readonly balanceUnavailable: boolean;
   readonly balanceWarning: YieldEntryBalanceWarning | null;
   readonly forceMax: boolean;
   readonly kycBlocking: boolean;
@@ -508,6 +511,7 @@ const getYieldEntryCtaBlocker = ({
 }): YieldEntryCtaBlocker | null => {
   if (selectionBlocker === "YieldClosed") return "YieldClosed";
   if (kycBlocking) return "VerifyIdentity";
+  if (balanceUnavailable) return "BalanceUnavailable";
   if (balanceWarning) return "InsufficientBalance";
   // A force-max yield takes the whole balance, so a zero amount means none.
   if (amountValidation.amountIsZero)
@@ -694,6 +698,8 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     values: confidential ? valueOf(input.queries.revealed) : null,
   });
   const { availableAmount } = balance;
+  const balanceUnavailable =
+    owner !== null && availableAmount === null && !confidential;
   const constraints = getYieldAmountConstraints({
     type: "enter",
     availableAmount,
@@ -738,18 +744,18 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
   const selectedValidators = new Map(
     input.validators.map((validator) => [validator.key, validator])
   );
-  const commands =
-    !owner || (availableAmount === null && !confidential)
-      ? null
-      : entryCommands(
-          input,
-          selectedValidators.size === input.validators.length
-            ? input.validators
-            : [...selectedValidators.values()]
-        );
+  const commands = owner
+    ? entryCommands(
+        input,
+        selectedValidators.size === input.validators.length
+          ? input.validators
+          : [...selectedValidators.values()]
+      )
+    : null;
   const command = commands?._tag === "Ready" ? commands.command : null;
   const blocker = getYieldEntryCtaBlocker({
     amountValidation,
+    balanceUnavailable,
     balanceWarning,
     forceMax,
     kycBlocking: input.kyc.blocking,
@@ -765,7 +771,7 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     return "Ready";
   })();
   const request =
-    command && amountValidation.usable
+    command && !balanceUnavailable && amountValidation.usable
       ? command(executable, forceMax || input.useMaxAmount)
       : null;
   const cta = getYieldEntryCta({
@@ -826,6 +832,19 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     validation,
     wrongNetwork,
   };
+};
+
+/** The most an entry takes: within the balance, once it is known. */
+const limitOf = (
+  {
+    allowedMaximum,
+    forceMax,
+    maximum,
+  }: ReturnType<typeof getYieldAmountConstraints>,
+  availableAmount: BigNumber | null
+) => {
+  if (!maximum || forceMax) return null;
+  return availableAmount === null ? maximum : allowedMaximum;
 };
 
 const formOf = <T extends Token | null>(
@@ -931,10 +950,7 @@ const formOf = <T extends Token | null>(
     selectedStake: selectedYield,
     selectedProviderOption: input.selectedProviderOption,
     selectedValidators,
-    stakeMaxAmount:
-      constraints.maximum && !constraints.forceMax
-        ? constraints.allowedMaximum
-        : null,
+    stakeMaxAmount: limitOf(constraints, availableAmount),
     submission: submissionFor(
       input,
       cta,

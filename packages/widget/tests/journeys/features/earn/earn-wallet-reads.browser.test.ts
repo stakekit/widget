@@ -110,3 +110,36 @@ describe("Earn wallet reads", () => {
     await app.unmount();
   });
 });
+
+const layouts = [
+  ["Compact", "compact"],
+  ["Dashboard", "dashboard"],
+] as const;
+
+describe.for(layouts)("Earn's balance in the %s Layout", ([, layout]) => {
+  it("says it couldn't be loaded, and enters once Retry reads it", async ({
+    worker,
+  }) => {
+    worker.use(
+      http.get(balances, () => new HttpResponse(null, { status: 400 })),
+      http.post(positions, noPositions)
+    );
+    const app = await mountWidget({ externalProviders, layout });
+    const unread = app.getByRole("button", {
+      name: "Couldn't load your balance",
+    });
+    await expect.element(unread).toBeDisabled();
+    await app.getByTestId("number-input").fill("1");
+    await expect.element(unread).toBeDisabled();
+
+    worker.use(http.get(balances, () => balance("3.25")));
+    const retry = app.getByRole("button", { name: "Try again" });
+    await retry.click();
+    await expect.element(app.getByText("3.25 ETH available")).toBeVisible();
+    await expect.element(unread).not.toBeInTheDocument();
+    await expect.element(retry).not.toBeInTheDocument();
+    await expect
+      .element(app.getByRole("button", { name: "Stake", exact: true }))
+      .toBeEnabled();
+  });
+});

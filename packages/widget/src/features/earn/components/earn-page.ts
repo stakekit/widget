@@ -76,6 +76,7 @@ import {
 import {
   type YieldEntryContext,
   blockerLabel,
+  blockerRetry,
   EntryBalanceReveal,
 } from "../../yield-entry/index.ts";
 import {
@@ -995,7 +996,10 @@ export const EarnPageNoDeps = Html.component({
             }).children(
               ConnectButton(h, { key: "connect", props: { size: "cta" } })
             )
-          : PageCtaButton(h, { cta: action });
+          : PageCtaButton(h, {
+              cta: action,
+              secondary: blockerRetry(entry.cta, t, Msg.PressedRetry()),
+            });
       return {
         offerBanner,
         kycGate,
