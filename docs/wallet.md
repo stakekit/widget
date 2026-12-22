@@ -6,16 +6,18 @@ callers don't construct a wagmi configuration or choose who signs.
 
 ## What lives how long
 
-**One Widget Instance.** Wallet Bootstrap captures Wallet Topology once:
-the project's Enabled Wallet Networks, Connector Mode and rules for building
+**One Widget Instance.** Wallet Bootstrap captures Wallet Topology once: the
+project's Enabled Wallet Networks, Connector Mode and rules for building
 connectors. A Wallet Bootstrap that failed captured none: the unavailable
 notice offers to run it again, and the end of maintenance runs it again by
-itself, each time in a new Scope. Wallet Policy can still change which wallets the picker shows and
-in what order. The runtime becomes available once restoring a wallet has
-finished or run out of time ([After a page reload](#after-a-page-reload)). What
-the start then asks the wallet for, connecting a wallet app's own wallet or
-switching to a link's network, runs in the runtime's Scope and holds up
-nothing: the pages work with the wallet as it is until it answers. It derives Wallet State from wagmi and the family adapters.
+itself, each time in a new Scope. Wallet Policy can still change which
+wallets the picker shows and in what order. The runtime becomes available
+once restoring a wallet has finished or run out of time ([After a page
+reload](#after-a-page-reload)). What the start then asks the wallet for,
+connecting a wallet app's own wallet or switching to a link's network, runs
+in the runtime's Scope and holds up nothing: the pages work with the wallet
+as it is until it answers. It derives Wallet State from wagmi and the family
+adapters.
 
 Creating the wagmi configuration starts connector setup. The wallet module
 registers its release in the same Scope **at acquisition**, before provider
@@ -120,18 +122,26 @@ sequenceDiagram
 ### After a page reload
 
 The Widget holds one connection at a time: connecting another wallet replaces
-it, and only the wallet used last (`recentConnectorId`) is restored. When none
-is known, or the widget no longer offers it, wallet bootstrap asks every
+it, and only the wallet used last (`recentConnectorId`) is restored. When
+none is known, or the widget no longer offers it, wallet bootstrap asks every
 connector at once (`WagmiOperations.restore`) and keeps the first to connect,
-which is then the wallet used last. It waits five seconds at most: a wallet that
-answers later still connects, unless the user connected or disconnected a
-wallet meanwhile. Each connector answers `isAuthorized` from its own state: extensions from the injected provider, WalletConnect
-families from `WalletConnectProtocol.sessions(namespace)` (a live, unexpired
-session the widget approved for that namespace, holding the stored account).
-Explicit disconnects, and replacing a wallet with another, leave a marker
+which is then the wallet used last. It waits five seconds at most: a wallet
+that answers later still connects, unless the user connected or disconnected
+a wallet meanwhile. Each connector answers `isAuthorized` from its own state:
+extensions from the injected provider, WalletConnect families from
+`WalletConnectProtocol.sessions(namespace)` (a live, unexpired session the
+widget approved for that namespace, holding the stored account). Explicit
+disconnects, and replacing a wallet with another, leave a marker
 (`<connector id>.disconnected`, and the families' own) that stops restoration
-until the user connects the wallet again. Restoring never
-shows a QR.
+until the user connects the wallet again. Restoring never shows a QR.
+
+A start loads the enabled families' SDKs together. WalletConnect's and
+Coinbase's wait until a wallet needs them: `isAuthorized` answers from storage
+while there is nothing to restore (no session hint for the non-EVM families, no
+`walletConnect.requestedChains` for EVM WalletConnect, another
+`recentConnectorId` for Coinbase), and choosing the wallet in the picker loads
+its SDK.
+
 Cosmos connectors restore the chain they last connected on: extensions save it
 in wagmi storage and enable it again without suggesting a chain; WalletConnect
 reuses any live Cosmos session holding a chain's account before proposing.
@@ -309,12 +319,12 @@ that take no namespace share theirs with the page and keep them: AppKit
 (`@StellarWalletsKit/*`).
 
 Logout never fails. The widget first lets go of its connection and marks the
-wallet disconnected, then tells the wallet, for five seconds at most: a wallet
-or relay that cannot be told is only logged. A non-EVM WalletConnect session
-that stays in the SDK then has no owner, so it is never restored. Next logout
-runs `WalletStorageCleanup`, to its end even when the disconnect unmounts the
-view that asked for it. It deletes the
-entries of each widget WalletConnect client that holds no session, and
+wallet disconnected, then tells the wallet, for five seconds at most: a
+wallet or relay that cannot be told is only logged. A non-EVM WalletConnect
+session that stays in the SDK then has no owner, so it is never restored.
+Next logout runs `WalletStorageCleanup`, to its end even when the disconnect
+unmounts the view that asked for it. It deletes the entries of each widget
+WalletConnect client that holds no session, and
 `sk-widget@1//wagmi.recentConnectorId`. The disconnect markers stay, so the
 wallet stays disconnected on the next page load; no other database or key is
 touched.

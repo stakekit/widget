@@ -378,10 +378,7 @@ const createMetaMaskWallet =
         ...injectedConnector,
         rdns: "io.metamask",
         walletDetails: details.walletDetails,
-        async setup() {
-          const connector = await selectConnector();
-          await connector.setup?.();
-        },
+        setup: async () => injectedConnector.setup?.(),
         async connect(parameters) {
           return connectEvmWallet(await selectConnector(), parameters);
         },
@@ -445,6 +442,11 @@ export const coinbaseWallet: CreateWalletDescriptor = ({
       return {
         ...connector,
         walletDetails: details.walletDetails,
+        // Asking the SDK loads it, for every visitor: only the wallet used
+        // last can have a connection to restore.
+        isAuthorized: async () =>
+          (await config.storage?.getItem("recentConnectorId")) ===
+            connector.id && connector.isAuthorized(),
       };
     }) satisfies ReturnType<WalletDescriptor["createConnector"]>,
   iconBackground: "#0052FF",

@@ -7,7 +7,6 @@ import {
   type Config,
   createConfig,
   type CreateConnectorFn,
-  createStorage,
   http,
   injected,
 } from "@wagmi/core";
@@ -25,6 +24,7 @@ import { makeInitializeWallet } from "../../../src/services/wallet/internal/runt
 import {
   type FakeExtension,
   makeFakeExtension,
+  makePage,
 } from "../../support/fake-extension.ts";
 
 const firstAddress = "0x0000000000000000000000000000000000000001";
@@ -37,21 +37,6 @@ beforeAll(() => {
 afterAll(() => {
   vi.unstubAllGlobals();
 });
-
-/** The page's localStorage, which outlives a config as a reload's does. */
-const makePage = () => {
-  const entries = new Map<string, string>();
-  return {
-    entries,
-    storage: createStorage({
-      storage: {
-        getItem: (key) => entries.get(key) ?? null,
-        removeItem: (key) => void entries.delete(key),
-        setItem: (key, value) => void entries.set(key, value),
-      },
-    }),
-  };
-};
 
 /**
  * One page load's config, over the extensions by connector id, in order.

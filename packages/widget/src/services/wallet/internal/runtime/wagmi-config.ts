@@ -130,8 +130,11 @@ export type BuildWagmiConfigOptions = {
   chainIconMapping: WidgetConfig["chainIconMapping"];
   institutionalWallets: boolean;
   walletCatalogue: HostProfile["walletCatalogue"];
-  /** Absent when the Wallet Topology offers no Solana wallets. */
-  solana: SolanaWallets | null;
+  /**
+   * Solana's wallets, still loading while the other families load; absent
+   * when the Wallet Topology offers none.
+   */
+  solana: Effect.Effect<SolanaWallets, WalletIntegrationError> | null;
   walletPolicy?: WalletPolicy | undefined;
   persistPublicKey: WidgetPersistence["Service"]["upsertStoredPublicKey"];
   queryParams: InitParams;

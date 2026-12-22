@@ -1269,6 +1269,36 @@ describe("WalletService acquisition", () => {
       })
   );
 
+  it.effect("loads Solana's wallets beside the other families'", () =>
+    Effect.gen(function* () {
+      const building = yield* Deferred.make<void>();
+      const wagmiConfig = makeDefaultConfig();
+      const layer = makeWalletServiceLayer({
+        enabledNetworks: Effect.succeed(new Set<WalletNetwork>(["solana"])),
+        solana: SolanaPlatform.of({
+          // Never ready if the config waited for it.
+          makeRuntime: Deferred.await(building).pipe(
+            Effect.andThen(emptySolanaPlatform.makeRuntime)
+          ),
+        }),
+        wagmi: {
+          ...servingWagmi(
+            makeWalletTestController({ actions: {}, wagmiConfig }),
+            observeConfig(wagmiConfig)
+          ),
+          buildConfig: ({ solana }) =>
+            Deferred.succeed(building, undefined).pipe(
+              Effect.andThen(solana ?? Effect.die("No Solana wallets")),
+              Effect.orDie,
+              Effect.as(makeWalletTestController({ actions: {}, wagmiConfig }))
+            ),
+        },
+      });
+
+      yield* Effect.scoped(WalletService.pipe(Effect.provide(layer)));
+    })
+  );
+
   it.effect(
     "fails acquisition with the bootstrap stage and never exposes a service",
     () =>
