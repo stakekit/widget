@@ -64,7 +64,10 @@ import {
   YieldOpportunity,
 } from "../../../queries/yield-opportunity/yield-opportunity.ts";
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
-import { YieldOperations } from "../../../services/api/operations.ts";
+import {
+  isActionRefused,
+  YieldOperations,
+} from "../../../services/api/operations.ts";
 import { prepareConfidentialCommand } from "../../../services/zama/confidential-preparation.ts";
 import { ZamaService } from "../../../services/zama/zama-service.ts";
 import {
@@ -117,6 +120,7 @@ const Action = Schema.toType(YieldAction);
 
 const PreviewFailureSchema = Schema.Literals([
   "Request",
+  "Refused",
   "InvalidRequest",
   "InvalidAction",
 ]);
@@ -229,13 +233,17 @@ export class PreviewYieldAction extends Command.Service<PreviewYieldAction>()(
             })
           ),
           Effect.catch((error) =>
-            Effect.succeed(
-              failed(
-                error._tag === "InputValidationError"
-                  ? "InvalidRequest"
+            Effect.sync(() => {
+              if (error._tag === "InputValidationError") {
+                return failed("InvalidRequest");
+              }
+              return failed(
+                error._tag !== "ConfidentialPreparationError" &&
+                  isActionRefused(error)
+                  ? "Refused"
                   : "Request"
-              )
-            )
+              );
+            })
           )
         );
     })

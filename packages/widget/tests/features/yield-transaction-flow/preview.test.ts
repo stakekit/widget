@@ -125,6 +125,27 @@ describe("Review preview", () => {
     })
   );
 
+  it.effect("fails a refused action, never to be retried", () =>
+    Effect.gen(function* () {
+      const { outcome } = yield* preview(
+        enterFlow(),
+        Effect.fail(
+          new ApiRequestError({
+            cause: new Error("refused"),
+            failure: {
+              _tag: "ErrorStatus",
+              body: { message: "ActionRefusedError" },
+              status: 403,
+            },
+            operation: "previewAction",
+          })
+        )
+      );
+
+      expect(outcome).toEqual({ _tag: "Failed", failure: "Refused" });
+    })
+  );
+
   it.effect("fails an unavailable preview as a request to retry", () =>
     Effect.gen(function* () {
       const { outcome } = yield* preview(

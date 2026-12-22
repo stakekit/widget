@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Component } from "effect/ui";
-import { Story } from "effect/ui/testing";
+import { HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
 
 import {
   HelpDialog,
@@ -27,7 +28,10 @@ const share: Effect.Effect<WidgetInstanceShare> = Effect.map(
   })
 );
 
-const geoBlock = (tags: ReadonlyArray<string>, countryCode = "US") =>
+const geoBlock = (
+  tags: ReadonlyArray<string>,
+  countryCode: string | null = "US"
+) =>
   ({
     _tag: "GeoBlock",
     geoBlock: { countryCode, regionCode: "US-CA", tags },
@@ -67,6 +71,32 @@ describe("helpTitles", () => {
 });
 
 describe("HelpDialog", () => {
+  it.effect.each([
+    { countryCode: null, tags: [] },
+    { countryCode: "", tags: ["OFAC"] },
+    // Cloudflare's code for Tor, which names no country.
+    { countryCode: "T1", tags: ["Crypto Ban"] },
+    { countryCode: "US", tags: ["Pending Litigation"] },
+  ])(
+    "names no place for a geo block of $countryCode with $tags whose place is unknown",
+    ({ countryCode, tags }) =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(HelpDialog, {
+          open: true,
+          content: geoBlock(tags, countryCode),
+          trackedTitle: "Not available in your region",
+        });
+        s.shared(WidgetInstanceKey, yield* share)
+          .resolve(TrackEvent, Component.noop)
+          .expect(Locator.text("This feature is not available in your region."))
+          .toExist();
+        assert.strictEqual(
+          helpTitles(translator, geoBlock(tags, countryCode), null).title,
+          "Not available in your region"
+        );
+      })
+  );
+
   it.effect("records Help modal opened as it opens, and asks to close", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(HelpDialog, {

@@ -87,7 +87,12 @@ import { ZamaService } from "../services/zama/zama-service.ts";
 export const instanceLayer = (() => {
   const richErrors = RichErrorService.layer;
   const api = apiLayer.pipe(
-    Layer.provide([richErrors, GeoBlockService.layer, RevealedBalances.layer])
+    Layer.provide([
+      richErrors,
+      GeoBlockService.layer,
+      RevealedBalances.layer,
+      WidgetTranslation.layer,
+    ])
   );
   const queries = Layer.mergeAll(
     ActionSimulation.layer,

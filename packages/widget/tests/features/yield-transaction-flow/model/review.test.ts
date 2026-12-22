@@ -374,6 +374,30 @@ describe("Confirm", () => {
   });
 });
 
+describe("a refused action", () => {
+  it.each([
+    ["any yield", {}],
+    [
+      "a confidential vault",
+      { flow: vaultEnterFlow("underlying"), yieldDto: vault },
+    ],
+  ] as const)("says so, without a retry or a handoff, for %s", (_, flow) => {
+    const refused = input({
+      ...flow,
+      preview: { _tag: "Failed", failure: "Refused" },
+    });
+
+    expect(reviewView(refused)).toMatchObject({
+      status: {
+        text: "This isn't available. It may be restricted in your region.",
+      },
+      cta: { disabled: true },
+    });
+    expect(reviewView(refused).status?.retry).toBeUndefined();
+    expect(reviewReadiness(refused).decision).toEqual({ _tag: "Rejected" });
+  });
+});
+
 describe("Confidential vault Review", () => {
   /** A deposit of USDC into the vault, which wraps it first. */
   const deposit = (overrides: Partial<ReviewInput> = {}) =>

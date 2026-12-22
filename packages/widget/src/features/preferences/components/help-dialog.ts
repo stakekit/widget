@@ -27,8 +27,8 @@ const helpTopics = ["getInTouch", "whatIsStakeKit"] as const;
 
 /** Where the API refused the user's region, as its geo block names it. */
 const GeoBlock = Schema.Struct({
-  countryCode: Schema.String,
-  regionCode: Schema.String,
+  countryCode: Schema.NullOr(Schema.String),
+  regionCode: Schema.NullOr(Schema.String),
   tags: Schema.Array(Schema.String),
 });
 
@@ -50,6 +50,23 @@ const HelpDialogEvents = UiSchema.TaggedEnum({
   Closed: {},
 });
 
+/**
+ * The place a geo block's copy names: the region under litigation, otherwise
+ * the country; null while or when it is unknown.
+ */
+const blockedPlace = (
+  language: Translator["language"],
+  { countryCode, tags }: typeof GeoBlock.Type,
+  regionName: string | null
+) => {
+  if (geoBlockNotice(new Set(tags)).key === "pending_litigation") {
+    return regionName;
+  }
+  return countryCode === null
+    ? null
+    : formatCountryCode({ language, countryCode });
+};
+
 /** The help dialog's title, and the one analytics records for it. */
 export const helpTitles = (
   { t, language }: Translator,
@@ -65,18 +82,11 @@ export const helpTitles = (
       return { title, trackedTitle: title };
     }
     case "GeoBlock": {
-      const { geoBlock } = content;
-      const notice = geoBlockNotice(new Set(geoBlock.tags));
-      // The place the copy names: the region under litigation, otherwise
-      // the country.
-      const place =
-        notice.key === "pending_litigation"
-          ? regionName
-          : formatCountryCode({ language, countryCode: geoBlock.countryCode });
+      const place = blockedPlace(language, content.geoBlock, regionName);
       const genericTitle = t("help_modals.geo_block.title");
       return {
         title:
-          place === null || place === undefined || place === ""
+          place === null
             ? genericTitle
             : t("help_modals.geo_block.title_in", { place }),
         trackedTitle: genericTitle,
@@ -108,13 +118,17 @@ const geoBlockCopy = (
   region: string | null
 ) => {
   const { t, language } = translator;
+  const place = blockedPlace(language, geoBlock, region);
+  // Every notice names the place, so without one only the refusal is said.
+  if (place === null) {
+    return Text(h, { as: "p" }).children(
+      t("help_modals.geo_block.unknown_place")
+    );
+  }
   const notice = geoBlockNotice(new Set(geoBlock.tags));
   const text = t(`help_modals.geo_block.${notice.key}`, {
-    countryName: formatCountryCode({
-      language,
-      countryCode: geoBlock.countryCode,
-    }),
-    nameOfRegion: region ?? "",
+    countryName: place,
+    nameOfRegion: place,
   });
   const link = (href: string) => (content: ReadonlyArray<unknown>) =>
     ExternalLink(h, {
@@ -167,7 +181,7 @@ export const HelpDialog = Html.component({
   },
   subscriptions: ({ props }) =>
     props.content._tag === "GeoBlock" &&
-    props.content.geoBlock.regionCode !== ""
+    props.content.geoBlock.regionCode !== null
       ? [
           Subscription.make(
             "region-name",

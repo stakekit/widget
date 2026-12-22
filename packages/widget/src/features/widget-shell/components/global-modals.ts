@@ -88,7 +88,7 @@ export const GlobalModals = Html.component({
             _tag: "GeoBlock",
             geoBlock: {
               countryCode: geoBlock.countryCode,
-              regionCode: geoBlock.regionCode ?? "",
+              regionCode: geoBlock.regionCode,
               tags: [...geoBlock.tags],
             },
           },

@@ -445,8 +445,9 @@ with its presentable body, or unreadable response. Consumers read that outcome,
 never the client's original error.
 
 **Rich Error**: A schema-validated, presentable failure detail: the API's body
-for an error status, or the widget's no-answer detail when the API never
-answered. Other API Request Failures are not presented.
+for an error status, or the widget's own detail when the API never answered or
+refused to create an action without Error Copy of its own. Other API Request
+Failures are not presented.
 
 **Rich Error Identity**: A stable error name used to find Error Copy; it is not
 user-facing text.

@@ -34,7 +34,10 @@ import {
 } from "../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import type { ActionPreviewRequest } from "../../../src/services/api/operations.ts";
-import { InputValidationError } from "../../../src/services/api/resource-sources.ts";
+import {
+  ApiRequestError,
+  InputValidationError,
+} from "../../../src/services/api/resource-sources.ts";
 import {
   EvmBroadcastRejectedError,
   EvmRpcError,
@@ -286,7 +289,28 @@ describe("confidential transaction workflow", () => {
     }).pipe(Effect.scoped)
   );
 
-  it.effect("does not retry a preparation the API rejected as invalid", () =>
+  it.effect.each([
+    [
+      "the API rejected as invalid",
+      new InputValidationError({
+        cause: null,
+        issue: "amount is required",
+        operation: "action-enter-preview",
+      }),
+    ],
+    [
+      "of an action the API refused",
+      new ApiRequestError({
+        cause: null,
+        failure: {
+          _tag: "ErrorStatus",
+          body: { message: "ActionRefusedError" },
+          status: 403,
+        },
+        operation: "action-enter-preview",
+      }),
+    ],
+  ] as const)("does not retry a preparation %s", ([, failure]) =>
     Effect.gen(function* () {
       let previews = 0;
       const workflow = yield* startWorkflow(
@@ -294,15 +318,7 @@ describe("confidential transaction workflow", () => {
           yieldOperations: {
             previewAction: () =>
               Effect.sync(() => ++previews).pipe(
-                Effect.andThen(
-                  Effect.fail(
-                    new InputValidationError({
-                      cause: null,
-                      issue: "amount is required",
-                      operation: "action-enter-preview",
-                    })
-                  )
-                )
+                Effect.andThen(Effect.fail(failure))
               ),
           },
         })

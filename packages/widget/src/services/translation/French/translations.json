@@ -124,6 +124,11 @@
       "details": "La requête est restée sans réponse. Vous êtes peut-être hors ligne, ou le service est temporairement indisponible",
       "solution": "Vérifiez votre connexion internet et réessayez"
     },
+    "ActionRefusedError": {
+      "title": "Cette action n'est pas disponible",
+      "details": "Elle est peut-être restreinte dans votre région.",
+      "solution": ""
+    },
     "WithdrawalLimitExceededError": {
       "title": "Limite de retrait dépassée",
       "details": "Le montant demandé dépasse la limite de retrait actuelle",
@@ -856,6 +861,7 @@
     "preview_failed": "Impossible de préparer l’aperçu de la transaction. Rien n’a été envoyé.",
     "preview_invalid": "Cette transaction ne peut pas être confirmée. Revenez en arrière et vérifiez les détails.",
     "preview_changed": "Les détails ont changé depuis l’ouverture de cette page. Vérifiez-les, puis confirmez à nouveau.",
+    "action_refused": "Cette action n’est pas disponible. Elle est peut-être restreinte dans votre région.",
     "gas_check_failed": "Impossible de vérifier si vous avez assez de fonds pour les frais de gas.",
     "gas_fee_unavailable": "Indisponible",
     "wallet_fee": "Frais de {{wallet}}",
@@ -1165,6 +1171,7 @@
     "geo_block": {
       "title": "Non disponible dans votre région",
       "title_in": "Non disponible : {{place}}",
+      "unknown_place": "Cette fonctionnalité n'est pas disponible dans votre région.",
       "dismiss": "Compris",
       "ofac": "{{countryName}} figure sur la liste des pays sanctionnés par l'Office of Foreign Assets Control (OFAC) : cette fonctionnalité n'y est donc pas disponible. En savoir plus sur les <link0>sanctions de l'OFAC</link0>.",
       "ofsi": "{{countryName}} figure sur la liste des pays sanctionnés par l'Office of Financial Sanctions Implementation (OFSI) britannique : cette fonctionnalité n'y est donc pas disponible. En savoir plus sur les <link0>sanctions de l'OFSI</link0>.",

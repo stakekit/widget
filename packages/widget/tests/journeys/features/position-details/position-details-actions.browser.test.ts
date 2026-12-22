@@ -1,5 +1,7 @@
+import { HttpResponse, http } from "msw";
 import { userEvent } from "vitest/browser";
 
+import { yieldApiRoute } from "../../../mocks/api-routes.ts";
 import { setup as setupClaim } from "../../deep-links-flow/setup.ts";
 import { enableAnimations, mountWidget } from "../../support/mount-widget.ts";
 import { describe, expect, it } from "../../support/test-extend.ts";
@@ -34,6 +36,59 @@ describe("Position details actions", () => {
     await expect.element(app.getByTestId("position-summary")).toBeVisible();
     await app.getByRole("button", { name: "Back" }).click();
     await expect.element(claim).toBeVisible();
+    await app.unmount();
+  });
+
+  it("says that a refused action may be restricted in the user's region, without a retry", async ({
+    worker,
+  }) => {
+    const { account, avaxLiquidStaking, customConnectors, setUrl } =
+      await setupClaim(worker);
+    // As the Yield API's geolocation guard answers.
+    worker.use(
+      http.post(yieldApiRoute("/v1/actions/manage"), () =>
+        HttpResponse.json(
+          {
+            statusCode: 403,
+            timestamp: "2026-01-01T00:00:00.000Z",
+            path: "/v1/actions/manage",
+            message: "Access denied from US (US-CA)",
+          },
+          { status: 403 }
+        )
+      )
+    );
+    setUrl({ accountId: account, yieldId: avaxLiquidStaking.id });
+    const app = await mountWidget(
+      { layout: "dashboard" },
+      { wallets: customConnectors }
+    );
+    await app.getByRole("tab", { name: "Manage" }).click();
+    await app.getByText("AVAX Liquid Staking").first().click();
+    await app.getByRole("button", { name: "Claim", exact: true }).click();
+
+    const notice = app.getByRole("dialog", { name: "This isn't available" });
+    await expect
+      .element(notice.getByText("It may be restricted in your region."))
+      .toBeVisible();
+    expect(
+      notice.getByRole("button", { name: "Try again" }).query()
+    ).toBeNull();
+    await notice.getByRole("button", { name: "Got it" }).click();
+
+    const review = app.getByTestId("yield-review");
+    await expect
+      .element(
+        review.getByText(
+          "This isn't available. It may be restricted in your region."
+        )
+      )
+      .toBeVisible();
+    await expect
+      .element(review.getByRole("button", { name: "Confirm", exact: true }))
+      .toBeDisabled();
+    expect(app.getByRole("button", { name: "Try again" }).query()).toBeNull();
+    expect(app.getByText("Access denied", { exact: false }).query()).toBeNull();
     await app.unmount();
   });
 

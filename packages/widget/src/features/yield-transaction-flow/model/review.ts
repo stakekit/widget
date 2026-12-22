@@ -162,6 +162,8 @@ export const confidentialPreparationOf = (
 export type PreviewFailure =
   /** The request failed; another may succeed. */
   | "Request"
+  /** The API refused to create the action, as it would again. */
+  | "Refused"
   /** The API rejected the request's input. */
   | "InvalidRequest"
   /** The previewed action cannot be executed. */
@@ -192,7 +194,7 @@ export type ConfirmDecision =
  * Confirm hands off the previewed action; Try again retries a failed request;
  * anything else (KYC blocking, a preview still loading or not executable)
  * does nothing. A confidential vault's action Review could not prepare is
- * prepared on Steps instead.
+ * prepared on Steps instead, unless the API refused it.
  */
 const decideConfirm = ({
   kyc,
@@ -211,6 +213,7 @@ const decideConfirm = ({
     case "Loaded":
       return { _tag: "HandOff", action: preview.action };
     case "Failed":
+      if (preview.failure === "Refused") return { _tag: "Rejected" };
       if (confidential) return { _tag: "HandOff", action: null };
       return preview.failure === "Request"
         ? { _tag: "RetryPreview" }
@@ -841,6 +844,9 @@ const reviewStatus = (
       tone: "danger",
       retry: "preview",
     };
+  }
+  if (preview._tag === "Failed" && preview.failure === "Refused") {
+    return { text: t("review.action_refused"), tone: "danger" };
   }
   if (decision._tag === "Rejected") {
     return { text: t("review.preview_invalid"), tone: "danger" };
