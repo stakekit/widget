@@ -1,13 +1,11 @@
 import { Deferred, Effect, Exit, FiberSet, Option, Ref } from "effect";
 
-import {
-  sameWalletScopeOwner,
-  type WalletScopeOwner,
-} from "../../../domain/wallet/wallet-scope.ts";
-import {
+import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
+import type {
   WalletOwnerMismatchError,
-  type WalletRuntimeInvariantError,
+  WalletRuntimeInvariantError,
 } from "../../wallet/wallet-errors.ts";
+import { requireWalletOwner } from "../../wallet/wallet-owner-check.ts";
 import { WalletService } from "../../wallet/wallet-service.ts";
 import type {
   DirectTransactionLedger,
@@ -138,21 +136,10 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     );
 
   /** The wallet refuses another account's request; so does joining one. */
-  const checkOwner = Effect.fnUntraced(function* ({
-    expectedOwner,
-    operation,
-  }: WalletRequester) {
-    const { connection } = yield* wallet.state;
-    const refuse = (reason: WalletOwnerMismatchError["reason"]) =>
-      new WalletOwnerMismatchError({ operation, reason });
-    if (connection.status !== "connected") return yield* refuse("disconnected");
-    if (connection.network !== expectedOwner.network) {
-      return yield* refuse("network-changed");
-    }
-    if (!sameWalletScopeOwner(connection, expectedOwner)) {
-      return yield* refuse("account-changed");
-    }
-  });
+  const checkOwner = ({ expectedOwner, operation }: WalletRequester) =>
+    Effect.flatMap(wallet.state, ({ connection }) =>
+      requireWalletOwner(operation, connection, expectedOwner)
+    );
 
   const awaitOpen = (
     requester: WalletRequester,
