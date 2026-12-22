@@ -129,7 +129,11 @@ const contextOf = <T extends "repay" | "withdraw" | "disableCollateral">(
   return context;
 };
 
-const repay = (positions: BorrowPositions, amount: string) => {
+const repay = (
+  positions: BorrowPositions,
+  amount: string,
+  repayAll = false
+) => {
   const context = contextOf(positions, "repay");
   if (context.type !== "repay") throw new Error("Expected repay");
   return prepareBorrowAction({
@@ -137,7 +141,7 @@ const repay = (positions: BorrowPositions, amount: string) => {
     address,
     amount: new BigNumber(amount),
     context,
-    repayAll: false,
+    repayAll,
     tokenBalances: null,
   });
 };
@@ -311,6 +315,77 @@ describe("a pooled account with a debt of about a cent", () => {
       healthFactor: "17114.094",
       verdict: allow,
     });
+  });
+});
+
+describe("a pooled account repaying in full", () => {
+  // 100.40 USDT at a price the catalog rounds to $1.00, worth $100.80.
+  const market = makeBorrowMarket();
+  const other = makeBorrowMarket({ id: "aave-v3-ethereum-dai" });
+  const owing = (
+    debtBalances: BorrowAccountSnapshotDto["debtBalances"],
+    totalBorrowedUsd: string,
+    healthFactor: string
+  ) =>
+    accountOf(
+      {
+        currentLtv: "0.1000",
+        debtBalances,
+        healthFactor,
+        supplyBalances: [supplyOf()],
+        totalBorrowedUsd,
+        totalCollateralUsd: "1000.00",
+        totalSuppliedUsd: "1000.00",
+      },
+      market,
+      other
+    );
+  const own = { ...debtOf("100.4"), balanceUsd: "100.80" };
+
+  it.each([
+    ["Repay all", "0", true],
+    ["its whole amount typed", "100.4", false],
+  ])("has no LTV or health factor left after %s", (_, amount, repayAll) => {
+    const positions = owing([own], "100.80", "8.432539682539682539");
+
+    expect(riskOf(repay(positions, amount, repayAll))).toEqual({
+      healthFactor: null,
+      ltv: "0",
+      verdict: allow,
+    });
+  });
+
+  it("keeps only what is owed in another market", () => {
+    const positions = owing(
+      [own, debtOf("49.2", other.id)],
+      "150.00",
+      "5.666666666666666666"
+    );
+
+    // $850 of capacity behind the other $49.20.
+    expect(riskOf(repay(positions, "0", true))).toEqual({
+      healthFactor: "17.2764",
+      ltv: "0.0492",
+      verdict: allow,
+    });
+  });
+
+  it("is Risk Unavailable while another debt has no price", () => {
+    const positions = owing(
+      [
+        own,
+        {
+          ...debtOf("0.004", "delisted"),
+          balanceUsd: "0.00",
+        },
+      ],
+      "100.80",
+      "8.432539682539682539"
+    );
+
+    expect(riskOf(repay(positions, "0", true)).healthFactor).toBe(
+      "unavailable"
+    );
   });
 });
 
