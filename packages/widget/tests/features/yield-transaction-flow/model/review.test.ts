@@ -397,6 +397,20 @@ describe("a refused action", () => {
     expect(reviewView(refused).status?.retry).toBeUndefined();
     expect(reviewReadiness(refused).decision).toEqual({ _tag: "Rejected" });
   });
+
+  it("keeps the words of the API's own error", () => {
+    const { status } = reviewView(
+      input({
+        preview: {
+          _tag: "Failed",
+          failure: "Refused",
+          refusal: "UnauthorizedError",
+        },
+      })
+    );
+
+    expect(status).toEqual({ text: "Unauthorized request", tone: "danger" });
+  });
 });
 
 describe("Confidential vault Review", () => {

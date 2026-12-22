@@ -27,7 +27,6 @@ import type {
   YieldId,
 } from "../../domain/identity/identifiers.ts";
 import {
-  actionRefusedRichError,
   ApiFailure,
   type ApiRequestError,
   type InputValidationError,
@@ -140,17 +139,15 @@ export const isTransientApiFailure = (
   });
 
 /**
- * Whether the API refused to create the action, with no Rich Error of its
- * own. The same request is refused again.
+ * Whether the API refused to create the action, by its status alone, whatever
+ * it says of it. The same request is refused again.
  */
 export const isActionRefused = (
   error: ApiOperationFailure | InputValidationError
-): boolean =>
+): error is ApiRequestError =>
   error._tag === "ApiRequestError" &&
   error.failure._tag === "ErrorStatus" &&
-  error.failure.status === 403 &&
-  (error.failure.body === null ||
-    error.failure.body.message === actionRefusedRichError.message);
+  error.failure.status === 403;
 
 /**
  * The API's own explanation when it refused a request: the message of a 4xx
