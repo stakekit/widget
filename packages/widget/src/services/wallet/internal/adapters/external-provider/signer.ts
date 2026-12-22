@@ -7,8 +7,12 @@ import type {
   SKTx,
   TronTx,
 } from "../../../../../domain/wallet/contract.ts";
-import { isEvmWalletNetwork } from "../../../../../domain/wallet/network.ts";
+import {
+  getWalletRoutingId,
+  isEvmWalletNetwork,
+} from "../../../../../domain/wallet/network.ts";
 import type { WalletScopeOwner } from "../../../../../domain/wallet/wallet-scope.ts";
+import type { ExternalProviderSnapshot } from "../../../../config/external-provider-snapshot.ts";
 import type {
   ExternalProvider,
   ExternalProviderCancelled,
@@ -17,6 +21,7 @@ import type {
 import {
   WalletBroadcastError,
   WalletDecodeError,
+  WalletOwnerMismatchError,
   WalletRequestCancelledError,
   WalletSigningError,
 } from "../../../wallet-errors.ts";
@@ -158,6 +163,24 @@ const decodeBorrowExternalProviderTransaction = ({
   );
 };
 
+type HostWalletNow = Pick<
+  ExternalProviderSnapshot,
+  "currentAddress" | "currentChain" | "supportedChainIds"
+>;
+
+/** Whether the host's wallet is on `network`, and still supports it. */
+const isOnNetwork = (
+  { currentChain, supportedChainIds }: HostWalletNow,
+  network: WalletScopeOwner["network"]
+) => {
+  const chainId = getWalletRoutingId(network);
+  return (
+    (currentChain === undefined || currentChain === chainId) &&
+    (supportedChainIds === undefined ||
+      supportedChainIds.some((supported) => supported === chainId))
+  );
+};
+
 /** The host signs; it words its own cancellation as a `cancelled` result. */
 export const makeExternalProviderSigner = (
   provider: Pick<
@@ -169,16 +192,28 @@ export const makeExternalProviderSigner = (
     | "signTypedData"
     | "signZamaPermit"
   >,
-  /** The host's account now; Wallet State follows it a moment later. */
-  currentAddress: () => string | undefined
+  /** The host's wallet now; Wallet State follows it a moment later. */
+  current: () => HostWalletNow
 ): WalletSigner => {
   const requireOwner = (
     operation: Parameters<typeof requireOwnerAccount>[0],
     owner: WalletScopeOwner
   ) =>
-    Effect.suspend(() =>
-      requireOwnerAccount(operation, owner, currentAddress())
-    );
+    Effect.suspend(() => {
+      const wallet = current();
+      return requireOwnerAccount(operation, owner, wallet.currentAddress).pipe(
+        Effect.andThen(
+          isOnNetwork(wallet, owner.network)
+            ? Effect.void
+            : Effect.fail(
+                new WalletOwnerMismatchError({
+                  operation,
+                  reason: "network-changed",
+                })
+              )
+        )
+      );
+    });
   const signPermit: NonNullable<WalletSigner["signPermit"]> = ({
     meta,
     owner,
