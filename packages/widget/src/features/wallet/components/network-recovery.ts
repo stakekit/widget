@@ -1,14 +1,17 @@
 import { Predicate, Schema, Stream } from "effect";
-import { Subscription, UiSchema } from "effect/ui";
+import { Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import type { Translator } from "../../../services/translation/widget-translation.ts";
 import {
   WalletChainSelection,
   WalletChainSelectionState,
 } from "../../../services/wallet/wallet-chain-selection.ts";
 import type { WalletNetworkRecovery } from "../../../services/wallet/wallet-choices.ts";
 import { opaque } from "../../../shared/effect/held-schema.ts";
+import { Button, EmptyState, Notice, Stack } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
+import { unsupportedNetworkBody } from "../model/network-recovery.ts";
 import { SelectChainHere, WalletChainPicker } from "./chain-dialog.ts";
 
 const RecoverySchema = opaque(
@@ -90,3 +93,91 @@ export const networkRecoveryPicker = (
     props: { chains: recovery.chains },
     onEmit: { Closed: () => NetworkRecoveryMessage.ClosedPicker() },
   });
+
+const switchFailedNotice = <M>(
+  h: Html.H<M>,
+  { t }: Translator,
+  { failedChainId }: typeof WalletChainSelectionState.Type
+) =>
+  failedChainId !== undefined &&
+  Notice(h, {
+    tone: "danger",
+    title: t("wallet_modal.confirm_error"),
+    body: t("wallet_modal.unsupported_network.switch_error"),
+  });
+
+const parts = {
+  init: networkRecoveryInit,
+  update: networkRecoveryUpdate,
+  subscriptions: networkRecoverySubscriptions,
+};
+
+/**
+ * The primary call to action of a wallet on an unsupported network: a
+ * button that switches it, or a notice saying how where the wallet cannot
+ * be switched from here.
+ */
+export const NetworkRecoveryAction = Component.provide(
+  networkRecovery.make({
+    ...parts,
+    view: (h, { pickerOpen, selection }) => {
+      const { translator } = h.reads.instance;
+      const { recovery } = h.props;
+      if (recovery._tag !== "SwitchChain") {
+        return Notice(h, {
+          tone: "warning",
+          title: translator.t("wallet_modal.unsupported_network.title"),
+          body: unsupportedNetworkBody(translator, recovery),
+        });
+      }
+      return Stack(h, { gap: 12 }).children(
+        switchFailedNotice(h, translator, selection),
+        Button(h, {
+          label: translator.t("wallet_modal.unsupported_network.switch"),
+          variant: "primary",
+          size: "cta",
+          loading: selection.pendingChainId !== undefined,
+          onPress: NetworkRecoveryMessage.PressedSwitch(),
+        }),
+        networkRecoveryPicker(h, recovery, pickerOpen)
+      );
+    },
+  }),
+  SelectChainHere.layer
+);
+
+/**
+ * Stands in for what a section shows once a wallet is on a supported
+ * network, such as positions or activity: what happened and the way back.
+ */
+export const NetworkRecoveryState = Component.provide(
+  networkRecovery.make({
+    ...parts,
+    view: (h, { pickerOpen, selection }) => {
+      const { translator } = h.reads.instance;
+      const { recovery } = h.props;
+      return Stack(h, { grow: true }).children(
+        switchFailedNotice(h, translator, selection),
+        EmptyState(h, {
+          fill: true,
+          icon: "ArrowsLeftRightIcon",
+          title: translator.t("wallet_modal.unsupported_network.title"),
+          body: unsupportedNetworkBody(translator, recovery),
+          testId: "unsupported-network",
+          action:
+            recovery._tag === "SwitchChain"
+              ? {
+                  label: translator.t(
+                    "wallet_modal.unsupported_network.switch"
+                  ),
+                  loading: selection.pendingChainId !== undefined,
+                  onPress: NetworkRecoveryMessage.PressedSwitch(),
+                }
+              : undefined,
+        }),
+        networkRecoveryPicker(h, recovery, pickerOpen)
+      );
+    },
+  }),
+  SelectChainHere.layer
+);

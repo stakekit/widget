@@ -288,6 +288,14 @@
     "confirm_error": "Error switching chain",
     "switch_failed": "Couldn't switch. Try again",
     "wrong_network": "Wrong network detected, switch or disconnect to continue.",
+    "unsupported_network": {
+      "title": "Unsupported network",
+      "description": "Switch to a supported network to continue.",
+      "switch": "Switch network",
+      "switch_error": "The network was not switched. Try again or switch networks in your wallet.",
+      "switch_manually": "Switch your wallet to {{networks}} to continue.",
+      "unavailable": "This wallet has no network supported here. Connect a different wallet."
+    },
     "connect_wallet": "Connect wallet",
     "ecosystems": "Ecosystems",
     "all_ecosystems": "All",

@@ -288,6 +288,14 @@
     "confirm_error": "Erreur de changement de réseau",
     "switch_failed": "Changement impossible. Réessayez",
     "wrong_network": "Mauvais réseau détecté, changez ou déconnectez-vous pour continuer.",
+    "unsupported_network": {
+      "title": "Réseau non pris en charge",
+      "description": "Passez à un réseau pris en charge pour continuer.",
+      "switch": "Changer de réseau",
+      "switch_error": "Le réseau n'a pas été changé. Réessayez ou changez de réseau dans votre portefeuille.",
+      "switch_manually": "Basculez votre portefeuille sur {{networks}} pour continuer.",
+      "unavailable": "Ce portefeuille n'a aucun réseau pris en charge ici. Connectez un autre portefeuille."
+    },
     "connect_wallet": "Connectez un portefeuille",
     "ecosystems": "Écosystèmes",
     "all_ecosystems": "Tous",

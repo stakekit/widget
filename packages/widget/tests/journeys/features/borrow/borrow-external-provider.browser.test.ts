@@ -551,7 +551,11 @@ describe("Borrow on a network outside Borrow", () => {
     await userEvent.click(app.getByText("Borrow", { exact: true }));
 
     await expect
-      .element(app.getByText("Unsupported network"))
+      .element(
+        app.getByText(
+          "Switch to a supported network to view borrow markets and positions."
+        )
+      )
       .toBeInTheDocument();
     await app.getByRole("button", { name: "Switch network" }).click();
     await expect
