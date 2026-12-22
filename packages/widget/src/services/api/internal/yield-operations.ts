@@ -37,21 +37,26 @@ export const makeYieldOperations = (
   const presentRequestError = presentApiRequestError(richErrors);
   const { getSingleYieldBalances } = makeYieldResourceSource(yieldApi.read);
 
-  /** Names a 403 whose body has no Error Copy; any other failure stays. */
+  /**
+   * Names a 403 whose body is unreadable or has no Error Copy; any other
+   * failure stays.
+   */
   const nameRefusal = Effect.fnUntraced(function* (
     error: ApiRequestError | ResponseDecodeError
   ) {
     if (
       error._tag !== "ApiRequestError" ||
       error.failure._tag !== "ErrorStatus" ||
-      error.failure.status !== 403 ||
-      error.failure.body === null
+      error.failure.status !== 403
     ) {
       return yield* error;
     }
+    const { body } = error.failure;
     const translator = yield* Stream.runHead(translation.translators);
-    const { message } = error.failure.body;
-    if (Option.exists(translator, ({ t }) => hasErrorCopy(t, message))) {
+    if (
+      body !== null &&
+      Option.exists(translator, ({ t }) => hasErrorCopy(t, body.message))
+    ) {
       return yield* error;
     }
     return yield* ApiRequestError.make({

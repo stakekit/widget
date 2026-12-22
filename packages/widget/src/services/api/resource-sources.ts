@@ -156,8 +156,8 @@ const unreachableRichError: RichError = { message: "ApiUnreachableError" };
 
 /**
  * The Rich Error Identity the widget owns for a 403 to creating an action
- * that says nothing the widget has Error Copy for. The API answers so where
- * the user's region is restricted.
+ * that says nothing readable, or nothing the widget has Error Copy for. The
+ * API answers so where the user's region is restricted.
  */
 export const actionRefusedRichError: RichError = {
   message: "ActionRefusedError",
