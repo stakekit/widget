@@ -4,11 +4,11 @@ import { Component } from "effect/ui";
 import { Story } from "effect/ui/testing";
 import { arbitrum, base } from "viem/chains";
 
+import { BorrowNetworkRecoveryNoDeps } from "../../../../../src/features/borrow/borrow-entry/components/network-recovery.ts";
 import {
-  BorrowNetworkRecoveryMessage,
-  BorrowNetworkRecoveryNoDeps,
-} from "../../../../../src/features/borrow/borrow-entry/components/network-recovery.ts";
-import { SelectChainHere } from "../../../../../src/features/wallet/views.ts";
+  NetworkRecoveryMessage,
+  SelectChainHere,
+} from "../../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
 import { instanceShare } from "../../../../support/instance-share.ts";
 
@@ -19,7 +19,7 @@ describe("BorrowNetworkRecovery", () => {
         recovery: { _tag: "SwitchChain", chains: [base] },
       });
       s.shared(WidgetInstanceKey, yield* instanceShare())
-        .send(BorrowNetworkRecoveryMessage.PressedSwitch())
+        .send(NetworkRecoveryMessage.PressedSwitch())
         .expectExact(
           SelectChainHere.make({ chainId: base.id, intent: "Recovery" })
         )
@@ -34,16 +34,16 @@ describe("BorrowNetworkRecovery", () => {
         recovery: { _tag: "SwitchChain", chains: [base, arbitrum] },
       });
       s.shared(WidgetInstanceKey, yield* instanceShare())
-        .send(BorrowNetworkRecoveryMessage.PressedSwitch())
+        .send(NetworkRecoveryMessage.PressedSwitch())
         .send(
-          BorrowNetworkRecoveryMessage.ChangedSelection({
+          NetworkRecoveryMessage.ChangedSelection({
             selection: { pendingChainId: base.id },
           })
         );
       assert.isTrue(s.model.pickerOpen);
       assert.deepStrictEqual(s.model.selection, { pendingChainId: base.id });
 
-      s.send(BorrowNetworkRecoveryMessage.ClosedPicker());
+      s.send(NetworkRecoveryMessage.ClosedPicker());
       assert.isFalse(s.model.pickerOpen);
     })
   );

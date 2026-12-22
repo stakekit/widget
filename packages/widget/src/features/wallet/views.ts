@@ -8,4 +8,12 @@ export {
   ConnectButton,
   ConnectWalletState,
 } from "./components/connect-button.ts";
+export {
+  networkRecovery,
+  networkRecoveryInit,
+  NetworkRecoveryMessage,
+  networkRecoveryPicker,
+  networkRecoverySubscriptions,
+  networkRecoveryUpdate,
+} from "./components/network-recovery.ts";
 export { DisconnectButton, WalletHeader } from "./components/wallet-header.ts";
