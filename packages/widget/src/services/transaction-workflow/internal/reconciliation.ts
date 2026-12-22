@@ -3,6 +3,7 @@ import { DateTime, Effect } from "effect";
 import { isPayloadExpired } from "../../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
+import type { ExternalRequest } from "../../../domain/earn/external-request.ts";
 import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import {
@@ -27,6 +28,7 @@ import { makeAcceptSubmission } from "./submission.ts";
 
 /** What the API holds of a transaction. */
 type RecordedTransaction = Readonly<{
+  external: ExternalRequest | null;
   hash: TransactionHash | null;
   link: string | null;
   /** Why it failed, when the API says. */
@@ -73,7 +75,7 @@ const settleSubmission = (
  * Asks the API what became of a submission that failed before it is repeated:
  * its response may have been lost, or the API may have recorded or ended the
  * transaction. Returns the workflow with its current transaction confirmed
- * next if it was sent, submitted again if the API never got it, or signed
+ * next if it was sent, awaited if a host holds it, submitted again if the API never got it, or signed
  * again if the API `refused` its payload and can take another.
  */
 export const makeReconcileSubmission = Effect.gen(function* () {
@@ -146,7 +148,12 @@ export const makeReconcileSubmission = Effect.gen(function* () {
       ) {
         return null;
       }
-      const recorded = { hash: null, link: null, reason: null };
+      const recorded = {
+        external: null,
+        hash: null,
+        link: null,
+        reason: null,
+      };
       // A stale action resumes once its transaction is submitted.
       switch (read.status) {
         case "SUCCESS":
@@ -170,7 +177,8 @@ export const makeReconcileSubmission = Effect.gen(function* () {
               { background: true }
             )
             .pipe(
-              Effect.map(({ error, explorerUrl, hash, status }) => ({
+              Effect.map(({ error, explorerUrl, external, hash, status }) => ({
+                external,
                 hash,
                 link: explorerUrl ?? null,
                 reason: error ?? null,
@@ -181,11 +189,25 @@ export const makeReconcileSubmission = Effect.gen(function* () {
     if (!recorded) return yield* unread();
 
     const now = yield* DateTime.now;
-    const unsigned = () =>
+    const holding = (state: TransactionWorkflowTransactionState) =>
       updateCurrentTransactionWorkflowTransaction({
         context,
-        update: ({ source }) => ({ source, state: { _tag: "Unsigned" } }),
+        update: ({ source }) => ({ source, state }),
       });
+    const { external } = recorded;
+    // A host holds it: Yield takes no payload for it, only its broadcast's
+    // hash, and says how the request ended.
+    if (
+      state._tag === "Signed" &&
+      (external?._tag === "Pending" || external?._tag === "Ended")
+    ) {
+      return holding({
+        _tag: "HostHeld",
+        id: external.id,
+        progress: null,
+        registered: true,
+      });
+    }
     switch (settleSubmission(recorded, state, refused)) {
       case "Sent":
         return yield* acceptSubmission(context, {
@@ -200,10 +222,10 @@ export const makeReconcileSubmission = Effect.gen(function* () {
         return state._tag === "Signed" &&
           current._tag === "Yield" &&
           isPayloadExpired(current.transaction.source.transaction, now)
-          ? unsigned()
+          ? holding({ _tag: "Unsigned" })
           : context;
       case "Sign":
-        return unsigned();
+        return holding({ _tag: "Unsigned" });
       case "Ended":
         return yield* fail("Ended", "The API ended the transaction.", {
           reason: recorded.reason,
