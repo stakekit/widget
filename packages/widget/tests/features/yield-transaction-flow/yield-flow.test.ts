@@ -4,7 +4,7 @@
  * the flow under a memory Router with fake queries and a fake preview.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Effect, Ref } from "effect";
+import { DateTime, Effect, Layer, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Component, Router } from "effect/ui";
 import { HtmlPlay } from "effect/ui/html/testing";
@@ -23,7 +23,10 @@ import {
   YieldFlowRoute,
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
+import { YieldProviders } from "../../../src/queries/yield-provider/yield-provider.ts";
+import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
 import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import { yieldApiProviderFixture } from "../../fixtures/index.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import { executionFixture } from "../../support/transaction-workflow.ts";
 import {
@@ -31,13 +34,16 @@ import {
   enterIntake,
   owner,
   previewedAction,
+  stake,
   subject,
 } from "./fixtures.ts";
 import {
+  answering,
   app,
   confirm,
   review,
   scenario,
+  scenarioOver,
   stakeButton,
   steps,
   type TestHistory,
@@ -336,6 +342,57 @@ describe("Yield flow", () => {
           YieldFlowRoute.print(review),
           "/steps",
         ]);
+      })
+    )
+  );
+
+  it.effect("hands the wallet the yield's provider, not the yield's name", () =>
+    scenarioOver(
+      YieldProviders.toLayer(
+        answering(
+          new Map([
+            [stake.providerId, yieldApiProviderFixture({ name: "Morpho" })],
+          ])
+        )
+      )
+    )(() =>
+      Effect.gen(function* () {
+        assert.notProperty(stake, "provider");
+        const names: Array<string> = [];
+        const executions = Layer.succeed(
+          TransactionExecutions,
+          TransactionExecutions.of({
+            run: (_id, input) =>
+              Stream.suspend(() => {
+                if (input._tag === "Yield")
+                  names.push(
+                    ...input.actionMeta.providersDetails.map(({ name }) => name)
+                  );
+                return Stream.never;
+              }),
+            retry: () => Effect.void,
+          })
+        );
+        const seed = yield* instanceSeed({ apiKey: "key" });
+        const play = yield* HtmlPlay.make(
+          app(
+            PreviewYieldAction.toLayer(() =>
+              Effect.map(DateTime.now, (previewedAt) => ({
+                _tag: "Previewed" as const,
+                action,
+                previewedAt,
+              }))
+            ),
+            seed
+          ),
+          Router.props(YieldFlowRoute)
+        ).pipe(Effect.provide(executions));
+        yield* play.click(stakeButton);
+        yield* play.expect(confirm).toBeDisabled(false);
+        yield* play.click(confirm);
+        yield* play.expect(steps).toHaveCount(1);
+
+        assert.deepStrictEqual(names, ["Morpho"]);
       })
     )
   );
