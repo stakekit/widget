@@ -219,6 +219,7 @@ export const makeTransactionWorkflowKit = Effect.fn(
         broadcast: () => unexpected("EvmRpc.broadcast"),
         estimateFee: () => unexpected("EvmRpc.estimateFee"),
         explorerUrl: () => null,
+        findSender: () => Effect.succeed(null),
         prepare: () => unexpected("EvmRpc.prepare"),
         readAllowance: () => unexpected("EvmRpc.readAllowance"),
         ...options.evmRpc,

@@ -1,7 +1,16 @@
-import { Context, Data, Duration, Effect, Layer, Schema } from "effect";
+import {
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Layer,
+  Schedule,
+  Schema,
+} from "effect";
 import {
   BaseError,
   type Chain,
+  type Client,
   erc20Abi,
   type Hex,
   isAddress,
@@ -10,12 +19,14 @@ import {
   RpcError,
   RpcRequestError,
   TransactionNotFoundError,
+  type Transport,
   WaitForTransactionReceiptTimeoutError,
 } from "viem";
 import {
   estimateFeesPerGas,
   estimateGas,
   getTransaction,
+  getTransactionCount,
   readContract,
   sendRawTransaction,
   waitForTransactionReceipt,
@@ -49,6 +60,15 @@ type EvmTransactionOutcome =
   | { readonly _tag: "Confirmed"; readonly hash: Hex }
   | { readonly _tag: "Dropped" }
   | { readonly _tag: "Reverted" };
+
+/**
+ * The account and nonce of a sent transaction, which one that replaces it
+ * shares. They follow it once the node forgot its hash.
+ */
+export type EvmSender = Readonly<{
+  readonly from: Hex;
+  readonly nonce: number;
+}>;
 
 /** A page on `chain`'s default block explorer; `null` when it names none. */
 const explorerPageUrl = (
@@ -100,10 +120,23 @@ type EvmRpcApi = Readonly<{
     readonly hash: Hex;
     readonly signedTx: Hex;
   }) => Effect.Effect<void, EvmBroadcastRejectedError | EvmRpcError>;
+  /**
+   * Follows a sent transaction, or the one that took its place, to its end.
+   * Fails when that end is unknown, as it is for a hash the node forgot
+   * unless `sender` still has its nonce to spend.
+   */
   readonly awaitOutcome: (input: {
     readonly chainId: EvmChainIds;
+    readonly data: Hex;
     readonly hash: Hex;
+    readonly sender: EvmSender | null;
+    readonly to: Hex;
   }) => Effect.Effect<EvmTransactionOutcome, EvmRpcError>;
+  /** Who sent `hash`; null when the node does not tell within seconds. */
+  readonly findSender: (input: {
+    readonly chainId: EvmChainIds;
+    readonly hash: Hex;
+  }) => Effect.Effect<EvmSender | null>;
   readonly explorerUrl: (input: {
     readonly chainId: EvmChainIds;
     readonly hash: Hex;
@@ -114,14 +147,25 @@ type EvmRpcApi = Readonly<{
   ) => Effect.Effect<bigint, EvmRpcError>;
 }>;
 
-/** Long enough for a congested chain; past it, an unknown hash was dropped. */
+/** Long enough for a congested chain. */
 const receiptTimeout = Duration.minutes(5);
+/** The wallet's answer waits for this read, so a slow node is not waited on. */
+const senderTimeout = Duration.seconds(5);
 
 const tryRpc = <A>(operation: string, run: () => Promise<A>) =>
   Effect.tryPromise({
     try: run,
     catch: (cause) => new EvmRpcError({ cause, operation }),
   });
+
+/** Whether no transaction, mined or pending, uses `sender`'s nonce. */
+const isNonceUnspent = (
+  client: Client<Transport, Chain>,
+  { from, nonce }: EvmSender
+) =>
+  tryRpc("get-transaction-count", () =>
+    getTransactionCount(client, { address: from, blockTag: "pending" })
+  ).pipe(Effect.map((next) => next <= nonce));
 
 /** EVM reads and broadcasts for transactions the widget builds itself. */
 export class EvmRpc extends Context.Service<EvmRpc, EvmRpcApi>()(
@@ -156,7 +200,7 @@ export class EvmRpc extends Context.Service<EvmRpc, EvmRpcApi>()(
               )
             )
           ),
-        awaitOutcome: ({ chainId, hash }) =>
+        awaitOutcome: ({ chainId, data, hash, sender, to }) =>
           Effect.gen(function* () {
             const client = yield* clientFor(chainId);
             // A replaced transaction resolves with its replacement's receipt;
@@ -168,6 +212,9 @@ export class EvmRpc extends Context.Service<EvmRpc, EvmRpcApi>()(
                 onReplaced: ({ reason }) => {
                   replaced = reason;
                 },
+                ...(sender && {
+                  replacement: { ...sender, input: data, to, value: 0n },
+                }),
                 timeout: Duration.toMillis(receiptTimeout),
               })
             ).pipe(
@@ -179,7 +226,9 @@ export class EvmRpc extends Context.Service<EvmRpc, EvmRpcApi>()(
                   ? { _tag: "Confirmed", hash: receipt.transactionHash }
                   : { _tag: "Reverted" };
               }),
-              // Past the timeout, a hash the node no longer knows was dropped.
+              // A node forgets a hash that was replaced as well as one it
+              // dropped. Only an unspent nonce, with nothing pending on it
+              // either, tells that nothing was sent.
               Effect.catchIf(
                 (error) =>
                   error.cause instanceof WaitForTransactionReceiptTimeoutError,
@@ -187,17 +236,33 @@ export class EvmRpc extends Context.Service<EvmRpc, EvmRpcApi>()(
                   tryRpc("get-transaction", () =>
                     getTransaction(client, { hash })
                   ).pipe(
-                    Effect.matchEffect({
-                      onFailure: (probe) =>
-                        probe.cause instanceof TransactionNotFoundError
-                          ? Effect.succeed({ _tag: "Dropped" } as const)
-                          : Effect.fail(error),
-                      onSuccess: () => Effect.fail(error),
-                    })
+                    Effect.as(false),
+                    Effect.catch((probe) =>
+                      sender && probe.cause instanceof TransactionNotFoundError
+                        ? isNonceUnspent(client, sender)
+                        : Effect.fail(error)
+                    ),
+                    Effect.mapError(() => error),
+                    Effect.filterOrFail(
+                      (dropped) => dropped,
+                      () => error
+                    ),
+                    Effect.as({ _tag: "Dropped" } as const)
                   )
               )
             );
           }),
+        findSender: ({ chainId, hash }) =>
+          clientFor(chainId).pipe(
+            Effect.flatMap((client) =>
+              tryRpc("get-transaction", () => getTransaction(client, { hash }))
+            ),
+            Effect.map(({ from, nonce }): EvmSender => ({ from, nonce })),
+            // A node may learn of a transaction after the wallet sent it.
+            Effect.retry({ schedule: Schedule.spaced("1 second"), times: 3 }),
+            Effect.timeout(senderTimeout),
+            Effect.orElseSucceed(() => null)
+          ),
         broadcast: ({ chainId, hash, signedTx }) =>
           Effect.gen(function* () {
             const client = yield* clientFor(chainId);

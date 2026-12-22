@@ -675,6 +675,39 @@ describe("confidential transaction workflow", () => {
       }).pipe(Effect.scoped)
   );
 
+  it.effect("keeps who sent a wrap, to follow it when it is replaced", () =>
+    Effect.gen(function* () {
+      const sender = { from: wrap.to, nonce: 5 };
+      const ledger = makeDirectTransactionLedger();
+      const awaited = yield* Deferred.make<unknown>();
+      yield* startWorkflow(
+        capabilities({
+          evmRpc: {
+            awaitOutcome: (input) =>
+              Deferred.succeed(awaited, input).pipe(
+                Effect.andThen(Effect.never)
+              ),
+            broadcast: () => Effect.void,
+            findSender: () => Effect.succeed(sender),
+            prepare: () => Effect.succeed("unsigned-wrap"),
+          },
+          signTransaction: () => Effect.succeed(signedPayload),
+        }),
+        makeInput({ conversion: [wrap], ledger })
+      );
+
+      expect(yield* Deferred.await(awaited)).toMatchObject({
+        data: wrap.data,
+        sender,
+        to: wrap.to,
+      });
+      expect((yield* Ref.get(ledger)).get(wrap.id)).toMatchObject({
+        _tag: "Sent",
+        sender,
+      });
+    }).pipe(Effect.scoped)
+  );
+
   it.effect(
     "records and confirms a wrap the wallet broadcast itself without rebroadcasting it",
     () =>

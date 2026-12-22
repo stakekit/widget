@@ -32,7 +32,7 @@ import {
   requireCurrentWorkflow,
 } from "./current.ts";
 import { isCurrentStepExpired } from "./external-request.ts";
-import { recordDirectTransaction } from "./ledger.ts";
+import { recordDirectTransaction, rememberSender } from "./ledger.ts";
 import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
 import type {
   TransactionWorkflowContext,
@@ -395,7 +395,18 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
                         ? recordDirectTransaction(ledger, direct, {
                             _tag: "Sent",
                             hash: answer.signedTx,
-                          })
+                          }).pipe(
+                            // Read now: a wait that starts later may find the
+                            // node forgot a hash the user replaced meanwhile.
+                            Effect.andThen(
+                              rememberSender(
+                                evmRpc,
+                                ledger,
+                                direct,
+                                answer.signedTx
+                              )
+                            )
+                          )
                         : Effect.void
                     )
                   ),
