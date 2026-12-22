@@ -4,5 +4,8 @@ export {
   ConnectButton,
   ConnectWalletState,
 } from "./components/connect-button.ts";
-export { makeNetworkRecovery } from "./components/network-recovery.ts";
+export {
+  makeNetworkRecovery,
+  makeNetworkRecoveryState,
+} from "./components/network-recovery.ts";
 export { DisconnectButton, WalletHeader } from "./components/wallet-header.ts";

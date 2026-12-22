@@ -5,12 +5,11 @@ import {
   type WalletNetworkRecovery,
   walletNetworkRecovery,
 } from "../../../services/wallet/wallet-choices.ts";
-import { EmptyState, Notice, Stack } from "../../../ui/index.ts";
+import { EmptyState } from "../../../ui/index.ts";
 import { networkNames, type WalletShare } from "../../wallet/index.ts";
 import {
   ConnectWalletState,
-  DisconnectButton,
-  makeNetworkRecovery,
+  makeNetworkRecoveryState,
 } from "../../wallet/views.ts";
 
 const testId = "earn-no-yields";
@@ -33,42 +32,23 @@ const wayOut = (
   }
 };
 
+/** What says there are no yields here, over the way to some. */
+const noYieldsHere = (
+  translator: Translator,
+  recovery: WalletNetworkRecovery,
+  canDisconnect: boolean
+) =>
+  ({
+    icon: "LayersIcon",
+    title: translator.t("details.no_yields.on_network"),
+    body: wayOut(translator, recovery, canDisconnect),
+    testId,
+  }) as const;
+
 /** A connected wallet's other networks, or another wallet when it has none. */
-const OtherNetworks = makeNetworkRecovery(
-  (
-    h,
-    { translator, recovery, canDisconnect, switching, failed, onSwitch, picker }
-  ) => {
-    const { t } = translator;
-    return Stack(h, { grow: true }).children(
-      failed &&
-        Notice(h, {
-          tone: "danger",
-          title: t("wallet_modal.confirm_error"),
-          body: t("wallet_modal.unsupported_network.switch_error"),
-        }),
-      EmptyState(h, {
-        fill: true,
-        icon: "LayersIcon",
-        title: t("details.no_yields.on_network"),
-        body: wayOut(translator, recovery, canDisconnect),
-        testId,
-        action:
-          recovery._tag === "SwitchChain"
-            ? {
-                label: t("wallet_modal.unsupported_network.switch"),
-                loading: switching,
-                onPress: onSwitch,
-              }
-            : undefined,
-      }).children(
-        recovery._tag === "Unavailable" &&
-          canDisconnect &&
-          DisconnectButton(h, { key: "disconnect", props: { size: "md" } })
-      ),
-      picker
-    );
-  }
+const OtherNetworks = makeNetworkRecoveryState(
+  ({ translator, recovery, canDisconnect }) =>
+    noYieldsHere(translator, recovery, canDisconnect)
 );
 
 /**
@@ -92,11 +72,10 @@ export const NoYields = <M>(
     translator: Translator;
   }>
 ) => {
-  const { t } = translator;
   if (connection.status !== "connected") {
     return ConnectWalletState(h, {
       key: "no-yields",
-      props: { title: t("details.no_yields.title"), testId },
+      props: { title: translator.t("details.no_yields.title"), testId },
     });
   }
   const recovery = walletNetworkRecovery(
@@ -106,11 +85,8 @@ export const NoYields = <M>(
   );
   if (pickerBeside && recovery._tag === "SwitchChain") {
     return EmptyState(h, {
+      ...noYieldsHere(translator, recovery, choices.canDisconnect),
       fill: true,
-      icon: "LayersIcon",
-      title: t("details.no_yields.on_network"),
-      body: t("details.no_yields.switch_network"),
-      testId,
     });
   }
   return OtherNetworks(h, {
