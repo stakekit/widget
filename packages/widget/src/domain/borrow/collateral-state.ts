@@ -247,7 +247,8 @@ export const debtAndCapacityOf = ({
   readonly liquidationThreshold: BigNumber;
 }) => {
   const capacity = collateralUsd.multipliedBy(liquidationThreshold);
-  if (!healthFactor || !debtUsd.gt(0)) return { capacity, debt: debtUsd };
+  // A health factor means a debt, even when the API's total cuts it to nothing.
+  if (!healthFactor) return { capacity, debt: debtUsd };
 
   const capacityError = CENT.dividedBy(collateralUsd).plus(
     LIMIT_STEP.dividedBy(liquidationThreshold)

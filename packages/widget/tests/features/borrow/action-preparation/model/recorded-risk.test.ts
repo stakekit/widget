@@ -11,6 +11,7 @@ import {
   type BorrowPositions,
   deriveBorrowPositions,
 } from "../../../../../src/domain/borrow/borrow-positions.ts";
+import { decodeTokenId } from "../../../../../src/domain/borrow/ids.ts";
 import type { Market } from "../../../../../src/domain/borrow/market.ts";
 import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import {
@@ -302,6 +303,25 @@ describe("a pooled account with a debt of about a cent", () => {
       ltv: "0.7",
       verdict: allow,
     });
+  });
+
+  it("still blocks when the API's total cuts the debt to nothing", () => {
+    // $0.005 owed: its balance reads $0.01, the account's total $0.00.
+    const cutToNothing = accountOf(
+      {
+        currentLtv: "0.0000",
+        debtBalances: [debtOf("0.005")],
+        healthFactor: "170000",
+        supplyBalances: [supplyOf()],
+        totalBorrowedUsd: "0.00",
+        totalCollateralUsd: "1000.00",
+        totalSuppliedUsd: "1000.00",
+      },
+      market
+    );
+    expect(riskOf(withdraw(cutToNothing, "0.5")).verdict).toEqual(
+      blockHealthFactor
+    );
   });
 
   it("still blocks withdrawing all of its collateral", () => {
@@ -897,64 +917,79 @@ describe("a first borrow on an isolated market", () => {
 });
 
 describe("any position with debt", () => {
-  const cents = (maximum: number) =>
-    Schema.Int.check(Schema.isBetween({ maximum, minimum: 1 }));
+  const between = (minimum: number, maximum: number) =>
+    Schema.Int.check(Schema.isBetween({ maximum, minimum }));
   const inputs = {
-    /** In e-mode, the account's own limits differ from its collateral's. */
-    accountThreshold: Schema.Literals(["0.85", "0.95"]),
-    collateralCents: cents(100_000_000),
-    debtCents: cents(100_000_000),
-    repayCents: cents(100_000_000),
+    collateralCents: between(1, 100_000_000),
+    /** In a hundredth of a cent, so many debts are less than a cent or two. */
+    debt: Schema.Union([between(1, 500), between(1, 1_000_000_000)]),
+    /** An account in e-mode has other limits than its collateral's 80% / 85%. */
+    eMode: Schema.Boolean,
+    /** How much of what it can the change moves; all of it at 1,000. */
+    share: Schema.Union([Schema.Literal(1000), between(1, 1000)]),
     type: Schema.Literals(["pool", "isolated"]),
   };
+  type Account = {
+    readonly [K in keyof typeof inputs]: (typeof inputs)[K]["Type"];
+  };
   // A failure must reproduce, so the generated accounts stay the same.
-  const options = { arbitrary: { runs: 300, seed: "borrow-risk" } };
+  const options = { arbitrary: { runs: 500, seed: "borrow-risk" } };
 
-  const riskWith = ({
-    accountThreshold,
+  /** An account as the protocol holds it, and as the API rounds it. */
+  const accountWith = ({
     collateralCents,
-    debtCents,
+    debt: debtUnits,
+    eMode,
+    share,
     type,
-  }: {
-    readonly accountThreshold: string;
-    readonly collateralCents: number;
-    readonly debtCents: number;
-    readonly type: "isolated" | "pool";
-  }) => {
+  }: Account) => {
     const market = makeBorrowMarket({ type });
     const collateral = new BigNumber(collateralCents).shiftedBy(-2);
-    const debt = new BigNumber(debtCents).shiftedBy(-2);
+    const debt = new BigNumber(debtUnits).shiftedBy(-4);
+    const threshold = eMode ? "0.95" : "0.85";
+    const poolMaxLtv = eMode ? "0.93" : "0.8";
+    const cut = (value: BigNumber, places: number) =>
+      value.toFixed(places, BigNumber.ROUND_DOWN);
     const currentLtv = debt.dividedBy(collateral).toFixed(4);
-    const healthFactor = collateral
-      .multipliedBy(accountThreshold)
-      .dividedBy(debt)
-      .toFixed(4);
+    const healthFactor = collateral.multipliedBy(threshold).dividedBy(debt);
+    const risk = accountOf(
+      {
+        currentLtv,
+        debtBalances: [debtOf(debt.toFixed())],
+        healthFactor: cut(healthFactor, 18),
+        liquidationThreshold: threshold,
+        maxLtv: poolMaxLtv,
+        supplyBalances: [
+          supplyOf({
+            balance: collateral.dividedBy(2000).toFixed(),
+            balanceUsd: collateral.toFixed(2),
+            positionState: {
+              availableToBorrowUsd: "0.00",
+              currentLtv,
+              healthFactor: healthFactor.toFixed(4),
+              liquidationThreshold: threshold,
+            },
+          }),
+        ],
+        totalBorrowedUsd: cut(debt, 2),
+        totalCollateralUsd: cut(collateral, 2),
+        totalSuppliedUsd: cut(collateral, 2),
+      },
+      market
+    ).riskFor(market);
     return {
+      collateral,
+      debt,
       market,
-      risk: accountOf(
-        {
-          currentLtv,
-          debtBalances: [debtOf(debt.toFixed())],
-          healthFactor,
-          liquidationThreshold: accountThreshold,
-          supplyBalances: [
-            supplyOf({
-              balance: collateral.dividedBy(2000).toFixed(),
-              balanceUsd: collateral.toFixed(2),
-              positionState: {
-                availableToBorrowUsd: "0.00",
-                currentLtv,
-                healthFactor,
-                liquidationThreshold: accountThreshold,
-              },
-            }),
-          ],
-          totalBorrowedUsd: debt.toFixed(2),
-          totalCollateralUsd: collateral.toFixed(2),
-          totalSuppliedUsd: collateral.toFixed(2),
-        },
-        market
-      ).riskFor(market),
+      maxLtv: type === "pool" ? poolMaxLtv : threshold,
+      risk,
+      /** `of` in tokens of six decimals, cut so it never moves more. */
+      part: (of: BigNumber) =>
+        of
+          .multipliedBy(share)
+          .dividedBy(1000)
+          .decimalPlaces(6, BigNumber.ROUND_DOWN),
+      threshold,
     };
   };
 
@@ -962,7 +997,7 @@ describe("any position with debt", () => {
     "leaves the current figures as they are when nothing changes",
     inputs,
     (account) => {
-      const { market, risk } = riskWith(account);
+      const { market, risk } = accountWith(account);
       const nothing = new BigNumber(0);
 
       for (const changes of [
@@ -979,26 +1014,93 @@ describe("any position with debt", () => {
   );
 
   it.prop(
-    "never loses health factor by repaying",
+    "never loses health factor by repaying, and has none once repaid in full",
     inputs,
     (account) => {
-      const { market, risk } = riskWith(account);
-      const { figures, verdict } = risk.propose([
-        {
-          amount: new BigNumber(account.repayCents).shiftedBy(-2),
-          marketId: market.id,
-          type: "repay",
-        },
+      const { debt, market, part, risk } = accountWith(account);
+      const amount = part(debt);
+      const { figures, totals, verdict } = risk.propose([
+        { amount, marketId: market.id, type: "repay" },
       ]);
 
       assert.deepStrictEqual(verdict, { _tag: "Allow" });
-      if (account.repayCents >= account.debtCents) {
+      if (amount.eq(debt)) {
         assert.isNull(figures?.healthFactor);
+        assert.isTrue(figures?.ltv.isZero());
+        assert.isTrue(totals.debtUsd?.isZero());
       } else {
         assert.isTrue(
           figures?.healthFactor?.gte(risk.current?.healthFactor ?? 0)
         );
       }
+    },
+    options
+  );
+
+  it.prop(
+    "never blocks a borrow the protocol accepts",
+    inputs,
+    (account) => {
+      const { collateral, debt, market, maxLtv, part, risk } =
+        accountWith(account);
+      const room = collateral.multipliedBy(maxLtv).minus(debt);
+      if (!room.gt(0)) return;
+      const { verdict } = risk.propose([
+        { amount: part(room), marketId: market.id, type: "borrow" },
+      ]);
+
+      assert.notStrictEqual(verdict._tag, "Block");
+    },
+    options
+  );
+
+  it.prop(
+    "never blocks a withdrawal the protocol accepts, nor shows limits it can't leave",
+    inputs,
+    (account) => {
+      const { collateral, debt, market, maxLtv, part, risk, threshold } =
+        accountWith(account);
+      const spare = collateral.minus(debt.dividedBy(threshold));
+      if (!spare.gt(0)) return;
+      const { figures, verdict } = risk.propose([
+        {
+          amount: part(spare).dividedBy(2000),
+          tokenId: decodeTokenId(market.collateralTokens[0]!.token),
+          type: "withdraw",
+        },
+      ]);
+
+      assert.notStrictEqual(verdict._tag, "Block");
+      // To the four places the API has them in.
+      assert.isTrue(figures?.maxLtv?.lte(new BigNumber(maxLtv).plus("0.0001")));
+      assert.isTrue(
+        figures?.liquidationThreshold?.lte(
+          new BigNumber(threshold).plus("0.0001")
+        )
+      );
+    },
+    options
+  );
+
+  it.prop(
+    "always blocks taking out everything behind a debt",
+    inputs,
+    (account) => {
+      const { collateral, market, risk } = accountWith(account);
+      // Far past any liquidation, the API rounds the health factor to 0.
+      if (risk.current?.healthFactor?.isZero()) return;
+      const { verdict } = risk.propose([
+        {
+          amount: collateral.dividedBy(2000),
+          tokenId: decodeTokenId(market.collateralTokens[0]!.token),
+          type: "withdraw",
+        },
+      ]);
+
+      assert.deepStrictEqual(verdict, {
+        _tag: "Block",
+        reason: "healthFactor",
+      });
     },
     options
   );
