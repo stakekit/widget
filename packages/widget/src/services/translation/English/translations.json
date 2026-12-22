@@ -1004,6 +1004,7 @@
       "projection_estimate": "Estimated from market prices. The protocol may value this position differently.",
       "validation": {
         "available_liquidity": "Amount exceeds available liquidity.",
+        "lending_paused": "You can't borrow from this market right now.",
         "minimum_loan": "Resulting debt is below the market minimum.",
         "wallet_balance": "Amount exceeds wallet balance.",
         "ltv": "Collateral is too low for this borrow amount.",

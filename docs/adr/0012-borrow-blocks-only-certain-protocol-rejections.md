@@ -32,6 +32,10 @@ projection is then display-priced, is labelled an estimate, and warns at most,
 however far past the limit. The API doesn't see Morpho or Lista collateral
 supplied outside it, so a rejection is never certain.
 
+A market the API reports as not lending isn't offered. One that stops lending
+while it is chosen keeps its draft: the form says it can't borrow there now,
+and holds only the borrow back until the market lends again.
+
 Full repayment is not blocked when the scanned wallet balance falls short of
 the debt. The scan can be stale, and the API rechecks the live balance before
 it builds the action. When the API refuses an action, Review shows its

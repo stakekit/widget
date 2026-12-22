@@ -76,13 +76,10 @@ export const getListedCollateralTokens = (market: Market) => {
   );
 };
 
-/** Whether a borrow can start in the market at all. */
-export const isOpenBorrowMarket = (market: Market) =>
-  market.isBorrowEnabled && getListedCollateralTokens(market).length > 0;
-
 /** Markets offered for new borrows. Unpriced loan tokens count as no liquidity. */
 export const isListedBorrowMarket = (market: Market) =>
-  isOpenBorrowMarket(market) &&
+  market.isBorrowEnabled &&
+  getListedCollateralTokens(market).length > 0 &&
   getMarketAvailableLiquidityUsd(market).gte(MIN_LISTED_LIQUIDITY_USD) &&
   market.borrowRate.lte(MAX_LISTED_BORROW_RATE);
 

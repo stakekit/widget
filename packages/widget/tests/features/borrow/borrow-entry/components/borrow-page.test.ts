@@ -25,6 +25,7 @@ import { WalletKey } from "../../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
 import { disconnectedNormalizedWalletState } from "../../../../../src/services/wallet/wallet-state.ts";
 import {
+  makeBorrowCollateralTokenDto,
   makeBorrowIntegration,
   makeBorrowMarket,
   wethTokenAddress,
@@ -421,6 +422,64 @@ describe("BorrowEntryPage view", () => {
         .expect(HtmlLocator.role("button", { name: "Review borrow" }))
         .toBeDisabled(false);
     })
+  );
+
+  it.effect(
+    "keeps the draft while its market can't lend, and says so, until it can",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        const borrowed = Locator.inside(
+          Locator.testId("borrow-amount-section"),
+          Locator.testId("number-input")
+        );
+        const review = HtmlLocator.role("button", { name: "Review borrow" });
+        const paused = Locator.text(
+          "You can't borrow from this market right now."
+        );
+        const isolated = makeBorrowMarket({ type: "isolated" });
+        // Its last liquidity is lent out, and its collateral stops counting.
+        const empty = makeBorrowMarket({
+          availableLiquidity: "0",
+          availableLiquidityRaw: "0",
+          collateralTokens: [makeBorrowCollateralTokenDto({ maxLtv: "0" })],
+          isBorrowEnabled: false,
+          type: "isolated",
+        });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({
+              selectedMarketId: isolated.id,
+              selectedCollateralTokenId: weth,
+              borrowAmount: "25",
+              collateralAmount: "1",
+            }),
+          })
+          .loaded("integrations", [integration])
+          .loaded("positionData", [])
+          .loaded("positionMarkets", [isolated])
+          .loaded("tokenBalances", balances)
+          .loaded("markets", [isolated, otherMarket])
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expect(paused)
+          .toBeAbsent()
+          .loaded("markets", [empty, otherMarket])
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expectNone()
+          .expect(borrowed)
+          .toHaveValue("25")
+          .expect(paused)
+          .toExist()
+          .expect(review)
+          .toBeDisabled()
+          .loaded("markets", [isolated, otherMarket])
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expect(paused)
+          .toBeAbsent()
+          .expect(review)
+          .toBeDisabled(false);
+      })
   );
 
   it.effect("shows the form and market before protocol metadata arrives", () =>
