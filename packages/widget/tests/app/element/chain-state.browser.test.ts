@@ -7,6 +7,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
 } from "vitest";
 
 import { mockWalletListFactory } from "../../journeys/support/mock-connector.ts";
@@ -322,6 +323,21 @@ describe("the widget's own wallet", () => {
 
     await onChain(widget, 10);
   });
+
+  it.each(["embed=false", "embed=0", "embed="])(
+    "keeps its wallet list on a page opened with ?%s",
+    async (search) => {
+      const testPage = window.location.href;
+      onTestFinished(() => window.history.replaceState(null, "", testPage));
+      window.history.replaceState(null, "", `?${search}`);
+
+      const widget = await mountYieldWidget(base, {
+        wallets: ownWallet({ canSwitchChain: true }),
+      });
+
+      await onChain(widget, 1);
+    }
+  );
 
   it("reports no chain state for a wallet that cannot switch", async () => {
     const widget = await mountYieldWidget(base, {

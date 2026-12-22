@@ -212,6 +212,12 @@ Everything else applies live. A changed `layout` waits while the user is on a
 transaction's steps or its result, and applies once they leave. The rest of the
 same update applies at once.
 
+The widget still reads its starting point from the page's URL (`tab`, `token`,
+`network`, `yieldId`, `validator`, `balanceId`, `pendingaction`, `accountId`);
+the README lists the [URL parameters](../../README.md#url-parameters). `embed`
+turns on Ledger Live mode only as `embed=true` or `embed=1`; in 0.0.x any value
+did, even `embed=false`.
+
 ## Events
 
 Each event is a `CustomEvent` that bubbles and crosses shadow roots.

@@ -16,12 +16,3 @@ export const isMobileWalletEnvironment = () => {
     ) || hasTouchEvent()
   );
 };
-
-export const isLedgerDappBrowserProvider = (): boolean => {
-  try {
-    const params = new URLSearchParams(window.self.location.search);
-    return Boolean(params.get("embed"));
-  } catch {
-    return false;
-  }
-};

@@ -20,7 +20,10 @@ import {
   type HostInput,
 } from "../../services/config/host-configuration.ts";
 import { hostWalletGuard } from "../../services/config/host-wallet.ts";
-import { WidgetConfigService } from "../../services/config/widget-config.ts";
+import {
+  connectContextAt,
+  WidgetConfigService,
+} from "../../services/config/widget-config.ts";
 import {
   dispatchHostEvent,
   HostEvents,
@@ -252,13 +255,9 @@ export class YieldWidgetElement extends ElementBase {
   declare yieldProviderOrder: HostConfiguration["yieldProviderOrder"];
   declare yieldsApiUrl: HostConfiguration["yieldsApiUrl"];
 
-  readonly #host = new HostConfigurationStore(() => {
-    const href = this.ownerDocument.URL;
-    return {
-      href,
-      isLedgerLive: Boolean(new URL(href).searchParams.get("embed")),
-    };
-  });
+  readonly #host = new HostConfigurationStore(() =>
+    connectContextAt(this.ownerDocument.URL)
+  );
   readonly #container: HTMLDivElement;
   #queued = false;
   #mounted: MountedRoot | undefined;

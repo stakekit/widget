@@ -23,7 +23,10 @@ import {
   checkHostConfiguration,
   type HostInput,
 } from "../../src/services/config/host-configuration.ts";
-import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
+import {
+  connectContextAt,
+  WidgetConfigService,
+} from "../../src/services/config/widget-config.ts";
 import {
   dispatchHostEvent,
   HostEvents,
@@ -37,11 +40,11 @@ import { makeOverlayStack, OverlayStack } from "../../src/ui/composition.ts";
 /** The root's state for one Host Configuration, dispatching its issues on `host`. */
 const rootState = (host: HTMLElement, input: HostInput) =>
   Effect.gen(function* () {
-    const url = host.ownerDocument.URL;
-    const check = checkHostConfiguration(input, undefined, {
-      href: url,
-      isLedgerLive: Boolean(new URL(url).searchParams.get("embed")),
-    });
+    const check = checkHostConfiguration(
+      input,
+      undefined,
+      connectContextAt(host.ownerDocument.URL)
+    );
     if (check._tag === "Rejected") {
       dispatchHostEvent(host, "yield-config-error", { issues: check.issues });
       const language =

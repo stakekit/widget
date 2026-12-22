@@ -31,8 +31,6 @@ import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
 import { stubWalletModal } from "../../support/wallet-modal.ts";
 
-const browser = vi.hoisted(() => ({ isLedgerDappBrowser: false }));
-
 const unusedWalletConnectPresentation = {
   connect: () =>
     Effect.die(new Error("Connector construction must not open a QR dialog")),
@@ -67,7 +65,6 @@ vi.mock(
 );
 
 vi.mock("../../../src/services/wallet/browser-environment.ts", () => ({
-  isLedgerDappBrowserProvider: () => browser.isLedgerDappBrowser,
   isMobileWalletEnvironment: () => false,
   isWalletIframe: () => true,
 }));

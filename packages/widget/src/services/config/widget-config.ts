@@ -28,9 +28,15 @@ import type {
 export type ConnectContext = Readonly<{
   /** The document URL the init params come from (spec §7). */
   href: string;
-  /** Ledger Live mode: `?embed` on the document URL. */
+  /** Ledger Live mode: `embed=true` or `embed=1` on the document URL. */
   isLedgerLive: boolean;
 }>;
+
+/** What the document at `href` says as the element connects. */
+export const connectContextAt = (href: string): ConnectContext => {
+  const embed = new URL(href).searchParams.get("embed");
+  return { href, isLedgerLive: embed === "true" || embed === "1" };
+};
 
 /** The Dashboard Layout condenses the Earn presentation of every variant. */
 const resolveHostProfile = (
