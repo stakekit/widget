@@ -15,6 +15,7 @@ import {
   isTransientApiFailure,
   YieldOperations,
 } from "../../api/operations.ts";
+import { actionRefusedRichError } from "../../api/resource-sources.ts";
 import {
   type ConfidentialPreparationError,
   prepareConfidentialCommand,
@@ -39,6 +40,20 @@ class UnwrapNotListedError extends Data.TaggedError("UnwrapNotListedError") {}
 const listingPoll = { interval: Duration.seconds(5), times: 23 } as const;
 const decryptionPoll = { interval: Duration.seconds(5), times: 5 } as const;
 
+/** How the API refused to create the action; null for any other failure. */
+const refusalOf = (
+  cause: Effect.Error<ReturnType<YieldOperations["Service"]["previewAction"]>>
+): TransactionPrepareError["refused"] => {
+  if (cause._tag !== "ApiRequestError" || !isActionRefused(cause)) return null;
+  const identity = cause.richError?.message;
+  return {
+    refusal:
+      identity === undefined || identity === actionRefusedRichError.message
+        ? null
+        : identity,
+  };
+};
+
 /**
  * Creates a confidential workflow's action: its amount encrypted, or its
  * withdrawal decrypted, then previewed, unless Review already created it. A
@@ -55,8 +70,19 @@ export const makePrepareAction = Effect.gen(function* () {
 
   const failFor = (context: TransactionWorkflowContext) => {
     const workflowId = getTransactionWorkflowId(context.domain);
-    return (message: string, cause: unknown, retryable: boolean) =>
-      new TransactionPrepareError({ cause, message, retryable, workflowId });
+    return (
+      message: string,
+      cause: unknown,
+      retryable: boolean,
+      refused: TransactionPrepareError["refused"] = null
+    ) =>
+      new TransactionPrepareError({
+        cause,
+        message,
+        refused,
+        retryable,
+        workflowId,
+      });
   };
 
   /** Joins an action created for `input` to the workflow, once it is executable. */
@@ -108,17 +134,17 @@ export const makePrepareAction = Effect.gen(function* () {
     }) {
       const fail = failFor(context);
       const previewedAt = yield* DateTime.now;
-      const action = yield* yieldOperations
-        .previewAction(request)
-        .pipe(
-          Effect.mapError((cause) =>
-            fail(
-              "The action preview failed.",
-              cause,
-              cause._tag !== "InputValidationError" && !isActionRefused(cause)
-            )
-          )
-        );
+      const action = yield* yieldOperations.previewAction(request).pipe(
+        Effect.mapError((cause) => {
+          const refused = refusalOf(cause);
+          return fail(
+            "The action preview failed.",
+            cause,
+            cause._tag !== "InputValidationError" && refused === null,
+            refused
+          );
+        })
+      );
       return yield* attachAction({ action, context, input, previewedAt });
     }
   );

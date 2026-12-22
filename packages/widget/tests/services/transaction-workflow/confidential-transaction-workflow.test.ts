@@ -305,6 +305,7 @@ describe("confidential transaction workflow", () => {
         issue: "amount is required",
         operation: "action-enter-preview",
       }),
+      { _tag: "PreparationRejected" },
     ],
     [
       "of an action the API refused",
@@ -317,6 +318,7 @@ describe("confidential transaction workflow", () => {
         },
         operation: "action-enter-preview",
       }),
+      { _tag: "PreparationRefused", refusal: null },
     ],
     [
       "the API refused with an error of its own",
@@ -329,8 +331,9 @@ describe("confidential transaction workflow", () => {
         },
         operation: "action-enter-preview",
       }),
+      { _tag: "PreparationRefused", refusal: "UnauthorizedError" },
     ],
-  ] as const)("does not retry a preparation %s", ([, failure]) =>
+  ] as const)("does not retry a preparation %s", ([, failure, shown]) =>
     Effect.gen(function* () {
       let previews = 0;
       const workflow = yield* startWorkflow(
@@ -351,9 +354,10 @@ describe("confidential transaction workflow", () => {
       yield* workflow.dispatch({ _tag: "Retry" });
       yield* Effect.yieldNow;
 
-      expect(failed._tag === "PrepareFailed" && failed.error.retryable).toBe(
-        false
-      );
+      expect(projectTransactionExecution(failed)).toMatchObject({
+        failure: shown,
+        retryable: false,
+      });
       expect(previews).toBe(1);
     }).pipe(Effect.scoped)
   );
