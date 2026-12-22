@@ -429,33 +429,92 @@ describe("ActivityHistory", () => {
     }
   );
 
+  const failingBorrow: ListBorrowActions = () =>
+    Effect.fail(unreachable("borrow-actions"));
+
   it.effect.each([
-    ["is not configured", borrowNotConfigured],
+    ["is not configured", borrowNotConfigured, false, 0],
     [
-      "fails",
+      "is disabled",
       (() =>
-        Effect.fail(unreachable("borrow-actions"))) satisfies ListBorrowActions,
+        Effect.fail(
+          new BorrowFeatureDisabled({ message: "Borrow is disabled." })
+        )) satisfies ListBorrowActions,
+      false,
+      0,
     ],
-  ] as const)("keeps the Yield feed when Borrow %s", ([, listActions]) =>
+    ["fails", failingBorrow, true, null],
+  ] as const)(
+    "keeps the Yield feed when Borrow %s, and tells only a failure",
+    ([, listActions, borrowUnavailable, borrow]) =>
+      Effect.gen(function* () {
+        const pages = yield* ActivityHistory.get(feed());
+        expect(pages).toMatchObject([
+          {
+            actions: [{ _tag: "yield", action: { id: "yield-1" } }],
+            borrowUnavailable,
+            total: 1,
+          },
+        ]);
+        expect(
+          (yield* TestQuery.entry(ActivityHistory, feed()))?.more?._tag
+        ).toBe("End");
+        expect(yield* ActivityCount.get(feed())).toEqual({ yield: 1, borrow });
+      }).pipe(
+        provideActivity({
+          listActivity: (request) =>
+            Effect.succeed({
+              items: [yieldActionAt("yield-1", "2026-07-10T10:00:00.000Z")],
+              limit: request.limit ?? 50,
+              offset: 0,
+              total: 1,
+            }),
+          listActions,
+        })
+      )
+  );
+
+  it.effect("tells a Borrow failure on a later page", () =>
     Effect.gen(function* () {
-      const pages = yield* ActivityHistory.get(feed());
-      expect(pages).toMatchObject([
-        { actions: [{ _tag: "yield", action: { id: "yield-1" } }], total: 1 },
+      yield* ActivityHistory.get(feed());
+      const loaded = yield* ActivityHistory.loadMore(feed());
+
+      expect(loaded.hasMore).toBe(false);
+      expect(loaded.pages).toMatchObject([
+        {
+          actions: [{ _tag: "borrow", action: { id: "borrow-1" } }],
+          borrowUnavailable: false,
+        },
+        {
+          actions: [{ _tag: "yield", action: { id: "yield-1" } }],
+          borrowUnavailable: true,
+        },
       ]);
-      expect(
-        (yield* TestQuery.entry(ActivityHistory, feed()))?.more?._tag
-      ).toBe("End");
-      expect(yield* ActivityCount.get(feed())).toBe(1);
     }).pipe(
       provideActivity({
         listActivity: (request) =>
           Effect.succeed({
-            items: [yieldActionAt("yield-1", "2026-07-10T10:00:00.000Z")],
+            items: [yieldActionAt("yield-1", "2026-07-10T08:00:00.000Z")],
             limit: request.limit ?? 50,
             offset: 0,
             total: 1,
           }),
-        listActions,
+        listActions: (request) =>
+          request.offset === 0
+            ? Effect.succeed(
+                borrowPage({
+                  items: [
+                    borrowAction({
+                      createdAt: "2026-07-10T09:00:00.000Z",
+                      id: "borrow-1",
+                    }),
+                  ],
+                  limit: 1,
+                  offset: 0,
+                  total: 2,
+                })
+              )
+            : failingBorrow(request),
       })
     )
   );
@@ -474,7 +533,10 @@ describe("ActivityHistory", () => {
       expect(yield* ActivityHistory.get(args)).toMatchObject([
         { actions: [], total: 0 },
       ]);
-      expect(yield* ActivityCount.get(args)).toBe(0);
+      expect(yield* ActivityCount.get(args)).toEqual({
+        yield: 0,
+        borrow: 0,
+      });
       expect(listActions).not.toHaveBeenCalled();
       expect(listActivity.mock.calls[0]?.[0]).toMatchObject({
         yieldTypes: ["staking"],
@@ -499,7 +561,10 @@ describe("ActivityHistory", () => {
         expect(yield* ActivityHistory.get(args)).toMatchObject([
           { actions: [], total: 0 },
         ]);
-        expect(yield* ActivityCount.get(args)).toBe(0);
+        expect(yield* ActivityCount.get(args)).toEqual({
+          yield: 0,
+          borrow: 0,
+        });
         expect(listActions).not.toHaveBeenCalled();
       }).pipe(provideActivity({ listActivity: emptyYieldPage, listActions }));
     }
@@ -515,7 +580,7 @@ describe("ActivityHistory", () => {
           total: 1,
         },
       ]);
-      expect(yield* ActivityCount.get(args)).toBe(1);
+      expect(yield* ActivityCount.get(args)).toEqual({ yield: 0, borrow: 1 });
       expect(listActivity).not.toHaveBeenCalled();
     }).pipe(
       provideActivity({
@@ -568,8 +633,14 @@ describe("ActivityCount", () => {
           scope,
           includeExternalCancellations: true,
         });
-        expect(yield* ActivityCount.get(ordinary)).toBe(0);
-        expect(yield* ActivityCount.get(optedIn)).toBe(1);
+        expect(yield* ActivityCount.get(ordinary)).toEqual({
+          yield: 0,
+          borrow: 0,
+        });
+        expect(yield* ActivityCount.get(optedIn)).toEqual({
+          yield: 1,
+          borrow: 0,
+        });
         expect(yield* ActivityHistory.get(optedIn)).toMatchObject([
           { actions: [{ action: canceled }] },
         ]);
@@ -589,7 +660,10 @@ describe("ActivityCount", () => {
       })
     );
     return Effect.gen(function* () {
-      expect(yield* ActivityCount.get(feed())).toBe(123);
+      expect(yield* ActivityCount.get(feed())).toEqual({
+        yield: 123,
+        borrow: 0,
+      });
       expect(listActivity).toHaveBeenCalledOnce();
       expect(listActivity.mock.calls[0]?.[0]).toMatchObject({
         limit: 1,
@@ -605,7 +679,10 @@ describe("ActivityCount", () => {
         Effect.succeed(borrowPage({ items: [], limit: 1, offset: 0, total: 2 }))
       );
       return Effect.gen(function* () {
-        expect(yield* ActivityCount.get(feed())).toBe(3);
+        expect(yield* ActivityCount.get(feed())).toEqual({
+          yield: 1,
+          borrow: 2,
+        });
         expect(listActions).toHaveBeenCalledOnce();
         expect(listActions.mock.calls[0]?.[0]).toMatchObject({
           limit: 1,

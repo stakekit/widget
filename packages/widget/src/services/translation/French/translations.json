@@ -377,6 +377,7 @@
     "empty_description": "Vos dépôts, retraits et réclamations s'afficheront ici.",
     "filter_empty_title": "Aucune activité de ce type",
     "load_failed_title": "Impossible de charger votre activité",
+    "borrow_unavailable": "Une partie de votre activité d'emprunt n'a pas pu être chargée.",
     "loading": "Chargement de l'activité",
     "item": {
       "deposited": "Dépôt de {{token}}",

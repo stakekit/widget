@@ -290,7 +290,10 @@ describe("Semantic invalidation", () => {
           "old-action-1",
           "old-action-2",
         ]);
-        expect(AsyncResult.getOrThrow(count.latest())).toBe(2);
+        expect(AsyncResult.getOrThrow(count.latest())).toEqual({
+          yield: 2,
+          borrow: 0,
+        });
         const otherRequests = others.map((scope) => requestsOf(scope).length);
 
         version = 2;
@@ -299,7 +302,10 @@ describe("Semantic invalidation", () => {
         );
 
         expect(shownIds(history.latest())).toEqual(["updated-action"]);
-        expect(AsyncResult.getOrThrow(count.latest())).toBe(1);
+        expect(AsyncResult.getOrThrow(count.latest())).toEqual({
+          yield: 1,
+          borrow: 0,
+        });
         expect(others.map((scope) => requestsOf(scope).length)).toEqual(
           otherRequests
         );

@@ -61,6 +61,7 @@ import {
   feedStatuses,
   getActivityFeedFilter,
   getActivityFilterSources,
+  mayHoldActivity,
   projectActivityFilterOptions,
 } from "../model/filters.ts";
 import type {
@@ -154,7 +155,8 @@ export const filterOptionsOf = (
         })
       : AsyncResult.initial(true);
   }
-  if (all.value <= 0) return AsyncResult.success([], { waiting: all.waiting });
+  if (!mayHoldActivity(all.value))
+    return AsyncResult.success([], { waiting: all.waiting });
   const categories = activityFilterCategories;
   const counts = queries.categoryCounts;
   const failed = counts.find(({ result }) => AsyncResult.isFailure(result));
@@ -166,16 +168,17 @@ export const filterOptionsOf = (
   const values = counts.map(({ result }) =>
     Option.getOrNull(AsyncResult.value(result))
   );
-  if (values.length < categories.length || values.some((v) => v === null)) {
+  const categoryCounts = categories.flatMap((filter, index) => {
+    const found = values[index] ?? null;
+    return found === null ? [] : [{ filter, counts: found }];
+  });
+  if (categoryCounts.length < categories.length) {
     return AsyncResult.initial(true);
   }
   return AsyncResult.success(
     projectActivityFilterOptions({
-      allCount: all.value,
-      categoryCounts: categories.map((filter, index) => ({
-        filter,
-        count: values[index] ?? 0,
-      })),
+      allCounts: all.value,
+      categoryCounts,
     }),
     {
       waiting:
@@ -204,7 +207,8 @@ export const feedQueries = {
   categoryCounts: {
     queryMany: ActivityCount,
     args: ({ reads, queries }: SourceReads & CountQueries) =>
-      (AsyncResult.isSuccess(queries.allCount) && queries.allCount.value > 0
+      (AsyncResult.isSuccess(queries.allCount) &&
+      mayHoldActivity(queries.allCount.value)
         ? activityFilterCategories
         : []
       ).flatMap((filter) => {
@@ -500,6 +504,7 @@ export const enrichedFeed = (
       actions: rows.map((entry) =>
         projectActivityActionItem(entry, scope, facts)
       ),
+      borrowUnavailable: page.borrowUnavailable,
       hasNextPage: page.next !== null,
       total: page.total,
     });

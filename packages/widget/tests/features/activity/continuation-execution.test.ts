@@ -103,12 +103,13 @@ const paidTo = (receiverAddress: string): YieldAction => ({
 /** The wallet's Activity, for a scenario: one feed holding `action`. */
 const activityOf = (action: YieldAction) =>
   Layer.mergeAll(
-    ActivityCount.toLayer(answering(1)),
+    ActivityCount.toLayer(answering({ yield: 1, borrow: 0 })),
     ActivityHistory.toLayer(
       Effect.succeed(() =>
         Effect.succeed({
           actions: [{ _tag: "yield" as const, action }],
           total: 1,
+          borrowUnavailable: false,
           next: null,
         })
       )

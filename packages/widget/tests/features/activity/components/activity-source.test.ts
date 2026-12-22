@@ -47,10 +47,12 @@ const pageOf = (
 ) => ({
   actions,
   total: 3,
+  borrowUnavailable: false,
   next: next
     ? {
         yield: { buffered: [], nextOffset: 2, total: 3 },
         borrow: { buffered: [], nextOffset: null, total: 0 },
+        borrowUnavailable: false,
       }
     : null,
 });
@@ -209,11 +211,11 @@ describe("Activity feed rows", () => {
 
 describe("Activity filter chips", () => {
   const counts = (all: number, values: ReadonlyArray<number>) => ({
-    allCount: AsyncResult.success(all),
+    allCount: AsyncResult.success({ yield: all, borrow: 0 }),
     categoryCounts: (["stake", "defi", "rwa", "borrow"] as const).map(
       (filter, index) => ({
         args: feedArgs(scope, filter, false)!,
-        result: AsyncResult.success(values[index] ?? 0),
+        result: AsyncResult.success({ yield: values[index] ?? 0, borrow: 0 }),
       })
     ),
   });

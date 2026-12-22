@@ -104,6 +104,8 @@ type SourceCursor = typeof SourceCursor.Type;
 const ActivityHistoryCursor = Schema.Struct({
   yield: SourceCursor,
   borrow: SourceCursor,
+  /** A Borrow page failed to load, so the feed goes on without Borrow. */
+  borrowUnavailable: Schema.Boolean,
 });
 type ActivityHistoryCursor = typeof ActivityHistoryCursor.Type;
 
@@ -112,6 +114,8 @@ const ActivityHistoryPage = Schema.Struct({
   actions: Schema.Array(ActivityHistoryEntry),
   /** Rows both sources hold for the wallet. */
   total: Schema.Number,
+  /** Borrow actions failed to load: this batch or an earlier one lacks them. */
+  borrowUnavailable: Schema.Boolean,
   /** The cursor of the batch after this one, null on the last batch. */
   next: Schema.NullOr(ActivityHistoryCursor),
 });
@@ -121,6 +125,10 @@ const borrowNetworkOf = (args: ActivityHistoryArgs): BorrowNetwork | null =>
   args.includeBorrow && isBorrowNetwork(args.owner.network)
     ? args.owner.network
     : null;
+
+/** Where Borrow is off or not configured, it has no actions to miss. */
+const isBorrowOff = ({ _tag }: Readonly<{ _tag: string }>) =>
+  _tag === "BorrowFeatureDisabled" || _tag === "MissingBorrowApiConfig";
 
 const needsPage = (cursor: SourceCursor) =>
   cursor.buffered.length === 0 && cursor.nextOffset !== null;
@@ -152,7 +160,12 @@ const takeMergedBatch = (cursor: ActivityHistoryCursor) => {
   });
   const yieldSplit = split(cursor.yield);
   const borrowSplit = split(cursor.borrow);
-  const next = { yield: yieldSplit.next, borrow: borrowSplit.next };
+  const { borrowUnavailable } = cursor;
+  const next = {
+    yield: yieldSplit.next,
+    borrow: borrowSplit.next,
+    borrowUnavailable,
+  };
   const hasNext = [next.yield, next.borrow].some(
     (source) => source.buffered.length > 0 || source.nextOffset !== null
   );
@@ -162,6 +175,7 @@ const takeMergedBatch = (cursor: ActivityHistoryCursor) => {
       (first, second) => entryCreatedAt(second) - entryCreatedAt(first)
     ),
     total: next.yield.total + next.borrow.total,
+    borrowUnavailable,
     next: hasNext ? next : null,
   };
 };
@@ -171,7 +185,7 @@ const takeMergedBatch = (cursor: ActivityHistoryCursor) => {
  * `activityHistoryArgs`), Yield and Borrow actions merged newest first, a
  * batch at a time. Each source pages on its own; a batch holds only rows no
  * unread page can precede. Borrow is optional: unconfigured or failing, the
- * feed stays Yield-only.
+ * feed stays Yield-only, and its batches say when Borrow failed.
  */
 export class ActivityHistory extends Query.InfiniteService<ActivityHistory>()(
   "@stakekit/widget/queries/ActivityHistory",
@@ -220,19 +234,24 @@ export class ActivityHistory extends Query.InfiniteService<ActivityHistory>()(
             statuses: args.statuses,
           })
           .pipe(
-            Effect.map((page): SourceCursor => ({
-              buffered: (page.items ?? []).map((action) => ({
-                _tag: "borrow" as const,
-                action,
-                network,
-              })),
-              nextOffset: Option.getOrNull(getNextPageOffset(page)),
-              total: page.total,
+            Effect.map((page) => ({
+              borrow: {
+                buffered: (page.items ?? []).map((action) => ({
+                  _tag: "borrow" as const,
+                  action,
+                  network,
+                })),
+                nextOffset: Option.getOrNull(getNextPageOffset(page)),
+                total: page.total,
+              },
+              borrowUnavailable: false,
             })),
-            Effect.orElseSucceed((): SourceCursor => ({
-              ...cursor,
-              nextOffset: null,
-            }))
+            Effect.catch((error) =>
+              Effect.succeed({
+                borrow: { ...cursor, nextOffset: null },
+                borrowUnavailable: !isBorrowOff(error),
+              })
+            )
           );
 
       /** Reads until every source with more rows has buffered one. */
@@ -246,23 +265,28 @@ export class ActivityHistory extends Query.InfiniteService<ActivityHistory>()(
           return Effect.succeed(cursor);
         }
         return Effect.all(
-          {
-            yield:
-              needsPage(yieldCursor) && yieldCursor.nextOffset !== null
-                ? readYieldPage(args, yieldCursor.nextOffset)
-                : Effect.succeed(yieldCursor),
-            borrow:
-              network !== null &&
-              needsPage(borrowCursor) &&
-              borrowCursor.nextOffset !== null
-                ? readBorrowPage(args, network, {
-                    ...borrowCursor,
-                    nextOffset: borrowCursor.nextOffset,
-                  })
-                : Effect.succeed(borrowCursor),
-          },
+          [
+            needsPage(yieldCursor) && yieldCursor.nextOffset !== null
+              ? readYieldPage(args, yieldCursor.nextOffset)
+              : Effect.succeed(yieldCursor),
+            network !== null &&
+            needsPage(borrowCursor) &&
+            borrowCursor.nextOffset !== null
+              ? readBorrowPage(args, network, {
+                  ...borrowCursor,
+                  nextOffset: borrowCursor.nextOffset,
+                })
+              : Effect.succeed({
+                  borrow: borrowCursor,
+                  borrowUnavailable: cursor.borrowUnavailable,
+                }),
+          ],
           { concurrency: "unbounded" }
-        ).pipe(Effect.flatMap((next) => fill(args, next)));
+        ).pipe(
+          Effect.flatMap(([yieldNext, borrowNext]) =>
+            fill(args, { yield: yieldNext, ...borrowNext })
+          )
+        );
       };
 
       return (args, cursor) =>
@@ -279,6 +303,7 @@ export class ActivityHistory extends Query.InfiniteService<ActivityHistory>()(
               nextOffset: borrowNetworkOf(args) === null ? null : 0,
               total: 0,
             },
+            borrowUnavailable: false,
           }))
         ).pipe(Effect.map(takeMergedBatch));
     })
@@ -300,12 +325,20 @@ const activityRequest = (
   ...(args.yieldTypes.length > 0 ? { yieldTypes: args.yieldTypes } : {}),
 });
 
+/** How many rows a feed holds of each source. */
+const ActivityCounts = Schema.Struct({
+  yield: Schema.Number,
+  /** Null when Borrow's count failed to load; zero where Borrow is off. */
+  borrow: Schema.NullOr(Schema.Number),
+});
+export type ActivityCounts = typeof ActivityCounts.Type;
+
 /** How many rows a feed holds, from one row of each source. */
 export class ActivityCount extends Query.Service<ActivityCount>()(
   "@stakekit/widget/queries/ActivityCount",
   {
     args: ActivityHistoryArgs,
-    success: Schema.Number,
+    success: ActivityCounts,
     error: ApiReadError,
     staleTime,
     reactivityKeys,
@@ -318,32 +351,33 @@ export class ActivityCount extends Query.Service<ActivityCount>()(
       return (args) => {
         const network = borrowNetworkOf(args);
         return Effect.all(
-          [
-            args.includeYield
+          {
+            yield: args.includeYield
               ? yieldSource
                   .listActivity(
                     activityRequest(args, { limit: COUNT_PAGE_SIZE, offset: 0 })
                   )
                   .pipe(Effect.map((page) => page.total))
               : Effect.succeed(0),
-            network === null
-              ? Effect.succeed(0)
-              : borrowSource
-                  .listActions({
-                    address: args.owner.address,
-                    limit: COUNT_PAGE_SIZE,
-                    network,
-                    offset: 0,
-                    statuses: args.statuses,
-                  })
-                  .pipe(
-                    Effect.map((page) => page.total),
-                    Effect.orElseSucceed(() => 0)
-                  ),
-          ],
+            borrow:
+              network === null
+                ? Effect.succeed(0)
+                : borrowSource
+                    .listActions({
+                      address: args.owner.address,
+                      limit: COUNT_PAGE_SIZE,
+                      network,
+                      offset: 0,
+                      statuses: args.statuses,
+                    })
+                    .pipe(
+                      Effect.map((page) => page.total),
+                      Effect.catch((error) =>
+                        Effect.succeed(isBorrowOff(error) ? 0 : null)
+                      )
+                    ),
+          },
           { concurrency: "unbounded" }
-        ).pipe(
-          Effect.map(([yieldCount, borrowCount]) => yieldCount + borrowCount)
         );
       };
     })

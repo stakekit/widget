@@ -377,6 +377,7 @@
     "empty_description": "Your deposits, withdrawals and claims will show here.",
     "filter_empty_title": "No activity of this type",
     "load_failed_title": "Couldn't load your activity",
+    "borrow_unavailable": "Some Borrow activity could not be loaded.",
     "loading": "Loading activity",
     "item": {
       "deposited": "Deposited {{token}}",

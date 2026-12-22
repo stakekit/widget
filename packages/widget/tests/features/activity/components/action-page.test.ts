@@ -69,6 +69,7 @@ const feedOf = (actions: ReadonlyArray<ReturnType<typeof action>>) => [
       action: found,
     })),
     total: actions.length,
+    borrowUnavailable: false,
     next: null,
   },
 ];
@@ -100,7 +101,7 @@ const actionPage = (
       .shared(ActivityFilterKey, "all")
       .given((model) => ({ ...model, now: at }))
       .loaded("providers", new Map())
-      .loaded("allCount", feed.length);
+      .loaded("allCount", { yield: feed.length, borrow: 0 });
     if (feed.length > 0) s.keepPending("categoryCounts");
     return s.loaded("feed", feedOf(feed));
   });
@@ -120,7 +121,7 @@ const defaultSelection = (feed: ReadonlyArray<ReturnType<typeof action>>) =>
       .shared(ActivityFilterKey, "all")
       .given((model) => ({ ...model, now }))
       .loaded("providers", new Map())
-      .loaded("allCount", feed.length)
+      .loaded("allCount", { yield: feed.length, borrow: 0 })
       .keepPending("categoryCounts")
       .loaded("feed", feedOf(feed));
   });
@@ -377,7 +378,7 @@ describe("Activity action page", () => {
           .shared(ActivityFilterKey, "all")
           .given((model) => ({ ...model, now }))
           .loaded("providers", new Map())
-          .loaded("allCount", 1)
+          .loaded("allCount", { yield: 1, borrow: 0 })
           .keepPending("categoryCounts")
           // Discovery last saw the request held and approved by the host...
           .loaded("external", {

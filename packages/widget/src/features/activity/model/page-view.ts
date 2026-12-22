@@ -21,6 +21,8 @@ export type ActivityPageWalletStatus =
 /** One loaded page of the Activity feed, its actions enriched. */
 export type ActivityActionsBatch = {
   readonly actions: ReadonlyArray<ActivityActionItem>;
+  /** Borrow actions failed to load, on this page or an earlier one. */
+  readonly borrowUnavailable: boolean;
   readonly hasNextPage: boolean;
   readonly total: number;
 };
@@ -49,6 +51,8 @@ type ActivityPagePagination =
 
 type ActivityPageReadyView = {
   readonly actions: Array<ActivityActionItem>;
+  /** Borrow's actions or their count failed to load: never an empty state. */
+  readonly borrowUnavailable: boolean;
   readonly filterOptions: Array<ActivityFilterOption>;
   readonly pagination: ActivityPagePagination;
   readonly selectedFilter: ActivityFilter;
@@ -221,6 +225,8 @@ export const projectActivityPageView = <E, F>({
     if (pendingActions === null) return { status: "loading" };
     return {
       actions: [...pendingActions],
+      // Only Yield actions go through External Requests.
+      borrowUnavailable: false,
       filterOptions: getVisibleFilterOptions(
         toPresentable(filterOptionsResult)
       ),
@@ -243,6 +249,9 @@ export const projectActivityPageView = <E, F>({
     filterOptions,
     selectedFilter,
   });
+  const borrowUnavailable =
+    history.value.items.some((batch) => batch.borrowUnavailable) ||
+    filterOptions.some(({ count }) => count === null);
   const refreshFailed = Option.isSome(history.refreshFailure);
   // Other loads the All feed's pages on its own until it has all its actions.
   const refreshing =
@@ -258,7 +267,10 @@ export const projectActivityPageView = <E, F>({
   }
 
   const hasReadyContent =
-    actions.length > 0 || filterOptions.length > 0 || selectedFilter !== "all";
+    actions.length > 0 ||
+    borrowUnavailable ||
+    filterOptions.length > 0 ||
+    selectedFilter !== "all";
 
   if (!hasReadyContent && filterOptionsView._tag !== "Failed") {
     if (filterOptionsView._tag === "Loading" || filterOptionsView.refreshing) {
@@ -271,6 +283,7 @@ export const projectActivityPageView = <E, F>({
 
   return {
     actions,
+    borrowUnavailable,
     filterOptions,
     pagination: projectPagination({
       hasActions: actions.length > 0,
