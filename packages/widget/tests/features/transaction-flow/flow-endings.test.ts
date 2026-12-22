@@ -35,6 +35,7 @@ import {
 } from "../../fixtures/borrow.ts";
 import { confidentialFixture } from "../../fixtures/index.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
+import { walletPositions } from "../../support/wallet-positions.ts";
 import {
   transaction,
   withdrawReview,
@@ -174,9 +175,9 @@ const yieldFlow =
     if (deposit._tag !== "Enter") throw new Error("not a deposit");
     const reads = Layer.mergeAll(
       YieldPositions.toLayer(
-        earn.answering({
-          items: [{ ...earnPosition(), yieldId: stake.id }],
-        })
+        earn.answering(
+          walletPositions([{ ...earnPosition(), yieldId: stake.id }])
+        )
       ),
       ...(direct ? [YieldOpportunity.toLayer(earn.answering(vault))] : [])
     );
