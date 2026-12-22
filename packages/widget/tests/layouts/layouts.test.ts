@@ -415,7 +415,11 @@ describe("DashboardLayout Yield Category tabs", () => {
         const s = yield* dashboard("/activity", grouped);
         s.send({
           _tag: "ResolvedCategories",
-          categories: { available: ["stake", "defi"], selected: "stake" },
+          categories: {
+            available: ["stake", "defi"],
+            empty: false,
+            selected: "stake",
+          },
         })
           .send({ _tag: "SelectedTab", tab: "defi" })
           .expectExact(
@@ -441,7 +445,11 @@ describe("DashboardLayout Yield Category tabs", () => {
         // Earn selected it: the tab follows Earn's own category again.
         s.send({
           _tag: "ResolvedCategories",
-          categories: { available: ["stake", "defi"], selected: "defi" },
+          categories: {
+            available: ["stake", "defi"],
+            empty: false,
+            selected: "defi",
+          },
         });
         assert.isNull(s.model.pendingCategory);
       })
@@ -458,7 +466,11 @@ describe("DashboardLayout Yield Category tabs", () => {
           .resolve(ScrollToTop, Component.noop)
           .send({
             _tag: "ResolvedCategories",
-            categories: { available: ["stake", "defi"], selected: "defi" },
+            categories: {
+              available: ["stake", "defi"],
+              empty: false,
+              selected: "defi",
+            },
           });
 
         const visit = s.model.earnVisit;
@@ -478,7 +490,7 @@ describe("DashboardLayout Yield Category tabs", () => {
       const available = ["stake", "defi"] as const;
       s.send({
         _tag: "ResolvedCategories",
-        categories: { available, selected: "stake" },
+        categories: { available, empty: false, selected: "stake" },
       })
         .send({
           _tag: "ChangedRoute",
@@ -489,7 +501,7 @@ describe("DashboardLayout Yield Category tabs", () => {
         // A Campaign Offer on Earn selects a yield of another category.
         .send({
           _tag: "ResolvedCategories",
-          categories: { available, selected: "defi" },
+          categories: { available, empty: false, selected: "defi" },
         });
 
       assert.strictEqual(

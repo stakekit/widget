@@ -171,7 +171,8 @@ export const earnEntry = ({
     selection.token !== null &&
     selection.token.token.network !== network;
   const readiness = (() => {
-    if (view.empty.yields) return "Empty";
+    const { categories, tokens, yields } = view.empty;
+    if (categories || tokens || yields) return "Empty";
     if (
       loading.positions ||
       loading.balance ||

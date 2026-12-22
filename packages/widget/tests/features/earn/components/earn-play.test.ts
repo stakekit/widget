@@ -1,17 +1,24 @@
 /** What Earn says when a read leaves it without a balance, price or yield. */
-import { describe, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Locator } from "effect/ui/testing";
+import { avalanche, mainnet, polygon } from "viem/chains";
 
 import { resourceInvalidationKeys } from "../../../../src/services/resource-invalidation.ts";
+import type { Chain } from "../../../../src/services/wallet/wallet-descriptors.ts";
 import {
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 import { unreachable } from "../../../support/queries.ts";
-import { walletShare } from "../../../support/wallet.ts";
+import {
+  connectedWallet,
+  mockConnector,
+  unsupportedWallet,
+  walletShare,
+} from "../../../support/wallet.ts";
 import {
   amountInput,
   amountSection,
@@ -185,3 +192,157 @@ describe("A background refresh", () => {
     );
   });
 });
+
+describe.each([
+  { shown: "the Compact Layout", arrangement: "stacked", host: {} },
+  {
+    shown: "the Compact Layout, grouped",
+    arrangement: "stacked",
+    host: { yieldGrouping: "category" },
+  },
+  {
+    shown: "the Dashboard Layout",
+    arrangement: "split",
+    host: { layout: "dashboard" },
+  },
+  {
+    shown: "the Dashboard Layout, flat",
+    arrangement: "split",
+    host: { layout: "dashboard", yieldGrouping: "flat" },
+  },
+] as const)("An empty catalog in $shown", ({ arrangement, host }) => {
+  const placement = { arrangement, host };
+  const nothing = (): EarnReads => ({
+    ...loaded(),
+    catalog: Effect.succeed([]),
+  });
+  const noYields = Locator.testId("earn-no-yields");
+  const loading = Locator.attr("aria-busy", "true");
+  const connectedTo = (...connectorChains: Array<Chain>) =>
+    walletShare(connectedWallet({ connectorChains }));
+
+  it.effect("is said, with the network picker", () =>
+    earnPlay(
+      nothing(),
+      ({ play, selected }) =>
+        Effect.gen(function* () {
+          yield* play.expect(noYields).toHaveText(/No yields on this network/);
+          yield* play.expect(loading).toBeAbsent();
+          yield* play.click(button("Switch network"));
+          yield* play.click(Locator.testId(`wallet-chain-${polygon.id}`));
+          assert.deepStrictEqual(selected, [polygon.id]);
+        }),
+      { ...placement, wallet: connectedTo(mainnet, polygon, avalanche) }
+    )
+  );
+
+  it.effect("names the networks of a wallet that only switches itself", () => {
+    const { switchChain: _, ...connector } = mockConnector;
+    return earnPlay(
+      nothing(),
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play
+            .expect(noYields)
+            .toHaveText(/Switch your wallet to Polygon/);
+          yield* play.expect(button("Switch network")).toBeAbsent();
+        }),
+      {
+        ...placement,
+        wallet: walletShare({
+          ...connectedWallet({ connectorChains: [mainnet, polygon] }),
+          connector: connector as typeof mockConnector,
+        }),
+      }
+    );
+  });
+
+  it.effect("offers another wallet where this one has no other network", () =>
+    earnPlay(
+      nothing(),
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(noYields).toHaveText(/No yields on this network/);
+          yield* play.expect(button("Switch network")).toBeAbsent();
+          yield* play.expect(button("Disconnect")).toExist();
+        }),
+      { ...placement, wallet: connectedTo(mainnet) }
+    )
+  );
+
+  it.effect("asks a visitor to connect a wallet", () =>
+    earnPlay(
+      nothing(),
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(noYields).toHaveText(/No yields available/);
+          yield* play.expect(enabledButton("Connect wallet")).toExist();
+          yield* play.expect(loading).toBeAbsent();
+        }),
+      { ...placement, wallet: walletShare() }
+    )
+  );
+
+  it.effect("leaves an unsupported network to its own way back", () =>
+    earnPlay(
+      nothing(),
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(noYields).toBeAbsent();
+          yield* play
+            .expect(Locator.testId("unsupported-network"))
+            .toHaveText(/Switch to a supported network/);
+        }),
+      { ...placement, wallet: walletShare(unsupportedWallet()) }
+    )
+  );
+
+  it.effect("stays said while the balance is read again", () => {
+    const reads = nothing();
+    return earnPlay(
+      reads,
+      ({ play }) =>
+        Effect.gen(function* () {
+          reads.balances = Effect.never;
+          yield* TestClock.adjust("1 minute");
+          yield* play.expect(noYields).toExist();
+          yield* play.expect(loading).toBeAbsent();
+        }),
+      placement
+    );
+  });
+
+  it.effect("loads while the catalog does", () => {
+    const reads = nothing();
+    return earnPlay(
+      reads,
+      ({ play }) =>
+        Effect.gen(function* () {
+          reads.catalog = Effect.never;
+          yield* Reactivity.invalidate(resourceInvalidationKeys.yieldCatalog());
+          yield* play.expect(noYields).toBeAbsent();
+          yield* play.expect(loading).toExist();
+        }),
+      placement
+    );
+  });
+});
+
+it.effect("An empty catalog leaves the network to a host's own picker", () =>
+  earnPlay(
+    { ...loaded(), catalog: Effect.succeed([]) },
+    ({ play }) =>
+      Effect.gen(function* () {
+        yield* play
+          .expect(Locator.testId("earn-no-yields"))
+          .toHaveText(/Switch to another network/);
+        yield* play.expect(button("Switch network")).toBeAbsent();
+      }),
+    {
+      host: { variant: "zerion" },
+      wallet: walletShare(
+        connectedWallet({ connectorChains: [mainnet, polygon] })
+      ),
+    }
+  )
+);

@@ -733,6 +733,13 @@
       }
     },
     "no_opportunities": "Pas d'opportunité de yield pour ce token",
+    "no_yields": {
+      "title": "Aucun rendement disponible",
+      "on_network": "Aucun rendement sur ce réseau",
+      "switch_network": "Passez à un autre réseau pour voir ses rendements.",
+      "switch_manually": "Basculez votre portefeuille sur {{networks}} pour voir d'autres rendements.",
+      "other_wallet": "Connectez un autre portefeuille pour voir d'autres rendements."
+    },
     "load_failed_title": "Impossible de charger les rendements",
     "selected_validators_one": "{{providerName}}",
     "selected_validators_other": "{{providerName}} + {{count}} autres",

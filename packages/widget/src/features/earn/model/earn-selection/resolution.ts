@@ -216,6 +216,9 @@ const tokenPricing = (observed: EarnObserved) => {
     catalog: observed.tokenCatalog,
   });
   const loaded = AsyncResult.value(merged).pipe(Option.getOrNull);
+  const loadedCatalog = AsyncResult.value(observed.tokenCatalog).pipe(
+    Option.getOrNull
+  );
   const tokens =
     loaded && positiveBalanceTokens(loaded.catalog, loaded.balances);
   const tokenList = tokens?.length ? tokens : undefined;
@@ -223,6 +226,10 @@ const tokenPricing = (observed: EarnObserved) => {
     tokenList,
     // Wait for the first ranking's prices; later rankings keep the last prices.
     get options(): EarnResourceResult<ReadonlyArray<EarnTokenOption>> {
+      // Nothing to rank: the balances' next scan leaves it empty.
+      if (loadedCatalog?.length === 0) {
+        return AsyncResult.map(observed.tokenCatalog, () => []);
+      }
       if (
         AsyncResult.isSuccess(merged) &&
         tokenList !== undefined &&
@@ -583,11 +590,15 @@ const resolveCategoryStage = (
   };
 };
 
-/** The Yield Categories with something to earn, and the one selected. */
+/**
+ * The Yield Categories with something to earn, the one selected, and whether
+ * the settled catalogs have none.
+ */
 export const resolveCategories = (inputs: EarnSelectionInputs) => {
   const { view } = resolveCategoryStage(inputs, null);
   return {
     available: view.availableCategories,
+    empty: view.empty.categories,
     selected: view.selection.category,
   };
 };

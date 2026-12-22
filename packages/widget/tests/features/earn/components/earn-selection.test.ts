@@ -1068,7 +1068,11 @@ describe("Earn selection", () => {
         });
         expect(failed.view.blockingFailure).toBe(true);
         expect(failed.view.selection.token).toBeNull();
-        expect(failed.tabs).toEqual({ available: ["defi"], selected: "stake" });
+        expect(failed.tabs).toEqual({
+          available: ["defi"],
+          empty: false,
+          selected: "stake",
+        });
 
         expect(
           shown(earn.resolve({ ...rich, categoryCatalogs: catalogs }).view)
@@ -1085,7 +1089,11 @@ describe("Earn selection", () => {
           yieldId: secondYield.id,
           amount: "",
         });
-        expect(tabs).toEqual({ available: ["defi"], selected: "defi" });
+        expect(tabs).toEqual({
+          available: ["defi"],
+          empty: false,
+          selected: "defi",
+        });
       });
 
       it("keeps a deep link when the user opens the category it already shows", () => {
@@ -1125,6 +1133,7 @@ describe("Earn selection", () => {
         });
         expect(earn.resolve(grouped).tabs).toEqual({
           available: ["defi", "stake"],
+          empty: false,
           selected: "stake",
         });
       });
@@ -1151,7 +1160,11 @@ describe("Earn selection", () => {
       earn.change((entry, shown) => setAmount(entry, shown, "1"));
 
       const { tabs, view } = earn.resolve(grouped);
-      expect(tabs).toEqual({ available: ["defi", "stake"], selected: "stake" });
+      expect(tabs).toEqual({
+        available: ["defi", "stake"],
+        empty: false,
+        selected: "stake",
+      });
       expect(view.selection.category).toBe("stake");
     });
   });
