@@ -334,6 +334,25 @@ describe("Activity page when Borrow history fails", () => {
     })
   );
 
+  it.effect("says nothing of Borrow on a filter without it", () =>
+    Effect.gen(function* () {
+      const s = yield* activity("stake");
+      s.loaded("allCount", { yield: 2, borrow: null })
+        .loadedMany("categoryCounts", counts(2))
+        .resolve(PrefetchFeeds, Component.noop)
+        .loaded("feed", [page([])])
+        .expect(notice)
+        .toBeAbsent()
+        .expect(Locator.testId("activity-filter-empty"))
+        .toExist()
+        // Neither chip can say how many it holds.
+        .expect(HtmlLocator.role("button", { name: "All" }))
+        .toExist()
+        .expect(HtmlLocator.role("button", { name: "Borrow" }))
+        .toExist();
+    })
+  );
+
   it.effect("tells a failure on a later page", () =>
     Effect.gen(function* () {
       const s = yield* activity();
