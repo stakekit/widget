@@ -33,33 +33,18 @@ const holdsNoSession = (stored: unknown) => {
   return Array.isArray(sessions) && sessions.length === 0;
 };
 
-/** Asking for the database throws where the page may not open one. */
-const requestWalletConnectDatabase = () => {
-  try {
-    return indexedDB.open(walletConnectDatabase);
-  } catch {
-    return undefined;
-  }
-};
-
 /**
  * The WalletConnect database, or `undefined` when the origin has none or the
- * page may not open one: opening a missing database would create it, so its
- * creation is aborted.
+ * page cannot open it, where the records are in memory instead: opening a
+ * missing database would create it, so its creation is aborted.
  */
 const openWalletConnectDatabase = async () => {
-  const open = requestWalletConnectDatabase();
-  if (open === undefined) return undefined;
-  let missing = false;
-  open.onupgradeneeded = () => {
-    missing = true;
-    open.transaction?.abort();
-  };
   try {
+    const open = indexedDB.open(walletConnectDatabase);
+    open.onupgradeneeded = () => open.transaction?.abort();
     return await settled(open);
-  } catch (cause) {
-    if (missing) return undefined;
-    throw cause;
+  } catch {
+    return undefined;
   }
 };
 

@@ -79,7 +79,7 @@ export const ownsWalletConnectKey =
  */
 const namespacedWalletConnectStorage = (
   prefix: string,
-  storage: () => IKeyValueStorage
+  storage: () => Promise<IKeyValueStorage>
 ): IKeyValueStorage => {
   const stored = (key: string) => key.replace(providerRecord, `$1${prefix}:$2`);
   const own = `${prefix}:`;
@@ -92,17 +92,18 @@ const namespacedWalletConnectStorage = (
   };
   return {
     getKeys: async () =>
-      (await storage().getKeys()).flatMap((key) => known(key) ?? []),
+      (await (await storage()).getKeys()).flatMap((key) => known(key) ?? []),
     getEntries: async <T>() =>
-      (await storage().getEntries<T>()).flatMap(
+      (await (await storage()).getEntries<T>()).flatMap(
         ([key, value]): Array<[string, T]> => {
           const name = known(key);
           return name === undefined ? [] : [[name, value]];
         }
       ),
-    getItem: (key) => storage().getItem(stored(key)),
-    setItem: (key, value) => storage().setItem(stored(key), value),
-    removeItem: (key) => storage().removeItem(stored(key)),
+    getItem: async (key) => (await storage()).getItem(stored(key)),
+    setItem: async (key, value) =>
+      (await storage()).setItem(stored(key), value),
+    removeItem: async (key) => (await storage()).removeItem(stored(key)),
   };
 };
 
@@ -184,43 +185,29 @@ const makeWalletConnectMemoryStorage = (): IKeyValueStorage => {
  * whose database has no `wc_storage_version`, that moves every localStorage
  * key whose name holds `walletconnect`, `wallet_connect`, `wc@` or `wc_`
  * into the database and deletes it from localStorage, a host's keys and the
- * widget's own alike. One connection for the page, opened on first use. A page
- * that may not open a database throws as it asks; the records then stay in
- * memory for the page.
+ * widget's own alike. `database` is the page's one connection to it.
  */
-const makeWalletConnectPageStorage = (): (() => IKeyValueStorage) => {
-  let opened: Promise<IDBDatabase> | undefined;
-  const database = () => {
-    opened ??= (() => {
-      const open = indexedDB.open(walletConnectDatabase);
-      open.onupgradeneeded = () =>
-        open.result.createObjectStore(walletConnectStore);
-      // A failed open is retried on the next use.
-      return settled(open).catch((cause: unknown) => {
-        opened = undefined;
-        throw cause;
-      });
-    })();
-    return opened;
-  };
+const makeWalletConnectDatabaseStorage = (
+  database: IDBDatabase
+): IKeyValueStorage => {
   const run = async <T>(
     mode: IDBTransactionMode,
     use: (store: IDBObjectStore) => IDBRequest<T>
   ) => {
-    const tx = (await database()).transaction(walletConnectStore, mode);
+    const tx = database.transaction(walletConnectStore, mode);
     const [result] = await Promise.all([
       settled(use(tx.objectStore(walletConnectStore))),
       completed(tx),
     ]);
     return result;
   };
-  const databaseStorage: IKeyValueStorage = {
+  return {
     getKeys: async () =>
       (await run("readonly", (store) => store.getAllKeys())).flatMap((key) =>
         typeof key === "string" ? [key] : []
       ),
     getEntries: async <T>() => {
-      const tx = (await database()).transaction(walletConnectStore);
+      const tx = database.transaction(walletConnectStore);
       const store = tx.objectStore(walletConnectStore);
       // Both list the store in key order.
       const [keys, values] = await Promise.all([
@@ -250,23 +237,28 @@ const makeWalletConnectPageStorage = (): (() => IKeyValueStorage) => {
       await run("readwrite", (store) => store.delete(normalizedKey(key)));
     },
   };
-
-  let chosen: IKeyValueStorage | undefined;
-  return () => {
-    if (chosen === undefined) {
-      try {
-        // The storage's first use awaits this same connection.
-        void database();
-        chosen = databaseStorage;
-      } catch {
-        chosen = makeWalletConnectMemoryStorage();
-      }
-    }
-    return chosen;
-  };
 };
 
-const walletConnectPageStorage = makeWalletConnectPageStorage();
+const openWalletConnectStorage = async (): Promise<IKeyValueStorage> => {
+  try {
+    const open = indexedDB.open(walletConnectDatabase);
+    open.onupgradeneeded = () =>
+      open.result.createObjectStore(walletConnectStore);
+    return makeWalletConnectDatabaseStorage(await settled(open));
+  } catch {
+    // A page that may not use one throws as it asks, or fails the request.
+    return makeWalletConnectMemoryStorage();
+  }
+};
+
+let pageRecords: Promise<IKeyValueStorage> | undefined;
+
+/**
+ * The page's WalletConnect records: its database, or memory for the page
+ * where it cannot be opened. Chosen on first use, for every client.
+ */
+const walletConnectPageStorage = () =>
+  (pageRecords ??= openWalletConnectStorage());
 
 /**
  * The `storage` of the widget's WalletConnect client `prefix`. Every client

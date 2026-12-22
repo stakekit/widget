@@ -2,7 +2,10 @@ import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
 import { WalletStorageCleanup } from "../../../src/services/wallet/internal/runtime/wallet-storage-cleanup.ts";
-import { blockPageStorage } from "../../support/blocked-storage.ts";
+import {
+  blockPageStorage,
+  failPageDatabases,
+} from "../../support/blocked-storage.ts";
 
 const walletConnectDatabase = "WALLET_CONNECT_V2_INDEXED_DB";
 const walletConnectStore = "keyvaluestorage";
@@ -83,9 +86,12 @@ it.effect("clears an idle widget client without Promise.withResolvers", () =>
   }).pipe(Effect.provide(WalletStorageCleanup.layer))
 );
 
-it.effect("has nothing to clear where the page's storage is blocked", () =>
+it.effect.each([
+  ["is blocked", blockPageStorage],
+  ["cannot open a database", failPageDatabases],
+] as const)("has nothing to clear where the page's storage %s", ([, block]) =>
   Effect.gen(function* () {
-    const restore = blockPageStorage();
+    const restore = block();
     yield* Effect.addFinalizer(() => Effect.sync(restore));
 
     yield* WalletStorageCleanup.use((cleanup) => cleanup.clearOwnedStorage);

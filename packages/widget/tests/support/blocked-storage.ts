@@ -27,3 +27,31 @@ export const blockPageStorage = () => {
     for (const restore of originals) restore();
   };
 };
+
+/**
+ * Refuses IndexedDB as a browser set to block site data does: `open` returns
+ * a request, which fails later. Returns how to allow it again.
+ */
+export const failPageDatabases = () => {
+  const original = Object.getOwnPropertyDescriptor(
+    IDBFactory.prototype,
+    "open"
+  );
+  if (original === undefined) throw new Error("The page has no IndexedDB");
+  const open = indexedDB.open.bind(indexedDB);
+  Object.defineProperty(IDBFactory.prototype, "open", {
+    configurable: true,
+    value: () => {
+      // Aborting the creation of a database fails its request.
+      const request = open(crypto.randomUUID());
+      request.addEventListener("upgradeneeded", (event) => {
+        event.stopImmediatePropagation();
+        request.transaction?.abort();
+      });
+      return request;
+    },
+  });
+  return () => {
+    Object.defineProperty(IDBFactory.prototype, "open", original);
+  };
+};
