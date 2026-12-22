@@ -8,8 +8,9 @@ import {
   TransactionStatus,
 } from "../../../domain/action/rules.ts";
 import {
-  isContinuableYieldAction,
+  awaitsNextStep,
   isExternallyExecutedYieldAction,
+  otherReceiver,
 } from "../../../domain/activity/action-capabilities.ts";
 import { toBorrowNetworkToken } from "../../../domain/borrow/token.ts";
 import {
@@ -321,13 +322,14 @@ const SETTLEMENT_STATUS_LABEL: Record<
 };
 
 /**
- * A waiting action is in progress until its continuation window closes. An
+ * A waiting action is in progress until its continuation window closes, and
+ * ready to continue only when it pays its owner. An
  * External Request's unsuccessful outcome reads as the host reported it,
  * apart from a failure on chain; one still in the host reads as where it
  * stands there.
  */
 const projectActivityStatusLabel = (
-  action: YieldActivityItem["actionData"],
+  { actionData: action, walletScope }: YieldActivityItem,
   settlement: ConfidentialSettlement | null,
   presentationTime: ActivityPresentationTime | null,
   externalProgress: ExternalProgressById
@@ -352,12 +354,11 @@ const projectActivityStatusLabel = (
       return "failed";
     case ActionStatus.WAITING_FOR_NEXT:
       if (presentationTime === null) return "in_progress";
-      if (isContinuableYieldAction(action, presentationTime.now)) {
-        return isExternallyExecutedYieldAction(action)
-          ? "ready_to_continue"
-          : "in_progress";
-      }
-      return "expired";
+      if (!awaitsNextStep(action, presentationTime.now)) return "expired";
+      return isExternallyExecutedYieldAction(action) &&
+        otherReceiver(action, walletScope) === null
+        ? "ready_to_continue"
+        : "in_progress";
     case ActionStatus.CANCELED:
       return "canceled";
     case ActionStatus.CREATED:
@@ -665,7 +666,7 @@ export const projectActivityActionListItem = ({
   });
 
   const statusLabel = projectActivityStatusLabel(
-    action.actionData,
+    action,
     settlement,
     presentationTime,
     externalProgress
