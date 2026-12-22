@@ -21,6 +21,8 @@ import { avalanche, base, mainnet, optimism } from "viem/chains";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 
 import { instanceLayer, walletLayer } from "../../src/app/instance-layer.ts";
+import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
+import type { WalletScopeOwner } from "../../src/domain/wallet/wallet-scope.ts";
 import type { SKExternalProviders } from "../../src/public-api/types.ts";
 import {
   checkHostConfiguration,
@@ -102,6 +104,8 @@ type MountedWallet = Readonly<{
   }>;
   /** Applies the host's new External Provider, as the element does. */
   updateProvider: (next: SKExternalProviders) => Effect.Effect<void>;
+  /** Asks `owner`'s wallet for a signature, as a flow it started does. */
+  signFor: (owner: WalletScopeOwner) => Effect.Effect<string, unknown>;
   /** Ends this generation, as removing the Widget Instance does. */
   unmount: Effect.Effect<void>;
 }>;
@@ -195,6 +199,8 @@ const mountWallet = Effect.fn("mountWallet")(function* (
         };
         return seed.service.apply(check.configuration);
       }),
+    signFor: (expectedOwner) =>
+      service.signMessage({ message: "message", expectedOwner }),
     unmount: Scope.close(scope, Exit.void),
   } satisfies MountedWallet;
 });
@@ -512,7 +518,9 @@ describe("external provider runtime generations", () => {
           ])
         );
 
-        yield* waitForChainsEnabled(mounted, false);
+        // Another chain is enabled, so the in-widget unsupported state leads
+        // back to it, not the notice.
+        yield* waitForChainsEnabled(mounted, true);
         yield* waitForUnsupported(mounted);
 
         yield* mounted.updateProvider(
@@ -522,7 +530,46 @@ describe("external provider runtime generations", () => {
           ])
         );
         yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+      })
+  );
+
+  it.live(
+    "follows the host to another account on a chain the Widget does not know, without signing there",
+    () =>
+      Effect.gen(function* () {
+        const signMessage = vi.fn(async () => ({
+          type: "success" as const,
+          signature: "signature",
+        }));
+        const wallet = externalProvider(firstAddress, mainnet.id, [
+          mainnet.id,
+          optimism.id,
+        ]);
+        const signing = {
+          ...wallet,
+          provider: { ...wallet.provider, signMessage },
+        };
+        const mounted = yield* mountWallet(signing);
+        yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+
+        yield* mounted.updateProvider({
+          ...signing,
+          currentAddress: secondAddress,
+          currentChain: 324,
+        });
+        yield* waitForUnsupported(mounted);
+        expect(mounted.wallet()?.address).toBe(secondAddress);
         yield* waitForChainsEnabled(mounted, true);
+
+        for (const address of [firstAddress, secondAddress]) {
+          yield* Effect.flip(
+            mounted.signFor({
+              address: WalletAddress.make(address),
+              network: "ethereum",
+            })
+          );
+        }
+        expect(signMessage).not.toHaveBeenCalled();
       })
   );
 

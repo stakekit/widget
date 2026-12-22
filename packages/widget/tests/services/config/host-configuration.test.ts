@@ -76,6 +76,31 @@ describe("HostConfigurationStore", () => {
   });
 });
 
+describe("HostConfigurationStore with a wallet the widget can use no chain of", () => {
+  it("reports the error once while it lasts, and again after a recovery", () => {
+    const store = new HostConfigurationStore(() => connect);
+    const errorsAfter = (write: HostConfiguration) => {
+      store.writeFields("update", write);
+      const flushed = store.flush();
+      return flushed._tag === "Accepted"
+        ? flushed.errors.map(({ path }) => path)
+        : flushed;
+    };
+    const none = { ...provider, supportedChainIds: [324] } as never;
+    const some = { ...provider, supportedChainIds: [1] } as never;
+    store.write("apiKey", "key");
+
+    expect(errorsAfter({ externalProviders: none })).toEqual([
+      "externalProviders.supportedChainIds",
+    ]);
+    expect(errorsAfter({ language: "fr" })).toEqual([]);
+    expect(errorsAfter({ externalProviders: some })).toEqual([]);
+    expect(errorsAfter({ externalProviders: none })).toEqual([
+      "externalProviders.supportedChainIds",
+    ]);
+  });
+});
+
 describe("checkHostConfiguration", () => {
   it("accepts a Host Configuration and decodes it", () => {
     const check = checkHostConfiguration(
@@ -307,6 +332,112 @@ describe("checkHostConfiguration", () => {
       _tag: "Accepted",
       configuration: { isLedgerLive: true, hideGasFee: true },
       initParams: { tab: "positions" },
+    });
+  });
+
+  it("keeps the host wallet's chain when the widget does not know it", () => {
+    expect(
+      checkHostConfiguration(
+        {
+          apiKey: "key",
+          externalProviders: { ...provider, currentChain: 324 },
+        },
+        undefined,
+        connect
+      )
+    ).toMatchObject({
+      _tag: "Accepted",
+      configuration: { externalProviders: { currentChain: 324 } },
+      warnings: [],
+      errors: [],
+    });
+  });
+
+  it("drops the supported chains the widget does not know, naming each", () => {
+    expect(
+      checkHostConfiguration(
+        {
+          apiKey: "key",
+          externalProviders: {
+            ...provider,
+            supportedChainIds: [324, 10, 1, 7_777_777],
+          },
+        },
+        undefined,
+        connect
+      )
+    ).toMatchObject({
+      _tag: "Accepted",
+      configuration: { externalProviders: { supportedChainIds: [1, 10] } },
+      warnings: [
+        {
+          path: "externalProviders.supportedChainIds",
+          message: "324 is not a chain the widget supports; entry dropped",
+        },
+        {
+          path: "externalProviders.supportedChainIds",
+          message: "7777777 is not a chain the widget supports; entry dropped",
+        },
+      ],
+      errors: [],
+    });
+  });
+
+  it.each([[[]], [[324]]])(
+    "reports an error for supported chains the widget can use none of: %j",
+    (supportedChainIds) => {
+      expect(
+        checkHostConfiguration(
+          {
+            apiKey: "key",
+            externalProviders: {
+              ...provider,
+              currentChain: 324,
+              supportedChainIds,
+            },
+          },
+          undefined,
+          connect
+        )
+      ).toMatchObject({
+        // The wallet still applies: its chain is unsupported, not the last one.
+        _tag: "Accepted",
+        configuration: {
+          externalProviders: { currentChain: 324, supportedChainIds: [] },
+        },
+        errors: [
+          {
+            path: "externalProviders.supportedChainIds",
+            message: "names no chain the widget supports",
+          },
+        ],
+      });
+    }
+  );
+
+  it("rejects chain IDs that are not integers", () => {
+    expect(
+      checkHostConfiguration(
+        {
+          apiKey: "key",
+          externalProviders: {
+            ...provider,
+            currentChain: "0x1",
+            supportedChainIds: [1, 1.5],
+          },
+        },
+        undefined,
+        connect
+      )
+    ).toEqual({
+      _tag: "Rejected",
+      issues: [
+        { path: "externalProviders.currentChain", message: "invalid value" },
+        {
+          path: "externalProviders.supportedChainIds.1",
+          message: "invalid value",
+        },
+      ],
     });
   });
 

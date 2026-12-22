@@ -266,7 +266,7 @@ describe("WalletScope", () => {
 
       s.shared(WidgetInstanceKey, share(seed))
         .shared(WalletKey, wallet)
-        .given({ failed: true, chainState: null, networkPickerOpen: false })
+        .given({ failed: true, chainState: null })
         .expect(Locator.testId("widget-unavailable"))
         .toHaveText(/Something went wrong/);
     })

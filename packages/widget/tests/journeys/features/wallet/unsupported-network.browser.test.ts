@@ -323,6 +323,50 @@ describe.for(layouts)("Unsupported network in the %s Layout", ([, layout]) => {
     await expectConnectedTo(app, "Ethereum");
   });
 
+  it("follows a host wallet to another account on a chain the Widget does not know", async ({
+    worker,
+  }) => {
+    enableNetworks(worker, ["ethereum", "avalanche-c"]);
+    const wallet = { ...hostWallet(), currentChain: mainnet.id };
+    const events: Array<string> = [];
+    const app = await mountWidget(
+      { layout, externalProviders: wallet },
+      {
+        listeners: {
+          "yield-config-error": ({ type }) => events.push(type),
+          "yield-track": ({ detail }) => {
+            if (detail.event === "Connected wallet") {
+              events.push(detail.properties.address);
+            }
+          },
+        },
+      }
+    );
+    await expectConnectedTo(app, "Ethereum");
+
+    const otherAccount = "0x1111111111111111111111111111111111112222";
+    const elsewhere = {
+      ...wallet,
+      currentAddress: otherAccount,
+      currentChain: unsupportedChainId,
+    };
+    await app.update({ externalProviders: elsewhere });
+
+    await expect
+      .element(networkPill(app))
+      .toHaveTextContent("Unsupported network");
+    await expect.element(accountPill(app)).toHaveAccessibleName("0x11…2222");
+    await expect.element(button(app, "Switch network")).toBeVisible();
+    // Never the new account on the last chain.
+    expect(events).toEqual([account]);
+
+    await app.update({
+      externalProviders: { ...elsewhere, currentChain: mainnet.id },
+    });
+    await expectConnectedTo(app, "Ethereum");
+    await expect.element(accountPill(app)).toHaveAccessibleName("0x11…2222");
+  });
+
   it("leaves the network control out with hideChainSelector and keeps Earn's button", async ({
     worker,
   }) => {

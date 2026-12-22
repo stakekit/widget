@@ -1203,8 +1203,7 @@
     },
     "network_not_supported": {
       "title": "Réseau non pris en charge",
-      "description": "Le réseau sélectionné n'est pas activé pour ce widget. Passez à un réseau pris en charge pour continuer.",
-      "switch_network": "Changer de réseau"
+      "description": "Le réseau sélectionné n'est pas activé pour ce widget. Passez à un réseau pris en charge pour continuer."
     },
     "no_enabled_yields": {
       "title": "Aucun rendement activé",
