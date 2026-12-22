@@ -58,6 +58,7 @@ import {
   type BorrowCollateralToggleFormView,
   type BorrowRepayFormView,
   type BorrowWithdrawFormView,
+  canFillWithdrawMax,
   resolveBorrowCollateralToggleFormView,
   resolveBorrowRepayFormView,
   resolveBorrowWithdrawFormView,
@@ -389,7 +390,13 @@ export const BorrowPositionPageNoDeps = Html.component({
         form.action.pendingContext,
         intent
       );
-      if (!selectedToken) return $.model;
+      if (
+        !selectedToken ||
+        (amount === null &&
+          !canFillWithdrawMax(form.action.pendingContext, selectedToken))
+      ) {
+        return $.model;
+      }
       // Pin even the implicit first token when the user starts editing.
       return sendIntent(
         changedWithdrawIntent(key, {

@@ -561,6 +561,36 @@ describe("BorrowPositionPage view", () => {
       })
   );
 
+  it.effect("fills no Max from a balance as last read", () =>
+    Effect.gen(function* () {
+      const s = yield* scene;
+      const kept = {
+        ...readBorrowAccount(withdrawOnly),
+        _tag: "Kept" as const,
+      };
+      const max = Locator.testId("stake-token-section-max-button");
+      s.loaded("positionData", [kept])
+        .expect(max)
+        .toBeDisabled()
+        // The amount can still be typed.
+        .expect(HtmlLocator.role("textbox", { name: "Amount" }))
+        .toBeDisabled(false)
+        .loaded("positionData", [readBorrowAccount(withdrawOnly)])
+        .expect(max)
+        .toBeDisabled(false);
+
+      // A press that raced the failed read sends no amount: the story fails
+      // on a message to the entry's owner it isn't told of.
+      const story = yield* page(null, withdrawId);
+      story
+        .loaded("positionData", [
+          { ...readBorrowAccount(account), _tag: "Kept" },
+        ])
+        .send(BorrowPositionPageMessage.PressedWithdrawMax())
+        .expectNone();
+    })
+  );
+
   it.effect("offers Retry, once, over both columns when it fails", () =>
     Effect.gen(function* () {
       const s = yield* scene;
