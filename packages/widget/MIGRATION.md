@@ -1066,7 +1066,8 @@ can't store the answer, it counts until the page reloads.
   action again and doesn't ask for a step already sent elsewhere. If it can't
   tell whether a transaction was sent, it says so, and **Try again** checks
   first. Once something was sent, every way out leads to the page the user
-  started from, not to Review.
+  started from, not to Review. A confidential vault's approval or wrap is the
+  exception: Back returns to Review, which resumes it.
 - **Review.** Confirming a Review whose transaction has expired prepares it
   again, which can create a second action through the API; the first is never
   sent. If what the user saw has changed, they confirm once more. A 403 to
