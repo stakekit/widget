@@ -2,7 +2,7 @@
 
 The Wallet Runtime owns the Widget Instance's connections, accounts, network
 choices and signing. `WalletService` exposes Wallet State and operations;
-callers don't construct a wagmi configuration or choose a family driver.
+callers don't construct a wagmi configuration or choose who signs.
 
 ## What lives how long
 
@@ -24,7 +24,7 @@ instances reuse WalletConnect clients that live until page unload:
 
 - Non-EVM families share one `SignClient`. The WalletConnect Protocol Client
   loads it on demand for a new connection or to restore a previous approval.
-  Each instance owns its own session-end listeners.
+  Each instance owns its own session listeners.
 - EVM uses wagmi's WalletConnect connector logic over a shared
   `EthereumProvider` per configuration (storage prefix, project, metadata,
   chains and RPC URLs).
@@ -104,8 +104,11 @@ sequenceDiagram
     WP->>AK: close (picker resumes)
   end
   Note over U,AK: Closing AppKit cancels the attempt; retrying resumes the same pending proposal.
+  W-->>PR: accountsChanged / session_update
+  PR-->>F: the session's accounts now
+  F-->>F: emit wagmi change
   W-->>PR: session_delete / session_expire
-  PR-->>F: ended(topic)
+  PR-->>F: ended
   F-->>F: emit wagmi disconnect
 ```
 
@@ -120,7 +123,27 @@ shows a QR.
 Cosmos connectors restore the chain they last connected on: extensions save it
 in wagmi storage and enable it again without suggesting a chain; WalletConnect
 reuses any live Cosmos session holding a chain's account before proposing.
-Cosmos extensions follow the account the user switches to in Keplr or Leap.
+
+### Following the wallet
+
+A connector reports what the user does in the wallet: another account
+becomes a wagmi `change`, no shared account or an ended session a wagmi
+`disconnect`. Wallet State follows, and a flow the account owned ends.
+
+| Family    | Account change                                   | Disconnect in the wallet                    |
+| --------- | ------------------------------------------------ | ------------------------------------------- |
+| EVM       | yes                                              | yes                                         |
+| Solana    | yes; an account the site may not see disconnects | yes                                         |
+| Tron      | TronLink, WalletConnect                          | TronLink, WalletConnect                     |
+| Substrate | yes                                              | yes, once it shares no account              |
+| Cosmos    | yes                                              | WalletConnect; Keplr and Leap send no event |
+| TON       | no: a session holds one account                  | yes                                         |
+| Stellar   | WalletConnect                                    | WalletConnect                               |
+
+Safe, Ledger Live, Cardano extensions, Bitget and Ledger on Tron, and the
+Stellar extensions send no such event. A WalletConnect account learned from
+`accountsChanged` lasts until the page reloads; the stored session then
+decides again.
 
 ### Choosing a network
 
@@ -162,9 +185,20 @@ not the wallet's signer, for RPC access.
 
 For signing, the runtime checks the expected Wallet Scope Owner against
 the connected network and account. A started command keeps its captured
-Wallet Command Context even if Wallet State changes. The runtime routes the
-request to the family's driver, which can sign through an extension or use
-the WalletConnect Protocol Client for a non-EVM session.
+Wallet Command Context even if Wallet State changes.
+
+Every connector the widget builds carries its own Wallet Signer
+(`adapters/wallet-signer.ts`), or none when wagmi signs for it. The router
+looks the signer up on the connected connector and falls back to wagmi on EVM
+networks; a method the signer lacks is a capability the wallet lacks. A
+signer that reads its account when a command starts (Cosmos, Ledger Live)
+compares it with the command's owner first.
+
+Each family's adapter turns its wallets' own way of declining into EIP-1193's
+rejection where it calls them, so the shared check knows only the codes 4001
+and 5000. A declined request is a Cancelled Wallet Request and leaves the
+wallet connected. The same connector value carries the release of its wallet
+listeners, which runs when the Widget Instance ends.
 
 ### External Transaction Requests
 
@@ -242,6 +276,9 @@ touched.
 
 ## Tests
 
+Every connector runs the Wallet Signer contract
+(`wallet-signer-contract.isolated.test.ts`) over a fake of its wallet: a new
+one adds a row, and a row skips only an event its wallet does not have.
 Exercise the picker and Wallet Runtime together with fake connectors and
 injected providers. For non-EVM WalletConnect, run the real protocol and
 presentation over a fake `SignClient` and AppKit, sharing storage to model a
