@@ -30,7 +30,7 @@ import {
   replaceProvider,
   requestsOwner,
 } from "../../support/external-requests.ts";
-import { advance, flush } from "../../support/queries.ts";
+import { advance, flush, unreachable } from "../../support/queries.ts";
 
 type HostStatus = NonNullable<SKWallet["getTransactionStatus"]>;
 
@@ -367,6 +367,54 @@ describe("ExternalRequests", () => {
           yield* firstRead;
           const { outcome } = yield* awaitHeld;
           expect(yield* Fiber.join(outcome)).toEqual(broadcastReceipt);
+        }).pipe(Effect.scoped, Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "settles a wait by Yield's receipt when the host wallet tracks no requests",
+    () =>
+      Effect.gen(function* () {
+        const reads: Array<string> = [];
+        let recorded: ActionTransactionReceipt | null = null;
+        const { layer, setVisible } = yield* externalRequestsKit({
+          actions: () => [],
+          getTransactionStatus: null,
+          yieldOperations: {
+            getTransactionStatus: ({ transactionId }) =>
+              Effect.suspend(() => {
+                reads.push(transactionId);
+                return recorded
+                  ? Effect.succeed(recorded)
+                  : Effect.fail(unreachable("get-transaction-status"));
+              }),
+          },
+        });
+        yield* Effect.gen(function* () {
+          const { outcome } = yield* awaitHeld;
+          yield* advance("3 seconds");
+          yield* advance("3 seconds");
+          expect(new Set(reads)).toEqual(new Set(["tx-held"]));
+          expect(outcome.pollUnsafe()).toBeUndefined();
+
+          setVisible(false);
+          yield* advance("3 seconds");
+          const whileHidden = reads.length;
+          yield* advance("30 seconds");
+          expect(reads).toHaveLength(whileHidden);
+
+          recorded = {
+            ...broadcastReceipt,
+            external: ExternalRequest.cases.Ended.make({
+              id: "held",
+              outcome: "REJECTED",
+            }),
+            hash: null,
+            status: "FAILED",
+          };
+          setVisible(true);
+          yield* flush;
+          expect(yield* Fiber.join(outcome)).toEqual(recorded);
         }).pipe(Effect.scoped, Effect.provide(layer));
       })
   );

@@ -277,7 +277,9 @@ Reconciliation reads the live host wallet through
 `ExternalProvider.getTransactionStatus`, which validates the host's answer
 (whole approval counts, an http(s) link, a non-empty broadcast hash). A
 rejection, an invalid answer and `not_found` are lookup failures, never
-outcomes. No lookup prompts the wallet.
+outcomes. No lookup prompts the wallet. Steps can also wait for a request
+another device handed over, in a wallet whose host tracks none: it then reads
+only Yield's receipt.
 
 ## Wallet availability policy
 

@@ -67,7 +67,7 @@ export const heldAction = (externalId: string) =>
 
 type GetTransactionStatus = NonNullable<SKWallet["getTransactionStatus"]>;
 
-const hostConfiguration = (getTransactionStatus: GetTransactionStatus) =>
+const hostConfiguration = (getTransactionStatus: GetTransactionStatus | null) =>
   ({
     apiKey: "test-key",
     variant: "default",
@@ -76,7 +76,7 @@ const hostConfiguration = (getTransactionStatus: GetTransactionStatus) =>
       currentAddress: requestsOwner.address,
       currentChain: mainnet.id,
       provider: {
-        getTransactionStatus,
+        ...(getTransactionStatus && { getTransactionStatus }),
         switchChain: async () => {},
         signMessage: async () => ({ type: "cancelled" }) as const,
         sendTransaction: async () => ({ type: "cancelled" }) as const,
@@ -92,7 +92,8 @@ export const externalRequestsKit = Effect.fn("externalRequestsKit")(function* ({
 }: {
   /** What Yield lists; null while it can't be reached. */
   readonly actions: () => ReadonlyArray<YieldAction> | null;
-  readonly getTransactionStatus: GetTransactionStatus;
+  /** Null for a host wallet that does not track its requests. */
+  readonly getTransactionStatus: GetTransactionStatus | null;
   readonly yieldOperations?: Partial<YieldOperations["Service"]>;
 }) {
   const visibility = Query.makeSignal();
