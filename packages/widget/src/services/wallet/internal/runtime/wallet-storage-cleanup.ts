@@ -1,13 +1,10 @@
 import { Context, Data, Effect, Layer } from "effect";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
-import { pageKeyValueStoreLayer } from "../../../persistence/page-storage.ts";
 import {
   completed,
   decodeWalletConnectValue,
   ownsWalletConnectKey,
   settled,
-  wagmiStorageKey,
   walletConnectDatabase,
   walletConnectStoragePrefixes,
   walletConnectStore,
@@ -90,41 +87,23 @@ export class WalletStorageCleanup extends Context.Service<
   "@stakekit/widget/services/wallet/internal/runtime/wallet-storage-cleanup/WalletStorageCleanup"
 ) {
   /**
-   * Runs after logout's disconnect and touches only storage the widget
-   * namespaces (`platform/wallet-storage.ts`, `docs/wallet.md`), never a
-   * whole database or another dapp's keys:
-   *
-   * - WalletConnect: the entries of each widget client without a session.
-   * - wagmi: `recentConnectorId`, the wallet the widget last connected. The
-   *   family connectors' `*.disconnected` markers stay: they keep the wallet
-   *   disconnected on the next page load.
+   * Runs after logout's disconnect and removes the entries of each widget
+   * WalletConnect client without a session (`platform/wallet-storage.ts`,
+   * `docs/wallet.md`), never a whole database or another dapp's keys. What
+   * wagmi stored is up to the disconnect itself.
    *
    * The SDKs that cannot be given a namespace (AppKit's `@appkit/*`, TON
    * Connect UI's `ton-connect-ui_*`, Stellar Wallets Kit's
    * `@StellarWalletsKit/*`) share their keys with every dapp on the origin,
    * so cleanup leaves them to the SDKs, which clear them on disconnect.
    */
-  static readonly layer = Layer.effect(
+  static readonly layer = Layer.succeed(
     WalletStorageCleanup,
-    Effect.gen(function* () {
-      const store = yield* KeyValueStore.KeyValueStore;
-      const clearWalletConnect = Effect.tryPromise({
+    WalletStorageCleanup.of({
+      clearOwnedStorage: Effect.tryPromise({
         try: clearIdleWalletConnectClients,
         catch: (cause) => new WalletStorageCleanupError({ cause }),
-      });
-      return WalletStorageCleanup.of({
-        clearOwnedStorage: clearWalletConnect.pipe(
-          Effect.andThen(
-            store
-              .remove(`${wagmiStorageKey}.recentConnectorId`)
-              .pipe(
-                Effect.mapError(
-                  (cause) => new WalletStorageCleanupError({ cause })
-                )
-              )
-          )
-        ),
-      });
+      }),
     })
-  ).pipe(Layer.provide(pageKeyValueStoreLayer));
+  );
 }

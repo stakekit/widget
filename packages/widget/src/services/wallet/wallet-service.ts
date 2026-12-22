@@ -212,17 +212,28 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
     const { address, network } = captured;
     return yield* use(routing, { address, network });
   });
+  const { wagmiConfig } = bootstrap.controller;
+  const clearAfterLogout = storageCleanup.clearOwnedStorage.pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("The wallet's storage was not cleared").pipe(
+        Effect.annotateLogs({ cause })
+      )
+    ),
+    Effect.andThen(modal.closeChain)
+  );
   // It runs to its end, whatever fails: the disconnect unmounts the views
   // whose commands started the logout.
   const logout = yield* Effect.cachedWithTTL(
     Effect.suspend(() => bootstrap.controller.actions.disconnect()).pipe(
-      Effect.andThen(storageCleanup.clearOwnedStorage),
-      Effect.catch((cause) =>
-        Effect.logWarning("The wallet's storage was not cleared").pipe(
-          Effect.annotateLogs({ cause })
+      // A wallet can be slow to answer: storage and dialogs then belong to
+      // the one connected, or connecting, meanwhile.
+      Effect.andThen(
+        Effect.suspend(() =>
+          wagmiConfig.state.status === "disconnected"
+            ? clearAfterLogout
+            : Effect.void
         )
       ),
-      Effect.andThen(modal.closeChain),
       Effect.uninterruptible
     ),
     Duration.zero
