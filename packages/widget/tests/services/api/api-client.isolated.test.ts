@@ -274,6 +274,32 @@ describe("Effect API client", () => {
     );
   }
 
+  it.live("names a refused action without a readable body", ({ worker }) =>
+    Effect.gen(function* () {
+      worker.use(
+        http.post("https://yield.example.com/v1/actions/enter", () =>
+          HttpResponse.text("<html>Forbidden</html>", { status: 403 })
+        )
+      );
+      const { client, richErrors } = yield* createTestClient();
+
+      const error = yield* Effect.flip(
+        client.yieldOperations.previewAction({
+          intent: "enter",
+          command: {
+            address: WalletAddress.make("0xWallet"),
+            yieldId: YieldId.make("ethereum-eth-native-staking"),
+          },
+        })
+      );
+
+      expect(isActionRefused(error)).toBe(true);
+      expect(yield* SubscriptionRef.get(richErrors.current)).toEqual({
+        message: "ActionRefusedError",
+      });
+    })
+  );
+
   it.live(
     "keeps the own rich error of an action it refuses for good",
     ({ worker }) =>
