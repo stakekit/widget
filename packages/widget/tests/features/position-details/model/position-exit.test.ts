@@ -511,7 +511,7 @@ describe("Position exit form", () => {
     });
 
     expect(exit?.amount).toEqual(new BigNumber("0.5"));
-    expect(exit?.amountUsd.toString(10)).toBe("2.5");
+    expect(exit?.amountUsd?.toString(10)).toBe("2.5");
   });
 
   it("offers an exit only while the active balances hold exactly one token", () => {

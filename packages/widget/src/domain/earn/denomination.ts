@@ -100,6 +100,18 @@ export const getExitAmountToken = (yieldDto: EarnYieldWithProvider): Token =>
     ? (yieldDto.outputToken ?? yieldDto.token)
     : yieldDto.token;
 
+/**
+ * A USD total with one more value; null while nothing in it has a price. The
+ * API sends no value or zero for a token it has no price of.
+ */
+export const addUsd = (
+  total: BigNumber | null,
+  value: BigNumber | null | undefined
+): BigNumber | null => {
+  if (!value || value.isZero()) return total;
+  return total === null ? value : total.plus(value);
+};
+
 type SharesExitSource = Readonly<{
   readonly amount: BigNumber;
   readonly amountUsd?: BigNumber | null;
@@ -110,7 +122,8 @@ type SharesExitSource = Readonly<{
 
 export type SharesExitBalance = TokenAmount &
   Readonly<{
-    readonly amountUsd: BigNumber;
+    /** Null without a price. */
+    readonly amountUsd: BigNumber | null;
     /** The same balance in the Value Token. */
     readonly value: TokenAmount;
   }>;
@@ -140,7 +153,7 @@ export const getSharesExitBalance = (
   return activeBalances.reduce<SharesExitBalance>(
     (sum, balance) => ({
       amount: sum.amount.plus(getVisibleShares(balance)?.amount ?? exactZero()),
-      amountUsd: sum.amountUsd.plus(balance.amountUsd ?? 0),
+      amountUsd: addUsd(sum.amountUsd, balance.amountUsd),
       token: shareToken,
       value: {
         amount: sum.value.amount.plus(balance.amount),
@@ -149,7 +162,7 @@ export const getSharesExitBalance = (
     }),
     {
       amount: exactDecimal(0),
-      amountUsd: exactDecimal(0),
+      amountUsd: null,
       token: shareToken,
       value: { amount: exactDecimal(0), token: first.token },
     }

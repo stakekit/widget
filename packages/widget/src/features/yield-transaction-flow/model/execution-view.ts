@@ -681,7 +681,7 @@ export const completeView = (input: CompleteInput) => {
               total === null
                 ? undefined
                 : `${formatTokenAmount(total.amount, locale, "down")} ${total.token.symbol}`,
-            caption: total?.amountUsd.isGreaterThan(0)
+            caption: total?.amountUsd?.isGreaterThan(0)
               ? formatUsd(total.amountUsd, locale)
               : undefined,
             earnings: variant.earnings,
