@@ -10,6 +10,7 @@ import {
   onTestFinished,
 } from "vitest";
 
+import { skSelector } from "../../../src/ui/sk-attributes.ts";
 import { mockWalletListFactory } from "../../journeys/support/mock-connector.ts";
 import { yieldApiRoute } from "../../mocks/api-routes.ts";
 import { network } from "../../mocks/network.ts";
@@ -215,7 +216,9 @@ describe("yield-chain-state and switchChain", () => {
     await onChain(widget, 10);
     await expect.poll(() => addresses.at(-1)).toBe(second);
     expect(
-      widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
+      widget.root
+        .querySelector(skSelector("data-sk-root"))
+        ?.getAttribute("lang")
     ).toBe("fr");
     expect(
       widget.events.filter(({ type }) => type === "yield-config-error")
@@ -345,7 +348,7 @@ describe("the widget's own wallet", () => {
     });
     // Connected: the wallet runs the instance's account reads.
     await expect
-      .poll(() => widget.root.querySelector("[data-sk-root]"))
+      .poll(() => widget.root.querySelector(skSelector("data-sk-root")))
       .not.toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 500));
 
