@@ -1404,6 +1404,14 @@ const showConnected = (config: Config, connected: Connector) =>
     status: "connected",
   }));
 
+const showDisconnected = (config: Config) =>
+  config.setState((state) => ({
+    ...state,
+    connections: new Map(),
+    current: null,
+    status: "disconnected",
+  }));
+
 const runLogout = (layer: ReturnType<typeof makeLogoutLayer>) =>
   Effect.scoped(
     WalletService.use((wallet) => wallet.logout).pipe(Effect.provide(layer))
@@ -1499,6 +1507,46 @@ describe("WalletService logout", () => {
         expect(cleanup).not.toHaveBeenCalled();
         expect(close).not.toHaveBeenCalled();
       })
+  );
+
+  it.effect("disconnects a wallet connected during a slow logout", () =>
+    Effect.gen(function* () {
+      const config = makeDefaultConfig();
+      showConnected(config, connector);
+      const started = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      const disconnected: Array<string | null> = [];
+      const layer = makeLogoutLayer({
+        cleanup: Effect.void,
+        close: Effect.void,
+        config,
+        disconnect: Effect.gen(function* () {
+          yield* Effect.yieldNow;
+          disconnected.push(config.state.current);
+          showDisconnected(config);
+          if (disconnected.length > 1) return;
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(answer);
+        }),
+      });
+
+      yield* Effect.gen(function* () {
+        const wallet = yield* WalletService;
+        const slow = yield* Effect.forkChild(wallet.logout);
+        yield* Deferred.await(started);
+
+        // The same wallet, connected again, is a new connection.
+        showConnected(config, connector);
+        const next = yield* Effect.forkChild(wallet.logout);
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        expect(disconnected).toEqual([connector.uid, connector.uid]);
+        expect(config.state.current).toBeNull();
+
+        yield* Deferred.succeed(answer, undefined);
+        yield* Fiber.join(slow);
+        yield* Fiber.join(next);
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    })
   );
 
   it.effect("shares concurrent calls and permits a later one", () =>

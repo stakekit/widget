@@ -1,7 +1,6 @@
 import { ConnectorAlreadyConnectedError } from "@wagmi/core";
 import {
   Context,
-  Duration,
   Effect,
   Layer,
   Option,
@@ -223,21 +222,37 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
   );
   // It runs to its end, whatever fails: the disconnect unmounts the views
   // whose commands started the logout.
-  const logout = yield* Effect.cachedWithTTL(
-    Effect.suspend(() => bootstrap.controller.actions.disconnect()).pipe(
-      // A wallet can be slow to answer: storage and dialogs then belong to
-      // the one connected, or connecting, meanwhile.
-      Effect.andThen(
-        Effect.suspend(() =>
-          wagmiConfig.state.status === "disconnected"
-            ? clearAfterLogout
-            : Effect.void
-        )
-      ),
-      Effect.uninterruptible
+  const endConnection = Effect.suspend(() =>
+    bootstrap.controller.actions.disconnect()
+  ).pipe(
+    // A wallet can be slow to answer: storage and dialogs then belong to
+    // the one connected, or connecting, meanwhile.
+    Effect.andThen(
+      Effect.suspend(() =>
+        wagmiConfig.state.status === "disconnected"
+          ? clearAfterLogout
+          : Effect.void
+      )
     ),
-    Duration.zero
+    Effect.uninterruptible
   );
+  let running: Effect.Effect<void> | undefined;
+  const logout = Effect.gen(function* () {
+    // The disconnect lets go of the wallet at once, so a wallet connected
+    // while one runs came after it and needs its own.
+    const shared =
+      running !== undefined && wagmiConfig.state.current === null
+        ? running
+        : yield* Effect.cached(endConnection);
+    running = shared;
+    yield* shared.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (running === shared) running = undefined;
+        })
+      )
+    );
+  });
 
   yield* bootstrap.prompts.pipe(Effect.forkScoped);
 
