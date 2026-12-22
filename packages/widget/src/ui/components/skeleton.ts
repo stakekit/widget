@@ -4,6 +4,7 @@ import type { Html } from "effect/ui/html";
 import type { TypeRole } from "../primitives/type-role.ts";
 import { sx } from "../sx.ts";
 import { color } from "../tokens/color.stylex.ts";
+import { forcedColors } from "../tokens/forced-colors.stylex.ts";
 import { keyframes } from "../tokens/keyframes.stylex.ts";
 import { loadingVars, motion } from "../tokens/motion.stylex.ts";
 import { callToAction } from "../tokens/presentation.stylex.ts";
@@ -104,13 +105,13 @@ const styles = stylex.create({
       animationTimingFunction: motion.easing,
       backgroundColor: {
         default: color.border,
-        "@media (forced-colors: active)": "GrayText",
+        [forcedColors.active]: forcedColors.muted,
       },
       content: '""',
       display: "block",
       forcedColorAdjust: {
         default: "auto",
-        "@media (forced-colors: active)": "none",
+        [forcedColors.active]: "none",
       },
       opacity: 0.8,
       height: "100%",
