@@ -474,10 +474,56 @@ non-function `getTransactionStatus` now reports `yield-config-error`. Listen
 for `yield-external-request-untracked` to learn of a request your wallet holds
 that Yield refused to track, and cancel it or pass its IDs to support.
 
-Once the host wallet holds a request for a stake, withdrawal or claim, Back
-leaves for the page the user started from instead of Review, so they can't
-send it a second time by mistake. An action continued from Activity goes back
-there. Back is unchanged for other wallets. No host changes are needed.
+Yield and Borrow transactions now end the same way. Cancel or Back returns to
+Review while nothing was sent; in Borrow it used to return to the form. Once a
+transaction was sent, or the host wallet holds it for approval, every way out
+leads to the page the user started from, never to a Review that could send it
+again. An action continued from Activity returns to its details. `yield-track`
+reports `Action steps cancelled` each time the user goes back to Review from
+the transaction steps, in Borrow too, so expect more of these events. No host
+changes are needed.
+
+In Earn, entering an amount, or picking a validator or provider, now fixes the
+token and yield it was entered for: balance updates, tab switches and Back no
+longer change them. Connecting a wallet where none was connected keeps a deep
+link's selection and what the visitor entered, when the wallet's network offers
+it. If the chosen yield is no longer offered, the choice and its amount are
+cleared together.
+
+The widget now follows account changes and disconnects made in Solana, Tron,
+Substrate and TON wallets, and in every WalletConnect wallet, as it does for
+EVM: it updates its connection and ends a transaction flow the previous account
+started. Wallets that send no such event behave as before. Declining a request
+reads as a cancellation in every wallet, and declining a Stellar signature no
+longer disconnects it. Users of Polkadot over WalletConnect must connect once
+more, as the widget now asks for Asset Hub, where staking runs. The API, not
+the public Solana RPC, broadcasts for Solana wallets that only sign. A Safe
+transaction is proposed once: retrying resumes the proposal still waiting for
+the Safe's owners.
+
+Borrow always shows the health factor, LTV and max LTV the API reports,
+including for Aave accounts in e-mode, and refreshes them every minute while
+they are on screen. Expect one more request a minute for each Borrow
+integration and page of markets. The liquidation warnings follow the health
+factor alone when there is one. A first borrow on an isolated market shows its
+figures as an estimate, which can warn but never blocks. In the Dashboard,
+Manage lists a balance in a market that is no longer available with "This
+market is closed".
+
+Borrow can now send an `UNWRAP` transaction, for example after withdrawing
+wrapped ETH collateral. `SKBorrowTxMeta.txType` gains `"UNWRAP"` and
+`"unknown"`, which stands for a type the Borrow API added after your widget
+version. If your wallet switches on `txType`, handle both, and sign an
+`"unknown"` transaction like any other. Borrow waits up to about five minutes
+for a transaction to confirm before offering **Try again**, as Earn does.
+
+Manage lists every position the wallet holds. A yield you removed from your
+project still shows its name and opens its page, so users can exit. When the
+API can't check a yield, Manage says so and offers a retry instead of an empty
+list; a position read earlier stays, marked "Not up to date". One line under
+the total says what it excludes. If you translate
+`portfolio.summary.excludes_confidential`, replace it with
+`portfolio.summary.left_out` and the `portfolio.summary.left_out_*` keys.
 
 ## Development
 
