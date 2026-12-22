@@ -1141,4 +1141,40 @@ describe("PositionActions validators under a Validator Policy", () => {
       assert.deepStrictEqual(listed(s), ["validator-2"]);
     })
   );
+
+  it.effect("reads the list on once a search that held it up is cleared", () =>
+    Effect.gen(function* () {
+      const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
+      const search = HtmlLocator.role("combobox", {
+        name: "Search for validators by address or name",
+      });
+      const blockedPage = { items: [others[1]!], next: page(100) };
+      s.loaded("validators", [blockedPage])
+        .click(button("View all"))
+        .keepPending("validators")
+        .type(search, "chainflow")
+        .loadedMore("validators", blockedPage)
+        .loaded("searchedValidators", [{ items: [], next: null }])
+        .type(search, "")
+        .loadedMore("validators", { items: [others[7]!], next: null });
+      assert.deepStrictEqual(listed(s), ["validator-7"]);
+    })
+  );
+
+  it.effect("reads the list on once the host blocks every one it holds", () =>
+    Effect.gen(function* () {
+      const s = yield* moving({});
+      s.loaded("validators", [{ items: [others[1]!], next: page(100) }])
+        .click(button("View all"))
+        .shared(
+          WidgetInstanceKey,
+          yield* instanceShare({
+            apiKey: "key",
+            validatorsConfig: { ethereum: { blocked: ["validator-1"] } },
+          })
+        )
+        .loadedMore("validators", { items: [others[7]!], next: null });
+      assert.deepStrictEqual(listed(s), ["validator-7"]);
+    })
+  );
 });

@@ -241,6 +241,54 @@ describe("Split Earn page validator sheet", () => {
     );
   });
 
+  describe("pages the host's policy leaves empty", () => {
+    const blocking = (...blocked: ReadonlyArray<string>): HostInput => ({
+      apiKey: "key",
+      validatorsConfig: { ethereum: { blocked } },
+    });
+    const page = (address: string, more = true) => ({
+      items: [rated(address, 0.05)],
+      next: more ? { list: 100, name: null, address: null } : null,
+    });
+    /** The whole list asked for, its second page still loading. */
+    const viewingAll = (host: HostInput) =>
+      Effect.map(scene(severalValidators, host), (s) =>
+        s
+          .loaded("preferredValidators", [])
+          .loaded("directoryValidators", [page("first")])
+          .click(HtmlLocator.role("button", { name: "Manage validators" }))
+          .resolve(TrackEvent, Component.noop)
+          .click(HtmlLocator.role("button", { name: "View all" }))
+          .resolve(TrackEvent, Component.noop)
+      );
+
+    it.effect("are read past once a search that held them up is cleared", () =>
+      Effect.gen(function* () {
+        const s = yield* viewingAll(blocking("first", "second"));
+        s.keepPending("directoryValidators")
+          .type(searchInput, "kiln")
+          .loadedMore("directoryValidators", page("second"))
+          .loaded("searchedValidators", [{ items: [], next: null }])
+          .type(searchInput, "")
+          .loadedMore("directoryValidators", page("third", false));
+        assert.deepStrictEqual(listedOptions(s), ["third"]);
+      })
+    );
+
+    it.effect("are read past once the policy changes", () =>
+      Effect.gen(function* () {
+        const s = yield* viewingAll({ apiKey: "key" });
+        s.loadedMore("directoryValidators", page("second"))
+          .shared(
+            WidgetInstanceKey,
+            yield* instanceShare(blocking("first", "second"))
+          )
+          .loadedMore("directoryValidators", page("third", false));
+        assert.deepStrictEqual(listedOptions(s), ["third"]);
+      })
+    );
+  });
+
   describe("search under a Validator Policy", () => {
     const directory = Array.from({ length: 150 }, (_, index) =>
       rated(`validator-${index}`, 0.05)

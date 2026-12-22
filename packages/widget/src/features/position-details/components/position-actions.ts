@@ -198,7 +198,13 @@ const positionActions = Html.component({
   model: PositionActionsModel,
   message: Msg,
   events: PositionActionsEvents,
-  reads: { wallet: WalletKey, instance: WidgetInstanceKey },
+  reads: {
+    wallet: WalletKey,
+    instance: {
+      provider: WidgetInstanceKey,
+      onChange: () => Msg.SettledValidators(),
+    },
+  },
   queries: {
     ...positionKyc.queries,
     ...exitQueries,
@@ -255,6 +261,19 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         },
       })
     );
+  };
+
+  /** Loads the page the list, as now browsed, has nothing to offer without. */
+  const browse = (
+    to: Partial<
+      Pick<PositionActionsModel, "validatorSearch" | "validatorsViewMore">
+    >
+  ) => {
+    const next = $.evolve(to);
+    // What a search read so far is an earlier one's: its own answer settles.
+    if (to.validatorSearch?.trim()) return next;
+    const { missingPage } = picker.resolve({ ...current, model: next.model });
+    return missingPage ? next.loadMore(missingPage) : next;
   };
 
   const rememberValidators = ({ offerId, chosen }: ValidatorSelection) =>
@@ -533,19 +552,11 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         validatorsViewMore: false,
       });
     case "SearchedValidators":
-      return $.evolve({ validatorSearch: message.value });
-    case "PressedViewAllValidators": {
-      const viewed = $.evolve({ validatorsViewMore: true });
-      const { missingPage } = picker.resolve({
-        ...current,
-        model: viewed.model,
-      });
-      return missingPage ? viewed.loadMore(missingPage) : viewed;
-    }
-    case "SettledValidators": {
-      const { missingPage } = picker.resolve(current);
-      return missingPage ? $.loadMore(missingPage) : $.model;
-    }
+      return browse({ validatorSearch: message.value });
+    case "PressedViewAllValidators":
+      return browse({ validatorsViewMore: true });
+    case "SettledValidators":
+      return browse({});
     case "PressedRetryValidators": {
       const { failed } = picker.resolve(current);
       if (!failed) return $.model;
