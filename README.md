@@ -619,6 +619,44 @@ list; a position read earlier stays, marked "Not up to date". One line under
 the total says what it excludes. If you translate
 `portfolio.summary.excludes_confidential`, replace it with
 `portfolio.summary.left_out` and the `portfolio.summary.left_out_*` keys.
+Borrow does the same for a lending provider it can't read: positions at the
+others stay usable, and Manage names the provider.
+
+The widget asks a wallet for each transaction once. A user who leaves and
+comes back while the wallet still asks waits for that request, so
+`sendTransaction` isn't called again for it. Before a continued or later step,
+the widget reads the action again: if another tab or device already sent the
+step, the wallet isn't asked. If it can't tell whether a transaction was sent,
+it says so, and **Try again** checks before sending anything.
+
+Confirming a Review whose transaction has expired, or a Solana one older than
+60 seconds, prepares it again first. If anything the user saw has changed, they
+confirm once more. This can create a second action through the API; the first
+one is never sent.
+
+Activity continues only actions paid to the connected wallet. The details of
+any other action show its receiver in full. If you create exits to another
+address through the API, their remaining steps can't be signed in the widget.
+Activity titles use the past tense only for completed actions, unstaking reads
+"Unstaked", and a failed Borrow history says so and offers a retry.
+
+When the API refuses to create an action with a 403, the widget says "This
+isn't available. It may be restricted in your region." and offers no retry.
+After opening an identity verification, users can check its status at once.
+
+Earn now says why its button is disabled when the wallet's balance can't be
+read, and offers a retry. A network without yields says so and leads to another
+network, or to **Connect wallet** without a wallet; in the Dashboard, one
+"Earn" tab replaces the category tabs meanwhile. A token without a price shows
+no fiat value instead of "$0.00". Validator search follows `validatorsConfig`
+in every layout; the Dashboard used to list validators you had blocked.
+
+Where the page can't use storage, such as a sandboxed iframe without
+`allow-same-origin`, the widget now starts and keeps its state in memory until
+the page reloads. Revealed confidential balances are forgotten when the
+wallet's account changes and when the widget is removed. Dialogs keep their
+content when a phone is rotated, and controls show their state in high-contrast
+(forced colors) mode.
 
 ## Development
 
