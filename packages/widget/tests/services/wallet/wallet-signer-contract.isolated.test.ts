@@ -293,9 +293,11 @@ const rows: Readonly<Record<string, ContractRow>> = {
   "a Cosmos extension": {
     wallet: wallets.cosmosExtension,
     declines: {
+      ...wordedDeclines,
       "@keplr-wallet/background": new Error("Request rejected"),
     },
     noDisconnect: "Keplr only announces that its key store changed",
+    connectDeclines: wordedDeclines,
   },
   "Cosmos WalletConnect": {
     wallet: wallets.cosmosWalletConnect,
@@ -304,15 +306,18 @@ const rows: Readonly<Record<string, ContractRow>> = {
   "a Solana Wallet Standard extension": {
     wallet: wallets.solanaStandardWallet({ broadcasts: true }),
     declines: {
+      ...wordedDeclines,
       "the EIP-1193 rejection": Object.assign(
         new Error("User rejected the request."),
         { code: 4001 }
       ),
     },
+    connectDeclines: wordedDeclines,
   },
   "a Solana extension that only signs": {
     wallet: wallets.solanaStandardWallet({ broadcasts: false }),
     declines: {
+      ...wordedDeclines,
       "the EIP-1193 rejection": Object.assign(
         new Error("User rejected the request."),
         { code: 4001 }
@@ -322,6 +327,7 @@ const rows: Readonly<Record<string, ContractRow>> = {
   Phantom: {
     wallet: wallets.phantomWallet,
     declines: {
+      ...wordedDeclines,
       "Phantom's provider error": {
         code: 4001,
         message: "User rejected the request.",
@@ -335,13 +341,22 @@ const rows: Readonly<Record<string, ContractRow>> = {
   TronLink: {
     wallet: wallets.tronLink,
     declines: {
+      ...wordedDeclines,
       "docs.tronlink.org, a bare string": "Confirmation declined by user",
       "docs.tronlink.org, an error": new Error("Confirmation declined by user"),
     },
+    connectDeclines: wordedDeclines,
   },
   "Bitget on Tron": {
     wallet: wallets.tronBitget,
-    declines: {},
+    declines: {
+      ...wordedDeclines,
+      // Its adapter keeps the words of an `Error` or a string only.
+      "only the words `User rejected`": Object.assign(
+        new Error("User rejected the request"),
+        { code: -32_000 }
+      ),
+    },
     noAccountChange: "its adapter emits no account events",
     noDisconnect: "its adapter emits no wallet-side disconnect",
   },
@@ -351,11 +366,16 @@ const rows: Readonly<Record<string, ContractRow>> = {
   },
   Talisman: {
     wallet: wallets.talismanWallet,
-    declines: { "polkadot{.js}'s signingCancel": new Error("Cancelled") },
+    declines: {
+      "polkadot{.js}'s signingCancel": new Error("Cancelled"),
+      ...wordedDeclines,
+    },
+    connectDeclines: wordedDeclines,
   },
   SubWallet: {
     wallet: wallets.subWallet,
     declines: {
+      ...wordedDeclines,
       "SubWallet-Extension, English": new Error("Rejected by user"),
       "SubWallet-Extension, Japanese": new Error("ユーザーによる拒否された"),
       "SubWallet-Extension, Russian": new Error(
@@ -468,9 +488,7 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
         expect(yield* wallet.service.connectionAttempt).toEqual({
           _tag: "Idle",
         });
-        expect((yield* wallet.service.state).connection.status).toBe(
-          "disconnected"
-        );
+        expect(wallet.config.state.status).toBe("disconnected");
       }).pipe(Effect.scoped)
   );
 

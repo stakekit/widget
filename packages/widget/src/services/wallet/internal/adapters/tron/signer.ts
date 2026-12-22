@@ -2,13 +2,13 @@ import { Effect, Schema } from "effect";
 
 import { WalletDecodeError } from "../../../wallet-errors.ts";
 import { requestWallet, signedPayloadResult } from "../transaction-signing.ts";
-import { asWalletRejection } from "../wallet-decline.ts";
+import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
 import { unsignedTronTransactionCodec } from "./transaction.ts";
 import type { TronWallet } from "./tron-connector-meta.ts";
 
 /**
- * How the wallets word a decline, by message: TronLink signing and connecting,
+ * How the wallets word a decline beside the shared wording: TronLink signing and connecting,
  * Bitget connecting, and the Ledger adapter's closed account picker. A Ledger
  * device refuses with APDU status 0x6985.
  */
@@ -19,8 +19,10 @@ const declineMessages: ReadonlySet<unknown> = new Set([
   "Operation is canceled.",
 ]);
 export const asTronRejection = asWalletRejection(
-  ({ message, statusCode }) =>
-    declineMessages.has(message) || statusCode === 0x69_85
+  (error) =>
+    isWordedDecline(error) ||
+    declineMessages.has(error.message) ||
+    error.statusCode === 0x69_85
 );
 
 const encodeSigned = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));

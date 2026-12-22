@@ -546,6 +546,7 @@ const cosmosConnector = (
 
 export const cosmosExtension: MakeSignerWallet = Effect.gen(function* () {
   const answer = makeAnswer();
+  const access = makeAnswer();
   let address = cosmosAddress;
   let listeners = 0;
   const page = window;
@@ -561,7 +562,7 @@ export const cosmosExtension: MakeSignerWallet = Effect.gen(function* () {
       remove(event, listener);
     },
     keplr: {
-      enable: async () => undefined,
+      enable: () => access.give(undefined),
       experimentalSuggestChain: async () => undefined,
       getKey: async () => ({
         bech32Address: address,
@@ -583,6 +584,7 @@ export const cosmosExtension: MakeSignerWallet = Effect.gen(function* () {
       })
     ),
     decline: answer.decline,
+    declineConnect: access.decline,
     switchAccount: () => {
       address = cosmosOtherAddress;
       page.dispatchEvent(new Event("keplr_keystorechange"));
@@ -707,6 +709,7 @@ export const solanaStandardWallet = ({
 }): MakeSignerWallet =>
   Effect.gen(function* () {
     const answer = makeAnswer();
+    const access = makeAnswer();
     const events = makeEvents();
     const account = (address: string) => ({
       address,
@@ -726,7 +729,7 @@ export const solanaStandardWallet = ({
       features: {
         "standard:connect": {
           version: "1.0.0",
-          connect: async () => ({ accounts }),
+          connect: () => access.give({ accounts }),
         },
         "standard:events": {
           version: "1.0.0",
@@ -766,6 +769,11 @@ export const solanaStandardWallet = ({
       ...(broadcasts ? {} : { signed: solanaSignedOnly }),
       connector: solanaConnector(adapter, "standard"),
       decline: answer.decline,
+      declineConnect: (cause) => {
+        // The adapter asks only a wallet that shares no account yet.
+        accounts = [];
+        access.decline(cause);
+      },
       switchAccount: () => {
         share([solanaOtherAddress]);
         return solanaOtherAddress;
@@ -900,6 +908,7 @@ const tronConnector = (
 /** TronLink's TIP-1193 provider, announced as TIP-6963 asks. */
 export const tronLink: MakeSignerWallet = Effect.gen(function* () {
   const answer = makeAnswer();
+  const access = makeAnswer();
   const events = makeEvents();
   const tronWeb = {
     defaultAddress: { base58: tronAddress as string | false },
@@ -908,7 +917,7 @@ export const tronLink: MakeSignerWallet = Effect.gen(function* () {
   const provider = {
     isTronLink: true,
     tronWeb,
-    request: async () => [tronWeb.defaultAddress.base58],
+    request: () => access.give([tronWeb.defaultAddress.base58]),
     on: events.on,
     removeListener: events.off,
   };
@@ -928,6 +937,11 @@ export const tronLink: MakeSignerWallet = Effect.gen(function* () {
     ...tronWallet,
     connector: tronConnector("tronLink"),
     decline: answer.decline,
+    declineConnect: (cause) => {
+      // The adapter asks only for an account TronLink does not share yet.
+      select(false);
+      access.decline(cause);
+    },
     switchAccount: () => {
       select(tronOtherAddress);
       return tronOtherAddress;
@@ -1015,6 +1029,7 @@ const substrateConnectors = (protocol = unusedWalletConnectProtocol) =>
 const substrateExtension = (id: "talisman" | "subwallet-js") =>
   Effect.gen(function* () {
     const answer = makeAnswer();
+    const access = makeAnswer();
     const events = makeEvents();
     const shared = (addresses: ReadonlyArray<string>) =>
       addresses.map((address) => ({ address, name: "Account" }));
@@ -1022,16 +1037,17 @@ const substrateExtension = (id: "talisman" | "subwallet-js") =>
       injectedWeb3: {
         [id]: {
           version: "1.0.0",
-          enable: async () => ({
-            accounts: {
-              get: async () => shared([alice, bob]),
-              subscribe: (listener: Listener) => {
-                events.on("accounts", listener);
-                return () => events.off("accounts", listener);
+          enable: () =>
+            access.give({
+              accounts: {
+                get: async () => shared([alice, bob]),
+                subscribe: (listener: Listener) => {
+                  events.on("accounts", listener);
+                  return () => events.off("accounts", listener);
+                },
               },
-            },
-            signer: { signPayload: () => answer.give(substrateAnswer) },
-          }),
+              signer: { signPayload: () => answer.give(substrateAnswer) },
+            }),
         },
       },
     });
@@ -1039,6 +1055,7 @@ const substrateExtension = (id: "talisman" | "subwallet-js") =>
       ...substrateWallet,
       connector: onlyConnector(yield* substrateConnectors(), id),
       decline: answer.decline,
+      declineConnect: access.decline,
       switchAccount: () => {
         events.emit("accounts", shared([bob]));
         return bob;

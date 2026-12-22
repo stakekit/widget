@@ -9,7 +9,7 @@ import {
 } from "../../../wallet-errors.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { InjectedMethod } from "../injected-method.ts";
-import { asWalletRejection } from "../wallet-decline.ts";
+import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 // Wallet logos from LunoKit, which the widget used for these wallets before.
 import subwalletIcon from "./icons/subwallet.svg";
 import talismanIcon from "./icons/talisman.svg";
@@ -79,8 +79,8 @@ const SignerResult = Schema.Struct({
 });
 
 /**
- * How the extensions word a decline: polkadot{.js}'s own messages, which
- * Talisman is built on, and SubWallet's, translated in its interface.
+ * How the extensions word a decline beside the shared wording: polkadot{.js}'s
+ * own messages, which Talisman is built on, and SubWallet's, translated in its interface.
  */
 const declineMessages: ReadonlySet<unknown> = new Set([
   "Cancelled",
@@ -89,8 +89,8 @@ const declineMessages: ReadonlySet<unknown> = new Set([
   "ユーザーによる拒否された",
   "Пользователь отклонил запрос.",
 ]);
-const asSubstrateRejection = asWalletRejection(({ message }) =>
-  declineMessages.has(message)
+const asSubstrateRejection = asWalletRejection(
+  (error) => isWordedDecline(error) || declineMessages.has(error.message)
 );
 
 const extensionError = (operation: string, cause: unknown) =>

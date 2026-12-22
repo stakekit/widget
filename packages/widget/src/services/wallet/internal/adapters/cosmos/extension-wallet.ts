@@ -10,7 +10,7 @@ import {
 import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { InjectedMethod } from "../injected-method.ts";
-import { asWalletRejection } from "../wallet-decline.ts";
+import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 import type { CosmosChain } from "./chains.ts";
 import type { KeplrChainInfo } from "./chains/keplr-chain-info.ts";
 import type {
@@ -102,10 +102,8 @@ const signOptions = {
 /** A later account change, chain switch or disconnect replaced the read. */
 class AccountReadSuperseded extends Data.TaggedError("AccountReadSuperseded") {}
 
-/** Keplr rejects a declined request with this message and no code. */
-const asCosmosRejection = asWalletRejection(
-  ({ message }) => message === "Request rejected"
-);
+/** Keplr rejects a declined request with "Request rejected" and no code. */
+const asCosmosRejection = asWalletRejection(isWordedDecline);
 
 const extensionError = (operation: string, cause: unknown) =>
   new WalletIntegrationError({
