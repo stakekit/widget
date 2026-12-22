@@ -17,16 +17,21 @@ import {
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import { config } from "../../../../shared/config/widget-defaults.ts";
-import { pageKeyValueStoreLayer } from "../../../persistence/page-storage.ts";
+import {
+  pageKeyValueStoreLayer,
+  pageStoreKeys,
+} from "../../../persistence/page-storage.ts";
 import {
   isClosedConnectMessage,
   isWalletRejection,
 } from "../../wallet-cancellation.ts";
 import { WalletIntegrationError } from "../../wallet-errors.ts";
+import { WalletModal } from "../../wallet-modal.ts";
 import {
   asWalletRejection,
   isWordedDecline,
 } from "../adapters/wallet-decline.ts";
+import { walletAppChoice } from "./wallet-connect-deep-link.ts";
 import { memoizeForPage } from "./wallet-connect-page-clients.ts";
 import {
   makeWalletConnectConnection,
@@ -94,6 +99,10 @@ export type WalletConnectProposal = Readonly<{
   optionalEvents?: ReadonlyArray<string>;
   /** Wallet-specific handoff for this request; not part of the pending key. */
   deepLink?: (uri: string) => string | undefined;
+  /** Picks a live session to connect with instead of proposing one. */
+  reuse?: (
+    sessions: ReadonlyArray<WalletConnectSession>
+  ) => WalletConnectSession | undefined;
 }>;
 
 /** An approved session narrowed to one namespace. */
@@ -126,10 +135,12 @@ export type WalletConnectSessionListener = Readonly<{
 
 export type WalletConnectProtocol = Readonly<{
   /**
-   * Proposes a session, or resumes the still-pending proposal for the same
-   * namespace and chains, presents its pairing URI and resolves with the
-   * approved session. A session approved for the same namespace and chains
-   * after its presentation was dismissed is adopted without a new proposal.
+   * Resolves with the session `reuse` picks. Otherwise it proposes one, or
+   * resumes the still-pending proposal for the same namespace and chains,
+   * presents its pairing URI and resolves with the approved session. A session
+   * approved for the same namespace and chains after its presentation was
+   * dismissed is adopted without a new proposal. Closing the picker cancels
+   * the attempt from its start, while the client still loads too.
    */
   connect: (
     proposal: WalletConnectProposal
@@ -379,40 +390,33 @@ const selectedAccounts = (
   return selected;
 };
 
-const sessionHintKey = `${config.appPrefix}@1//walletConnectSessions`;
 const sessionOwnerKeyPrefix = `${config.appPrefix}@1//walletConnectSessionOwner/`;
 
-/**
- * Persisted across page loads: whether the protocol may hold sessions. Lets
- * reconnect skip loading the SDK for pages that never approved a session.
- */
-export const walletConnectSessionHint = (
-  store: KeyValueStore.KeyValueStore
-) => {
-  const hints = KeyValueStore.toSchemaStore(store, Schema.Boolean);
-  return {
-    // Unreadable storage must not hide restorable sessions.
-    get: hints.get(sessionHintKey).pipe(
-      Effect.map(Option.getOrElse(() => false)),
-      Effect.orElseSucceed(() => true)
-    ),
-    set: (value: boolean) => hints.set(sessionHintKey, value),
-  };
-};
+const decodeOwnedTopic = Schema.decodeSync(WalletConnectTopic);
 
 /**
  * Persisted across page loads: the namespace each topic was approved for,
  * one key per topic so tabs approving concurrently never overwrite each
- * other. Sessions the SDK store holds without an owner are never restored.
+ * other. Sessions the SDK store holds without an owner are never restored, so
+ * a page without owners need not load the SDK. `storedKeys` lists `store`.
  */
 export const walletConnectSessionOwners = (
-  store: KeyValueStore.KeyValueStore
+  store: KeyValueStore.KeyValueStore,
+  storedKeys: () => ReadonlyArray<string>
 ) => {
   const owners = KeyValueStore.toSchemaStore(
     KeyValueStore.prefix(store, sessionOwnerKeyPrefix),
     WalletConnectNamespaceSchema
   );
   return {
+    /** Every owned topic, those approved in another tab included. */
+    topics: Effect.sync(() =>
+      storedKeys().flatMap((key) =>
+        key.startsWith(sessionOwnerKeyPrefix)
+          ? [decodeOwnedTopic(key.slice(sessionOwnerKeyPrefix.length))]
+          : []
+      )
+    ),
     // Unreadable storage owns nothing rather than restoring foreign sessions.
     get: (topic: WalletConnectTopic) =>
       owners.get(topic).pipe(Effect.orElseSucceed(() => Option.none())),
@@ -433,14 +437,18 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
   function* ({
     loadClient,
     presentation,
+    storedKeys,
   }: {
     readonly loadClient: Effect.Effect<
       WalletConnectSignClient,
       WalletIntegrationError
     >;
     readonly presentation: WalletConnectPresentation;
+    /** Lists the keys of the `KeyValueStore`. */
+    readonly storedKeys: () => ReadonlyArray<string>;
   }) {
     const owner = yield* Effect.scope;
+    const walletModal = yield* WalletModal;
     const clientPermit = yield* Semaphore.make(1);
     const proposalPermit = yield* Semaphore.make(1);
     const listeners = new Map<
@@ -454,8 +462,7 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
     let client: WalletConnectSignClient | undefined;
     let unsubscribe: (() => void) | undefined;
     const store = yield* KeyValueStore.KeyValueStore;
-    const sessionHint = walletConnectSessionHint(store);
-    const sessionOwners = walletConnectSessionOwners(store);
+    const sessionOwners = walletConnectSessionOwners(store, storedKeys);
     // Runs owner cleanup from SDK event callbacks for this runtime's lifetime.
     const runFork = yield* FiberSet.makeRuntime();
     yield* Effect.addFinalizer(() =>
@@ -488,6 +495,7 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
       const following = Array.from(listeners.get(topic) ?? []);
       if (event._tag === "Ended") {
         runFork(sessionOwners.remove(topic).pipe(Effect.ignore));
+        if (following.length > 0) walletAppChoice.forget();
         for (const { onEnded } of following) onEnded();
         return;
       }
@@ -500,7 +508,29 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
     const getClient = Effect.gen(function* () {
       yield* disposed;
       if (client) return client;
+      const owned = yield* sessionOwners.topics;
       const loaded = yield* loadClient;
+      // A session that ended while no page was open sends no event. Only a
+      // client just loaded can tell: it misses what other tabs approve later.
+      if (!pageSelectedAccounts.has(loaded))
+        yield* Effect.try({
+          try: () => loaded.sessions(),
+          catch: (cause) => protocolError("wallet-connect-sessions", cause),
+        }).pipe(
+          Effect.flatMap((stored) => {
+            const live = new Set(
+              stored
+                .flatMap((value) => Option.toArray(decodeStoredSession(value)))
+                .map(({ topic }) => topic)
+            );
+            return Effect.forEach(
+              owned.filter((topic) => !live.has(topic)),
+              sessionOwners.remove,
+              { discard: true }
+            );
+          }),
+          Effect.ignore
+        );
       yield* disposed;
       // Follows the page's sessions before this runtime reads what changed.
       selectedAccounts(loaded);
@@ -561,7 +591,6 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
             yield* sessionOwners
               .set(session.topic, proposal.namespace)
               .pipe(Effect.ignore);
-            yield* sessionHint.set(true).pipe(Effect.ignore);
             // Claimed by the `connect` that receives it; otherwise adopted by
             // the next one with the same key.
             unclaimedSessions.set(proposalKey(proposal), session);
@@ -603,7 +632,7 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
     const sessions = Effect.fn("WalletConnectProtocol.sessions")(function* (
       namespace: WalletConnectNamespace
     ) {
-      if (!client && !(yield* sessionHint.get)) return [];
+      if (!client && (yield* sessionOwners.topics).length === 0) return [];
       const signClient = yield* getClient;
       const stored = yield* Effect.try({
         try: () => signClient.sessions(),
@@ -626,9 +655,6 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
           )
       );
       const owners = Object.fromEntries(owned.flatMap(Option.toArray));
-      yield* sessionHint
-        .set(Object.keys(owners).length > 0)
-        .pipe(Effect.ignore);
       return stored.flatMap((value) =>
         Option.toArray(toSession(namespace, value))
           .filter((session) => owners[session.topic] === namespace)
@@ -648,6 +674,12 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
     const protocol: WalletConnectProtocol = {
       connect: Effect.fn("WalletConnectProtocol.connect")(function* (proposal) {
         yield* disposed;
+        const opening = yield* walletModal.connectOpen.opening;
+        const existing = proposal.reuse
+          ? yield* sessions(proposal.namespace)
+          : [];
+        const reused = proposal.reuse?.(existing);
+        if (reused) return reused;
         const key = proposalKey(proposal);
         const unclaimed = unclaimedSessions.get(key);
         if (unclaimed) {
@@ -664,6 +696,7 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
           connection: pending.connection,
           subscribeUri: pending.subscribeUri,
           ...(namespace && { namespace }),
+          opening,
         });
         if (unclaimedSessions.get(key)?.topic === session.topic)
           unclaimedSessions.delete(key);
@@ -704,16 +737,13 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
           // Forgotten first: a session the wallet cannot be told about stays
           // in the SDK, where only its owner could restore it.
           yield* sessionOwners.remove(topic).pipe(Effect.ignore);
+          walletAppChoice.forget();
           const signClient = yield* getClient;
           yield* Effect.tryPromise({
             try: () => signClient.disconnect(topic),
             catch: (cause) => protocolError("wallet-connect-disconnect", cause),
           });
           selectedAccounts(signClient).delete(topic);
-          yield* Effect.try({
-            try: () => signClient.sessions().length > 0,
-            catch: (cause) => protocolError("wallet-connect-sessions", cause),
-          }).pipe(Effect.flatMap(sessionHint.set), Effect.ignore);
         }
       ),
       subscribe: (topic, listener) => {
@@ -859,6 +889,7 @@ export class WalletConnectProtocolPlatform extends Context.Service<
       const protocol = yield* makeWalletConnectProtocol({
         loadClient: loadSignClient,
         presentation,
+        storedKeys: pageStoreKeys,
       });
       return WalletConnectProtocolPlatform.of({
         make: Effect.succeed(protocol),

@@ -204,7 +204,9 @@ export type SKActionType =
   | "VERIFY_WITHDRAW_CREDENTIALS"
   | "DELEGATE"
   | "MERGE"
-  | "CANCEL_PENDING";
+  | "CANCEL_PENDING"
+  | "WRAP"
+  | "UNWRAP";
 
 export type SKTransactionType =
   | "SWAP"
@@ -269,7 +271,8 @@ export type SKTransactionType =
 
 export type ActionMeta = {
   actionId: string;
-  actionType: SKActionType;
+  /** `unknown` is a type the Yield API added after this widget version. */
+  actionType: SKActionType | "unknown";
   address?: string;
   amount: string | null;
   amountRaw?: string | null;
@@ -277,9 +280,10 @@ export type ActionMeta = {
   yieldId?: string;
   inputToken: SKToken | undefined;
   /**
-   * Who runs the action: the validators it names, or the yield's own provider
-   * when it names none. A validator without a name has its address as `name`;
-   * a yield's provider has no `address`.
+   * Who runs the action: its validators (for a redelegation, those it
+   * leaves), or the yield's own provider when it has none. A validator whose
+   * name is missing or couldn't be read has its address as `name`; a yield's
+   * provider has no `address`.
    */
   providersDetails: Array<{
     name: string;
@@ -294,6 +298,11 @@ export type ActionMeta = {
 type NonNullishValue = NonNullable<unknown>;
 
 export type SKTxMeta = ActionMeta & {
+  /**
+   * The same whenever this transaction is retried, and never another's. Yield
+   * assigns it, or the widget for a transaction it builds itself, such as a
+   * Zama approval or conversion; that one changes when the flow starts over.
+   */
   txId: string;
   txType: SKTransactionType;
   structuredTransaction?: NonNullishValue | null | undefined;
@@ -517,9 +526,10 @@ export type SKExternalProviders = {
    */
   initToken?: `${string}-${string}`;
   /**
-   * Chain IDs the host wallet supports. Omit to allow every configured chain.
-   * One the widget does not support is dropped with a `yield-config-warning`;
-   * a list that leaves none is a `yield-config-error`.
+   * Chain IDs the host wallet supports. Omit to allow every configured chain
+   * an `SKTx` can be for: EVM, Solana, TON, Tron and Bittensor. Any other ID
+   * is dropped with a `yield-config-warning`; a list that leaves none is a
+   * `yield-config-error`.
    */
   supportedChainIds?: ReadonlyArray<number>;
   /** Provider kind. Only `"generic"` is supported. */

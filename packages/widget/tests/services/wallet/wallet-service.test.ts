@@ -1325,7 +1325,7 @@ describe("WalletService acquisition", () => {
       })
   );
 
-  it.effect("fails acquisition after bounded enabled-network retries", () =>
+  it.effect("fails acquisition when the enabled networks can't be read", () =>
     Effect.gen(function* () {
       const cause = new Error("enabled networks unavailable");
       const layer = makeWalletServiceLayer({
@@ -1339,14 +1339,9 @@ describe("WalletService acquisition", () => {
         },
       });
 
-      const failure = yield* Effect.gen(function* () {
-        const fiber = yield* Effect.scoped(
-          WalletService.pipe(Effect.provide(layer), Effect.flip)
-        ).pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.yieldNow;
-        yield* TestClock.adjust("4 seconds");
-        return yield* Fiber.join(fiber);
-      }).pipe(Effect.provide(TestClock.layer()));
+      const failure = yield* Effect.scoped(
+        WalletService.pipe(Effect.provide(layer), Effect.flip)
+      );
 
       expect(failure).toMatchObject({
         _tag: "WalletBootstrapError",

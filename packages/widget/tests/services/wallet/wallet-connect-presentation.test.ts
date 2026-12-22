@@ -1,6 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Option, Queue, Scope } from "effect";
+import { afterEach, vi } from "vitest";
 
+import { pageStorage } from "../../../src/services/persistence/page-storage.ts";
+import { openDeepLink } from "../../../src/services/wallet/internal/platform/wallet-connect-deep-link.ts";
 import {
   makeWalletConnectConnection,
   makeWalletConnectPresentation,
@@ -10,6 +13,151 @@ import { WalletIntegrationError } from "../../../src/services/wallet/wallet-erro
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 
 const uri = "wc:proposal@2?relay-protocol=irn&symKey=0123456789abcdef";
+
+/** Where the SDK looks for the app to reopen on each request. */
+const choiceKey = "WALLETCONNECT_DEEPLINK_CHOICE";
+
+describe("The wallet app a session's requests reopen", () => {
+  afterEach(() => {
+    pageStorage().removeItem(choiceKey);
+    vi.unstubAllGlobals();
+  });
+
+  /** AppKit, storing the wallet picked in its dialog as it closes. */
+  const makeModal = Effect.gen(function* () {
+    const opened = yield* Queue.unbounded<string>();
+    const state: { picked: string | undefined } = { picked: undefined };
+    const listeners = new Set<(state: unknown) => void>();
+    const modal: WalletConnectModal = {
+      open: async ({ uri }) => {
+        listeners.forEach((listener) => listener({ open: true }));
+        Queue.offerUnsafe(opened, uri);
+      },
+      close: async () => {
+        listeners.forEach((listener) => listener({ open: false }));
+        if (state.picked)
+          pageStorage().setItem(
+            choiceKey,
+            JSON.stringify({ href: state.picked, name: "Picked" })
+          );
+      },
+      resetWcConnection: () => {
+        state.picked = undefined;
+        pageStorage().removeItem(choiceKey);
+      },
+      subscribeState: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+    const presentation = yield* makeWalletConnectPresentation(
+      Effect.succeed(modal),
+      () => {}
+    );
+    /** Shows a pairing, in which the user may pick a wallet. */
+    const show = Effect.fnUntraced(function* (
+      picked: string | undefined,
+      app?: { readonly name: string; readonly href: string }
+    ) {
+      const approval = Promise.withResolvers<string>();
+      const connecting = yield* presentation
+        .connect({
+          connection: makeWalletConnectConnection(
+            Effect.promise(() => approval.promise)
+          ),
+          subscribeUri: (publish) => Effect.sync(() => publish(uri)),
+          ...(app && { app: () => app }),
+        })
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Queue.take(opened);
+      state.picked = picked;
+      return {
+        approve: Effect.suspend(() => {
+          approval.resolve("approved");
+          return Fiber.join(connecting);
+        }),
+        cancel: Effect.suspend(() => {
+          listeners.forEach((listener) => listener({ open: false }));
+          return Effect.flip(Fiber.join(connecting));
+        }),
+      };
+    });
+    return { show };
+  });
+
+  const reopened = () => pageStorage().getItem(choiceKey);
+  const metaMask = { name: "MetaMask", href: "https://metamask.app.link/" };
+
+  it.live("is the one picked, once it approved", () =>
+    Effect.gen(function* () {
+      const { show } = yield* makeModal;
+
+      yield* (yield* show("phantom://")).approve;
+      expect(reopened()).toContain("phantom://");
+
+      // The connected wallet keeps its app when another one is not connected.
+      yield* (yield* show("rainbow://")).cancel;
+      expect(reopened()).toContain("phantom://");
+
+      // A code scanned with another device leaves no app to open here.
+      yield* (yield* show(undefined)).approve;
+      expect(reopened()).toBeNull();
+
+      yield* (yield* show("rainbow://")).cancel;
+      expect(reopened()).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("is the one the wallet's own link opened", () =>
+    Effect.gen(function* () {
+      vi.stubGlobal("window", { parent: globalThis });
+      const { show } = yield* makeModal;
+
+      // In an iframe the SDK would open a website over the host's page.
+      yield* (yield* show(undefined, metaMask)).approve;
+      expect(reopened()).toBeNull();
+
+      const page = {};
+      vi.stubGlobal("window", Object.assign(page, { parent: page }));
+      yield* (yield* show(undefined, metaMask)).approve;
+      expect(reopened()).toBe(JSON.stringify(metaMask));
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+});
+
+describe("Opening a wallet's deep link", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const web = "https://metamask.app.link/wc?uri=pairing";
+  const app = "ledgerlive://wc?uri=pairing";
+  const navigations = (link: string, iframe: boolean) => {
+    const opened: Array<string> = [];
+    const page = {
+      location: { assign: (url: string) => opened.push(`_self ${url}`) },
+      open: (url: string, target: string) => opened.push(`${target} ${url}`),
+    };
+    vi.stubGlobal(
+      "window",
+      Object.assign(page, { parent: iframe ? globalThis : page })
+    );
+    openDeepLink(link);
+    return opened;
+  };
+
+  it("keeps the page when it is a web address", () => {
+    expect(navigations(web, false)).toEqual([`_blank ${web}`]);
+    expect(navigations(web, true)).toEqual([`_blank ${web}`]);
+  });
+
+  it("opens an app from the page or from an iframe in it", () => {
+    expect(navigations(app, false)).toEqual([`_self ${app}`]);
+    expect(navigations(app, true)).toEqual([`_top ${app}`]);
+  });
+});
 
 describe("WalletConnect presentation", () => {
   it.live(

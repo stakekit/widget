@@ -300,29 +300,24 @@ const makeSession = ({
             // A live session already holding this chain's account, e.g.
             // approved before a reload; prefer the one this connector last
             // used for it.
-            const reusable = (yield* protocol.sessions("cosmos")).flatMap(
-              (session) =>
-                hasRequiredMethods(session)
-                  ? Option.toArray(
-                      Option.map(
-                        sessionAddress(session, caipChain),
-                        (address) => ({ address, topic: session.topic })
-                      )
-                    )
-                  : []
-            );
-            const existing =
-              reusable.find(
-                ({ topic }) => topic === owned.get(chainId)?.topic
-              ) ?? reusable[0];
-            if (existing) {
-              return yield* activate({ ...existing, chainId, caipChain });
-            }
+            const reuse = (sessions: ReadonlyArray<WalletConnectSession>) => {
+              const reusable = sessions.filter(
+                (session) =>
+                  hasRequiredMethods(session) &&
+                  Option.isSome(sessionAddress(session, caipChain))
+              );
+              return (
+                reusable.find(
+                  ({ topic }) => topic === owned.get(chainId)?.topic
+                ) ?? reusable[0]
+              );
+            };
             const session = yield* protocol.connect({
               namespace: "cosmos",
               chains: [caipChain],
               requiredMethods,
               events: ["chainChanged", "accountsChanged"],
+              reuse,
             });
             const address = Option.getOrUndefined(
               sessionAddress(session, caipChain)
@@ -372,14 +367,19 @@ const makeSession = ({
           for (const chainId of owned.keys()) release(chainId);
           activeChainId = undefined;
           yield* removeRecord;
-          yield* Effect.forEach(topics, protocol.disconnect, {
-            discard: true,
-          }).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning("Cosmos WalletConnect disconnect failed").pipe(
-                Effect.annotateLogs({ cause: error })
-              )
-            )
+          yield* Effect.forEach(
+            topics,
+            (topic) =>
+              protocol
+                .disconnect(topic)
+                .pipe(
+                  Effect.catch((error) =>
+                    Effect.logWarning(
+                      "Cosmos WalletConnect disconnect failed"
+                    ).pipe(Effect.annotateLogs({ cause: error }))
+                  )
+                ),
+            { discard: true }
           );
         })
       ),

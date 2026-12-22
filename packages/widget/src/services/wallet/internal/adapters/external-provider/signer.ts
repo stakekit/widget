@@ -7,6 +7,7 @@ import type {
   SKTx,
   TronTx,
 } from "../../../../../domain/wallet/contract.ts";
+import { isHostWalletNetwork } from "../../../../../domain/wallet/host-wallet-network.ts";
 import {
   getWalletRoutingId,
   isEvmWalletNetwork,
@@ -69,6 +70,10 @@ const decodeExternalProviderTransaction = ({
   readonly network: Network;
   readonly tx: string;
 }): Effect.Effect<SKTx, WalletDecodeError> => {
+  if (!isHostWalletNetwork(network)) {
+    return Effect.fail(new WalletDecodeError({ cause: "Unsupported network" }));
+  }
+
   if (isEvmWalletNetwork(network)) {
     return requireEvmAccount(address).pipe(
       Effect.flatMap((account) =>
@@ -100,37 +105,32 @@ const decodeExternalProviderTransaction = ({
   }
 
   const result: Result.Result<SKTx, string> = (() => {
-    if (network === "solana") {
-      return decodeWalletPayload(unsignedSolanaTransactionCodec, tx).pipe(
-        Result.map((decodedTx) => ({
-          type: "solana",
-          tx: normalizeSolanaTransactionToHex(decodedTx),
-        }))
-      );
+    switch (network) {
+      case "solana":
+        return decodeWalletPayload(unsignedSolanaTransactionCodec, tx).pipe(
+          Result.map((decodedTx) => ({
+            type: "solana",
+            tx: normalizeSolanaTransactionToHex(decodedTx),
+          }))
+        );
+      case "tron":
+        return decodeWalletPayload(
+          Schema.fromJsonString(unsignedTronTransactionCodec),
+          tx
+        ).pipe(
+          Result.map((decodedTx): TronTx => ({ type: "tron", tx: decodedTx }))
+        );
+      case "bittensor":
+        return decodeWalletPayload(
+          Schema.fromJsonString(substratePayloadCodec),
+          tx
+        ).pipe(
+          Result.map((decodedTx): BittensorTx => ({
+            type: "bittensor",
+            tx: decodedTx,
+          }))
+        );
     }
-
-    if (network === "tron") {
-      return decodeWalletPayload(
-        Schema.fromJsonString(unsignedTronTransactionCodec),
-        tx
-      ).pipe(
-        Result.map((decodedTx): TronTx => ({ type: "tron", tx: decodedTx }))
-      );
-    }
-
-    if (network === "bittensor") {
-      return decodeWalletPayload(
-        Schema.fromJsonString(substratePayloadCodec),
-        tx
-      ).pipe(
-        Result.map((decodedTx): BittensorTx => ({
-          type: "bittensor",
-          tx: decodedTx,
-        }))
-      );
-    }
-
-    return Result.fail("Unsupported network");
   })();
 
   return Result.isFailure(result)

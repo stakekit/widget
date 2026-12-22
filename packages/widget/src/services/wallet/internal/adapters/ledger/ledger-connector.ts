@@ -5,8 +5,9 @@ import {
 } from "@ledgerhq/wallet-api-client";
 import type { CreateConnectorFn } from "@wagmi/core";
 import { createConnector } from "@wagmi/core";
-import { Effect, Result, Stream } from "effect";
+import { Effect, Stream } from "effect";
 
+import { addressIdentity } from "../../../../../domain/identity/identifiers.ts";
 import type { InitParams } from "../../../../config/init-params.ts";
 import type {
   Chain,
@@ -200,28 +201,27 @@ const createLedgerLiveConnector = ({
         );
       }
 
-      const getPreferredAccount = () => {
-        if (!queryParams.accountId) return null;
-        if (queryParams.accountId.startsWith("js:")) {
-          return {
-            type: "address",
-            address: queryParams.accountId.split(":")[3],
-          } as const;
+      const getLinkedAccount = () => {
+        const { accountId } = queryParams;
+        if (!accountId) return undefined;
+        if (!accountId.startsWith("js:")) {
+          return accountsWithChain.find(
+            ({ account }) => account.id === accountId
+          );
         }
-        return {
-          type: "accountId",
-          accountId: queryParams.accountId,
-        } as const;
+        // Ledger Live's own ids: `js:2:<currency>:<address>:<derivation>`.
+        const [, , currency, address = ""] = accountId.split(":");
+        const linked = addressIdentity(address);
+        const sameAddress = accountsWithChain.filter(
+          ({ account }) => addressIdentity(account.address) === linked
+        );
+        return (
+          sameAddress.find(({ account }) => account.currency === currency) ??
+          sameAddress[0]
+        );
       };
-      const preferredAccount = getPreferredAccount();
       const accountWithChain =
-        (preferredAccount
-          ? accountsWithChain.find((value) =>
-              preferredAccount.type === "address"
-                ? value.account.address === preferredAccount.address
-                : value.account.id === preferredAccount.accountId
-            )
-          : undefined) ??
+        getLinkedAccount() ??
         (queryParams.network
           ? accountsWithChain.find(
               (value) => value.chainItem.network === queryParams.network
@@ -232,9 +232,10 @@ const createLedgerLiveConnector = ({
       if (!accountWithChain) throw new Error("Account not found");
 
       currentAccount.set(accountWithChain.account);
+      const { currencyId } = accountWithChain.chainItem;
       currentChain = accountWithChain.chainItem;
       accountsOnCurrentChainState.set(
-        Result.getOrThrow(getAccountsOnCurrentChain())
+        ledgerAccounts.filter(({ currency }) => currency === currencyId)
       );
 
       onAccountsChanged([accountWithChain.account.address]);
@@ -246,15 +247,6 @@ const createLedgerLiveConnector = ({
         currentChain.chain.id
       );
     };
-
-    const getAccountsOnCurrentChain = () =>
-      currentChain
-        ? Result.succeed(
-            ledgerAccounts.filter(
-              (account) => account.currency === currentChain?.currencyId
-            )
-          )
-        : Result.fail(new Error("Current chain not found"));
 
     const { onAccountsChanged, onChainChanged, onDisconnect } =
       makeWagmiConnectorEvents(config.emitter, parseWalletRoutingId);
@@ -341,24 +333,26 @@ const createLedgerLiveConnector = ({
 
       if (!skSupportedChain) throw new Error("Chain not found");
 
-      if (
-        currChain.chain.id !== skSupportedChain.chain.id ||
-        !currentAccount.get()
-      ) {
-        currentChain = skSupportedChain;
-        const accountsOnCurrentChain = Result.getOrThrow(
-          getAccountsOnCurrentChain()
-        );
+      const selected = currentAccount.get();
+      const accounts = ledgerAccounts.filter(
+        ({ currency }) => currency === skSupportedChain.currencyId
+      );
+      const selectedAddress = selected && addressIdentity(selected.address);
+      const account =
+        selected && currChain.chain.id === skSupportedChain.chain.id
+          ? selected
+          : (accounts.find(
+              ({ address }) => addressIdentity(address) === selectedAddress
+            ) ?? accounts[0]);
+      // Refused before any change: the selected account and network stay in use.
+      if (!account) throw new Error("Account not found");
 
-        accountsOnCurrentChainState.set(accountsOnCurrentChain);
-        currentAccount.set(accountsOnCurrentChain[0]);
-      }
-
-      const selectedAccount = currentAccount.get();
-      if (!selectedAccount) throw new Error("Account not found");
+      currentChain = skSupportedChain;
+      accountsOnCurrentChainState.set(accounts);
+      currentAccount.set(account);
 
       onChainChanged(chainId.toString());
-      onAccountsChanged([selectedAccount.address]);
+      onAccountsChanged([account.address]);
 
       return skSupportedChain.chain;
     };

@@ -7,7 +7,7 @@ import {
 import { Connection } from "@solana/web3.js";
 import { createConfig, createConnector, http } from "@wagmi/core";
 import { connect, disconnect, watchConnectors } from "@wagmi/core/actions";
-import { Effect, Stream, SubscriptionRef } from "effect";
+import { Effect, Option, Stream, SubscriptionRef } from "effect";
 import type { Address } from "viem";
 
 import { solana } from "../../../src/services/wallet/internal/adapters/configured-chains.ts";
@@ -92,7 +92,7 @@ const makeHarness = (
     config,
     core,
     createConnector: (wallet: SolanaWalletDescriptor) =>
-      Effect.succeed(makeConnectorFactory(wallet, operations)),
+      Effect.succeed(Option.some(makeConnectorFactory(wallet, operations))),
     operations,
     runtime,
   };
@@ -167,6 +167,36 @@ describe("Solana connector membership", () => {
 
         expect(publications).toHaveLength(1);
       })
+  );
+
+  it.effect("adds a late wallet while the policy filters another", () =>
+    Effect.gen(function* () {
+      const phantom = descriptor(makeAdapter("Phantom"), "fallback");
+      const denied = descriptor(makeAdapter("Trust"), "fallback");
+      const late = descriptor(makeAdapter("Backpack"), "standard");
+      const harness = makeHarness(phantom, phantom);
+
+      yield* Effect.scoped(
+        installSolanaConnectorMembership({
+          actions: harness.actions,
+          config: harness.config,
+          core: harness.core,
+          createConnector: (wallet) =>
+            wallet === denied
+              ? Effect.succeedNone
+              : harness.createConnector(wallet),
+          runtime: {
+            ...harness.runtime,
+            current: Effect.succeed({ wallets: [late, denied, phantom] }),
+          },
+        })
+      );
+
+      expect(harness.config.connectors.map(({ name }) => name)).toEqual([
+        "Backpack",
+        "Phantom",
+      ]);
+    })
   );
 
   it.effect(

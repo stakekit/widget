@@ -21,6 +21,7 @@ import {
   SubstrateChainIds,
   type SupportedSKChainIds,
 } from "../../domain/wallet/chain-ids.ts";
+import { isHostWalletChainId } from "../../domain/wallet/host-wallet-network.ts";
 import type {
   SKBorrowWallet,
   SKWallet,
@@ -432,9 +433,10 @@ const keepProviderIds = (
   return { order: kept, warnings };
 };
 
-const isSupportedChainId = Schema.is(SupportedChainId);
-
-/** Keeps the host wallet's chains the widget supports; each other is a warning. */
+/**
+ * Keeps the host wallet's chains it can be handed transactions for; each
+ * other is a warning.
+ */
 const keepSupportedChains = (
   externalProviders: HostConfigurationValueData["externalProviders"]
 ) => {
@@ -445,10 +447,10 @@ const keepSupportedChains = (
   return {
     externalProviders: {
       ...externalProviders,
-      supportedChainIds: chainIds.filter(isSupportedChainId),
+      supportedChainIds: chainIds.filter(isHostWalletChainId),
     },
     warnings: chainIds
-      .filter((chainId) => !isSupportedChainId(chainId))
+      .filter((chainId) => !isHostWalletChainId(chainId))
       .map((chainId): HostConfigurationWarning => ({
         _tag: "UnsupportedChain",
         chainId,

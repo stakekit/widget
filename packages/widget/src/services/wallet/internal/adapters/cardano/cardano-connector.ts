@@ -6,26 +6,32 @@ import type {
   WalletDetailsParams,
   WalletList,
 } from "../../../wallet-descriptors.ts";
+import { WalletSigningError } from "../../../wallet-errors.ts";
 import { getWalletNetworkLogo } from "../../runtime/assets.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { cardano } from "../configured-chains.ts";
 import {
+  requireOwnerAccount,
   signedPayloadResult,
+  signFailure,
   transactionUnavailable,
 } from "../transaction-signing.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
-import { asWidgetConnector } from "../wallet-signer.ts";
+import { asWidgetConnector, type WalletSigner } from "../wallet-signer.ts";
 import {
   configMeta,
+  connectedStorageKey,
   type ExtraProps,
   type StorageItem,
 } from "./cardano-connector-meta.ts";
 import {
   type Cip30Api,
-  enableCardanoWallet,
+  connectCardanoWallet,
   injectedCardanoWallets,
+  isCardanoAccountChange,
+  isCardanoWalletEnabled,
   isCardanoWalletInjected,
   signCardanoTransaction,
   usedAddress,
@@ -98,6 +104,47 @@ const createCardanoConnector = ({
 }) =>
   createConnector<unknown, ExtraProps, StorageItem>((config) => {
     let connectedApi: Cip30Api | null = null;
+    const storageKey = connectedStorageKey(wallet.id);
+    const events = makeWagmiConnectorEvents(config.emitter);
+
+    /** Moves the connection from `previous` to the wallet's current account. */
+    const followAccount = (previous: Cip30Api) =>
+      connectCardanoWallet(wallet.id).pipe(
+        Effect.mapBoth({
+          onSuccess: ({ api, address }) => {
+            // The user may have disconnected or connected again meanwhile.
+            if (connectedApi === previous) {
+              connectedApi = api;
+              events.onAccountsChanged([address]);
+            }
+            return address;
+          },
+          onFailure: signFailure(
+            "transaction",
+            (cause) =>
+              new WalletSigningError({ cause, operation: "transaction" })
+          ),
+        })
+      );
+
+    const signTransaction: WalletSigner["signTransaction"] = ({
+      owner,
+      tx,
+    }) => {
+      const api = connectedApi;
+      if (!api) return Effect.fail(transactionUnavailable(wallet.id));
+      return signedPayloadResult(signCardanoTransaction(api, tx)).pipe(
+        Effect.catchIf(isCardanoAccountChange, (error) =>
+          followAccount(api).pipe(
+            Effect.flatMap((address) =>
+              requireOwnerAccount("transaction", owner, address)
+            ),
+            // Back on the owner's account: Retry signs with the new API.
+            Effect.andThen(Effect.fail(error))
+          )
+        )
+      );
+    };
 
     return {
       ...walletDetailsParams,
@@ -105,33 +152,19 @@ const createCardanoConnector = ({
       name: wallet.name,
       type: configMeta.type,
       ...asWidgetConnector({
-        signer: {
-          signTransaction: ({ tx }) =>
-            connectedApi
-              ? signedPayloadResult(signCardanoTransaction(connectedApi, tx))
-              : Effect.fail(transactionUnavailable(wallet.id)),
-        },
-        // CIP-30 wallets send no events.
+        signer: { signTransaction },
+        // CIP-30 wallets send no events: `signTx` reports an account change.
         releaseListeners: () => {},
       }),
       connect: async (args) => {
         config.emitter.emit("message", { type: "connecting" });
 
-        await config.storage?.removeItem("cardano.disconnected");
-
         const { api, address } = await runWalletEffect(
-          enableCardanoWallet(wallet.id).pipe(
-            Effect.flatMap((api) =>
-              usedAddress(api).pipe(Effect.map((address) => ({ api, address })))
-            )
-          )
+          connectCardanoWallet(wallet.id)
         );
         connectedApi = api;
 
-        await config.storage?.setItem("cardano.lastConnectedWallet", {
-          address,
-          id: wallet.id,
-        });
+        await config.storage?.setItem(storageKey, true);
 
         return wagmiConnectResult(
           args?.withCapabilities,
@@ -140,8 +173,7 @@ const createCardanoConnector = ({
         );
       },
       disconnect: async () => {
-        await config.storage?.setItem("cardano.disconnected", true);
-        await config.storage?.removeItem("cardano.lastConnectedWallet");
+        await config.storage?.removeItem(storageKey);
         connectedApi = null;
       },
       getAccounts: async () => {
@@ -152,22 +184,10 @@ const createCardanoConnector = ({
       },
       switchChain: async () => cardano,
       getChainId: async () => cardano.id,
-      isAuthorized: async () => {
-        const isDisconnected = await config.storage?.getItem(
-          "cardano.disconnected"
-        );
-
-        if (isDisconnected) return false;
-
-        const lastConnectedWallet = await config.storage?.getItem(
-          "cardano.lastConnectedWallet"
-        );
-
-        if (!lastConnectedWallet) return false;
-
-        return lastConnectedWallet.id === wallet.id;
-      },
-      ...makeWagmiConnectorEvents(config.emitter),
+      isAuthorized: async () =>
+        Boolean(await config.storage?.getItem(storageKey)) &&
+        (await runWalletEffect(isCardanoWalletEnabled(wallet.id))),
+      ...events,
       getProvider: async () => ({}),
       $filteredChains: Stream.succeed<Chain[]>([cardano]),
     };

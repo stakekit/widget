@@ -51,7 +51,8 @@ vi.mock("@safe-global/safe-apps-sdk", async (original) => ({
 
 vi.mock("@tonconnect/ui", async (original) => ({
   ...(await original<object>()),
-  TonConnect: class {},
+  TonConnect: (await import("../../support/wallet-sdk-fakes.ts"))
+    .FakeTonConnect,
   TonConnectUI: (await import("../../support/wallet-sdk-fakes.ts"))
     .FakeTonConnectUi,
 }));
@@ -362,6 +363,25 @@ const rows: Readonly<Record<string, ContractRow>> = {
         message: "User rejected the request.",
       },
     },
+  },
+  "Solana Mobile Wallet Adapter": {
+    wallet: wallets.solanaMobileWallet,
+    declines: {
+      ...wordedDeclines,
+      "the protocol's ERROR_NOT_SIGNED": {
+        code: -3,
+        message: "sign request declined",
+      },
+    },
+    connectDeclines: {
+      ...wordedDeclines,
+      "the protocol's ERROR_AUTHORIZATION_FAILED": {
+        code: -1,
+        message: "authorization request declined",
+      },
+    },
+    noAccountChange: "the app answers only while it is asked",
+    noDisconnect: "the app says so only when it is asked to sign",
   },
   "Solana WalletConnect": {
     wallet: wallets.solanaWalletConnect,
@@ -674,6 +694,24 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
       }).pipe(Effect.scoped)
   );
 });
+
+it.live(
+  "ends a request the Mobile Wallet Adapter's app no longer authorizes",
+  () =>
+    Effect.gen(function* () {
+      const wallet = yield* connected(wallets.solanaMobileWallet);
+      wallet.disconnect?.();
+
+      expect(
+        yield* Effect.flip(wallet.sign()).pipe(Effect.timeout("2 seconds"))
+      ).toMatchObject({
+        _tag: "WalletOwnerMismatchError",
+        reason: "disconnected",
+      });
+      expect(wallet.requests?.()).toBe(0);
+      yield* wallet.connection(({ status }) => status === "disconnected");
+    }).pipe(Effect.scoped)
+);
 
 it.live("leaves no listener on a TronLink found after the Widget ended", () =>
   Effect.gen(function* () {

@@ -16,15 +16,18 @@ import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 import type { SKExternalProviders } from "../../../src/public-api/types.ts";
 import type { ExternalProviderSnapshot } from "../../../src/services/config/external-provider-snapshot.ts";
 import {
+  cardano,
   solana,
   ton,
 } from "../../../src/services/wallet/internal/adapters/configured-chains.ts";
 import {
+  areExternalProviderChainsEnabled,
   externalProviderConnector,
   isExternalProviderConnector,
 } from "../../../src/services/wallet/internal/adapters/external-provider/index.ts";
 import { widgetConnectorParts } from "../../../src/services/wallet/internal/adapters/wallet-signer.ts";
 import { normalizeWalletState } from "../../../src/services/wallet/internal/runtime/state-projection.ts";
+import { toWagmiChainId } from "../../../src/services/wallet/internal/wagmi-seam.ts";
 import type { ConnectorWithFilteredChains } from "../../../src/services/wallet/wallet-connectors.ts";
 import { connectorsForWallets } from "../../../src/services/wallet/wallet-descriptors.ts";
 import { disconnectedLedgerConnectorState } from "../../../src/services/wallet/wallet-state.ts";
@@ -285,6 +288,33 @@ describe("external-provider connector", () => {
         expect(connection).toMatchObject({ chainId });
         expect(yield* latestFilteredChains(connector)).toEqual([]);
       }).pipe(Effect.ensuring(Effect.promise(() => disconnect(config))));
+    }
+  );
+
+  it.effect.each([
+    { supportedChainIds: undefined },
+    { supportedChainIds: [mainnet.id, solana.id, cardano.id] },
+  ])(
+    "offers no chain whose transactions it cannot hand the host: $supportedChainIds",
+    ({ supportedChainIds }) => {
+      const cosmosHub: Chain = {
+        ...mainnet,
+        id: toWagmiChainId("cosmoshub-4"),
+        name: "Cosmos Hub",
+      };
+      const { connector } = makeHarness(
+        supportedChainIds === undefined ? {} : { supportedChainIds },
+        [cosmosHub, mainnet, cardano, solana]
+      );
+      return Effect.gen(function* () {
+        expect(yield* latestFilteredChains(connector)).toEqual([
+          mainnet,
+          solana,
+        ]);
+        expect(areExternalProviderChainsEnabled([cosmosHub, cardano], {})).toBe(
+          false
+        );
+      });
     }
   );
 

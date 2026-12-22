@@ -8,7 +8,10 @@ import type {
   WalletList,
 } from "../../../wallet-descriptors.ts";
 import { WalletIntegrationError } from "../../../wallet-errors.ts";
-import type { StellarWalletClient } from "../../platform/stellar-wallets-kit-platform.ts";
+import {
+  StellarConnection,
+  type StellarWalletClient,
+} from "../../platform/stellar-wallets-kit-platform.ts";
 import { getWalletNetworkLogo } from "../../runtime/assets.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { toWagmiAccounts } from "../../wagmi-seam.ts";
@@ -26,7 +29,7 @@ type ExtraProps = ConnectorWithFilteredChains & WidgetConnector;
 const reconnectStorageKey = "stellar.reconnect" as const;
 
 const ReconnectRecord = Schema.Struct({
-  address: Schema.String,
+  ...StellarConnection.fields,
   connectorId: Schema.String,
 });
 
@@ -53,12 +56,12 @@ const createStellarConnector = ({
       return Schema.decodeUnknownOption(ReconnectRecord)(stored);
     };
 
-    const saveConnection = async (address: string) => {
+    const saveConnection = async (connection: StellarConnection) => {
       await config.storage?.setItem(reconnectStorageKey, {
-        address,
+        ...connection,
         connectorId: client.id,
       });
-      currentAddress = address;
+      currentAddress = connection.address;
     };
 
     const clearLocalConnection = async () => {
@@ -69,16 +72,16 @@ const createStellarConnector = ({
         // The in-memory connection remains authoritative when storage fails.
       }
     };
-    const releaseListeners = client.subscribe((address) => {
-      if (address === null) {
+    const releaseListeners = client.subscribe((connection) => {
+      if (connection === null) {
         void clearLocalConnection();
         accounts.reported([]);
         return;
       }
-      currentAddress = address;
+      currentAddress = connection.address;
       // An unsaved account is not restored after a reload.
-      void saveConnection(address).catch(() => undefined);
-      accounts.reported([address]);
+      void saveConnection(connection).catch(() => undefined);
+      accounts.reported([connection.address]);
     });
 
     const restoreConnection = async () => {
@@ -90,7 +93,7 @@ const createStellarConnector = ({
             operation: "stellar-reconnect",
           });
         }
-        return await runWalletEffect(client.reconnect(stored.value.address));
+        return await runWalletEffect(client.reconnect(stored.value));
       } catch (error) {
         await config.storage?.removeItem(reconnectStorageKey);
         throw error;
@@ -114,7 +117,7 @@ const createStellarConnector = ({
           });
         }
         try {
-          await saveConnection(result.address);
+          await saveConnection(result);
         } catch (error) {
           await runWalletEffect(client.disconnect).catch(() => undefined);
           await clearLocalConnection();

@@ -16,9 +16,16 @@ export const substrateSigningError = (cause: unknown) =>
 
 export type ExtraProps = ConnectorWithFilteredChains & WidgetConnector;
 
+/**
+ * Holds the wagmi chain a wallet is connected on, restored after reload. Each
+ * wallet has its own key, so an abandoned connect that is approved late leaves
+ * the connected wallet's alone.
+ */
+export const connectedChainStorageKey = (connectorId: string) =>
+  `substrate.connectedChain.${connectorId}` as const;
+
 export type StorageItem = {
-  "substrate.disconnected": boolean;
-  "substrate.lastConnectedId": string;
+  [key: `substrate.connectedChain.${string}`]: number;
 };
 
 type SubstrateSignerResult = Readonly<{

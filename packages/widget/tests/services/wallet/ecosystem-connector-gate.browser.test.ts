@@ -657,6 +657,20 @@ describe("ecosystem connector gate", () => {
     })
   );
 
+  it.effect("gives only the networks the host mapped its icons", () =>
+    Effect.gen(function* () {
+      const iconUrl = "https://host.test/eth.svg";
+      const plain = yield* buildController();
+      const mapped = yield* buildController({
+        chainIconMapping: { ethereum: iconUrl },
+      });
+
+      const [ethereum, ...others] = mapped.wagmiConfig.chains;
+      expect(ethereum).toMatchObject({ id: 1, iconUrl });
+      expect(others).toEqual(plain.wagmiConfig.chains.slice(1));
+    })
+  );
+
   it.effect("still builds ecosystem connectors for a default host", () =>
     Effect.gen(function* () {
       const controller = yield* buildController();
