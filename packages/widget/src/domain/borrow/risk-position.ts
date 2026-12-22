@@ -21,7 +21,7 @@ import {
 } from "./collateral-state.ts";
 import type { MarketId, TokenId } from "./ids.ts";
 import { deriveMarketRiskLimits } from "./market-risk.ts";
-import { getMarketAvailableLiquidityUsd, type Market } from "./market.ts";
+import type { Market } from "./market.ts";
 import { classifyRiskBand } from "./risk-band.ts";
 import type { RiskGateVerdict } from "./risk-gate.ts";
 
@@ -90,18 +90,21 @@ type Projection = {
   readonly after: Valuation;
   readonly before: Valuation;
   readonly isEstimate: boolean;
+  /**
+   * How many times a limit a debt must pass before the protocol surely
+   * rejects it (ADR 0012).
+   */
+  readonly margin: BigNumber;
   readonly pricing: "display" | "oracle";
   /** Whether everything behind the figures is known well enough to block on. */
   readonly sure: boolean;
   readonly totals: RiskProposal["totals"];
 };
 
-/**
- * How far past a limit a change must be before the protocol surely rejects
- * it (ADR 0012): display prices can differ from the protocol's oracle, and
- * an oracle-anchored figure is rounded and up to a minute old.
- */
-const margins = { display: 1.05, oracle: 1.001 } as const;
+/** Display prices can differ from the protocol's oracle. */
+const DISPLAY_MARGIN = exactDecimal("1.05");
+/** An oracle-anchored figure is rounded and up to a minute old. */
+const ORACLE_MARGIN = exactDecimal("1.001");
 
 const allow: RiskGateVerdict = { _tag: "Allow" };
 
@@ -129,7 +132,7 @@ const figuresOf = ({
  * sure the protocol rejects. The health factor bounds every such change; max
  * LTV bounds only added debt, as protocols don't check it on a withdrawal.
  */
-const judge = ({ after, before, pricing, sure }: Projection) => {
+const judge = ({ after, before, margin, pricing, sure }: Projection) => {
   const { borrowCapacity, collateral, debt, liquidationCapacity } = after;
   const addsDebt = debt.gt(before.debt);
   const addsRisk =
@@ -139,7 +142,7 @@ const judge = ({ after, before, pricing, sure }: Projection) => {
   if (!addsRisk) return allow;
 
   const surelyPast = (capacity: BigNumber) =>
-    sure && capacity.multipliedBy(margins[pricing]).lt(debt);
+    sure && capacity.multipliedBy(margin).lt(debt);
   if (surelyPast(liquidationCapacity)) {
     return { _tag: "Block", reason: "healthFactor" } as const;
   }
@@ -512,6 +515,7 @@ const projectAtDisplayPrices = (
     after,
     before,
     isEstimate: isEstimate && debt.gt(0),
+    margin: DISPLAY_MARGIN,
     pricing: "display",
     // The API doesn't see collateral supplied to an isolated market outside
     // it, which could back an estimated borrow.
@@ -599,7 +603,12 @@ type OracleAnchor = {
   readonly debt: BigNumber;
   readonly liquidationCapacity: BigNumber;
   readonly liquidationThreshold: BigNumber;
+  /** How many times the capacity a debt must pass to be surely rejected. */
+  readonly margin: BigNumber;
 };
+
+/** The API rounds loan prices and headroom to the cent. */
+const HALF_CENT = exactDecimal("0.005");
 
 const getOracleAnchor = ({
   debt,
@@ -621,26 +630,34 @@ const getOracleAnchor = ({
         debt,
         liquidationCapacity: healthFactor.multipliedBy(debt),
         liquidationThreshold,
+        margin: ORACLE_MARGIN,
       }
     );
   }
 
-  // The API may cap headroom by what the market can lend, to the cent; capped
-  // headroom says nothing about the collateral.
-  const isUncapped = availableToBorrowUsd
-    .plus("0.01")
-    .lte(getMarketAvailableLiquidityUsd(market));
-  return isUncapped &&
-    availableToBorrowUsd.gt(0) &&
-    market.loanTokenPriceUsd.gt(0)
-    ? {
-        debt,
-        liquidationCapacity: availableToBorrowUsd.dividedBy(
-          market.loanTokenPriceUsd
-        ),
-        liquidationThreshold,
-      }
-    : null;
+  // The API may cap headroom by what the market can lend, and price both with
+  // more places than the market's loan price has. Headroom that could be
+  // capped at any price rounding to that one says nothing about the collateral.
+  const { availableLiquidity, loanTokenPriceUsd } = market;
+  const lowestPriceUsd = loanTokenPriceUsd.minus(HALF_CENT);
+  const highestHeadroomUsd = availableToBorrowUsd.plus(HALF_CENT);
+  if (
+    !availableToBorrowUsd.gt(0) ||
+    !lowestPriceUsd.gt(0) ||
+    highestHeadroomUsd.gte(availableLiquidity.multipliedBy(lowestPriceUsd))
+  ) {
+    return null;
+  }
+  const liquidationCapacity = availableToBorrowUsd.dividedBy(loanTokenPriceUsd);
+  return {
+    debt,
+    liquidationCapacity,
+    liquidationThreshold,
+    margin: highestHeadroomUsd
+      .dividedBy(lowestPriceUsd)
+      .dividedBy(liquidationCapacity)
+      .multipliedBy(ORACLE_MARGIN),
+  };
 };
 
 const projectFromAnchor = (
@@ -710,6 +727,7 @@ const projectFromAnchor = (
     after: valued(share(anchor.liquidationCapacity), debt),
     before: valued(anchor.liquidationCapacity, anchor.debt),
     isEstimate: false,
+    margin: anchor.margin,
     pricing: "oracle",
     sure: true,
     totals: {
