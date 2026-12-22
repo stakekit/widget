@@ -327,7 +327,9 @@ describe("BorrowPositionPage", () => {
           integration,
           position: {
             ...account,
+            currentLtv: exactZero(),
             debtBalances: [],
+            healthFactor: null,
             totalBorrowedUsd: exactZero(),
           },
         },
