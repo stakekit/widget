@@ -1,8 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 
 /**
- * Stacking layers for popups, all inside the portal container. The Widget root
- * is its own stacking context, so these never compete with host z-indices.
+ * Stacking layers for popups, all inside the theme root in the Widget's shadow
+ * root, so these never compete with host z-indices.
  * Popups that open from a control (dropdown, tooltip) sit above the modal, so
  * a Select or Tooltip inside a Modal renders on top of it.
  * Numbers, because StyleX types `zIndex` as a number.
