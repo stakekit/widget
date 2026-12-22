@@ -6,24 +6,23 @@ import {
   type CampaignAtTime,
   getCampaignRewardsEstimate,
 } from "../../../domain/earn/campaign.ts";
-import { getRateComposition } from "../../../domain/earn/reward-rate.ts";
+import {
+  getEffectiveYieldRewardRateDetails,
+  getRateComposition,
+} from "../../../domain/earn/reward-rate.ts";
 import type {
   EarnValidator,
   EarnValidatorKey,
 } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { isBittensorStaking } from "../../../domain/earn/yield.ts";
-import { exactDecimal, exactZero } from "../../../domain/finance/exact.ts";
+import { exactZero } from "../../../domain/finance/exact.ts";
 
-type YieldRewardProvider = Readonly<{
-  readonly rewardRate?: BigNumber | number | null | undefined;
-}>;
-
+/** What `amount` would earn a year and a month at the Effective Reward Rate. */
 export const getYieldEstimatedRewards = ({
   amount,
   campaign,
   campaignStanding,
-  providers,
   validators,
   yield: selectedYield,
 }: {
@@ -32,7 +31,6 @@ export const getYieldEstimatedRewards = ({
   readonly campaign: CampaignAtTime | null;
   /** What the wallet counts toward `campaign` before `amount`. */
   readonly campaignStanding: WalletCampaignStanding;
-  readonly providers: ReadonlyArray<YieldRewardProvider> | null;
   readonly validators: ReadonlyMap<EarnValidatorKey, EarnValidator>;
   readonly yield: EarnYieldWithProvider | null;
 }) => {
@@ -44,14 +42,11 @@ export const getYieldEstimatedRewards = ({
     selectedYield && isBittensorStaking(selectedYield.id) && pricePerShare
       ? amount.dividedBy(pricePerShare)
       : amount;
-  if (!providers || !selectedYield) return null;
-
-  const rewardRateAverage = providers
-    .reduce(
-      (total, provider) => total.plus(exactDecimal(provider.rewardRate ?? 0)),
-      exactZero()
-    )
-    .dividedBy(providers.length);
+  const rewardRateAverage = getEffectiveYieldRewardRateDetails({
+    selectedValidators: validators,
+    yieldDto: selectedYield,
+  })?.total;
+  if (!selectedYield || !rewardRateAverage) return null;
   const campaignEstimate = campaign
     ? getCampaignRewardsEstimate({
         amount: rewardAmount,

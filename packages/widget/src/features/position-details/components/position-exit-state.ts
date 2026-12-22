@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { TokenAddress } from "../../../domain/identity/identifiers.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
+import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import {
@@ -16,6 +17,10 @@ export const exitMessages = {
   ChangedExitAmount: { value: Schema.String },
   PressedExitMax: {},
   PressedExit: {},
+  ToggledExitBalancePrecision: {},
+  OpenedExitSources: {},
+  ClosedExitSources: {},
+  SelectedExitSource: { inputToken: TokenAddress },
   OpenedReceiveTokens: {},
   ClosedReceiveTokens: {},
   SearchedReceiveTokens: { value: Schema.String },
@@ -24,6 +29,9 @@ export const exitMessages = {
 };
 
 export const ExitControls = Schema.Struct({
+  exitSourcesOpen: Schema.Boolean,
+  /** The balance to exit shows at full precision. */
+  exitBalanceExpanded: Schema.Boolean,
   receiveTokensOpen: Schema.Boolean,
   receiveTokenSearch: Schema.String,
 });
@@ -35,6 +43,8 @@ export const closedReceiveTokens = {
 
 export const initialExit = {
   exit: emptyPositionExitForm,
+  exitSourcesOpen: false,
+  exitBalanceExpanded: false,
   ...closedReceiveTokens,
 };
 
@@ -53,11 +63,18 @@ type ExitCurrent = Readonly<{
   queries: Readonly<{ kycStatus?: KycStatusResult }>;
 }>;
 
+/** The exit's form; null also when the wallet can't sign one. */
 export const exitOf = (
   current: ExitCurrent,
   gate = positionKyc.resolve(current)
 ) => {
   const { integration, balancesByType, upToDate } = current.props.position;
+  if (
+    integration !== null &&
+    !yieldActionSupport(current.reads.wallet.connection).exit(integration)
+  ) {
+    return null;
+  }
   return positionExit({
     integration,
     balancesByType,
@@ -71,6 +88,8 @@ export const exitOf = (
 export const exitQueries = {
   exitFee: {
     query: ActionSimulation,
+    // An estimate is only its own amount's.
+    dropPrevious: true,
     args: (current: ExitCurrent) => {
       if (current.reads.instance.configuration.hideGasFee) return undefined;
       const command = exitOf(current)?.simulation ?? null;

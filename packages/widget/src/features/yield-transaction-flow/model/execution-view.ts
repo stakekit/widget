@@ -44,7 +44,6 @@ import {
   formatNextBatchTiming,
   getYieldEstimatedRewards,
 } from "../../yield-presentation/index.ts";
-import { resolveYieldSummaryView } from "../../yield-summary/index.ts";
 import { exitCompletion, exitUnlockDate } from "./completion.ts";
 import {
   type ContinueFlow,
@@ -63,7 +62,6 @@ import {
 import { formatFeeWithUsd, formatReviewDestination } from "./review-facts.ts";
 import {
   actionTitle,
-  attributionOf,
   campaignStandingOf,
   requestAmount,
   type ReviewAttribution,
@@ -76,7 +74,7 @@ import type { ExecutionSource } from "./workflow-input.ts";
 
 /**
  * What Review read about the action it handed off, which Steps and Complete
- * show again: the yield, the validators the intake names, the provider an
+ * show again: the yield, the validators that run the action, the provider an
  * entry chose, the prices and the yield's campaign then.
  */
 export type ExecutionSubject = Readonly<{
@@ -124,19 +122,6 @@ const stepsSubjectOf = (flow: FlowIntake): StepsSubject => {
   }
 };
 
-const attributionOfSubject = (
-  flow: FlowIntake,
-  subject: ExecutionSubject
-): ReviewAttribution | null =>
-  flow._tag === "Continue"
-    ? reviewAttribution(subject)
-    : attributionOf({
-        flow,
-        provider: subject.provider,
-        validators: subject.validators,
-        yieldDto: subject.yieldDto,
-      });
-
 /** Who ran the action, as the summaries' detail line and its logo name it. */
 const attributionLine = (t: TFunction, attribution: ReviewAttribution | null) =>
   attribution === null
@@ -181,7 +166,7 @@ export const stepsSummary = ({
           : actionTitle({ flow, t, yieldDto: subject.yieldDto }),
       amount: shownAmount,
     }),
-    ...attributionLine(t, attributionOfSubject(flow, subject)),
+    ...attributionLine(t, reviewAttribution(subject)),
     token: tokenLogo(token),
   };
 };
@@ -226,7 +211,7 @@ export const stepsDetails = ({
   });
   const received =
     flow._tag === "Enter" && shown
-      ? getYieldOutputAmount(yieldDto, shown)
+      ? getYieldOutputAmount(yieldDto, { amount: shown, token })
       : null;
   const amountValue = shown
     ? `${formatTokenAmount(shown, locale, "down")} ${token.symbol}`
@@ -250,7 +235,7 @@ export const stepsDetails = ({
         src: yieldDto.metadata.logoURI ?? undefined,
       },
       value: formatReviewDestination({
-        providerName: attributionOfSubject(flow, subject)?.name,
+        providerName: reviewAttribution(subject)?.name,
         t,
         yieldName: yieldDto.metadata.name,
       }),
@@ -385,8 +370,6 @@ const yearlyEarnings = (
     amount: requestAmount(flow),
     campaign: subject.campaign,
     campaignStanding: campaignStandingOf(flow.intake),
-    providers: resolveYieldSummaryView({ validators, yield: yieldDto })
-      .providers,
     validators: new Map(
       validators.map((validator) => [validator.key, validator])
     ),
@@ -465,7 +448,11 @@ const continuationVariant = (
 ) => {
   const { locale, t, subject } = input;
   const completion = continuationCompletion(intake);
-  const amount = formatTokenAmount(completion.amount, locale, "down");
+  // One it doesn't name, or that is encrypted, is unknown, not zero.
+  const amount =
+    completion.amount === null || completion.amount === "hidden"
+      ? ""
+      : formatTokenAmount(completion.amount, locale, "down");
   const exit = intake.action.intent === "exit";
   const pendingType = continuedPendingAction(intake.action);
   const unlockDate =
@@ -524,7 +511,12 @@ const completeVariant = (input: CompleteInput) => {
     case "Enter": {
       const amount = requestAmount(flow);
       const batched = isConfidentialYield(yieldDto);
-      const received = batched ? null : getYieldOutputAmount(yieldDto, amount);
+      const received = batched
+        ? null
+        : getYieldOutputAmount(yieldDto, {
+            amount,
+            token: flow.intake.selectedToken,
+          });
       return {
         amount: formatTokenAmount(amount, locale, "down"),
         symbol: flow.intake.selectedToken.symbol,
@@ -659,7 +651,7 @@ export const completeView = (input: CompleteInput) => {
       ? t("complete.next_batch_imminent")
       : t("complete.next_batch_in", { duration: nextBatch.duration });
   })();
-  const attribution = attributionOfSubject(flow, subject);
+  const attribution = reviewAttribution(subject);
   const markLogo = variant.markToken ? tokenLogo(variant.markToken) : null;
   // One figure in one token, as Manage shows the position; none otherwise.
   const sums = input.position
@@ -719,3 +711,17 @@ export const completeView = (input: CompleteInput) => {
     ),
   };
 };
+
+/** The success title alone, which the flow announces as Complete shows. */
+export const completeTitle = (
+  input: Pick<CompleteInput, "flow" | "locale" | "subject" | "t">
+) =>
+  completeView({
+    ...input,
+    completedAt: null,
+    now: null,
+    position: null,
+    timeZone: DateTime.zoneMakeOffset(0),
+    tokenLogo: ({ name }) => ({ name }),
+    transactions: [],
+  }).title;

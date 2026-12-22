@@ -77,17 +77,16 @@ export const addressOnlyValidator = (
 ): EarnValidator => decodeEarnValidator({ address });
 
 /**
- * Substrate nomination accepts at most 16 targets. The API rejects more
- * (`MAXIMUM_VALIDATOR_COUNT` in the backend chains library) without exposing
- * the bound in the argument schema, so it is mirrored here.
+ * The most validators one action takes, by network. The API rejects more
+ * (each chain's `MAXIMUM_VALIDATOR_COUNT` in the backend chains library)
+ * without exposing the bound in the argument schema, so it is mirrored here.
  */
-const SUBSTRATE_NOMINATION_LIMIT = 16;
-
-const substrateNominationNetworks: ReadonlySet<Network> = new Set([
-  "kusama",
-  "polkadot",
-  "westend",
-]);
+const maxSelectedValidators: Readonly<Partial<Record<Network, number>>> = {
+  kusama: 16,
+  polkadot: 16,
+  tron: 5,
+  westend: 16,
+};
 
 export const getMaxSelectedValidators = (network: Network): number | null =>
-  substrateNominationNetworks.has(network) ? SUBSTRATE_NOMINATION_LIMIT : null;
+  maxSelectedValidators[network] ?? null;

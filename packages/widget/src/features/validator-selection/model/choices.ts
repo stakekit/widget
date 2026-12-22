@@ -243,16 +243,49 @@ export const earnValidatorChoices = <E>({
   });
 };
 
+/** The validators in no other list, each once, marked preferred as the policy
+ * says; one it leaves out is not. */
+const unlisted = (
+  policy: ValidatorPolicy,
+  validators: Validators,
+  listed: Validators
+): Validators => {
+  const eligible = new Map(
+    policy
+      .eligible(validators, "given")
+      .map((validator) => [validator.key, validator] as const)
+  );
+  const taken = new Set(listed.map(({ key }) => key));
+  return [
+    ...new Map(
+      validators
+        .filter(({ key }) => !taken.has(key))
+        .map(
+          (validator) =>
+            [
+              validator.key,
+              eligible.get(validator.key) ?? { ...validator, preferred: false },
+            ] as const
+        )
+    ).values(),
+  ];
+};
+
 /** A position has no default to settle. Offer each usable batch as it arrives,
- * keeping named validators ahead of a partially loaded directory. */
+ * keeping named validators ahead of a partially loaded directory. `kept` are
+ * those the list misses of the ones to keep in it: inactive or blocked, they
+ * can still be dropped. A search shows only what it finds. */
 export const positionValidatorChoices = ({
   policy,
+  kept,
   excluded,
   search,
   viewMore,
   queries,
 }: Readonly<{
   policy: ValidatorPolicy | undefined;
+  /** The validators to list even where the directory or the policy doesn't. */
+  kept: Validators;
   /** The keys of validators the action can't choose, such as the one it leaves. */
   excluded: ReadonlyArray<string>;
   search: string;
@@ -260,10 +293,13 @@ export const positionValidatorChoices = ({
   queries: PositionValidatorQueries;
 }>) => {
   if (!policy) {
-    return choicesOf(pageOf(undefined, null), [], {
-      browsing: false,
-      loading: false,
-    });
+    return {
+      ...choicesOf(pageOf(undefined, null), [], {
+        browsing: false,
+        loading: false,
+      }),
+      kept: [],
+    };
   }
   const { listing } = policy;
   const eligible = (validators: Validators) =>
@@ -273,10 +309,13 @@ export const positionValidatorChoices = ({
   if (search.trim()) {
     const page = pageOf(queries.searchedValidators, "searchedValidators");
     const found = eligible(page.items);
-    return choicesOf(page, found, {
-      browsing: true,
-      loading: page.waiting && found.length === 0,
-    });
+    return {
+      ...choicesOf(page, found, {
+        browsing: true,
+        loading: page.waiting && found.length === 0,
+      }),
+      kept: [],
+    };
   }
   const lookups = queries.namedValidators ?? [];
   const named = inPolicyOrder(listing.named, matches(lookups));
@@ -291,15 +330,19 @@ export const positionValidatorChoices = ({
     ...named,
     ...page.items,
   ]);
-  return choicesOf(page, items, {
-    browsing: viewMore,
-    loading:
-      (page.waiting && page.items.length === 0) ||
-      (named.length === 0 && lookups.some(({ result }) => isPending(result))) ||
-      (items.length === 0 && preferred !== undefined && isPending(preferred)),
-    failedReads: failedReadsOf(
-      lookups,
-      preferred && isFailed(preferred) ? policy.yieldId : null
-    ),
-  });
+  return {
+    ...choicesOf(page, items, {
+      browsing: viewMore,
+      loading:
+        (page.waiting && page.items.length === 0) ||
+        (named.length === 0 &&
+          lookups.some(({ result }) => isPending(result))) ||
+        (items.length === 0 && preferred !== undefined && isPending(preferred)),
+      failedReads: failedReadsOf(
+        lookups,
+        preferred && isFailed(preferred) ? policy.yieldId : null
+      ),
+    }),
+    kept: unlisted(policy, kept, items),
+  };
 };

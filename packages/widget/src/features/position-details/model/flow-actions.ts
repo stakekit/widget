@@ -20,7 +20,10 @@ import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts
 import { getYieldActionArg } from "../../../domain/earn/yield.ts";
 import { toBaseUnits } from "../../../domain/finance/base-units.ts";
 import { truncateToTokenDecimals } from "../../../domain/finance/exact.ts";
-import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import type {
+  TokenAddress,
+  WalletAddress,
+} from "../../../domain/identity/identifiers.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
 
@@ -35,6 +38,8 @@ type PositionDetailsExitFacts = Readonly<{
   readonly additionalAddresses: AdditionalAddresses | null;
   readonly address: WalletAddress;
   readonly amount: BigNumber;
+  /** The staked token the exit takes, for a yield that has it named. */
+  readonly inputToken: TokenAddress | null;
   readonly integration: EarnYieldWithProvider;
   readonly receiveToken: ExitReceiveToken | null;
   readonly stakedOrLiquidBalances: ReadonlyArray<EarnBalance>;
@@ -47,6 +52,12 @@ const preparePositionDetailsExitAction = (facts: PositionDetailsExitFacts) => {
   if (
     getYieldActionArg(facts.integration, "exit", "outputToken")?.required &&
     !outputToken
+  ) {
+    return null;
+  }
+  if (
+    getYieldActionArg(facts.integration, "exit", "inputToken")?.required &&
+    !facts.inputToken
   ) {
     return null;
   }
@@ -179,6 +190,7 @@ const preparePositionDetailsExitAction = (facts: PositionDetailsExitFacts) => {
           facts.amount,
           facts.token.decimals
         ).toFixed(),
+        ...(facts.inputToken ? { inputToken: facts.inputToken } : {}),
         ...(outputToken ? { outputToken } : {}),
         ...(facts.useMaxAmount ? { useMaxAmount: true } : {}),
         ...confidentialArguments,

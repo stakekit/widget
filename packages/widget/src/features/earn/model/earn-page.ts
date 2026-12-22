@@ -178,6 +178,7 @@ export const earnEntry = ({
       loading.balance ||
       loading.yields ||
       loading.ownYields ||
+      loading.validators ||
       awaitingNetwork
     ) {
       return "Refreshing";

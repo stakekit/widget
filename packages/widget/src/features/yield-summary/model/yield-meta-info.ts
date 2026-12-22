@@ -8,7 +8,6 @@ import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts
 import {
   getExtendedYieldType,
   getYieldRewardTokens,
-  getYieldWarmupPeriod,
   hasYieldFeeConfigurationEnabled,
   isEthenaUsdeStaking,
 } from "../../../domain/earn/yield.ts";
@@ -66,11 +65,13 @@ type MetaFacts = Readonly<{
   readonly manualClaiming: boolean;
   readonly now: DateTime.Utc | null;
   readonly providerName: string;
-  readonly rewardSchedule: EarnYieldWithProvider["mechanics"]["rewardSchedule"];
+  /** How often rewards arrive, named to follow "each": "day". */
+  readonly rewardSchedule: string;
   readonly rewardTokens: string;
   readonly stakeToken: string;
   readonly t: TFunction;
-  readonly warmupDays: number;
+  /** How long before a deposit earns, such as "6 hours"; null when at once. */
+  readonly warmup: string | null;
   readonly yieldDto: EarnYieldWithProvider;
 }>;
 
@@ -110,13 +111,13 @@ const getStakingNotes = ({
   manualClaiming,
   rewardSchedule,
   t,
-  warmupDays,
+  warmup,
 }: MetaFacts): TypeNotes => ({
   description: null,
   earnPeriod:
-    warmupDays > 0
-      ? t("details.native_staking.earn_after_warmup", { count: warmupDays })
-      : null,
+    warmup === null
+      ? null
+      : t("details.native_staking.earn_after_warmup", { duration: warmup }),
   earnRewards: manualClaiming
     ? t("details.native_staking.earn_rewards_manual", { rewardSchedule })
     : t("details.native_staking.earn_rewards_auto", { rewardSchedule }),
@@ -153,13 +154,13 @@ const getLendDescription = ({
 };
 
 const getLendingNotes = (facts: MetaFacts): TypeNotes => {
-  const { manualClaiming, rewardSchedule, t, warmupDays } = facts;
+  const { manualClaiming, rewardSchedule, t, warmup } = facts;
   return {
     description: getLendDescription(facts),
     earnPeriod:
-      warmupDays > 0
-        ? t("details.lend.earn_after_warmup", { count: warmupDays })
-        : null,
+      warmup === null
+        ? null
+        : t("details.lend.earn_after_warmup", { duration: warmup }),
     earnRewards: manualClaiming
       ? t("details.lend.earn_interest_manual", { rewardSchedule })
       : t("details.lend.earn_interest_auto", { rewardSchedule }),
@@ -205,16 +206,16 @@ const nextBatchCopyOptions = (
 
 // Confidential vaults settle deposits and private withdrawals in batches.
 const getVaultEarnPeriod = (facts: MetaFacts) => {
-  const { confidential, t, warmupDays } = facts;
+  const { confidential, t, warmup } = facts;
   if (confidential) {
     return t(
       "details.vault.earn_after_batch",
       nextBatchCopyOptions(facts, "subscription")
     );
   }
-  return warmupDays > 0
-    ? t("details.vault.earn_after_warmup", { count: warmupDays })
-    : null;
+  return warmup === null
+    ? null
+    : t("details.vault.earn_after_warmup", { duration: warmup });
 };
 
 /** The current exit status wins over a normal schedule or cooldown. */
@@ -259,16 +260,16 @@ const getRestakingNotes = (facts: MetaFacts): TypeNotes => {
     rewardTokens,
     stakeToken,
     t,
-    warmupDays,
+    warmup,
   } = facts;
   return {
     description: hasReceivedToken
       ? t("details.restake.description", { stakeToken, rewardTokens })
       : t("details.restake.description_without_receipt", { stakeToken }),
     earnPeriod:
-      warmupDays > 0
-        ? t("details.restake.earn_after_warmup", { count: warmupDays })
-        : null,
+      warmup === null
+        ? null
+        : t("details.restake.earn_after_warmup", { duration: warmup }),
     earnRewards: manualClaiming
       ? t("details.restake.earn_rewards_manual", { rewardSchedule })
       : t("details.restake.earn_rewards_auto", { rewardSchedule }),
@@ -316,7 +317,6 @@ export const getYieldMetaInfo = ({
   readonly validators: ReadonlyArray<YieldMetaValidator>;
   readonly yieldDto: EarnYieldWithProvider;
 }): YieldMetaInfo => {
-  const rewardSchedule = yieldDto.mechanics.rewardSchedule;
   const stakeToken = token.symbol;
 
   const rewardTokens = getYieldRewardTokens(yieldDto)
@@ -330,11 +330,13 @@ export const getYieldMetaInfo = ({
     manualClaiming: yieldDto.mechanics.rewardClaiming === "manual",
     now,
     providerName: getProviderName({ t, validators, yieldDto }),
-    rewardSchedule,
+    rewardSchedule: t(
+      `earn_details.reward_schedules.${yieldDto.mechanics.rewardSchedule}`
+    ),
     rewardTokens,
     stakeToken,
     t,
-    warmupDays: getYieldWarmupPeriod(yieldDto)?.days ?? 0,
+    warmup: formatYieldWait(yieldDto.mechanics.warmupPeriod?.seconds, t),
     yieldDto,
   };
   const notes = getTypeNotes(facts);

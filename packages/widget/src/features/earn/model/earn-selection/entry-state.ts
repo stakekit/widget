@@ -1,5 +1,6 @@
 import { Equal } from "effect";
 
+import type { YieldSort } from "../../../../domain/earn/yield-sort.ts";
 import type { WalletScopeOwnerKey } from "../../../../domain/wallet/wallet-scope.ts";
 import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope.ts";
 import type { InitParams } from "../../../../services/config/init-params.ts";
@@ -13,6 +14,8 @@ export type EarnEntryState = EarnEntryValues &
   Readonly<{
     owner: WalletScopeOwnerKey | null;
     categoryGrouping: boolean;
+    /** The order the yields list in, whatever is chosen and whoever is connected. */
+    sort: YieldSort;
     /** Whether the wallet has settled once, which is when the seed is captured. */
     initialized: boolean;
     /** The init params the selection starts from, until the user makes it their own. */
@@ -92,6 +95,7 @@ export const reconcileEarnEntryOwner = (
     return {
       owner,
       categoryGrouping,
+      sort: previous?.sort ?? "recommended",
       initialized: settled,
       seed,
       chosen: null,

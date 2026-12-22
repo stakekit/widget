@@ -6,6 +6,7 @@ import {
   type ValidatorPolicy,
   type ValidatorsConfig,
 } from "../../../domain/earn/validator-policy.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
@@ -41,7 +42,9 @@ export class RetryValidatorReads extends Command.Service<RetryValidatorReads>()(
 }
 
 /** Earn needs all preferred validators before it chooses an initial one. A
- * position can instead page through the whole directory in its given order. */
+ * position can instead page through the whole directory in its given order.
+ * Neither list outlives its yield: another yield's validator may not stake
+ * there. A search keeps its last matches while the next one runs. */
 const pickerQueries = <Current>(
   policyOf: (current: Current) => ValidatorPolicy | undefined,
   searchOf: (current: Current) => string,
@@ -49,6 +52,7 @@ const pickerQueries = <Current>(
 ) => ({
   preferred: {
     query: PreferredValidators,
+    dropPrevious: true,
     args: (current: Current) => {
       const policy = policyOf(current);
       if (!policy || policy.listing.fromDirectory === "none") return undefined;
@@ -60,6 +64,7 @@ const pickerQueries = <Current>(
   },
   directory: {
     query: Validators,
+    dropPrevious: true,
     args: (current: Current) => {
       const policy = policyOf(current);
       return policy?.listing.fromDirectory === "all"
@@ -117,6 +122,8 @@ export const positionValidatorPicker = <Current, Message>(
     yieldDto: EarnYieldWithProvider;
     validatorsConfig: ValidatorsConfig;
     excluded: ReadonlyArray<string>;
+    /** Listed even where the directory or the policy leaves them out. */
+    kept: ReadonlyArray<EarnValidator>;
   }> | null,
   browsed: (
     current: Current
@@ -142,12 +149,15 @@ export const positionValidatorPicker = <Current, Message>(
     },
     resolve: (
       current: Current & { readonly queries: PositionValidatorQueries }
-    ) =>
-      positionValidatorChoices({
+    ) => {
+      const data = subject(current);
+      return positionValidatorChoices({
         policy: policyOf(current),
-        excluded: subject(current)?.excluded ?? [],
+        excluded: data?.excluded ?? [],
+        kept: data?.kept ?? [],
         ...browsed(current),
         queries: current.queries,
-      }),
+      });
+    },
   };
 };

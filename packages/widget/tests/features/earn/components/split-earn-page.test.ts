@@ -402,20 +402,22 @@ describe("Split Earn page validator sheet", () => {
         })
       );
 
-      it.effect(`lists only Yuma's subnets in a ${order} search`, () =>
-        Effect.gen(function* () {
-          const s = yield* foundUnder(
-            host,
-            undefined,
-            [rated("kiln", 0.09), rated("kiln-yuma", 0.05)],
-            yieldEntering("bittensor-native-staking", {
-              name: "validatorAddresses",
-              required: true,
-              isArray: true,
-            })
-          );
-          assert.deepStrictEqual(listedOptions(s), ["kiln-yuma"]);
-        })
+      it.effect.each(["bittensor-native-staking", "bittensor-subnet-staking"])(
+        `lists only Yuma's subnets in a ${order} search of %s`,
+        (id) =>
+          Effect.gen(function* () {
+            const s = yield* foundUnder(
+              host,
+              undefined,
+              [rated("kiln", 0.09), rated("kiln-yuma", 0.05)],
+              yieldEntering(id, {
+                name: "validatorAddresses",
+                required: true,
+                isArray: true,
+              })
+            );
+            assert.deepStrictEqual(listedOptions(s), ["kiln-yuma"]);
+          })
       );
     }
   });

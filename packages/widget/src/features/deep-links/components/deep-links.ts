@@ -40,6 +40,8 @@ import {
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
 import { DeepLinkCoordinator } from "../../../services/navigation/deep-link-coordinator.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
+import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
+import { WalletKey } from "../../wallet/views.ts";
 import {
   type DeepLinkTarget,
   deepLinkObservation,
@@ -114,6 +116,7 @@ const DeepLinksNoDeps = Html.component({
   slots: ["pages"],
   model: Schema.Null,
   message: DeepLinksMessage,
+  reads: { wallet: WalletKey },
   queries: {
     health: { query: WidgetHealth, args: () => ({}) },
     providers: {
@@ -131,11 +134,18 @@ const DeepLinksNoDeps = Html.component({
     },
     balances: {
       query: SingleYieldBalances,
-      args: ({ props }) => {
+      // Another account's balances never stand in for the connected one's.
+      dropPrevious: true,
+      // An action the wallet can't sign leads nowhere, as one not offered.
+      args: ({ props, reads }) => {
         const { pendingaction, yieldId } = props.link;
         return pendingaction === null ||
           yieldId === null ||
-          props.wallet === null
+          props.wallet === null ||
+          !yieldActionSupport(reads.wallet.connection).pendingAction(
+            { id: yieldId, network: props.wallet.network },
+            pendingaction
+          )
           ? undefined
           : { owner: walletScopeOwnerArgs(props.wallet), yieldId };
       },

@@ -1,8 +1,9 @@
 import { type DateTime, Effect, Predicate, Schema } from "effect";
 import { memoize } from "effect/Function";
-import { Reactivity } from "effect/reactivity";
+import { AsyncResult, Reactivity } from "effect/reactivity";
 import { Command } from "effect/ui";
 
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import type { WalletScopeOwnerKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
@@ -48,7 +49,7 @@ import {
   evaluateSelection,
   resolveCategories,
 } from "../model/earn-selection/resolution.ts";
-import { pinShownYield } from "../model/earn-selection/transitions.ts";
+import { pinShownSelection } from "../model/earn-selection/transitions.ts";
 import type {
   EarnEntry,
   YieldCatalogRead,
@@ -92,6 +93,7 @@ type Current = Readonly<{
 type ValidatorCurrent = Current & {
   readonly model: {
     readonly validatorSearch: string;
+    readonly validatorSearchYieldId: YieldId | null;
     readonly validatorsViewMore: boolean;
   };
 };
@@ -202,14 +204,15 @@ export const entryState = (current: Current): EarnEntryState =>
 /**
  * The entry the selection on screen belongs to: started over once the Earn
  * Catalog no longer offers the user's choice, without what it doesn't offer of
- * the seed, and with the yield an amount was typed for before it had loaded.
+ * the seed, and with the yield and validators an amount was typed for before
+ * they had loaded.
  */
 export const shownEntryState = (current: Current): EarnEntryState => {
   const { evaluation, state, view } = reconciliation(current);
   if (!evaluation || view.loading.wallet) return state;
   if (view.choiceLeft) return startEarnEntryOver(state);
   return evaluation.seed === state.seed
-    ? pinShownYield(state, view.selection)
+    ? pinShownSelection(state, view.selection)
     : withEarnSeed(state, evaluation.seed);
 };
 
@@ -226,16 +229,31 @@ export const tokensReady = (current: Current) => {
   );
 };
 
+/** The yield the validator search last answered for. */
+export const answeredSearchYieldId = (current: ValidatorCurrent) => {
+  const searched = current.queries.searchedValidators;
+  return searched && AsyncResult.isSuccess(searched) && !searched.waiting
+    ? (reconciliation(current).evaluation?.validators?.yieldId ?? null)
+    : current.model.validatorSearchYieldId;
+};
+
 export const validatorSheetOf = (current: ValidatorCurrent) => {
   const { view, evaluation } = reconciliation(current);
   const { configuration } = current.reads.instance;
+  const { searchedValidators } = current.queries;
+  // While it waits, a search may still hold the last yield's matches.
+  const heldForAnotherYield =
+    searchedValidators?.waiting === true &&
+    current.model.validatorSearchYieldId !== evaluation?.validators?.yieldId;
   return earnValidatorChoices({
     policy: evaluation?.validators,
     condensed: configuration.hostProfile.earnPresentation.condensed,
     search: current.model.validatorSearch,
     viewMore: current.model.validatorsViewMore,
     directory: current.queries.directoryValidators,
-    searched: current.queries.searchedValidators,
+    searched: heldForAnotherYield
+      ? AsyncResult.initial(true)
+      : searchedValidators,
     named: current.queries.namedValidators,
     items: view.resources.validators.items,
     loading: view.loading.validators,
@@ -419,6 +437,7 @@ export const selectionQueries = <Message>(onChange: () => Message) => ({
   ),
   requestedValidators: {
     query: Validators,
+    dropPrevious: true,
     args: (current: Current) => {
       const evaluation = reconciliation(current).evaluation;
       const read = evaluation?.validators;

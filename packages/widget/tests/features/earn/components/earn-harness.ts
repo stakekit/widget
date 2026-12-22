@@ -15,6 +15,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { WidgetInstanceState } from "../../../../src/app/widget-instance.ts";
 import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
+import type { YieldId } from "../../../../src/domain/identity/identifiers.ts";
 import type { Token } from "../../../../src/domain/token/token.ts";
 import type { WalletNetwork } from "../../../../src/domain/wallet/network.ts";
 import { CampaignDetailsRequest } from "../../../../src/features/campaigns/pages.ts";
@@ -106,16 +107,20 @@ type ValidatorPage = Readonly<{
 export type EarnReads = {
   /** The yields of the Earn Catalog. */
   catalog: Read<ReadonlyArray<EarnYield>>;
+  /** The tokens that list them; by default each yield's own. */
+  tokens?: typeof EarnTokenCatalog.success.Type;
   /** The wallet's token scan. */
   balances: Read<ReadonlyArray<BalanceInput>>;
-  /** The API's Preferred Validators; none by default. */
-  preferred?: ReadonlyArray<EarnValidator>;
+  /** A yield's Preferred Validators; none by default. */
+  preferred?: (yieldId: YieldId) => Read<ReadonlyArray<EarnValidator>>;
   /** The validators at the addresses the host names; none by default. */
   named?: Read<ReadonlyArray<EarnValidator>>;
-  /** A page of the validators a search finds; none by default. */
-  search?: (page: number) => Read<ValidatorPage>;
+  /** A page of the validators a yield's search finds; none by default. */
+  search?: (page: number, yieldId: YieldId) => Read<ValidatorPage>;
   /** USD prices by token symbol. */
   prices: Readonly<Record<string, number>>;
+  /** How revealing a confidential token's balance ends. */
+  reveal?: (token: Token) => Effect.Effect<"revealed" | "declined">;
 };
 
 const Shares = (wallet: WalletShare) =>
@@ -158,40 +163,55 @@ const Shares = (wallet: WalletShare) =>
     KycVerifications,
   ] as const;
 
-const Page = Component.provide(EarnPageNoDeps, [
-  RetryEarn.layer,
-  RetryValidatorReads.layer,
-  ConfidentialEntryBalance.toLayer(
-    Effect.succeed(() => Effect.die("no confidential balance"))
-  ),
-]);
+const AppMessage = UiSchema.TaggedEnum({ Reopened: {} });
 
-const App = (arrangement: "stacked" | "split") =>
-  Html.component({
+const App = (arrangement: "stacked" | "split", reads: EarnReads) => {
+  const Page = Component.provide(EarnPageNoDeps, [
+    RetryEarn.layer,
+    RetryValidatorReads.layer,
+    ConfidentialEntryBalance.toLayer(
+      Effect.succeed(
+        ({ token }) =>
+          reads.reveal?.(token) ?? Effect.die("no confidential balance")
+      )
+    ),
+  ]);
+  return Html.component({
     name: "App",
-    model: Schema.Null,
-    message: UiSchema.TaggedEnum({ Never: {} }),
+    model: Schema.Struct({ visit: Schema.Number }),
+    message: AppMessage,
   }).make({
-    init: () => null,
-    update: ($) => $.model,
-    view: (h) =>
+    init: () => ({ visit: 0 }),
+    update: ($) => ({ visit: $.model.visit + 1 }),
+    view: (h, { visit }) =>
       EarnEntry(h, {
         key: "earn-entry",
         view: () =>
           CampaignDetailsRequest(h, {
             key: "campaign-details",
             view: () =>
-              Page(h, { key: "earn", props: { arrangement, category: null } }),
+              h.div(
+                h.button
+                  .on("click", AppMessage.Reopened())
+                  .children("Leave Earn and return"),
+                Page(h, {
+                  key: `earn:${visit}`,
+                  props: { arrangement, category: null },
+                })
+              ),
           }),
       }),
   });
+};
 
 const answering = <A>(value: A) => Effect.succeed(() => Effect.succeed(value));
 
 const queriesOf = (reads: EarnReads) =>
   Layer.mergeAll(
     EarnTokenCatalog.toLayer(
-      Effect.succeed(() => Effect.map(reads.catalog, catalogOf))
+      Effect.succeed(() =>
+        Effect.map(reads.catalog, (yields) => reads.tokens ?? catalogOf(yields))
+      )
     ),
     EarnTokenOffers.toLayer(answering([])),
     YieldDirectory.toLayer(
@@ -214,15 +234,17 @@ const queriesOf = (reads: EarnReads) =>
     YieldProviders.toLayer(answering(new Map())),
     ProjectCampaigns.toLayer(answering([])),
     PreferredValidators.toLayer(
-      Effect.sync(() => () => Effect.succeed(reads.preferred ?? []))
+      Effect.succeed(({ yieldId }) =>
+        Effect.suspend(() => reads.preferred?.(yieldId) ?? Effect.succeed([]))
+      )
     ),
     Validators.toLayer(
-      Effect.succeed(({ search }, cursor) => {
+      Effect.succeed(({ search, yieldId }, cursor) => {
         if (search === null || reads.search === undefined) {
           return Effect.succeed({ items: [], next: null });
         }
         const page = Option.getOrNull(cursor)?.name ?? 0;
-        return Effect.map(reads.search(page), ({ items, more }) => ({
+        return Effect.map(reads.search(page, yieldId), ({ items, more }) => ({
           items,
           next: more ? { list: null, name: page + 1, address: null } : null,
         }));
@@ -292,7 +314,7 @@ export const earnPlay = <A, E, R>(
         leaveGuarded: Stream.make(false),
       })
     );
-    return yield* openPage(arrangement, host, wallet).pipe(
+    return yield* openPage(App(arrangement, reads), host, wallet).pipe(
       Effect.flatMap((play) => body({ play, selected })),
       Effect.provide(
         Layer.mergeAll(
@@ -316,7 +338,7 @@ export const earnPlay = <A, E, R>(
   }).pipe(Effect.scoped);
 
 const openPage = Effect.fn("openPage")(function* (
-  arrangement: "stacked" | "split",
+  app: ReturnType<typeof App>,
   host: Omit<HostInput, "apiKey">,
   wallet: WalletShare
 ) {
@@ -324,7 +346,7 @@ const openPage = Effect.fn("openPage")(function* (
   const translator = standaloneTranslator();
   return yield* HtmlPlay.make(
     Component.provide(
-      Component.provide(App(arrangement), [
+      Component.provide(app, [
         { provider: WidgetInstanceState, props: () => ({ seed, translator }) },
         ...Shares(wallet),
         DisplayPreferences,

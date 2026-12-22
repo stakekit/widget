@@ -192,7 +192,11 @@ const ProviderDetails = <M>(
     stakeType,
     badges: [
       provider.preferred === true &&
-        Icon(h, { name: "PreferredIcon", size: "sm" }),
+        Icon(h, {
+          name: "PreferredIcon",
+          size: "sm",
+          label: t("details.validators_preferred"),
+        }),
       inactive &&
         Badge(h, {
           tone: "warning",

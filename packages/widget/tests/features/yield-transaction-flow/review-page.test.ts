@@ -1,12 +1,19 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 import { Component } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
+import {
+  addressOnlyValidator,
+  EarnValidator,
+} from "../../../src/domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../src/domain/earn/yield-schema.ts";
 import { exactDecimal } from "../../../src/domain/finance/exact.ts";
 import { Prices } from "../../../src/domain/finance/prices.ts";
-import { ActionId } from "../../../src/domain/identity/identifiers.ts";
+import {
+  ActionId,
+  ValidatorAddress,
+} from "../../../src/domain/identity/identifiers.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
 import { PlanReviewConversion } from "../../../src/features/yield-transaction-flow/components/confidential-handoff.ts";
@@ -17,13 +24,19 @@ import {
   ReviewMessage,
   ReviewPage,
 } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
-import { confidentialPreparationOf } from "../../../src/features/yield-transaction-flow/model/review.ts";
+import {
+  confidentialPreparationOf,
+  type YieldFlowIntake,
+} from "../../../src/features/yield-transaction-flow/model/review.ts";
+import { validatorsAtAddressesArgs } from "../../../src/queries/validator-directory/validator-directory.ts";
 import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import { yieldApiValidatorFixture } from "../../fixtures/index.ts";
 import { instanceShare } from "../../support/instance-share.ts";
 import { unreachable } from "../../support/queries.ts";
 import {
   claimFlow,
   enterFlow,
+  enterIntake,
   exitFlow,
   owner,
   previewedAction,
@@ -32,6 +45,7 @@ import {
   vault,
   vaultAction,
   vaultEnterFlow,
+  vaultExitFlow,
 } from "./fixtures.ts";
 
 const previewSubscription = 'preview:"allowed"';
@@ -366,6 +380,152 @@ describe("Yield Review", () => {
   );
 });
 
+describe("the validators that run the action", () => {
+  const figment = ValidatorAddress.make("figment-address");
+  const everstake = ValidatorAddress.make("everstake-address");
+  const listed = (
+    address: ValidatorAddress,
+    name: string,
+    subnetId?: number
+  ): EarnValidator =>
+    Schema.decodeSync(EarnValidator)({
+      ...yieldApiValidatorFixture({ address, name }),
+      ...(subnetId === undefined ? {} : { subnet: { id: subnetId } }),
+    });
+
+  const staking = (subnetId?: number): YieldFlowIntake => {
+    const intake = enterIntake();
+    return {
+      _tag: "Enter",
+      intake: {
+        ...intake,
+        request: {
+          ...intake.request,
+          arguments: {
+            amount: "1",
+            validatorAddress: figment,
+            ...(subnetId === undefined ? {} : { subnetId }),
+          },
+        },
+      },
+    };
+  };
+  const exiting = (): YieldFlowIntake => {
+    const flow = exitFlow();
+    return {
+      ...flow,
+      intake: { ...flow.intake, validatorAddresses: [figment] },
+    };
+  };
+  const redelegating = (): YieldFlowIntake => {
+    const flow = claimFlow();
+    return {
+      ...flow,
+      intake: {
+        ...flow.intake,
+        request: { ...flow.intake.request, action: "RESTAKE" },
+        validatorAddresses: [figment],
+        redelegatesTo: [everstake],
+      },
+    };
+  };
+
+  /** `flow`'s Review, previewed, its validators at `addresses` still read. */
+  const previewedReview = (
+    flow: YieldFlowIntake,
+    addresses: ReadonlyArray<ValidatorAddress> = [figment]
+  ) =>
+    Effect.gen(function* () {
+      const [lookup] = validatorsAtAddressesArgs({
+        addresses,
+        status: null,
+        yieldId: stake.id,
+      });
+      const s = yield* Story.make(ReviewPage, { flow, owner, ledger });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .loaded("opportunity", stake)
+        .loaded("providers", new Map())
+        .loaded("prices", prices)
+        .keepPending("validators");
+      if (flow._tag === "Enter") s.loaded("campaigns", []);
+      s.send(ReviewMessage.AllowedPreview()).resolve(PreviewYieldAction, {
+        _tag: "Previewed",
+        action,
+        previewedAt,
+      });
+      s.loaded("gasBalances", []);
+      return { s, lookup: lookup! };
+    });
+  const confirmedWith = (validators: ReadonlyArray<EarnValidator>) =>
+    ReviewEvents.Confirmed({
+      action,
+      previewedAt,
+      preparation: null,
+      subject: { ...subject, validators, prices },
+    });
+
+  it.effect(
+    "waits for their first read, then names one the directory doesn't list by its address",
+    () =>
+      Effect.gen(function* () {
+        const { s, lookup } = yield* previewedReview(staking());
+        s.send(ReviewMessage.PressedConfirm()).expectNone();
+
+        s.loaded("validators", lookup, [])
+          .send(ReviewMessage.PressedConfirm())
+          .resolve(CheckPreviewExpiry, false)
+          .emitted(confirmedWith([addressOnlyValidator(figment)]));
+      })
+  );
+
+  it.effect("goes on by address when they can't be read", () =>
+    Effect.gen(function* () {
+      const { s, lookup } = yield* previewedReview(staking());
+      s.loadFailed("validators", lookup, unreachable("validators"))
+        .send(ReviewMessage.PressedConfirm())
+        .resolve(CheckPreviewExpiry, false)
+        .emitted(confirmedWith([addressOnlyValidator(figment)]));
+    })
+  );
+
+  it.effect("names a validator in the subnet staked in, not its others", () =>
+    Effect.gen(function* () {
+      const { s, lookup } = yield* previewedReview(staking(64));
+      const [first, chosen] = [1, 64].map((id) => listed(figment, "Tao", id));
+      s.loaded("validators", lookup, [first!, chosen!])
+        .send(ReviewMessage.PressedConfirm())
+        .resolve(CheckPreviewExpiry, false)
+        .emitted(confirmedWith([chosen!]));
+    })
+  );
+
+  it.effect("names the ones an exit leaves when its command names none", () =>
+    Effect.gen(function* () {
+      const { s, lookup } = yield* previewedReview(exiting());
+      const validator = listed(figment, "Figment");
+      s.loaded("validators", lookup, [validator])
+        .send(ReviewMessage.PressedConfirm())
+        .resolve(CheckPreviewExpiry, false)
+        .emitted(confirmedWith([validator]))
+        .resolve(TrackEvent, Component.noop);
+    })
+  );
+
+  it.effect("names the one a Redelegation leaves, not the one it joins", () =>
+    Effect.gen(function* () {
+      const { s, lookup } = yield* previewedReview(redelegating(), [
+        figment,
+        everstake,
+      ]);
+      const leaves = listed(figment, "Figment");
+      s.loaded("validators", lookup, [listed(everstake, "Everstake"), leaves])
+        .send(ReviewMessage.PressedConfirm())
+        .resolve(CheckPreviewExpiry, false)
+        .emitted(confirmedWith([leaves]));
+    })
+  );
+});
+
 describe("confidential vault Review", () => {
   /** A deposit of USDC into the vault, with its yield and reads loaded. */
   const depositReview = Effect.gen(function* () {
@@ -407,6 +567,47 @@ describe("confidential vault Review", () => {
         gas: "0.002",
       });
       s.loaded("gasBalances", []);
+    })
+  );
+
+  it.effect("keeps an exit's amount out of its tracking", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ReviewPage, {
+        flow: vaultExitFlow(),
+        owner,
+        ledger,
+      });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .loaded("opportunity", vault)
+        .loaded("providers", new Map())
+        .loaded("prices", prices);
+      s.send(ReviewMessage.AllowedPreview())
+        .resolve(PreviewYieldAction, {
+          _tag: "Previewed",
+          action: vaultAction,
+          previewedAt,
+        })
+        .resolve(PlanReviewConversion, { pending: [], gas: "0" });
+      s.loaded("gasBalances", []);
+
+      s.send(ReviewMessage.PressedConfirm())
+        .resolve(CheckPreviewExpiry, false)
+        .expectExact(
+          TrackEvent.make({
+            detail: {
+              event: "Unstake clicked",
+              properties: { yieldId: vault.id },
+            },
+          })
+        );
+      s.emitted(
+        ReviewEvents.Confirmed({
+          action: vaultAction,
+          previewedAt,
+          preparation: confidentialPreparationOf(vaultExitFlow(), vault),
+          subject: { ...subject, yieldDto: vault, prices },
+        })
+      ).resolve(TrackEvent, Component.noop);
     })
   );
 

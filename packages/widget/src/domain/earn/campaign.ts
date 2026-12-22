@@ -56,6 +56,17 @@ export const YieldCampaign = Schema.Struct({
     field: "rewardMode",
   }),
   rewardRate: TolerantNullOr(CampaignRate, { operation, field: "rewardRate" }),
+  // The most the campaign's rate may reach, alone ("incentive") or with the
+  // yield's own rate ("combined"). An unread mode caps nothing.
+  apyCeiling: Schema.optionalKey(
+    TolerantNullOr(NonNegativeExactDecimal, { operation, field: "apyCeiling" })
+  ),
+  apyCeilingMode: Schema.optionalKey(
+    TolerantNullOr(Schema.Literals(["incentive", "combined"]), {
+      operation,
+      field: "apyCeilingMode",
+    })
+  ),
   rewardToken: Token,
   qualificationConfig: TolerantNullOr(CampaignQualification, {
     operation,

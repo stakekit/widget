@@ -207,7 +207,8 @@ const completed = (state: TransactionExecution) => state.phase === "completed";
 
 const signedIds =
   (signed: Array<string>) => (input: WalletSignTransactionInput) =>
-    Effect.sync(() => signed.push(input.txMeta.txId)).pipe(
+    // A Direct Transaction's ID follows its Flow Session's.
+    Effect.sync(() => signed.push(input.txMeta.txId.replace(/^.*:/, ""))).pipe(
       Effect.as(signedPayload)
     );
 

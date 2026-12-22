@@ -11,6 +11,7 @@ import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { resourceInvalidationKeys } from "../../../../src/services/resource-invalidation.ts";
 import type { Chain } from "../../../../src/services/wallet/wallet-descriptors.ts";
 import {
+  confidentialYieldFixture,
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
@@ -41,6 +42,48 @@ const loaded = (): EarnReads => ({
   catalog: Effect.succeed([stake]),
   balances: Effect.succeed([{ token: stake.token, amount: "10" }]),
   prices: { ETH: 2000 },
+});
+
+/** A yield whose enter amount always takes the whole balance. */
+const wholeBalance = () => {
+  const { mechanics } = yieldApiYieldDtoFixture();
+  return yieldApiYieldFixture({
+    mechanics: {
+      ...mechanics,
+      arguments: {
+        enter: {
+          fields: [
+            {
+              name: "amount",
+              type: "string",
+              label: "Amount",
+              required: true,
+              minimum: "-1",
+              maximum: "-1",
+            },
+          ],
+        },
+        exit: { fields: [] },
+      },
+    },
+  });
+};
+
+describe("The amount of a yield that takes the whole balance", () => {
+  it.effect("shows the balance and can't be changed", () =>
+    earnPlay(
+      { ...loaded(), catalog: Effect.succeed([wholeBalance()]) },
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(amountInput).toHaveValue("10");
+          yield* play.expect(amountInput).toBeDisabled();
+          yield* play
+            .expect(Locator.inside(amountSection, button("Max")))
+            .toBeAbsent();
+          yield* play.expect(enabledButton("Stake")).toExist();
+        })
+    )
+  );
 });
 
 describe("The value of an amount", () => {
@@ -132,39 +175,15 @@ describe("A wallet balance that can't be read", () => {
     );
   });
 
-  it.effect(
-    "states no amount or value for a yield that takes all of it",
-    () => {
-      const { mechanics } = yieldApiYieldDtoFixture();
-      const whole = yieldApiYieldFixture({
-        mechanics: {
-          ...mechanics,
-          arguments: {
-            enter: {
-              fields: [
-                {
-                  name: "amount",
-                  type: "string",
-                  label: "Amount",
-                  required: true,
-                  minimum: "-1",
-                  maximum: "-1",
-                },
-              ],
-            },
-            exit: { fields: [] },
-          },
-        },
-      });
-      return earnPlay(
-        { ...failing(), catalog: Effect.succeed([whole]) },
-        ({ play }) =>
-          Effect.gen(function* () {
-            yield* play.expect(amountInput).toHaveValue("");
-            yield* play.expect(amountSection).toHaveText(/^[^$]*$/);
-          })
-      );
-    }
+  it.effect("states no amount or value for a yield that takes all of it", () =>
+    earnPlay(
+      { ...failing(), catalog: Effect.succeed([wholeBalance()]) },
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(amountInput).toHaveValue("");
+          yield* play.expect(amountSection).toHaveText(/^[^$]*$/);
+        })
+    )
   );
 
   it.effect("doesn't stop a visitor without a wallet", () =>
@@ -436,7 +455,7 @@ describe("A validator search under a Validator Policy", () => {
   const reads = (last: ReadonlyArray<EarnValidator>): EarnReads => ({
     ...loaded(),
     catalog: Effect.succeed([validatorYield]),
-    preferred: [validator("chosen", true)],
+    preferred: () => Effect.succeed([validator("chosen", true)]),
     search: (page) =>
       Effect.succeed(
         page < 2
@@ -478,8 +497,11 @@ describe("A validator search under a Validator Policy", () => {
     const last = Deferred.makeUnsafe<void>();
     api.search = (page) =>
       page < 2
-        ? search!(page)
-        : Effect.andThen(Deferred.await(last), search!(page));
+        ? search!(page, validatorYield.id)
+        : Effect.andThen(
+            Deferred.await(last),
+            search!(page, validatorYield.id)
+          );
     return earnPlay(
       api,
       ({ play }) =>
@@ -504,7 +526,9 @@ describe("A validator search under a Validator Policy", () => {
       const api = reads([validator("kiln-2")]);
       const { search } = api;
       api.search = (page) =>
-        page < failing ? search!(page) : Effect.fail(unreachable("validators"));
+        page < failing
+          ? search!(page, validatorYield.id)
+          : Effect.fail(unreachable("validators"));
       return earnPlay(
         api,
         ({ play }) =>
@@ -564,8 +588,11 @@ describe("A validator search under a Validator Policy", () => {
     const second = Deferred.makeUnsafe<void>();
     api.search = (page) =>
       page === 1
-        ? Effect.andThen(Deferred.await(second), search!(page))
-        : search!(page);
+        ? Effect.andThen(
+            Deferred.await(second),
+            search!(page, validatorYield.id)
+          )
+        : search!(page, validatorYield.id);
     return earnPlay(
       api,
       ({ play }) =>
@@ -579,6 +606,238 @@ describe("A validator search under a Validator Policy", () => {
           yield* play.expect(Locator.testId("kiln-2")).toExist();
         }),
       placement
+    );
+  });
+});
+
+it.effect("A sheet opens again with every yield listed", () => {
+  const named = (id: string, name: string) => {
+    const fixture = yieldApiYieldFixture({ id });
+    return { ...fixture, metadata: { ...fixture.metadata, name } };
+  };
+  return earnPlay(
+    {
+      ...loaded(),
+      catalog: Effect.succeed([
+        named("ethereum-eth-pool", "Lido pool"),
+        named("ethereum-eth-vault", "Morpho vault"),
+      ]),
+    },
+    ({ play }) =>
+      Effect.gen(function* () {
+        const listed = HtmlLocator.role("option", { name: /Morpho vault/ });
+        const others = HtmlLocator.role("option", { name: /Lido pool/ });
+        yield* play.click(Locator.testId("select-opportunity"));
+        yield* play.expect(others).toExist();
+        yield* play.type(
+          HtmlLocator.role("combobox", { name: "Search" }),
+          "morpho"
+        );
+        yield* play.expect(others).toBeAbsent();
+        yield* play.click(listed);
+
+        yield* play.click(Locator.testId("select-opportunity"));
+        yield* play.expect(others).toExist();
+      })
+  );
+});
+
+it.effect("The yields keep their chosen order when Earn opens again", () => {
+  const yieldOf = (id: string, name: string, total: number) => {
+    const fixture = yieldApiYieldFixture({
+      id,
+      rewardRate: { components: [], rateType: "APY", total },
+    });
+    return { ...fixture, metadata: { ...fixture.metadata, name } };
+  };
+  return earnPlay(
+    {
+      ...loaded(),
+      catalog: Effect.succeed([
+        yieldOf("ethereum-eth-low", "Low rate", 0.02),
+        yieldOf("ethereum-eth-high", "High rate", 0.08),
+      ]),
+    },
+    ({ play }) =>
+      Effect.gen(function* () {
+        const sortedBy = (order: string) =>
+          HtmlLocator.role("combobox", { name: `Sort yields: ${order}` });
+        yield* play.click(Locator.testId("select-opportunity"));
+        yield* play.click(sortedBy("Recommended"));
+        yield* play.click(HtmlLocator.role("option", { name: "Highest rate" }));
+        yield* play.click(button("Leave Earn and return"));
+
+        yield* play.click(Locator.testId("select-opportunity"));
+        yield* play.expect(sortedBy("Highest rate")).toExist();
+      })
+  );
+});
+
+it.effect(
+  "A confidential token's declined reveal says nothing of another token",
+  () => {
+    const first = confidentialYieldFixture();
+    const cUsdc = first.inputTokens[0]!;
+    const address = "0x7777777777777777777777777777777777777778";
+    const { enter = [], exit = [] } = first.executionContracts ?? {};
+    const second = confidentialYieldFixture({
+      id: "ethereum-sepolia-usdt-zama-confidential-vault",
+      inputTokens: [
+        {
+          ...yieldApiYieldDtoFixture().token,
+          address,
+          decimals: 6,
+          name: "Confidential USDT",
+          network: "ethereum-sepolia",
+          symbol: "cUSDT",
+        },
+      ],
+      executionContracts: {
+        enter: [address, ...enter.slice(1)],
+        exit: [...exit],
+      },
+    });
+    const connection = {
+      ...connectedWallet(),
+      network: "ethereum-sepolia",
+    } as const;
+    return earnPlay(
+      {
+        ...loaded(),
+        catalog: Effect.succeed([first, second]),
+        tokens: [
+          { token: cUsdc, availableYields: [first.id] },
+          { token: second.inputTokens[0]!, availableYields: [second.id] },
+        ],
+        balances: Effect.succeed([]),
+        reveal: () => Effect.succeed("declined"),
+      },
+      ({ play }) =>
+        Effect.gen(function* () {
+          const choose = Effect.fnUntraced(function* (symbol: string) {
+            yield* play.click(Locator.testId("select-token"));
+            yield* play.click(
+              HtmlLocator.role("option", { name: new RegExp(`^${symbol}`) })
+            );
+          });
+          yield* choose("cUSDC");
+          yield* play.click(button("Reveal"));
+          yield* play.expect(enabledButton("Retry")).toExist();
+
+          yield* choose("cUSDT");
+          yield* play.expect(enabledButton("Reveal")).toExist();
+          yield* choose("cUSDC");
+          yield* play.expect(enabledButton("Retry")).toExist();
+        }),
+      { wallet: walletShare(connection) }
+    );
+  }
+);
+
+describe("The validators of a newly chosen yield", () => {
+  const validator = (address: string) =>
+    decodeValidator({ address, name: address, preferred: true });
+  const { mechanics } = yieldApiYieldDtoFixture();
+  const validatorYield = (id: string, name: string) => {
+    const fixture = yieldApiYieldFixture({
+      id,
+      mechanics: {
+        ...mechanics,
+        requiresValidatorSelection: true,
+        arguments: {
+          enter: {
+            fields: [
+              {
+                name: "validatorAddress",
+                type: "string",
+                label: "Validator",
+                required: true,
+              },
+            ],
+          },
+          exit: { fields: [] },
+        },
+      },
+    });
+    return { ...fixture, metadata: { ...fixture.metadata, name } };
+  };
+  const first = validatorYield("ethereum-eth-first", "First pool");
+  const second = validatorYield("ethereum-eth-second", "Second pool");
+  const firstOnly = Locator.text("first-only");
+  const searchInput = HtmlLocator.role("combobox", {
+    name: "Search for validators by address or name",
+  });
+  const waitingButton = Locator.and(
+    HtmlLocator.role("button"),
+    Locator.attr("aria-busy", "true")
+  );
+  /** Each yield has its own validator; the second's load once `answered`. */
+  const reads = (answered: Deferred.Deferred<void>): EarnReads => {
+    const own = <A>(yieldId: string, ofFirst: A, ofSecond: A) =>
+      yieldId === first.id
+        ? Effect.succeed(ofFirst)
+        : Effect.as(Deferred.await(answered), ofSecond);
+    return {
+      ...loaded(),
+      catalog: Effect.succeed([first, second]),
+      preferred: (yieldId) =>
+        own(yieldId, [validator("first-only")], [validator("second-only")]),
+      search: (_, yieldId) =>
+        own(
+          yieldId,
+          { items: [validator("first-found")], more: false },
+          { items: [validator("second-found")], more: false }
+        ),
+    };
+  };
+  const chooseSecond = Effect.fnUntraced(function* (play: EarnPlay) {
+    yield* play.click(Locator.testId("select-opportunity"));
+    yield* play.click(HtmlLocator.role("option", { name: /Second pool/ }));
+  });
+
+  it.effect("hold the button until they load", () => {
+    const answered = Deferred.makeUnsafe<void>();
+    return earnPlay(reads(answered), ({ play }) =>
+      Effect.gen(function* () {
+        yield* play.expect(firstOnly).toExist();
+        yield* chooseSecond(play);
+        yield* play.type(amountInput, "1.5");
+        yield* play.expect(firstOnly).toBeAbsent();
+        yield* play.expect(waitingButton).toExist();
+
+        yield* Deferred.succeed(answered, undefined);
+        yield* play.expect(Locator.text("second-only")).toExist();
+        yield* play.expect(waitingButton).toBeAbsent();
+        yield* play.expect(enabledButton("Stake")).toExist();
+      })
+    );
+  });
+
+  it.effect("are the only ones a search lists, without a flash", () => {
+    const answered = Deferred.makeUnsafe<void>();
+    return earnPlay(reads(answered), ({ play }) =>
+      Effect.gen(function* () {
+        const search = Effect.fnUntraced(function* (text: string) {
+          yield* play.type(searchInput, text);
+          yield* TestClock.adjust("1 second");
+        });
+        yield* play.click(button("Change"));
+        yield* search("found");
+        yield* play.expect(Locator.testId("first-found")).toExist();
+        // The last matches stay while the next search of the yield runs.
+        yield* play.type(searchInput, "foun");
+        yield* play.expect(Locator.testId("first-found")).toExist();
+        yield* play.click(button("Close"));
+
+        yield* chooseSecond(play);
+        yield* play.click(button("Change"));
+        yield* search("found");
+        yield* play.expect(Locator.testId("first-found")).toBeAbsent();
+
+        yield* Deferred.succeed(answered, undefined);
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(Locator.testId("second-found")).toExist();
+      })
     );
   });
 });

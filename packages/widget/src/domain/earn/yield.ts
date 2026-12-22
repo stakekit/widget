@@ -13,6 +13,7 @@ import type { Network } from "../network/network.ts";
 import {
   equalTokens,
   type HostTokenKey,
+  sameTokenContract,
   type Token,
   tokenString,
 } from "../token/token.ts";
@@ -123,12 +124,6 @@ export const getYieldCategory = (
   return null;
 };
 
-const secondsToDays = (seconds: number | undefined) => {
-  if (seconds === undefined) return undefined;
-
-  return { days: Math.round(seconds / 86400) };
-};
-
 export const getYieldActionArg = <Name extends YieldArgumentName>(
   yieldDto: EarnYieldWithProvider,
   type: YieldActionType,
@@ -188,9 +183,6 @@ export const hasYieldFeeConfigurationEnabled = (
   yieldDto: EarnYieldWithProvider
 ) => Object.values(yieldDto.mechanics.fee ?? {}).some((fee) => fee != null);
 
-export const getYieldWarmupPeriod = (yieldDto: EarnYieldWithProvider) =>
-  secondsToDays(yieldDto.mechanics.warmupPeriod?.seconds);
-
 export const getYieldTvlUsd = (yieldDto: EarnYieldWithProvider) =>
   yieldDto.statistics?.tvlUsd ?? null;
 
@@ -232,23 +224,24 @@ export const getYieldOutputToken = (yieldDto: EarnYieldWithProvider) =>
     : null;
 
 /**
- * What depositing `amount` into the yield returns in its output token, at
- * its price per share when known. Null for a yield without its own token.
+ * What depositing `entered` into the yield returns in its output token. Null
+ * unless it can be computed: the API prices a share of that token, in the
+ * yield's token, which is the one entered, and no fee is taken first. A 1:1
+ * receipt has a price of 1; without a price, nothing says it is one.
  */
 export const getYieldOutputAmount = (
   yieldDto: EarnYieldWithProvider,
-  amount: BigNumber
+  entered: Readonly<{ amount: BigNumber; token: Token }>
 ) => {
   const token = getYieldOutputToken(yieldDto);
-  if (!token) return null;
-  const pricePerShare = yieldDto.state?.pricePerShareState?.price;
-
-  return {
-    amount: pricePerShare?.isGreaterThan(0)
-      ? amount.dividedBy(pricePerShare)
-      : amount,
-    token,
-  };
+  const share = yieldDto.state?.pricePerShareState;
+  return token &&
+    share?.price.isGreaterThan(0) &&
+    sameTokenContract(share.shareToken, token) &&
+    equalTokens(entered.token, yieldDto.token) &&
+    !yieldDto.mechanics.fee?.deposit?.isGreaterThan(0)
+    ? { amount: entered.amount.dividedBy(share.price), token }
+    : null;
 };
 
 const hasPositivePricePerShare = (yieldDto: EarnYieldWithProvider) =>
@@ -355,13 +348,23 @@ export const isYieldValidatorSelectionRequired = (
 const decodeYieldId = Schema.decodeSync(YieldId);
 
 const ethenaUsdeStakingYieldId = decodeYieldId("ethena-usde-staking");
-const bittensorStakingYieldId = decodeYieldId("bittensor-native-staking");
+/** Root staking and subnet staking, which share one validator list. */
+const bittensorStakingYieldIds: ReadonlySet<YieldId> = new Set([
+  decodeYieldId("bittensor-native-staking"),
+  decodeYieldId("bittensor-subnet-staking"),
+]);
+
+const tronNativeStakingYieldId = decodeYieldId("tron-trx-native-staking");
 
 export const isEthenaUsdeStaking = (yieldId: YieldId) =>
   yieldId === ethenaUsdeStakingYieldId;
 
+/** Staking TRX itself, not through a contract such as JustLend's. */
+export const isTronNativeStaking = (yieldId: YieldId) =>
+  yieldId === tronNativeStakingYieldId;
+
 export const isBittensorStaking = (yieldId: YieldId) =>
-  yieldId === bittensorStakingYieldId;
+  bittensorStakingYieldIds.has(yieldId);
 
 const zeroRewardRateYieldIdWhitelist = new Set<YieldId>([
   decodeYieldId(

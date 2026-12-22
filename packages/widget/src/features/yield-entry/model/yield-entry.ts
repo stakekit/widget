@@ -32,7 +32,10 @@ import {
   stakeTokenSameAsGasToken,
 } from "../../../domain/earn/stake.ts";
 import type { TronResource } from "../../../domain/earn/tron-resource.ts";
-import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import {
+  type EarnValidator,
+  getMaxSelectedValidators,
+} from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getTokensPricesRequest,
@@ -62,8 +65,13 @@ import type {
 import {
   type EarnPositionsResults,
   heldIn,
+  heldInYield,
   unseenYieldIds,
 } from "../../../queries/earn-positions/earn-positions.ts";
+import {
+  type YieldEntrySupport,
+  yieldActionSupport,
+} from "../../../services/wallet/yield-action-support.ts";
 import { toPresentable } from "../../../shared/effect/async-result.ts";
 import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
 import type { WalletShare } from "../../wallet/index.ts";
@@ -181,6 +189,7 @@ const campaignStandingOf = (
 type YieldEntrySelectionBlocker =
   | "SelectProvider"
   | "SelectValidator"
+  | "TooManyValidators"
   | "YieldClosed";
 
 const blockedSelection = (blocker: YieldEntrySelectionBlocker) =>
@@ -188,7 +197,8 @@ const blockedSelection = (blocker: YieldEntrySelectionBlocker) =>
 
 /**
  * What the enter needs chosen: the yield open to deposits, the provider it
- * requires and the validators it requires, built as its arguments.
+ * requires and the validators it requires, no more than its network takes
+ * (a top-up stakes with all of its position's), built as its arguments.
  */
 const resolveYieldEntrySelection = (
   selectedYield: EarnYieldWithProvider,
@@ -202,11 +212,18 @@ const resolveYieldEntrySelection = (
   ) {
     return blockedSelection("SelectProvider");
   }
+  const severalValidators = getYieldActionArg(
+    selectedYield,
+    "enter",
+    "validatorAddresses"
+  )?.required;
+  const limit = getMaxSelectedValidators(selectedYield.network);
+  if (severalValidators && limit !== null && validators.length > limit) {
+    return blockedSelection("TooManyValidators");
+  }
 
   const validatorArguments = (() => {
-    if (
-      getYieldActionArg(selectedYield, "enter", "validatorAddresses")?.required
-    ) {
+    if (severalValidators) {
       return validators.length > 0
         ? {
             validatorAddresses: validators.map(
@@ -316,8 +333,37 @@ export type YieldEntryCtaBlocker =
   | "BelowMinimum"
   | "EnterAmount"
   | "InsufficientBalance"
+  /** The wallet can't sign every entry, and its positions couldn't be read. */
+  | "PositionUnavailable"
   | "VerifyIdentity"
+  | "WalletUnsupported"
   | YieldEntrySelectionBlocker;
+
+/** What of the entry the named wallet can't sign, for the form to say. */
+type YieldEntryWalletLimit = Readonly<{
+  reason: "top_up" | "yield";
+  wallet: string;
+}>;
+
+const walletLimitReason = {
+  Supported: null,
+  TopUpUnsupported: "top_up",
+  Unknown: null,
+  YieldUnsupported: "yield",
+} as const satisfies Record<
+  YieldEntrySupport,
+  YieldEntryWalletLimit["reason"] | null
+>;
+
+const getWalletLimit = (
+  support: YieldEntrySupport,
+  { connector }: WalletShare["connection"]
+): YieldEntryWalletLimit | null => {
+  const reason = walletLimitReason[support];
+  return reason === null || connector === null
+    ? null
+    : { reason, wallet: connector.name };
+};
 
 const getYieldEntryCta = ({
   blocker,
@@ -488,11 +534,11 @@ const getYieldEntryValidation = ({
 };
 
 /**
- * The first reason, in the order the user can act on them: a yield closed to
- * deposits first, as nothing else helps, then identity, an Unknown Earn
- * Balance, the amount, and last a provider or validator still to choose. The
- * limits hold for a hidden confidential balance too, as submission checks them
- * either way.
+ * The first reason, in the order the user can act on them: a wallet that can't
+ * sign the entry or a yield closed to deposits first, as nothing else helps,
+ * then identity, an Unknown Earn Balance, the amount, and last a provider or
+ * validator still to choose. The limits hold for a hidden confidential balance
+ * too, as submission checks them either way.
  */
 const getYieldEntryCtaBlocker = ({
   amountValidation,
@@ -501,6 +547,7 @@ const getYieldEntryCtaBlocker = ({
   forceMax,
   kycBlocking,
   selectionBlocker,
+  support,
 }: {
   readonly amountValidation: ReturnType<typeof validateEntryAmount>;
   readonly balanceUnavailable: boolean;
@@ -508,7 +555,10 @@ const getYieldEntryCtaBlocker = ({
   readonly forceMax: boolean;
   readonly kycBlocking: boolean;
   readonly selectionBlocker: YieldEntrySelectionBlocker | null;
+  readonly support: YieldEntrySupport;
 }): YieldEntryCtaBlocker | null => {
+  if (support === "Unknown") return "PositionUnavailable";
+  if (support !== "Supported") return "WalletUnsupported";
   if (selectionBlocker === "YieldClosed") return "YieldClosed";
   if (kycBlocking) return "VerifyIdentity";
   if (balanceUnavailable) return "BalanceUnavailable";
@@ -698,6 +748,13 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     values: confidential ? valueOf(input.queries.revealed) : null,
   });
   const { availableAmount } = balance;
+  const support =
+    owner && selectedYield
+      ? yieldActionSupport(connection).entry(
+          selectedYield,
+          heldInYield(input.queries.positions, selectedYield.id)
+        )
+      : "Supported";
   const balanceUnavailable =
     owner !== null && availableAmount === null && !confidential;
   const constraints = getYieldAmountConstraints({
@@ -745,14 +802,15 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
   const selectedValidators = new Map(
     input.validators.map((validator) => [validator.key, validator])
   );
-  const commands = owner
-    ? entryCommands(
-        input,
-        selectedValidators.size === input.validators.length
-          ? input.validators
-          : [...selectedValidators.values()]
-      )
-    : null;
+  const commands =
+    owner && support === "Supported"
+      ? entryCommands(
+          input,
+          selectedValidators.size === input.validators.length
+            ? input.validators
+            : [...selectedValidators.values()]
+        )
+      : null;
   const command = commands?._tag === "Ready" ? commands.command : null;
   const blocker = getYieldEntryCtaBlocker({
     amountValidation,
@@ -761,12 +819,15 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     forceMax,
     kycBlocking: input.kyc.blocking,
     selectionBlocker: commands?._tag === "Blocked" ? commands.blocker : null,
+    support,
   });
   const readiness = ((): YieldEntryReadiness => {
     if (input.readiness === "Empty") return "Empty";
     if (!ready || connection.status === "connecting" || !token)
       return "Loading";
     if (input.readiness !== "Ready") return input.readiness;
+    if (support === "Unknown" && input.queries.positions?.waiting !== false)
+      return "Refreshing";
     if (connected && availableAmount === null && !confidential)
       return "Ineligible";
     return "Ready";
@@ -832,6 +893,7 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     selectedValidators,
     simulations,
     validation,
+    walletLimit: getWalletLimit(support, connection),
     wrongNetwork,
   };
 };
@@ -899,6 +961,8 @@ const formOf = <T extends Token | null>(
     ...summary,
     amount,
     amountValue,
+    /** A yield that takes the whole balance leaves no amount to choose. */
+    canChangeAmount: !constraints.forceMax,
     amountEntered: resolved.amountEntered,
     appLoading: readiness === "Loading",
     availableAmount,
@@ -910,7 +974,6 @@ const formOf = <T extends Token | null>(
       amount,
       campaign: input.campaign,
       campaignStanding: standing,
-      providers: summary.providers,
       validators: selectedValidators,
       yield: selectedYield,
     }),
@@ -969,6 +1032,7 @@ const formOf = <T extends Token | null>(
     token,
     tronResource: input.tronResource,
     validation,
+    walletLimit: resolved.walletLimit,
   } as const;
 };
 

@@ -44,6 +44,7 @@ const preview = (
     ...action,
     transactions: action.transactions.map((transaction, index) => ({
       ...transaction,
+      createdAt: at(0),
       ...fields,
       id: `${id}-${index}` as Transaction["id"],
     })),
@@ -53,6 +54,11 @@ const preview = (
 /** Seconds after the test clock's start. */
 const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1000);
 const solana = { network: "solana" } as const;
+/** Lasts five minutes, by a server whose clock is ten minutes behind. */
+const onFastClock = {
+  createdAt: at(-600),
+  unsignedTransaction: { raw_data: { expiration: -300_000 } },
+};
 const tronExpiring = (seconds: number) => ({
   unsignedTransaction: { raw_data: { expiration: seconds * 1000 } },
 });
@@ -128,6 +134,7 @@ describe("Confirming an expired preview", () => {
   it.effect.each([
     ["its deadline passed", { expiresAt: at(60) }, 60],
     ["its TRON expiry passed", tronExpiring(300), 300],
+    ["its TRON expiry passed on a fast clock", onFastClock, 300],
     ["it is a Solana preview 61 seconds old", solana, 61],
   ] as const)(
     "goes on with a fresh one that shows the same, once %s",
@@ -178,6 +185,7 @@ describe("Confirming an expired preview", () => {
   it.effect.each([
     ["before its deadline", { expiresAt: at(60) }, 59],
     ["before its TRON expiry", tronExpiring(300), 299],
+    ["before its TRON expiry on a fast clock", onFastClock, 299],
     ["on a Solana preview 60 seconds old", solana, 60],
     ["on a preview without an expiry", {}, 3600],
   ] as const)("prepares nothing again %s", ([, fields, seconds]) =>

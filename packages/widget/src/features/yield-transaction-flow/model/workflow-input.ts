@@ -83,7 +83,7 @@ export const workflowInputOf = ({
 }: Readonly<{
   flow: FlowIntake;
   source: ExecutionSource;
-  /** The action's yield, and the validators it names that Review loaded. */
+  /** The action's yield, and the validators that run it. */
   subject: Readonly<{
     yieldDto: EarnYieldWithProvider;
     validators: ReadonlyArray<EarnValidator>;
