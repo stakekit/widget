@@ -9,6 +9,7 @@ import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import type { ConfidentialPreparation } from "../../../domain/earn/confidential-vault.ts";
 import { getConfidentialChainId } from "../../../domain/earn/confidential.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
@@ -16,8 +17,8 @@ import {
   type DirectTransactionLedger,
   makeYieldTransactionWorkflowInput,
   type TransactionWorkflowInput,
-  type YieldTransactionWorkflowProviderDetail,
 } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import { resolveYieldSummaryView } from "../../yield-summary/index.ts";
 import { continuationInputToken, type FlowIntake } from "./continuation.ts";
 import type { PlannedStepType } from "./execution.ts";
 
@@ -62,20 +63,6 @@ const inputTokenOf = (flow: FlowIntake): Token => {
   }
 };
 
-/** Who runs the action, as the workflow passes them on to the wallet. */
-const providersDetailsOf = (
-  validators: ReadonlyArray<EarnValidator>
-): ReadonlyArray<YieldTransactionWorkflowProviderDetail> =>
-  validators
-    .filter(({ name }) => name)
-    .map((validator) => ({
-      address: validator.address,
-      logo: validator.logoURI,
-      name: validator.name ?? validator.address,
-      rewardRate: validator.rewardRate?.total,
-      website: validator.website,
-    }));
-
 /**
  * The workflow an Execution of `source` runs. A confidential one converts
  * the deposit's token first and resumes what the Session's Ledger recorded.
@@ -83,20 +70,27 @@ const providersDetailsOf = (
 export const workflowInputOf = ({
   flow,
   source,
-  validators,
+  subject,
   ledger,
   owner,
 }: Readonly<{
   flow: FlowIntake;
   source: ExecutionSource;
-  /** The validators the action names that Review loaded. */
-  validators: ReadonlyArray<EarnValidator>;
+  /** The action's yield, and the validators it names that Review loaded. */
+  subject: Readonly<{
+    yieldDto: EarnYieldWithProvider;
+    validators: ReadonlyArray<EarnValidator>;
+  }>;
   ledger: DirectTransactionLedger;
   owner: WalletScopeKey;
 }>): TransactionWorkflowInput => {
   const facts = {
     inputToken: inputTokenOf(flow),
-    providersDetails: providersDetailsOf(validators),
+    // Who runs the action, as the workflow passes them on to the wallet.
+    providersDetails: resolveYieldSummaryView({
+      validators: subject.validators,
+      yield: subject.yieldDto,
+    }).providers,
     walletScope: owner,
   };
   if (source._tag === "Action") {

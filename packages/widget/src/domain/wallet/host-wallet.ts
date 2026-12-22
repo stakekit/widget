@@ -276,6 +276,11 @@ export type ActionMeta = {
   rawArguments?: SKActionArguments | null;
   yieldId?: string;
   inputToken: SKToken | undefined;
+  /**
+   * Who runs the action: the validators it names, or the yield's own provider
+   * when it names none. A validator without a name has its address as `name`;
+   * a yield's provider has no `address`.
+   */
   providersDetails: Array<{
     name: string;
     address: string | undefined;

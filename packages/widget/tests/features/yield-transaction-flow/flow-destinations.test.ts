@@ -109,7 +109,7 @@ const completed = (intake: YieldFlowIntake) =>
     workflowInputOf({
       flow: intake,
       source: { _tag: "Action", action },
-      validators: [],
+      subject,
       ledger: makeDirectTransactionLedger(),
       owner,
     }),

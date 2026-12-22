@@ -369,7 +369,7 @@ export const YieldFlowNoDeps = flow.component(
                   flow: intake,
                   source,
                   owner,
-                  validators: subject.validators,
+                  subject,
                   ledger: model.ledger,
                 })
         ),

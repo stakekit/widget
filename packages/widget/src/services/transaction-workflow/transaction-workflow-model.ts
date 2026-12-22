@@ -73,7 +73,7 @@ export class YieldTransactionWorkflowInput extends Data.TaggedClass(
   }
 }
 
-export type YieldTransactionWorkflowProviderDetail = {
+type YieldTransactionWorkflowProviderDetail = {
   readonly address?: string | undefined;
   readonly logo?: string | undefined;
   readonly name: string;
