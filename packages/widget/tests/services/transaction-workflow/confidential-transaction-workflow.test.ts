@@ -822,6 +822,20 @@ describe("confidential transaction workflow", () => {
         expect(session.asked).toEqual(["conversion-wrap", "deposit"]);
       }).pipe(Effect.scoped)
     );
+
+    it.effect(
+      "is resumed when approved while the next Execution prepares its action",
+      () =>
+        Effect.gen(function* () {
+          const session = yield* leftWhileAsked();
+          const workflow = yield* session.returnToSteps;
+          yield* session.approve;
+          yield* session.prepare;
+          yield* awaitState(workflow, (state) => state._tag === "Completed");
+
+          expect(session.asked).toEqual(["conversion-wrap", "deposit"]);
+        }).pipe(Effect.scoped)
+    );
   });
 
   it.effect("signs a wrap the node refused again on Retry", () =>

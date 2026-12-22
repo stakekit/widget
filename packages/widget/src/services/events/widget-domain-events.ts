@@ -13,9 +13,10 @@ export type WidgetDomainEvent =
       readonly workflowKind: "Borrow" | "Yield";
     }>
   /**
-   * On-chain state owned by `owner` changed while the workflow is still open:
-   * a transaction confirmed, or the action settled (completed, or failed after
-   * confirming at least one transaction).
+   * What a workflow of `owner` changed can be read now: a transaction
+   * confirmed or the action settled (completed, or failed after confirming at
+   * least one transaction) while it is still open, or a Held Hash was
+   * registered after it ended.
    */
   | Readonly<{
       readonly _tag: "TransactionWorkflowResourcesChanged";
