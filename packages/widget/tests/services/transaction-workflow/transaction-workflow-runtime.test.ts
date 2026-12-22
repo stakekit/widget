@@ -986,6 +986,59 @@ describe("transaction workflow runtime", () => {
       })
   );
 
+  it.effect("waits for a borrow confirmation as long as for a yield one", () =>
+    Effect.gen(function* () {
+      let checks = 0;
+      const firstCheck = yield* Deferred.make<void>();
+      const failed = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const machine = yield* makeWorkflowFromService({
+            capabilities: makeCapabilities({
+              borrow: {
+                getAction: () =>
+                  Effect.gen(function* () {
+                    checks += 1;
+                    yield* Deferred.succeed(firstCheck, undefined);
+                    return borrowAction({
+                      status: "PROCESSING",
+                      transactions: [
+                        borrowTransaction("borrow-1", { status: "PENDING" }),
+                      ],
+                    });
+                  }),
+              },
+              initialWalletState: makeConnectedWalletState(borrowWalletScope),
+            }),
+            key: new BorrowTransactionWorkflowInput({
+              action: borrowAction(),
+              walletScope: borrowWalletScope,
+            }),
+          });
+          const failedState = yield* waitForState(
+            machine,
+            (state) => state._tag === "ConfirmationFailed"
+          );
+          yield* Deferred.await(firstCheck);
+          yield* TestClock.adjust("38 seconds");
+          const checksAfter38Seconds = checks;
+          yield* TestClock.adjust("2 seconds");
+          expect(checks).toBe(checksAfter38Seconds + 1);
+
+          // Yield's 75 checks, 4 seconds apart, end after 296 seconds.
+          yield* TestClock.adjust("255 seconds");
+          expect(failedState.pollUnsafe()).toBeUndefined();
+          yield* TestClock.adjust("1 second");
+          return Option.getOrThrow(yield* Fiber.join(failedState));
+        }).pipe(Effect.provide(TestClock.layer()))
+      );
+
+      expect(failed).toMatchObject({
+        _tag: "ConfirmationFailed",
+        error: { outcome: "Unconfirmed", reason: null },
+      });
+    })
+  );
+
   const runToConfirmationFailure = (
     key: YieldTransactionWorkflowInput | BorrowTransactionWorkflowInput,
     capabilities: TransactionWorkflowTestKitOptions
