@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
-import { IntegrationId } from "../../domain/borrow/ids.ts";
 import { Integration } from "../../domain/borrow/integration.ts";
+import { RejectedIntegration } from "../../domain/borrow/responses.ts";
 import { BorrowResourceSource } from "../../services/api/resource-sources.ts";
 import { BorrowReadError, borrowRead } from "../borrow-resource-error.ts";
 
@@ -15,7 +15,7 @@ export class BorrowIntegrations extends Query.Service<BorrowIntegrations>()(
   {
     success: Schema.Struct({
       items: Schema.Array(Schema.toType(Integration)),
-      rejected: Schema.Array(Schema.toType(IntegrationId)),
+      rejected: Schema.Array(Schema.toType(RejectedIntegration)),
     }),
     error: BorrowReadError,
     staleTime: "1 minute",

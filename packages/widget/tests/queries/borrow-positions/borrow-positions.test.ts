@@ -630,4 +630,27 @@ describe("Borrow positions of several integrations", () => {
       );
     }
   );
+
+  it.effect.each([
+    ["on another network", ["base"], []],
+    ["on this network", ["base", "ethereum"], [[null, false]]],
+    ["with networks partly unreadable", ["base", 1], [[null, false]]],
+    ["with unreadable networks", "base", [[null, false]]],
+    ["without its networks", undefined, [[null, false]]],
+  ] as const)(
+    "says whether an integration listed unreadably %s is unchecked here",
+    ([, networks, unchecked]) =>
+      Effect.gen(function* () {
+        expect(summaryOf(yield* positionsOf).unchecked).toEqual(unchecked);
+      }).pipe(
+        api({
+          integrations: () =>
+            Effect.succeed([
+              listedAave,
+              { ...listedMorpho, name: 1, networks },
+            ]),
+          morpho: () => Effect.succeed(morphoAccount),
+        })
+      )
+  );
 });

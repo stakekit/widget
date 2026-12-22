@@ -126,6 +126,7 @@ export const EarnPositionsResponse = Schema.Struct({
   items: PartitionedArray(ListedPosition, {
     operation: "positions-data",
     identifier: PositionYieldIdentifier,
+    rejected: PositionYieldIdentifier,
   }),
   errors: TolerantArray(PositionYieldIdentifier, {
     operation: "positions-errors",
