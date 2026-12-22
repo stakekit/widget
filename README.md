@@ -105,7 +105,12 @@ Common fields:
 Writes made in the same task are checked together as one configuration. An
 invalid initial configuration shows the widget-unavailable notice and
 dispatches `yield-config-error`; an invalid update is rejected whole, with
-`yield-config-error`, and the widget keeps what it applied before. Invalid
+`yield-config-error`, and the widget keeps what it applied before. It
+remembers the rejected update: `config` and the properties read it back, and
+the next write that makes the whole configuration valid applies all of it.
+Until then, each batch of writes is rejected and reported again. An
+`update()` patch that is invalid by itself, such as one with a fixed field or
+an unknown language, leaves nothing behind. Invalid
 values inside `appearance` and some lists are dropped with a
 `yield-config-warning`. Set a property to `undefined`, or remove its
 attribute, to unset it.
@@ -514,6 +519,16 @@ such a chain, pass it. Unknown IDs in `supportedChainIds` are dropped with a
 but supports one it does, the widget shows its pages with **Switch network**
 instead of the full "Network not supported" notice. The translation key
 `help_modals.network_not_supported.switch_network` is gone.
+
+A rejected configuration update is no longer forgotten. The widget still shows
+the last valid configuration, but reading `config` or a property now returns
+what you wrote, and the next write that makes the whole valid applies all of
+it. Before, a wallet change set together with an invalid value was lost, even
+after you fixed that value. If you relied on the rollback, set the field back
+yourself: while the request stays invalid, every later write is rejected too
+and dispatches `yield-config-error` again. An `update()` patch that is invalid
+by itself, and adding or removing `externalProviders`, still leave nothing
+behind.
 
 A wallet connected on a network your project doesn't enable now stays visible.
 The header shows its account and an "Unsupported network" control that opens

@@ -313,8 +313,9 @@ export class YieldWidgetElement extends ElementBase {
     ) {
       this.#unmount();
     }
-    // The first mount waits for the writes of this task.
-    this.#schedule();
+    // The first mount waits for the writes of this task. A move writes
+    // nothing, so there is nothing to check again.
+    if (this.#state === undefined) this.#schedule();
   }
 
   disconnectedCallback(): void {

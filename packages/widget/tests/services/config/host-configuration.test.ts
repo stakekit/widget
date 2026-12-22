@@ -59,7 +59,109 @@ describe("HostConfigurationStore", () => {
     expect(reconnected).not.toHaveProperty("configuration.externalProviders");
   });
 
-  it("rejects a mixed patch as a unit and accepts the next live update", () => {
+  it("remembers a rejected update and applies all of it once the whole is valid", () => {
+    const store = new HostConfigurationStore(() => connect);
+    const other = { ...provider, currentAddress: "0xdef" };
+    store.writeFields("config", {
+      apiKey: "key",
+      language: "en",
+      externalProviders: provider,
+    });
+    store.flush();
+
+    store.write("language", "de");
+    store.write("externalProviders", other);
+    const rejected = {
+      _tag: "Rejected",
+      initial: false,
+      issues: [{ path: "language", message: "invalid value" }],
+    };
+    expect(store.flush()).toEqual(rejected);
+    expect(store.snapshot()).toEqual({
+      apiKey: "key",
+      language: "de",
+      externalProviders: other,
+    });
+
+    // The whole is still invalid, so this write was not applied either.
+    store.write("hideGasFee", true);
+    expect(store.flush()).toEqual(rejected);
+
+    store.write("language", "fr");
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: {
+        language: "fr",
+        hideGasFee: true,
+        externalProviders: { currentAddress: "0xdef" },
+      },
+      errors: [],
+    });
+  });
+
+  it("leaves nothing of a patch that is invalid by itself", () => {
+    const store = new HostConfigurationStore(() => connect);
+    const configuration = { apiKey: "key", language: "en" };
+    store.writeFields("config", configuration);
+    store.flush();
+
+    store.writeFields("update", { language: "de", hideGasFee: true });
+    expect(store.flush()).toMatchObject({
+      _tag: "Rejected",
+      issues: [{ path: "language" }],
+    });
+    expect(store.snapshot()).toEqual(configuration);
+
+    store.writeFields("update", { hideGasFee: true, apiKey: "other" });
+    expect(store.flush()).toMatchObject({
+      _tag: "Rejected",
+      issues: [{ path: "apiKey" }],
+    });
+    expect(store.snapshot()).toEqual(configuration);
+
+    // A later patch of the same batch replaces the invalid value.
+    store.writeFields("update", { language: "de" });
+    store.writeFields("update", { language: "fr" });
+    expect(store.flush()).toMatchObject({ configuration: { language: "fr" } });
+  });
+
+  it("remembers a patch that only the rest of the configuration makes invalid", () => {
+    const store = new HostConfigurationStore(() => connect);
+    store.writeFields("config", {
+      apiKey: "key",
+      borrowEnabled: true,
+      layout: "dashboard",
+    });
+    store.flush();
+
+    store.writeFields("update", { layout: "compact", language: "fr" });
+    expect(store.flush()).toMatchObject({
+      _tag: "Rejected",
+      issues: [{ path: "layout" }],
+    });
+    store.writeFields("update", { layout: "dashboard" });
+    expect(store.flush()).toMatchObject({
+      configuration: { layout: "Dashboard", language: "fr" },
+    });
+  });
+
+  it("does not remember removing the host wallet in a rejected update", () => {
+    const store = new HostConfigurationStore(() => connect);
+    store.writeFields("config", { apiKey: "key", externalProviders: provider });
+    store.flush();
+
+    store.writeFields("config", { apiKey: "key", language: "de" });
+    expect(store.flush()).toMatchObject({
+      _tag: "Rejected",
+      issues: [{ path: "externalProviders" }, { path: "language" }],
+    });
+    expect(store.read("externalProviders")).toBe(provider);
+
+    store.write("language", "fr");
+    expect(store.flush()).toMatchObject({ _tag: "Accepted", errors: [] });
+  });
+
+  it("rejects a batch with a fixed field as a unit, keeping its other writes", () => {
     const store = new HostConfigurationStore(() => connect);
     store.writeFields("config", { apiKey: "key", language: "fr" });
     store.flush();
@@ -70,9 +172,11 @@ describe("HostConfigurationStore", () => {
       initial: false,
       issues: [{ path: "apiKey" }],
     });
-    expect(store.read("language")).toBe("fr");
-    store.writeFields("update", { language: "en" });
-    expect(store.flush()).toMatchObject({ configuration: { language: "en" } });
+    expect(store.snapshot()).toEqual({ apiKey: "key", language: "en" });
+    store.writeFields("update", { hideGasFee: true });
+    expect(store.flush()).toMatchObject({
+      configuration: { language: "en", hideGasFee: true },
+    });
   });
 });
 
