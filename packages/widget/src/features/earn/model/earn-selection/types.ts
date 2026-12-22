@@ -4,6 +4,7 @@ import { Data } from "effect";
 import type { YieldCategory } from "../../../../domain/earn/contract.ts";
 import type { EarnProvider } from "../../../../domain/earn/provider.ts";
 import type { TronResource } from "../../../../domain/earn/tron-resource.ts";
+import type { EligibleValidator } from "../../../../domain/earn/validator-policy.ts";
 import type { EarnValidator } from "../../../../domain/earn/validator.ts";
 import type { YieldProviderOrder } from "../../../../domain/earn/yield-provider-order.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
@@ -166,7 +167,7 @@ export type EarnSelectionView = {
     };
     readonly validators: {
       readonly enabled: boolean;
-      readonly items: ReadonlyArray<EarnValidator>;
+      readonly items: ReadonlyArray<EligibleValidator>;
       readonly key: YieldValidatorsKey | null;
     };
   };

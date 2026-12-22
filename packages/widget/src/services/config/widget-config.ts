@@ -8,11 +8,9 @@ import {
 } from "effect";
 
 import type { YieldCategory } from "../../domain/earn/contract.ts";
+import type { ValidatorsConfig } from "../../domain/earn/validator-policy.ts";
 import { validatorAddressIdentities } from "../../domain/earn/validator.ts";
-import {
-  type ValidatorsConfig,
-  yieldCategories,
-} from "../../domain/earn/yield.ts";
+import { yieldCategories } from "../../domain/earn/yield.ts";
 import { Network } from "../../domain/network/network.ts";
 import { config } from "../../shared/config/widget-defaults.ts";
 import { type DecodedHostConfiguration, hostLayout } from "./host-decode.ts";

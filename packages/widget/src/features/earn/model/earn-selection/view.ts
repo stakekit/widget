@@ -6,7 +6,6 @@ import {
   type YieldProviderOrder,
 } from "../../../../domain/earn/yield-provider-order.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
-import { filterValidators } from "../../../../domain/earn/yield.ts";
 import { YieldId } from "../../../../domain/identity/identifiers.ts";
 import { hostTokenKey } from "../../../../domain/token/token.ts";
 import {
@@ -413,12 +412,7 @@ export const resolveEarnView = ({
 
   const selectedValidatorIntent =
     validatorInput._tag === "enabled" && entered.selectedValidators !== null
-      ? filterValidators({
-          network: selectedYield.token.network,
-          validators: entered.selectedValidators,
-          validatorsConfig: validatorInput.validatorsConfig,
-          yieldId: selectedYield.id,
-        })
+      ? validatorInput.policy.eligible(entered.selectedValidators, "given")
       : null;
   const requestedLookup =
     validatorInput._tag === "enabled" && validatorInput.requested

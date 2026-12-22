@@ -298,6 +298,76 @@ describe("Split Earn page validator sheet", () => {
         ]);
       })
     );
+
+    /** The two ways Earn orders validators: condensed ranks by rate. */
+    const orders = {
+      full: { apiKey: "key" },
+      condensed: { apiKey: "key", layout: "dashboard", yieldGrouping: "flat" },
+    } as const satisfies Record<string, HostInput>;
+    /** What the sheet lists for a search under `policy` that finds `found`. */
+    const foundUnder = (
+      host: HostInput,
+      policy: Readonly<Record<string, unknown>> | undefined,
+      found: ReadonlyArray<EarnValidator>,
+      selected = severalValidators
+    ) =>
+      Effect.gen(function* () {
+        const s = yield* scene(selected, {
+          ...host,
+          validatorsConfig: policy ? { ethereum: policy } : {},
+        });
+        // The lookup of the validators a policy names never answers here.
+        if (policy?.preferred) s.keepPending("namedValidators");
+        return s
+          .loaded("preferredValidators", [rated("listed-yuma", 0.01, true)])
+          .loaded("directoryValidators", [{ items: [], next: null }])
+          .click(HtmlLocator.role("button", { name: "Manage validators" }))
+          .resolve(TrackEvent, Component.noop)
+          .type(searchInput, "kiln")
+          .loaded("searchedValidators", [{ items: found, next: null }]);
+      });
+
+    for (const [order, host] of Object.entries(orders)) {
+      it.effect(`leaves a blocked validator out of a ${order} search`, () =>
+        Effect.gen(function* () {
+          const s = yield* foundUnder(host, { blocked: ["kiln-blocked"] }, [
+            rated("kiln-blocked", 0.09),
+            rated("kiln", 0.05),
+          ]);
+          assert.deepStrictEqual(listedOptions(s), ["kiln"]);
+        })
+      );
+
+      it.effect(`marks the policy's own preferred in a ${order} search`, () =>
+        Effect.gen(function* () {
+          const s = yield* foundUnder(
+            host,
+            {
+              preferred: ["kiln-host"],
+              mergePreferredWithDefault: false,
+            },
+            [rated("kiln-api", 0.09, true), rated("kiln-host", 0.05)]
+          );
+          assert.deepStrictEqual(listedOptions(s), ["kiln-host", "kiln-api"]);
+        })
+      );
+
+      it.effect(`lists only Yuma's subnets in a ${order} search`, () =>
+        Effect.gen(function* () {
+          const s = yield* foundUnder(
+            host,
+            undefined,
+            [rated("kiln", 0.09), rated("kiln-yuma", 0.05)],
+            yieldEntering("bittensor-native-staking", {
+              name: "validatorAddresses",
+              required: true,
+              isArray: true,
+            })
+          );
+          assert.deepStrictEqual(listedOptions(s), ["kiln-yuma"]);
+        })
+      );
+    }
   });
 
   it.effect(

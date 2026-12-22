@@ -4,11 +4,9 @@ import type {
   YieldWidgetConfiguration,
 } from "../../domain/configuration/contract.ts";
 import type { YieldCategory } from "../../domain/earn/contract.ts";
+import type { ValidatorsConfig } from "../../domain/earn/validator-policy.ts";
 import type { YieldProviderOrder } from "../../domain/earn/yield-provider-order.ts";
-import type {
-  PreferredTokenYieldsPerNetwork,
-  ValidatorsConfig,
-} from "../../domain/earn/yield.ts";
+import type { PreferredTokenYieldsPerNetwork } from "../../domain/earn/yield.ts";
 import type { SupportedSKChainIds } from "../../domain/wallet/chain-ids.ts";
 import type { WalletPolicy } from "../../domain/wallet/wallet-policy.ts";
 import type { ExternalProviderSnapshot } from "./external-provider-snapshot.ts";

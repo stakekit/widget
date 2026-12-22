@@ -1,55 +1,52 @@
-import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { resolveValidators } from "../../../../src/features/earn/model/earn-selection/validators.ts";
 import { yieldApiValidatorFixture } from "../../../fixtures/index.ts";
+import { eligibleValidators } from "../../../support/validators.ts";
 
 const noRequest = { requestedMatch: null, requestedValidator: null };
 
 describe("Earn validator reconciliation", () => {
   it("refreshes EVM validator snapshots by address identity", () => {
-    const selected = Schema.decodeSync(EarnValidator)(
+    const selected = eligibleValidators([
       yieldApiValidatorFixture({
         address: "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
         name: "Stale validator",
-      })
-    );
-    const current = Schema.decodeSync(EarnValidator)(
+      }),
+    ]);
+    const current = eligibleValidators([
       yieldApiValidatorFixture({
         address: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         name: "Current validator",
-      })
-    );
+      }),
+    ]);
 
     expect(
       resolveValidators({
         complete: true,
         ...noRequest,
-        selectedValidators: [selected],
-        validatorOptions: [current],
+        selectedValidators: selected,
+        validatorOptions: current,
       })
-    ).toEqual([current]);
+    ).toEqual(current);
   });
 
   it("removes a missing validator only after a complete observation", () => {
-    const selected = Schema.decodeSync(EarnValidator)(
-      yieldApiValidatorFixture()
-    );
+    const selected = eligibleValidators([yieldApiValidatorFixture()]);
 
     expect(
       resolveValidators({
         complete: false,
         ...noRequest,
-        selectedValidators: [selected],
+        selectedValidators: selected,
         validatorOptions: [],
       })
-    ).toEqual([selected]);
+    ).toEqual(selected);
     expect(
       resolveValidators({
         complete: true,
         ...noRequest,
-        selectedValidators: [selected],
+        selectedValidators: selected,
         validatorOptions: [],
       })
     ).toEqual([]);

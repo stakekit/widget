@@ -1,3 +1,4 @@
+import type { EligibleValidator } from "../../../../domain/earn/validator-policy.ts";
 import type { EarnValidator } from "../../../../domain/earn/validator.ts";
 import { validatorAddressIdentity } from "../../../../domain/earn/validator.ts";
 
@@ -28,11 +29,11 @@ export const resolveValidators = ({
   validatorOptions,
 }: {
   readonly complete: boolean;
-  readonly requestedMatch: EarnValidator | null;
+  readonly requestedMatch: EligibleValidator | null;
   readonly requestedValidator: string | null;
-  readonly selectedValidators: ReadonlyArray<EarnValidator> | null;
-  readonly validatorOptions: ReadonlyArray<EarnValidator>;
-}): ReadonlyArray<EarnValidator> => {
+  readonly selectedValidators: ReadonlyArray<EligibleValidator> | null;
+  readonly validatorOptions: ReadonlyArray<EligibleValidator>;
+}): ReadonlyArray<EligibleValidator> => {
   if (selectedValidators?.length) {
     return selectedValidators.flatMap((selected) => {
       const current = validatorOptions.find((option) =>

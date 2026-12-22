@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html";
 
-import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EligibleValidator } from "../../../domain/earn/validator-policy.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { getRewardTypeFormatted } from "../../../shared/lib/formatters.ts";
@@ -21,7 +21,7 @@ type SelectValidatorAction<M> = Readonly<{
 const validatorOption = (
   { language: locale, t }: Translator,
   selectedStake: EarnYieldWithProvider,
-  validator: EarnValidator
+  validator: EligibleValidator
 ) => {
   const rateType = getRewardTypeFormatted(validator.rewardRate?.rateType);
   const meta = getValidatorMetaInfo(
@@ -128,7 +128,7 @@ export const SelectValidator = <M>(
     onLoadMore?: NoInfer<M> | undefined;
     hasMore?: boolean;
     loadingMore?: boolean;
-    validators: ReadonlyArray<EarnValidator>;
+    validators: ReadonlyArray<EligibleValidator>;
     selectedStake: EarnYieldWithProvider;
     multiSelect: boolean;
     /** Confirms several choices, under the list. */
@@ -144,7 +144,7 @@ export const SelectValidator = <M>(
   const showsOthers = multiSelect || hasRequestedMore;
   const preferred = validators.filter((validator) => validator.preferred);
   const others = validators.filter((validator) => !validator.preferred);
-  const otherGroup = (items: ReadonlyArray<EarnValidator>) => ({
+  const otherGroup = (items: ReadonlyArray<EligibleValidator>) => ({
     key: "other",
     label: t("details.validators_other"),
     items,

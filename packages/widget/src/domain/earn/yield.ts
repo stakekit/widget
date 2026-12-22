@@ -7,13 +7,8 @@ import {
   Schema,
 } from "effect";
 
-import { exactZero } from "../finance/exact.ts";
 import type { PriceRequest } from "../finance/prices.ts";
-import {
-  type ProviderOption,
-  ValidatorAddress,
-  YieldId,
-} from "../identity/identifiers.ts";
+import { type ProviderOption, YieldId } from "../identity/identifiers.ts";
 import type { Network } from "../network/network.ts";
 import {
   equalTokens,
@@ -27,10 +22,6 @@ import {
   YieldProviderId,
 } from "./contract.ts";
 import type { EarnProvider } from "./provider.ts";
-import {
-  validatorAddressIdentities,
-  validatorAddressIdentity,
-} from "./validator.ts";
 import type { EarnYieldWithProvider } from "./yield-schema.ts";
 
 type YieldRiskEntry = NonNullable<
@@ -78,30 +69,11 @@ type YieldArguments = NonNullable<
 type YieldArgumentFields = NonNullable<YieldArguments["enter"]>["fields"];
 type YieldArgumentName = keyof YieldArgumentFields;
 
-type ValidatorDto = {
-  readonly address: string;
-  readonly name?: string | null;
-  readonly preferred?: boolean;
-};
-
 /** Preferred yield ID, or `"*"` for the default choice, per host token key, per network. */
 export type PreferredTokenYieldsPerNetwork = Readonly<
   Partial<
     Record<Network, Readonly<Partial<Record<HostTokenKey, YieldId | "*">>>>
   >
->;
-
-export type ValidatorsConfig = ReadonlyMap<
-  Network | "*",
-  Readonly<{
-    allowed?: ReadonlySet<string>;
-    blocked?: ReadonlySet<string>;
-    /** In rank order when `preferredOrder` is `"listed"`. */
-    preferred?: ReadonlyArray<string>;
-    mergePreferredWithDefault: boolean;
-    preferredOnly: boolean;
-    preferredOrder: "rewardRate" | "listed";
-  }>
 >;
 
 /** The default Yield Category order: DeFi first, and so selected first. */
@@ -149,194 +121,6 @@ export const getYieldCategory = (
   if (isDepositYieldType(yieldType)) return "defi";
 
   return null;
-};
-
-/** A network's own Validator Policy, else the wildcard one. */
-const validatorPolicyFor = (
-  validatorsConfig: ValidatorsConfig,
-  network: Network
-) => validatorsConfig.get(network) ?? validatorsConfig.get("*") ?? null;
-
-export const filterValidators = <T extends ValidatorDto>({
-  validatorsConfig,
-  validators,
-  network,
-  yieldId,
-}: {
-  validatorsConfig: ValidatorsConfig;
-  validators: ReadonlyArray<T>;
-  network: EarnYieldWithProvider["token"]["network"];
-  yieldId?: EarnYieldWithProvider["id"];
-}): T[] => {
-  const valConfig = validatorPolicyFor(validatorsConfig, network);
-
-  const filtered = !valConfig
-    ? [...validators]
-    : (() => {
-        const {
-          allowed,
-          blocked,
-          preferred,
-          mergePreferredWithDefault,
-          preferredOnly,
-        } = valConfig;
-        // A wildcard policy must be normalized against the concrete network.
-        const toAddressIdentities = (addresses: Iterable<string> | undefined) =>
-          addresses && new Set(validatorAddressIdentities(addresses));
-        const allowedIdentities = toAddressIdentities(allowed);
-        const blockedIdentities = toAddressIdentities(blocked);
-        const preferredIdentities = toAddressIdentities(preferred);
-
-        return validators.flatMap((v): T[] => {
-          const addressIdentity = validatorAddressIdentity(v.address);
-
-          if (allowedIdentities && !allowedIdentities.has(addressIdentity)) {
-            return [];
-          }
-          if (blockedIdentities?.has(addressIdentity)) return [];
-
-          const isPreferred =
-            preferredIdentities?.has(addressIdentity) ||
-            !!(mergePreferredWithDefault && v.preferred);
-
-          if (preferredOnly) {
-            return isPreferred ? [{ ...v, preferred: true }] : [];
-          }
-
-          return [{ ...v, preferred: isPreferred }];
-        });
-      })();
-
-  if (yieldId && isBittensorStaking(yieldId)) {
-    return filtered.filter((validator) => validator.name?.match(/yuma/i));
-  }
-
-  return filtered;
-};
-
-/**
- * Compares validators by where the Validator Policy ranks them: ranked ones
- * first, in its order; unranked ones tie. A policy ranks only the Preferred
- * Validators it names, and only when it lists them in rank order.
- */
-const comparePolicyRank = (
-  validatorsConfig: ValidatorsConfig,
-  network: Network
-): ((first: ValidatorDto, second: ValidatorDto) => number) => {
-  const policy = validatorPolicyFor(validatorsConfig, network);
-  if (policy?.preferredOrder !== "listed") return () => 0;
-  const ranks = new Map(
-    validatorAddressIdentities(policy.preferred ?? []).map(
-      (addressIdentity, rank) => [addressIdentity, rank]
-    )
-  );
-  const rankOf = (validator: ValidatorDto) =>
-    validator.preferred
-      ? ranks.get(validatorAddressIdentity(validator.address))
-      : undefined;
-
-  return (first, second) => {
-    const firstRank = rankOf(first);
-    const secondRank = rankOf(second);
-    if (firstRank === undefined) return secondRank === undefined ? 0 : 1;
-    if (secondRank === undefined) return -1;
-    return firstRank - secondRank;
-  };
-};
-
-/**
- * The Eligible Validators among these, Preferred Validators first: those the
- * Validator Policy ranks, in its order, then the others, each group otherwise
- * in its given order.
- */
-export const rankedEligibleValidators = <T extends ValidatorDto>({
-  network,
-  validators,
-  validatorsConfig,
-  yieldId,
-}: {
-  readonly network: Network;
-  readonly validators: ReadonlyArray<T>;
-  readonly validatorsConfig: ValidatorsConfig;
-  readonly yieldId: EarnYieldWithProvider["id"];
-}): T[] => {
-  const byPolicyRank = comparePolicyRank(validatorsConfig, network);
-
-  return filterValidators({
-    network,
-    validators,
-    validatorsConfig,
-    yieldId,
-  }).sort(
-    (first, second) =>
-      Number(!!second.preferred) - Number(!!first.preferred) ||
-      byPolicyRank(first, second)
-  );
-};
-
-/**
- * Validators ranked by the Validator Policy first, in its order, then by
- * Validator Reward Rate, highest first.
- */
-export const rankedByRewardRate = <
-  T extends ValidatorDto & {
-    readonly rewardRate?: { readonly total: BigNumber } | null;
-  },
->({
-  network,
-  validators,
-  validatorsConfig,
-}: {
-  readonly network: Network;
-  readonly validators: ReadonlyArray<T>;
-  readonly validatorsConfig: ValidatorsConfig;
-}): T[] => {
-  const byPolicyRank = comparePolicyRank(validatorsConfig, network);
-
-  return validators.toSorted(
-    (first, second) =>
-      byPolicyRank(first, second) ||
-      ((second.rewardRate?.total ?? exactZero()).comparedTo(
-        first.rewardRate?.total ?? exactZero()
-      ) ??
-        0)
-  );
-};
-
-const isValidatorAddress = Schema.is(ValidatorAddress);
-
-/**
- * How a validator list meets a network's Validator Policy. `named` holds the
- * addresses the policy names, which the directory's pages may never reach;
- * `fromDirectory` says which directory validators join them: every one, only
- * the API's Preferred Validators, or none when the named ones are the whole
- * list.
- */
-export type ValidatorPolicyListing = {
-  readonly fromDirectory: "all" | "preferred" | "none";
-  readonly named: ReadonlyArray<ValidatorAddress>;
-};
-
-export const getValidatorPolicyListing = ({
-  network,
-  validatorsConfig,
-}: {
-  readonly network: Network;
-  readonly validatorsConfig: ValidatorsConfig;
-}): ValidatorPolicyListing => {
-  const policy = validatorPolicyFor(validatorsConfig, network);
-  if (!policy) return { fromDirectory: "all", named: [] };
-
-  // Allowed addresses hold every preferred one that is eligible.
-  const named = [...(policy.allowed ?? policy.preferred ?? [])]
-    .filter((address) => !policy.blocked?.has(address))
-    .filter(isValidatorAddress);
-  if (policy.allowed) return { fromDirectory: "none", named };
-  if (!policy.preferredOnly) return { fromDirectory: "all", named };
-  return {
-    fromDirectory: policy.mergePreferredWithDefault ? "preferred" : "none",
-    named,
-  };
 };
 
 const secondsToDays = (seconds: number | undefined) => {
