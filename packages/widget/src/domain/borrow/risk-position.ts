@@ -131,8 +131,13 @@ const figuresOf = ({
  * change. It judges only changes that add risk, and blocks only those it is
  * sure the protocol rejects. The health factor bounds every such change; max
  * LTV bounds only added debt, as protocols don't check it on a withdrawal.
+ * An account as last read can have changed since, so nothing about it is sure.
  */
-const judge = ({ after, before, margin, pricing, sure }: Projection) => {
+const judge = (
+  { after, before, margin, pricing, sure: known }: Projection,
+  upToDate: boolean
+) => {
+  const sure = known && upToDate;
   const { borrowCapacity, collateral, debt, liquidationCapacity } = after;
   const addsDebt = debt.gt(before.debt);
   const addsRisk =
@@ -175,7 +180,10 @@ const makeRiskPosition = ({
   current,
   project,
   totals,
+  upToDate,
 }: Pick<RiskPosition, "current" | "totals"> & {
+  /** False when the account is as last read. */
+  readonly upToDate: boolean;
   /** Null when the inputs can't value the changes. */
   readonly project: (changes: ReadonlyArray<RiskChange>) => Projection | null;
 }): RiskPosition => ({
@@ -201,7 +209,7 @@ const makeRiskPosition = ({
           figures: figuresOf(projection.after),
           isEstimate: projection.isEstimate,
           totals: projection.totals,
-          verdict: judge(projection),
+          verdict: judge(projection, upToDate),
         };
   },
   totals,
@@ -534,9 +542,11 @@ const getLoanPrices = (markets: ReadonlyArray<Market>) =>
 export const makeAccountRiskPosition = ({
   markets,
   snapshot,
+  upToDate,
 }: {
   readonly markets: ReadonlyArray<Market>;
   readonly snapshot: BorrowAccountSnapshot | null;
+  readonly upToDate: boolean;
 }): RiskPosition => {
   const definitions = getCollateralDefinitions(markets);
   const loanPrices = getLoanPrices(markets);
@@ -592,6 +602,7 @@ export const makeAccountRiskPosition = ({
       collateralUsd: account.collateralUsd,
       debtUsd: reportedDebtUsd,
     },
+    upToDate,
   });
 };
 
@@ -744,10 +755,12 @@ export const makeMarketRiskPosition = ({
   debtBalance,
   market,
   supplyBalances,
+  upToDate,
 }: {
   readonly debtBalance: DebtBalance | null;
   readonly market: Market;
   readonly supplyBalances: ReadonlyArray<SupplyBalance>;
+  readonly upToDate: boolean;
 }): RiskPosition => {
   const debt = debtBalance?.balance ?? exactZero();
   const positionState =
@@ -835,5 +848,5 @@ export const makeMarketRiskPosition = ({
         };
   };
 
-  return makeRiskPosition({ current: currentOf(), project, totals });
+  return makeRiskPosition({ current: currentOf(), project, totals, upToDate });
 };

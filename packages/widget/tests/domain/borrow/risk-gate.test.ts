@@ -27,7 +27,9 @@ const verdictOn = (
   market: Partial<BorrowMarketDto>,
   snapshot: Partial<BorrowAccountSnapshotDto>,
   action: Action,
-  amount: string
+  amount: string,
+  /** Whether the account was read now, not kept from an earlier read. */
+  upToDate = true
 ): RiskGateVerdict => {
   const only = makeBorrowMarket(market);
   const { riskFor } = deriveBorrowPositions({
@@ -38,6 +40,7 @@ const verdictOn = (
       },
     ],
     markets: [only],
+    uncheckedIntegrations: upToDate ? [] : [makeBorrowIntegration()],
   });
   return riskFor(only)!.propose([
     action === "borrow" || action === "repay"
@@ -214,6 +217,40 @@ describe("Risk Gate on a pooled account, at display prices", () => {
           "0.1"
         )
       ).toEqual(allow);
+    }
+  );
+});
+
+describe("Risk Gate on an account as last read", () => {
+  // The debt may have been repaid elsewhere since: 400 USDC, 0.5 WETH.
+  const account = {
+    supplyBalances: [
+      makeBorrowSupplyBalanceDto({
+        positionState: {
+          availableToBorrowUsd: "450",
+          currentLtv: "0.4",
+          healthFactor: "2.125",
+          liquidationThreshold: "0.85",
+        },
+      }),
+    ],
+    totalCollateralUsd: "1000",
+    totalSuppliedUsd: "1000",
+  };
+
+  it.each([
+    ["pool", "borrow", "5000"],
+    ["pool", "withdraw", "0.5"],
+    ["isolated", "borrow", "5000"],
+    ["isolated", "withdraw", "0.5"],
+  ] as const)(
+    "warns where a current %s account would block a %s",
+    (type, action, amount) => {
+      const verdict = (upToDate: boolean) =>
+        verdictOn({ type }, account, action, amount, upToDate);
+
+      expect(verdict(true)._tag).toBe("Block");
+      expect(verdict(false)).toEqual(warn);
     }
   );
 });
