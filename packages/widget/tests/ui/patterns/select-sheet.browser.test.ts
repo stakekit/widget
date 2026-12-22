@@ -502,6 +502,60 @@ describe("SelectSheet", () => {
     })
   );
 
+  it.live(
+    "chooses nothing by Enter once a pointer drops the choice in view",
+    () =>
+      Effect.gen(function* () {
+        const { shadow } = yield* mountOverlayCase(
+          SelectSheetCases.severalTokens
+        );
+        const { sheet } = yield* openedList(shadow, "Select tokens");
+        const search = searchField(shadow);
+        yield* step(() => expect.poll(() => focusedElement()).toBe(search));
+
+        yield* step(() =>
+          userEvent.click(byRole(sheet, "option", /^USDCEthereum/))
+        );
+        expect(picked(shadow)).toBe("USDC");
+        expect(focusedElement()).toBe(search);
+        // The other choice is far down the list.
+        expect(search.getAttribute("aria-activedescendant")).toBeNull();
+        yield* step(() => userEvent.keyboard("{Enter}"));
+        yield* step(() => frames(3));
+
+        expect(picked(shadow)).toBe("USDC");
+      })
+  );
+
+  it.live("chooses by Enter only while the active option is in view", () =>
+    Effect.gen(function* () {
+      const { shadow } = yield* mountOverlayCase(SelectSheetCases.sortedTokens);
+      const { scroller } = yield* openedList(shadow, "Select a token");
+      const search = searchField(shadow);
+      yield* step(() => expect.poll(() => focusedElement()).toBe(search));
+      yield* step(() => userEvent.keyboard("{ArrowDown}{ArrowDown}"));
+      const reached = activeOption(shadow)?.dataset["key"];
+      expect(reached).toBe("USDC");
+
+      yield* scrollTo(scroller, 1500);
+      yield* step(() =>
+        expect
+          .poll(() => search.getAttribute("aria-activedescendant"))
+          .toBeNull()
+      );
+      yield* step(() => userEvent.keyboard("{Enter}"));
+      yield* step(() => frames(3));
+      expect(picked(shadow)).toBe("");
+
+      yield* scrollTo(scroller, 0);
+      yield* step(() =>
+        expect.poll(() => activeOption(shadow)?.dataset["key"]).toBe(reached)
+      );
+      yield* step(() => userEvent.keyboard("{Enter}"));
+      expect(picked(shadow)).toBe(reached);
+    })
+  );
+
   it.live("keeps its place as a page adds options above the choice", () =>
     Effect.gen(function* () {
       const { shadow } = yield* mountOverlayCase(SelectSheetCases.pageAbove);
@@ -1379,20 +1433,18 @@ describe("SelectSheet", () => {
   );
 
   it.live(
-    "keeps the option the keys reached active as a sort reorders the options",
+    "chooses nothing by Enter after a new order until the keys move",
     () =>
       Effect.gen(function* () {
         const { shadow } = yield* mountOverlayCase(
-          SelectSheetCases.sortedYields
+          SelectSheetCases.sortedTokens
         );
-        yield* step(() =>
-          expect.poll(() => shows(shadow, "Select a yield")).toBe(true)
-        );
+        yield* openedList(shadow, "Select a token");
         const search = searchField(shadow);
         yield* step(() => expect.poll(() => focusedElement()).toBe(search));
 
-        yield* step(() => userEvent.keyboard("{ArrowDown}"));
-        expect(activeOption(shadow)?.textContent).toMatch(/^Aave/);
+        yield* step(() => userEvent.keyboard("{ArrowDown}{ArrowDown}"));
+        expect(activeOption(shadow)?.dataset["key"]).toBe("USDC");
 
         sortTrigger(shadow).focus();
         yield* step(() => userEvent.keyboard("{Enter}"));
@@ -1409,7 +1461,11 @@ describe("SelectSheet", () => {
         );
         search.focus();
         yield* step(() => userEvent.keyboard("{Enter}"));
-        expect(picked(shadow)).toBe("aave");
+        yield* step(() => frames(3));
+        expect(picked(shadow)).toBe("");
+
+        yield* step(() => userEvent.keyboard("{ArrowDown}{Enter}"));
+        expect(picked(shadow)).toBe("NEAR-4");
       })
   );
 

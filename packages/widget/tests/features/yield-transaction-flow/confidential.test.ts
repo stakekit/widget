@@ -33,9 +33,10 @@ import { EvmRpc } from "../../../src/services/evm-rpc/evm-rpc.ts";
  * Confirm hands Steps, and the Execution that runs it on the real
  * Transaction Workflow service.
  */
+import { HistoryEntries } from "../../../src/services/navigation/router.ts";
+import { DirectTransactionLedgers } from "../../../src/services/transaction-workflow/direct-transaction-ledgers.ts";
 import type { TransactionExecution } from "../../../src/services/transaction-workflow/transaction-execution.ts";
 import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
-import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { WalletRequestCancelledError } from "../../../src/services/wallet/wallet-errors.ts";
 import type { WalletSignTransactionInput } from "../../../src/services/wallet/wallet-transactions.ts";
 import { ConfidentialPreparationError } from "../../../src/services/zama/confidential-preparation.ts";
@@ -99,7 +100,7 @@ type FlowOptions = Readonly<{
 /**
  * One confidential Flow Session over the real Transaction Workflow: the
  * Commands Review and Confirm run, and the Executions Steps would run, all
- * on one set of services and one Session ledger.
+ * on one set of services and one Review's history entry.
  */
 const openFlow = Effect.fn("openFlow")(function* (
   flow: YieldFlowIntake,
@@ -131,18 +132,27 @@ const openFlow = Effect.fn("openFlow")(function* (
     },
     zama: { ...zamaDefaults, ...options.zama },
   });
+  const entry = {};
   const services = yield* Layer.build(
     Layer.mergeAll(
       PreviewYieldAction.layer,
       PlanReviewConversion.layer,
       PlanConfidentialHandoff.layer,
       TransactionExecutions.layer
-    ).pipe(Layer.provideMerge(kit.layer))
+    ).pipe(
+      Layer.provide([
+        DirectTransactionLedgers.layer,
+        Layer.succeed(HistoryEntries, {
+          urls: () => ["/review"],
+          current: () => entry,
+        }),
+      ]),
+      Layer.provideMerge(kit.layer)
+    )
   );
   const provide = Effect.provide(services);
   const preparation = confidentialPreparationOf(flow, vault);
   if (preparation === null) return yield* Effect.die("not a vault's flow");
-  const ledger = makeDirectTransactionLedger();
 
   /** Review: the prepared action (null when it failed) and its conversion. */
   const review = Effect.gen(function* () {
@@ -155,7 +165,7 @@ const openFlow = Effect.fn("openFlow")(function* (
     const conversion = yield* outsideComponent(
       (yield* PlanReviewConversion)({
         preparation,
-        ledger,
+        owner,
         gasFeeToken: options.gasFeeToken ?? vault.mechanics.gasFeeToken,
       })
     );
@@ -169,7 +179,7 @@ const openFlow = Effect.fn("openFlow")(function* (
   const confirm = Effect.gen(function* () {
     const { prepared } = yield* review;
     return yield* outsideComponent(
-      (yield* PlanConfidentialHandoff)({ preparation, prepared, ledger })
+      (yield* PlanConfidentialHandoff)({ preparation, prepared, owner })
     );
   }).pipe(provide);
 
@@ -186,7 +196,6 @@ const openFlow = Effect.fn("openFlow")(function* (
             flow,
             source,
             subject: { yieldDto: vault, validators: [] },
-            ledger,
             owner,
           })
         )
@@ -207,7 +216,7 @@ const completed = (state: TransactionExecution) => state.phase === "completed";
 
 const signedIds =
   (signed: Array<string>) => (input: WalletSignTransactionInput) =>
-    // A Direct Transaction's ID follows its Flow Session's.
+    // A Direct Transaction's ID follows its send's.
     Effect.sync(() => signed.push(input.txMeta.txId.replace(/^.*:/, ""))).pipe(
       Effect.as(signedPayload)
     );
@@ -399,7 +408,6 @@ describe("confidential vault Confirm", () => {
               flow,
               source,
               subject: { yieldDto: vault, validators: [] },
-              ledger: makeDirectTransactionLedger(),
               owner,
             });
             return input._tag === "Confidential" ? input.finalizeUnwrap : null;

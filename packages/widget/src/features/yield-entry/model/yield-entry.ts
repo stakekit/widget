@@ -34,7 +34,7 @@ import {
 import type { TronResource } from "../../../domain/earn/tron-resource.ts";
 import {
   type EarnValidator,
-  getMaxSelectedValidators,
+  exceedsMaxSelectedValidators,
 } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
@@ -64,7 +64,6 @@ import type {
 } from "../../../queries/conventions.ts";
 import {
   type EarnPositionsResults,
-  heldIn,
   heldInYield,
   unseenYieldIds,
 } from "../../../queries/earn-positions/earn-positions.ts";
@@ -166,11 +165,7 @@ const campaignStandingOf = (
   if (!campaign || !connected) return { _tag: "Counted", held: exactZero() };
   const rewards = valueOf(queries.campaignRewards);
   if (!rewards) return { _tag: "Unknown" };
-  const read = valueOf(queries.positions);
-  const balances =
-    (read ? heldIn(read) : []).find(
-      (position) => position.yieldId === selectedYield.id
-    )?.balances ?? [];
+  const { balances } = heldInYield(queries.positions, selectedYield.id);
   const standing = getWalletCampaignStanding({
     liveBalance: getLiveCampaignBalance(
       balances,
@@ -217,8 +212,10 @@ const resolveYieldEntrySelection = (
     "enter",
     "validatorAddresses"
   )?.required;
-  const limit = getMaxSelectedValidators(selectedYield.network);
-  if (severalValidators && limit !== null && validators.length > limit) {
+  if (
+    severalValidators &&
+    exceedsMaxSelectedValidators(selectedYield.network, validators.length)
+  ) {
     return blockedSelection("TooManyValidators");
   }
 
@@ -422,6 +419,8 @@ type YieldAmountConstraintsInput = Readonly<{
     | Readonly<{
         readonly type: "exit";
         readonly pricePerShare: BigNumber | null;
+        /** The decimals of the token the exit amount is in. */
+        readonly tokenDecimals: number;
       }>
   );
 
@@ -434,7 +433,11 @@ const resolveMinimum = (
 
   return input.type === "enter"
     ? getMinStakeAmount(input.yield, input.selectedYieldHasActivePosition)
-    : getMinUnstakeAmount(input.yield, input.pricePerShare);
+    : getMinUnstakeAmount({
+        pricePerShare: input.pricePerShare,
+        tokenDecimals: input.tokenDecimals,
+        yieldDto: input.yield,
+      });
 };
 
 const resolveMaximum = (

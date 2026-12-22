@@ -7,7 +7,6 @@ import {
 } from "../../../../domain/earn/yield-provider-order.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import { YieldId } from "../../../../domain/identity/identifiers.ts";
-import { hostTokenKey } from "../../../../domain/token/token.ts";
 import {
   type Presentable,
   toPresentable,
@@ -40,7 +39,11 @@ import {
   makeEarnView,
   makeEmptyHoldings,
 } from "./view-model.ts";
-import { resolveYield, resolveYieldOptions } from "./yield.ts";
+import {
+  listsPreferredYield,
+  resolveYield,
+  resolveYieldOptions,
+} from "./yield.ts";
 
 type EarnPresentable<A> = Presentable<A, EarnCatalogError>;
 
@@ -139,7 +142,6 @@ const resolveCategorySelection = ({
   const catalogs = observations.category.catalogs;
   const { initParams } = entry;
   const initYieldId = decodeInitYieldId(entry);
-  const preferred = entry.preferredTokenYieldsPerNetwork ?? null;
   const available = catalogs
     .filter(({ result }) => readyValue(toPresentable(result), []).length > 0)
     .map(({ category }) => category);
@@ -164,17 +166,8 @@ const resolveCategorySelection = ({
           (option) => !!findInitToken(initParams, [option], "ranked")
         )
       : null,
-    preferred
-      ? findCategory(catalogs, ({ availableYields, token }) => {
-          const yieldId = preferred[token.network]?.[hostTokenKey(token)];
-          return (
-            yieldId === "*" ||
-            (yieldId !== undefined &&
-              availableYields.some(
-                (id) => id.toLowerCase() === yieldId.toLowerCase()
-              ))
-          );
-        })
+    entry.preferredTokenYieldsPerNetwork
+      ? findCategory(catalogs, (option) => listsPreferredYield(entry, option))
       : null,
     ...entry.categoryOrder,
   ]);
@@ -447,6 +440,8 @@ export const resolveEarnView = ({
       : null;
   const selectedValidators = resolveValidators({
     complete: validatorInput._tag === "enabled" && validatorInput.complete,
+    preferredComplete:
+      validatorInput._tag === "enabled" && validatorInput.preferredComplete,
     requestedMatch: requestedLookup ? readyValue(requestedLookup, null) : null,
     requestedValidator: entered.requestedValidator,
     selectedValidators: selectedValidatorIntent,

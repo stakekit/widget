@@ -46,7 +46,7 @@ import { trackingInstanceShare } from "../fixtures.ts";
 
 const wallet = connectedWallet();
 const scope = walletScopeFromState(wallet)!;
-const stakeFeed = feedArgs(scope, "stake", false)!;
+const stakeFeed = feedArgs(scope, "stake", false, false)!;
 
 const action = (id: string, status: "SUCCESS" | "FAILED" = "SUCCESS") =>
   yieldApiActionFixture({
@@ -176,15 +176,15 @@ describe("Activity page", () => {
           .loadedMany("categoryCounts", [
             { args: stakeFeed, value: { yield: 2, borrow: 0 } },
             {
-              args: feedArgs(scope, "defi", false)!,
+              args: feedArgs(scope, "defi", false, false)!,
               value: { yield: 0, borrow: 0 },
             },
             {
-              args: feedArgs(scope, "rwa", false)!,
+              args: feedArgs(scope, "rwa", false, false)!,
               value: { yield: 0, borrow: 0 },
             },
             {
-              args: feedArgs(scope, "borrow", false)!,
+              args: feedArgs(scope, "borrow", false, false)!,
               value: { yield: 0, borrow: 0 },
             },
           ])
@@ -286,12 +286,15 @@ describe("Activity page when Borrow history fails", () => {
   const counts = (staked: number) => [
     { args: stakeFeed, value: { yield: staked, borrow: 0 } },
     {
-      args: feedArgs(scope, "defi", false)!,
+      args: feedArgs(scope, "defi", false, false)!,
       value: { yield: 0, borrow: 0 },
     },
-    { args: feedArgs(scope, "rwa", false)!, value: { yield: 0, borrow: 0 } },
     {
-      args: feedArgs(scope, "borrow", false)!,
+      args: feedArgs(scope, "rwa", false, false)!,
+      value: { yield: 0, borrow: 0 },
+    },
+    {
+      args: feedArgs(scope, "borrow", false, false)!,
       value: { yield: 0, borrow: null },
     },
   ];
@@ -892,15 +895,15 @@ describe("Activity page logic", () => {
           .loadedMany("categoryCounts", [
             { args: stakeFeed, value: { yield: 2, borrow: 0 } },
             {
-              args: feedArgs(scope, "defi", false)!,
+              args: feedArgs(scope, "defi", false, false)!,
               value: { yield: 0, borrow: 0 },
             },
             {
-              args: feedArgs(scope, "rwa", false)!,
+              args: feedArgs(scope, "rwa", false, false)!,
               value: { yield: 0, borrow: 0 },
             },
             {
-              args: feedArgs(scope, "borrow", false)!,
+              args: feedArgs(scope, "borrow", false, false)!,
               value: { yield: 0, borrow: 0 },
             },
           ])

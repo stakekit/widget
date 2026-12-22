@@ -231,8 +231,8 @@ describe("Page transitions", () => {
         .element(summary.getByText("Benqi Staked AVAX", { exact: false }))
         .toBeVisible();
       await expect
-        .element(summary.getByRole("status"))
-        .toHaveTextContent("Checking transaction details…");
+        .element(summary.getByText("Checking transaction details…"))
+        .toBeVisible();
       await expect
         .element(summary.getByText("Wallet signatures"))
         .toBeVisible();

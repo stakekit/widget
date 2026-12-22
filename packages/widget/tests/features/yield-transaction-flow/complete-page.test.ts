@@ -20,7 +20,6 @@ import {
   RefreshPositions,
 } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
-import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { yieldBalanceFixture } from "../../fixtures/index.ts";
 import { instanceShare } from "../../support/instance-share.ts";
 import { unreachable } from "../../support/queries.ts";
@@ -37,7 +36,6 @@ const completed = executionFixture(
     flow,
     source: { _tag: "Action", action: previewedAction(), previewedAt: null },
     subject,
-    ledger: makeDirectTransactionLedger(),
     owner,
   }),
   "completed"

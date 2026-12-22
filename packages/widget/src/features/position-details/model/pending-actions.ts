@@ -11,7 +11,10 @@ import {
 } from "../../../domain/action/pending-action.ts";
 import type { PendingAction } from "../../../domain/earn/action-models.ts";
 import type { EarnBalance } from "../../../domain/earn/balance.ts";
-import { EarnValidator } from "../../../domain/earn/validator.ts";
+import {
+  EarnValidator,
+  exceedsMaxSelectedValidators,
+} from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
@@ -210,7 +213,8 @@ type PendingActionWallet = Readonly<{
  * What running a pending action does: open its validator selection when it
  * needs one chosen and none was, start it once its command is prepared, or
  * nothing when the position no longer offers it as it stands (an amount out
- * of range included) or no wallet is connected.
+ * of range included), more validators are chosen than its network takes, or no
+ * wallet is connected.
  */
 export const pendingActionDecision = ({
   integration,
@@ -231,14 +235,20 @@ export const pendingActionDecision = ({
   ) {
     return { _tag: "Open", selection: openValidatorSelection(offer) } as const;
   }
-  if (wallet === null) return { _tag: "Unavailable" } as const;
+  const selectedValidators = [...new Set(validators ?? [])];
+  if (
+    wallet === null ||
+    exceedsMaxSelectedValidators(integration.network, selectedValidators.length)
+  ) {
+    return { _tag: "Unavailable" } as const;
+  }
   const prepared = preparePendingActionCommand({
     additionalAddresses: wallet.additionalAddresses,
     address: wallet.address,
     amount: offer.amount,
     integration,
     pendingAction: offer.pendingAction,
-    selectedValidators: [...new Set(validators ?? [])],
+    selectedValidators,
     yieldBalance: offer.yieldBalance,
   });
   return Result.isFailure(prepared)
@@ -252,7 +262,7 @@ export const pendingActionDecision = ({
           offer.pendingAction.type,
           offer.yieldBalance.type
         )
-          ? [...new Set(validators ?? [])]
+          ? selectedValidators
           : [],
       } as const);
 };

@@ -43,6 +43,8 @@ export type ExecutionSource =
        * Steps lists them at once.
        */
       conversion: ReadonlyArray<DirectTransaction>;
+      /** What the Review it was confirmed on already sent of it. */
+      ledger: DirectTransactionLedger;
       preparation: ConfidentialPreparation;
       /** The action Review created from `preparation`. */
       prepared: YieldAction | null;
@@ -72,13 +74,12 @@ const inputTokenOf = (flow: FlowIntake): Token => {
 
 /**
  * The workflow an Execution of `source` runs. A confidential one converts
- * the deposit's token first and resumes what the Session's Ledger recorded.
+ * the deposit's token first and resumes what its Ledger recorded.
  */
 export const workflowInputOf = ({
   flow,
   source,
   subject,
-  ledger,
   owner,
 }: Readonly<{
   flow: FlowIntake;
@@ -88,7 +89,6 @@ export const workflowInputOf = ({
     yieldDto: EarnYieldWithProvider;
     validators: ReadonlyArray<EarnValidator>;
   }>;
-  ledger: DirectTransactionLedger;
   owner: WalletScopeKey;
 }>): TransactionWorkflowInput => {
   const facts = {
@@ -107,7 +107,7 @@ export const workflowInputOf = ({
       previewedAt: source.previewedAt,
     });
   }
-  const { preparation, prepared } = source;
+  const { ledger, preparation, prepared } = source;
   const chainId =
     preparation._tag === "Encrypt" && preparation.instant
       ? getConfidentialChainId(preparation.yieldDto)

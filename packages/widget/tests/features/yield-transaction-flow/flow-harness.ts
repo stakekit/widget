@@ -63,6 +63,7 @@ import { ExternalRequests } from "../../../src/services/external-requests/extern
 import { GeoBlockService } from "../../../src/services/geoblocking.ts";
 import { ExternalNavigation } from "../../../src/services/navigation/external-navigation.ts";
 import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
+import { DirectTransactionLedgers } from "../../../src/services/transaction-workflow/direct-transaction-ledgers.ts";
 import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
 import {
   standaloneTranslator,
@@ -296,6 +297,7 @@ export const scenarioOver =
           testRouterLayer({ routes: YieldFlowRoute, history }),
           queryTestLayer(Layer.merge(flowQueries, pageQueries)),
           pendingExecutions,
+          DirectTransactionLedgers.layer,
           RichErrorService.layer,
           Layer.succeed(
             ExternalNavigation,

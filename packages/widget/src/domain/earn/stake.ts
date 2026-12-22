@@ -1,6 +1,10 @@
 import BigNumber from "bignumber.js";
 
-import { exactDecimal, exactZero } from "../finance/exact.ts";
+import {
+  exactDecimal,
+  exactZero,
+  roundUpToTokenDecimals,
+} from "../finance/exact.ts";
 import { equalTokens, type Token } from "../token/token.ts";
 import { isConfidentialYield } from "./confidential.ts";
 import type { EarnYieldWithProvider } from "./yield-schema.ts";
@@ -100,20 +104,27 @@ export const getMinStakeAmount = (
     : firstEntryMin;
 };
 
-export const getMinUnstakeAmount = (
-  yieldDto: EarnYieldWithProvider,
-  pricePerShare: BigNumber | null
-) => {
+/**
+ * The least amount an exit takes, in the token it is entered in and rounded up
+ * to what that token can hold. Bittensor's minimum is in TAO while a subnet's
+ * stake is in its own token, priced in TAO; that price can be hours old, so
+ * the API may take less or ask for more.
+ */
+export const getMinUnstakeAmount = ({
+  pricePerShare,
+  tokenDecimals,
+  yieldDto,
+}: {
+  readonly pricePerShare: BigNumber | null;
+  readonly tokenDecimals: number;
+  readonly yieldDto: EarnYieldWithProvider;
+}) => {
   const integrationMin =
     getYieldActionArg(yieldDto, "exit", "amount")?.minimum ?? exactZero();
+  const minimum =
+    pricePerShare?.isGreaterThan(0) && isBittensorStaking(yieldDto.id)
+      ? integrationMin.dividedBy(pricePerShare)
+      : integrationMin;
 
-  if (
-    !pricePerShare ||
-    pricePerShare.isZero() ||
-    !isBittensorStaking(yieldDto.id)
-  ) {
-    return integrationMin;
-  }
-
-  return integrationMin.dividedBy(pricePerShare).decimalPlaces(16);
+  return roundUpToTokenDecimals(minimum, tokenDecimals);
 };

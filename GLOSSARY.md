@@ -512,9 +512,10 @@ _Avoid_: engine, executor
 which no Yield Action records.
 _Avoid_: conversion step, widget transaction
 
-**Direct Transaction Ledger**: A Flow Session's record of the Direct
-Transactions it sent and confirmed, so a later Execution resumes them instead
-of sending them again.
+**Direct Transaction Ledger**: The record of the Direct Transactions sent and
+confirmed for one Review of one Wallet Scope Owner. It lasts as long as the
+user can return to that Review, so a later Execution resumes them instead of
+sending them again.
 
 **Held Hash**: A broadcast hash the API had not yet acknowledged when its
 Transaction Workflow ended, including one a wallet returns only after the

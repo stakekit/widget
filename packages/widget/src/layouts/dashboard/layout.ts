@@ -19,6 +19,7 @@ import { geoBlockOf } from "../../features/preferences/views.ts";
 import { trackEvent } from "../../features/tracking/views.ts";
 import {
   type HeaderWalletControls,
+  hasWallet,
   headerWalletControls,
   type WalletShare,
 } from "../../features/wallet/index.ts";
@@ -28,7 +29,6 @@ import {
   WalletKey,
 } from "../../features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../features/widget-instance/index.ts";
-import { canTrackExternalRequests } from "../../services/wallet/external-provider.ts";
 import { walletScopeFromState } from "../../services/wallet/wallet-scope-adapter.ts";
 import {
   Box,
@@ -379,6 +379,7 @@ export const DashboardLayoutNoDeps = Html.component({
       page: dashboardPageKey(route, model.earnVisit),
       restoreScroll: restoreScroll(model, configuration.disableAutoScrollToTop),
       mountAnimation,
+      walletConnected: hasWallet(wallet),
       initParams: instance.initParams,
       header: Box(h)
         .attr("data-testid", "tabs-section")
@@ -423,7 +424,7 @@ export const DashboardLayoutNoDeps = Html.component({
             },
           }),
           // Only a host wallet that tracks its requests has any.
-          canTrackExternalRequests(configuration.externalProviders) &&
+          h.props.tracksExternalRequests &&
             ExternalRequestsBanner(h, {
               key: "external-requests",
               props: { onActivity: section === "activity" },

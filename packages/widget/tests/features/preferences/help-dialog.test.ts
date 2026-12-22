@@ -125,6 +125,22 @@ describe("HelpDialog", () => {
     })
   );
 
+  it.effect("records Help modal opened once it opens after its mount", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(HelpDialog, {
+        open: false,
+        content: geoBlock(["OFAC"], "CU"),
+        trackedTitle: "Not available in your region",
+      });
+      s.shared(WidgetInstanceKey, yield* share).expectNone();
+
+      s.props((props) => ({ ...props, open: true }))
+        .expectExact(TrackEvent)
+        .resolve(TrackEvent, Component.noop);
+      s.props((props) => ({ ...props, open: false })).expectNone();
+    })
+  );
+
   it.effect("looks up the region a geo block under litigation names", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(HelpDialog, {

@@ -493,11 +493,90 @@ describe("a pooled account in e-mode", () => {
     });
   });
 
+  it("blocks a borrow behind more collateral only when it fails with that counted in full", () => {
+    // $950 of capacity and $2,000 more WETH, which e-mode lends $1,900 on.
+    expect(riskOf(borrow(positions, market, "1950", "1")).verdict).toEqual(
+      warn
+    );
+    expect(riskOf(borrow(positions, market, "2500", "1")).verdict).toEqual(
+      blockHealthFactor
+    );
+  });
+
   it("still blocks withdrawing everything behind the debt", () => {
     expect(riskOf(withdraw(positions, "0.5")).verdict).toEqual(
       blockHealthFactor
     );
   });
+});
+
+describe("a pooled account in e-mode that holds only collateral outside its category", () => {
+  // DAI keeps its base 75% and 78%, so the account's limits don't show the
+  // e-mode that would lend 93% of wstETH, 78.5% at its base limits.
+  const wstEth = makeBorrowCollateralTokenDto({
+    liquidationThreshold: "0.81",
+    maxLtv: "0.785",
+    priceUsd: "4000",
+    token: {
+      address: "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0",
+      decimals: 18,
+      name: "Wrapped stETH",
+      symbol: "wstETH",
+    },
+  });
+  const market = makeBorrowMarket({
+    collateralTokens: [
+      wstEth,
+      makeBorrowCollateralTokenDto({
+        liquidationThreshold: "0.78",
+        maxLtv: "0.75",
+        priceUsd: "1",
+        token: {
+          address: daiTokenAddress,
+          decimals: 18,
+          name: "DAI",
+          symbol: "DAI",
+        },
+      }),
+    ],
+  });
+  const positions = accountOf(
+    {
+      availableToBorrowUsd: "650.00",
+      currentLtv: "0.1000",
+      debtBalances: [debtOf("100")],
+      healthFactor: "7.8",
+      liquidationThreshold: "0.78",
+      maxLtv: "0.75",
+      supplyBalances: [
+        supplyOf({
+          balance: "1000",
+          balanceUsd: "1000.00",
+          tokenAddress: daiTokenAddress,
+          tokenSymbol: "DAI",
+        }),
+      ],
+      totalBorrowedUsd: "100.00",
+      totalCollateralUsd: "1000.00",
+      totalSuppliedUsd: "1000.00",
+    },
+    market
+  );
+
+  it.each([
+    ["3700", allow],
+    ["4050", warn],
+    ["4200", warn],
+    // $780 and all $4,000 of the wstETH can't back $6,100.
+    ["6000", blockHealthFactor],
+  ])(
+    "gives a borrow of $%s behind 1 new wstETH its verdict",
+    (amount, verdict) => {
+      expect(riskOf(borrow(positions, market, amount, "1")).verdict).toEqual(
+        verdict
+      );
+    }
+  );
 });
 
 describe("a first borrow from a pooled account", () => {
@@ -537,6 +616,10 @@ describe("a first borrow from a pooled account", () => {
       ltv: "0.925",
       verdict: warn,
     });
+    // No category lends more than the collateral is worth.
+    expect(riskOf(borrow(positions, market, "2200", "1")).verdict).toEqual(
+      blockHealthFactor
+    );
   });
 
   it("warns at most behind collateral its current limits say nothing about", () => {

@@ -7,11 +7,14 @@ import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Layer, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Component, Router } from "effect/ui";
-import { HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Story, TestHost } from "effect/ui/testing";
 
 import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
-import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import {
+  ValidatorAddress,
+  WalletAddress,
+} from "../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { EndFlow } from "../../../src/features/transaction-flow/components/end-flow.ts";
@@ -23,9 +26,9 @@ import {
   YieldFlowRoute,
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
+import { ValidatorsAtAddresses } from "../../../src/queries/validator-directory/validator-directory.ts";
 import { YieldProviders } from "../../../src/queries/yield-provider/yield-provider.ts";
 import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
-import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { yieldApiProviderFixture } from "../../fixtures/index.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import { executionFixture } from "../../support/transaction-workflow.ts";
@@ -221,7 +224,6 @@ const workflowState = (
       flow: intake,
       source: { _tag: "Action", action: executed, previewedAt },
       subject,
-      ledger: makeDirectTransactionLedger(),
       owner,
     }),
     phase
@@ -381,6 +383,95 @@ describe("Yield flow", () => {
         ]);
       })
     )
+  );
+
+  it.effect("says Review's status in the flow's one status region", () =>
+    previewScenario((_history, counts) =>
+      Effect.gen(function* () {
+        const seed = yield* instanceSeed({ apiKey: "key" });
+        const play = yield* HtmlPlay.make(
+          app(previewFake(counts), seed),
+          Router.props(YieldFlowRoute)
+        );
+        const region = HtmlLocator.role("status");
+        yield* play.click(stakeButton);
+        yield* play
+          .expect(region)
+          .toHaveText("Preparing your transaction preview…");
+
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(confirm).toBeDisabled(false);
+        yield* play.expect(region).toHaveText("");
+      })
+    )
+  );
+
+  it.effect(
+    "waits five seconds at most for who runs the action, then goes on by address",
+    () =>
+      scenarioOver(
+        ValidatorsAtAddresses.toLayer(Effect.succeed(() => Effect.never))
+      )(() =>
+        Effect.gen(function* () {
+          const address = ValidatorAddress.make("figment-address");
+          const names: Array<string> = [];
+          const executions = Layer.succeed(
+            TransactionExecutions,
+            TransactionExecutions.of({
+              run: (_id, input) =>
+                Stream.suspend(() => {
+                  if (input._tag === "Yield")
+                    names.push(
+                      ...input.actionMeta.providersDetails.map(
+                        ({ name }) => name
+                      )
+                    );
+                  return Stream.never;
+                }),
+              retry: () => Effect.void,
+            })
+          );
+          const staking = enterIntake();
+          const seed = yield* instanceSeed({ apiKey: "key" });
+          const play = yield* HtmlPlay.make(
+            app(
+              PreviewYieldAction.toLayer(() =>
+                Effect.map(DateTime.now, (at) => ({
+                  _tag: "Previewed" as const,
+                  action,
+                  previewedAt: at,
+                }))
+              ),
+              seed,
+              {
+                start: YieldFlowRoute.EarnReview({
+                  search: {
+                    intake: {
+                      ...staking,
+                      request: {
+                        ...staking.request,
+                        arguments: { amount: "1", validatorAddress: address },
+                      },
+                    },
+                  },
+                }),
+              }
+            ),
+            Router.props(YieldFlowRoute)
+          ).pipe(Effect.provide(executions));
+          yield* play.click(stakeButton);
+          yield* TestHost.settle;
+          yield* TestClock.adjust("4 seconds");
+          yield* play.click(confirm);
+          yield* play.expectIgnored();
+          yield* play.expect(steps).toBeAbsent();
+
+          yield* TestClock.adjust("1 second");
+          yield* play.click(confirm);
+          yield* play.expect(steps).toHaveCount(1);
+          assert.deepStrictEqual(names, [address]);
+        })
+      )
   );
 
   it.effect("hands the wallet the yield's provider, not the yield's name", () =>

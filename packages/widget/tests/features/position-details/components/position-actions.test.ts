@@ -663,14 +663,14 @@ const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 /** The forms with an amount typed to exit, as Review hands them back. */
 const typedToExit = (
   amount: string,
-  inputToken: string | null = null
+  exitSource: string | null = null
 ): NonNullable<Input["draft"]> => ({
   chosen: null,
   enter: emptyPositionEnterForm,
   exit: {
     ...emptyPositionExitForm,
     amount,
-    inputToken: inputToken === null ? null : TokenAddress.make(inputToken),
+    exitSource: exitSource === null ? null : TokenAddress.make(exitSource),
   },
   openedOffer: null,
   pendingAmounts: [],
@@ -1454,6 +1454,36 @@ describe("PositionActions choosing again what a position votes for", () => {
         s.expectExact(TrackEvent, Router.Push)
           .resolve(TrackEvent, Component.noop)
           .resolve(Router.Push, "navigated");
+      })
+  );
+
+  it.effect(
+    "submits a Tron revote only once it is down to the five votes the network takes",
+    () =>
+      Effect.gen(function* () {
+        const votes = Array.from({ length: 6 }, (_, index) =>
+          yieldApiValidatorFixture({
+            address: `TSuperRepresentative${index + 1}`,
+            name: `Super Rep ${index + 1}`,
+          })
+        );
+        const s = yield* view(
+          {
+            ...props,
+            integrationId: tronStaking.id,
+            balanceId: "validators",
+            selectValidator: "REVOTE",
+          },
+          { ...tronStaking, status: { enter: false, exit: false } },
+          tronPosition([{ ...votedBalance, validators: votes }])
+        );
+        s.loaded("validators", [{ items: [], next: null }])
+          .expect(button("Too many validators"))
+          .toBeDisabled()
+          .click(option(/Super Rep 6/))
+          .pipe(savedDraft)
+          .expect(button("Submit"))
+          .toBeDisabled(false);
       })
   );
 });

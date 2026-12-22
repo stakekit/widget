@@ -13,21 +13,27 @@ type EarnHolding = Readonly<{
 }>;
 
 /**
- * Whether a Yield lends into a pool that gives the wallet its receipt token.
- * One without an output token, such as Aave v4, is another pool of the same
- * provider; one with a share price is an allocator vault, which holds the
- * receipt token itself.
+ * How the IDs of the Yields that lend into a Borrow provider's pool end. The
+ * APIs name the two providers apart (`spark`, `sparklend`), and one provider
+ * can have other pools: an Aave v4 ID ends in its hub and spoke.
  */
-const givesPoolReceipt = ({
-  mechanics,
-  outputToken,
-  state,
-}: EarnYieldWithProvider) =>
-  mechanics.type === "lending" &&
-  outputToken !== undefined &&
-  !state?.pricePerShareState;
+const poolYieldIdEndings: Readonly<Partial<Record<string, string>>> = {
+  aave: "-aave-v3-lending",
+  sparklend: "-sparklend",
+};
 
-/** Whether an Earn balance is what a pool account reads as `supply`. */
+const lendsIntoPoolOf = (
+  { id }: EarnYieldWithProvider,
+  { integration }: MarketPosition
+) => {
+  const ending = poolYieldIdEndings[integration.providerId ?? ""];
+  return ending !== undefined && id.endsWith(ending);
+};
+
+/**
+ * Whether an Earn balance is what a pool account reads as `supply`. A balance
+ * with a share token is an allocator vault's, which supplies the pool itself.
+ */
 const isSuppliedBalance = (
   balance: EarnBalance,
   supply: SupplyBalance,
@@ -43,15 +49,14 @@ const isSuppliedBalance = (
 /**
  * The USD value one owner's Earn and Borrow positions both count: a deposit
  * lent into a pool through Earn is also that pool account's supply. The APIs
- * name no common pool, so the two match on provider, network and token; one
- * that may be another holding is left out. The two are read apart, so the
+ * name no common pool, so the two match on the Yield's ID, network and token;
+ * one that may be another holding is left out. The two are read apart, so the
  * lower value is the one counted twice.
  */
 export const getHeldTwiceUsd = (
   earn: ReadonlyArray<EarnHolding>,
   borrow: ReadonlyArray<MarketPosition>
 ): BigNumber => {
-  const deposits = earn.filter(({ yieldDto }) => givesPoolReceipt(yieldDto));
   // Pool collateral backs every debt in the pool, so positions share it.
   const poolSupplies = new Map(
     borrow
@@ -63,11 +68,8 @@ export const getHeldTwiceUsd = (
   return sumExact(
     [...poolSupplies].map(([supply, position]) => {
       const depositedUsd = sumExact(
-        deposits
-          .filter(
-            ({ yieldDto }) =>
-              yieldDto.providerId === position.integration.providerId
-          )
+        earn
+          .filter(({ yieldDto }) => lendsIntoPoolOf(yieldDto, position))
           .flatMap(({ balances }) => balances)
           .filter((balance) => isSuppliedBalance(balance, supply, position))
           .flatMap(({ amountUsd }) => (amountUsd ? [amountUsd] : []))

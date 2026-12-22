@@ -28,7 +28,10 @@ import {
 } from "../../../domain/earn/confidential-vault.ts";
 import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
 import type { EarnProvider } from "../../../domain/earn/provider.ts";
-import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import {
+  type EarnValidator,
+  validatorDisplayName,
+} from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   type ExtendedYieldType,
@@ -365,10 +368,6 @@ export type ReviewAttribution = Readonly<{
   shape: "round" | "square";
 }>;
 
-/** A validator's name, or its shortened address without one. */
-const validatorName = ({ address, name }: EarnValidator) =>
-  name?.trim() ? name : formatAddress(address);
-
 /**
  * Who runs the action, as Review, Steps and Complete all name it: its
  * validators, else the provider the user chose, else the yield's. Null when
@@ -386,7 +385,9 @@ export const reviewAttribution = ({
   if (validators.length > 0) {
     return {
       logo: validators.find(({ logoURI }) => logoURI)?.logoURI,
-      name: validators.map(validatorName).join(", "),
+      name: validators
+        .map((validator) => validatorDisplayName(validator, formatAddress))
+        .join(", "),
       shape: "square",
     };
   }
@@ -428,6 +429,33 @@ type ReviewCta = Readonly<{
   variant: "primary" | "secondary";
 }>;
 
+/**
+ * What Review says beside Confirm, by its translation key: a key, so that
+ * its flow can announce it in the language it shows.
+ */
+export const ReviewStatusKey = Schema.Union([
+  Schema.Literals([
+    "review.action_refused",
+    "review.checking_details",
+    "review.details_failed",
+    "review.gas_check_failed",
+    "review.gas_warning",
+    "review.preparing_preview",
+    "review.preview_changed",
+    "review.preview_failed",
+    "review.preview_invalid",
+  ]),
+  // A refusal the API has its own error for.
+  Schema.TemplateLiteral(["errors.", Schema.String, ".title"]),
+]);
+
+/** Progress, a warning or a recoverable problem, beside Confirm. */
+export type ReviewStatus = Readonly<{
+  key: typeof ReviewStatusKey.Type;
+  tone: "muted" | "danger" | "warning";
+  retry?: "yield" | "preview" | "gas";
+}>;
+
 /** Everything a Review shows. */
 export type ReviewView = Readonly<{
   title: string;
@@ -437,12 +465,8 @@ export type ReviewView = Readonly<{
   /** Undefined until who runs the action is known. */
   destination: string | undefined;
   attribution: ReviewAttribution | null;
-  /** Progress or a recoverable problem, beside Confirm. KYC has its own card. */
-  status: Readonly<{
-    text: string;
-    tone: "muted" | "danger" | "warning";
-    retry?: "yield" | "preview" | "gas";
-  }> | null;
+  /** What it says beside Confirm. KYC has its own card. */
+  status: ReviewStatus | null;
   token: Token;
   facts: ReadonlyArray<ReviewFact>;
   /** Null when hiding the gas estimate leaves no fee to show. */
@@ -452,11 +476,6 @@ export type ReviewView = Readonly<{
   }> | null;
   /** Shown once fees settle, when the network fee eats much of the value. */
   feeWarning: FeeWarning | null;
-  /**
-   * The gas check expects the action to fail for want of gas: the warning
-   * sits beside Confirm, which then reads "Confirm anyway".
-   */
-  gasWarning: boolean;
   /** What entering the yield means, where the host shows it on Review. */
   additionalInfo: YieldMetaInfo | null;
   /** The KYC card, when KYC needs attention or is being checked. */
@@ -666,7 +685,7 @@ const manageDetails = (
   const { t } = input;
   const named = (validators: ReadonlyArray<EarnValidator>) =>
     validators.map((validator) => ({
-      name: validatorName(validator),
+      name: validatorDisplayName(validator, formatAddress),
       logo: validator.logoURI,
     }));
   const returned = flow.intake.cancelReturnToken;
@@ -774,6 +793,12 @@ const amountOf = (
   };
 };
 
+/** What Review says until its yield is read, or once it `failed` to be. */
+export const pendingReviewStatus = (failed: boolean): ReviewStatus =>
+  failed
+    ? { key: "review.details_failed", tone: "danger", retry: "yield" }
+    : { key: "review.checking_details", tone: "muted" };
+
 const pendingGasFee = (t: TFunction): ReviewFeeRow => ({
   label: t("review.estimated_gas_fee"),
   loading: true,
@@ -829,12 +854,9 @@ export const pendingReviewView = (
         ? null
         : { loading: false, rows: [pendingGasFee(t)] },
     feeWarning: null,
-    gasWarning: false,
     additionalInfo: null,
     kyc: null,
-    status: failed
-      ? { text: t("review.details_failed"), tone: "danger", retry: "yield" }
-      : { text: t("review.checking_details"), tone: "muted" },
+    status: pendingReviewStatus(failed),
     cta: {
       label: t("shared.confirm"),
       variant: "primary",
@@ -844,51 +866,77 @@ export const pendingReviewView = (
   };
 };
 
-const reviewStatus = (
-  input: ReviewInput,
-  decision: ConfirmDecision,
-  loading: boolean,
-  shortfall: boolean | null
-): ReviewView["status"] => {
-  const { preview, kyc, t } = input;
-  if (kyc.blocking || kyc.checking) return null;
-  if (loading) {
-    return {
-      text:
-        preview._tag === "Idle" || preview._tag === "Loading"
-          ? t("review.preparing_preview")
-          : t("review.checking_details"),
-      tone: "muted",
-    };
-  }
-  if (decision._tag === "RetryPreview") {
-    return {
-      text: t("review.preview_failed"),
-      tone: "danger",
-      retry: "preview",
-    };
-  }
-  if (preview._tag === "Failed" && preview.failure === "Refused") {
-    const { refusal } = preview;
-    return {
-      text:
-        refusal === undefined
-          ? t("review.action_refused")
-          : t(`errors.${refusal}.title`),
-      tone: "danger",
-    };
-  }
-  if (decision._tag === "Rejected") {
-    return { text: t("review.preview_invalid"), tone: "danger" };
-  }
-  if (shortfall === null) {
-    return {
-      text: t("review.gas_check_failed"),
-      tone: "warning",
-      retry: "gas",
-    };
-  }
-  return null;
+/** What the checks before Confirm read. */
+export type ReviewChecks = Pick<
+  ReviewInput,
+  | "flow"
+  | "yieldDto"
+  | "kyc"
+  | "preview"
+  | "conversion"
+  | "gasBalances"
+  | "gasUnavailable"
+  | "validators"
+>;
+
+/** Where the checks before Confirm stand, and what Review says of them. */
+export const reviewChecks = (input: ReviewChecks) => {
+  const readiness = reviewReadiness(input);
+  const { loading, decision, gasAmount } = readiness;
+  const shortfall = gasShortfall({
+    balances: input.gasBalances,
+    flow: input.flow,
+    gasAmount,
+    gasToken: input.yieldDto.mechanics.gasFeeToken,
+  });
+  const { preview, kyc } = input;
+  const statusOf = (): ReviewStatus | null => {
+    if (shortfall === true)
+      return { key: "review.gas_warning", tone: "warning" };
+    if (kyc.blocking || kyc.checking) return null;
+    if (loading) {
+      return {
+        key:
+          preview._tag === "Idle" || preview._tag === "Loading"
+            ? "review.preparing_preview"
+            : "review.checking_details",
+        tone: "muted",
+      };
+    }
+    if (decision._tag === "RetryPreview") {
+      return {
+        key: "review.preview_failed",
+        tone: "danger",
+        retry: "preview",
+      };
+    }
+    if (preview._tag === "Failed" && preview.failure === "Refused") {
+      const { refusal } = preview;
+      return {
+        key:
+          refusal === undefined
+            ? "review.action_refused"
+            : `errors.${refusal}.title`,
+        tone: "danger",
+      };
+    }
+    if (decision._tag === "Rejected") {
+      return { key: "review.preview_invalid", tone: "danger" };
+    }
+    if (shortfall === null) {
+      return { key: "review.gas_check_failed", tone: "warning", retry: "gas" };
+    }
+    return null;
+  };
+  return {
+    ...readiness,
+    /**
+     * The gas check expects the action to fail for want of gas: Confirm then
+     * reads "Confirm anyway".
+     */
+    gasWarning: shortfall === true,
+    status: statusOf(),
+  };
 };
 
 /**
@@ -951,15 +999,10 @@ export const reviewView = (input: ReviewInput): ReviewView => {
     gasAmount,
     loading,
     decision,
-  } = reviewReadiness(input);
+    gasWarning,
+    status,
+  } = reviewChecks(input);
   const gasToken = yieldDto.mechanics.gasFeeToken;
-  const shortfall = gasShortfall({
-    balances: input.gasBalances,
-    flow,
-    gasAmount,
-    gasToken,
-  });
-  const gasWarning = shortfall === true;
 
   const details = (() => {
     switch (flow._tag) {
@@ -1055,12 +1098,11 @@ export const reviewView = (input: ReviewInput): ReviewView => {
             yieldName: yieldDto.metadata.name,
           }),
     attribution,
-    status: reviewStatus(input, decision, loading, shortfall),
+    status,
     token: reviewTokenOf(flow),
     facts,
     fees: showFees ? { loading: hideGasFee && loading, rows } : null,
     feeWarning,
-    gasWarning,
     additionalInfo:
       flow._tag === "Enter" && input.showsAdditionalInfo
         ? getYieldMetaInfo({

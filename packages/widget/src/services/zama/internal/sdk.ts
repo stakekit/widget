@@ -3,7 +3,7 @@ import type { ZamaSDK } from "@zama-fhe/sdk";
 import type { FheChain } from "@zama-fhe/sdk/chains";
 import type * as ZamaViem from "@zama-fhe/sdk/viem";
 import type * as ZamaWeb from "@zama-fhe/sdk/web";
-import { Duration, Effect, Exit, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import {
   type Chain,
@@ -23,6 +23,7 @@ import type {
 } from "../../../domain/earn/confidential.ts";
 import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
 import type { Token } from "../../../domain/token/token.ts";
+import { cachedSuccess } from "../../../shared/effect/cached-success.ts";
 import { WidgetConfigService } from "../../config/widget-config.ts";
 import { WalletService } from "../../wallet/wallet-service.ts";
 import type { EncryptWorkerSource } from "../encrypt-worker.ts";
@@ -100,9 +101,8 @@ export const makeZamaSdk = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const makeSigner = yield* makePermitSigner;
 
-  // Lazy: the SDK pulls in FHE WASM. A failed load is not kept, so the next
-  // caller loads again.
-  const modules = yield* Effect.cachedWithTTL(
+  // Lazy: the SDK pulls in FHE WASM.
+  const modules = yield* cachedSuccess(
     Effect.all(
       [
         tryZama("load-sdk", () =>
@@ -129,8 +129,7 @@ export const makeZamaSdk = Effect.gen(function* () {
             web,
           }) satisfies ZamaModules
       )
-    ),
-    (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)
+    )
   );
 
   const sdks = new Map<string, ZamaSDK>();

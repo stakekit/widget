@@ -201,6 +201,77 @@ describe("Position exit form", () => {
     });
   });
 
+  it("shows a Bittensor subnet's TAO minimum in the subnet's own token without blocking on it", () => {
+    const alpha = {
+      decimals: 9,
+      name: "Alpha",
+      network: "bittensor",
+      symbol: "Alpha",
+    } as const;
+    const integration = yieldApiYieldFixture({
+      id: "bittensor-subnet-staking",
+      mechanics: {
+        ...baseDto.mechanics,
+        arguments: {
+          exit: { fields: [amountField({ minimum: "0.02" })] },
+        },
+      },
+      token: alpha,
+    });
+    const balances = [
+      balanceOf(
+        {
+          amount: "100",
+          token: alpha,
+          type: "active",
+          validator: yieldApiValidatorFixture({
+            subnet: { id: 64, pricePerShare: "0.0021" },
+          }),
+        },
+        integration
+      ),
+    ];
+    const at = (amount: string) =>
+      exitOf({ balances, form: { amount }, integration });
+
+    // 0.02 TAO at 0.0021 TAO each is 9.5238095238…, rounded up to hold it.
+    expect(at("5")?.minimum?.toFixed()).toBe("9.523809524");
+    // The price can be hours old, so only the API knows the real minimum.
+    expect(at("9.523809523")).toMatchObject({
+      amountError: false,
+      blocker: null,
+      disabled: false,
+      limitError: false,
+      submission: { _tag: "Start" },
+    });
+    expect(at("101")).toMatchObject({
+      blocker: "InsufficientBalance",
+      submission: { _tag: "Invalid" },
+    });
+  });
+
+  it("blocks a Bittensor root exit under its minimum", () => {
+    const tao = {
+      decimals: 9,
+      name: "Bittensor",
+      network: "bittensor",
+      symbol: "TAO",
+    } as const;
+    const integration = yieldApiYieldFixture({
+      id: "bittensor-native-staking",
+      mechanics: {
+        ...baseDto.mechanics,
+        arguments: { exit: { fields: [amountField({ minimum: "0.02" })] } },
+      },
+      token: tao,
+    });
+
+    expect(exitOf({ form: { amount: "0.01" }, integration })).toMatchObject({
+      blocker: "BelowMinimum",
+      submission: { _tag: "Invalid" },
+    });
+  });
+
   it("waits for a current balance to fill Max, keeping a typed amount", () => {
     const integration = skyYield([amountField()]);
     const max = { form: { amount: "0.4", useMax: true }, integration };
@@ -666,7 +737,7 @@ describe("Exit of one of several staked tokens", () => {
   it("exits wstETH alone in wstETH, naming it", () => {
     const exit = exitOf({
       balances: [oneWsteth],
-      form: { inputToken: wstethOption, useMax: true },
+      form: { exitSource: wstethOption, useMax: true },
       integration: lido,
     });
 
@@ -697,7 +768,7 @@ describe("Exit of one of several staked tokens", () => {
 
     const wstethMax = exitOf({
       balances,
-      form: { inputToken: wstethOption, useMax: true },
+      form: { exitSource: wstethOption, useMax: true },
       integration: lido,
     });
     expect(started(wstethMax).arguments).toMatchObject({
@@ -707,7 +778,7 @@ describe("Exit of one of several staked tokens", () => {
     expect(
       exitOf({
         balances,
-        form: { amount: "1.5", inputToken: wstethOption },
+        form: { amount: "1.5", exitSource: wstethOption },
         integration: lido,
       })
     ).toMatchObject({ blocker: "InsufficientBalance" });
@@ -727,7 +798,7 @@ describe("Exit of one of several staked tokens", () => {
     expect(
       exitOf({
         balances: [twoSteth],
-        form: { amount: "1", inputToken: wstethOption },
+        form: { amount: "1", exitSource: wstethOption },
         integration: lido,
       })
     ).toMatchObject({

@@ -83,7 +83,9 @@ takes, rendered as `data-testid`. Neither is a host contract: hosts style only
 - **Scroll position.** A `SelectSheet` opens on the current choice, and a new
   query or order shows its results from the top. After that only the keys scroll
   the list: a pointer toggling a choice, or a page adding options, leaves the
-  rows where they are.
+  rows where they are. Enter chooses only an option in view that is marked: the
+  one the keys reached or, in a sheet of one choice, the current one. After a new
+  query or order it chooses nothing until the keys move.
 
 ### Overlays and links
 
@@ -350,7 +352,8 @@ names the rule and states its reason after `--`:
   failure, `status` for news that can wait. One that is there from the start
   takes none.
 - A Transaction Flow has one status region, above its pages. A page returns
-  what the region says as `status`; it adds no region of its own for it.
+  what the region says as `status`, and Yield's Review, a component, reports it
+  to its flow; a page adds no region of its own for it.
 - `PageTransition` and `PaneTransition` hand focus to the new page's heading
   after a keyboard or screen reader activation, and when the page moves on
   while a keyboard user is in it; never after a pointer press.

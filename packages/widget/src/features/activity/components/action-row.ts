@@ -7,6 +7,7 @@ import type { TFunction } from "i18next";
 
 import type { Token } from "../../../domain/token/token.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
+import { formatViaProviders } from "../../../shared/lib/formatters.ts";
 import {
   Box,
   type FixedIconName,
@@ -219,14 +220,10 @@ export const ActionRow = <M>(
           yield: action.yieldData,
         }).providers ?? [])
       : [];
-  const [firstProvider] = providers;
-  const subtitle = (() => {
-    if (!firstProvider) return undefined;
-    const providerName = firstProvider.name ?? firstProvider.address;
-    return providers.length === 1
-      ? t("positions.via", { providerName })
-      : t("positions.via_more", { providerName, count: providers.length - 1 });
-  })();
+  const subtitle = formatViaProviders(
+    providers.map(({ name }) => name),
+    t
+  );
   const time = (() => {
     switch (row.time?.unit) {
       case undefined:

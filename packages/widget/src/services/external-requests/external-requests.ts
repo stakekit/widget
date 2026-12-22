@@ -4,6 +4,8 @@ import {
   Duration,
   Effect,
   Equal,
+  FiberMap,
+  Latch,
   Layer,
   Option,
   PubSub,
@@ -109,6 +111,8 @@ type Known = {
 const idleInterval = Duration.seconds(30);
 const waitingInterval = Duration.seconds(3);
 const waitingWindow = Duration.minutes(1);
+/** How long a read of the list may take before it counts as failed. */
+const listTimeout = Duration.seconds(30);
 const maxBackoff = Duration.minutes(2);
 /** Empty reads in a row at the idle pace before it halves with each, and the slowest it gets. */
 const emptyReadsAtIdlePace = 3;
@@ -119,6 +123,8 @@ const intervalAfterEmpty = (reads: number) =>
     slowestInterval,
     Duration.times(idleInterval, 2 ** Math.max(0, reads - emptyReadsAtIdlePace))
   );
+/** How long a change waits to be told with the read's other outcomes. */
+const gatheringWindow = Duration.seconds(2);
 
 const makeExternalRequests = Effect.gen(function* () {
   const [wallet, config, api, operations, events, visibility] =
@@ -179,17 +185,16 @@ const makeExternalRequests = Effect.gen(function* () {
    * answers start from nothing; what Yield told of the owner stays known.
    */
   const poll = Effect.fnUntraced(function* (observer: Observer) {
-    yield* SubscriptionRef.set(readings, { observer, snapshot: null });
     const wake = yield* PubSub.subscribe(wakes);
     const { owner, host } = observer;
     const ownerId = walletScopeOwnerId(owner);
-    const known: Known = knownByOwner.get(ownerId) ?? {
+    const knownBefore = knownByOwner.get(ownerId);
+    const known: Known = knownBefore ?? {
       actions: [],
       checked: new Map(),
       broadcast: new Set(),
       changed: false,
     };
-    knownByOwner.set(ownerId, known);
     const provider = new ExternalProvider({ current: host });
     // The wallet is mutable outside Effect. Check identity at the write boundary;
     // stream interruption owns the lifetime of all reads.
@@ -200,8 +205,15 @@ const makeExternalRequests = Effect.gen(function* () {
       TransactionId,
       { attempts: number; after: DateTime.Utc }
     >();
-    /** The requests the host was asked about and has not answered for. */
-    const asking = new Set<TransactionId>();
+    /**
+     * The calls under way, one per transaction or step. They run beside the
+     * reads: one that hangs holds back neither the others nor the next read.
+     */
+    const calls = yield* FiberMap.make<TransactionId, void, never>();
+    const call = (id: TransactionId, effect: Effect.Effect<void>) =>
+      FiberMap.run(calls, id, effect, { onlyIfMissing: true });
+    /** Open while a change waits to be told, once its read made its calls. */
+    const changes = yield* Latch.make();
     /** Recorded since the list was last asked for, which may not tell of it. */
     const recorded = new Set<TransactionId>();
     // The host's last answer stands until it gives another.
@@ -220,20 +232,34 @@ const makeExternalRequests = Effect.gen(function* () {
         snapshot: { actions, progress: new Map(progress) },
       });
     });
-    const reportChange = Effect.suspend(() => {
-      if (!known.changed) return Effect.void;
-      known.changed = false;
-      return events.publish({ _tag: "ExternalRequestsChanged", owner });
-    });
+    // One event tells of all a read found. A call that outlasts the window
+    // tells of its own outcome later.
+    const reportChanges = changes.await.pipe(
+      Effect.andThen(
+        FiberMap.awaitEmpty(calls).pipe(Effect.timeoutOption(gatheringWindow))
+      ),
+      Effect.andThen(
+        Effect.suspend(() => {
+          changes.closeUnsafe();
+          known.changed = false;
+          return events.publish({ _tag: "ExternalRequestsChanged", owner });
+        })
+      ),
+      Effect.forever
+    );
 
-    /** Reads an action whose listed step may have expired. */
+    /**
+     * Reads an action whose listed step may have expired. Without an answer in
+     * time, the step last read as valid may have expired since.
+     */
     const checkStep = Effect.fnUntraced(function* (
       action: YieldAction,
       stepId: TransactionId
     ) {
-      const read = yield* api
-        .getActivityAction(action.id)
-        .pipe(Effect.orElseSucceed(() => Option.none<YieldAction>()));
+      const read = yield* api.getActivityAction(action.id).pipe(
+        Effect.timeout("10 seconds"),
+        Effect.orElseSucceed(() => Option.none<YieldAction>())
+      );
       if (Option.isSome(read)) known.checked.set(stepId, read.value);
       else known.checked.delete(stepId);
       yield* show;
@@ -249,7 +275,7 @@ const makeExternalRequests = Effect.gen(function* () {
       if (!Option.exists(receipt, isSettled)) return;
       known.broadcast.delete(transactionId);
       known.changed = true;
-      yield* reportChange;
+      yield* changes.open;
     });
 
     const askHost = Effect.fnUntraced(function* (
@@ -258,16 +284,12 @@ const makeExternalRequests = Effect.gen(function* () {
       interval: Duration.Duration
     ) {
       const { transactionId } = request;
-      asking.add(transactionId);
       const answer = yield* reconcile(
         operations,
         provider,
         request,
         isCurrent
-      ).pipe(
-        Effect.orElseSucceed(() => ({ _tag: "Unanswered" }) as const),
-        Effect.ensuring(Effect.sync(() => asking.delete(transactionId)))
-      );
+      ).pipe(Effect.orElseSucceed(() => ({ _tag: "Unanswered" }) as const));
       switch (answer._tag) {
         case "Waiting":
           retries.delete(transactionId);
@@ -286,8 +308,8 @@ const makeExternalRequests = Effect.gen(function* () {
           );
           if (!isSettled(answer.receipt)) known.broadcast.add(transactionId);
           known.changed = true;
+          yield* changes.open;
           yield* show;
-          yield* reportChange;
           return;
         case "NotFound":
           // A host that no longer shows the request takes its progress back.
@@ -316,7 +338,10 @@ const makeExternalRequests = Effect.gen(function* () {
       if (forced) delay = null;
       if (forced || waiting) emptyReads = 0;
       recorded.clear();
-      const listed = yield* discover(api, owner).pipe(Effect.option);
+      const listed = yield* discover(api, owner).pipe(
+        Effect.timeout(listTimeout),
+        Effect.option
+      );
       if (Option.isNone(listed)) {
         const last = Duration.max(interval, delay ?? interval);
         delay = Duration.max(
@@ -342,6 +367,8 @@ const makeExternalRequests = Effect.gen(function* () {
         if (!pendingIds.has(id)) retries.delete(id);
       for (const id of progress.keys())
         if (!pendingIds.has(id)) progress.delete(id);
+      // Listed again after a read left it out: the host is asked, not Yield.
+      for (const id of pendingIds) known.broadcast.delete(id);
       // Broadcast, or ended, by someone else: its receipt tells which.
       for (const { transactionId } of pendingRequests(known.actions, owner))
         if (!pendingIds.has(transactionId)) known.broadcast.add(transactionId);
@@ -351,6 +378,7 @@ const makeExternalRequests = Effect.gen(function* () {
       emptyReads =
         actions.length === 0 && known.broadcast.size === 0 ? emptyReads + 1 : 0;
       delay = waiting ? interval : intervalAfterEmpty(emptyReads);
+      knownByOwner.set(ownerId, known);
 
       const unchecked = new Map<TransactionId, YieldAction>();
       for (const action of actions) {
@@ -365,32 +393,20 @@ const makeExternalRequests = Effect.gen(function* () {
       }
       yield* show;
 
-      const due = pending.filter(({ transactionId }) => {
-        if (asking.has(transactionId)) return false;
-        const retry = retries.get(transactionId);
-        return forced || !retry || !DateTime.isGreaterThan(retry.after, now);
-      });
-      // A host that hangs on one request holds back neither the others nor the
-      // next read. One event tells of the list and of what is recorded at once.
-      yield* Effect.forEach(due, (request) => askHost(request, now, interval), {
-        concurrency: "unbounded",
-        discard: true,
-      }).pipe(Effect.andThen(reportChange), Effect.forkChild);
-      yield* Effect.all(
-        [
-          Effect.forEach(
-            unchecked,
-            ([stepId, action]) => checkStep(action, stepId),
-            { concurrency: 4, discard: true }
-          ),
-          Effect.forEach([...known.broadcast], followBroadcast, {
-            concurrency: 4,
-            discard: true,
-          }),
-        ],
-        { concurrency: "unbounded", discard: true }
-      );
+      for (const id of known.broadcast) yield* call(id, followBroadcast(id));
+      for (const [stepId, action] of unchecked)
+        yield* call(stepId, checkStep(action, stepId));
+      for (const request of pending) {
+        const retry = retries.get(request.transactionId);
+        if (forced || !retry || !DateTime.isGreaterThan(retry.after, now))
+          yield* call(request.transactionId, askHost(request, now, interval));
+      }
+      if (known.changed) yield* changes.open;
     });
+
+    if (knownBefore) yield* show;
+    else yield* SubscriptionRef.set(readings, { observer, snapshot: null });
+    yield* Effect.forkScoped(reportChanges);
     return yield* Effect.forever(read);
   });
 

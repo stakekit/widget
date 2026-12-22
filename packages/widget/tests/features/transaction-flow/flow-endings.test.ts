@@ -29,6 +29,7 @@ import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow
 import { YieldFlowRoute } from "../../../src/features/yield-transaction-flow/views.ts";
 import { YieldOpportunity } from "../../../src/queries/yield-opportunity/yield-opportunity.ts";
 import { YieldPositions } from "../../../src/queries/yield-positions/yield-positions.ts";
+import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   makeBorrowAccountSnapshot,
   makeBorrowSupplyBalanceDto,
@@ -141,13 +142,18 @@ const wrapPlans = Layer.mergeAll(
   PlanReviewConversion.toLayer(() =>
     Effect.succeed({ pending: ["WRAP" as const], gas: "0" })
   ),
-  PlanConfidentialHandoff.toLayer(({ preparation, prepared }) =>
-    Effect.succeed({
-      _tag: "Prepare" as const,
-      conversion: [wrap],
-      preparation,
-      prepared,
-      plannedStepTypes: ["DEPOSIT" as const],
+  PlanConfidentialHandoff.toLayer(
+    Effect.sync(() => {
+      const ledger = makeDirectTransactionLedger();
+      return ({ preparation, prepared }) =>
+        Effect.succeed({
+          _tag: "Prepare" as const,
+          conversion: [wrap],
+          ledger,
+          preparation,
+          prepared,
+          plannedStepTypes: ["DEPOSIT" as const],
+        });
     })
   )
 );
@@ -501,9 +507,18 @@ describe("What a Transaction Flow announces", () => {
     const flow = flows[name];
     if (flow === undefined) throw new Error(`No flow ${name}`);
     return flow.run(phase, ({ play }) =>
-      play
-        .expect(Locator.and(HtmlLocator.role("status"), Locator.text(text)))
-        .toHaveCount(1)
+      Effect.gen(function* () {
+        yield* play
+          .expect(Locator.and(HtmlLocator.role("status"), Locator.text(text)))
+          .toHaveCount(1);
+        if (phase === "complete") {
+          yield* play
+            .expect(
+              HtmlLocator.role("heading", { name: new RegExp(`^${text}`) })
+            )
+            .toHaveCount(1);
+        }
+      })
     ) as Effect.Effect<void>;
   });
 });

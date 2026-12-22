@@ -11,7 +11,10 @@ import {
 } from "../../../domain/borrow/token.ts";
 import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
 import { hasEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
-import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import {
+  type EarnValidator,
+  validatorDisplayName,
+} from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getPositionCallout,
@@ -21,6 +24,7 @@ import {
 } from "../../../domain/portfolio/position-callout.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import type { PositionYield } from "../../../queries/earn-positions/earn-positions.ts";
+import { formatViaProviders } from "../../../shared/lib/formatters.ts";
 import {
   formatPercent,
   formatRewardRatePercent,
@@ -68,7 +72,7 @@ const positionRowProviders = (
     ];
   }
   return values.map((validator) => ({
-    name: validator.name ?? validator.address,
+    name: validatorDisplayName(validator),
     status: validator.status,
   }));
 };
@@ -165,7 +169,6 @@ export const earnPositionRow = ({
   const inactiveValidator: InactiveValidatorStatus | null =
     toInactiveValidatorStatus(providers);
   const callout = getPositionCallout({ attention: item, inactiveValidator });
-  const provider = providers[0];
   const campaign =
     campaignRow && integrationData
       ? getCampaignRowModel(campaignRow, integrationData.token, t, locale)
@@ -203,16 +206,13 @@ export const earnPositionRow = ({
     locale,
   });
 
-  const subtitle = (() => {
-    if (integrationData === null) return t("positions.details_unavailable");
-    if (!provider) return undefined;
-    return providers.length === 1
-      ? t("positions.via", { providerName: provider.name })
-      : t("positions.via_more", {
-          providerName: provider.name,
-          count: providers.length - 1,
-        });
-  })();
+  const subtitle =
+    integrationData === null
+      ? t("positions.details_unavailable")
+      : formatViaProviders(
+          providers.map(({ name }) => name),
+          t
+        );
 
   return {
     title:

@@ -6,7 +6,10 @@ import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
 import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
 import { getPendingActionReturn } from "../../../domain/earn/denomination.ts";
 import type { EligibleValidator } from "../../../domain/earn/validator-policy.ts";
-import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import {
+  type EarnValidator,
+  exceedsMaxSelectedValidators,
+} from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
@@ -289,6 +292,16 @@ export const validatorSelectionView = (
   }>
 ) => {
   const { t } = translator;
+  const tooMany = exceedsMaxSelectedValidators(
+    integration.network,
+    selection.chosen.length
+  );
+  const confirmLabel = () => {
+    if (tooMany) return t("details.cta_blocker.too_many_validators");
+    return selection.chosen.length === 0
+      ? t("details.cta_blocker.select_validator")
+      : t("position_details.select_validators.submit");
+  };
   return SelectValidator(h, {
     key: validatorPickerKey(selection.offerId),
     open: true,
@@ -308,13 +321,11 @@ export const validatorSelectionView = (
     multiSelect: selection.multiSelect,
     confirm: selection.multiSelect
       ? {
-          label:
-            selection.chosen.length === 0
-              ? t("details.cta_blocker.select_validator")
-              : t("position_details.select_validators.submit"),
+          label: confirmLabel(),
           onIntent: reviewIntent,
           onPress: Msg.SubmittedValidators(),
-          disabled: controls.starting || selection.chosen.length === 0,
+          disabled:
+            controls.starting || tooMany || selection.chosen.length === 0,
         }
       : undefined,
     search: {

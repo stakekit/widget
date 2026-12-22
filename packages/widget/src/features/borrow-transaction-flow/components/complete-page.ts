@@ -35,6 +35,7 @@ import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
 import {
+  borrowCompleteTitle,
   getBorrowCompletionLogos,
   projectBorrowCompletion,
   settleBorrowPosition,
@@ -264,9 +265,7 @@ export const BorrowCompletePage = Html.component({
             tokenSrc: logo?.src,
             providerSrc: logos.providerSrc ?? undefined,
           },
-          title: t(`borrow.success_page.titles.${summary.action}`, {
-            symbol: headline.symbol,
-          }),
+          title: borrowCompleteTitle(summary, result.metadata, t),
           detail: borrowFlowDestination(review),
           rows,
           sections:

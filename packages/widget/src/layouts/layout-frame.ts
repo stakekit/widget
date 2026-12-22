@@ -84,6 +84,8 @@ export const layoutFrame = <M, R = never, RH = never>(
     page: string;
     restoreScroll: WindowPosition | null;
     mountAnimation: Readonly<{ finished: boolean; revealReady: boolean }>;
+    /** A wallet is connected (`hasWallet`), so no connect button shows. */
+    walletConnected: boolean;
     /** The init params a deep link names, led to once the mount is done. */
     initParams: InitParams;
     header?: View.Content<M, RH> | undefined;
@@ -123,7 +125,7 @@ export const layoutFrame = <M, R = never, RH = never>(
         header: options.header,
         // Connecting removes the button that opened the picker. Dismissed,
         // the picker returns to that button.
-        finalFocusOf: props.walletScope === null ? undefined : connectDialogId,
+        finalFocusOf: options.walletConnected ? connectDialogId : undefined,
         page: PageIntents(h, {
           key: "page-intents",
           props: { layout: options.layout },

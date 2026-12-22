@@ -1626,6 +1626,47 @@ describe("Earn selection", () => {
       expect(selected(view)).toEqual({ token: "ETH", yieldId: firstYield.id });
     });
 
+    describe("without a wallet, for a host preferring tokens on two networks", () => {
+      const avaxYield = yieldApiYieldFixture({
+        id: "avalanche-avax-liquid-staking",
+        token: {
+          ...yieldApiYieldDtoFixture().token,
+          name: "Avalanche",
+          network: "avalanche-c",
+          symbol: "AVAX",
+        },
+      });
+      const avax = avaxYield.token;
+
+      it.each([
+        {
+          name: "opens the first network's token, whatever the catalog's order",
+          preferredAvaxYield: avaxYield.id,
+          expected: { token: "AVAX", yieldId: avaxYield.id },
+        },
+        {
+          name: "passes over a network whose preferred yield isn't listed",
+          preferredAvaxYield: "avalanche-avax-unlisted",
+          expected: { token: "ETH", yieldId: firstYield.id },
+        },
+      ])("$name", ({ expected, preferredAvaxYield }) => {
+        const { view } = earnReads({
+          host: {
+            preferredTokenYieldsPerNetwork: {
+              "avalanche-c": { [hostTokenKey(avax)]: preferredAvaxYield },
+              ethereum: { [hostTokenKey(eth)]: firstYield.id },
+            },
+          },
+          wallet: disconnectedNormalizedWalletState,
+        }).resolve({
+          catalog: catalogOf([secondYield, firstYield, avaxYield]),
+          yields: [secondYield, firstYield, avaxYield],
+        });
+
+        expect(selected(view)).toEqual(expected);
+      });
+    });
+
     it("validates the amount from the first input on, even once cleared", () => {
       const earn = earnReads();
       expect(earn.resolve(api()).view.form.amountTouched).toBe(false);
@@ -1758,6 +1799,41 @@ describe("Earn selection", () => {
           );
         }
       );
+
+      it("opens the token whose preferred yield selected the category", () => {
+        const earn = earnReads({
+          host: {
+            layout: "dashboard",
+            yieldCategoryOrder: ["defi", "stake", "rwa"],
+            preferredTokenYieldsPerNetwork: {
+              ethereum: {
+                [hostTokenKey(eth)]: firstYield.id,
+                [hostTokenKey(usdc)]: secondYield.id,
+              },
+            },
+          },
+        });
+        // DeFi lists both tokens, ETH first and worth more, but not the yield
+        // the host prefers for ETH.
+        const { selection } = earn.resolve({
+          ...api({ prices: { ETH: 3000, USDC: 1 } }),
+          categoryCatalogs: {
+            ...catalogs,
+            defi: catalogOf([ethLending, secondYield]),
+          },
+          yields: [firstYield, secondYield, rwaYield, ethLending],
+        }).view;
+
+        expect({
+          category: selection.category,
+          token: selection.token?.token.symbol,
+          yieldId: selection.yield?.id,
+        }).toEqual({
+          category: "defi",
+          token: "USDC",
+          yieldId: secondYield.id,
+        });
+      });
 
       it("opens the category that lists the linked token", () => {
         const selection = opened(

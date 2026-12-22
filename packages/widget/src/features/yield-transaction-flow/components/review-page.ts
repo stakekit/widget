@@ -98,12 +98,17 @@ import {
   executablePreview,
   intakeValidators,
   optionProvider,
+  pendingReviewStatus,
   pendingReviewView,
   type PreviewFailure,
   previewRequestOf,
+  type ReviewChecks,
+  reviewChecks,
   type ReviewConversion,
   reviewGasAmount,
   reviewReadiness,
+  type ReviewStatus,
+  ReviewStatusKey,
   reviewTokenOf,
   reviewView,
   YieldFlowIntake,
@@ -115,7 +120,6 @@ import {
 import {
   ConfidentialPreparationSchema,
   ExecutionSubjectSchema,
-  LedgerSchema,
 } from "./execution-schemas.ts";
 
 const Action = Schema.toType(YieldAction);
@@ -392,6 +396,9 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   ToggledFeeTip: { id: Schema.String, open: Schema.Boolean },
   ReadEntry: { entry: Schema.NullOr(EntryDescription) },
   PressedRetry: { target: Schema.Literals(["yield", "preview", "gas"]) },
+  /** Its validators took too long to read: Review goes on without them. */
+  GaveUpOnValidators: {},
+  ChangedStatus: { status: Schema.Array(ReviewStatusKey) },
 });
 
 /** What Review tells its flow. */
@@ -408,6 +415,8 @@ export const ReviewEvents = UiSchema.TaggedEnum({
     preparation: Schema.NullOr(ConfidentialPreparationSchema),
     subject: ExecutionSubjectSchema,
   },
+  /** What Review says beside Confirm changed, for the flow to announce. */
+  ChangedStatus: { status: Schema.Array(ReviewStatusKey) },
 });
 
 /**
@@ -440,10 +449,15 @@ const ReviewModel = Schema.Struct({
   now: Schema.NullOr(Schema.DateTimeUtc),
   /** The fee whose explanation is open, by its label. */
   feeTip: Schema.NullOr(Schema.String),
+  /** Validators not read yet are known by address: their read took too long. */
+  validatorsOverdue: Schema.Boolean,
 });
 
 /** How often the presentation clock ticks. */
 const clockInterval = "1 minute";
+
+/** How long Confirm waits for the first read of who runs the action. */
+const validatorsWait = "5 seconds";
 
 const trackedPages = {
   Enter: "Stake review",
@@ -486,10 +500,9 @@ const executionSubjectOf = ({
       : null,
 });
 
-/** What Review reads, as its update and its view both see it. */
-type ReviewReads = Parameters<typeof reviewKyc.resolve>[0] &
+/** What Review queries, as its subscriptions see it too. */
+type ReviewQueries = Parameters<typeof reviewKyc.resolve>[0] &
   Readonly<{
-    reads: Readonly<{ instance: WidgetInstanceShare }>;
     queries: Readonly<{
       providers?: Query.Result<typeof YieldProviders>;
       campaigns?: Query.Result<typeof ProjectCampaigns>;
@@ -500,6 +513,9 @@ type ReviewReads = Parameters<typeof reviewKyc.resolve>[0] &
       prices?: Query.Result<typeof TokenPrices>;
     }>;
   }>;
+/** What Review reads, as its update and its view both see it. */
+type ReviewReads = ReviewQueries &
+  Readonly<{ reads: Readonly<{ instance: WidgetInstanceShare }> }>;
 type ReviewState = typeof ReviewModel.Type;
 /** What Review prepares and the user confirms. */
 type Prepared = Pick<ReviewState, "preview" | "conversion">;
@@ -513,12 +529,18 @@ const redelegationTargets = (flow: YieldFlowIntake) =>
 
 /**
  * The validators that run the action, and those a Redelegation moves to.
- * Who runs it is unknown until they are first read; a failed read leaves them
- * known by address.
+ * Who runs it is unknown until they are first read; a read that failed or is
+ * overdue leaves them known by address.
  */
-const reviewValidators = ({ props: { flow }, queries }: ReviewReads) => {
+const reviewValidators = (
+  { props: { flow }, queries }: ReviewQueries,
+  { validatorsOverdue }: Pick<ReviewState, "validatorsOverdue">
+) => {
   const results = queries.validators ?? [];
-  if (results.some(({ result }) => AsyncResult.isInitial(result)))
+  if (
+    !validatorsOverdue &&
+    results.some(({ result }) => AsyncResult.isInitial(result))
+  )
     return { validators: null, redelegatesTo: [] };
   const listed = results.flatMap(({ result }) =>
     Option.getOrElse(AsyncResult.value(result), () => [])
@@ -533,7 +555,10 @@ const reviewValidators = ({ props: { flow }, queries }: ReviewReads) => {
 };
 
 /** What a Review shows whether or not its yield has loaded. */
-const commonInput = (current: ReviewReads) => {
+const commonInput = (
+  current: ReviewReads,
+  state: Pick<ReviewState, "validatorsOverdue">
+) => {
   const {
     props: { flow },
     reads,
@@ -542,7 +567,7 @@ const commonInput = (current: ReviewReads) => {
   const { configuration, translator } = reads.instance;
   return {
     flow,
-    ...reviewValidators(current),
+    ...reviewValidators(current, state),
     provider: optionProvider(
       flow._tag === "Enter" ? flow.intake.selectedProviderOption : null,
       Option.getOrNull(
@@ -562,7 +587,7 @@ const commonInput = (current: ReviewReads) => {
 
 /** The yield with its provider and live campaign, whatever its last read. */
 const shownYield = (
-  { queries }: ReviewReads,
+  { queries }: ReviewQueries,
   now: DateTime.Utc | null
 ): EarnYieldWithProvider | null =>
   Option.getOrNull(
@@ -582,30 +607,76 @@ const shownYield = (
     )
   );
 
-/** Everything Review shows of `preview`; null until its yield is checked. */
-const checkedReviewView = (
-  current: ReviewReads,
-  {
-    conversion,
-    now,
-    preview,
-  }: Pick<ReviewState, "conversion" | "now" | "preview">
-) => {
+/** What `state` lets Confirm do depends on; null until the yield is checked. */
+const checksOf = (
+  current: ReviewQueries,
+  state: ReviewState
+): ReviewChecks | null => {
   const { props, queries } = current;
   const { flow } = props;
-  const yieldDto = shownYield(current, now);
+  const yieldDto = shownYield(current, state.now);
   if (yieldDto === null || checkedYield(queries.opportunity) === null)
     return null;
-  return reviewView({
-    ...commonInput(current),
+  return {
+    flow,
     yieldDto,
-    preview,
+    validators: reviewValidators(current, state).validators,
+    preview: state.preview,
     conversion: reviewConversion(
       confidentialPreparationOf(flow, yieldDto),
-      conversion
+      state.conversion
     ),
     kyc: reviewKyc.resolve(current, yieldDto),
     ...gasCheck(queries.gasBalances),
+  };
+};
+
+/** Whether the yield can't be read, and isn't being read again. */
+const yieldFailed = ({ queries: { opportunity } }: ReviewQueries) =>
+  opportunity !== undefined &&
+  AsyncResult.isFailure(opportunity) &&
+  !opportunity.waiting;
+
+/** What Review says of its checks, or of preparing a confirmed action again. */
+const shownStatus = (
+  status: ReviewStatus | null,
+  { confirmation }: ReviewState
+): ReviewStatus | null =>
+  confirmation._tag === "Preparing" && status?.key !== "review.gas_warning"
+    ? { key: "review.preparing_preview", tone: "muted" }
+    : status;
+
+/** Everything Review says beside Confirm, in the order it shows. */
+const announcedStatus = (
+  current: ReviewQueries,
+  state: ReviewState
+): ReadonlyArray<typeof ReviewStatusKey.Type> => {
+  const checks = checksOf(current, state);
+  const status = shownStatus(
+    checks === null
+      ? pendingReviewStatus(yieldFailed(current))
+      : reviewChecks(checks).status,
+    state
+  );
+  return [
+    ...(state.confirmation._tag === "Changed"
+      ? (["review.preview_changed"] as const)
+      : []),
+    ...(status === null ? [] : [status.key]),
+  ];
+};
+
+/** Everything Review shows of `state`; null until its yield is checked. */
+const checkedReviewView = (current: ReviewReads, state: ReviewState) => {
+  const { props, queries } = current;
+  const { flow } = props;
+  const { now } = state;
+  const checks = checksOf(current, state);
+  if (checks === null) return null;
+  const { yieldDto } = checks;
+  return reviewView({
+    ...commonInput(current, state),
+    ...checks,
     now,
     showsAdditionalInfo:
       current.reads.instance.configuration.hostProfile.earnPresentation.zerion,
@@ -634,8 +705,6 @@ export const ReviewPage = Html.component({
     flow: YieldFlowIntake,
     /** The Wallet Scope the intake was made for. */
     owner: WalletScopeKeySchema,
-    /** The Session's sent Direct transactions: a conversion leaves them out. */
-    ledger: LedgerSchema,
   }),
   model: ReviewModel,
   message: ReviewMessage,
@@ -714,6 +783,7 @@ export const ReviewPage = Html.component({
     conversion: { _tag: "Idle" },
     now: null,
     feeTip: null,
+    validatorsOverdue: false,
   }),
   update: ($, message) => {
     const yieldDto = checkedYield($.queries.opportunity);
@@ -729,7 +799,7 @@ export const ReviewPage = Html.component({
     const plan = (preparation: ConfidentialPreparation, gasFeeToken: Token) =>
       PlanReviewConversion.make({
         preparation,
-        ledger: $.props.ledger,
+        owner: $.props.owner,
         gasFeeToken,
       }).pipe(
         Command.map((planned) =>
@@ -743,7 +813,7 @@ export const ReviewPage = Html.component({
       const reviewed = shownYield($, $.model.now);
       if (gate === null || reviewed === null) return null;
       const preparation = confidentialPreparationOf($.props.flow, reviewed);
-      const { validators } = reviewValidators($);
+      const { validators } = reviewValidators($, $.model);
       const { decision } = reviewReadiness({
         validators,
         kyc: gate,
@@ -936,6 +1006,10 @@ export const ReviewPage = Html.component({
               plan(preparation, ready.yieldDto.mechanics.gasFeeToken)
             );
       }
+      case "GaveUpOnValidators":
+        return $.evolve({ validatorsOverdue: true });
+      case "ChangedStatus":
+        return $.emit(ReviewEvents.ChangedStatus({ status: message.status }));
       case "PressedTerms":
         return $.run(trackEvent("Terms clicked"));
       // A tip closing leaves another that opened since alone.
@@ -954,6 +1028,17 @@ export const ReviewPage = Html.component({
         : reviewKyc.resolve({ props, queries }, yieldDto);
     return [
       trackPage(trackedPages[props.flow._tag]),
+      Subscription.make(
+        "status",
+        announcedStatus({ props, queries }, model),
+        (status) => Stream.make(ReviewMessage.ChangedStatus({ status }))
+      ),
+      reviewValidators({ props, queries }, model).validators === null &&
+        Subscription.make("validators-wait", validatorsWait, (wait) =>
+          Stream.fromEffect(
+            Effect.as(Effect.sleep(wait), ReviewMessage.GaveUpOnValidators())
+          )
+        ),
       entry !== null &&
         yieldDto === null &&
         model.entry === null &&
@@ -989,7 +1074,7 @@ export const ReviewPage = Html.component({
     const yieldDto = shownYield(h, model.now);
     const checked = checkedReviewView(h, model);
     const pendingView = () => {
-      const common = commonInput(h);
+      const common = commonInput(h, model);
       const providers = Option.getOrNull(
         AsyncResult.value(h.queries.providers ?? AsyncResult.initial())
       );
@@ -1001,26 +1086,21 @@ export const ReviewPage = Html.component({
           common.provider ??
           (model.entry && providers?.get(model.entry.providerId)) ??
           null,
-        failed: AsyncResult.isFailure(opportunity) && !opportunity.waiting,
+        failed: yieldFailed(h),
       });
     };
     const view = checked ?? pendingView();
-    const status: typeof view.status =
-      model.confirmation._tag === "Preparing"
-        ? { text: t("review.preparing_preview"), tone: "muted" }
-        : view.status;
+    const status = shownStatus(view.status, model);
     const statusNotice = () => {
-      if (view.gasWarning)
-        return Notice(h, { tone: "warning", body: t("review.gas_warning") });
       if (!status) return null;
       if (status.tone === "muted") {
         return Text(h, { tone: "muted", align: "center" }).children(
-          status.text
+          t(status.key)
         );
       }
       return Notice(h, {
         tone: status.tone,
-        body: status.text,
+        body: t(status.key),
         actions: status.retry
           ? [
               Button(h, {
@@ -1033,7 +1113,6 @@ export const ReviewPage = Html.component({
           : [],
       });
     };
-    const notice = statusNotice();
     return PageContainer(h, { testId: "yield-review" }).children(
       Stack(h, { gap: 24 }).children(
         ReviewSummary(h, {
@@ -1097,17 +1176,16 @@ export const ReviewPage = Html.component({
           loading: view.cta.loading || isConfirming(model.confirmation),
           onPress: ReviewMessage.PressedConfirm(),
         },
+        // The flow's status region announces the first two (`ChangedStatus`).
         notice: [
           // Beside any other notice: Confirm needs the user's word again.
           model.confirmation._tag === "Changed" &&
             Notice(h, {
               tone: "warning",
-              role: "status",
               body: t("review.preview_changed"),
               testId: "review-preview-changed",
             }),
-          // One region through them all, so each change in it is announced.
-          notice && Stack(h).attr("role", "status").children(notice),
+          statusNotice(),
           TransactionTerms(h, {
             action: view.cta.label,
             onTermsPress: ReviewMessage.PressedTerms(),

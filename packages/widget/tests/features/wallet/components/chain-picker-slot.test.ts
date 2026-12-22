@@ -21,7 +21,9 @@ const networkPill = childOf(ChainModal);
 describe("ChainPickerSlot", () => {
   it.effect("shows the host's picker for a profile that brings its own", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ChainPickerSlot, {});
+      const s = yield* HtmlScene.make(ChainPickerSlot, {
+        networkInHeader: false,
+      });
       s.shared(
         WidgetInstanceKey,
         yield* instanceShare({ apiKey: "key", variant: "zerion" })
@@ -36,28 +38,21 @@ describe("ChainPickerSlot", () => {
     "falls back to the network pill only where the header has none",
     () =>
       Effect.gen(function* () {
-        for (const [host, fallsBack] of [
-          [{}, true],
-          [{ layout: "dashboard" }, false],
-          [{ layout: "dashboard", hideChainSelector: true }, true],
-        ] as const) {
-          const s = yield* HtmlScene.make(ChainPickerSlot, {});
-          const pill = s
-            .shared(
-              WidgetInstanceKey,
-              yield* instanceShare({
-                apiKey: "key",
-                variant: "zerion",
-                ...host,
-              })
-            )
-            .shared(WalletKey, walletShare(connectedWallet()))
-            .expect(slot)
-            .toExist()
-            .expect(networkPill);
-          if (fallsBack) pill.toExist();
-          else pill.toBeAbsent();
-        }
+        const s = yield* HtmlScene.make(ChainPickerSlot, {
+          networkInHeader: false,
+        });
+        s.shared(
+          WidgetInstanceKey,
+          yield* instanceShare({ apiKey: "key", variant: "zerion" })
+        )
+          .shared(WalletKey, walletShare(connectedWallet()))
+          .expect(networkPill)
+          .toExist()
+          .props({ networkInHeader: true })
+          .expect(slot)
+          .toExist()
+          .expect(networkPill)
+          .toBeAbsent();
       })
   );
 
@@ -70,7 +65,9 @@ describe("ChainPickerSlot", () => {
           apiKey: "key",
           variant: "zerion",
         });
-        const s = yield* HtmlScene.make(ChainPickerSlot, {});
+        const s = yield* HtmlScene.make(ChainPickerSlot, {
+          networkInHeader: false,
+        });
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .shared(WalletKey, walletShare(connectedWallet()))
           .expect(slot)

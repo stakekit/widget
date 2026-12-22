@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { userEvent } from "vitest/browser";
+import { cdp, userEvent } from "vitest/browser";
 
 import { TimeSeriesChartCases } from "../../../src/ui/components/time-series-chart.cases.ts";
 import { mountCase } from "../../support/mount-view.ts";
@@ -8,6 +8,19 @@ import { step } from "../../support/overlay-stage.ts";
 
 const plot = (root: Element) =>
   root.querySelector<SVGSVGElement>("[data-testid=time-series-plot]");
+
+/** Taps an element's center with a finger. */
+const tap = async (element: Element) => {
+  const box = element.getBoundingClientRect();
+  await cdp().send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  });
+  await cdp().send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+};
 
 describe("TimeSeriesChart", () => {
   it.live("draws the line across its width, inside its fixed height", () =>
@@ -54,6 +67,30 @@ describe("TimeSeriesChart", () => {
           )
           .toMatch(/^1\.60%Day 1 of 90$/u)
       );
+    })
+  );
+
+  it.live("closes a tapped point's hint once the finger lifts", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(TimeSeriesChartCases.history);
+      yield* step(() => expect.poll(() => plot(root)).not.toBeNull());
+      const slider = root.querySelector('[role="slider"]');
+      if (slider === null) throw new Error("No plot frame");
+      const touched: Array<string> = [];
+      slider.addEventListener("pointerdown", (event) => {
+        if (event instanceof PointerEvent) touched.push(event.pointerType);
+      });
+
+      yield* step(() => tap(slider));
+      // The tap focuses the plot after the finger lifts.
+      yield* step(() => expect.poll(() => slider.matches(":focus")).toBe(true));
+      expect(touched).toEqual(["touch"]);
+      yield* step(() =>
+        expect
+          .poll(() => root.querySelector("[data-testid=time-series-hint]"))
+          .toBeNull()
+      );
+      expect(slider.getAttribute("aria-valuetext")).toBe("1.74%, Day 91 of 90");
     })
   );
 

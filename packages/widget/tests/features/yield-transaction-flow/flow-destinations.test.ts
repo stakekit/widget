@@ -17,7 +17,6 @@ import {
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import type { YieldFlowIntake } from "../../../src/features/yield-transaction-flow/model/review.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
-import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { executionFixture } from "../../support/transaction-workflow.ts";
 import {
   claimFlow,
@@ -110,7 +109,6 @@ const completed = (intake: YieldFlowIntake) =>
       flow: intake,
       source: { _tag: "Action", action, previewedAt: null },
       subject,
-      ledger: makeDirectTransactionLedger(),
       owner,
     }),
     "completed"

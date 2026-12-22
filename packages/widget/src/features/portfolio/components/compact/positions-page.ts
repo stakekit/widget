@@ -86,7 +86,10 @@ export const PositionsPageNoDeps = positionsPage.make({
         case "Empty":
         case "Ready":
           return Stack(h, { grow: true }).children(
-            ChainPickerSlot(h, { key: "chain-picker" }),
+            ChainPickerSlot(h, {
+              key: "chain-picker",
+              props: { networkInHeader: false },
+            }),
             RevealBalancesHeader(h, {
               t,
               sources,

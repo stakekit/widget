@@ -253,6 +253,36 @@ describe("Earn default validator", () => {
 
     expect(chosen(view)).toEqual(["first"]);
   });
+
+  it("goes once it leaves the preferred validators, though the directory has more", () => {
+    const earn = earnOver();
+    const listing = { directory: [validator("other")], more: true };
+    earn.resolve(api({ ...listing, preferred: [first, second] }));
+    earn.change((entry, shown) => setAmount(entry, shown, "1"));
+
+    const { view } = earn.resolve(api({ ...listing, preferred: [second] }));
+
+    expect(view.form.stakeAmount).toBe("1");
+    expect(chosen(view)).toEqual([]);
+    expect(shownEntry(view).cta).toMatchObject({ disabled: true });
+  });
+
+  it("stays while the lookup of the validators the host prefers fails", () => {
+    const earn = earnOver({
+      validatorsConfig: { [network]: { preferred: ["named"] } },
+    });
+    const listing = { directory: [validator("other")], more: true };
+    earn.resolve(
+      api({ ...listing, atAddresses: () => [validator("named", "Named")] })
+    );
+    earn.change((entry, shown) => setAmount(entry, shown, "1"));
+
+    const { view } = earn.resolve(
+      api({ ...listing, atAddresses: () => offline })
+    );
+
+    expect(chosen(view)).toEqual(["named"]);
+  });
 });
 
 describe("Earn link to a validator under a Validator Policy", () => {

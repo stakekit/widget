@@ -94,11 +94,14 @@ type Valuation = {
 
 type Projection = {
   readonly after: Valuation;
+  /**
+   * The most the protocol can make of what the change leaves, which blocks
+   * rest on; null when that isn't known.
+   */
+  readonly atMost: Valuation | null;
   readonly before: Valuation;
   readonly isEstimate: boolean;
   readonly pricing: "display" | "oracle";
-  /** Whether everything behind the figures is known well enough to block on. */
-  readonly sure: boolean;
   readonly totals: RiskProposal["totals"];
 };
 
@@ -140,12 +143,12 @@ const figuresOf = ({
  * isolated market's enforces only the liquidation threshold.
  */
 const crossedLimit = ({
-  after: { borrowCapacity, collateral, debt, liquidationCapacity },
+  atMost,
   before,
   pricing,
-  sure,
 }: Projection): RiskGateBlockReason | null => {
-  if (!sure) return null;
+  if (!atMost) return null;
+  const { borrowCapacity, collateral, debt, liquidationCapacity } = atMost;
   const isPast = (capacity: BigNumber) =>
     capacity.multipliedBy(MARGINS[pricing]).lt(debt);
   if (isPast(liquidationCapacity)) return "healthFactor";
@@ -496,11 +499,14 @@ const projectAtDisplayPrices = (
   const moved = (
     now: BigNumber,
     whole: BigNumber,
-    weightOf: (definition: CollateralDefinition) => BigNumber
+    weightOf: (definition: CollateralDefinition) => BigNumber,
+    joinsInFull: (move: CollateralMove) => boolean
   ) => {
     const joins = sumExact(
-      moves.map(({ definition, joinsUsd }) =>
-        joinsUsd.multipliedBy(weightOf(definition))
+      moves.map((move) =>
+        joinsInFull(move)
+          ? move.joinsUsd
+          : move.joinsUsd.multipliedBy(weightOf(move.definition))
       )
     );
     if (allLeaves) return joins;
@@ -527,42 +533,57 @@ const projectAtDisplayPrices = (
     return now.multipliedBy(base.minus(leaves)).dividedBy(base).plus(joins);
   };
 
-  const after: Valuation = {
+  const valuedWith = (
+    joinsInFull: (move: CollateralMove) => boolean
+  ): Valuation => ({
     borrowCapacity: moved(
       before.borrowCapacity,
       before.borrowCapacity,
-      ({ maxLtv }) => maxLtv
+      ({ maxLtv }) => maxLtv,
+      joinsInFull
     ),
-    collateral: moved(collateralUsd, collateralUsd, () => exactDecimal(1)),
+    collateral: moved(
+      collateralUsd,
+      collateralUsd,
+      () => exactDecimal(1),
+      joinsInFull
+    ),
     debt,
     liquidationCapacity: moved(
       before.liquidationCapacity,
       thresholdCapacity,
-      ({ liquidationThreshold }) => liquidationThreshold
+      ({ liquidationThreshold }) => liquidationThreshold,
+      joinsInFull
     ),
-  };
+  });
+  const after = valuedWith(() => false);
 
+  const isConsistent = moves.every(({ definition }) => definition.consistent);
+  const limitsMatch =
+    isConsistent && limitsMatchHoldings({ ...account, holdings });
   const isExact =
+    limitsMatch ||
     moves.length === 0 ||
-    (allLeaves && moves.every(({ joinsUsd }) => joinsUsd.isZero())) ||
-    (moves.every(({ definition }) => definition.consistent) &&
-      limitsMatchHoldings({ ...account, holdings }));
+    (allLeaves && moves.every(({ joinsUsd }) => joinsUsd.isZero()));
   if (!isExact && exceedsAnyLimit({ account, after, enabled, moves })) {
     return null;
   }
-  // The account's limits don't show how e-mode would value collateral that
-  // starts backing it, so a first borrow behind some is only an estimate.
-  const isEstimatedFirstBorrow =
-    debtUsd.isZero() && moves.some(({ holding }) => !holding?.enabled);
+  // The API doesn't see collateral supplied to an isolated market outside it,
+  // which could back an estimated borrow.
+  const isBounded =
+    !isEstimate &&
+    (isExact || (isConsistent && moves.every(({ leaves }) => leaves.isZero())));
 
   return {
     after,
+    // The account's limits don't show how e-mode would value collateral that
+    // starts backing it, but no category counts it for more than its worth.
+    atMost: isBounded
+      ? valuedWith(({ holding }) => !limitsMatch || !holding?.enabled)
+      : null,
     before,
     isEstimate: isEstimate && debt.gt(0),
     pricing: "display",
-    // The API doesn't see collateral supplied to an isolated market outside
-    // it, which could back an estimated borrow.
-    sure: !isEstimate && isExact && !isEstimatedFirstBorrow,
     totals: {
       collateralUsd: after.collateral,
       debtUsd: totalDebtAfter(reportedDebtUsd, debt, debt.minus(debtUsd)),
@@ -764,14 +785,16 @@ const projectFromAnchor = (
       )
     : null;
 
+  const after = valued(share(anchor.liquidationCapacity), debt);
+
   return {
-    after: valued(share(anchor.liquidationCapacity), debt),
+    after,
+    // Without debt the anchor is headroom, priced and capped by a market read
+    // at another moment than this one.
+    atMost: anchor.debt.gt(0) ? after : null,
     before: valued(anchor.liquidationCapacity, anchor.debt),
     isEstimate: false,
     pricing: "oracle",
-    // Without debt the anchor is headroom, priced and capped by a market read
-    // at another moment than this one.
-    sure: anchor.debt.gt(0),
     totals: {
       collateralUsd: amount.gt(held)
         ? suppliedUsd

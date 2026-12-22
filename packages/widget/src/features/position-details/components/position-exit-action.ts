@@ -87,19 +87,19 @@ const exitSourceView = (
       listLabel: t("select_token.title"),
       open: controls.exitSourcesOpen,
       onClose: Msg.ClosedExitSources(),
-      options: sources.map(({ amount, inputToken, token }) => ({
-        id: inputToken,
+      options: sources.map(({ amount, exitSource, token }) => ({
+        id: exitSource,
         title: token.symbol,
         subtitle: token.name,
         logo: tokenLogo(configuration, token),
         value: formatTokenAmount(amount, locale, "down"),
       })),
-      selectedId: source.inputToken,
+      selectedId: source.exitSource,
       onSelect: (id) => {
-        const chosen = sources.find(({ inputToken }) => inputToken === id);
+        const chosen = sources.find(({ exitSource }) => exitSource === id);
         return chosen === undefined
           ? Msg.ClosedExitSources()
-          : Msg.SelectedExitSource({ inputToken: chosen.inputToken });
+          : Msg.SelectedExitSource({ exitSource: chosen.exitSource });
       },
       testIds: {
         container: "select-modal__container",

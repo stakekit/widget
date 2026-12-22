@@ -33,21 +33,21 @@ Where a projection isn't sure, it warns at most:
 
 - **Collateral it can't value exactly.** When it can't project a change that
   adds risk at all, it warns only on a position already in caution or danger.
-- **A first borrow that rests on an estimate.** With no debt yet, there is no
-  health factor to project from:
-  - On an isolated market, an existing position's USD headroom anchors the
-    projection when it is demonstrably below the market liquidity cap. That
-    headroom was priced and capped at another moment than the market's own
-    figures. Without such an anchor the projection uses display prices and is
-    labelled an estimate: the API may miss Morpho or Lista collateral supplied
-    outside it.
-  - On a pooled account, collateral supplied with the borrow is valued at its
-    base limits. An account can still be in e-mode, which lends more, and the
-    API sends no limits for an account without collateral.
-
-  A first borrow against collateral a pooled account already has, or more of
-  it, still blocks: the account's own limits bound it.
-
+- **Collateral that newly backs a pooled account.** It is valued at its base
+  limits, with or without debt. The account can be in e-mode, which lends more,
+  and nothing shows it: the API sends no limits for an account without
+  collateral, and collateral outside the category keeps its base limits. No
+  category lends more than collateral is worth, so a borrow still blocks when
+  it fails with the new collateral counted in full. A borrow against collateral
+  the account's own limits already describe, or more of it, blocks at those
+  limits.
+- **A first borrow on an isolated market.** With no debt yet, there is no
+  health factor to project from. An existing position's USD headroom anchors
+  the projection when it is demonstrably below the market liquidity cap. That
+  headroom was priced and capped at another moment than the market's own
+  figures. Without such an anchor the projection uses display prices and is
+  labelled an estimate: the API may miss Morpho or Lista collateral supplied
+  outside it.
 - **Fees the API only estimates.** An allocator's fee for one market can be
   lower than the default the API publishes, and a project can charge its supply
   fee on the first deposit only. The projection includes both fees, but the

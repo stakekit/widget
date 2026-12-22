@@ -135,29 +135,14 @@ describe("Earn position row", () => {
     }
   );
 
-  it.each([
-    [["A"], "via A", "via A"],
-    [["A", "B"], "via A + 1 more", "via A + 1 autre"],
-    [["A", "B", "C"], "via A + 2 more", "via A + 2 autres"],
-  ])("counts the validators it doesn't name, of %j", (names, en, fr) => {
-    const item = createItem({
-      validators: names.map((name) => validator(name, "active")),
-    } as Partial<PositionItem>);
-
-    expect(rowOf(item, compact)?.subtitle).toBe(en);
+  it("names a validator with a blank name by its address", () => {
+    const blank = { ...validator("A", "active"), name: " " };
     expect(
-      earnPositionRow({
-        item,
-        positionYield: { _tag: "Known", yieldDto: integrationData },
-        upToDate: true,
-        shownCampaign: null,
-        campaignRow: null,
-        presentation: compact,
-        rateTypeLabel: () => "APY",
-        t: standaloneTranslator("fr").t,
-        locale: "fr",
-      })?.subtitle
-    ).toBe(fr);
+      rowOf(
+        createItem({ validators: [blank] } as Partial<PositionItem>),
+        compact
+      )?.subtitle
+    ).toBe("via 0xA");
   });
 
   it("names the Yield's provider without validators", () => {

@@ -528,7 +528,7 @@ export const defineTransactionFlow = <
       reviewKey?: string | undefined;
       review: (
         header: View.Input<M | Message>
-      ) => View.Content<M | Message, Review>;
+      ) => FlowPageView<M | Message, Review>;
       steps: (
         shown: Readonly<{
           intake: Intake["Type"];
@@ -571,7 +571,7 @@ export const defineTransactionFlow = <
             : Message.PressedBack(),
         translator,
       });
-    // Review, a failure and the wait announce themselves.
+    // A failure and the wait for the first figures announce themselves.
     const silent = <R>(
       content: View.Content<M | Message, R>
     ): FlowPageView<M | Message, R> => ({ content, status: "" });
@@ -579,7 +579,7 @@ export const defineTransactionFlow = <
       M | Message,
       Review | Steps | Complete
     > => {
-      if (shown === "Review") return silent(review(header));
+      if (shown === "Review") return review(header);
       if (shown === "Steps" && model.failed) {
         return silent(
           PageContainer(h, { testId: stepsTestId }).children(

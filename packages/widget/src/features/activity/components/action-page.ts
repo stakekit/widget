@@ -285,7 +285,10 @@ export const ActivityActionPageNoDeps = Html.component({
           }>
       ) =>
         resolveActivityPageFilter({
-          filterOptionsResult: filterOptionsOf(input.queries),
+          filterOptionsResult: filterOptionsOf(
+            input.queries,
+            input.reads.filter
+          ),
           selectedFilter: input.reads.filter,
         })
     ),

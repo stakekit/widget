@@ -29,7 +29,6 @@ import {
   type YieldFlowIntake,
 } from "../../../src/features/yield-transaction-flow/model/review.ts";
 import { validatorsAtAddressesArgs } from "../../../src/queries/validator-directory/validator-directory.ts";
-import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { yieldApiValidatorFixture } from "../../fixtures/index.ts";
 import { instanceShare } from "../../support/instance-share.ts";
 import { unreachable } from "../../support/queries.ts";
@@ -51,7 +50,6 @@ import {
 const previewSubscription = 'preview:"allowed"';
 const action = previewedAction();
 const previewedAt = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
-const ledger = makeDirectTransactionLedger();
 const prices = new Prices(new Map());
 
 const kycYield: EarnYieldWithProvider = {
@@ -68,11 +66,7 @@ const reviewOf = (
   host: Parameters<typeof instanceShare>[0] = { apiKey: "key" }
 ) =>
   Effect.gen(function* () {
-    const s = yield* Story.make(ReviewPage, {
-      flow: enterFlow(),
-      owner,
-      ledger,
-    });
+    const s = yield* Story.make(ReviewPage, { flow: enterFlow(), owner });
     s.shared(WidgetInstanceKey, yield* instanceShare(host))
       .loaded("opportunity", yieldDto)
       .loaded("providers", new Map())
@@ -86,11 +80,7 @@ describe("Yield Review", () => {
     "never previews a cached description or a refreshing opportunity",
     () =>
       Effect.gen(function* () {
-        const s = yield* Story.make(ReviewPage, {
-          flow: enterFlow(),
-          owner,
-          ledger,
-        });
+        const s = yield* Story.make(ReviewPage, { flow: enterFlow(), owner });
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .keepPending("opportunity")
           .loaded("providers", new Map())
@@ -297,11 +287,7 @@ describe("Yield Review", () => {
 
   it.effect("previews a pending action without waiting for KYC", () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(ReviewPage, {
-        flow: claimFlow(),
-        owner,
-        ledger,
-      });
+      const s = yield* Story.make(ReviewPage, { flow: claimFlow(), owner });
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .loaded("opportunity", kycYield)
         .loaded("providers", new Map())
@@ -345,7 +331,6 @@ describe("Yield Review", () => {
         const s = yield* Story.make(ReviewPage, {
           flow: exitFlow("1.5"),
           owner,
-          ledger,
         });
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .loaded("opportunity", stake)
@@ -441,7 +426,7 @@ describe("the validators that run the action", () => {
         status: null,
         yieldId: stake.id,
       });
-      const s = yield* Story.make(ReviewPage, { flow, owner, ledger });
+      const s = yield* Story.make(ReviewPage, { flow, owner });
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .loaded("opportunity", stake)
         .loaded("providers", new Map())
@@ -532,7 +517,6 @@ describe("confidential vault Review", () => {
     const s = yield* Story.make(ReviewPage, {
       flow: vaultEnterFlow("underlying"),
       owner,
-      ledger,
     });
     s.shared(WidgetInstanceKey, yield* instanceShare())
       .loaded("opportunity", vault)
@@ -572,11 +556,7 @@ describe("confidential vault Review", () => {
 
   it.effect("keeps an exit's amount out of its tracking", () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(ReviewPage, {
-        flow: vaultExitFlow(),
-        owner,
-        ledger,
-      });
+      const s = yield* Story.make(ReviewPage, { flow: vaultExitFlow(), owner });
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .loaded("opportunity", vault)
         .loaded("providers", new Map())

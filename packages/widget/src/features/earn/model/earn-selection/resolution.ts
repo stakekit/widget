@@ -393,6 +393,11 @@ const validatorList = (
       return {
         _tag: "enabled",
         complete: value?.complete ?? false,
+        // The API's are read to the last page; the host's are looked up.
+        preferredComplete:
+          AsyncResult.isSuccess(observed.validators.preferred) &&
+          AsyncResult.isSuccess(observed.validators.named) &&
+          observed.validators.named.value.complete,
         options,
         requested: lookup
           ? AsyncResult.map(
@@ -439,7 +444,7 @@ const reachableDefaultRead = ({
   const token = view.selection.token;
   if (
     !token ||
-    !isDefaultTokenChoice(entry, chosen) ||
+    !isDefaultTokenChoice(entry, chosen, view.resources.tokenOptions.items) ||
     Option.isNone(AsyncResult.value(directory))
   ) {
     return none;

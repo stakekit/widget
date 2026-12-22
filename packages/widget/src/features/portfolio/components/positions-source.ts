@@ -44,6 +44,7 @@ import {
 } from "../../../queries/project-campaigns/project-campaigns.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { walletScopeFromState } from "../../../services/wallet/wallet-scope-adapter.ts";
+import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import {
   type Presentable,
   toPresentable,
@@ -172,7 +173,8 @@ export const positionsSources = ({
   const earn = AsyncResult.map(positions, (loaded) =>
     toPositionItems(
       toPositionsData(loaded.items.map(({ position }) => position)),
-      configuration.hostProfile.earnPresentation.zerion
+      configuration.hostProfile.earnPresentation.zerion,
+      yieldActionSupport(reads.wallet.connection)
     )
   );
   const campaignsByYield = groupBy(
