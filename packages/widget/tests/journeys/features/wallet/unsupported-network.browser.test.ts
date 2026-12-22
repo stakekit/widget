@@ -403,6 +403,36 @@ it("keeps the Dashboard's controls hidden and Earn's button as the way back", as
   await expect.element(button(app, "Connect wallet")).not.toBeInTheDocument();
 });
 
+it.for(["Earn", "Manage", "Activity"] as const)(
+  "lets a wallet with no supported network disconnect from %s while the header hides its controls",
+  async (tab, { worker }) => {
+    enableNetworks(worker, ["solana"]);
+    const { wallets } = unsupportedWallet();
+    const app = await mountWidget(
+      {
+        layout: "dashboard",
+        yieldGrouping: "flat",
+        hideAccountAndChainSelector: true,
+      },
+      { wallets }
+    );
+    await app.getByRole("tab", { name: tab, exact: true }).click();
+    await expect
+      .element(
+        app.getByText(
+          "This wallet has no network supported here. Connect a different wallet."
+        )
+      )
+      .toBeVisible();
+
+    await button(app, "Disconnect").click();
+    await button(app, "Connect wallet").click();
+    await expect
+      .element(page.getByTestId("wallet-connect-dialog"))
+      .toBeVisible();
+  }
+);
+
 it("keeps Zerion's pills and picker hidden and Earn's button as the way back", async ({
   worker,
 }) => {

@@ -176,6 +176,8 @@ or `Recovery`), not instructions to switch or add a Ledger account.
   `walletNetworkRecovery` decides between a switch, networks to choose in
   the wallet, and no supported network. Settings that hide the header's
   controls still hide them here, so Earn's button remains the way back.
+  A wallet with no supported network gets Disconnect on these pages too,
+  where the user can disconnect it from the Widget.
   Choosing the connected wallet again in the wallet picker counts as
   connected, and opens the network picker if its network is unsupported.
 - **Borrow recovery.** Borrow narrows the choices to Borrow Networks and

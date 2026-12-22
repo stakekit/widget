@@ -90,7 +90,9 @@ const ConnectButtonNoDeps = Html.component({
       instance.configuration.initialChain
     );
     if (recovery !== null) {
-      return NetworkRecoveryAction(h, { props: { recovery } });
+      return NetworkRecoveryAction(h, {
+        props: { recovery, canDisconnect: wallet.choices.canDisconnect },
+      });
     }
     return Button(h, {
       label: connectAction(wallet, instance.translator).label,
@@ -132,7 +134,12 @@ const ConnectWalletStateNoDeps = Html.component({
       configuration.initialChain
     );
     if (recovery !== null) {
-      return NetworkRecoveryState(h, { props: { recovery } });
+      return NetworkRecoveryState(h, {
+        props: {
+          recovery,
+          canDisconnect: h.reads.wallet.choices.canDisconnect,
+        },
+      });
     }
     return EmptyState(h, {
       fill: true,

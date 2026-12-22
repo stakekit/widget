@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html";
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
 import { trackEventDetail } from "../../../services/tracking/types.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
-import { IconButton, Stack } from "../../../ui/index.ts";
+import { Button, IconButton, Stack } from "../../../ui/index.ts";
 import {
   LeaveConfirmationDialog,
   leaveGuardedSubscription,
@@ -32,7 +32,7 @@ export const WalletHeader = <M>(
     controls.account && AccountModal(h, { key: "account", props: { size } })
   );
 
-/** Disconnects the wallet from the header. */
+/** Disconnects the wallet from the header or a page. */
 export class DisconnectFromHeader extends Command.Service<DisconnectFromHeader>()(
   "@stakekit/widget/features/wallet/DisconnectFromHeader"
 ) {
@@ -56,12 +56,16 @@ const DisconnectButtonMessage = UiSchema.TaggedEnum({
 });
 
 /**
- * The header's button that disconnects the wallet. While a Transaction
+ * A button that disconnects the wallet: the header's icon, or labelled at
+ * `size` where a page offers it. While a Transaction
  * Flow's Execution is leave-guarded, disconnecting would abandon it, so it
  * asks first (Leave Confirmation).
  */
 const DisconnectButtonNoDeps = Html.component({
   name: "DisconnectButton",
+  props: Schema.Struct({
+    size: Schema.optional(Schema.Literals(["md", "cta"])),
+  }),
   model: Schema.Struct({
     /** A live Execution would be abandoned by disconnecting. */
     guarded: Schema.Boolean,
@@ -90,13 +94,16 @@ const DisconnectButtonNoDeps = Html.component({
   ],
   view: (h, { asking }) => {
     const { translator } = h.reads.instance;
-    return Stack(h, { direction: "row" }).children(
-      IconButton(h, {
-        icon: "XIcon",
-        label: translator.t("wallet_modal.disconnect"),
-        onPress: DisconnectButtonMessage.Pressed(),
-      }),
-      // A header control cannot tell which Execution it would end.
+    const { size } = h.props;
+    const button = {
+      label: translator.t("wallet_modal.disconnect"),
+      onPress: DisconnectButtonMessage.Pressed(),
+    };
+    return Stack(h, { direction: size === "cta" ? "column" : "row" }).children(
+      size === undefined
+        ? IconButton(h, { ...button, icon: "XIcon" })
+        : Button(h, { ...button, size, variant: "secondary" }),
+      // The button cannot tell which Execution it would end.
       LeaveConfirmationDialog(h, {
         translator,
         open: asking,

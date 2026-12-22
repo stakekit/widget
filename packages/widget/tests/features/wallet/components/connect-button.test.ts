@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { Component } from "effect/ui";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
+import { mainnet } from "viem/chains";
 
 import {
   AddAccount,
@@ -10,9 +11,15 @@ import {
   ConnectWalletState,
   OpenConnectDialog,
 } from "../../../../src/features/wallet/components/connect-button.ts";
+import {
+  NetworkRecoveryAction,
+  NetworkRecoveryState,
+} from "../../../../src/features/wallet/components/network-recovery.ts";
+import { DisconnectButton } from "../../../../src/features/wallet/components/wallet-header.ts";
 import { WalletKey } from "../../../../src/features/wallet/components/wallet-key.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { walletCommandIdentity } from "../../../../src/services/wallet/wallet-command-identity.ts";
+import { childOf } from "../../../support/child-locator.ts";
 import { decliningHostWallet } from "../../../support/host-wallet.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
@@ -90,4 +97,43 @@ describe("ConnectWalletState", () => {
         .toBeAbsent();
     })
   );
+});
+
+describe("A wallet that offers no supported network", () => {
+  const states = [
+    ["Earn's button", NetworkRecoveryAction],
+    ["a section's state", NetworkRecoveryState],
+  ] as const;
+
+  for (const [where, view] of states) {
+    it.effect(`can be disconnected from ${where} when the user may`, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(view, {
+          recovery: { _tag: "Unavailable" },
+          canDisconnect: true,
+        });
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .expect(childOf(DisconnectButton))
+          .toExist();
+      })
+    );
+
+    it.effect(`has no disconnect in ${where} where none applies`, () =>
+      Effect.gen(function* () {
+        const share = yield* instanceShare();
+        for (const props of [
+          { recovery: { _tag: "Unavailable" }, canDisconnect: false },
+          {
+            recovery: { _tag: "SwitchManually", chains: [mainnet] },
+            canDisconnect: true,
+          },
+        ] as const) {
+          const s = yield* HtmlScene.make(view, props);
+          s.shared(WidgetInstanceKey, share)
+            .expect(childOf(DisconnectButton))
+            .toBeAbsent();
+        }
+      })
+    );
+  }
 });
