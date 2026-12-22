@@ -111,7 +111,7 @@ const decodeTronExpiry = Schema.decodeUnknownOption(
  * Yield withholds a payload it found expired and dates the check: that one
  * is expired whatever this device's clock says. Unknown is not expired.
  */
-const isPayloadExpired = (
+export const isPayloadExpired = (
   { expiresAt, unsignedTransaction }: ActionTransaction,
   now: DateTime.Utc
 ) =>

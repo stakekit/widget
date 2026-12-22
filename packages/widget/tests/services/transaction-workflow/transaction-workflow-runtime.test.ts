@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import {
+  DateTime,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -2314,6 +2316,110 @@ describe("Retry after a failed submission", () => {
         yield* flow.completed;
         expect(flow.submitted).toEqual(["0x01", "0x01"]);
       })
+  );
+});
+
+describe("a first step that expires during Steps", () => {
+  const expiring = yieldTransaction("expiring", {
+    // The test clock starts at the epoch.
+    expiresAt: DateTime.makeUnsafe(Duration.toMillis("5 minutes")),
+  });
+  const cancelled = Effect.fail(
+    new WalletRequestCancelledError({ operation: "transaction" })
+  );
+  const signedAnswer = Effect.succeed({
+    broadcasted: false as const,
+    signedTx: signedPayload,
+  });
+
+  const startExpiring = Effect.fn("test.startExpiring")(function* (
+    capabilities: WorkflowTestCapabilityOverrides
+  ) {
+    const machine = yield* makeWorkflowFromService({
+      capabilities: makeCapabilities(capabilities),
+      key: new YieldTransactionWorkflowInput({
+        actionMeta,
+        transactions: [expiring],
+        walletScope: yieldWalletScope,
+        yieldId,
+      }),
+    });
+    const failed = (tag: "SignFailed" | "SubmissionFailed", failure: string) =>
+      machine.states.pipe(
+        Stream.filter(({ _tag }) => _tag === tag),
+        Stream.map(projectTransactionExecution),
+        Stream.filter((execution) => execution.failure?._tag === failure),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow)
+      );
+    return { failed, retry: machine.dispatch({ _tag: "Retry" }) } as const;
+  });
+
+  it.effect("is not signed again by Retry", () =>
+    Effect.gen(function* () {
+      const signTransaction = vi.fn(() => cancelled);
+      const flow = yield* startExpiring({ wallet: { signTransaction } });
+      expect((yield* flow.failed("SignFailed", "Cancelled")).retryable).toBe(
+        true
+      );
+
+      yield* TestClock.adjust("5 minutes");
+      yield* flow.retry;
+      const expired = yield* flow.failed("SignFailed", "NextStepExpired");
+      expect(expired.retryable).toBe(false);
+      expect(signTransaction).toHaveBeenCalledOnce();
+    })
+  );
+
+  it.effect("offers no Retry when the wallet fails after it expired", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      const flow = yield* startExpiring({
+        wallet: {
+          signTransaction: () =>
+            Deferred.await(answer).pipe(Effect.andThen(cancelled)),
+        },
+      });
+      yield* TestClock.adjust("5 minutes");
+      yield* Deferred.succeed(answer, undefined);
+
+      const expired = yield* flow.failed("SignFailed", "NextStepExpired");
+      expect(expired.retryable).toBe(false);
+    })
+  );
+
+  it.effect("is not submitted again once the API never got it", () =>
+    Effect.gen(function* () {
+      const submit = vi.fn(() =>
+        Effect.fail(
+          new ApiRequestError({
+            cause: new Error("offline"),
+            failure: { _tag: "Unreachable" },
+            operation: "submit",
+          })
+        )
+      );
+      const flow = yield* startExpiring({
+        wallet: { signTransaction: () => signedAnswer },
+        yieldOperations: {
+          getTransactionStatus: () =>
+            Effect.succeed({
+              explorerUrl: null,
+              external: null,
+              hash: null,
+              status: "CREATED",
+            }),
+          submitSignedTransaction: submit,
+        },
+      });
+      yield* flow.failed("SubmissionFailed", "OutcomeUnknown");
+      yield* TestClock.adjust("5 minutes");
+      yield* flow.retry;
+
+      const expired = yield* flow.failed("SignFailed", "NextStepExpired");
+      expect(expired).toMatchObject({ retryable: false, sent: false });
+      expect(submit).toHaveBeenCalledOnce();
+    })
   );
 });
 
