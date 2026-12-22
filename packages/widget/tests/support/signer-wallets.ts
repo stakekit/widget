@@ -40,6 +40,7 @@ import {
   type StellarWalletClient,
   type StellarWalletId,
 } from "../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
+import { WalletConnectSolanaAdapter } from "../../src/services/wallet/internal/runtime/solana-wallet-connect-adapter.ts";
 import {
   type Chain,
   connectorsForWallets,
@@ -635,6 +636,7 @@ const solanaOtherAddress = Keypair.fromSeed(
   new Uint8Array(32).fill(2)
 ).publicKey.toBase58();
 const solanaSignatureBytes = new Uint8Array(64).fill(7);
+const solanaMainnet = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 // The Wallet Standard's feature names.
 const signAndSendFeature = "solana:signAndSendTransaction";
 const signFeature = "solana:signTransaction";
@@ -648,6 +650,18 @@ const solanaWallet = {
   network: "solana",
   payload: solanaPayload,
   signed: { broadcasted: true, signedTx: bs58.encode(solanaSignatureBytes) },
+} as const;
+// The payload has one empty 64-byte signature, after its count.
+const solanaUnsignedBytes = Buffer.from(solanaPayload, "hex");
+const solanaSignedBytes = Buffer.concat([
+  solanaUnsignedBytes.subarray(0, 1),
+  solanaSignatureBytes,
+  solanaUnsignedBytes.subarray(65),
+]);
+/** What a wallet that only signs leaves for the API to broadcast. */
+const solanaSignedOnly = {
+  broadcasted: false,
+  signedTx: solanaSignedBytes.toString("base64"),
 } as const;
 const solanaConnection = new Connection("https://api.mainnet-beta.solana.com");
 const solanaConnector = (
@@ -670,72 +684,81 @@ const solanaConnector = (
   );
 
 /** A Wallet Standard extension, over the SDK's own adapter. */
-export const solanaStandardWallet: MakeSignerWallet = Effect.gen(function* () {
-  const answer = makeAnswer();
-  const events = makeEvents();
-  const account = (address: string) => ({
-    address,
-    publicKey: new PublicKey(address).toBytes(),
-    chains: ["solana:mainnet"],
-    features: [signAndSendFeature, signFeature],
+export const solanaStandardWallet = ({
+  broadcasts,
+}: {
+  readonly broadcasts: boolean;
+}): MakeSignerWallet =>
+  Effect.gen(function* () {
+    const answer = makeAnswer();
+    const events = makeEvents();
+    const account = (address: string) => ({
+      address,
+      publicKey: new PublicKey(address).toBytes(),
+      chains: ["solana:mainnet"],
+      features: [...(broadcasts ? [signAndSendFeature] : []), signFeature],
+    });
+    let accounts = [account(solanaAddress)];
+    const wallet = {
+      version: "1.0.0",
+      name: "Solflare",
+      icon: "data:image/svg+xml;base64,AA==",
+      chains: ["solana:mainnet"],
+      get accounts() {
+        return accounts;
+      },
+      features: {
+        "standard:connect": {
+          version: "1.0.0",
+          connect: async () => ({ accounts }),
+        },
+        "standard:events": {
+          version: "1.0.0",
+          on: (event: string, listener: Listener) => {
+            events.on(event, listener);
+            return () => events.off(event, listener);
+          },
+        },
+        ...(broadcasts && {
+          [signAndSendFeature]: {
+            version: "1.0.0",
+            supportedTransactionVersions: ["legacy", 0],
+            signAndSendTransaction: () =>
+              answer.give([{ signature: solanaSignatureBytes }]),
+          },
+        }),
+        [signFeature]: {
+          version: "1.0.0",
+          supportedTransactionVersions: ["legacy", 0],
+          signTransaction: () =>
+            answer.give([
+              { signedTransaction: new Uint8Array(solanaSignedBytes) },
+            ]),
+        },
+      },
+    };
+    const adapter = yield* Effect.acquireRelease(
+      Effect.sync(() => new StandardWalletAdapter({ wallet: wallet as never })),
+      (made) => Effect.sync(() => made.destroy())
+    );
+    const share = (next: ReadonlyArray<string>) => {
+      accounts = next.map(account);
+      events.emit("change", { accounts });
+    };
+    return {
+      ...solanaWallet,
+      ...(broadcasts ? {} : { signed: solanaSignedOnly }),
+      connector: solanaConnector(adapter, "standard"),
+      decline: answer.decline,
+      switchAccount: () => {
+        share([solanaOtherAddress]);
+        return solanaOtherAddress;
+      },
+      disconnect: () => share([]),
+      listeners: () =>
+        adapter.listenerCount("connect") + adapter.listenerCount("disconnect"),
+    };
   });
-  let accounts = [account(solanaAddress)];
-  const wallet = {
-    version: "1.0.0",
-    name: "Solflare",
-    icon: "data:image/svg+xml;base64,AA==",
-    chains: ["solana:mainnet"],
-    get accounts() {
-      return accounts;
-    },
-    features: {
-      "standard:connect": {
-        version: "1.0.0",
-        connect: async () => ({ accounts }),
-      },
-      "standard:events": {
-        version: "1.0.0",
-        on: (event: string, listener: Listener) => {
-          events.on(event, listener);
-          return () => events.off(event, listener);
-        },
-      },
-      [signAndSendFeature]: {
-        version: "1.0.0",
-        supportedTransactionVersions: ["legacy", 0],
-        signAndSendTransaction: () =>
-          answer.give([{ signature: solanaSignatureBytes }]),
-      },
-      [signFeature]: {
-        version: "1.0.0",
-        supportedTransactionVersions: ["legacy", 0],
-        signTransaction: async () => {
-          throw new Error("signAndSendTransaction is preferred");
-        },
-      },
-    },
-  };
-  const adapter = yield* Effect.acquireRelease(
-    Effect.sync(() => new StandardWalletAdapter({ wallet: wallet as never })),
-    (made) => Effect.sync(() => made.destroy())
-  );
-  const share = (next: ReadonlyArray<string>) => {
-    accounts = next.map(account);
-    events.emit("change", { accounts });
-  };
-  return {
-    ...solanaWallet,
-    connector: solanaConnector(adapter, "standard"),
-    decline: answer.decline,
-    switchAccount: () => {
-      share([solanaOtherAddress]);
-      return solanaOtherAddress;
-    },
-    disconnect: () => share([]),
-    listeners: () =>
-      adapter.listenerCount("connect") + adapter.listenerCount("disconnect"),
-  };
-});
 
 /** Phantom's injected provider, over the SDK's own adapter. */
 export const makePhantom = Effect.gen(function* () {
@@ -784,6 +807,39 @@ export const phantomWallet: MakeSignerWallet = Effect.map(
   makePhantom,
   ({ wallet }) => wallet
 );
+
+export const solanaWalletConnect: MakeSignerWallet = Effect.gen(function* () {
+  const fixture = yield* walletConnect({
+    namespace: "solana",
+    accounts: [`${solanaMainnet}:${solanaAddress}`],
+    methods: ["solana_signTransaction", "solana_signMessage"],
+    respond: () => ({ signature: bs58.encode(solanaSignatureBytes) }),
+  });
+  const adapter = yield* Effect.acquireRelease(
+    Effect.sync(
+      () =>
+        new WalletConnectSolanaAdapter({
+          network: "mainnet-beta" as never,
+          walletConnectProtocol: fixture.protocol,
+          runWalletEffect,
+        })
+    ),
+    (made) => Effect.sync(() => made.destroy())
+  );
+  return {
+    ...solanaWallet,
+    signed: solanaSignedOnly,
+    connector: solanaConnector(adapter, "fallback"),
+    decline: fixture.decline,
+    switchAccount: () => {
+      fixture.changeAccounts(solanaMainnet, [solanaOtherAddress]);
+      return solanaOtherAddress;
+    },
+    disconnect: fixture.end,
+    listeners: () =>
+      adapter.listenerCount("connect") + adapter.listenerCount("disconnect"),
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Tron

@@ -6,8 +6,17 @@ import {
 } from "@solana/web3.js";
 import { Effect } from "effect";
 
-import { WalletDecodeError } from "../../../wallet-errors.ts";
-import { broadcastResult, requestWallet } from "../transaction-signing.ts";
+import {
+  WalletBroadcastError,
+  WalletDecodeError,
+  type WalletSignFailure,
+} from "../../../wallet-errors.ts";
+import {
+  decodeWalletBroadcastResult,
+  decodeWalletSignedPayloadResult,
+  type WalletTransactionResult,
+} from "../../../wallet-transactions.ts";
+import { requestWallet, signFailure } from "../transaction-signing.ts";
 import { asWalletRejection } from "../wallet-decline.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
 import { decodeSolanaTransactionToBuffer } from "./transaction.ts";
@@ -44,6 +53,32 @@ export const asSolanaRejection = asWalletRejection(
   ({ message }) => message === "User rejected the request."
 );
 
+/**
+ * Sends through the adapter. A wallet that broadcasts itself answers with the
+ * signature. For one that only signs, the adapter hands the signed
+ * transaction to the connection, which keeps it here for the API to broadcast.
+ */
+const signOrSend = (
+  adapter: Adapter,
+  connection: Connection,
+  transaction: Transaction | VersionedTransaction
+): Promise<{ readonly hash: string } | { readonly signedTx: string }> => {
+  let signedTx: string | undefined;
+  const sendRawTransaction: Connection["sendRawTransaction"] = (signed) => {
+    signedTx = Buffer.from(signed).toString("base64");
+    return Promise.resolve(signedTx);
+  };
+  const signingOnly = new Proxy(connection, {
+    get: (target, property, receiver): unknown =>
+      property === "sendRawTransaction"
+        ? sendRawTransaction
+        : Reflect.get(target, property, receiver),
+  });
+  return adapter
+    .sendTransaction(transaction, signingOnly)
+    .then((hash) => (signedTx === undefined ? { hash } : { signedTx }));
+};
+
 export const makeSolanaSigner = ({
   adapter,
   connection,
@@ -57,13 +92,25 @@ export const makeSolanaSigner = ({
       catch: (cause) => new WalletDecodeError({ cause }),
     }).pipe(
       Effect.flatMap((transaction) =>
-        broadcastResult(
-          requestWallet(
-            "solana-send-transaction",
-            () => adapter.sendTransaction(transaction, connection),
-            asSolanaRejection
+        requestWallet(
+          "solana-send-transaction",
+          () => signOrSend(adapter, connection, transaction),
+          asSolanaRejection
+        ).pipe(
+          Effect.mapError(
+            signFailure(
+              "transaction",
+              (cause) =>
+                new WalletBroadcastError({ cause, customMessage: null })
+            )
           )
         )
+      ),
+      Effect.flatMap(
+        (answer): Effect.Effect<WalletTransactionResult, WalletSignFailure> =>
+          "signedTx" in answer
+            ? decodeWalletSignedPayloadResult(answer.signedTx)
+            : decodeWalletBroadcastResult(answer.hash)
       )
     ),
 });

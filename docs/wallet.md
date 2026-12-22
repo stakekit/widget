@@ -200,6 +200,11 @@ and 5000. A declined request is a Cancelled Wallet Request and leaves the
 wallet connected. The same connector value carries the release of its wallet
 listeners, which runs when the Widget Instance ends.
 
+A Solana wallet that broadcasts itself (Phantom, Trust, most Wallet Standard
+extensions) answers with the hash. One that only signs, WalletConnect
+included, answers with the signed transaction and the API broadcasts it; the
+Widget sends nothing through its own Solana RPC.
+
 ### External Transaction Requests
 
 A host's External Provider may accept a transaction and broadcast it later
