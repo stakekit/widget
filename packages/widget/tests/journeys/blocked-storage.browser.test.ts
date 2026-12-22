@@ -2,7 +2,7 @@
  * A page that may not use storage, such as a sandboxed iframe without
  * `allow-same-origin`: the Widget keeps its state in memory for the page.
  */
-import { onTestFinished } from "vitest";
+import { afterEach, beforeEach } from "vitest";
 import { page } from "vitest/browser";
 
 import { blockPageStorage } from "../support/blocked-storage.ts";
@@ -13,6 +13,13 @@ import { expect, it } from "./support/test-extend.ts";
 const agreement = "I have read and agree to the Terms of Use";
 const account = "0xB6c5273e79E2aDD234EBC07d87F3824e0f94B2F7";
 
+// Restored before `mountWidget`'s own cleanup, which reads the storage.
+let restoreStorage: () => void;
+beforeEach(() => {
+  restoreStorage = blockPageStorage();
+});
+afterEach(() => restoreStorage());
+
 const mountUtila = () =>
   mountWidget(
     { variant: "utila" },
@@ -20,7 +27,6 @@ const mountUtila = () =>
   );
 
 it("connects a wallet and remembers the terms where the page's storage is blocked", async () => {
-  onTestFinished(blockPageStorage());
   const app = await mountUtila();
 
   await app.getByRole("checkbox", { name: agreement }).click();
@@ -46,7 +52,6 @@ it("connects a wallet and remembers the terms where the page's storage is blocke
 });
 
 it("offers the widget's own wallets where the page's storage is blocked", async () => {
-  onTestFinished(blockPageStorage());
   const app = await mountWidget();
 
   await app.getByRole("button", { name: "Connect wallet" }).first().click();
