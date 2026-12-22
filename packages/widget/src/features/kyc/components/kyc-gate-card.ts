@@ -1,11 +1,7 @@
 import { Effect, Schema } from "effect";
-import { Command, Component, type Query, UiSchema } from "effect/ui";
-import { Html, HtmlSubscription } from "effect/ui/html";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 
-import {
-  WalletAddress,
-  YieldId,
-} from "../../../domain/identity/identifiers.ts";
 import { YieldKycStatus } from "../../../queries/yield-insights/yield-insights.ts";
 import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
 import {
@@ -24,21 +20,12 @@ import {
   type YieldKycGate,
   yieldKycGate,
 } from "../model/kyc-gate.ts";
-
-/** Reads the wallet's KYC status for a yield again. */
-class CheckKycStatus extends Command.Service<CheckKycStatus>()(
-  "@stakekit/widget/features/kyc/CheckKycStatus",
-  { args: { address: WalletAddress, yieldId: YieldId } }
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      // The Widget Instance's query cache, where the entry refreshes.
-      const cache = yield* Effect.context<Query.Cache>();
-      return (args) =>
-        YieldKycStatus.invalidate(args).pipe(Effect.provide(cache));
-    })
-  );
-}
+import {
+  CheckKycStatus,
+  isSameVerification,
+  KycVerificationsMessage,
+  KycVerifications,
+} from "./kyc-verifications.ts";
 
 /** Opens a KYC provider's verification in a new tab. */
 class OpenKycVerification extends Command.Service<OpenKycVerification>()(
@@ -110,7 +97,6 @@ const Msg = UiSchema.TaggedEnum({
   PressedVerify: {},
   PressedCheckStatus: {},
   ClosedVerification: {},
-  ChangedVisibility: { visible: Schema.Boolean },
 });
 
 const GateCard = Html.component({
@@ -119,52 +105,47 @@ const GateCard = Html.component({
   model: Schema.Struct({
     /** The embedded verification shows. */
     open: Schema.Boolean,
-    /** Verification was opened, so the status may have changed since. */
-    opened: Schema.Boolean,
-    /** The user left the tab after opening verification. */
-    away: Schema.Boolean,
   }),
   message: Msg,
-  reads: { instance: WidgetInstanceKey },
+  reads: {
+    instance: WidgetInstanceKey,
+    verifications: {
+      provider: KycVerifications,
+      // The dialog that shows reads the status itself, as it closes.
+      report: ({ open }, { address, yieldId }) =>
+        open ? { address, yieldId } : null,
+    },
+  },
 }).make({
-  init: () => ({ open: false, opened: false, away: false }),
+  init: () => ({ open: false }),
   update: ($, message) => {
     const { address, yieldId, url, embedded } = $.props;
     switch (message._tag) {
       case "PressedVerify":
         if (!url) return $.model;
-        return embedded
-          ? $.evolve({ open: true, opened: true })
-          : $.evolve({ opened: true }).run(
-              OpenKycVerification.make({ url }).pipe(Command.asNoop)
-            );
-      case "ChangedVisibility": {
-        const changed = $.evolve({ away: !message.visible });
-        // However fresh the last status, verification may have ended since.
-        return message.visible && $.model.away
-          ? changed.run(
-              CheckKycStatus.make({ address, yieldId }).pipe(Command.asNoop)
-            )
-          : changed;
-      }
+        return (
+          embedded
+            ? $.evolve({ open: true })
+            : $.run(OpenKycVerification.make({ url }).pipe(Command.asNoop))
+        ).send(
+          KycVerifications,
+          KycVerificationsMessage.OpenedVerification({
+            verification: { address, yieldId },
+          })
+        );
       case "PressedCheckStatus":
       case "ClosedVerification":
         return $.evolve({ open: false }).run(
-          CheckKycStatus.make({ address, yieldId }).pipe(Command.asNoop)
+          CheckKycStatus.make({ verifications: [{ address, yieldId }] }).pipe(
+            Command.asNoop
+          )
         );
     }
   },
-  subscriptions: ({ model }) => [
-    // Verification that ends elsewhere, in another tab or from an email,
-    // reports nothing back. The dialog's own is read as it closes.
-    model.opened &&
-      !model.open &&
-      HtmlSubscription.onVisibility((visible) =>
-        Msg.ChangedVisibility({ visible })
-      ),
-  ],
   view: (h, model) => {
     const { state, url, embedded, providerName } = h.props;
+    // The status may have changed since.
+    const opened = h.reads.verifications.some(isSameVerification(h.props));
     const { t } = h.reads.instance.translator;
     const copy = copyKeys[state];
     return Notice(h, {
@@ -187,7 +168,7 @@ const GateCard = Html.component({
           }),
         (state === "pending" ||
           state === "unknown" ||
-          (model.opened && state !== "checking")) &&
+          (opened && state !== "checking")) &&
           Button(h, {
             label: t("details.kyc_gate.check_status"),
             variant:

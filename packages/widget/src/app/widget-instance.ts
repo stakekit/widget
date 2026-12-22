@@ -2,6 +2,7 @@ import { Effect, Equal, Layer, Schema, Stream, Predicate } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { CheckKycStatus, KycVerifications } from "../features/kyc/pages.ts";
 import { ConnectDialog, WalletState } from "../features/wallet/pages.ts";
 import { WalletKey } from "../features/wallet/views.ts";
 import {
@@ -589,9 +590,11 @@ export const WidgetInstance = Component.provide(
       }),
     },
     WalletModalState,
+    KycVerifications,
   ]),
   ({ seed }) =>
-    Layer.mergeAll(instanceLayer, CheckHealth.layer).pipe(
+    Layer.mergeAll(CheckKycStatus.layer, CheckHealth.layer).pipe(
+      Layer.provideMerge(instanceLayer),
       Layer.provideMerge(Layer.succeed(WidgetConfigService, seed.service))
     )
 );
