@@ -1,4 +1,4 @@
-import { Effect, Match, Schema } from "effect";
+import { Effect, Match, Option, Schema } from "effect";
 import { isAddress } from "viem";
 
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
@@ -10,55 +10,44 @@ import {
   TransactionId,
   type WalletSignature,
 } from "../../../domain/identity/identifiers.ts";
-import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../tracking/tracking-service.ts";
 import { trackEventDetail } from "../../tracking/types.ts";
-import type {
-  WalletOwnerMismatchError,
-  WalletRuntimeInvariantError,
-} from "../../wallet/wallet-errors.ts";
 import { WalletService } from "../../wallet/wallet-service.ts";
 import type {
   BorrowTransactionMeta,
   WalletBroadcastResult,
   WalletSignedPayloadResult,
-  WalletSignTransactionInput,
   WalletTransactionResult,
 } from "../../wallet/wallet-transactions.ts";
 import {
-  type DirectTransactionLedger,
   makeTransactionSignError,
   TransactionWorkflowInvariantError,
-  type TransactionSignError,
   type TransactionSignFailureReason,
-  type TransactionSignWalletOperationCause,
 } from "../transaction-workflow-model.ts";
 import {
   getCurrentWorkflowTrackingYieldId,
   requireCurrentWorkflow,
 } from "./current.ts";
-import type {
-  ApiRecordedSource,
-  HeldHashRegistration,
-} from "./held-hash-registration.ts";
 import { recordDirectTransaction } from "./ledger.ts";
 import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
 import type {
   TransactionWorkflowContext,
+  TransactionWorkflowSource,
   TransactionWorkflowTransactionState,
+  WalletAnswer,
 } from "./state.ts";
+import type {
+  WalletRequester,
+  WalletRequestFailure,
+  WalletRequests,
+} from "./wallet-requests.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-type WalletSignFailure =
-  | TransactionSignWalletOperationCause
-  | WalletOwnerMismatchError
-  | WalletRuntimeInvariantError;
-
 const walletSignFailureReason = (
-  cause: WalletSignFailure,
-  operation: "message" | "transaction" | "typed-data"
+  cause: WalletRequestFailure,
+  operation: WalletRequester["operation"]
 ): TransactionSignFailureReason =>
   Match.valueTags(cause, {
     WalletBroadcastError: (cause) => ({
@@ -96,16 +85,11 @@ const walletSignFailureReason = (
     }),
   });
 
-/**
- * What the wallet returned: a broadcast hash, a signed payload, a signature,
- * or the ID of an External Request the host accepted.
- */
-type WorkflowSignedResult =
-  | WalletTransactionResult
-  | { readonly broadcasted: false; readonly signedTx: WalletSignature };
+const signature = (signedTx: WalletSignature) =>
+  ({ broadcasted: false, signedTx }) as const;
 
 const signedState = (
-  signed: WorkflowSignedResult
+  signed: WalletAnswer
 ): TransactionWorkflowTransactionState => {
   if ("externalId" in signed) {
     return {
@@ -123,12 +107,22 @@ const signedState = (
 /** `context` with its current transaction holding what the wallet returned. */
 export const withSignedTransaction = (
   context: TransactionWorkflowContext,
-  signed: WorkflowSignedResult
+  signed: WalletAnswer
 ): TransactionWorkflowContext =>
   updateCurrentTransactionWorkflowTransaction({
     context,
     update: ({ source }) => ({ source, state: signedState(signed) }),
   });
+
+const operationOf = (
+  source: TransactionWorkflowSource
+): WalletRequester["operation"] => {
+  if (source._tag === "Yield" && source.transaction.isMessage) return "message";
+  return source._tag === "Borrow" &&
+    source.transaction.signingFormat === "EIP712_TYPED_DATA"
+    ? "typed-data"
+    : "transaction";
+};
 
 /**
  * Only an API-recorded Yield send opts in to External Requests, so any other
@@ -149,8 +143,13 @@ const withoutExternalRequest = <E>(
       : Effect.succeed(result)
   );
 
-export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
-  heldHashes: HeldHashRegistration
+type SigningInput = Pick<
+  WalletRequester,
+  "execution" | "expectedOwner" | "ledger" | "record"
+> & { readonly context: TransactionWorkflowContext };
+
+export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
+  requests: WalletRequests
 ) {
   const [evmRpc, tracking, wallet] = yield* Effect.all([
     EvmRpc,
@@ -212,79 +211,99 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
     };
   };
 
-  return Effect.fn("TransactionWorkflow.prepareAndSign")(function* ({
+  /** The current transaction, and how it reaches the wallet or fails. */
+  const describe = Effect.fnUntraced(function* ({
     context,
-    execution,
-    expectedOwner,
-    ledger,
-    recordSigned,
-  }: {
-    readonly context: TransactionWorkflowContext;
-    readonly execution: WalletSignTransactionInput["execution"];
-    /** The workflow's Wallet Scope Owner; the wallet signs only for it. */
-    readonly expectedOwner: WalletScopeOwner;
-    readonly ledger: DirectTransactionLedger;
-    /** Records what the wallet returned in the workflow's state at once. */
-    readonly recordSigned: (
-      signed: WalletTransactionResult
-    ) => Effect.Effect<void>;
-  }) {
+    ...requester
+  }: SigningInput) {
     const current = yield* requireCurrentWorkflow(context);
     const { batch, transaction, workflowId } = current;
     const { source } = transaction;
-    const network = source.transaction.network;
+    const operation = operationOf(source);
     const fail = (reason: TransactionSignFailureReason) =>
       makeTransactionSignError({
         batchId: batch.id,
-        network,
+        network: source.transaction.network,
         reason,
         transactionId: source.transaction.id,
         workflowId,
       });
-    /** Asks the wallet for a transaction an API records once broadcast. */
-    const signRecordedTransaction = (
-      recorded: ApiRecordedSource,
-      input: Parameters<typeof wallet.signTransaction>[0]
-    ) =>
-      heldHashes
-        .runWalletRequest(recorded, wallet.signTransaction(input), recordSigned)
-        .pipe(
-          Effect.mapError((cause) =>
-            fail(walletSignFailureReason(cause, "transaction"))
-          )
-        );
+    return {
+      current,
+      fail,
+      failWallet: (cause: WalletRequestFailure) =>
+        fail(walletSignFailureReason(cause, operation)),
+      requester: { ...requester, operation, source },
+    } as const;
+  });
 
-    const signed = yield* Match.value(current).pipe(
-      Match.tag("Direct", ({ domain, transaction }) => {
-        const direct = transaction.source.transaction;
-        const from = expectedOwner.address;
-        // A Direct Transaction runs on an EVM chain, whose senders are hex.
-        if (!isAddress(from, { strict: false })) {
-          return Effect.fail(
-            fail({
-              _tag: "EstimateFailed",
-              cause: new EvmRpcError({
-                cause: `Not an EVM sender address: ${from}`,
-                operation: "prepare-transaction",
-              }),
+  /** `context` once the wallet answered for its current transaction. */
+  const signedBy = Effect.fnUntraced(function* (
+    context: TransactionWorkflowContext,
+    answer: WalletAnswer
+  ) {
+    const current = yield* requireCurrentWorkflow(context);
+    const { id, network } = current.transaction.source.transaction;
+    yield* tracking.trackEvent(
+      trackEventDetail("Transaction signed", {
+        network,
+        txId: id,
+        yieldId: getCurrentWorkflowTrackingYieldId(current),
+      })
+    );
+    return withSignedTransaction(context, answer);
+  });
+
+  /**
+   * Waits for a request the wallet already has for the current transaction,
+   * which another Execution opened; `None` when it has none.
+   */
+  const joinWalletRequest = Effect.fn("TransactionWorkflow.joinWalletRequest")(
+    function* (input: SigningInput) {
+      const { failWallet, requester } = yield* describe(input);
+      const answer = yield* requests
+        .join(requester)
+        .pipe(Effect.mapError(failWallet));
+      if (Option.isNone(answer)) return Option.none();
+      const signed = yield* signedBy(input.context, answer.value);
+      return Option.some(signed);
+    }
+  );
+
+  const prepareAndSign = Effect.fn("TransactionWorkflow.prepareAndSign")(
+    function* (input: SigningInput) {
+      const { context, expectedOwner, ledger } = input;
+      const { current, fail, failWallet, requester } = yield* describe(input);
+      const { workflowId } = current;
+
+      const send = yield* Match.value(current).pipe(
+        Match.tag("Direct", ({ domain, transaction }) => {
+          const direct = transaction.source.transaction;
+          const from = expectedOwner.address;
+          // A Direct Transaction runs on an EVM chain, whose senders are hex.
+          if (!isAddress(from, { strict: false })) {
+            return Effect.fail(
+              fail({
+                _tag: "EstimateFailed",
+                cause: new EvmRpcError({
+                  cause: `Not an EVM sender address: ${from}`,
+                  operation: "prepare-transaction",
+                }),
+              })
+            );
+          }
+
+          return evmRpc
+            .prepare({
+              chainId: direct.chainId,
+              data: direct.data,
+              from,
+              to: direct.to,
             })
-          );
-        }
-
-        return evmRpc
-          .prepare({
-            chainId: direct.chainId,
-            data: direct.data,
-            from,
-            to: direct.to,
-          })
-          .pipe(
-            Effect.mapError((cause) => fail({ _tag: "EstimateFailed", cause })),
-            Effect.flatMap((tx) =>
-              // A hash the wallet broadcast must reach the Ledger, even if the
-              // workflow ends meanwhile.
-              Effect.uninterruptibleMask((restore) =>
-                restore(
+            .pipe(
+              Effect.mapBoth({
+                onFailure: (cause) => fail({ _tag: "EstimateFailed", cause }),
+                onSuccess: (tx) => (execution: symbol) =>
                   withoutExternalRequest(
                     wallet.signTransaction({
                       execution,
@@ -305,147 +324,130 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
                     }),
                     workflowId
                   ).pipe(
-                    Effect.mapError((cause) =>
-                      fail(walletSignFailureReason(cause, "transaction"))
+                    // Part of the request, so a hash the wallet broadcasts
+                    // after the user left still reaches the Ledger.
+                    Effect.tap((answer) =>
+                      answer.broadcasted
+                        ? recordDirectTransaction(ledger, direct, {
+                            _tag: "Sent",
+                            hash: answer.signedTx,
+                          })
+                        : Effect.void
                     )
-                  )
-                ).pipe(
-                  Effect.tap((signed) =>
-                    signed.broadcasted
-                      ? recordDirectTransaction(ledger, direct, {
-                          _tag: "Sent",
-                          hash: signed.signedTx,
-                        })
-                      : Effect.void
-                  )
-                )
-              )
-            )
+                  ),
+              })
+            );
+        }),
+        Match.tag("Yield", ({ domain, transaction }) => {
+          const { source } = transaction;
+          const { network, unsignedTransaction } = source.transaction;
+
+          if (unsignedTransaction == null) {
+            return Effect.fail(fail({ _tag: "MissingUnsignedPayload" }));
+          }
+
+          const payload: Effect.Effect<string, Schema.SchemaError> =
+            typeof unsignedTransaction === "string"
+              ? Effect.succeed(unsignedTransaction)
+              : encodeJson(unsignedTransaction);
+
+          return payload.pipe(
+            Effect.mapBoth({
+              onFailure: (cause) => fail({ _tag: "DecodeFailed", cause }),
+              onSuccess:
+                (serialized) =>
+                (
+                  execution: symbol
+                ): Effect.Effect<WalletAnswer, WalletRequestFailure> =>
+                  source.transaction.isMessage
+                    ? wallet
+                        .signMessage({ expectedOwner, message: serialized })
+                        .pipe(Effect.map(signature))
+                    : wallet.signTransaction({
+                        execution,
+                        expectedOwner,
+                        // A host may accept the request before broadcasting it.
+                        externalRequest: true,
+                        family: "yield",
+                        ledgerHwAppId: null,
+                        network,
+                        tx: serialized,
+                        txMeta: {
+                          ...domain.actionMeta,
+                          annotatedTransaction:
+                            source.transaction.annotatedTransaction,
+                          gasEstimate: source.transaction.gasEstimate,
+                          structuredTransaction:
+                            source.transaction.structuredTransaction,
+                          txId: source.transaction.id,
+                          txType: source.transaction.type,
+                        },
+                      }),
+            })
           );
-      }),
-      Match.tag("Yield", ({ domain, transaction }) => {
-        const { source } = transaction;
+        }),
+        Match.tag("Borrow", ({ domain, transaction }) => {
+          const { source } = transaction;
+          const { network, signingFormat } = source.transaction;
+          if (
+            signingFormat !== undefined &&
+            signingFormat !== "EVM_TRANSACTION" &&
+            signingFormat !== "EIP712_TYPED_DATA"
+          ) {
+            return Effect.fail(
+              fail({ _tag: "UnsupportedBorrowSigningFormat", signingFormat })
+            );
+          }
 
-        if (source.transaction.unsignedTransaction == null) {
-          return Effect.fail(fail({ _tag: "MissingUnsignedPayload" }));
-        }
+          const txMeta = getBorrowTransactionMeta({
+            action: domain.action,
+            transaction: source.transaction,
+          });
 
-        const payload: Effect.Effect<string, Schema.SchemaError> =
-          typeof source.transaction.unsignedTransaction === "string"
-            ? Effect.succeed(source.transaction.unsignedTransaction)
-            : encodeJson(source.transaction.unsignedTransaction);
+          if (!txMeta) {
+            return Effect.fail(fail({ _tag: "MissingBorrowMeta" }));
+          }
 
-        return payload.pipe(
-          Effect.mapError((cause) => fail({ _tag: "DecodeFailed", cause })),
-          Effect.flatMap(
-            (
-              serialized
-            ): Effect.Effect<WorkflowSignedResult, TransactionSignError> =>
-              source.transaction.isMessage
-                ? wallet
-                    .signMessage({ expectedOwner, message: serialized })
-                    .pipe(
-                      Effect.mapBoth({
-                        onSuccess: (signedTx) => ({
-                          broadcasted: false as const,
-                          signedTx,
-                        }),
-                        onFailure: (cause) =>
-                          fail(walletSignFailureReason(cause, "message")),
-                      })
-                    )
-                : signRecordedTransaction(source, {
+          if (signingFormat === "EIP712_TYPED_DATA") {
+            return decodeBorrowTypedDataForWallet(source.transaction).pipe(
+              Effect.mapBoth({
+                onFailure: (cause) => fail({ _tag: "DecodeFailed", cause }),
+                onSuccess: (typedData) => () =>
+                  wallet
+                    .signTypedData({ expectedOwner, txMeta, typedData })
+                    .pipe(Effect.map(signature)),
+              })
+            );
+          }
+
+          return decodeBorrowTransactionForWallet(source.transaction).pipe(
+            Effect.mapBoth({
+              onFailure: (cause) => fail({ _tag: "DecodeFailed", cause }),
+              onSuccess: (tx) => (execution: symbol) =>
+                withoutExternalRequest(
+                  wallet.signTransaction({
                     execution,
                     expectedOwner,
-                    // A host may accept the request before broadcasting it.
-                    externalRequest: true,
-                    family: "yield",
+                    family: "borrow",
                     ledgerHwAppId: null,
                     network,
-                    tx: serialized,
-                    txMeta: {
-                      ...domain.actionMeta,
-                      annotatedTransaction:
-                        source.transaction.annotatedTransaction,
-                      gasEstimate: source.transaction.gasEstimate,
-                      structuredTransaction:
-                        source.transaction.structuredTransaction,
-                      txId: source.transaction.id,
-                      txType: source.transaction.type,
-                    },
-                  })
-          )
-        );
-      }),
-      Match.tag("Borrow", ({ domain, transaction }) => {
-        const { source } = transaction;
-        const signingFormat = source.transaction.signingFormat;
-        if (
-          signingFormat !== undefined &&
-          signingFormat !== "EVM_TRANSACTION" &&
-          signingFormat !== "EIP712_TYPED_DATA"
-        ) {
-          return Effect.fail(
-            fail({ _tag: "UnsupportedBorrowSigningFormat", signingFormat })
-          );
-        }
-
-        const txMeta = getBorrowTransactionMeta({
-          action: domain.action,
-          transaction: source.transaction,
-        });
-
-        if (!txMeta) {
-          return Effect.fail(fail({ _tag: "MissingBorrowMeta" }));
-        }
-
-        if (signingFormat === "EIP712_TYPED_DATA") {
-          return decodeBorrowTypedDataForWallet(source.transaction).pipe(
-            Effect.mapError((cause) => fail({ _tag: "DecodeFailed", cause })),
-            Effect.flatMap((typedData) =>
-              wallet.signTypedData({ expectedOwner, txMeta, typedData }).pipe(
-                Effect.mapBoth({
-                  onSuccess: (signedTx) => ({
-                    broadcasted: false as const,
-                    signedTx,
+                    tx,
+                    txMeta,
                   }),
-                  onFailure: (cause) =>
-                    fail(walletSignFailureReason(cause, "typed-data")),
-                })
-              )
-            )
+                  workflowId
+                ),
+            })
           );
-        }
+        }),
+        Match.exhaustive
+      );
 
-        return decodeBorrowTransactionForWallet(source.transaction).pipe(
-          Effect.mapError((cause) => fail({ _tag: "DecodeFailed", cause })),
-          Effect.flatMap((tx) =>
-            withoutExternalRequest(
-              signRecordedTransaction(source, {
-                execution,
-                expectedOwner,
-                family: "borrow",
-                ledgerHwAppId: null,
-                network,
-                tx,
-                txMeta,
-              }),
-              workflowId
-            )
-          )
-        );
-      }),
-      Match.exhaustive
-    );
+      const answer = yield* requests
+        .ask(requester, send)
+        .pipe(Effect.mapError(failWallet));
+      return yield* signedBy(context, answer);
+    }
+  );
 
-    yield* tracking.trackEvent(
-      trackEventDetail("Transaction signed", {
-        network,
-        txId: source.transaction.id,
-        yieldId: getCurrentWorkflowTrackingYieldId(current),
-      })
-    );
-
-    return withSignedTransaction(context, signed);
-  });
+  return { joinWalletRequest, prepareAndSign } as const;
 });

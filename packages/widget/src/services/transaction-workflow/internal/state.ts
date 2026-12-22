@@ -12,7 +12,10 @@ import type {
   WalletSignature,
 } from "../../../domain/identity/identifiers.ts";
 import type { ExternalProgress } from "../../external-requests/external-requests.ts";
-import type { YieldActionMeta } from "../../wallet/wallet-transactions.ts";
+import type {
+  WalletTransactionResult,
+  YieldActionMeta,
+} from "../../wallet/wallet-transactions.ts";
 import type {
   TransactionAdvanceError,
   TransactionConfirmationError,
@@ -43,6 +46,14 @@ export type TransactionWorkflowSubmission = {
   readonly signedPayload: SignedTransactionPayload | WalletSignature | null;
   readonly source: TransactionWorkflowSource;
 };
+
+/**
+ * What the wallet returned: a broadcast hash, a signed payload, a signature,
+ * or the ID of an External Request the host accepted.
+ */
+export type WalletAnswer =
+  | WalletTransactionResult
+  | { readonly broadcasted: false; readonly signedTx: WalletSignature };
 
 /** How far one transaction got. */
 export type TransactionWorkflowTransactionState =
