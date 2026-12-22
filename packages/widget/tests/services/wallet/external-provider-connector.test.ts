@@ -386,4 +386,44 @@ describe("external-provider connector", () => {
       }).pipe(Effect.ensuring(Effect.promise(() => disconnect(config))));
     }
   );
+
+  it("keeps a switch only for the account that made it", async () => {
+    const answer = Promise.withResolvers<void>();
+    const address = "0xAbCdEf0000000000000000000000000000000001";
+    const { config, connector, variant } = makeHarness({
+      currentAddress: address,
+      currentChain: 324,
+      provider: { ...decliningHostWallet, switchChain: () => answer.promise },
+    });
+    const report = (currentAddress: string) => {
+      variant.current = { ...variant.current, currentAddress };
+      connector.onHostReported();
+    };
+    await connect(config, { connector });
+
+    try {
+      // The account changes while the wallet still switches.
+      const switching = switchChain(config, { chainId: mainnet.id });
+      report(secondAddress);
+      answer.resolve();
+      await switching;
+      await expect(connector.getChainId()).resolves.toBe(324);
+      expect(getConnection(config).chainId).toBe(324);
+
+      await switchChain(config, { chainId: mainnet.id });
+      report(address);
+      await expect(connector.getChainId()).resolves.toBe(324);
+
+      // The same EVM account in another casing stays.
+      await switchChain(config, { chainId: mainnet.id });
+      report(address.toLowerCase());
+      await expect(connector.getChainId()).resolves.toBe(mainnet.id);
+
+      report("");
+      report(address);
+      await expect(connector.getChainId()).resolves.toBe(324);
+    } finally {
+      await disconnect(config);
+    }
+  });
 });

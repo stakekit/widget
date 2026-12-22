@@ -235,7 +235,7 @@ signer whose wallet reports its account compares it with the command's owner
 right before asking the wallet, and refuses a mismatch. For an
 External Provider it also compares the host's current and supported chains with
 the owner's network. A switch the widget asked for counts as the host's chain
-until the host reports another one than before it.
+until the host reports another one than before it, or another account.
 
 Each family's adapter turns its wallets' own way of declining into EIP-1193's
 rejection where it calls them, so the shared check knows only the codes 4001

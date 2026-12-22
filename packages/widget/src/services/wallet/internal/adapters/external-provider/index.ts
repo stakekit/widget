@@ -3,6 +3,7 @@ import { createConnector } from "@wagmi/core";
 import { Array as EArray, Option } from "effect";
 import type { Chain } from "viem/chains";
 
+import { addressIdentity } from "../../../../../domain/identity/identifiers.ts";
 import { config } from "../../../../../shared/config/widget-defaults.ts";
 import type { ExternalProviderSnapshot } from "../../../../config/external-provider-snapshot.ts";
 import {
@@ -38,7 +39,7 @@ const configMeta = {
 type ExtraProps = ConnectorWithFilteredChains &
   ConnectorWithHostChain &
   WidgetConnector & {
-    /** The host's External Provider was replaced: it may report another chain. */
+    /** The host's External Provider was replaced, maybe with another account or chain. */
     onHostReported: () => void;
     onSupportedChainsChanged: (args: {
       supportedChainIds: ReadonlyArray<number> | undefined;
@@ -125,15 +126,19 @@ export const externalProviderConnector = (
 
           const provider = new ExternalProvider(variant);
 
-          // The chain the host reports, how often it changed, and the chain
-          // the widget switched to since.
+          // The account and chain the host reports, how often either changed,
+          // and the chain the widget switched that account to since.
+          let account = addressIdentity(variant.current.currentAddress);
           let reported = variant.current.currentChain;
           let reports = 0;
           let switchedTo: number | undefined;
 
           const onHostReported: ExtraProps["onHostReported"] = () => {
-            if (variant.current.currentChain === reported) return;
-            reported = variant.current.currentChain;
+            const { currentAddress, currentChain } = variant.current;
+            const nextAccount = addressIdentity(currentAddress);
+            if (currentChain === reported && nextAccount === account) return;
+            account = nextAccount;
+            reported = currentChain;
             reports += 1;
             switchedTo = undefined;
           };
@@ -190,12 +195,14 @@ export const externalProviderConnector = (
 
               if (!chain) throw new Error("Chain not found");
 
+              onHostReported();
               const reportsBefore = reports;
               await runWalletEffect(provider.switchChain({ chainId }));
+              onHostReported();
+              // What the host reported meanwhile counts, not the switch.
+              if (reports !== reportsBefore) return chain;
               // A host that reports no chain leaves the connection's in place.
-              if (reported !== undefined && reports === reportsBefore) {
-                switchedTo = chainId;
-              }
+              if (reported !== undefined) switchedTo = chainId;
               onChainChanged(chain.id.toString());
               return chain;
             };

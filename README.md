@@ -315,8 +315,8 @@ reconnects the provider.
 Right before each request, the widget compares `currentAddress`,
 `currentChain` and `supportedChainIds` with the account and network the request
 is for, and asks your wallet nothing if they differ. Once your `switchChain`
-resolves, the widget uses the new chain until you report another `currentChain`
-than before; publish the new `currentChain` too.
+resolves, the widget uses the new chain until you report another account, or
+another `currentChain` than before; publish the new `currentChain` too.
 
 Deferred signing and transaction operations use the current provider callbacks
 when execution starts. Updating an adapter does not cancel an operation that

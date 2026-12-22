@@ -31,6 +31,7 @@ import {
 import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
 import { HostEvents } from "../../src/services/host-events/host-events.ts";
 import { HostWindow } from "../../src/services/navigation/router.ts";
+import { walletCommandIdentity } from "../../src/services/wallet/wallet-command-identity.ts";
 import { WalletConnectorSource } from "../../src/services/wallet/wallet-connector-source.ts";
 import { WalletService } from "../../src/services/wallet/wallet-service.ts";
 import type { NormalizedWalletState } from "../../src/services/wallet/wallet-state.ts";
@@ -104,7 +105,7 @@ type MountedWallet = Readonly<{
   }>;
   /** Applies the host's new External Provider, as the element does. */
   updateProvider: (next: SKExternalProviders) => Effect.Effect<void>;
-  /** Switches the wallet as the host's picker does. */
+  /** Switches the wallet as the widget's picker does. */
   switchTo: (chainId: number) => Effect.Effect<unknown>;
   /** Asks `owner`'s wallet for a signature, as a flow it started does. */
   signFor: (owner: WalletScopeOwner) => Effect.Effect<string, unknown>;
@@ -202,7 +203,13 @@ const mountWallet = Effect.fn("mountWallet")(function* (
         return seed.service.apply(check.configuration);
       }),
     switchTo: (chainId) =>
-      service.selectNetwork({ intent: "Host", chainId }).pipe(Effect.orDie),
+      Effect.suspend(() =>
+        service.selectNetwork({
+          intent: "Picker",
+          chainId,
+          expected: walletCommandIdentity(latest.wallet!),
+        })
+      ).pipe(Effect.orDie),
     signFor: (expectedOwner) =>
       service.signMessage({ message: "message", expectedOwner }),
     unmount: Scope.close(scope, Exit.void),
@@ -643,6 +650,42 @@ describe("external provider runtime generations", () => {
         yield* waitForUnsupported(mounted);
         yield* Effect.flip(mounted.signFor(onOptimism));
       })
+    );
+
+    it.live.each([
+      { name: "once the first disconnected", between: [""] },
+      { name: "in place of the first", between: [] },
+    ])(
+      "does not count for another account on the same chain, $name",
+      ({ between }) =>
+        Effect.gen(function* () {
+          const mounted = yield* mountWallet(
+            externalProvider(firstAddress, 324, chains)
+          );
+          yield* waitForUnsupported(mounted);
+          yield* mounted.switchTo(mainnet.id);
+          yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+
+          for (const address of between) {
+            yield* mounted.updateProvider(
+              externalProvider(address, 324, chains)
+            );
+            yield* waitForDisconnected(mounted);
+          }
+          mounted.connectedIdentities.length = 0;
+          yield* mounted.updateProvider(
+            externalProvider(secondAddress, 324, chains)
+          );
+          yield* waitForUnsupported(mounted);
+
+          expect(mounted.wallet()?.address).toBe(secondAddress);
+          yield* Effect.flip(
+            mounted.signFor({
+              address: WalletAddress.make(secondAddress),
+              network: "ethereum",
+            })
+          );
+        })
     );
   });
 

@@ -391,8 +391,8 @@ sign it again.
 - Right before each request, the widget compares your wallet's `currentAddress`,
   `currentChain` and `supportedChainIds` with the account and network the
   request is for, and asks nothing when they differ. Once your `switchChain`
-  resolves, the widget uses the new chain until you report another
-  `currentChain` than before; publish the new `currentChain` too.
+  resolves, the widget uses the new chain until you report another account, or
+  another `currentChain` than before; publish the new `currentChain` too.
 - The widget has one open request per transaction at a time. While
   `sendTransaction` is unanswered, a user who leaves and comes back waits for
   that call. It is called again only when they retry a transaction that was
