@@ -252,6 +252,8 @@ export type TransactionSignFailureReason =
       >;
     }
   | { readonly _tag: "DecodeFailed"; readonly cause: Schema.SchemaError }
+  /** The step, or its payload, is for another account or chain. */
+  | { readonly _tag: "OutsideWalletScope" }
   /** A Direct transaction's gas or fees could not be estimated. */
   | { readonly _tag: "EstimateFailed"; readonly cause: EvmRpcError }
   /** The user declined in the wallet; nothing was signed or sent. */
@@ -307,6 +309,8 @@ const transactionSignFailureMessage = (
     UnsupportedBorrowSigningFormat: () =>
       "This borrow transaction requires an unsupported signing method.",
     DecodeFailed: () => "The transaction payload could not be decoded.",
+    OutsideWalletScope: () =>
+      "The transaction is outside its captured wallet scope.",
     EstimateFailed: () => "The transaction could not be estimated.",
     WalletRequestCancelled: () => "The request was cancelled in the wallet.",
     NextStepUnavailable: () => "The action could not be read before signing.",

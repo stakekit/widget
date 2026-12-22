@@ -70,6 +70,7 @@ export const projectTransactionFailure = (
         case "UnsupportedBorrowSigningFormat":
         case "DecodeFailed":
         case "MissingUnsignedPayload":
+        case "OutsideWalletScope":
           return { _tag: "Unsignable" };
       }
     }

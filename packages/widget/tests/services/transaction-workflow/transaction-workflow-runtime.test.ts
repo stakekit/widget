@@ -1726,6 +1726,159 @@ describe("confirmation while the API can't be read", () => {
   );
 });
 
+describe("a Borrow step outside the workflow's wallet", () => {
+  const evmPayload = (chainId?: number) =>
+    JSON.stringify({
+      ...(chainId === undefined ? {} : { chainId }),
+      data: "0xabcdef",
+      from: address,
+      gasLimit: "21000",
+      to: "0x0000000000000000000000000000000000000002",
+    });
+  const typedData = (chainId: number) => ({
+    signablePayload: JSON.stringify({
+      domain: { chainId, name: "Borrow Authorization" },
+      message: { owner: address },
+      primaryType: "Authorization",
+      types: { Authorization: [{ name: "owner", type: "address" }] },
+    }),
+    signingFormat: "EIP712_TYPED_DATA",
+  });
+
+  /**
+   * Runs `first`, then what the API makes of it: `polled` while the first
+   * transaction confirms, `stepped` as the next step. Returns how it failed
+   * and the transactions the wallet was asked for.
+   */
+  const runToFailure = Effect.fn("test.runToFailure")(function* ({
+    first,
+    polled,
+    stepped,
+  }: {
+    readonly first: Action;
+    readonly polled?: Action;
+    readonly stepped?: Action;
+  }) {
+    const asked: Array<string> = [];
+    const machine = yield* makeWorkflowFromService({
+      capabilities: makeCapabilities({
+        borrow: {
+          getAction: () => Effect.succeed(polled ?? first),
+          stepAction: () =>
+            stepped ? Effect.succeed(stepped) : Effect.die("no next step"),
+        },
+        initialWalletState: makeConnectedWalletState(borrowWalletScope),
+        wallet: {
+          signTransaction: ({ txMeta }) =>
+            Effect.sync(() => {
+              asked.push(txMeta.txId);
+              return { broadcasted: false, signedTx: signedPayload };
+            }),
+          signTypedData: ({ txMeta }) =>
+            Effect.sync(() => {
+              asked.push(txMeta.txId);
+              return messageSignature;
+            }),
+        },
+      }),
+      key: new BorrowTransactionWorkflowInput({
+        action: first,
+        walletScope: borrowWalletScope,
+      }),
+    });
+    const failed = yield* machine.states.pipe(
+      Stream.filter(
+        ({ _tag }) => _tag === "SignFailed" || _tag === "AdvanceFailed"
+      ),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow)
+    );
+    return { asked, execution: projectTransactionExecution(failed) } as const;
+  });
+
+  const confirmedFirst = borrowTransaction("borrow-1", { status: "CONFIRMED" });
+  const nextStep = (overrides: Record<string, unknown>) =>
+    borrowAction({
+      currentStep: 2,
+      totalSteps: 2,
+      transactions: [borrowTransaction("borrow-2", overrides)],
+    });
+
+  it.effect.each([
+    ["for another owner", nextStep({ address: otherAddress }), "AdvanceFailed"],
+    [
+      "on another network",
+      nextStep({ chainId: "1", network: "ethereum" }),
+      "AdvanceFailed",
+    ],
+    [
+      "of an action of another owner",
+      { ...nextStep({}), address: otherAddress as never },
+      "AdvanceFailed",
+    ],
+    [
+      "whose payload names another chain",
+      nextStep({ signablePayload: evmPayload(1) }),
+      "Unsignable",
+    ],
+    [
+      "listed for another chain than its network's",
+      nextStep({ chainId: "1", signablePayload: evmPayload() }),
+      "Unsignable",
+    ],
+    [
+      "whose typed data names another chain",
+      nextStep(typedData(1)),
+      "Unsignable",
+    ],
+  ] as const)(
+    "never reaches the wallet when the next one is %s",
+    ([, stepped, failure]) =>
+      Effect.gen(function* () {
+        const { asked, execution } = yield* runToFailure({
+          first: borrowAction({ hasNextStep: true, totalSteps: 2 }),
+          polled: borrowAction({
+            hasNextStep: true,
+            totalSteps: 2,
+            transactions: [confirmedFirst],
+          }),
+          stepped,
+        });
+
+        expect(execution.failure).toEqual({ _tag: failure });
+        expect(asked).toEqual(["borrow-1"]);
+      })
+  );
+
+  it.effect(
+    "never reaches the wallet when it changed while an earlier one confirmed",
+    () =>
+      Effect.gen(function* () {
+        const { asked, execution } = yield* runToFailure({
+          first: borrowAction({
+            transactions: [
+              borrowTransaction("borrow-1"),
+              borrowTransaction("borrow-2"),
+            ],
+          }),
+          polled: borrowAction({
+            status: "PROCESSING",
+            transactions: [
+              confirmedFirst,
+              borrowTransaction("borrow-2", { address: otherAddress }),
+            ],
+          }),
+        });
+
+        expect(execution).toMatchObject({
+          failure: { _tag: "Unsignable" },
+          retryable: false,
+        });
+        expect(asked).toEqual(["borrow-1"]);
+      })
+  );
+});
+
 describe("a step after the first", () => {
   const actionOf = (
     transactions: ReadonlyArray<ActionTransaction>,

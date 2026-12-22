@@ -5,7 +5,10 @@ import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
-import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
+import {
+  sameWalletScopeOwner,
+  type WalletScopeOwner,
+} from "../../../domain/wallet/wallet-scope.ts";
 import {
   type DirectTransactionRecord,
   TransactionExternalRequestError,
@@ -191,6 +194,29 @@ const toTransactionWorkflowDomain = (
     Match.exhaustive
   );
 
+/** Why a Borrow action cannot run for `owner`; null when it can. */
+export const describeBorrowActionMismatch = (
+  action: BorrowAction,
+  owner: WalletScopeOwner
+): string | null => {
+  if (
+    !sameWalletScopeOwner(owner, {
+      address: action.address,
+      network: owner.network,
+    })
+  ) {
+    return "The transaction workflow action does not belong to its captured wallet scope.";
+  }
+  if (action.transactions.some(({ network }) => network !== owner.network)) {
+    return "The transaction workflow contains a transaction outside its captured wallet network.";
+  }
+  return action.transactions.every((transaction) =>
+    sameWalletScopeOwner(owner, transaction)
+  )
+    ? null
+    : "The transaction workflow contains a transaction outside its captured wallet scope.";
+};
+
 export const validateTransactionWorkflowInput = (
   input: TransactionWorkflowInput
 ): TransactionWorkflowInputError | null => {
@@ -199,22 +225,22 @@ export const validateTransactionWorkflowInput = (
   );
   const fail = (message: string) =>
     new TransactionWorkflowInputError({ message, workflowId });
-  const { actionAddress, networks } = Match.value(input).pipe(
-    Match.tag("Yield", ({ actionMeta, transactions }) => ({
-      actionAddress: actionMeta.address,
-      networks: transactions.map(({ network }) => network),
-    })),
-    // Its transactions are validated once it has prepared them.
-    Match.tag("Confidential", ({ preparation }) => ({
-      actionAddress: preparation.command.address,
-      networks: [],
-    })),
-    Match.tag("Borrow", ({ action }) => ({
-      actionAddress: action.address,
-      networks: action.transactions.map(({ network }) => network),
-    })),
-    Match.exhaustive
-  );
+  if (input._tag === "Borrow") {
+    const mismatch = describeBorrowActionMismatch(
+      input.action,
+      input.walletScope
+    );
+    return mismatch === null ? null : fail(mismatch);
+  }
+  // A confidential workflow's transactions are validated once it has prepared
+  // them.
+  const { actionAddress, networks } =
+    input._tag === "Yield"
+      ? {
+          actionAddress: input.actionMeta.address,
+          networks: input.transactions.map(({ network }) => network),
+        }
+      : { actionAddress: input.preparation.command.address, networks: [] };
 
   if (!actionAddress) {
     return fail("The transaction workflow has no action wallet address.");
@@ -235,22 +261,6 @@ export const validateTransactionWorkflowInput = (
     return fail(
       "The transaction workflow contains a transaction outside its captured wallet network."
     );
-  }
-
-  if (input._tag === "Borrow") {
-    const mismatchedOwner = input.action.transactions.find(
-      (transaction) =>
-        !sameWalletScopeOwner(input.walletScope, {
-          address: transaction.address,
-          network: transaction.network,
-        })
-    );
-
-    if (mismatchedOwner) {
-      return fail(
-        "The transaction workflow contains a transaction outside its captured wallet scope."
-      );
-    }
   }
 
   return null;
@@ -789,6 +799,7 @@ export const getNextTransactionWorkflowStage = (
     case "SignFailed":
       return retry &&
         state.error.reason._tag !== "NextStepInvalid" &&
+        state.error.reason._tag !== "OutsideWalletScope" &&
         state.error.reason._tag !== "NextStepExpired"
         ? { _tag: "Sign" }
         : null;
