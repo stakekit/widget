@@ -978,6 +978,33 @@ const substrateExtension = (id: "talisman" | "subwallet-js") =>
 export const talismanWallet: MakeSignerWallet = substrateExtension("talisman");
 export const subWallet: MakeSignerWallet = substrateExtension("subwallet-js");
 
+export const substrateWalletConnect: MakeSignerWallet = Effect.gen(
+  function* () {
+    const { genesisHash } = substrateChainsMap.polkadot;
+    const chainId = `polkadot:${genesisHash.slice(2, 34)}`;
+    const fixture = yield* walletConnect({
+      namespace: "polkadot",
+      accounts: [`${chainId}:${alice}`],
+      methods: ["polkadot_signTransaction", "polkadot_signMessage"],
+      respond: () => substrateAnswer,
+    });
+    return {
+      ...substrateWallet,
+      connector: onlyConnector(
+        yield* substrateConnectors(fixture.protocol),
+        "walletconnect"
+      ),
+      decline: fixture.decline,
+      switchAccount: () => {
+        fixture.changeAccounts(chainId, [bob]);
+        return bob;
+      },
+      disconnect: fixture.end,
+      listeners: noListeners,
+    };
+  }
+);
+
 // ---------------------------------------------------------------------------
 // Stellar
 // ---------------------------------------------------------------------------

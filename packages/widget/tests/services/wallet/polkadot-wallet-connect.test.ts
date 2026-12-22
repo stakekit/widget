@@ -17,7 +17,7 @@ import {
   walletConnectSession,
 } from "../../support/wallet-connect.ts";
 
-const polkadotChain = "polkadot:91b171bb158e2d3848fa23a9f1c25182";
+const polkadotChain = "polkadot:68d56f15f85d3136970ec16946040bc1";
 const bittensorChain = "polkadot:2f0555cc76fc2840a25a6ea3b9637146";
 /**
  * Alice (public key 0xd43593c7…a56da27d) in the generic Substrate (42) and
