@@ -2,10 +2,10 @@ import type BigNumber from "bignumber.js";
 import type { DateTime } from "effect";
 import { memoize } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
+import type { Query } from "effect/ui";
 
 import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
 import type { YieldCategory } from "../../../domain/earn/contract.ts";
-import type { EarnPositionsResponse } from "../../../domain/earn/responses.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { TokenBalance } from "../../../domain/finance/models.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
@@ -15,6 +15,7 @@ import type {
   ApiInputReadError,
   ApiReadError,
 } from "../../../queries/conventions.ts";
+import { heldIn } from "../../../queries/earn-positions/earn-positions.ts";
 import { earnTokenCatalog } from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
 import {
   earningCampaigns,
@@ -22,6 +23,7 @@ import {
 } from "../../../queries/project-campaigns/project-campaigns.ts";
 import type { ValidatorPages } from "../../../queries/validator-directory/validator-directory.ts";
 import { enrichedYieldDirectory } from "../../../queries/yield-directory/yield-directory.ts";
+import type { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import type { ProvidersById } from "../../../queries/yield-provider/yield-provider.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { mapAsyncResultError } from "../../../shared/effect/async-result.ts";
@@ -53,7 +55,7 @@ type CategoryResults<A> = ReadonlyArray<
 
 /** The query results the Earn page resolves its selection from. */
 export type EarnQueryResults = Readonly<{
-  positions: Result<typeof EarnPositionsResponse.Type>;
+  positions: Result<Query.Success<typeof YieldPositions>>;
   categoryCatalogs: CategoryResults<Result<ReadonlyArray<CatalogToken>>>;
   categoryOffers: CategoryResults<Offers>;
   tokenOffers: Offers;
@@ -130,8 +132,9 @@ const balancesByToken = memoize(
     )
 );
 
-const positionsData = memoize((positions: typeof EarnPositionsResponse.Type) =>
-  toPositionsData(positions.items)
+const positionsData = memoize(
+  (positions: Query.Success<typeof YieldPositions>) =>
+    toPositionsData(heldIn(positions))
 );
 
 // A funded token offered only for display could outrank the enterable ones.

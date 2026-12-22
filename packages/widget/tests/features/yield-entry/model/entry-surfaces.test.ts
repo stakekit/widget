@@ -22,6 +22,7 @@ import {
 } from "../../../fixtures/index.ts";
 import { catalogOf, earnReads } from "../../../support/earn-reads.ts";
 import { unreachable } from "../../../support/queries.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 const integration = yieldApiYieldFixture({
@@ -73,15 +74,23 @@ const campaign = {
 
 const entries = (
   amount: string | null,
-  queries: YieldEntryContext["queries"] = {}
+  queries: YieldEntryContext["queries"] = {},
+  held: Readonly<{
+    integration?: typeof integration;
+    positions?: ReadonlyArray<EarnPosition>;
+    unchecked?: Parameters<typeof walletPositions>[1];
+  }> = {}
 ) => {
+  const { integration: yieldDto = integration, unchecked } = held;
+  const read = held.positions ?? positions;
   const wallet = connectedWallet();
   const earn = earnReads({ wallet });
   const api = {
-    catalog: catalogOf([integration]),
-    yields: [integration],
+    catalog: catalogOf([yieldDto]),
+    yields: [yieldDto],
     balances: [balance],
-    positions,
+    positions: read,
+    unchecked,
   };
   earn.resolve(api);
   if (amount !== null) {
@@ -94,7 +103,7 @@ const entries = (
     kyc: { blocking: false, loading: false },
     campaign,
     queries: {
-      positions: AsyncResult.success({ items: positions }),
+      positions: AsyncResult.success(walletPositions(read, unchecked)),
       ...queries,
     },
   };
@@ -102,7 +111,7 @@ const entries = (
     earnEntry({ ...context, view, submittedValidationKey: null }),
     positionEnter({
       ...context,
-      integration,
+      integration: yieldDto,
       form: { ...emptyPositionEnterForm, amount },
       balances: [positions[0]!.balances[0]!],
       tokenBalances: AsyncResult.success([
@@ -205,5 +214,59 @@ describe("Yield Entry across Earn and an existing position", () => {
         },
       });
     }
+  });
+
+  describe("into a yield the API couldn't check", () => {
+    const limited = yieldApiYieldFixture({
+      ...yieldApiYieldDtoFixture(),
+      mechanics: {
+        ...yieldApiYieldDtoFixture().mechanics,
+        entryLimits: { minimum: "3", maximum: null, subsequentMinimum: "1" },
+      },
+    });
+    const rewards = { campaignRewards: AsyncResult.success({ items: [] }) };
+
+    it("goes by the position last read there", () => {
+      for (const entry of entries("2", rewards, {
+        integration: limited,
+        positions: [],
+        unchecked: { kept: positions },
+      })) {
+        expect(entry.form.minAmount).toEqual(new BigNumber("1"));
+        expect(entry.form.submission).toMatchObject({
+          _tag: "StartYieldFlow",
+          intake: { campaignStanding: { _tag: "Counted", held: "3.5" } },
+        });
+      }
+    });
+
+    it("never says the wallet holds nothing there when it was never seen", () => {
+      const [earn] = entries("2", rewards, {
+        integration: limited,
+        positions: [],
+        unchecked: { unseen: [limited.id] },
+      });
+      expect(earn.form.minAmount).toEqual(new BigNumber("1"));
+      expect(earn.form.campaignNotice).toBeNull();
+      expect(earn.form.submission).toMatchObject({
+        _tag: "StartYieldFlow",
+        intake: { campaignStanding: { _tag: "Unknown" } },
+      });
+
+      // Checked and empty, it is a first deposit.
+      const [first] = entries("2", rewards, {
+        integration: limited,
+        positions: [],
+      });
+      expect(first.form.minAmount).toEqual(new BigNumber("3"));
+      expect(first.form.submission._tag).toBe("Invalid");
+      const [enough] = entries("3", rewards, {
+        integration: limited,
+        positions: [],
+      });
+      expect(enough.form.campaignNotice).toMatchObject({
+        _tag: "BelowCampaignMinimum",
+      });
+    });
   });
 });

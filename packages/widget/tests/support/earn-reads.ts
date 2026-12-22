@@ -37,6 +37,7 @@ import {
 import type { WidgetConfig } from "../../src/services/config/widget-config-model.ts";
 import type { NormalizedWalletState } from "../../src/services/wallet/wallet-state.ts";
 import { yieldBalanceFixture } from "../fixtures/index.ts";
+import { walletPositions } from "./wallet-positions.ts";
 import { connectedWallet, walletShare } from "./wallet.ts";
 
 type Result<A, E = ApiInputReadError> = AsyncResult.AsyncResult<A, E>;
@@ -106,6 +107,8 @@ export type FakeEarnApi = Readonly<{
   /** USD prices by token symbol. */
   prices?: Readonly<Record<string, number>> | undefined;
   positions?: ReadonlyArray<typeof EarnPosition.Type> | undefined;
+  /** The yields the API couldn't check, and the positions kept from them. */
+  unchecked?: Parameters<typeof walletPositions>[1];
   /** Serve all yields by id, or answer each directory request independently. */
   yields?:
     | DirectoryAnswer
@@ -247,10 +250,9 @@ const answersTo = (
       ));
   const { tokenCatalog, balancePrices } = reads;
   return {
-    positions: AsyncResult.success({
-      items: api.positions ?? [],
-      uncheckedYieldIds: [],
-    }),
+    positions: AsyncResult.success(
+      walletPositions(api.positions ?? [], api.unchecked)
+    ),
     balances: AsyncResult.map(answered(api.balances ?? []), scanOf),
     categoryCatalogs: (categories ?? []).map((category) => ({
       args: { category },
