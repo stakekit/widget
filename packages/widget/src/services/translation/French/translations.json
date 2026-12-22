@@ -1799,6 +1799,7 @@
       "select_withdraw_token": "Sélectionner la garantie à retirer",
       "outstanding_debt": "{{amount}} {{symbol}} dus",
       "withdrawable": "{{amount}} {{symbol}} retirable",
+      "withdraw_unavailable": "{{symbol}} ne peut pas être retiré ici pour le moment.",
       "repay_full": "Rembourser le montant total",
       "repay_full_description": "Le protocole calcule le montant total au moment du remboursement, intérêts courus inclus.",
       "validation": {

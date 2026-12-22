@@ -625,6 +625,7 @@ export const BorrowPositionPageNoDeps = Html.component({
             translator,
             held,
             actions,
+            detailsModel,
             model,
             reads: h.reads,
             queries: h.queries,
@@ -732,9 +733,9 @@ const positionInfo = (
 /**
  * A market position's amount actions as tabs, Repay and Withdraw as the
  * position offers them, the selected one's form in their panel; with one
- * action, its form alone. The collateral switches stay with the collateral
- * in the details. The API offers no borrow or supply action on an open
- * position, so there is no Borrow more or Add collateral.
+ * action, its form alone, and with none, why. The collateral switches stay
+ * with the collateral in the details. The API offers no borrow or supply
+ * action on an open position, so there is no Borrow more or Add collateral.
  */
 const actionsPane = (
   h: Html.H<BorrowPositionPageMessage>,
@@ -743,6 +744,7 @@ const actionsPane = (
     translator,
     held,
     actions: positionActions,
+    detailsModel,
     model,
     reads,
     queries,
@@ -752,6 +754,7 @@ const actionsPane = (
     translator: Translator;
     held: Held;
     actions: ReadonlyArray<BorrowPositionAction>;
+    detailsModel: BorrowPositionDetailsModel;
     model: typeof BorrowPositionPageModel.Type;
     reads: Reads;
     queries: Results;
@@ -762,8 +765,13 @@ const actionsPane = (
   const actions = amountActions(positionActions);
   const action = selectedActionOf(actions, model.selection.actionId);
   if (action === undefined) {
+    const reasons = detailsModel.collateralItems.flatMap(
+      ({ withdrawUnavailable }) => withdrawUnavailable ?? []
+    );
     return Text(h, { as: "p", tone: "muted" }).children(
-      t("borrow.position_details.no_actions")
+      reasons.length > 0
+        ? reasons.join(" ")
+        : t("borrow.position_details.no_actions")
     );
   }
   const form = () => {
