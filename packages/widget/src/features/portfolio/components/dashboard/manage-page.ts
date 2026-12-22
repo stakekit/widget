@@ -20,7 +20,7 @@ import { ManageSummary, ManageSummarySkeleton } from "../manage-summary.ts";
 import { positionRowView } from "../position-row-view.ts";
 import {
   BorrowPositionListItem,
-  ClosedMarketListItem,
+  UnmanagedBalanceListItem,
   PositionsSectionHeader,
 } from "../position-rows.ts";
 import {
@@ -140,8 +140,8 @@ export const ManagePageNoDeps = positionsPage.make({
                   if (row.kind === "section") {
                     return PositionsSectionHeader(h, t, row);
                   }
-                  if (row.item.kind === "closedMarket") {
-                    return ClosedMarketListItem(h, copy, row.item.position);
+                  if (row.item.kind === "unmanaged") {
+                    return UnmanagedBalanceListItem(h, copy, row.item.position);
                   }
                   return row.item.kind === "borrow"
                     ? BorrowPositionListItem(h, copy, {

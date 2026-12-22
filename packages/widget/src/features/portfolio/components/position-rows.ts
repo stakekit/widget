@@ -2,7 +2,7 @@ import { Route } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
-import type { ClosedMarketBalance } from "../../../domain/borrow/borrow-positions.ts";
+import type { UnmanagedBalance } from "../../../domain/borrow/borrow-positions.ts";
 import type { MarketPosition } from "../../../domain/borrow/market-position.ts";
 import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
@@ -23,7 +23,7 @@ import {
 import { networkLogo, tokenLogo } from "../../widget-instance/index.ts";
 import {
   borrowPositionRow,
-  closedMarketRow,
+  unmanagedBalanceRow,
   type EarnPositionRow,
   positionToken,
 } from "../model/position-row.ts";
@@ -180,18 +180,18 @@ export const BorrowPositionListItem = <M>(
   );
 };
 
-/** A balance in a closed market: nothing to open, as nothing can manage it. */
-export const ClosedMarketListItem = <M>(
+/** A balance without its market: nothing to open, as nothing can manage it. */
+export const UnmanagedBalanceListItem = <M>(
   h: Html.H<M>,
   { t, locale, configuration }: RowCopy,
-  closed: ClosedMarketBalance
+  unmanaged: UnmanagedBalance
 ) => {
-  const row = closedMarketRow({ closed, t, locale });
+  const row = unmanagedBalanceRow({ unmanaged, t, locale });
   return Box(h, { paddingBlock: 4 }).children(
     ListRow(h, {
       leading: TokenAvatar(h, {
         name: row.title,
-        networkSrc: networkLogo(configuration, closed.network) ?? undefined,
+        networkSrc: networkLogo(configuration, unmanaged.network) ?? undefined,
       }),
       title: row.title,
       subtitle: row.subtitle,

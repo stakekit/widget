@@ -867,6 +867,7 @@
     "unchecked_more_one": "{{count}} more",
     "unchecked_more_other": "{{count}} more",
     "market_closed": "This market is closed",
+    "market_unreadable": "Market details unavailable",
     "title": "My positions",
     "via_one": "via {{providerName}}",
     "via_other": "via {{providerName}} + {{count}} more",

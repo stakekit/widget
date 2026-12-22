@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 
-import type { ClosedMarketBalance } from "../../../domain/borrow/borrow-positions.ts";
+import type { UnmanagedBalance } from "../../../domain/borrow/borrow-positions.ts";
 import {
   deriveMarketPositionOverview,
   type MarketPosition,
@@ -359,13 +359,13 @@ export const borrowPositionRow = ({
   };
 };
 
-/** A closed market's balance as its row shows it. */
-export const closedMarketRow = ({
-  closed: { balance, integration, side },
+/** A balance without its market, as its row shows it. */
+export const unmanagedBalanceRow = ({
+  unmanaged: { balance, integration, market, side },
   t,
   locale,
 }: Readonly<{
-  closed: ClosedMarketBalance;
+  unmanaged: UnmanagedBalance;
   t: TFunction;
   locale: string;
 }>) => ({
@@ -380,5 +380,5 @@ export const closedMarketRow = ({
       ? "borrow.position_details.debt"
       : "borrow.position_details.supplied"
   ).toLowerCase()}`,
-  note: t("positions.market_closed"),
+  note: t(`positions.market_${market}`),
 });

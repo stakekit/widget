@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import type { ClosedMarketBalance } from "../../../domain/borrow/borrow-positions.ts";
+import type { UnmanagedBalance } from "../../../domain/borrow/borrow-positions.ts";
 import type { MarketPosition } from "../../../domain/borrow/market-position.ts";
 import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
@@ -27,15 +27,14 @@ export const earnPositionKey = (position: PositionItem) =>
 
 const borrowPositionKey = (position: MarketPosition) => `borrow:${position.id}`;
 
-const closedMarketKey = ({ balance, side }: ClosedMarketBalance) =>
-  `borrow-closed:${balance.marketId}:${side}:${balance.tokenAddress}`;
+const unmanagedBalanceKey = ({ balance, side }: UnmanagedBalance) =>
+  `borrow-unmanaged:${balance.marketId}:${side}:${balance.tokenAddress}`;
 
 /** What the list shows of Borrow: a position, or a closed market's balance. */
-export type BorrowListItem = ClosedMarketBalance | MarketPosition;
+export type BorrowListItem = UnmanagedBalance | MarketPosition;
 
-const isClosedMarketBalance = (
-  item: BorrowListItem
-): item is ClosedMarketBalance => "_tag" in item;
+const isUnmanagedBalance = (item: BorrowListItem): item is UnmanagedBalance =>
+  "_tag" in item;
 
 /** Keep surviving positions in view order, then new ones in live Manage order.
  * Applied before grouping so a category change never restores stale sections. */
@@ -60,7 +59,7 @@ export const inVisitOrder = <A>(
 
 type UnifiedPositionItem =
   | { readonly kind: "borrow"; readonly position: MarketPosition }
-  | { readonly kind: "closedMarket"; readonly position: ClosedMarketBalance }
+  | { readonly kind: "unmanaged"; readonly position: UnmanagedBalance }
   | { readonly kind: "earn"; readonly position: PositionItem };
 
 export type PositionsListRow =
@@ -93,8 +92,8 @@ const borrowRow = (position: MarketPosition): PositionsListRow => ({
   kind: "position",
 });
 
-const closedMarketRow = (position: ClosedMarketBalance): PositionsListRow => ({
-  item: { kind: "closedMarket", position },
+const unmanagedBalanceRow = (position: UnmanagedBalance): PositionsListRow => ({
+  item: { kind: "unmanaged", position },
   kind: "position",
 });
 
@@ -124,12 +123,12 @@ export const positionsListRows = ({
   const borrowRows = [
     ...inVisitOrder(
       toBorrowManageOrder(
-        borrow.flatMap((item) => (isClosedMarketBalance(item) ? [] : [item]))
+        borrow.flatMap((item) => (isUnmanagedBalance(item) ? [] : [item]))
       ),
       order,
       borrowPositionKey
     ).map(borrowRow),
-    ...borrow.filter(isClosedMarketBalance).map(closedMarketRow),
+    ...borrow.filter(isUnmanagedBalance).map(unmanagedBalanceRow),
   ];
 
   if (grouping.yieldGrouping !== "category") {
@@ -181,8 +180,8 @@ export const positionsListRowKey = (row: PositionsListRow) => {
   switch (row.item.kind) {
     case "borrow":
       return borrowPositionKey(row.item.position);
-    case "closedMarket":
-      return closedMarketKey(row.item.position);
+    case "unmanaged":
+      return unmanagedBalanceKey(row.item.position);
     case "earn":
       return earnPositionKey(row.item.position);
   }

@@ -21,6 +21,7 @@ import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.t
 import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
 import { BorrowTransactionWorkflowInput } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
+  borrowMarkets,
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,
   makeBorrowIntegration,
@@ -87,7 +88,7 @@ const completeOf = (intake: BorrowFlowIntake) =>
     });
     return s
       .shared(WidgetInstanceKey, yield* instanceShare())
-      .loaded("positionMarkets", [market]);
+      .loaded("positionMarkets", borrowMarkets(market));
   });
 
 const offline = new ApiRequestError({
@@ -125,7 +126,7 @@ describe("Borrow Complete", () => {
       s.loaded("positionData", settled)
         .resolve(RefreshSettledPosition, Component.noop)
         .loaded("positionData", settled, { waiting: true })
-        .loaded("positionMarkets", [market], { waiting: true })
+        .loaded("positionMarkets", borrowMarkets(market), { waiting: true })
         .expect(Locator.text("Updated position"))
         .toExist()
         .expect(button("View position"))
@@ -168,7 +169,7 @@ describe("Borrow Complete", () => {
         .resolve(RefreshSettledPosition, Component.noop)
         .expect(button("View position"))
         .toExist()
-        .loaded("positionMarkets", [])
+        .loaded("positionMarkets", borrowMarkets())
         .expect(button("View position"))
         .toBeAbsent()
         .expect(Locator.text("Updated position"))

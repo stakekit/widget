@@ -111,7 +111,9 @@ describe("Borrow API boundary policies", () => {
         total: 2,
       });
 
-      expect(result.items?.map((item) => item.id)).toEqual([market.id]);
+      expect(result.items?.items.map((item) => item.id)).toEqual([market.id]);
+      // The API still lists it, so it isn't a closed market.
+      expect(result.items?.rejected).toEqual(["invalid-market"]);
       // Pagination reads `total` to fetch the remaining pages.
       expect(result.total).toBe(2);
     })
@@ -272,7 +274,9 @@ describe("Borrow schemas decode only the fields the widget reads", () => {
 
         expect(integrations.map((item) => item.id)).toEqual([integration.id]);
         expect(integrations[0]).not.toHaveProperty("actions");
-        expect(markets.items?.map((item) => item.id)).toEqual([market.id]);
+        expect(markets.items?.items.map((item) => item.id)).toEqual([
+          market.id,
+        ]);
       })
   );
 
