@@ -3,6 +3,7 @@ import { isAddress } from "viem";
 
 import { isPayloadExpired } from "../../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
+import { getBorrowNetworkForChainId } from "../../../domain/borrow/network.ts";
 import {
   decodeBorrowTransactionForWallet,
   decodeBorrowTypedDataForWallet,
@@ -11,6 +12,7 @@ import {
   TransactionId,
   type WalletSignature,
 } from "../../../domain/identity/identifiers.ts";
+import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../tracking/tracking-service.ts";
 import { trackEventDetail } from "../../tracking/types.ts";
@@ -423,7 +425,15 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
         }),
         Match.tag("Borrow", ({ domain, transaction }) => {
           const { source } = transaction;
-          const { network, signingFormat } = source.transaction;
+          const { chainId, network, signingFormat } = source.transaction;
+          // Every read of the action replaces its steps, so each is checked
+          // again here, with the chain its payload names.
+          const isOwned = (payloadChainId: number) =>
+            sameWalletScopeOwner(expectedOwner, source.transaction) &&
+            [chainId, payloadChainId].every(
+              (id) => getBorrowNetworkForChainId(id) === expectedOwner.network
+            );
+          const outside = () => fail({ _tag: "OutsideWalletScope" });
           if (
             signingFormat !== undefined &&
             signingFormat !== "EVM_TRANSACTION" &&
@@ -445,33 +455,39 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
 
           if (signingFormat === "EIP712_TYPED_DATA") {
             return decodeBorrowTypedDataForWallet(source.transaction).pipe(
-              Effect.mapBoth({
-                onFailure: (cause) => fail({ _tag: "DecodeFailed", cause }),
-                onSuccess: (typedData) => () =>
+              Effect.mapError((cause) => fail({ _tag: "DecodeFailed", cause })),
+              Effect.filterOrFail(
+                ({ domain }) => isOwned(domain.chainId ?? chainId),
+                outside
+              ),
+              Effect.map(
+                (typedData) => () =>
                   wallet
                     .signTypedData({ expectedOwner, txMeta, typedData })
-                    .pipe(Effect.map(signature)),
-              })
+                    .pipe(Effect.map(signature))
+              )
             );
           }
 
           return decodeBorrowTransactionForWallet(source.transaction).pipe(
-            Effect.mapBoth({
-              onFailure: (cause) => fail({ _tag: "DecodeFailed", cause }),
-              onSuccess: (tx) => (execution: symbol) =>
-                withoutExternalRequest(
-                  wallet.signTransaction({
-                    execution,
-                    expectedOwner,
-                    family: "borrow",
-                    ledgerHwAppId: null,
-                    network,
-                    tx,
-                    txMeta,
-                  }),
-                  workflowId
-                ),
-            })
+            Effect.mapError((cause) => fail({ _tag: "DecodeFailed", cause })),
+            Effect.filterOrFail((payload) => isOwned(payload.chainId), outside),
+            Effect.map(
+              ({ tx }) =>
+                (execution: symbol) =>
+                  withoutExternalRequest(
+                    wallet.signTransaction({
+                      execution,
+                      expectedOwner,
+                      family: "borrow",
+                      ledgerHwAppId: null,
+                      network,
+                      tx,
+                      txMeta,
+                    }),
+                    workflowId
+                  )
+            )
           );
         }),
         Match.exhaustive

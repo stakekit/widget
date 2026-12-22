@@ -266,7 +266,7 @@ describe("external-provider wallet signer", () => {
           return Effect.succeed("borrow-hash");
         },
       };
-      const walletPayload = yield* decodeBorrowTransactionForWallet(
+      const { tx: walletPayload } = yield* decodeBorrowTransactionForWallet(
         borrowApiTransaction(payload)
       );
 

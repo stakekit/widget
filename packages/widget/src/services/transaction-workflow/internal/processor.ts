@@ -350,7 +350,11 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     ): Effect.Effect<void> =>
       runStage({
         active: { _tag: "Advancing", context },
-        operation: advanceBatch({ context, reconcile }),
+        operation: advanceBatch({
+          context,
+          expectedOwner: input.walletScope,
+          reconcile,
+        }),
         onFailure: (error) =>
           settleFailed({ _tag: "AdvanceFailed", context, error }),
         onSuccess: (advanced) =>
