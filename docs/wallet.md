@@ -205,6 +205,14 @@ extensions) answers with the hash. One that only signs, WalletConnect
 included, answers with the signed transaction and the API broadcasts it; the
 Widget sends nothing through its own Solana RPC.
 
+A Safe transaction waits for the Safe's owners, often longer than the user
+stays. Its signer keeps each proposal for the Widget Instance's life, by
+transaction id: signing the same transaction again waits for that proposal
+instead of making another, and a status that cannot be read counts as pending.
+A proposal the Safe reports as failed or cancelled is replaced only when the
+user confirms again; Retry repeats the failure. `execution` on a
+`signTransaction` input tells the two apart and never reaches a host.
+
 ### External Transaction Requests
 
 A host's External Provider may accept a transaction and broadcast it later

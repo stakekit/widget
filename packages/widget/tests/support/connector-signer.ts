@@ -14,6 +14,7 @@ export const ownedTransaction = (input: {
   readonly network: WalletNetwork;
   readonly tx: string;
 }) => ({
+  execution: Symbol("Execution"),
   family: "yield" as const,
   ledgerHwAppId: null,
   network: input.network,

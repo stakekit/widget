@@ -488,6 +488,61 @@ describe("transaction workflow runtime", () => {
   );
 
   it.effect(
+    "names one Execution to the wallet for every Retry, and another for the next",
+    () =>
+      Effect.gen(function* () {
+        const executions: Array<symbol> = [];
+        const capabilities = makeCapabilities({
+          wallet: {
+            signTransaction: ({ execution }) => {
+              executions.push(execution);
+              return Effect.fail(
+                new WalletSigningError({
+                  cause: new Error("sign failed"),
+                  operation: "transaction",
+                })
+              );
+            },
+          },
+        });
+        /** Confirms the same transaction and retries its failure once. */
+        const confirmAndRetry = Effect.scoped(
+          Effect.gen(function* () {
+            const machine = yield* makeWorkflowFromService({
+              capabilities,
+              key: new YieldTransactionWorkflowInput({
+                actionMeta,
+                transactions: [yieldTransaction("executed-twice")],
+                walletScope: yieldWalletScope,
+                yieldId,
+              }),
+            });
+            const failed = (attempts: number) =>
+              waitForState(
+                machine,
+                (state) =>
+                  state._tag === "SignFailed" && executions.length === attempts
+              );
+            const first = yield* failed(executions.length + 1);
+            yield* Fiber.join(first);
+            const second = yield* failed(executions.length + 1);
+            yield* machine.dispatch({ _tag: "Retry" });
+            yield* Fiber.join(second);
+          })
+        );
+
+        yield* confirmAndRetry;
+        yield* confirmAndRetry;
+
+        const [first, retried, next, nextRetried] = executions;
+        expect(executions).toHaveLength(4);
+        expect(retried).toBe(first);
+        expect(next).not.toBe(first);
+        expect(nextRetried).toBe(next);
+      })
+  );
+
+  it.effect(
     "maps wallet owner mismatches and validates borrow payloads before signing",
     () =>
       Effect.gen(function* () {
