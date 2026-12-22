@@ -122,7 +122,7 @@ const encodeToken = Schema.encodeSync(Token);
 const decodeBalances = Schema.decodeUnknownSync(TokenBalancesResponse);
 
 /** The scan's balances, as the API sends and the query decodes them. */
-const scanOf = (balances: ReadonlyArray<BalanceInput>) =>
+export const scanOf = (balances: ReadonlyArray<BalanceInput>) =>
   decodeBalances(
     balances.map(({ amount, availableYields = [], token }) => ({
       amount,

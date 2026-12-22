@@ -1,7 +1,7 @@
 import type BigNumber from "bignumber.js";
 
 import { getTokenPriceInUSD } from "../../domain/finance/price.ts";
-import { Prices } from "../../domain/finance/prices.ts";
+import type { Prices } from "../../domain/finance/prices.ts";
 import type { Token } from "../../domain/token/token.ts";
 import { formatUsd } from "./number-format.ts";
 
@@ -56,13 +56,11 @@ export const formatTokenAmountInUSD = ({
   if (!prices) return null;
   const inUSD = getTokenPriceInUSD({
     amount,
-    baseToken: null,
-    pricePerShare: null,
     prices,
     token,
   });
 
-  return inUSD.isGreaterThan(0) ? formatUsd(inUSD, locale) : null;
+  return inUSD ? formatUsd(inUSD, locale) : null;
 };
 
 export const formatNetworkName = (network: string) =>

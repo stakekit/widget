@@ -86,8 +86,6 @@ export const positionPendingActions = ({
       prices && offer.amount
         ? getTokenPriceInUSD({
             amount: offer.amount,
-            baseToken: integration.token,
-            pricePerShare: null,
             prices,
             token:
               confidentialEntryUnderlying(
