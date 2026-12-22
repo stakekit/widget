@@ -24,6 +24,7 @@ describe("Transaction failure copy", () => {
       "a rejection in the wallet",
       executionFailures.sign({
         _tag: "WalletRequestCancelled",
+        expired: false,
         operation: "transaction",
       }),
     ],
@@ -150,6 +151,26 @@ describe("Transaction failure copy", () => {
       cancelled: false,
       detail: null,
       message,
+    });
+  });
+});
+
+describe("A request declined after its step expired", () => {
+  it("reads as cancelled, and leads to a new Review instead of a retry", () => {
+    expect(
+      describeTransactionFailure(
+        t,
+        executionFailures.sign({
+          _tag: "WalletRequestCancelled",
+          expired: true,
+          operation: "transaction",
+        })
+      )
+    ).toEqual({
+      cancelled: true,
+      detail: null,
+      message:
+        "Nothing was sent. This step has expired, so go back and review it again.",
     });
   });
 });

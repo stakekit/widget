@@ -642,7 +642,11 @@ describe("transaction workflow model", () => {
       batchId: "yield",
       message: "declined",
       network: "ethereum",
-      reason: { _tag: "WalletRequestCancelled", operation: "transaction" },
+      reason: {
+        _tag: "WalletRequestCancelled",
+        expired: false,
+        operation: "transaction",
+      },
       transactionId: TransactionId.make("yield-2"),
       workflowId: TransactionWorkflowId.make("action-1"),
     });

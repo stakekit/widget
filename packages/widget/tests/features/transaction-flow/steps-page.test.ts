@@ -211,6 +211,7 @@ describe("Yield Steps page progress", () => {
         const s = yield* stepsScene({
           failure: executionFailures.sign({
             _tag: "WalletRequestCancelled",
+            expired: false,
             operation: "transaction",
           }),
           numbered: true,
