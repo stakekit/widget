@@ -9,7 +9,7 @@ Completed-effort retention and removal are human-owned.
 - Directory: `.scratch/<feature-slug>/`
 - Specification: `.scratch/<feature-slug>/spec.md`
 - Issues: `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`
-- Triage: a `Status:` line near the top using `triage-labels.md`
+- Triage: a `Status:` line near the top using [triage labels](triage-labels.md)
 - Discussion: append under `## Comments`
 
 When a workflow says to publish to the issue tracker, create or update the
@@ -21,7 +21,7 @@ the referenced local file.
 - Map: `.scratch/<effort>/map.md`
 - Child: `.scratch/<effort>/issues/<NN>-<slug>.md`
 - Type: `research`, `prototype`, `grilling`, or `task`
-- Status: `claimed` or `resolved`
+- Status: leave unclaimed until work starts, then `claimed` or `resolved`
 - Dependencies: `Blocked by: NN, NN`
 
 The frontier is the first numbered open, unblocked, unclaimed child. Claim it by

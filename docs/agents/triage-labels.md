@@ -1,6 +1,7 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the status strings used in this repo's issue tracker.
+Use these `Status:` values for [feature issues](issue-tracker.md#feature-efforts).
+They match the canonical triage labels used by the skills.
 
 | Label in mattpocock/skills | Label in our tracker | Meaning                                  |
 | -------------------------- | -------------------- | ---------------------------------------- |
@@ -9,7 +10,3 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 | `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |
 | `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
 | `wontfix`                  | `wontfix`            | Will not be actioned                     |
-
-When a skill mentions a role, use the corresponding status string from this table.
-
-Edit the right-hand column to match whatever vocabulary you actually use.
