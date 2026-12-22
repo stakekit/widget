@@ -1,8 +1,14 @@
-import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
-import type { EarnEntered, EarnSelectionView } from "./types.ts";
+import type {
+  EarnEntered,
+  EarnSelectionView,
+  WalletHoldings,
+} from "./types.ts";
 import { disabledValidatorsViewResource } from "./view-inputs.ts";
 
-export const makeEmptyPositionsData = (): PositionsData => new Map();
+export const makeEmptyHoldings = (): WalletHoldings => ({
+  positions: new Map(),
+  unseenYieldIds: [],
+});
 
 export type EarnViewFacts = {
   readonly availableCategories?: EarnSelectionView["availableCategories"];
@@ -57,7 +63,7 @@ export const makeEarnView = ({
   },
   resources: {
     positions: {
-      data: makeEmptyPositionsData(),
+      data: makeEmptyHoldings(),
       waiting: false,
     },
     tokenOptions: {

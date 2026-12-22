@@ -5,8 +5,11 @@ import type { EarnValidator } from "../../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import type { ValidatorsConfig } from "../../../../domain/earn/yield.ts";
 import type { Network } from "../../../../domain/network/network.ts";
-import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
-import type { EarnCatalogError, EarnTokenOption } from "./types.ts";
+import type {
+  EarnCatalogError,
+  EarnTokenOption,
+  WalletHoldings,
+} from "./types.ts";
 
 export type EarnResourceResult<A> = AsyncResult.AsyncResult<
   A,
@@ -15,7 +18,7 @@ export type EarnResourceResult<A> = AsyncResult.AsyncResult<
 
 type InitialViewObservations = {
   readonly network: Network | null;
-  readonly positions: EarnResourceResult<PositionsData>;
+  readonly positions: EarnResourceResult<WalletHoldings>;
 };
 
 export type CategoryObservation =

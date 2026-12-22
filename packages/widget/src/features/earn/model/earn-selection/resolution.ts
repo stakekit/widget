@@ -15,7 +15,6 @@ import { exactZero } from "../../../../domain/finance/exact.ts";
 import { isFundedBalance } from "../../../../domain/finance/funded-balance.ts";
 import type { Prices } from "../../../../domain/finance/prices.ts";
 import type { YieldId } from "../../../../domain/identity/identifiers.ts";
-import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
 import { type Token, tokenString } from "../../../../domain/token/token.ts";
 import type {
   ApiRequestError,
@@ -42,6 +41,7 @@ import {
   type EarnEntryValues,
   type EarnSelectionView,
   type EarnTokenOption,
+  type WalletHoldings,
   nothingChosen,
   type YieldCatalogRead,
 } from "./types.ts";
@@ -73,7 +73,7 @@ export type CatalogToken = Readonly<{
  * its query results to these, enriched and with the Earn catalog error.
  */
 export type EarnObserved = Readonly<{
-  positions: EarnResourceResult<PositionsData>;
+  positions: EarnResourceResult<WalletHoldings>;
   categoryCatalogs: ReadonlyArray<
     Readonly<{
       category: YieldCategory;
@@ -442,7 +442,7 @@ const reachableDefaultRead = ({
     selectedYield &&
     isReachableDefaultYield({
       availableAmount: token.amount,
-      positions: view.resources.positions.data,
+      holdings: view.resources.positions.data,
       yieldOption: selectedYield,
     })
   ) {

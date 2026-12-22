@@ -1508,7 +1508,7 @@ describe("Earn selection", () => {
       }
     );
 
-    it("keeps the largest token for a holder whose next deposit fits the subsequent minimum", () => {
+    describe("a yield whose subsequent minimum fits and first one doesn't", () => {
       const holderYield = yieldApiYieldFixture({
         id: "ethereum-usdc-holder",
         mechanics: {
@@ -1521,18 +1521,44 @@ describe("Earn selection", () => {
         },
         token: { ...yieldApiYieldDtoFixture().token, ...usdc },
       });
+      const position = positionIn(holderYield.id, usdc, "10");
+      const onHolderYield = { token: "USDC", yieldId: holderYield.id };
 
-      const { view } = earnReads().resolve(
-        holding(
-          [holderYield],
-          { eth: "0.01", usdc: "100" },
-          { ...priced, positions: [positionIn(holderYield.id, usdc, "10")] }
-        )
-      );
+      it.each<{
+        name: string;
+        rest: FakeEarnApi;
+        expected: ReturnType<typeof selected>;
+      }>([
+        {
+          name: "keeps the largest token for its holder",
+          rest: { positions: [position] },
+          expected: onHolderYield,
+        },
+        {
+          name: "keeps it when the API couldn't check the yield and it was held before",
+          rest: { unchecked: { kept: [position] } },
+          expected: onHolderYield,
+        },
+        {
+          name: "keeps it when the API couldn't check the yield and nothing is known of it",
+          rest: { unchecked: { unseen: [holderYield.id] } },
+          expected: onHolderYield,
+        },
+        {
+          name: "moves on for a wallet known not to hold it",
+          rest: { unchecked: { unseen: [firstYield.id] } },
+          expected: { token: "ETH", yieldId: firstYield.id },
+        },
+      ])("$name", ({ rest, expected }) => {
+        const { view } = earnReads().resolve(
+          holding(
+            [holderYield],
+            { eth: "0.01", usdc: "100" },
+            { ...priced, ...rest }
+          )
+        );
 
-      expect(selected(view)).toEqual({
-        token: "USDC",
-        yieldId: holderYield.id,
+        expect(selected(view)).toEqual(expected);
       });
     });
 

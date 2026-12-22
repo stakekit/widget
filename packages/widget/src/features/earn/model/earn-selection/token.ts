@@ -2,7 +2,6 @@ import { Option, Schema } from "effect";
 
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import { YieldId } from "../../../../domain/identity/identifiers.ts";
-import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
 import { hostTokenKey, tokenString } from "../../../../domain/token/token.ts";
 import type { InitParams } from "../../../../services/config/init-params.ts";
 import type {
@@ -10,6 +9,7 @@ import type {
   EarnEntry,
   EarnTokenKey,
   EarnTokenOption,
+  WalletHoldings,
   YieldCatalogRead,
 } from "./types.ts";
 import { isReachableDefaultYield, resolveYieldOptions } from "./yield.ts";
@@ -52,12 +52,12 @@ export const isDefaultTokenChoice = (
  */
 export const findReachableDefaultToken = ({
   entry,
-  positions,
+  holdings,
   tokenOptions,
   yields,
 }: {
   readonly entry: EarnEntry;
-  readonly positions: PositionsData;
+  readonly holdings: WalletHoldings;
   readonly tokenOptions: ReadonlyArray<EarnTokenOption>;
   readonly yields: ReadonlyArray<EarnYieldWithProvider>;
 }) =>
@@ -66,7 +66,7 @@ export const findReachableDefaultToken = ({
       (yieldOption) =>
         isReachableDefaultYield({
           availableAmount: option.amount,
-          positions,
+          holdings,
           yieldOption,
         })
     )

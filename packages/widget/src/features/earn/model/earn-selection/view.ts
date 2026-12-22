@@ -35,7 +35,7 @@ import {
 import {
   type EarnViewFacts,
   makeEarnView,
-  makeEmptyPositionsData,
+  makeEmptyHoldings,
 } from "./view-model.ts";
 import { resolveYield, resolveYieldOptions } from "./yield.ts";
 
@@ -208,10 +208,7 @@ export const resolveEarnView = ({
   const listed = choice === "left" ? nothingChosen : values;
   const positions = observations.initial.positions;
   const presentedPositions = toPresentable(positions);
-  const positionsData = readyValue(
-    presentedPositions,
-    makeEmptyPositionsData()
-  );
+  const holdings = readyValue(presentedPositions, makeEmptyHoldings());
   const category = resolveCategorySelection({
     chosen: listed.chosen,
     entry,
@@ -231,7 +228,7 @@ export const resolveEarnView = ({
     },
     loading: { categories: category.loading },
     resources: {
-      positions: { data: positionsData, waiting: positions.waiting },
+      positions: { data: holdings, waiting: positions.waiting },
     },
     selection: { category: category.category },
   };
@@ -285,7 +282,7 @@ export const resolveEarnView = ({
     (reachableDefaultYields
       ? findReachableDefaultToken({
           entry,
-          positions: positionsData,
+          holdings,
           tokenOptions,
           yields: readyValue(reachableDefaultYields, []),
         })
@@ -322,7 +319,7 @@ export const resolveEarnView = ({
       : resolveYield({
           chosenYieldId,
           entry,
-          positions: positionsData,
+          holdings,
           selectedToken,
           yieldOptions,
         });

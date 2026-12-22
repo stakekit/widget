@@ -15,7 +15,10 @@ import type {
   ApiInputReadError,
   ApiReadError,
 } from "../../../queries/conventions.ts";
-import { heldIn } from "../../../queries/earn-positions/earn-positions.ts";
+import {
+  heldIn,
+  unseenYieldIds,
+} from "../../../queries/earn-positions/earn-positions.ts";
 import { earnTokenCatalog } from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
 import {
   earningCampaigns,
@@ -36,8 +39,9 @@ import type {
 import {
   EarnCatalogError,
   type EarnCatalogOperation,
+  type WalletHoldings,
 } from "../model/earn-selection/types.ts";
-import { makeEmptyPositionsData } from "../model/earn-selection/view-model.ts";
+import { makeEmptyHoldings } from "../model/earn-selection/view-model.ts";
 
 type Result<A> = AsyncResult.AsyncResult<A, ApiInputReadError>;
 
@@ -132,9 +136,11 @@ const balancesByToken = memoize(
     )
 );
 
-const positionsData = memoize(
-  (positions: Query.Success<typeof YieldPositions>) =>
-    toPositionsData(heldIn(positions))
+const walletHoldings = memoize(
+  (read: Query.Success<typeof YieldPositions>): WalletHoldings => ({
+    positions: toPositionsData(heldIn(read)),
+    unseenYieldIds: unseenYieldIds(read),
+  })
 );
 
 // A funded token offered only for display could outrank the enterable ones.
@@ -185,9 +191,9 @@ export const earnObserved = ({
     get positions() {
       return scoped
         ? asCatalog("positions-data")(
-            AsyncResult.map(pending(queries.positions), positionsData)
+            AsyncResult.map(pending(queries.positions), walletHoldings)
           )
-        : AsyncResult.success(makeEmptyPositionsData());
+        : AsyncResult.success(makeEmptyHoldings());
     },
     get categoryCatalogs() {
       return (queries.categoryCatalogs ?? []).flatMap(({ args, result }) => {
