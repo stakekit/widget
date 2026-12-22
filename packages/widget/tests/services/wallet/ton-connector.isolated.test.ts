@@ -286,6 +286,22 @@ describe("TonConnect connector", () => {
       }).pipe(Effect.provide(WalletModal.layer))
   );
 
+  it.effect("sends nothing for an account the wallet left", () =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      tonConnect.emitStatus({ account: { address: "ton-address" } });
+      tonConnect.emitStatus({ account: { address: "other-address" } });
+
+      expect(
+        yield* Effect.flip(sign(connector, tonInternalMessage))
+      ).toMatchObject({
+        _tag: "WalletOwnerMismatchError",
+        reason: "account-changed",
+      });
+      expect(tonConnect.sendTransaction).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(WalletModal.layer))
+  );
+
   it.effect(
     "fails a TON message that is not an internal transfer before sending it",
     () =>

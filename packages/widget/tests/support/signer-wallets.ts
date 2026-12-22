@@ -91,6 +91,8 @@ export type SignerWallet = Readonly<{
   signed: unknown;
   /** The wallet refuses the next requests with `cause`, as the SDK gives it. */
   decline: (cause: unknown) => void;
+  /** How often the wallet was asked to sign; only where the row tests it. */
+  requests?: () => number;
   /** The wallet refuses to connect with `cause`; only where the row tests it. */
   declineConnect?: (cause: unknown) => void;
   /** The user picks another account in the wallet; returns its address. */
@@ -174,6 +176,7 @@ const walletConnect = Effect.fn("signerWalletConnect")(function* ({
   return {
     ...fixture,
     decline: answer.decline,
+    requests: answer.requests,
     changeAccounts: (chainId: string, addresses: ReadonlyArray<string>) =>
       fixture.signClient.changeAccounts(topic, chainId, addresses),
     end: () => fixture.signClient.end(topic),
@@ -237,6 +240,7 @@ export const evmExtension: MakeSignerWallet = Effect.gen(function* () {
       wallets: [injectedWallet],
     }),
     decline: answer.decline,
+    requests: answer.requests,
     declineConnect: access.decline,
     switchAccount: () => {
       events.emit("accountsChanged", [evmOtherAccount]);
@@ -277,6 +281,7 @@ export const evmWalletConnect: MakeSignerWallet = Effect.sync(() => {
       wallets: [wallets.walletConnectWallet],
     }),
     decline: answer.decline,
+    requests: answer.requests,
     declineConnect: approval.decline,
     switchAccount: () => {
       provider.emit("accountsChanged", [evmOtherAccount]);
@@ -397,6 +402,7 @@ export const ledgerLive: MakeSignerWallet = Effect.gen(function* () {
     ...evmWallet,
     connector: onlyConnector(list),
     decline: answer.decline,
+    requests: answer.requests,
     switchAccount: undefined,
     disconnect: undefined,
     listeners: () => listeners,
@@ -481,6 +487,7 @@ export const cardanoExtension: MakeSignerWallet = Effect.gen(function* () {
       ),
     },
     decline: answer.decline,
+    requests: answer.requests,
     switchAccount: undefined,
     disconnect: undefined,
     listeners: noListeners,
@@ -584,6 +591,7 @@ export const cosmosExtension: MakeSignerWallet = Effect.gen(function* () {
       })
     ),
     decline: answer.decline,
+    requests: answer.requests,
     declineConnect: access.decline,
     switchAccount: () => {
       address = cosmosOtherAddress;
@@ -635,6 +643,7 @@ export const cosmosWalletConnect: MakeSignerWallet = Effect.gen(function* () {
       })
     ),
     decline: fixture.decline,
+    requests: fixture.requests,
     switchAccount: () => {
       fixture.changeAccounts("cosmos:cosmoshub-4", [cosmosOtherAddress]);
       return cosmosOtherAddress;
@@ -769,6 +778,7 @@ export const solanaStandardWallet = ({
       ...(broadcasts ? {} : { signed: solanaSignedOnly }),
       connector: solanaConnector(adapter, "standard"),
       decline: answer.decline,
+      requests: answer.requests,
       declineConnect: (cause) => {
         // The adapter asks only a wallet that shares no account yet.
         accounts = [];
@@ -815,6 +825,7 @@ export const makePhantom = Effect.gen(function* () {
       ...solanaWallet,
       connector: solanaConnector(adapter, "fallback"),
       decline: answer.decline,
+      requests: answer.requests,
       switchAccount: () => {
         provider.publicKey = new PublicKey(solanaOtherAddress);
         events.emit("accountChanged", provider.publicKey);
@@ -855,6 +866,7 @@ export const solanaWalletConnect: MakeSignerWallet = Effect.gen(function* () {
     signed: solanaSignedOnly,
     connector: solanaConnector(adapter, "fallback"),
     decline: fixture.decline,
+    requests: fixture.requests,
     switchAccount: () => {
       fixture.changeAccounts(solanaMainnet, [solanaOtherAddress]);
       return solanaOtherAddress;
@@ -937,6 +949,7 @@ export const tronLink: MakeSignerWallet = Effect.gen(function* () {
     ...tronWallet,
     connector: tronConnector("tronLink"),
     decline: answer.decline,
+    requests: answer.requests,
     declineConnect: (cause) => {
       // The adapter asks only for an account TronLink does not share yet.
       select(false);
@@ -971,6 +984,7 @@ export const tronBitget: MakeSignerWallet = Effect.gen(function* () {
     ...tronWallet,
     connector: tronConnector("tronBg"),
     decline: answer.decline,
+    requests: answer.requests,
     switchAccount: undefined,
     disconnect: undefined,
     listeners: noListeners,
@@ -988,6 +1002,7 @@ export const tronWalletConnect: MakeSignerWallet = Effect.gen(function* () {
     ...tronWallet,
     connector: tronConnector("tronWc", fixture.protocol),
     decline: fixture.decline,
+    requests: fixture.requests,
     switchAccount: () => {
       fixture.changeAccounts("tron:0x2b6653dc", [tronOtherAddress]);
       return tronOtherAddress;
@@ -1055,6 +1070,7 @@ const substrateExtension = (id: "talisman" | "subwallet-js") =>
       ...substrateWallet,
       connector: onlyConnector(yield* substrateConnectors(), id),
       decline: answer.decline,
+      requests: answer.requests,
       declineConnect: access.decline,
       switchAccount: () => {
         events.emit("accounts", shared([bob]));
@@ -1084,6 +1100,7 @@ export const substrateWalletConnect: MakeSignerWallet = Effect.gen(
         "walletconnect"
       ),
       decline: fixture.decline,
+      requests: fixture.requests,
       switchAccount: () => {
         fixture.changeAccounts(chainId, [bob]);
         return bob;
@@ -1145,6 +1162,7 @@ export const stellarExtension = (
         })
       ),
       decline: answer.decline,
+      requests: answer.requests,
       switchAccount: undefined,
       disconnect: undefined,
       listeners: noListeners,
@@ -1167,6 +1185,7 @@ export const stellarWalletConnect: MakeSignerWallet = Effect.gen(function* () {
       connect: client.reconnect(stellarAddress),
     }),
     decline: fixture.decline,
+    requests: fixture.requests,
     switchAccount: () => {
       fixture.changeAccounts("stellar:pubnet", [stellarOtherAddress]);
       return stellarOtherAddress;

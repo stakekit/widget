@@ -8,6 +8,7 @@ import type {
   TronTx,
 } from "../../../../../domain/wallet/contract.ts";
 import { isEvmWalletNetwork } from "../../../../../domain/wallet/network.ts";
+import type { WalletScopeOwner } from "../../../../../domain/wallet/wallet-scope.ts";
 import type {
   ExternalProvider,
   ExternalProviderCancelled,
@@ -34,6 +35,7 @@ import {
   normalizeTonTransactionToRaw,
   unsignedTonTransactionCodec,
 } from "../ton/transaction.ts";
+import { requireOwnerAccount } from "../transaction-signing.ts";
 import { unsignedTronTransactionCodec } from "../tron/transaction.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
 
@@ -166,25 +168,47 @@ export const makeExternalProviderSigner = (
     | "signMessage"
     | "signTypedData"
     | "signZamaPermit"
-  >
+  >,
+  /** The host's account now; Wallet State follows it a moment later. */
+  currentAddress: () => string | undefined
 ): WalletSigner => {
+  const requireOwner = (
+    operation: Parameters<typeof requireOwnerAccount>[0],
+    owner: WalletScopeOwner
+  ) =>
+    Effect.suspend(() =>
+      requireOwnerAccount(operation, owner, currentAddress())
+    );
   const signPermit: NonNullable<WalletSigner["signPermit"]> = ({
     meta,
+    owner,
     typedData,
   }) =>
-    provider
-      .signZamaPermit(typedData, meta)
-      .pipe(Effect.mapError(toSigningError("typed-data")));
+    requireOwner("typed-data", owner).pipe(
+      Effect.andThen(
+        provider
+          .signZamaPermit(typedData, meta)
+          .pipe(Effect.mapError(toSigningError("typed-data")))
+      )
+    );
 
   return {
-    signMessage: ({ message }) =>
-      provider
-        .signMessage(message)
-        .pipe(Effect.mapError(toSigningError("message"))),
-    signTypedData: ({ txMeta, typedData }) =>
-      provider
-        .signTypedData(typedData, txMeta)
-        .pipe(Effect.mapError(toSigningError("typed-data"))),
+    signMessage: ({ message, owner }) =>
+      requireOwner("message", owner).pipe(
+        Effect.andThen(
+          provider
+            .signMessage(message)
+            .pipe(Effect.mapError(toSigningError("message")))
+        )
+      ),
+    signTypedData: ({ owner, txMeta, typedData }) =>
+      requireOwner("typed-data", owner).pipe(
+        Effect.andThen(
+          provider
+            .signTypedData(typedData, txMeta)
+            .pipe(Effect.mapError(toSigningError("typed-data")))
+        )
+      ),
     // The host can add or drop its permit support while the Widget runs.
     get signPermit() {
       return provider.canSignZamaPermit() ? signPermit : undefined;
@@ -201,6 +225,7 @@ export const makeExternalProviderSigner = (
       if (input.family === "borrow") {
         const decodedTx =
           yield* decodeBorrowExternalProviderTransaction(target);
+        yield* requireOwner("transaction", owner);
         const signedTx = yield* provider
           .sendBorrowTransaction(decodedTx, input.txMeta)
           .pipe(Effect.mapError(toSendError));
@@ -208,6 +233,7 @@ export const makeExternalProviderSigner = (
       }
 
       const decodedTx = yield* decodeExternalProviderTransaction(target);
+      yield* requireOwner("transaction", owner);
       const sent = yield* provider
         .sendTransaction(decodedTx, input.txMeta, {
           externalRequest: input.externalRequest === true,

@@ -6,7 +6,10 @@ import {
   WalletDecodeError,
   type WalletIntegrationError,
 } from "../../../wallet-errors.ts";
-import { signedPayloadResult } from "../transaction-signing.ts";
+import {
+  requireOwnerAccount,
+  signedPayloadResult,
+} from "../transaction-signing.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
 import type { encodeSignedExtrinsic } from "./extrinsic-encoding.ts";
 import {
@@ -22,9 +25,12 @@ const decodePayload = Schema.decodeEffect(
 );
 
 export const makeSubstrateSigner = ({
+  currentAddress,
   encodeSignedExtrinsic,
   wallet,
 }: {
+  /** The first account the wallet shares, which Wallet State shows. */
+  readonly currentAddress: () => string | undefined;
   /** Loads the encoder, for wallets that return only a signature. */
   readonly encodeSignedExtrinsic: Effect.Effect<
     EncodeSignedExtrinsic,
@@ -53,9 +59,12 @@ export const makeSubstrateSigner = ({
   });
 
   return {
-    signTransaction: ({ tx }) =>
+    signTransaction: ({ owner, tx }) =>
       decodePayload(tx).pipe(
         Effect.mapError((cause) => new WalletDecodeError({ cause })),
+        Effect.tap(() =>
+          requireOwnerAccount("transaction", owner, currentAddress())
+        ),
         Effect.flatMap((payload) =>
           signedPayloadResult(
             signExtrinsic(

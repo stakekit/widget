@@ -271,6 +271,7 @@ describe("wallet router", () => {
       );
 
       expect(walletActions.signMessage).toHaveBeenCalledWith({
+        account: owner.address,
         message: "hello",
       });
     })

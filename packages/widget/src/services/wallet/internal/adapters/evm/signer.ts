@@ -1,9 +1,13 @@
 import { Effect } from "effect";
 
-import { isWalletRejection } from "../../../wallet-cancellation.ts";
+import {
+  isWalletRejection,
+  someWalletError,
+} from "../../../wallet-cancellation.ts";
 import {
   type WalletBroadcastError,
   WalletDecodeError,
+  WalletOwnerMismatchError,
   WalletRequestCancelledError,
   type WalletSigningError,
 } from "../../../wallet-errors.ts";
@@ -66,16 +70,30 @@ export const decodeBorrowEvmTransaction = (tx: string) =>
     Effect.map(({ gas: _quotedGas, ...input }) => input)
   );
 
-const declined =
+/** Wagmi's refusal to sign for an account its connection no longer has. */
+const isAccountGone = (cause: unknown) =>
+  someWalletError(
+    cause,
+    ({ name }) => name === "ConnectorAccountNotFoundError"
+  );
+
+const signingFailure =
   (operation: WalletRequestCancelledError["operation"]) =>
   <Failure extends WalletBroadcastError | WalletSigningError>(
     error: Failure
-  ): Failure | WalletRequestCancelledError =>
-    isWalletRejection(asEvmRejection(error.cause))
-      ? new WalletRequestCancelledError({ operation })
+  ): Failure | WalletOwnerMismatchError | WalletRequestCancelledError => {
+    if (isWalletRejection(asEvmRejection(error.cause))) {
+      return new WalletRequestCancelledError({ operation });
+    }
+    return isAccountGone(error.cause)
+      ? new WalletOwnerMismatchError({ operation, reason: "account-changed" })
       : error;
+  };
 
-/** Signs through wagmi's current connection, for any EVM connector. */
+/**
+ * Signs through wagmi's current connection, for any EVM connector. Naming the
+ * owner's account makes wagmi refuse a connection that has moved on.
+ */
 export const makeWagmiSigner = (
   actions: Pick<
     WagmiActions,
@@ -84,10 +102,14 @@ export const makeWagmiSigner = (
 ): WalletSigner => {
   const signTypedData: NonNullable<
     WalletSigner["signPermit"] & WalletSigner["signTypedData"]
-  > = ({ typedData }) =>
-    actions
-      .signTypedData(typedData)
-      .pipe(Effect.mapError(declined("typed-data")));
+  > = ({ owner, typedData }) =>
+    requireEvmAccount(owner.address).pipe(
+      Effect.flatMap((account) =>
+        actions
+          .signTypedData({ ...typedData, account })
+          .pipe(Effect.mapError(signingFailure("typed-data")))
+      )
+    );
 
   return {
     signTransaction: Effect.fn("signEvmTransaction")(function* ({
@@ -101,12 +123,16 @@ export const makeWagmiSigner = (
         : decodeEvmTransaction(tx);
       return yield* actions
         .sendEvmTransaction({ ...input, account })
-        .pipe(Effect.mapError(declined("transaction")));
+        .pipe(Effect.mapError(signingFailure("transaction")));
     }),
-    signMessage: ({ message }) =>
-      actions
-        .signMessage({ message })
-        .pipe(Effect.mapError(declined("message"))),
+    signMessage: ({ message, owner }) =>
+      requireEvmAccount(owner.address).pipe(
+        Effect.flatMap((account) =>
+          actions
+            .signMessage({ account, message })
+            .pipe(Effect.mapError(signingFailure("message")))
+        )
+      ),
     signTypedData,
     signPermit: signTypedData,
   };

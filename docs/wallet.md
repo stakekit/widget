@@ -203,8 +203,9 @@ Every connector the widget builds carries its own Wallet Signer
 (`adapters/wallet-signer.ts`), or none when wagmi signs for it. The router
 looks the signer up on the connected connector and falls back to wagmi on EVM
 networks; a method the signer lacks is a capability the wallet lacks. A
-signer that reads its account when a command starts (Cosmos, Ledger Live)
-compares it with the command's owner first.
+wallet can move to another account a moment before Wallet State does, so a
+signer whose wallet reports its account compares it with the command's owner
+right before asking the wallet, and refuses a mismatch.
 
 Each family's adapter turns its wallets' own way of declining into EIP-1193's
 rejection where it calls them, so the shared check knows only the codes 4001

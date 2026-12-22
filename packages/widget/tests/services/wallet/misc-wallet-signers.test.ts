@@ -51,7 +51,10 @@ describe("non-EVM wallet signers", () => {
       const signTransaction = vi.fn(async () => ({ txID: "signed" }));
 
       expect(
-        yield* makeTronSigner({ signTransaction }).signTransaction(
+        yield* makeTronSigner({
+          address: () => "T1",
+          signTransaction,
+        }).signTransaction(
           ownedTransaction({ address: "T1", network: "tron", tx: tronTx })
         )
       ).toEqual({
@@ -70,7 +73,10 @@ describe("non-EVM wallet signers", () => {
 
       expect(
         (yield* Effect.flip(
-          makeTronSigner({ signTransaction }).signTransaction(
+          makeTronSigner({
+            address: () => "T1",
+            signTransaction,
+          }).signTransaction(
             ownedTransaction({ address: "T1", network: "tron", tx: "{}" })
           )
         ))._tag
@@ -133,6 +139,7 @@ describe("non-EVM wallet signers", () => {
   it.effect("keeps Substrate decoding and signing failures distinct", () =>
     Effect.gen(function* () {
       const signer = makeSubstrateSigner({
+        currentAddress: () => "address",
         encodeSignedExtrinsic: Effect.die("unused"),
         wallet: {
           signPayload: () => Effect.fail(new Error("rejected") as never),
@@ -161,10 +168,13 @@ describe("Stellar wallet signer", () => {
         );
 
         expect(
-          yield* makeStellarSigner({
-            id: "stellar-wallet-connect",
-            signTransaction,
-          }).signTransaction(
+          yield* makeStellarSigner(
+            {
+              id: "stellar-wallet-connect",
+              signTransaction,
+            },
+            () => stellarAddress
+          ).signTransaction(
             ownedTransaction({
               address: stellarAddress,
               network: "stellar",
@@ -191,10 +201,13 @@ describe("Stellar wallet signer", () => {
 
       expect(
         yield* Effect.flip(
-          makeStellarSigner({
-            id: "freighter",
-            signTransaction,
-          }).signTransaction({
+          makeStellarSigner(
+            {
+              id: "freighter",
+              signTransaction,
+            },
+            () => stellarAddress
+          ).signTransaction({
             ...ownedTransaction({
               address: stellarAddress,
               network: "stellar",
@@ -215,10 +228,13 @@ describe("Stellar wallet signer", () => {
     Effect.gen(function* () {
       expect(
         yield* Effect.flip(
-          makeStellarSigner({
-            id: "lobstr",
-            signTransaction: () => Effect.succeed({ signedTxXdr: "  " }),
-          }).signTransaction(
+          makeStellarSigner(
+            {
+              id: "lobstr",
+              signTransaction: () => Effect.succeed({ signedTxXdr: "  " }),
+            },
+            () => stellarAddress
+          ).signTransaction(
             ownedTransaction({
               address: stellarAddress,
               network: "stellar",

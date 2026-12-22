@@ -143,7 +143,7 @@ const createStellarConnector = ({
       },
       ...events,
       ...asWidgetConnector({
-        signer: makeStellarSigner(client),
+        signer: makeStellarSigner(client, () => currentAddress),
         releaseListeners,
       }),
       switchChain: async () => {

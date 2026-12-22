@@ -7,11 +7,15 @@
 /** Answers with `value` until the wallet declines. */
 export const makeAnswer = () => {
   let refusal: { readonly cause: unknown } | undefined;
+  let requests = 0;
   return {
+    /** How often the wallet was asked. */
+    requests: () => requests,
     decline: (cause: unknown) => {
       refusal = { cause };
     },
     give: async <A>(value: A): Promise<A> => {
+      requests += 1;
       if (refusal) throw refusal.cause;
       return value;
     },

@@ -31,6 +31,7 @@ import type {
   WagmiCoreObservation,
   WagmiPlatformService,
 } from "../../../src/services/wallet/internal/platform/wagmi-platform.ts";
+import { routeWalletTransaction } from "../../../src/services/wallet/internal/runtime/router.ts";
 import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../src/services/wallet/wallet-service.ts";
@@ -170,23 +171,31 @@ const connected = Effect.fn("connectedSignerWallet")(function* (
   const { address } = yield* connect;
   if (address === null) return yield* Effect.die("Connected with no address");
 
+  const actions = yield* makeWagmiActions.pipe(
+    Effect.provide(WagmiOperations.layer)
+  );
+  const command = {
+    execution: Symbol("Execution"),
+    family: "yield" as const,
+    ledgerHwAppId: null,
+    network: wallet.network,
+    tx: wallet.payload,
+    txMeta: { txId: "transaction" } as unknown as YieldTransactionMeta,
+  };
+
   return {
     ...wallet,
+    actions: actions({ config }),
+    config,
     address,
+    command,
+    state: service.state,
     connection,
     reconnect: connect,
     /** Ends the Widget Instance. */
     unmount: Scope.close(instance, Exit.void),
     sign: (owner: WalletScopeOwner = { address, network: wallet.network }) =>
-      service.signTransaction({
-        execution: Symbol("Execution"),
-        expectedOwner: owner,
-        family: "yield",
-        ledgerHwAppId: null,
-        network: wallet.network,
-        tx: wallet.payload,
-        txMeta: { txId: "transaction" } as unknown as YieldTransactionMeta,
-      }),
+      service.signTransaction({ ...command, expectedOwner: owner }),
   };
 });
 
@@ -548,6 +557,38 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
           _tag: "WalletOwnerMismatchError",
           reason: "account-changed",
         });
+      }).pipe(Effect.scoped)
+  );
+
+  it.live.skipIf(row.noAccountChange !== undefined)(
+    `refuses a command of the account it left (${row.noAccountChange ?? "reported"})`,
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* connected(row.wallet);
+        const { connection } = yield* wallet.state;
+        const next = wallet.switchAccount?.();
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            expect(getConnection(wallet.config).address).toBe(next);
+          })
+        );
+
+        // The connector has moved, but the command was routed before.
+        const refused = yield* Effect.flip(
+          routeWalletTransaction(
+            { actions: wallet.actions, state: connection },
+            {
+              ...wallet.command,
+              owner: { address: wallet.address, network: wallet.network },
+            }
+          )
+        );
+
+        expect(refused).toMatchObject({
+          _tag: "WalletOwnerMismatchError",
+          reason: "account-changed",
+        });
+        expect(wallet.requests?.()).toBe(0);
       }).pipe(Effect.scoped)
   );
 
