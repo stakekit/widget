@@ -3,6 +3,7 @@ import { DateTime, Effect, Equal, Option } from "effect";
 import {
   isPayloadExpired,
   nextYieldStep,
+  otherReceiver,
 } from "../../../domain/activity/action-capabilities.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
 import {
@@ -197,7 +198,9 @@ export const makeCheckNextStep = Effect.gen(function* () {
       !sameWalletScopeOwner(expectedOwner, {
         address: action.address,
         network: expectedOwner.network,
-      })
+      }) ||
+      // The widget continues actions paid to the connected wallet.
+      otherReceiver(action, expectedOwner) !== null
     ) {
       return yield* invalid;
     }

@@ -1977,6 +1977,38 @@ describe("a step after the first", () => {
       })
   );
 
+  it.effect(
+    "is not signed once the API says the action pays another address",
+    () =>
+      Effect.gen(function* () {
+        const signTransaction = vi.fn(() => Effect.die("asked to sign"));
+        const machine = yield* makeWorkflowFromService({
+          capabilities: makeCapabilities({
+            wallet: { signTransaction },
+            yieldResources: {
+              getActivityAction: () =>
+                Effect.succeed(
+                  Option.some({
+                    ...actionOf([approved, deposit()]),
+                    rawArguments: { receiverAddress: otherAddress } as never,
+                  })
+                ),
+            },
+          }),
+          key: continued([approved, deposit()]),
+        });
+        const failed = yield* waitForState(
+          machine,
+          (state) => state._tag === "SignFailed"
+        ).pipe(Effect.flatMap(Fiber.join), Effect.map(Option.getOrThrow));
+
+        expect(projectTransactionExecution(failed).failure).toEqual({
+          _tag: "NextStepInvalid",
+        });
+        expect(signTransaction).not.toHaveBeenCalled();
+      })
+  );
+
   it.effect("waits for a Retry while the API can't be read", () =>
     Effect.gen(function* () {
       let reads = 0;
