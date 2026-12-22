@@ -64,6 +64,13 @@ export const PositionsPageNoDeps = positionsPage.make({
     // The summary row, its figures or their stand-ins.
     const summaryRow = () => Box(h, { paddingBlock: 8 });
 
+    const notices = EarnPositionsNotices(h, {
+      completeness: sources.completeness,
+      t,
+      locale,
+      onRetry: PositionsPageMessage.PressedRetry(),
+    });
+
     const list = () => {
       switch (page._tag) {
         // Shown outside the list, or by the Loading Region's placeholder.
@@ -87,12 +94,7 @@ export const PositionsPageNoDeps = positionsPage.make({
               onReveal: PositionsPageMessage.PressedReveal(),
               onHide: PositionsPageMessage.PressedHide(),
             }),
-            EarnPositionsNotices(h, {
-              completeness: sources.completeness,
-              t,
-              locale,
-              onRetry: PositionsPageMessage.PressedRetry(),
-            }),
+            notices && Box(h, { paddingBlock: 4 }).children(notices),
             page._tag === "Empty" &&
               PositionsEmpty(h, {
                 t,
