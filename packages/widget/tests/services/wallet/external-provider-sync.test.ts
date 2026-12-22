@@ -141,7 +141,6 @@ const makeHarness = ({
       prompts: Effect.void,
       snapshot: {
         browser: {
-          href: "https://widget.test/",
           isLedgerDappBrowser: false,
           isMobileWallet: false,
         },

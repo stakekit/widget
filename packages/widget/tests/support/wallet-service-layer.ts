@@ -22,12 +22,15 @@ import { WalletModal } from "../../src/services/wallet/wallet-modal.ts";
 import { WalletService } from "../../src/services/wallet/wallet-service.ts";
 import { widgetConfigLayer } from "./widget-config.ts";
 
-export const makeConfigLayer = () =>
-  widgetConfigLayer({
-    apiKey: "api-key",
-    disableInjectedProviderDiscovery: true,
-    variant: "default",
-  });
+export const makeConfigLayer = (href?: string) =>
+  widgetConfigLayer(
+    {
+      apiKey: "api-key",
+      disableInjectedProviderDiscovery: true,
+      variant: "default",
+    },
+    href === undefined ? {} : { href }
+  );
 
 export const emptySolanaPlatform = SolanaPlatform.of({
   makeRuntime: Effect.succeed({
@@ -39,12 +42,12 @@ export const emptySolanaPlatform = SolanaPlatform.of({
 
 /** The real `WalletService.layer` over narrow platform stubs. */
 export const makeWalletServiceLayer = ({
-  configLayer = makeConfigLayer(),
   connectorSource = WalletConnectorSource.defaultLayer,
   enabledNetworks = Effect.succeed(new Set<WalletNetwork>(["ethereum"])),
   getOpportunity = () => Effect.die("unused"),
   events = new EventTarget(),
   href = "https://widget.test/?network=ethereum",
+  configLayer = makeConfigLayer(href),
   modal = WalletModal.layer,
   solana = emptySolanaPlatform,
   storageCleanup = WalletStorageCleanup.layer,
@@ -76,7 +79,6 @@ export const makeWalletServiceLayer = ({
         Layer.succeed(
           WalletEnvironment,
           WalletEnvironment.of({
-            href: Effect.succeed(href),
             isMobileWallet: Effect.succeed(false),
           })
         ),
