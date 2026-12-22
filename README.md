@@ -469,7 +469,7 @@ non-function `getTransactionStatus` now reports `yield-config-error`.
 Once a stake, withdrawal or claim has a transaction sent or held by the host
 wallet, Back leaves for the page the user started from instead of Review, so
 they can't send it a second time by mistake. An action continued from Activity
-goes back to its details. No host changes are needed.
+goes back there. No host changes are needed.
 
 ## Development
 
