@@ -622,6 +622,18 @@ the total says what it excludes. If you translate
 Borrow does the same for a lending provider it can't read: positions at the
 others stay usable, and Manage names the provider.
 
+The widget no longer waits for a wallet while it loads. A wallet that doesn't
+answer delays the start by five seconds at most, and one that answers later
+still connects unless the user has chosen another. With `?network=` or
+`?yieldId=`, the widget first shows the wallet's current network and moves once
+the wallet switches, so `yield-chain-state` can report the old network first.
+It keeps one wallet connected at a time: connecting another replaces it, and a
+reload restores only the one used last. **Disconnect** always ends the
+connection in the widget, even when the wallet can't be reached. If the widget
+can't start, its notice offers **Try again**, and it tries by itself when
+maintenance ends; each failed start dispatches `yield-error`. A TON wallet on a
+test network is refused with a message.
+
 The widget asks a wallet for each transaction once. A user who leaves and
 comes back while the wallet still asks waits for that request, so
 `sendTransaction` isn't called again for it. Before a continued or later step,
