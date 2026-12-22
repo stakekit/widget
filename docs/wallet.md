@@ -276,9 +276,10 @@ desktop; a late result only changes the row's action.
 
 The `wc@2:*:<prefix>` entries live in WalletConnect's IndexedDB database
 (`WALLET_CONNECT_V2_INDEXED_DB`), which every WalletConnect client on the
-origin shares; the others are in localStorage. Each key or prefix is the
-widget's own, so a host's wagmi, WalletConnect or TonConnect integration
-keeps its state apart. WalletConnect's
+origin shares; the others are in localStorage. Where the page may not use
+storage, such as in a sandboxed iframe, both stay in memory for the page.
+Each key or prefix is the widget's own, so a host's wagmi, WalletConnect or
+TonConnect integration keeps its state apart. WalletConnect's
 providers write their records unprefixed (`wc@2:universal_provider:*`,
 `wc@2:ethereum_provider:*`), and a UniversalProvider deletes every
 `wc@2:universal_provider:*` record once its client holds no session; the
