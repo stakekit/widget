@@ -1,12 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Fiber, Option, Queue, Schema } from "effect";
+import { Effect, Fiber, Queue, Schema } from "effect";
 
+import { pageStorage } from "../../../src/services/persistence/page-storage.ts";
 import {
   CaipChainId,
   sharedSignClients,
   WalletConnectTopic,
-  walletConnectSessionHint,
-  walletConnectSessionOwners,
 } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
 import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
@@ -514,24 +513,53 @@ describe("WalletConnect protocol", () => {
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
-  it.live("does not restore a stored session this widget never approved", () =>
+  it.live("forgets the app to reopen with the session that is followed", () =>
     Effect.gen(function* () {
-      const store = yield* makeWalletConnectTestStore();
-      yield* walletConnectSessionHint(store).set(true);
-      const { protocol } = yield* makeTestWalletConnect(
+      const key = "WALLETCONNECT_DEEPLINK_CHOICE";
+      const { protocol, signClient } = yield* makeTestWalletConnect(
         makeFakeSignClient({
-          sessions: [
+          sessions: ["connected", "other"].map((topic) =>
             walletConnectSession({
-              topic: "foreign-topic",
+              topic,
               namespace: "solana",
               accounts: [solanaAccount],
-            }),
-          ],
+            })
+          ),
+        })
+      );
+      yield* protocol.sessions("solana");
+      protocol.subscribe(toTopic("connected"), {
+        onAccounts: () => {},
+        onEnded: () => {},
+      });
+      pageStorage().setItem(key, "the connected wallet's app");
+
+      signClient.end("other");
+      expect(pageStorage().getItem(key)).toBe("the connected wallet's app");
+
+      signClient.end("connected");
+      expect(pageStorage().getItem(key)).toBeNull();
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("does not restore a stored session this widget never approved", () =>
+    Effect.gen(function* () {
+      const { protocol } = yield* makeTestWalletConnect(
+        makeFakeSignClient({
+          sessions: ["foreign-topic", "own-topic"].map((topic) =>
+            walletConnectSession({
+              topic,
+              namespace: "solana",
+              accounts: [solanaAccount],
+            })
+          ),
         }),
-        { store }
+        { store: yield* makeWalletConnectTestStore({ "own-topic": "solana" }) }
       );
 
-      expect(yield* protocol.sessions("solana")).toEqual([]);
+      expect(
+        (yield* protocol.sessions("solana")).map(({ topic }) => topic)
+      ).toEqual(["own-topic"]);
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
@@ -565,12 +593,7 @@ describe("WalletConnect protocol", () => {
         // Lets the remote end's owner removal run.
         yield* Effect.sleep("10 millis");
 
-        const owners = walletConnectSessionOwners(store);
-        expect(
-          yield* Effect.forEach(topics, (topic) =>
-            owners.get(toTopic(topic)).pipe(Effect.map(Option.getOrUndefined))
-          )
-        ).toEqual([undefined, undefined, undefined, "solana"]);
+        expect(yield* store.owners.topics).toEqual(["live"]);
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
@@ -672,6 +695,61 @@ describe("WalletConnect protocol", () => {
           )
         ).toEqual(["cosmos-topic"]);
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("restores a session another tab does not know", () =>
+    Effect.gen(function* () {
+      const store = yield* makeWalletConnectTestStore();
+      // Its client read the stored sessions before the other tab had one.
+      const firstTab = yield* makeTestWalletConnect(makeFakeSignClient(), {
+        store,
+      });
+      yield* firstTab.protocol.connect(solanaProposal).pipe(Effect.forkScoped);
+      yield* Queue.take(firstTab.modal.opened);
+      const secondTab = yield* makeTestWalletConnect(makeFakeSignClient(), {
+        store,
+      });
+      const connecting = yield* secondTab.protocol
+        .connect(solanaProposal)
+        .pipe(Effect.forkScoped);
+      yield* Queue.take(secondTab.modal.opened);
+      secondTab.signClient.approve(
+        walletConnectSession({
+          topic: "second-tab-topic",
+          namespace: "solana",
+          accounts: [solanaAccount],
+        })
+      );
+      yield* Fiber.join(connecting);
+
+      expect(yield* firstTab.protocol.sessions("solana")).toEqual([]);
+
+      const reloaded = yield* makeTestWalletConnect(
+        makeFakeSignClient({ sessions: secondTab.signClient.state.sessions }),
+        { store }
+      );
+      expect(
+        (yield* reloaded.protocol.sessions("solana")).map(({ topic }) => topic)
+      ).toEqual(["second-tab-topic"]);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("stops loading the client once its sessions are gone", () =>
+    Effect.gen(function* () {
+      // The session expired while no page was open: the SDK dropped it.
+      const store = yield* makeWalletConnectTestStore({ expired: "solana" });
+      const returning = yield* makeTestWalletConnect(makeFakeSignClient(), {
+        store,
+      });
+      expect(yield* returning.protocol.sessions("solana")).toEqual([]);
+      expect(returning.clientLoads()).toBe(1);
+
+      const reloaded = yield* makeTestWalletConnect(makeFakeSignClient(), {
+        store,
+      });
+      expect(yield* reloaded.protocol.sessions("solana")).toEqual([]);
+      expect(reloaded.clientLoads()).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
   it.live(

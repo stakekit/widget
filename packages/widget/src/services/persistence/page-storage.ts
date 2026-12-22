@@ -85,3 +85,12 @@ export const pageKeyValueStoreLayer = pageStoreLayer(
   pageStorage,
   memoryStorage
 );
+
+/** The keys in `pageKeyValueStoreLayer` now, which a `KeyValueStore` cannot list. */
+export const pageStoreKeys = (): ReadonlyArray<string> =>
+  [pageStorage(), memoryStorage].flatMap((storage) =>
+    Array.from(
+      { length: storage.length },
+      (_, index) => storage.key(index) ?? ""
+    )
+  );

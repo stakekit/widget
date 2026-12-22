@@ -9,6 +9,7 @@ import {
 } from "../../../wallet-errors.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { InjectedMethod } from "../injected-method.ts";
+import { injectedOncePageLoaded } from "../page-loaded.ts";
 import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 // Wallet logos from LunoKit, which the widget used for these wallets before.
 import subwalletIcon from "./icons/subwallet.svg";
@@ -29,10 +30,7 @@ export type SubstrateExtension = Readonly<{
   injectedKey: string;
 }>;
 
-/**
- * Ids match LunoKit's connectors, so connections stored before the widget
- * owned these wallets still restore.
- */
+/** Ids are LunoKit's connector ids, which hosts' wallet settings use. */
 export const talismanExtension: SubstrateExtension = {
   id: "talisman",
   name: "Talisman",
@@ -130,7 +128,7 @@ const decodeAccounts = (accounts: unknown) =>
 /** Enables the extension and reads the accounts it shares with the page. */
 const enable = (extension: SubstrateExtension, appName: string) =>
   Effect.gen(function* () {
-    const entry = injectedEntry(extension);
+    const entry = yield* injectedOncePageLoaded(() => injectedEntry(extension));
     if (entry === undefined) {
       return yield* new WalletNotAvailableError({ walletId: extension.id });
     }

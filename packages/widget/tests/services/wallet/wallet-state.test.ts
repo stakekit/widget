@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { Connector } from "@wagmi/core";
+import { type Config, type Connector, createConfig, http } from "@wagmi/core";
 import {
   Deferred,
   Effect,
@@ -9,7 +9,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { Chain } from "viem";
+import { type Chain, createClient } from "viem";
 import { mainnet, optimism } from "viem/chains";
 
 import { makeWalletStateRuntime } from "../../../src/services/wallet/internal/runtime/state.ts";
@@ -57,7 +57,7 @@ const reconnectingConnection = {
   status: "reconnecting",
 } as const satisfies WalletCoreState["connection"];
 
-const makeController = (wagmiConfig: ReturnType<typeof makeDefaultConfig>) =>
+const makeController = (wagmiConfig: Config) =>
   makeWalletTestController({
     actions: {},
     evmConfig: {
@@ -139,6 +139,49 @@ describe("Wallet State runtime", () => {
     })
   );
 
+  it.effect("shows a connector's chains with the icons the host mapped", () =>
+    Effect.gen(function* () {
+      const iconUrl = "https://host.test/eth.svg";
+      const connector = {
+        $filteredChains: Stream.succeed([mainnet, optimism]),
+        id: "ledgerLive",
+        name: "Ledger Live",
+        type: "ledgerLive",
+        uid: "ledger",
+        $accountsOnCurrentChain: Stream.succeed([]),
+        $currentAccountId: Stream.succeed(undefined),
+        $disabledChains: Stream.succeed([mainnet]),
+      } as unknown as Connector;
+      const controller = makeController(
+        createConfig({
+          // As `chainIconMapping` leaves them.
+          chains: [{ ...mainnet, iconUrl } as Chain, optimism],
+          client: ({ chain }) => createClient({ chain, transport: http() }),
+          multiInjectedProviderDiscovery: false,
+          storage: null,
+        })
+      );
+      const core: WalletCoreState = {
+        connection: connectedConnection(connector),
+        connectors: [connector],
+      };
+
+      const { state } = yield* Effect.scoped(
+        makeWalletStateRuntime({
+          controller,
+          core: { current: Effect.succeed(core), states: Stream.never },
+          readStoredPublicKeys: Effect.succeed({}),
+        }).pipe(Effect.flatMap((runtime) => runtime.context))
+      );
+
+      expect(state.connection.connectorChains).toMatchObject([
+        { id: mainnet.id, iconUrl },
+        { id: optimism.id },
+      ]);
+      expect(state.ledger.disabledChains).toMatchObject([{ iconUrl }]);
+    })
+  );
+
   it.effect(
     "removes and restores external chain availability without changing core identity",
     () =>
@@ -209,7 +252,7 @@ describe("Wallet State runtime", () => {
           address,
           chain: mainnet,
           connector,
-          connectorChains: [mainnet],
+          connectorChains: [controller.wagmiConfig.chains[0]],
           network: "ethereum",
           status: "connected",
         });

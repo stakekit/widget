@@ -20,7 +20,7 @@ import {
   caipAddresses,
   type WalletConnectProtocol,
   type WalletConnectSession,
-  type WalletConnectTopic,
+  WalletConnectTopic,
 } from "./wallet-connect-protocol.ts";
 
 const publicNetworkPassphrase =
@@ -70,20 +70,28 @@ export type StellarWalletModule = Readonly<{
   ) => Promise<unknown>;
 }>;
 
+/** A connected account and, for WalletConnect, the session that holds it. */
+export const StellarConnection = Schema.Struct({
+  address: Schema.String,
+  topic: Schema.optionalKey(WalletConnectTopic),
+});
+export type StellarConnection = typeof StellarConnection.Type;
+
 export type StellarWalletClient = Readonly<{
   availability: WalletAvailability;
   /** Fails with `WalletNotAvailableError` when the wallet's extension is missing. */
   connect: Effect.Effect<
-    Readonly<{ address: string }>,
+    StellarConnection,
     WalletIntegrationError | WalletNotAvailableError
   >;
   disconnect: Effect.Effect<void, WalletIntegrationError>;
   iconUrl: string;
   id: StellarWalletId;
   name: string;
+  /** Restores the connection an earlier `connect` answered. */
   reconnect: (
-    address: string
-  ) => Effect.Effect<Readonly<{ address: string }>, WalletIntegrationError>;
+    saved: StellarConnection
+  ) => Effect.Effect<StellarConnection, WalletIntegrationError>;
   signTransaction: (input: {
     readonly address: string;
     readonly networkPassphrase: string;
@@ -93,10 +101,12 @@ export type StellarWalletClient = Readonly<{
     WalletIntegrationError
   >;
   /**
-   * Calls `listener` with the account the wallet switched the connection to,
+   * Calls `listener` with the connection once the wallet switched its account,
    * or null when the wallet ended it. Returns the unsubscribe function.
    */
-  subscribe: (listener: (address: string | null) => void) => () => void;
+  subscribe: (
+    listener: (connection: StellarConnection | null) => void
+  ) => () => void;
 }>;
 
 /**
@@ -290,9 +300,9 @@ export const makeWalletConnectStellarWalletClient = Effect.fn(
 )(function* (
   protocol: WalletConnectProtocol
 ): Effect.fn.Return<StellarWalletClient, never, Scope.Scope> {
-  let selected: { address: string; topic: WalletConnectTopic } | undefined;
+  let selected: Required<StellarConnection> | undefined;
   let unsubscribe: (() => void) | undefined;
-  const listeners = new Set<(address: string | null) => void>();
+  const listeners = new Set<(connection: StellarConnection | null) => void>();
   const cancelled = () => integrationError("stellar-wallet-connect-cancelled");
   const select = (next: typeof selected) => {
     unsubscribe?.();
@@ -302,10 +312,11 @@ export const makeWalletConnectStellarWalletClient = Effect.fn(
     const { topic } = next;
     const moveTo = (address: string | undefined) => {
       if (selected?.topic !== topic) return;
-      if (address === undefined) select(undefined);
-      else selected = { address, topic };
+      const moved = address === undefined ? undefined : { address, topic };
+      if (moved) selected = moved;
+      else select(undefined);
       // Snapshot: a listener may unsubscribe or subscribe while this runs.
-      for (const listener of Array.from(listeners)) listener(address ?? null);
+      for (const listener of Array.from(listeners)) listener(moved ?? null);
     };
     unsubscribe = protocol.subscribe(topic, {
       onAccounts: (accounts) =>
@@ -320,10 +331,13 @@ export const makeWalletConnectStellarWalletClient = Effect.fn(
     })
   );
 
+  /** The accounts `session` can sign for, the wallet's selected one first. */
+  const signingAccounts = (session: WalletConnectSession) =>
+    session.methods.includes(walletConnectSignMethod)
+      ? caipAddresses(session.accounts, walletConnectPublicChain)
+      : [];
   const supportsAccount = (session: WalletConnectSession, address: string) =>
-    caipAddresses(session.accounts, walletConnectPublicChain).includes(
-      address
-    ) && session.methods.includes(walletConnectSignMethod);
+    signingAccounts(session).includes(address);
   const unavailable = (operation: string) =>
     new WalletIntegrationError({
       message: "The Stellar WalletConnect session expired",
@@ -361,16 +375,16 @@ export const makeWalletConnectStellarWalletClient = Effect.fn(
             "stellar_signMessage",
           ],
           optionalEvents: ["accountsChanged"],
+          reuse: (sessions) =>
+            sessions.find((live) => signingAccounts(live).length > 0),
         });
-        const address = caipAddresses(
-          session.accounts,
-          walletConnectPublicChain
-        )[0];
-        if (!address || !supportsAccount(session, address)) {
+        const address = signingAccounts(session)[0];
+        if (!address) {
           return yield* unavailable("stellar-wallet-connect-approval");
         }
-        select({ address, topic: session.topic });
-        return { address };
+        const connection = { address, topic: session.topic };
+        select(connection);
+        return connection;
       }),
       Effect.fail(cancelled())
     ),
@@ -395,18 +409,17 @@ export const makeWalletConnectStellarWalletClient = Effect.fn(
     id: "stellar-wallet-connect",
     availability: { _tag: "Remote" },
     name: "WalletConnect",
-    reconnect: (address: string) =>
+    reconnect: ({ address, topic }) =>
       latest(
         Effect.gen(function* () {
-          const sessions = yield* protocol.sessions("stellar");
-          const session = sessions.find((candidate) =>
-            supportsAccount(candidate, address)
+          const session = (yield* protocol.sessions("stellar")).find(
+            (candidate) =>
+              candidate.topic === topic && supportsAccount(candidate, address)
           );
-          if (!address || !session) {
-            return yield* unavailable("stellar-reconnect");
-          }
-          select({ address, topic: session.topic });
-          return { address };
+          if (!session) return yield* unavailable("stellar-reconnect");
+          const connection = { address, topic: session.topic };
+          select(connection);
+          return connection;
         }).pipe(Effect.withSpan("StellarWalletConnect.reconnect")),
         Effect.fail(cancelled())
       ),

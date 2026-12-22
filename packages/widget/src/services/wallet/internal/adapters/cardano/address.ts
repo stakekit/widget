@@ -75,6 +75,10 @@ const shelleyPrefixes: ReadonlyArray<string> = [
   "stake_test",
 ];
 
+/** Whether a bech32 address belongs to a test network (Preprod, Preview). */
+export const isTestnetAddress = (address: string) =>
+  /^(?:addr|stake)_test1/.test(address);
+
 /**
  * The bech32 form (CIP-19) of an address a CIP-30 wallet returns: raw address
  * bytes as hex, or bech32 from wallets that already encode it. Byron and

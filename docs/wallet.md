@@ -60,10 +60,12 @@ ecosystem. Chips can narrow it to one.
 While the picker is open, a late detection changes a row's action, not its
 group; the wallet moves under Installed on the next opening. A hidden wallet
 that is detected, or an extension announced late (EIP-6963, Solana Wallet
-Standard), gains a row. Wallet Policy applies to those too.
+Standard), gains a row, as does a Cardano wallet injected before the page has
+loaded. Wallet Policy applies to those too.
 
 A connection asks for the host's `initialChain` only if the connector supports
-it. A non-EVM WalletConnect connection runs in this order:
+it. Over EVM WalletConnect a failed switch to it keeps the approved chain. A
+non-EVM WalletConnect connection runs in this order:
 
 1. The family's adapter reuses a live session that fits, without a QR.
 2. Otherwise the WalletConnect Protocol Client proposes one, and WalletConnect
@@ -72,6 +74,11 @@ it. A non-EVM WalletConnect connection runs in this order:
    same proposal, or takes an approval that arrived meanwhile.
 4. The approved session is recorded for its namespace. Its account updates
    become a wagmi `change`; its deletion or expiry, a `disconnect`.
+
+On a phone, the WalletConnect SDK opens the wallet app again for each request:
+the one picked in AppKit, or the MetaMask or Ledger row's own. A deep link that
+is a website opens in a new tab, never over the host's page. In an iframe the
+SDK would open it there, so such a wallet is not opened again.
 
 ## Restoring after a page reload
 
@@ -92,6 +99,10 @@ connects by itself until the user connects one. Wallets that the user cannot
 disconnect here are never marked and still connect.
 
 **Authorization.** Extensions answer `isAuthorized` from the injected provider.
+Cosmos, Cardano and Substrate extensions also need the record of their last
+connection, one per wallet, and restoring one waits for the page to load before
+it counts as missing. A Substrate extension cannot be asked whether it still
+allows the site, so its record goes once it shares no account.
 WalletConnect families need a live session the Widget approved for that
 namespace, holding the stored account. WalletConnect's and Coinbase's SDKs load
 only when a wallet needs them, so `isAuthorized` must answer from storage while
@@ -113,8 +124,9 @@ or no shared account as a `disconnect`. A flow the account owned then ends.
 | Stellar   | WalletConnect                                    | WalletConnect                               |
 
 Safe, Ledger Live, Cardano extensions, Bitget and Ledger on Tron, and the
-Stellar extensions send no such event. External Provider synchronization
-reports the host's changes.
+Stellar extensions send no such event. A Cardano extension refuses to sign after
+an account change; its signer then enables it again and reports the new account.
+External Provider synchronization reports the host's changes.
 
 ## Choosing a network
 
@@ -136,6 +148,17 @@ moment before Wallet State does, so a signer whose wallet reports its account
 compares it again right before asking. The External Provider signer also
 compares the host's current and supported chains.
 
+**Actions a wallet can't sign.** `yieldActionSupport`
+(`wallet/yield-action-support.ts`) is the one rule for which of a yield's
+actions the connected wallet signs as the API built them. Earn, a position's
+actions, pending-action links and Continue read it, never the wallet's identity.
+Only Ledger Live has limits, on Tron: its transactions are rebuilt from the
+action's arguments, which lack the votes already cast and each unstaking step's
+resource. It offers a first native stake, votes and claims. It doesn't offer
+adding to a stake, which waits for a current read of the positions to rule out,
+nor unstaking, unlocking, withdrawing or any other Tron yield. A change to
+`prepare-ledger-live-transaction.ts` that fixes one lifts its limit here.
+
 **Cancellations.** A declined request is a Cancelled Wallet Request and leaves
 the wallet connected. The shared check knows only codes 4001 and 5000; each
 family's adapter turns its wallets' own wording into that rejection. Keep
@@ -147,10 +170,16 @@ a rejected Promise is a failure, whatever its code.
 
 - Solana: a wallet that broadcasts answers with the hash. One that only signs,
   WalletConnect included, returns the transaction and the API broadcasts it.
+  An Android app connected through the Mobile Wallet Adapter is asked to
+  authorize the site again with each request; if it refuses, it disconnects.
+- TON: the wallet broadcasts. Closing TonConnect's dialog does not end the
+  request: the signer waits until the wallet answers or the request expires,
+  after five minutes.
 - Safe: the signer keeps each proposal for the Widget Instance's life, so
   signing the same transaction again waits instead of proposing twice. An
   unreadable status is pending. Only a new confirmation by the user replaces a
-  failed or cancelled proposal; Retry repeats the failure.
+  failed or cancelled proposal; Retry repeats the failure. A message the Safe
+  would sign on-chain fails, and it signs no confidential-balance permit.
 - External Provider: the host broadcasts. It may accept a request to broadcast
   later only when the Transaction Workflow opts in
   ([ADR 0017](adr/0017-external-transaction-requests.md)).
@@ -162,8 +191,7 @@ a rejected Promise is a failure, whatever its code.
 | `wc@2:*:stakekit-walletconnect`                  | WalletConnectProtocol       | Non-EVM sessions and pairings                                                                 |
 | `wc@2:*:stakekit-appkit-presentation`            | WalletConnectPresentation   | AppKit's inert provider; never a session                                                      |
 | `wc@2:*:stakekit-evm-walletconnect`              | EVM WalletConnect connector | EVM sessions                                                                                  |
-| `sk-widget@1//walletConnectSessions`             | WalletConnectProtocol       | Whether to load the SDK on the next page load                                                 |
-| `sk-widget@1//walletConnectSessionOwner/<topic>` | WalletConnectProtocol       | The session's namespace, one key per topic so tabs don't collide; without it, no restoration  |
+| `sk-widget@1//walletConnectSessionOwner/<topic>` | WalletConnectProtocol       | The session's namespace, a key per topic so tabs don't collide; without any, no SDK is loaded |
 | `sk-widget@1//wagmi.*`                           | wagmi and family connectors | Recent connector, `loggedOut`, connection and disconnect markers, TonConnect (`tonconnect:*`) |
 
 The `wc@2` entries live in the IndexedDB database that every WalletConnect
@@ -171,6 +199,9 @@ client on the origin shares, the rest in localStorage. Without usable storage,
 both stay in memory. An External Provider's connection is not stored. AppKit
 (`@appkit/*`), TON Connect UI (`ton-connect-ui_*`) and Stellar Wallets Kit
 (`@StellarWalletsKit/*`) take no namespace; the Widget leaves their keys alone.
+The wallet app to open again is under the SDK's own key,
+`WALLETCONNECT_DEEPLINK_CHOICE`, which a host's WalletConnect shares. The Widget
+replaces it with each pairing it shows and removes it with the session.
 
 **Give every WalletConnect client `walletConnectStorage(prefix)`.** The SDK's
 default would damage a host's own integration: a provider without a session
@@ -181,7 +212,9 @@ moves every localStorage key naming WalletConnect into the database.
 
 1. The Widget lets go of the connection, writes the markers and removes
    `recentConnectorId`.
-2. It tells the wallet, for five seconds at most; a failure is only logged.
+2. It tells the wallet, for five seconds at most; a failure is only logged. An
+   EVM WalletConnect connect meanwhile waits as long for the old session to end,
+   and fails if it has not.
 3. `WalletStorageCleanup` deletes the entries of each Widget WalletConnect
    client without a session, and nothing else. It is skipped if a wallet is
    connected or connecting by then.

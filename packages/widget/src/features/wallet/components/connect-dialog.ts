@@ -19,6 +19,7 @@ import {
 } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import {
+  connectDialogId,
   type ConnectPickerEcosystem,
   type ConnectPickerRow,
   type ConnectPickerSection,
@@ -224,6 +225,7 @@ const ConnectDialogNoDeps = Html.component({
         ?.chainGroup.id ?? allEcosystems;
     return Modal(h, {
       props: {
+        id: connectDialogId,
         open: model.open,
         title: t("wallet_modal.connect_wallet"),
         closeLabel: t("wallet_modal.close"),

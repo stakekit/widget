@@ -449,14 +449,25 @@ export const makeCompleteWalletStateStream = ({
   readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
 }): Stream.Stream<CompleteWalletState> => {
   const connector = projection.connection.connector;
+  // Connectors hold their family's chains; wagmi's carry the host's icons.
+  const configuredChains = new Map<Chain["id"], Chain>(
+    controller.wagmiConfig.chains.map((chain) => [chain.id, chain])
+  );
+  const asConfigured = (chains: ReadonlyArray<Chain>): Chain[] =>
+    chains.map((chain) => configuredChains.get(chain.id) ?? chain);
   const connectorChains = makeConnectorChainsStream({
     connector,
     defaultEvmChains: controller.evmConfig.evmChains,
   }).pipe(
-    recoverWalletStateSlice("connector-chains", controller.evmConfig.evmChains)
+    recoverWalletStateSlice("connector-chains", controller.evmConfig.evmChains),
+    Stream.map(asConfigured)
   );
   const ledgerState = makeLedgerConnectorStateStream(connector).pipe(
-    recoverWalletStateSlice("ledger-state", disconnectedLedgerConnectorState)
+    recoverWalletStateSlice("ledger-state", disconnectedLedgerConnectorState),
+    Stream.map((ledger): LedgerConnectorState => ({
+      ...ledger,
+      disabledChains: asConfigured(ledger.disabledChains),
+    }))
   );
   const cosmosChainWallet = makeCosmosChainWalletStream(connector).pipe(
     recoverWalletStateSlice("cosmos-chain-wallet", null)

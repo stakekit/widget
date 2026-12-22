@@ -9,7 +9,7 @@ import { isWalletRejection } from "../../../services/wallet/wallet-cancellation.
 import { WalletCommandIdentity } from "../../../services/wallet/wallet-command-identity.ts";
 import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
-import { Button, EmptyState, Stack } from "../../../ui/index.ts";
+import { Box, Button, EmptyState, Stack } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { unsupportedNetworkRecovery } from "../model/network-recovery.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
@@ -123,7 +123,8 @@ const connectLayer = Layer.mergeAll(OpenConnectDialog.layer, AddAccount.layer);
 
 /**
  * The primary call to action that connects a wallet, adds a Ledger account
- * or gets a wallet back from a network the Widget does not support.
+ * or gets a wallet back from a network the Widget does not support. A host
+ * that connects through its External Provider gets only the last.
  */
 const ConnectButtonNoDeps = Html.component({
   name: "ConnectButton",
@@ -150,6 +151,7 @@ const ConnectButtonNoDeps = Html.component({
         props: { recovery, canDisconnect: wallet.choices.canDisconnect },
       });
     }
+    if (instance.configuration.externalProviders !== undefined) return Box(h);
     return Stack(h, { gap: 12 }).children(
       addAccountAlert(h, model, wallet, instance.translator),
       Button(h, {

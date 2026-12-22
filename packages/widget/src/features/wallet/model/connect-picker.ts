@@ -8,6 +8,9 @@ import {
   walletAvailabilityKey,
 } from "../../../services/wallet/wallet-descriptors.ts";
 
+/** The wallet picker's `id`, by which the page takes focus once it connected. */
+export const connectDialogId = "connect-dialog";
+
 type ConnectPickerWalletAction =
   | Readonly<{ _tag: "Connect" }>
   | Readonly<{ _tag: "Install"; url: string }>

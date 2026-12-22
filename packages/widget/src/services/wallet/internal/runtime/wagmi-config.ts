@@ -1,10 +1,9 @@
 import type { Connection } from "@solana/web3.js";
 import type { Connector } from "@wagmi/core";
-import { Array as EArray, Effect, FiberSet, Struct, Predicate } from "effect";
+import { Array as EArray, Effect, FiberSet, Predicate } from "effect";
 import { createStore, type Store as MipdStore } from "mipd";
 import { type Chain, mainnet } from "viem/chains";
 
-import type { Network } from "../../../../domain/network/network.ts";
 import type { EnabledWalletNetworks } from "../../../../domain/wallet/models.ts";
 import type { WalletNetwork } from "../../../../domain/wallet/network.ts";
 import {
@@ -25,7 +24,7 @@ import {
   type WalletDescriptor,
   type WalletList,
 } from "../../wallet-descriptors.ts";
-import { WalletIntegrationError } from "../../wallet-errors.ts";
+import type { WalletIntegrationError } from "../../wallet-errors.ts";
 import type { WalletModal } from "../../wallet-modal.ts";
 import { getConfig as getMiscConfig } from "../adapters/config.ts";
 import { getConfig as getCosmosConfig } from "../adapters/cosmos/config.ts";
@@ -35,6 +34,7 @@ import { announcedWalletAvailability } from "../adapters/evm/injected-availabili
 import { injectedConnector } from "../adapters/evm/injected-connector.ts";
 import { externalProviderConnector } from "../adapters/external-provider/index.ts";
 import { getConfig as getLedgerLiveConfig } from "../adapters/ledger/config.ts";
+import { pageLoaded } from "../adapters/page-loaded.ts";
 import { getConfig as getSafeConnector } from "../adapters/safe/config.ts";
 import { getConfig as getSubstrateConfig } from "../adapters/substrate/config.ts";
 import {
@@ -48,7 +48,7 @@ import type { WalletConnectProtocolPlatform } from "../platform/wallet-connect-p
 import { makeWagmiStorage } from "../platform/wallet-storage.ts";
 import { buildsEcosystemConnectors } from "./connector-mode.ts";
 import type { RunWalletEffect } from "./effect-runner.ts";
-import { getVariantNetworkUrl } from "./network-icon.ts";
+import { withHostIcon } from "./network-icon.ts";
 import type {
   SolanaWalletDescriptor,
   SolanaWallets,
@@ -283,36 +283,10 @@ export const buildWagmiConfig = (
       ...substrate.substrateChainsMap,
     };
 
-    const chains: WalletChain[] = opts.chainIconMapping
-      ? (() => {
-          const chainIconMapping = opts.chainIconMapping;
-          const mapWagmiChain = (val: {
-            wagmiChain: WalletChain;
-            network: Network;
-          }): WalletChain => {
-            const res = getVariantNetworkUrl({
-              network: val.network,
-              chainIconMapping,
-            });
-
-            if (res === val.wagmiChain.iconUrl) {
-              return val.wagmiChain;
-            }
-
-            return {
-              ...Struct.omit(val.wagmiChain, ["iconBackground"]),
-              iconUrl: res,
-            };
-          };
-
-          return Object.values(configuredChainsMap).map(mapWagmiChain);
-        })()
-      : [
-          ...evmConfig.evmChains,
-          ...cosmos.cosmosWagmiChains,
-          ...misc.miscChains,
-          ...substrate.substrateChains,
-        ];
+    // Wallet State shows each connector's chains as these.
+    const chains: WalletChain[] = Object.values(configuredChainsMap).map(
+      (entry) => withHostIcon(entry, opts.chainIconMapping)
+    );
 
     const chainsWithoutEnsProfileLookups = chains.map(omitEnsUniversalResolver);
     const hasConfiguredWalletNetworks =
@@ -511,7 +485,43 @@ export const buildWagmiConfig = (
       });
     }
 
+    if (buildConnectors && misc.miscChainsMap.cardano) {
+      // Cardano wallets announce nothing when they inject late: list the ones
+      // the page has once it loaded, without holding up the other wallets.
+      yield* pageLoaded.pipe(
+        Effect.andThen(
+          Effect.promise(
+            () => import("../adapters/cardano/cardano-connector.ts")
+          )
+        ),
+        Effect.map(({ getCardanoConnectors }) => {
+          const group = getCardanoConnectors({ runWalletEffect });
+          const listed = new Set(wagmiConfig.connectors.map(({ id }) => id));
+          const late = connectorsForWallets(
+            customizeWalletList([
+              {
+                ...group,
+                wallets: group.wallets.filter(
+                  (wallet) => !listed.has(wallet(connectorOptions).id)
+                ),
+              },
+            ]),
+            connectorOptions
+          );
+          if (late.length === 0) return;
+          wagmiConfig._internal.connectors.setState((current) => [
+            ...current,
+            ...late.map((connector) =>
+              wagmiConfig._internal.connectors.setup(connector)
+            ),
+          ]);
+        }),
+        Effect.forkScoped
+      );
+    }
+
     const actions = buildActions({ config: wagmiConfig });
+    /** None for a wallet the Wallet Policy filters. */
     const createSolanaConnector = Effect.fn("createSolanaConnector")(function* (
       wallet: SolanaWalletDescriptor,
       connection: Connection
@@ -525,17 +535,9 @@ export const buildWagmiConfig = (
         wallets: [wallet],
       });
       const dynamicWalletList = customizeWalletList([solanaGroup]);
-      const connector = connectorsForWallets(
-        dynamicWalletList,
-        connectorOptions
-      )[0];
-      if (!connector) {
-        return yield* new WalletIntegrationError({
-          message: `Solana wallet ${wallet.adapter.name} was filtered`,
-          operation: "create-solana-connector",
-        });
-      }
-      return connector;
+      return EArray.head(
+        connectorsForWallets(dynamicWalletList, connectorOptions)
+      );
     });
 
     return {

@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { Cause, Effect, Exit, Schema } from "effect";
+import {
+  type Adapter,
+  type WalletName,
+  WalletReadyState,
+} from "@solana/wallet-adapter-base";
+import { Connection } from "@solana/web3.js";
+import { Cause, Effect, Exit, Option, Schema } from "effect";
 
 import { EnabledWalletNetworksResponse } from "../../../src/domain/wallet/models.ts";
 import { InitParams } from "../../../src/services/config/init-params.ts";
@@ -225,6 +231,55 @@ describe("wallet Effect Atom boundaries", () => {
       expect(() => {
         throw Cause.squash(exit.cause);
       }).toThrow(cause.message);
+    })
+  );
+
+  it.effect("makes no connector for a Solana wallet the policy filters", () =>
+    Effect.gen(function* () {
+      const queryParams =
+        yield* Schema.decodeEffect(InitParams)(emptyInitParams);
+      const connection = new Connection("https://api.mainnet-beta.solana.com");
+      const wallet = (name: string) => ({
+        adapter: { icon: "", name: name as WalletName } as Adapter,
+        isPresent: () => true,
+        readyState: WalletReadyState.Installed,
+        source: "standard" as const,
+      });
+      const [denied, allowed] = yield* Effect.gen(function* () {
+        const buildActions = yield* makeWagmiActions;
+        const { createSolanaConnector } = yield* buildWagmiConfig(
+          {
+            chainIconMapping: undefined,
+            disableInjectedProviderDiscovery: true,
+            enabledNetworks: new Set(["solana"]),
+            institutionalWallets: false,
+            isLedgerLive: false,
+            isSafe: false,
+            persistPublicKey: () => Effect.void,
+            queryParams,
+            solana: null,
+            tonConnectManifestUrl: undefined,
+            walletCatalogue: "default",
+            walletPolicy: { deny: ["Phantom"] },
+          },
+          buildActions,
+          unusedStellarWalletsKitPlatform,
+          WalletConnectPresentationPlatform.of({
+            make: Effect.succeed(unusedWalletConnectPresentation),
+          }),
+          WalletConnectProtocolPlatform.of({
+            make: Effect.succeed(unusedWalletConnectProtocol),
+          }),
+          stubWalletModal()
+        );
+        return yield* Effect.all([
+          createSolanaConnector(wallet("Phantom"), connection),
+          createSolanaConnector(wallet("Solflare"), connection),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(WagmiOperations.layer));
+
+      expect(Option.isNone(denied)).toBe(true);
+      expect(Option.isSome(allowed)).toBe(true);
     })
   );
 

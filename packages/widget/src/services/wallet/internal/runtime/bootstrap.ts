@@ -1,4 +1,4 @@
-import { Duration, Effect, Fiber, Schedule, Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 
 import type { EarnYield } from "../../../../domain/earn/yield-schema.ts";
 import { hostTokenKey } from "../../../../domain/token/token.ts";
@@ -67,15 +67,6 @@ export type WalletBootstrapResult = {
   readonly snapshot: WalletBootstrapSnapshot;
 };
 
-const enabledNetworksRetrySchedule = Schedule.exponential(
-  Duration.millis(100)
-).pipe(
-  Schedule.upTo({ times: 5 }),
-  Schedule.modifyDelay(({ duration }) =>
-    Effect.succeed(Duration.min(duration, Duration.seconds(5)))
-  )
-);
-
 const resolveWalletInitParams = Effect.fn("resolveWalletInitParams")(function* (
   initParams: InitParams,
   getInitialYield: (
@@ -123,7 +114,6 @@ export const bootstrapWallet = Effect.gen(function* () {
   const [enabledNetworks, queryParams] = yield* Effect.all(
     [
       bootstrapSource.getEnabledWalletNetworks.pipe(
-        Effect.retry(enabledNetworksRetrySchedule),
         Effect.mapError((cause) =>
           WalletBootstrapError.make({ cause, stage: "enabled-networks" })
         )

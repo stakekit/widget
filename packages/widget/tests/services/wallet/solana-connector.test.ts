@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import type { Adapter } from "@solana/wallet-adapter-base";
+import { Connection, Keypair } from "@solana/web3.js";
+import { Effect } from "effect";
 
-import { deserializeSolanaTransaction } from "../../../src/services/wallet/internal/adapters/solana/signer.ts";
+import {
+  deserializeSolanaTransaction,
+  makeSolanaSigner,
+} from "../../../src/services/wallet/internal/adapters/solana/signer.ts";
 import { decodeSolanaTransactionToBuffer } from "../../../src/services/wallet/internal/adapters/solana/transaction.ts";
+import { solanaPayerSeed, solanaPayload } from "../../fixtures/payloads.ts";
 
 describe("solana connector", () => {
   it("decodes padded base64 payloads before deserializing", () => {
@@ -28,6 +35,34 @@ describe("solana connector", () => {
     expect(decodedTx.encoding).toBe("hex");
     expect(decodedTx.buffer.equals(Buffer.from([1, 2, 3, 4]))).toBe(true);
   });
+
+  it.effect.each([
+    ["words", "sent"],
+    ["a shorter signature", Buffer.alloc(63, 7).toString("base64")],
+  ])("reports %s for a sent transaction as a failure, not a hash", ([, sent]) =>
+    Effect.gen(function* () {
+      const { publicKey } = Keypair.fromSeed(solanaPayerSeed);
+      const signer = makeSolanaSigner({
+        adapter: {
+          connected: true,
+          publicKey,
+          on: () => {},
+          off: () => {},
+          sendTransaction: async () => sent,
+        } as unknown as Adapter,
+        connection: new Connection("https://api.mainnet-beta.solana.com"),
+      });
+
+      const failure = yield* Effect.flip(
+        signer.signTransaction?.({
+          owner: { address: publicKey.toBase58(), network: "solana" },
+          tx: solanaPayload,
+        } as never) ?? Effect.die("Solana signs no transactions")
+      );
+
+      expect(failure).toMatchObject({ _tag: "WalletBroadcastError" });
+    })
+  );
 
   it("throws when a payload is neither a versioned nor a legacy transaction", () => {
     expect(() => deserializeSolanaTransaction("not-a-valid-tx")).toThrow(

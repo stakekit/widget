@@ -112,25 +112,24 @@ export const makeSubstrateWalletConnect = ({
     connect: ({ isReconnecting }) =>
       runWalletEffect(
         attempts.run(
-          restoredSession.pipe(
-            Effect.filterOrElse(Predicate.isNotUndefined, () =>
-              isReconnecting
-                ? Effect.fail(
-                    walletError(
-                      "substrate-reconnect",
-                      "No WalletConnect session to restore"
-                    )
+          (isReconnecting
+            ? restoredSession.pipe(
+                Effect.filterOrFail(Predicate.isNotUndefined, () =>
+                  walletError(
+                    "substrate-reconnect",
+                    "No WalletConnect session to restore"
                   )
-                : protocol.connect({
-                    namespace: "polkadot",
-                    chains,
-                    requiredMethods: methods,
-                    optionalMethods: methods,
-                    events: ["accountsChanged", "chainChanged", "connect"],
-                  })
-            ),
-            Effect.flatMap(establish)
-          )
+                )
+              )
+            : protocol.connect({
+                namespace: "polkadot",
+                chains,
+                requiredMethods: methods,
+                optionalMethods: methods,
+                events: ["accountsChanged", "chainChanged", "connect"],
+                reuse: (sessions) => sessions.find(usable),
+              })
+          ).pipe(Effect.flatMap(establish))
         )
       ),
     disconnect: () =>

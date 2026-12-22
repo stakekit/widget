@@ -27,8 +27,10 @@ implementation instead of one per library.
 
 wagmi's `walletConnect` connector already handles chain switching and EIP-1193
 events. The Widget keeps a copy of it that takes its `EthereumProvider` rather
-than initializing one, so mounts with the same options share one provider. Move
-EVM onto the owned client only if that connector becomes a source of defects.
+than initializing one, so mounts with the same options share one provider. The
+copy also connects whatever comes of the switch to the asked chain, and lets go
+of a session before the relay confirms its end. Move EVM onto the owned client
+only if that connector becomes a source of defects.
 
 ## Each client has its own storage
 

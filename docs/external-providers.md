@@ -54,9 +54,12 @@ a [`token` URL parameter](configuration.md#url-parameters).
 - Pass the actual numeric `currentChain`, including an unknown ID. If omitted,
   the widget uses the first supported configured chain. On an unsupported
   network it shows the account but asks for no signature.
-- Omitting `supportedChainIds` allows all configured chains. A list narrows
-  that set, never expands it. Unknown IDs are dropped with a warning. A list
-  leaving no supported chain, including `[]`, reports `yield-config-error`
+- The widget offers a host wallet only networks it can hand over as an `SKTx`:
+  every EVM network, Solana, TON, Tron and Bittensor. It never offers Cosmos,
+  Stellar, Cardano, NEAR, Tezos or Polkadot, even when enabled for the project.
+- Omitting `supportedChainIds` allows all those that are configured. A list
+  narrows that set, never expands it. Other IDs are dropped with a warning. A
+  list leaving no supported chain, including `[]`, reports `yield-config-error`
   **and applies the new wallet** rather than retaining the old account. If
   none of the supported chains are enabled for the project, the wallet also
   cannot sign. Supply a list with an enabled chain to recover.
@@ -64,8 +67,9 @@ a [`token` URL parameter](configuration.md#url-parameters).
   the promise only after the switch succeeds; reject it on failure. Publish
   the new `currentChain` too. Until the host changes account or reports a
   different chain than before the switch, the widget uses the successful
-  switch's chain. Use `EvmChainIds`, `MiscChainIds` and `SubstrateChainIds`
-  for the IDs the widget can request (`SupportedSKChainIds`).
+  switch's chain. The IDs it can request are all of `EvmChainIds`,
+  `MiscChainIds.Solana`, `MiscChainIds.Ton`, `MiscChainIds.Tron` and
+  `SubstrateChainIds.Bittensor`.
 
 Before each signing request the widget checks the current account and allowed
 network against the request. It uses the latest callbacks when starting the
@@ -76,7 +80,11 @@ operation. Changing the adapter doesn't cancel an operation already started.
 Implement `signMessage(message)` and `sendTransaction(tx, txMeta)` alongside
 `switchChain`. Narrow `SKTx` by `tx.type` before converting it for your SDK.
 EVM transactions have no `nonce`; the host selects it. `SKTxMeta` includes
-`txId` and `providersDetails` for the signing screen.
+`txId` and `providersDetails` for the signing screen. `txId` is Yield's
+transaction ID. The widget generates its own for the Zama approvals and
+conversions it builds: the same on every retry, a new one when the user starts
+the flow over. `actionType` can be `"unknown"`, for an action type the Yield
+API added after your widget version.
 
 | Outcome                                      | Resolve the signing or transaction callback with                                                                 |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -177,7 +185,9 @@ transaction payload as usual rather than relying on that label.
 Zama deposits require `signZamaPermit(typedData, meta)` on `SKWallet` or
 `SKBorrowWallet`. It signs the EIP-712 permit to reveal confidential balances
 and returns `SKZamaPermitResult`. Without it the widget blocks deposits because
-the user couldn't reveal their balance to withdraw.
+the user couldn't reveal their balance to withdraw. Zama accepts only a
+signature by the account's own key, so the widget also blocks deposits from a
+contract account such as a Safe. An EIP-7702 delegated account can deposit.
 
 Webpack, Turbopack and Vite copy the encryption worker from `dist`. The widget
 checks for a same-origin copy with `HEAD` (`connect-src 'self'`). Otherwise,

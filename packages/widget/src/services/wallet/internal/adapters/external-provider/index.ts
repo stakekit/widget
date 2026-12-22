@@ -4,6 +4,7 @@ import { Array as EArray, Option } from "effect";
 import type { Chain } from "viem/chains";
 
 import { addressIdentity } from "../../../../../domain/identity/identifiers.ts";
+import { isHostWalletChainId } from "../../../../../domain/wallet/host-wallet-network.ts";
 import { config } from "../../../../../shared/config/widget-defaults.ts";
 import type { ExternalProviderSnapshot } from "../../../../config/external-provider-snapshot.ts";
 import {
@@ -54,18 +55,19 @@ export const isExternalProviderConnector = (
 ): connector is ExternalConnector => isHostExternalProvider(connector);
 
 /**
- * The configured chains the host's supported chain IDs keep, in configured
- * order. Every configured chain is kept when the host names none; host chain
- * IDs that are not configured, such as networks not enabled for the API key,
- * are dropped.
+ * The configured chains a host wallet can be handed transactions for and the
+ * host's supported chain IDs keep, in configured order. Every such chain is
+ * kept when the host names none; host chain IDs that are not configured, such
+ * as networks not enabled for the API key, are dropped.
  */
 const selectExternalProviderChains = (
   configured: ReadonlyArray<Chain>,
   supportedChainIds: ReadonlyArray<number> | undefined
 ): Chain[] => {
-  if (supportedChainIds === undefined) return [...configured];
-  const supported = new Set(supportedChainIds);
-  return configured.filter((chain) => supported.has(chain.id));
+  const supported = supportedChainIds && new Set(supportedChainIds);
+  return configured.filter(
+    ({ id }) => isHostWalletChainId(id) && (supported?.has(id) ?? true)
+  );
 };
 
 /**

@@ -8,7 +8,7 @@ import {
   schemaRawTransaction,
 } from "@ledgerhq/wallet-api-core";
 import BigNumber from "bignumber.js";
-import { Effect, Option, Result, Schema } from "effect";
+import { Duration, Effect, Exit, Option, Result, Schema } from "effect";
 import { hexToBytes } from "viem";
 
 import {
@@ -86,11 +86,12 @@ const transactionPreparationError = (
  * The Polkadot builder pulls in `@polkadot/types`, whose evaluation inflates a
  * large network registry. Loading it is deferred to the first Polkadot
  * transaction and memoized for the lifetime of the connector that owns the
- * returned preparer; every other network stays fully synchronous.
+ * returned preparer, unless it failed; every other network stays fully
+ * synchronous.
  */
 export const makePrepareLedgerLiveTransaction: Effect.Effect<PrepareLedgerLiveTransaction> =
   Effect.gen(function* () {
-    const loadPolkadotBuilder = yield* Effect.cached(
+    const loadPolkadotBuilder = yield* Effect.cachedWithTTL(
       Effect.tryPromise({
         try: () =>
           import("./polkadot-ledger-transaction.ts").then(
@@ -100,7 +101,8 @@ export const makePrepareLedgerLiveTransaction: Effect.Effect<PrepareLedgerLiveTr
           transactionPreparationError(
             "Could not load Polkadot transaction support"
           ),
-      })
+      }),
+      (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)
     );
 
     return ({ family, network, tx, txMeta }) =>

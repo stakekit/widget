@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import type { Connector } from "@wagmi/core";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { getStellarConnectors } from "../../../src/services/wallet/internal/adapters/stellar/stellar-connector.ts";
-import type { StellarWalletClient } from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
+import type {
+  StellarConnection,
+  StellarWalletClient,
+} from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
+import { WalletConnectTopic } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
 import { signWithConnector } from "../../support/connector-signer.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 
 const address = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const topic = Schema.decodeSync(WalletConnectTopic)("session-topic");
 
 const makeClient = (id: StellarWalletClient["id"]): StellarWalletClient => ({
   availability: { _tag: "Remote" },
@@ -34,7 +39,7 @@ const createConnectorForTest = ({
   stored,
 }: {
   client?: StellarWalletClient;
-  stored?: { address: string; connectorId: string };
+  stored?: StellarConnection & { connectorId: string };
 } = {}) => {
   const group = getStellarConnectors({
     clients: [client],
@@ -74,7 +79,29 @@ describe("Stellar connector", () => {
     await expect(
       connector.connect({ isReconnecting: true })
     ).resolves.toMatchObject({ accounts: [address] });
-    expect(reconnect).toHaveBeenCalledWith(address);
+    expect(reconnect).toHaveBeenCalledWith(
+      expect.objectContaining({ address })
+    );
+  });
+
+  it("restores the WalletConnect session it last connected", async () => {
+    const reconnect = vi.fn(() => Effect.succeed({ address, topic }));
+    const client = {
+      ...clients[4],
+      connect: Effect.succeed({ address, topic }),
+      reconnect,
+    };
+    const { connector, storage } = createConnectorForTest({ client });
+    await connector.connect();
+    const stored = { address, topic, connectorId: client.id };
+    expect(storage.setItem).toHaveBeenCalledWith("stellar.reconnect", stored);
+
+    const reloaded = createConnectorForTest({ client, stored });
+    await reloaded.connector.connect({ isReconnecting: true });
+
+    expect(reconnect).toHaveBeenCalledWith(
+      expect.objectContaining({ address, topic })
+    );
   });
 
   it("clears saved connection state when live validation fails", async () => {
@@ -142,7 +169,7 @@ describe("Stellar connector", () => {
     Effect.gen(function* () {
       const switched =
         "GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6";
-      let report: (next: string | null) => void = () => {};
+      let report: (next: StellarConnection | null) => void = () => {};
       const { connector, storage } = createConnectorForTest({
         client: {
           ...clients[4],
@@ -154,7 +181,7 @@ describe("Stellar connector", () => {
       });
       yield* Effect.promise(() => connector.connect());
 
-      report(switched);
+      report({ address: switched, topic });
 
       expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
         switched,
@@ -162,6 +189,7 @@ describe("Stellar connector", () => {
       expect(storage.setItem).toHaveBeenLastCalledWith("stellar.reconnect", {
         address: switched,
         connectorId: "stellar-wallet-connect",
+        topic,
       });
     })
   );

@@ -7,10 +7,14 @@ export const configMeta = {
 
 export type ExtraProps = ConnectorWithFilteredChains & WidgetConnector;
 
+/**
+ * Marks a wallet that may restore after reload. Each wallet has its own key, so
+ * an abandoned connect that is approved late leaves the connected wallet's
+ * alone.
+ */
+export const connectedStorageKey = (walletId: string) =>
+  `cardano.connected.${walletId}` as const;
+
 export type StorageItem = {
-  "cardano.disconnected": boolean;
-  "cardano.lastConnectedWallet": {
-    address: string;
-    id: string;
-  } | null;
+  [key: `cardano.connected.${string}`]: true;
 };

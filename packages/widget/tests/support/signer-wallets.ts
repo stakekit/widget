@@ -43,11 +43,12 @@ import {
   type StellarWalletClient,
   type StellarWalletId,
 } from "../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
+import { makeSolanaMobileAdapter } from "../../src/services/wallet/internal/runtime/solana-mobile-adapter.ts";
 import { WalletConnectSolanaAdapter } from "../../src/services/wallet/internal/runtime/solana-wallet-connect-adapter.ts";
 import {
   type Chain,
   connectorsForWallets,
-  type WalletDescriptor,
+  type CreateWalletDescriptor,
   type WalletList,
 } from "../../src/services/wallet/wallet-descriptors.ts";
 import { WalletModal } from "../../src/services/wallet/wallet-modal.ts";
@@ -62,6 +63,7 @@ import {
   tonPayload,
   tronPayload,
 } from "../fixtures/payloads.ts";
+import { installMobileWallet } from "./mobile-wallet.ts";
 import { runWalletEffect } from "./run-wallet-effect.ts";
 import { makeFakeEvmProvider } from "./wallet-connect-evm-provider.ts";
 import {
@@ -142,21 +144,17 @@ const walletOptions = { appName: "Yield", projectId: "test" };
 
 /** The factory of the list's wallet `id`, or of its first wallet. */
 const onlyConnector = (list: WalletList[number], id?: string) => {
-  let wallet: WalletDescriptor | undefined;
-  // Creates no wallet past the one asked for: some poll the page for theirs.
-  for (const create of list.wallets) {
-    const next = create(walletOptions);
-    if (id !== undefined && next.id !== id) continue;
-    wallet = next;
-    break;
-  }
-  if (!wallet) throw new Error(`No wallet ${id ?? "in the list"}`);
-  const chosen = wallet;
+  // As the Wallet Controller does, describes a wallet once to read its ID and
+  // again to build its connector.
+  const chosen: CreateWalletDescriptor | undefined = list.wallets.find(
+    (create) => id === undefined || create(walletOptions).id === id
+  );
+  if (!chosen) throw new Error(`No wallet ${id ?? "in the list"}`);
   const [factory] = connectorsForWallets(
-    [{ ...list, wallets: [() => chosen] }],
+    [{ ...list, wallets: [chosen] }],
     walletOptions
   );
-  if (!factory) throw new Error(`No connector for ${wallet.id}`);
+  if (!factory) throw new Error(`No connector for ${id ?? "the wallet"}`);
   return factory;
 };
 
@@ -489,6 +487,7 @@ export const cardanoExtension: MakeSignerWallet = Effect.gen(function* () {
         name: "Eternl",
         icon: "data:image/svg+xml,Eternl",
         apiVersion: "0.1.0",
+        isEnabled: async () => true,
         enable: async () => ({
           // Mainnet enterprise address: header 0x61 and a key hash.
           getUsedAddresses: async () => [`61${"00".repeat(28)}`],
@@ -878,6 +877,30 @@ export const phantomWallet: MakeSignerWallet = Effect.map(
   makePhantom,
   ({ wallet }) => wallet
 );
+
+/** A wallet app on Android, over the SDK's own adapter and protocol. */
+export const solanaMobileWallet: MakeSignerWallet = Effect.sync(() => {
+  const app = installMobileWallet({
+    account: solanaPayer.publicKey.toBytes(),
+    signature: solanaSignatureBytes,
+  });
+  const adapter = makeSolanaMobileAdapter({
+    appIdentityUri: "https://host.test",
+    cluster: "mainnet-beta",
+  });
+  return {
+    ...solanaWallet,
+    connector: solanaConnector(adapter, "fallback"),
+    decline: app.answer.decline,
+    requests: app.answer.requests,
+    declineConnect: app.access.decline,
+    holdConnect: app.access.hold,
+    switchAccount: undefined,
+    disconnect: app.revoke,
+    listeners: () =>
+      adapter.listenerCount("connect") + adapter.listenerCount("disconnect"),
+  };
+});
 
 export const solanaWalletConnect: MakeSignerWallet = Effect.gen(function* () {
   const fixture = yield* walletConnect({

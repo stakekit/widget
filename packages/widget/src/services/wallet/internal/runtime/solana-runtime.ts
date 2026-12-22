@@ -1,10 +1,4 @@
-import {
-  createDefaultAddressSelector,
-  createDefaultAuthorizationResultCache,
-  createDefaultWalletNotFoundHandler,
-  SolanaMobileWalletAdapter,
-  SolanaMobileWalletAdapterWalletName,
-} from "@solana-mobile/wallet-adapter-mobile";
+import { SolanaMobileWalletAdapterWalletName } from "@solana-mobile/wallet-adapter-mobile";
 import {
   type Adapter,
   isWalletAdapterCompatibleStandardWallet,
@@ -24,6 +18,7 @@ import { Effect, Schema, type Scope } from "effect";
 import { config } from "../../../../shared/config/widget-defaults.ts";
 import type { WalletConnectProtocol } from "../platform/wallet-connect-protocol.ts";
 import type { RunWalletEffect } from "./effect-runner.ts";
+import { makeSolanaMobileAdapter } from "./solana-mobile-adapter.ts";
 import { WalletConnectSolanaAdapter } from "./solana-wallet-connect-adapter.ts";
 
 export type SolanaWalletDescriptor = {
@@ -136,14 +131,7 @@ const makeDefaultDependencies = (
       runWalletEffect: options.runWalletEffect,
     }),
   ],
-  createMobileAdapter: ({ appIdentityUri, cluster }) =>
-    new SolanaMobileWalletAdapter({
-      addressSelector: createDefaultAddressSelector(),
-      appIdentity: appIdentityUri === undefined ? {} : { uri: appIdentityUri },
-      authorizationResultCache: createDefaultAuthorizationResultCache(),
-      cluster,
-      onWalletNotFound: createDefaultWalletNotFoundHandler(),
-    }),
+  createMobileAdapter: makeSolanaMobileAdapter,
   createStandardAdapter: (wallet) => new StandardWalletAdapter({ wallet }),
   environment: () => ({
     appIdentityUri:

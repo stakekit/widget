@@ -1,10 +1,12 @@
-import { describe, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Component } from "effect/ui";
-import { HtmlScene } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
-import { mainnet } from "viem/chains";
+import { mainnet, polygon } from "viem/chains";
 
+import { BorrowNetworkRecovery } from "../../../../src/features/borrow/borrow-entry/components/network-recovery.ts";
+import { SelectChainHere } from "../../../../src/features/wallet/components/chain-dialog.ts";
 import {
   AddAccount,
   ConnectActionMessage,
@@ -14,6 +16,7 @@ import {
 } from "../../../../src/features/wallet/components/connect-button.ts";
 import {
   NetworkRecoveryAction,
+  NetworkRecoveryMessage,
   NetworkRecoveryState,
 } from "../../../../src/features/wallet/components/network-recovery.ts";
 import { DisconnectButton } from "../../../../src/features/wallet/components/wallet-header.ts";
@@ -26,6 +29,16 @@ import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 const pressed = ConnectActionMessage.Pressed();
+
+/** A host that connects through its own External Provider. */
+const hostWallet = {
+  apiKey: "key",
+  externalProviders: {
+    type: "generic",
+    currentAddress: "",
+    provider: decliningHostWallet,
+  },
+} as const;
 
 const ledgerPlaceholder = {
   ...connectedWallet(),
@@ -59,6 +72,16 @@ describe("ConnectButton", () => {
           })
         )
         .resolve(AddAccount, ConnectActionMessage.AddedAccount());
+    })
+  );
+
+  it.effect("offers nothing to a host that connects through its provider", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConnectButton, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare(hostWallet))
+        .shared(WalletKey, walletShare())
+        .expect(Locator.tag("button"))
+        .toBeAbsent();
     })
   );
 
@@ -106,20 +129,64 @@ describe("ConnectWalletState", () => {
       const s = yield* HtmlScene.make(ConnectWalletState, {
         title: "Connect to see your positions",
       });
-      s.shared(
-        WidgetInstanceKey,
-        yield* instanceShare({
-          apiKey: "key",
-          externalProviders: {
-            type: "generic",
-            currentAddress: "0x0000000000000000000000000000000000000001",
-            provider: decliningHostWallet,
-          },
-        })
-      )
+      s.shared(WidgetInstanceKey, yield* instanceShare(hostWallet))
         .shared(WalletKey, walletShare())
         .expect(Locator.text("Connect wallet", { exact: true }))
         .toBeAbsent();
+    })
+  );
+});
+
+describe("A wallet with one other network", () => {
+  for (const { account, accountRequired, opensPicker } of [
+    { account: "an account", accountRequired: undefined, opensPicker: false },
+    { account: "no account", accountRequired: new Set([1]), opensPicker: true },
+  ]) {
+    it.effect(
+      `${opensPicker ? "offers to add an account" : "switches"} when it has ${account} there`,
+      () =>
+        Effect.gen(function* () {
+          const share = walletShare(connectedWallet({ chain: polygon }));
+          const s = yield* Story.make(NetworkRecoveryAction, {
+            recovery: { _tag: "SwitchChain", chains: [mainnet] },
+          });
+          s.shared(WidgetInstanceKey, yield* instanceShare())
+            .shared(WalletKey, {
+              ...share,
+              choices: { ...share.choices, accountRequired },
+            })
+            .send(NetworkRecoveryMessage.PressedSwitch());
+          if (!opensPicker) {
+            s.expectExact(
+              SelectChainHere.make({ chainId: mainnet.id, intent: "Recovery" })
+            ).resolve(SelectChainHere, Component.noop);
+          }
+          assert.strictEqual(s.model.pickerOpen, opensPicker);
+        })
+    );
+  }
+});
+
+describe("A network switch that failed", () => {
+  it.effect.each([
+    ["Earn's button", NetworkRecoveryAction],
+    ["a section's state", NetworkRecoveryState],
+    ["Borrow's form", BorrowNetworkRecovery],
+  ] as const)("is announced beside %s", ([, view]) =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(view, {
+        recovery: { _tag: "SwitchChain", chains: [mainnet] },
+      });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(connectedWallet({ chain: polygon })))
+        .expect(HtmlLocator.role("alert"))
+        .toBeAbsent()
+        .given({
+          pickerOpen: false,
+          selection: { failedChainId: mainnet.id },
+        })
+        .expect(HtmlLocator.role("alert"))
+        .toHaveText(/The network was not switched\./);
     })
   );
 });
@@ -138,6 +205,7 @@ describe("A wallet that offers no supported network", () => {
           canDisconnect: true,
         });
         s.shared(WidgetInstanceKey, yield* instanceShare())
+          .shared(WalletKey, walletShare())
           .expect(childOf(DisconnectButton))
           .toExist();
       })
@@ -155,6 +223,7 @@ describe("A wallet that offers no supported network", () => {
         ] as const) {
           const s = yield* HtmlScene.make(view, props);
           s.shared(WidgetInstanceKey, share)
+            .shared(WalletKey, walletShare())
             .expect(childOf(DisconnectButton))
             .toBeAbsent();
         }

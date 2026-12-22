@@ -17,9 +17,11 @@ export type HeaderWalletControls = Readonly<{
  * not support, which the network pill then leads back from. `row` is a
  * header row of its own, which a Host Profile that
  * `hidesHeaderWalletControl` leaves without the pills; `tabs` sits beside
- * the tabs, and `hideAccountAndChainSelector` leaves it empty. `hideChainSelector` drops the network pill in both. The
- * disconnect button shows for a wallet the user can disconnect from the
- * Widget, not the host's, Ledger Live's or Safe's.
+ * the tabs, and `hideAccountAndChainSelector` leaves it empty.
+ * `hideChainSelector` drops the network pill in both. Ledger Live without an
+ * account has no account pill. The disconnect button shows for a wallet the
+ * user can disconnect from the Widget, not the host's, Ledger Live's or
+ * Safe's.
  */
 export const headerWalletControls = ({
   placement,
@@ -50,7 +52,7 @@ export const headerWalletControls = ({
       !configuration.hostProfile.hidesHeaderWalletControl);
   return {
     network: pills && !configuration.hideChainSelector,
-    account: pills,
+    account: pills && wallet.choices.addAccount === null,
     disconnect,
   };
 };

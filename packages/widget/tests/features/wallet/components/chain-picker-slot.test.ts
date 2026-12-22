@@ -3,9 +3,11 @@ import { Effect } from "effect";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ChainModal } from "../../../../src/features/wallet/components/chain-dialog.ts";
 import { ChainPickerSlot } from "../../../../src/features/wallet/components/chain-picker-slot.ts";
 import { WalletKey } from "../../../../src/features/wallet/components/wallet-key.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { childOf } from "../../../support/child-locator.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import {
   connectedWallet,
@@ -14,6 +16,7 @@ import {
 } from "../../../support/wallet.ts";
 
 const slot = Locator.tag("slot");
+const networkPill = childOf(ChainModal);
 
 describe("ChainPickerSlot", () => {
   it.effect("shows the host's picker for a profile that brings its own", () =>
@@ -27,6 +30,35 @@ describe("ChainPickerSlot", () => {
         .expect(slot)
         .toExist();
     })
+  );
+
+  it.effect(
+    "falls back to the network pill only where the header has none",
+    () =>
+      Effect.gen(function* () {
+        for (const [host, fallsBack] of [
+          [{}, true],
+          [{ layout: "dashboard" }, false],
+          [{ layout: "dashboard", hideChainSelector: true }, true],
+        ] as const) {
+          const s = yield* HtmlScene.make(ChainPickerSlot, {});
+          const pill = s
+            .shared(
+              WidgetInstanceKey,
+              yield* instanceShare({
+                apiKey: "key",
+                variant: "zerion",
+                ...host,
+              })
+            )
+            .shared(WalletKey, walletShare(connectedWallet()))
+            .expect(slot)
+            .toExist()
+            .expect(networkPill);
+          if (fallsBack) pill.toExist();
+          else pill.toBeAbsent();
+        }
+      })
   );
 
   it.effect(
