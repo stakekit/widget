@@ -1057,4 +1057,50 @@ describe("PositionActions validators under a Validator Policy", () => {
       assert.deepStrictEqual(listed(s), ["validator-7"]);
     })
   );
+
+  const retry = button("Try again");
+  const page = (offset: number) => ({
+    list: offset,
+    name: null,
+    address: null,
+  });
+
+  it.effect("says the whole list couldn't be loaded, with Retry", () =>
+    Effect.gen(function* () {
+      const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
+      s.loaded("validators", [{ items: [others[1]!], next: page(100) }])
+        .click(button("View all"))
+        .loadMoreFailed("validators", unreachable("validators"))
+        .expect(Locator.text("Couldn't load validators"))
+        .toExist()
+        .expect(Locator.text("No validators available"))
+        .toBeAbsent()
+        .click(retry)
+        .expect(retry)
+        .toBeAbsent()
+        .loadedMore("validators", { items: [others[7]!], next: null });
+      assert.deepStrictEqual(listed(s), ["validator-7"]);
+    })
+  );
+
+  it.effect("keeps the validators it has when the rest fail to load", () =>
+    Effect.gen(function* () {
+      const preferred = ["validator-2"];
+      const s = yield* moving({ ethereum: { preferred } });
+      const [batch] = named(preferred);
+      if (batch === undefined) throw new Error("No lookup batch");
+      s.loaded("namedValidators", batch, [others[2]!])
+        .loadFailed("validators", unreachable("validators"))
+        .expect(Locator.text("Couldn't load more validators"))
+        .toExist();
+      assert.deepStrictEqual(listed(s), ["validator-2"]);
+
+      s.click(retry)
+        .loaded("validators", [{ items: [others[7]!], next: null }])
+        .expect(retry)
+        .toBeAbsent()
+        .click(button("View all"));
+      assert.deepStrictEqual(listed(s), ["validator-2", "validator-7"]);
+    })
+  );
 });

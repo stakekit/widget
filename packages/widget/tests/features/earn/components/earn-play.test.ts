@@ -499,6 +499,34 @@ describe("A validator search under a Validator Policy", () => {
     );
   });
 
+  for (const failing of [0, 2]) {
+    it.effect(`says page ${failing} couldn't be loaded, with Retry`, () => {
+      const api = reads([validator("kiln-2")]);
+      const { search } = api;
+      api.search = (page) =>
+        page < failing ? search!(page) : Effect.fail(unreachable("validators"));
+      return earnPlay(
+        api,
+        ({ play }) =>
+          Effect.gen(function* () {
+            yield* searchKiln(play);
+            yield* TestClock.adjust("1 second");
+            yield* play
+              .expect(Locator.text("Couldn't load validators"))
+              .toExist();
+            yield* play.expect(nothingFound).toBeAbsent();
+
+            api.search = search!;
+            yield* play.click(button("Try again"));
+            yield* TestClock.adjust("1 second");
+            yield* play.expect(Locator.testId("kiln-2")).toExist();
+            yield* play.expect(button("Try again")).toBeAbsent();
+          }),
+        placement
+      );
+    });
+  }
+
   it.effect("reads on in a search the user comes back to", () => {
     const api = reads([validator("kiln-2")]);
     const { search } = api;

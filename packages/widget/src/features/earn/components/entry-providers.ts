@@ -403,6 +403,7 @@ export const entryProviders = (
       viewMore: model.validatorsViewMore,
       onViewMore: Msg.PressedViewAllValidators(),
       onLoadMore: Msg.ReachedValidatorsEnd(),
+      onRetry: sheet.failed ? Msg.PressedRetryValidators() : undefined,
       hasMore: sheet.hasMore,
       loadingMore: sheet.loadingMore,
       validators: sheet.items,

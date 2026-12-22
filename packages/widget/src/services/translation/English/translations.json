@@ -832,6 +832,8 @@
     "validators_jailed": "Jailed",
     "validators_empty": "No validators available",
     "validators_no_results": "No validators found",
+    "validators_load_failed": "Couldn't load validators",
+    "validators_load_more_failed": "Couldn't load more validators",
     "validators_loading": "Loading validators",
     "validators_staked_balance": "Validator stake",
     "validators_remove": "Remove {{name}}",
