@@ -1,4 +1,4 @@
-import { Data, Duration, Effect, Result, Schedule } from "effect";
+import { Data, DateTime, Duration, Effect, Result, Schedule } from "effect";
 import { isHex, keccak256 } from "viem";
 
 import { getValidStakeSessionTx } from "../../../domain/action/rules.ts";
@@ -65,8 +65,11 @@ export const makePrepareAction = Effect.gen(function* () {
       action,
       context,
       input,
+      previewedAt,
     }: {
       readonly action: YieldAction;
+      /** Null for one Review previewed: a vault's EVM payloads date themselves. */
+      readonly previewedAt: DateTime.Utc | null;
       readonly context: TransactionWorkflowContext;
       readonly input: ConfidentialTransactionWorkflowInput;
     }) {
@@ -82,6 +85,7 @@ export const makePrepareAction = Effect.gen(function* () {
       const prepared = makeYieldTransactionWorkflowInput({
         action: validation.success,
         inputToken: input.inputToken,
+        previewedAt,
         providersDetails: input.providersDetails,
         walletScope: input.walletScope,
       });
@@ -103,6 +107,7 @@ export const makePrepareAction = Effect.gen(function* () {
       readonly request: ActionPreviewRequest;
     }) {
       const fail = failFor(context);
+      const previewedAt = yield* DateTime.now;
       const action = yield* yieldOperations
         .previewAction(request)
         .pipe(
@@ -114,7 +119,7 @@ export const makePrepareAction = Effect.gen(function* () {
             )
           )
         );
-      return yield* attachAction({ action, context, input });
+      return yield* attachAction({ action, context, input, previewedAt });
     }
   );
 
@@ -136,7 +141,12 @@ export const makePrepareAction = Effect.gen(function* () {
         yield* zama.checkConfidentialBalance(preparation).pipe(failPreparation);
       }
       if (prepared) {
-        return yield* attachAction({ action: prepared, context, input });
+        return yield* attachAction({
+          action: prepared,
+          context,
+          input,
+          previewedAt: null,
+        });
       }
       const request = yield* prepareConfidentialCommand(zama, preparation).pipe(
         failPreparation

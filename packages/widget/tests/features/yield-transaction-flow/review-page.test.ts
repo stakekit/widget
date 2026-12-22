@@ -121,6 +121,7 @@ describe("Yield Review", () => {
       s.emitted(
         ReviewEvents.Confirmed({
           action,
+          previewedAt,
           preparation: null,
           subject: { ...subject, prices },
         })
@@ -159,6 +160,7 @@ describe("Yield Review", () => {
         s.emitted(
           ReviewEvents.Confirmed({
             action: fresh,
+            previewedAt,
             preparation: null,
             subject: { ...subject, prices },
           })
@@ -246,6 +248,7 @@ describe("Yield Review", () => {
       s.emitted(
         ReviewEvents.Confirmed({
           action,
+          previewedAt,
           preparation: null,
           subject: { ...subject, prices },
         })
@@ -353,6 +356,7 @@ describe("Yield Review", () => {
         s.emitted(
           ReviewEvents.Confirmed({
             action,
+            previewedAt,
             preparation: null,
             subject: { ...subject, prices },
           })
@@ -418,6 +422,7 @@ describe("confidential vault Review", () => {
       s.emitted(
         ReviewEvents.Confirmed({
           action: null,
+          previewedAt: null,
           preparation: confidentialPreparationOf(
             vaultEnterFlow("underlying"),
             vault
@@ -466,6 +471,7 @@ describe("confidential vault Review", () => {
       s.emitted(
         ReviewEvents.Confirmed({
           action: fresh,
+          previewedAt,
           preparation,
           subject: vaultSubject,
         })
@@ -537,6 +543,7 @@ describe("confidential vault Review", () => {
         s.emitted(
           ReviewEvents.Confirmed({
             action: null,
+            previewedAt: null,
             preparation,
             subject: vaultSubject,
           })

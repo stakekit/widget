@@ -189,6 +189,7 @@ export const YieldFlowMessage = UiSchema.TaggedEnum({
   ...flow.messages,
   ConfirmedReview: {
     action: Schema.NullOr(Schema.toType(YieldAction)),
+    previewedAt: Schema.NullOr(Schema.DateTimeUtc),
     preparation: Schema.NullOr(ConfidentialPreparationSchema),
     subject: ExecutionSubjectSchema,
   },
@@ -292,7 +293,7 @@ export const YieldFlowNoDeps = flow.component(
             : flow.update($, hostOf($.props), message);
         }
         case "ConfirmedReview": {
-          const { action, preparation, subject } = message;
+          const { action, preparation, previewedAt, subject } = message;
           if (
             $.model.handoff !== null ||
             $.model.planning ||
@@ -319,6 +320,7 @@ export const YieldFlowNoDeps = flow.component(
             : flow.handOff($.evolve({ subject }), $.props.owner, {
                 _tag: "Action",
                 action,
+                previewedAt,
               });
         }
         case "PlannedHandoff":
@@ -347,7 +349,7 @@ export const YieldFlowNoDeps = flow.component(
               },
             }),
             $.props.owner,
-            { _tag: "Action", action }
+            { _tag: "Action", action, previewedAt: null }
           );
         }
         case "PressedContinuationTerms":
@@ -430,9 +432,10 @@ export const YieldFlowNoDeps = flow.component(
               key: YieldFlowRoute.print(model.shown),
               props: { flow: intake, owner, ledger: model.ledger },
               onEmit: {
-                Confirmed: ({ action, preparation, subject }) =>
+                Confirmed: ({ action, preparation, previewedAt, subject }) =>
                   YieldFlowMessage.ConfirmedReview({
                     action,
+                    previewedAt,
                     preparation,
                     subject,
                   }),

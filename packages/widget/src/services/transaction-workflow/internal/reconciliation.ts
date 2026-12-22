@@ -1,6 +1,5 @@
 import { DateTime, Effect } from "effect";
 
-import { isPayloadExpired } from "../../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
 import type { ExternalRequest } from "../../../domain/earn/external-request.ts";
@@ -16,6 +15,7 @@ import {
   TransactionWorkflowInvariantError,
 } from "../transaction-workflow-model.ts";
 import { requireCurrentWorkflow } from "./current.ts";
+import { isCurrentStepExpired } from "./external-request.ts";
 import {
   describeBorrowActionMismatch,
   updateCurrentTransactionWorkflowTransaction,
@@ -219,9 +219,7 @@ export const makeReconcileSubmission = Effect.gen(function* () {
         });
       case "Submit":
         // Signing refuses an expired step, whose payload no node takes now.
-        return state._tag === "Signed" &&
-          current._tag === "Yield" &&
-          isPayloadExpired(current.transaction.source.transaction, now)
+        return state._tag === "Signed" && isCurrentStepExpired(context, now)
           ? holding({ _tag: "Unsigned" })
           : context;
       case "Sign":

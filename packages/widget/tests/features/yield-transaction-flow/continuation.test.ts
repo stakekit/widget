@@ -50,7 +50,11 @@ describe("Yield Action Continuation", () => {
         _tag: "Waiting",
         id: 0,
       });
-      assert.deepStrictEqual(s.model.source, { _tag: "Action", action });
+      assert.deepStrictEqual(s.model.source, {
+        _tag: "Action",
+        action,
+        previewedAt: null,
+      });
       assert.strictEqual(s.model.subject?.yieldDto, stake);
       s.resolve(Router.Push, "navigated");
 

@@ -4,6 +4,8 @@
  * Transaction Workflow's input. Rewritten from the old package's
  * `workflow-input.ts` over the Review intakes.
  */
+import type { DateTime } from "effect";
+
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
 import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import type { ConfidentialPreparation } from "../../../domain/earn/confidential-vault.ts";
@@ -28,7 +30,12 @@ import type { PlannedStepType } from "./execution.ts";
  * amount is encrypted or decrypted, with the action Review prepared.
  */
 export type ExecutionSource =
-  | Readonly<{ _tag: "Action"; action: YieldAction }>
+  | Readonly<{
+      _tag: "Action";
+      action: YieldAction;
+      /** When Review previewed it; null for one continued from Activity. */
+      previewedAt: DateTime.Utc | null;
+    }>
   | Readonly<{
       _tag: "Prepare";
       /**
@@ -97,6 +104,7 @@ export const workflowInputOf = ({
     return makeYieldTransactionWorkflowInput({
       ...facts,
       action: source.action,
+      previewedAt: source.previewedAt,
     });
   }
   const { preparation, prepared } = source;

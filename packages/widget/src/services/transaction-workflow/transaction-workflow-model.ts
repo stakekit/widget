@@ -1,5 +1,5 @@
 import type BigNumber from "bignumber.js";
-import { Data, Match, Ref, type Schema } from "effect";
+import { Data, type DateTime, Match, Ref, type Schema } from "effect";
 
 import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
 import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
@@ -54,6 +54,11 @@ type YieldTransactionWorkflowInputFields = {
   readonly actionMeta: YieldActionMeta;
   /** An action resumed from Activity, even if no prior step is in the list. */
   readonly continuation?: boolean;
+  /**
+   * When the action was previewed, which its payloads are no older than; null
+   * for one that was only listed, which is read before it is signed.
+   */
+  readonly previewedAt?: DateTime.Utc | null;
   readonly transactions: YieldAction["transactions"];
   readonly walletScope: WalletScopeKey;
   readonly yieldId: YieldAction["yieldId"];
@@ -66,6 +71,7 @@ export class YieldTransactionWorkflowInput extends Data.TaggedClass(
     super({
       actionMeta: { ...input.actionMeta },
       continuation: input.continuation ?? false,
+      previewedAt: input.previewedAt ?? null,
       transactions: [...input.transactions],
       walletScope: new WalletScopeKey(input.walletScope),
       yieldId: input.yieldId,
@@ -93,10 +99,12 @@ type YieldActionFacts = {
 export const makeYieldTransactionWorkflowInput = ({
   action,
   inputToken,
+  previewedAt,
   providersDetails,
   walletScope,
 }: YieldActionFacts & {
   readonly action: YieldAction;
+  readonly previewedAt: DateTime.Utc | null;
   readonly walletScope: WalletScopeKey;
 }) =>
   new YieldTransactionWorkflowInput({
@@ -123,6 +131,7 @@ export const makeYieldTransactionWorkflowInput = ({
         })) ?? [],
     },
     continuation: action.status === "WAITING_FOR_NEXT",
+    previewedAt,
     transactions: action.transactions,
     walletScope,
     yieldId: action.yieldId,

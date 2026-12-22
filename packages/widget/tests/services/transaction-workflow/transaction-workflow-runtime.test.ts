@@ -1939,6 +1939,7 @@ describe("a step after the first", () => {
     makeYieldTransactionWorkflowInput({
       action: actionOf(transactions),
       inputToken: undefined,
+      previewedAt: null,
       providersDetails: [],
       walletScope: yieldWalletScope,
     });
@@ -2817,6 +2818,153 @@ describe("a first step that expires during Steps", () => {
       const expired = yield* flow.failed("SignFailed", "NextStepExpired");
       expect(expired).toMatchObject({ retryable: false, sent: false });
       expect(submit).toHaveBeenCalledOnce();
+    })
+  );
+});
+
+describe("a Solana step, whose payload does not date itself", () => {
+  const solanaScope = new WalletScopeKey({ address, network: "solana" });
+  const step = (overrides: Partial<ActionTransaction> = {}) =>
+    yieldTransaction("solana-step", { network: "solana", ...overrides });
+  const decline = () =>
+    Effect.fail(new WalletRequestCancelledError({ operation: "transaction" }));
+
+  const start = Effect.fn("test.startSolana")(function* ({
+    status = "CREATED",
+    ...capabilities
+  }: WorkflowTestCapabilityOverrides & {
+    readonly status?: "CREATED" | "WAITING_FOR_NEXT";
+  }) {
+    const machine = yield* makeWorkflowFromService({
+      capabilities: makeCapabilities({
+        ...capabilities,
+        initialWalletState: makeConnectedWalletState(solanaScope),
+      }),
+      key: makeYieldTransactionWorkflowInput({
+        action: yieldApiActionFixture({
+          address,
+          id: "yield-action-1",
+          status,
+          transactions: [step()],
+          yieldId,
+        }),
+        inputToken: undefined,
+        previewedAt: status === "CREATED" ? DateTime.makeUnsafe(0) : null,
+        providersDetails: [],
+        walletScope: solanaScope,
+      }),
+    });
+    let last: TransactionWorkflowState | null = null;
+    const next = machine.states.pipe(
+      Stream.filter(
+        (state) =>
+          state !== last &&
+          (state._tag === "SignFailed" || state._tag === "SubmissionFailed")
+      ),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+      Effect.tap((state) => Effect.sync(() => (last = state))),
+      Effect.map(projectTransactionExecution)
+    );
+    return { next, retry: machine.dispatch({ _tag: "Retry" }) } as const;
+  });
+
+  it.effect("is signed again only within a minute of its preview", () =>
+    Effect.gen(function* () {
+      const signTransaction = vi.fn(decline);
+      const flow = yield* start({ wallet: { signTransaction } });
+      yield* flow.next;
+      yield* TestClock.adjust("60 seconds");
+      yield* flow.retry;
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "Cancelled", expired: false },
+        retryable: true,
+      });
+
+      yield* TestClock.adjust("1 second");
+      yield* flow.retry;
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "NextStepExpired" },
+        retryable: false,
+      });
+      expect(signTransaction).toHaveBeenCalledTimes(2);
+    })
+  );
+
+  it.effect("is not submitted again once its preview expired", () =>
+    Effect.gen(function* () {
+      const submit = vi.fn(() =>
+        Effect.fail(
+          new ApiRequestError({
+            cause: new Error("offline"),
+            failure: { _tag: "Unreachable" },
+            operation: "submit",
+          })
+        )
+      );
+      const flow = yield* start({
+        yieldOperations: {
+          getTransactionStatus: () =>
+            Effect.succeed({
+              explorerUrl: null,
+              external: null,
+              hash: null,
+              status: "CREATED",
+            }),
+          submitSignedTransaction: submit,
+        },
+      });
+      yield* flow.next;
+      yield* TestClock.adjust("61 seconds");
+      yield* flow.retry;
+
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "NextStepExpired" },
+        retryable: false,
+      });
+      expect(submit).toHaveBeenCalledOnce();
+    })
+  );
+
+  it.effect("is as fresh as its last read when it continues", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      let asked = 0;
+      const flow = yield* start({
+        status: "WAITING_FOR_NEXT",
+        wallet: {
+          signTransaction: () =>
+            ++asked === 1
+              ? decline()
+              : Deferred.await(answer).pipe(Effect.andThen(decline())),
+        },
+        yieldResources: {
+          getActivityAction: () =>
+            Effect.succeed(
+              Option.some(
+                yieldApiActionFixture({
+                  address,
+                  id: "yield-action-1",
+                  status: "WAITING_FOR_NEXT",
+                  transactions: [step()],
+                  yieldId,
+                })
+              )
+            ),
+        },
+      });
+      yield* flow.next;
+      yield* TestClock.adjust("5 minutes");
+      yield* flow.retry;
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      expect(asked).toBe(2);
+
+      yield* TestClock.adjust("61 seconds");
+      yield* Deferred.succeed(answer, undefined);
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "Cancelled", expired: true },
+        retryable: false,
+      });
     })
   );
 });

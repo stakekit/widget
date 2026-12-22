@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
@@ -28,13 +28,28 @@ const yieldDto: EarnYieldWithProvider = {
 const providersDetails = (validators: ReadonlyArray<EarnValidator>) => {
   const input = workflowInputOf({
     flow: enterFlow(),
-    source: { _tag: "Action", action: previewedAction() },
+    source: { _tag: "Action", action: previewedAction(), previewedAt: null },
     subject: { yieldDto, validators },
     ledger: makeDirectTransactionLedger(),
     owner,
   });
   return input._tag === "Yield" ? input.actionMeta.providersDetails : null;
 };
+
+describe("a previewed action", () => {
+  it("keeps when Review previewed it", () => {
+    const previewedAt = DateTime.makeUnsafe("2026-12-10T00:00:00.000Z");
+    const input = workflowInputOf({
+      flow: enterFlow(),
+      source: { _tag: "Action", action: previewedAction(), previewedAt },
+      subject: { yieldDto, validators: [] },
+      ledger: makeDirectTransactionLedger(),
+      owner,
+    });
+
+    expect(input).toMatchObject({ _tag: "Yield", previewedAt });
+  });
+});
 
 describe("providersDetails", () => {
   it("names a vault's own provider", () => {

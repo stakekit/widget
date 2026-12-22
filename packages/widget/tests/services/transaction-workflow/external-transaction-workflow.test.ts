@@ -987,6 +987,7 @@ describe("next step after an External Request", () => {
           key: makeYieldTransactionWorkflowInput({
             action: readAction([...previous, transaction("tx-2", 1)]),
             inputToken: undefined,
+            previewedAt: null,
             providersDetails: [],
             walletScope,
           }),
