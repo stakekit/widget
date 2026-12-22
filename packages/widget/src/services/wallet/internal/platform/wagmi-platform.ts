@@ -56,6 +56,7 @@ export type WagmiPlatformService = {
   ) => Effect.Effect<WalletController, WagmiPlatformError, Scope.Scope>;
   /** Restores the wallet; returns the prompts to run once the service is up. */
   readonly initialize: (input: {
+    readonly evmChains: WalletController["evmConfig"]["evmChains"];
     readonly hasExternalProvider: boolean;
     readonly isLedgerDappBrowser: boolean;
     readonly isMobileWallet: boolean;

@@ -47,7 +47,7 @@ import type {
   WalletSignPermitInput,
   WalletSwitchAccountInput,
 } from "./wallet-commands.ts";
-import { isConnectorWithFilteredChains } from "./wallet-connectors.ts";
+import { connectorChains } from "./wallet-connectors.ts";
 import {
   type Chain,
   type ConnectorWithWalletDetails,
@@ -239,19 +239,17 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
 
   yield* bootstrap.prompts.pipe(Effect.forkScoped);
 
-  // Request the host's initial chain only when supported. Family connectors
-  // publish their own routing choices; otherwise use the enabled EVM chains.
+  // Request the host's initial chain only when supported.
   const connectionInput = Effect.fn("connectionInput")(function* ({
     connector,
     initialChain,
   }: ConnectRequest): Effect.fn.Return<WalletConnectInput> {
     if (initialChain === undefined) return { connector };
-    const chains = isConnectorWithFilteredChains(connector)
-      ? yield* Stream.runHead(connector.$filteredChains).pipe(
-          Effect.map(Option.getOrUndefined)
-        )
-      : bootstrap.controller.evmConfig.evmChains;
-    return chains?.some(({ id }) => id === initialChain)
+    const chains = yield* connectorChains(
+      connector,
+      bootstrap.controller.evmConfig.evmChains
+    );
+    return chains.some(({ id }) => id === initialChain)
       ? { connector, chainId: initialChain }
       : { connector };
   });
