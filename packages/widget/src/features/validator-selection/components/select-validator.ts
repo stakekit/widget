@@ -5,7 +5,7 @@ import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { getRewardTypeFormatted } from "../../../shared/lib/formatters.ts";
 import { formatRewardRatePercent } from "../../../shared/lib/number-format.ts";
-import { SelectSheet } from "../../../ui/index.ts";
+import { Button, Notice, SelectSheet } from "../../../ui/index.ts";
 import { getValidatorMetaInfo } from "../../yield-entry/index.ts";
 
 /** A button under the validator list, such as confirming several choices. */
@@ -106,6 +106,7 @@ export const SelectValidator = <M>(
     viewMore,
     onViewMore,
     onLoadMore,
+    onRetry,
     hasMore = false,
     loadingMore = false,
     validators,
@@ -126,6 +127,8 @@ export const SelectValidator = <M>(
     viewMore: boolean;
     onViewMore: NoInfer<M>;
     onLoadMore?: NoInfer<M> | undefined;
+    /** Set when validators failed to load: reads them again. */
+    onRetry?: NoInfer<M> | undefined;
     hasMore?: boolean;
     loadingMore?: boolean;
     validators: ReadonlyArray<EligibleValidator>;
@@ -173,6 +176,7 @@ export const SelectValidator = <M>(
       : []),
     ...(confirm ? [{ ...confirm, variant: "primary" as const }] : []),
   ];
+  const failed = onRetry !== undefined && !loading;
   return SelectSheet(h, {
     key,
     title,
@@ -211,6 +215,29 @@ export const SelectValidator = <M>(
               ? t("details.validators_no_results")
               : t("details.validators_empty"),
           },
+    ...(failed && validators.length > 0
+      ? {
+          notice: Notice(h, {
+            tone: "warning",
+            body: t("details.validators_load_more_failed"),
+            actions: [
+              Button(h, {
+                size: "sm",
+                label: t("shared.retry"),
+                onPress: onRetry,
+              }),
+            ],
+          }),
+        }
+      : {}),
+    error:
+      failed && validators.length === 0
+        ? {
+            title: t("details.validators_load_failed"),
+            body: t("shared.load_failed_description"),
+            action: { label: t("shared.retry"), onPress: onRetry },
+          }
+        : undefined,
     footer,
     loading,
     loadingLabel: t("details.validators_loading"),

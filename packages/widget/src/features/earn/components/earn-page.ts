@@ -411,7 +411,8 @@ export const EarnPageNoDeps = Html.component({
           ? viewed.loadMore("directoryValidators")
           : viewed;
       }
-      case "ReachedValidatorsEnd": {
+      case "ReachedValidatorsEnd":
+      case "PressedRetryValidators": {
         const { nextPage } = validatorSheetOf(current);
         return nextPage ? $.loadMore(nextPage) : $.model;
       }

@@ -543,7 +543,8 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       const { missingPage } = picker.resolve(current);
       return missingPage ? $.loadMore(missingPage) : $.model;
     }
-    case "ReachedValidatorsEnd": {
+    case "ReachedValidatorsEnd":
+    case "PressedRetryValidators": {
       const { nextPage } = picker.resolve(current);
       return nextPage ? $.loadMore(nextPage) : $.model;
     }

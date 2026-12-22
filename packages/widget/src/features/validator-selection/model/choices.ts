@@ -120,6 +120,12 @@ const pageOf = <E, const Key extends string | null>(
     items: value?.items ?? [],
     hasMore: value?.more._tag === "Available",
     loadingMore: value?.more._tag === "Loading",
+    /** The first or the next page couldn't be read; `nextPage` reads it again. */
+    failed: value
+      ? value.more._tag === "Failed"
+      : result !== undefined &&
+        AsyncResult.isFailure(result) &&
+        !result.waiting,
     waiting:
       result !== undefined && (AsyncResult.isInitial(result) || result.waiting),
   };
@@ -135,11 +141,12 @@ const choicesOf = <Key extends string | null>(
   items: ReadonlyArray<EligibleValidator>,
   { browsing, loading }: Readonly<{ browsing: boolean; loading: boolean }>
 ) => {
-  const readsOn = browsing && items.length === 0;
+  const none = items.length === 0;
+  const readsOn = browsing && none;
   return {
     ...page,
     items,
-    loading: loading || (readsOn && (page.hasMore || page.loadingMore)),
+    loading: loading || (none && page.loadingMore) || (readsOn && page.hasMore),
     missingPage:
       readsOn && page.hasMore && !waiting && !loading ? page.nextPage : null,
   };

@@ -277,6 +277,7 @@ export const validatorSelectionView = (
       loading: boolean;
       hasMore: boolean;
       loadingMore: boolean;
+      failed: boolean;
       items: ReadonlyArray<EligibleValidator>;
     }>;
     controls: Pick<
@@ -296,6 +297,7 @@ export const validatorSelectionView = (
     viewMore: controls.validatorsViewMore,
     onViewMore: Msg.PressedViewAllValidators(),
     onLoadMore: Msg.ReachedValidatorsEnd(),
+    onRetry: listed.failed ? Msg.PressedRetryValidators() : undefined,
     hasMore: listed.hasMore,
     loadingMore: listed.loadingMore,
     validators: listed.items,
