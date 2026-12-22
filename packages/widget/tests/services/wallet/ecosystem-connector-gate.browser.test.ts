@@ -25,6 +25,7 @@ import {
   type BuildWagmiConfigOptions,
   buildWagmiConfig,
 } from "../../../src/services/wallet/internal/runtime/wagmi-config.ts";
+import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import { WalletIntegrationError } from "../../../src/services/wallet/wallet-errors.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
@@ -510,6 +511,53 @@ describe("ecosystem connector gate", () => {
         })
       );
     })
+  );
+
+  it.live("ends a declined connect to an announced wallet as cancelled", () =>
+    Effect.gen(function* () {
+      const controller = yield* buildControllerEffect({
+        disableInjectedProviderDiscovery: false,
+      });
+      const connectAnnounced = (cause: Error) => {
+        const rdns = `wallet.${crypto.randomUUID()}`;
+        window.dispatchEvent(
+          new CustomEvent("eip6963:announceProvider", {
+            detail: {
+              info: {
+                icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>",
+                name: rdns,
+                rdns,
+                uuid: crypto.randomUUID(),
+              },
+              provider: {
+                on: () => {},
+                removeListener: () => {},
+                request: async ({ method }: { readonly method: string }) => {
+                  if (method === "eth_requestAccounts") throw cause;
+                  return [];
+                },
+              },
+            },
+          })
+        );
+        const connector = controller.wagmiConfig.connectors.find(
+          ({ id }) => id === rdns
+        );
+        if (!connector) throw new Error("The wallet was not discovered");
+        return Effect.promise(() =>
+          connector.connect().then(
+            () => undefined,
+            (error: unknown) => error
+          )
+        );
+      };
+
+      expect(
+        isWalletRejection(yield* connectAnnounced(new Error("User denied")))
+      ).toBe(true);
+      const failure = new Error("The wallet is locked");
+      expect(yield* connectAnnounced(failure)).toBe(failure);
+    }).pipe(Effect.scoped)
   );
 
   it.live("adds each provider once from cumulative MIPD announcements", () =>

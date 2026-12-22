@@ -28,3 +28,14 @@ export const connectEvmWallet = (
       throw asEvmConnectRejection(cause);
     }
   );
+
+/** `createConnector`'s connector, reading a declined connect as a rejection. */
+export const withConnectDeclines =
+  (createConnector: CreateConnectorFn): CreateConnectorFn =>
+  (config) => {
+    const connector = createConnector(config);
+    return {
+      ...connector,
+      connect: (parameters) => connectEvmWallet(connector, parameters),
+    };
+  };
