@@ -509,7 +509,9 @@ the network picker, with Disconnect where the user can disconnect from the
 widget. Earn's main button reads **Switch network**, and Manage and Activity
 offer the same. With `externalProviders`, Earn shows this button too, and it
 calls your `switchChain`. The options that hide the header's wallet controls
-still hide them. No host changes are needed.
+still hide them. A wallet that supports none of your networks gets a
+**Disconnect** button on these pages instead, where the user can disconnect
+from the widget. No host changes are needed.
 
 Borrow always shows the health factor, LTV and max LTV the API reports,
 including for Aave accounts in e-mode, and refreshes them every minute while
@@ -518,7 +520,9 @@ integration and page of markets. The liquidation warnings follow the health
 factor alone when there is one. A first borrow on an isolated market shows its
 figures as an estimate, which can warn but never blocks. In the Dashboard,
 Manage lists a balance in a market that is no longer available with "This
-market is closed".
+market is closed", or "Market details unavailable" when the widget can't read
+the market. If a market stops lending while someone fills in a borrow, the form
+keeps what they entered and says "You can't borrow from this market right now."
 
 Borrow can now send an `UNWRAP` transaction, for example after withdrawing
 wrapped ETH collateral. `SKBorrowTxMeta.txType` gains `"UNWRAP"` and
