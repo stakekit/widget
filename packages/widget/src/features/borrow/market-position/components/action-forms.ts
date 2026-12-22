@@ -88,7 +88,7 @@ const actionAmount = <M>(
     disabled?: boolean;
     focusRequest?: number;
     onAmountChange: (amount: BigNumber) => M;
-    max?: M | undefined;
+    max?: Readonly<{ onPress: M; disabled: boolean }> | undefined;
     tokenSelector?: View.Input<M> | undefined;
     tokenSymbol: string;
     usdValue: BigNumber;
@@ -286,7 +286,7 @@ export const withdrawActionForm = <M>(
         symbol: selectedToken.supplyBalance.tokenSymbol,
       }),
       onAmountChange: options.onAmountChange,
-      max: selectedToken.availableAmount.gt(0) ? options.onMax : undefined,
+      max: { onPress: options.onMax, disabled: !view.canFillMax },
       tokenSelector:
         context.tokens.length > 1
           ? withdrawTokenSelect(h, {

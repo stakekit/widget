@@ -787,7 +787,7 @@ const borrowForm = (
             amount: amount.toString(10),
           }),
         max: view.canSelectCollateralMaxAmount
-          ? BorrowPageMessage.PressedCollateralMax()
+          ? { onPress: BorrowPageMessage.PressedCollateralMax() }
           : undefined,
         usdValue: selectedCollateralToken.priceUsd.gt(0)
           ? view.collateralAmount.multipliedBy(selectedCollateralToken.priceUsd)
