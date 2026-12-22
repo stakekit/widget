@@ -1,10 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import { type Connector, createStorage } from "@wagmi/core";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
 import { getTonConnectors } from "../../../src/services/wallet/internal/adapters/ton/ton-connector.ts";
 import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
+import { WalletTestnetError } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { signWithConnector } from "../../support/connector-signer.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
@@ -16,7 +18,14 @@ type ModalState =
       readonly closeReason: "action-cancelled" | "wallet-selected" | null;
     };
 
-type FakeWallet = { readonly account: { readonly address: string } };
+type FakeWallet = {
+  readonly account: { readonly address: string; readonly chain: string };
+};
+
+/** A wallet on TON mainnet, whose network id is -239 (testnet's is -3). */
+const tonWallet = (address: string, chain = "-239"): FakeWallet => ({
+  account: { address, chain },
+});
 
 type SdkStorage = {
   getItem(key: string): Promise<string | null>;
@@ -38,6 +47,10 @@ const tonConnect = vi.hoisted(() => {
     },
     openModal: vi.fn(async () => {
       emitModal({ status: "opened", closeReason: null });
+    }),
+    /** Ends the session, which the SDK reports as a status without a wallet. */
+    disconnect: vi.fn(async () => {
+      for (const listener of statusListeners) listener(null);
     }),
     /** Answers with an empty cell as the signed external message. */
     sendTransaction: vi.fn(async (_request: unknown) => ({
@@ -75,7 +88,7 @@ vi.mock("@tonconnect/ui", () => ({
       tonConnect.modalListeners.add(listener);
       return () => tonConnect.modalListeners.delete(listener);
     }
-    async disconnect() {}
+    readonly disconnect = tonConnect.disconnect;
   },
   toUserFriendlyAddress: (address: string) => `friendly:${address}`,
 }));
@@ -102,6 +115,7 @@ const makeConnector = Effect.gen(function* () {
   tonConnect.reset();
   tonConnect.openModal.mockClear();
   tonConnect.sendTransaction.mockClear();
+  tonConnect.disconnect.mockClear();
   const walletModal = yield* WalletModal;
   const wallet = getTonConnectors({
     runWalletEffect,
@@ -208,7 +222,7 @@ describe("TonConnect connector", () => {
           expect.poll(() => presentationOpen(walletModal)).toBe(true)
         );
 
-        tonConnect.emitStatus({ account: { address: "ton-address" } });
+        tonConnect.emitStatus(tonWallet("ton-address"));
         tonConnect.emitModal({
           status: "closed",
           closeReason: "wallet-selected",
@@ -224,7 +238,7 @@ describe("TonConnect connector", () => {
     () =>
       Effect.gen(function* () {
         const { connector, walletModal } = yield* makeConnector;
-        tonConnect.emitStatus({ account: { address: "ton-address" } });
+        tonConnect.emitStatus(tonWallet("ton-address"));
         yield* Effect.promise(() => connector.connect());
         expect(tonConnect.openModal).not.toHaveBeenCalled();
 
@@ -264,7 +278,7 @@ describe("TonConnect connector", () => {
     () =>
       Effect.gen(function* () {
         const { connector } = yield* makeConnector;
-        tonConnect.emitStatus({ account: { address: "ton-address" } });
+        tonConnect.emitStatus(tonWallet("ton-address"));
 
         const result = yield* sign(connector, tonInternalMessage);
 
@@ -286,11 +300,54 @@ describe("TonConnect connector", () => {
       }).pipe(Effect.provide(WalletModal.layer))
   );
 
+  it.effect("asks for mainnet, the sender and an answer in five minutes", () =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      tonConnect.emitStatus(tonWallet("ton-address"));
+      yield* TestClock.setTime(1_800_000_000_900);
+
+      yield* sign(connector, tonInternalMessage);
+
+      expect(tonConnect.sendTransaction.mock.calls[0]?.[0]).toMatchObject({
+        from: "ton-address",
+        network: "-239",
+        // Epoch seconds.
+        validUntil: 1_800_000_300,
+      });
+    }).pipe(Effect.provide(WalletModal.layer))
+  );
+
+  it.effect("refuses a testnet wallet and asks for another one next", () =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      tonConnect.emitStatus(tonWallet("ton-address", "-3"));
+
+      expect(yield* Effect.promise(() => connector.isAuthorized())).toBe(false);
+      const refused = yield* Effect.promise(() =>
+        connector.connect().then(
+          () => undefined,
+          (cause: unknown) => cause
+        )
+      );
+
+      expect(refused).toBeInstanceOf(WalletTestnetError);
+      expect(tonConnect.disconnect).toHaveBeenCalledOnce();
+
+      const connecting = connector.connect();
+      yield* Effect.promise(() =>
+        expect.poll(() => tonConnect.openModal.mock.calls.length).toBe(1)
+      );
+      tonConnect.emitStatus(tonWallet("mainnet-address"));
+      const result = yield* Effect.promise(() => connecting);
+      expect(result.accounts).toEqual(["friendly:mainnet-address"]);
+    }).pipe(Effect.provide(WalletModal.layer))
+  );
+
   it.effect("sends nothing for an account the wallet left", () =>
     Effect.gen(function* () {
       const { connector } = yield* makeConnector;
-      tonConnect.emitStatus({ account: { address: "ton-address" } });
-      tonConnect.emitStatus({ account: { address: "other-address" } });
+      tonConnect.emitStatus(tonWallet("ton-address"));
+      tonConnect.emitStatus(tonWallet("other-address"));
 
       expect(
         yield* Effect.flip(sign(connector, tonInternalMessage))
@@ -307,7 +364,7 @@ describe("TonConnect connector", () => {
     () =>
       Effect.gen(function* () {
         const { connector } = yield* makeConnector;
-        tonConnect.emitStatus({ account: { address: "ton-address" } });
+        tonConnect.emitStatus(tonWallet("ton-address"));
 
         const failure = yield* Effect.flip(sign(connector, tonExternalMessage));
 

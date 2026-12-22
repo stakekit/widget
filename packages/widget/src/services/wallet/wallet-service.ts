@@ -61,6 +61,7 @@ import {
   WalletIntegrationError,
   WalletNotAvailableError,
   WalletOwnerMismatchError,
+  WalletTestnetError,
 } from "./wallet-errors.ts";
 import { WalletModal, type WalletModalOpening } from "./wallet-modal.ts";
 import type { WalletSignTransactionInput } from "./wallet-transactions.ts";
@@ -70,10 +71,11 @@ type ConnectRequest = Readonly<{
   readonly initialChain?: number | undefined;
 }>;
 
-/** Picker outcome of a failed connect: dismissal, missing wallet or failure. */
+/** Picker outcome of a failed connect: dismissal, a wallet the user can put right, or failure. */
 const connectionFailure = (cause: unknown) => {
   if (isWalletRejection(cause)) return "Idle";
   if (cause instanceof WalletNotAvailableError) return "WalletNotAvailable";
+  if (cause instanceof WalletTestnetError) return "TestnetWallet";
   return "Failed";
 };
 
@@ -84,8 +86,16 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
   const connectionOperations = yield* makeScopedSerialOperations();
   const connectionAttempt = yield* SubscriptionRef.make<
     Readonly<{
-      /** `WalletNotAvailable`: the wallet's injected provider was missing. */
-      readonly _tag: "Idle" | "Pending" | "Failed" | "WalletNotAvailable";
+      /**
+       * `WalletNotAvailable`: the wallet's injected provider was missing.
+       * `TestnetWallet`: its account is on a test network.
+       */
+      readonly _tag:
+        | "Idle"
+        | "Pending"
+        | "Failed"
+        | "WalletNotAvailable"
+        | "TestnetWallet";
       /** The picker opening this attempt reports for while it lasts. */
       readonly opening?: WalletModalOpening;
     }>
