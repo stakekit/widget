@@ -1,0 +1,185 @@
+# Connect a host-managed wallet
+
+Use `externalProviders` when your app owns the connection, account and chain.
+The widget calls your `SKWallet` adapter to switch networks, sign messages and
+submit transactions. A raw EIP-1193 provider or wallet SDK client is not an
+adapter. For the widget's own picker, omit `externalProviders` and configure
+[`walletPolicy`](configuration.md#properties-and-attributes) instead.
+
+```ts
+import "@stakekit/widget/define";
+import { EvmChainIds, type SKWallet } from "@stakekit/widget";
+
+export function mountWithHostWallet(
+  container: Element,
+  apiKey: string,
+  wallet: SKWallet,
+  address: string,
+  chainId: number
+) {
+  const widget = document.createElement("yield-widget");
+  widget.config = {
+    apiKey,
+    externalProviders: {
+      type: "generic",
+      provider: wallet,
+      currentAddress: address,
+      currentChain: chainId,
+      supportedChainIds: [EvmChainIds.Arbitrum, EvmChainIds.Polygon],
+    },
+  };
+  container.append(widget);
+  return widget;
+}
+```
+
+Use chains enabled for your project. Don't combine an external provider with
+`institutionalWallets: true` or `variant: "finery"`. Avoid carrying over a
+picker allowlist that filters out the host connector. The
+[plain HTML example](../packages/examples/with-html/src/main.ts) shows how to
+feed a chain switch back into the element using a read-only demo wallet.
+
+## Account and chain changes
+
+Supply the provider in the first valid configuration. Adding or removing it
+later reports `yield-config-error` and keeps the previous provider setting.
+To disconnect, keep the provider and set `currentAddress: ""`. Set a real
+address to reconnect. Don't use `null` or `undefined` for the address.
+
+Replace `widget.externalProviders` with a new, complete snapshot whenever
+`currentAddress`, `currentChain`, `supportedChainIds` or callbacks change.
+These changes apply live. `initToken` is read only at mount, and only without
+a [`token` URL parameter](configuration.md#url-parameters).
+
+- Pass the actual numeric `currentChain`, including an unknown ID. If omitted,
+  the widget uses the first supported configured chain. On an unsupported
+  network it shows the account but asks for no signature.
+- Omitting `supportedChainIds` allows all configured chains. A list narrows
+  that set, never expands it. Unknown IDs are dropped with a warning. A list
+  leaving no supported chain, including `[]`, reports `yield-config-error`
+  **and applies the new wallet** rather than retaining the old account. If
+  none of the supported chains are enabled for the project, the wallet also
+  cannot sign. Supply a list with an enabled chain to recover.
+- **Switch network** calls `switchChain(chainId)` for an allowed chain. Resolve
+  the promise only after the switch succeeds; reject it on failure. Publish
+  the new `currentChain` too. Until the host changes account or reports a
+  different chain than before the switch, the widget uses the successful
+  switch's chain. Use `EvmChainIds`, `MiscChainIds` and `SubstrateChainIds`
+  for the IDs the widget can request (`SupportedSKChainIds`).
+
+Before each signing request the widget checks the current account and allowed
+network against the request. It uses the latest callbacks when starting the
+operation. Changing the adapter doesn't cancel an operation already started.
+
+## Signing and broadcasting
+
+Implement `signMessage(message)` and `sendTransaction(tx, txMeta)` alongside
+`switchChain`. Narrow `SKTx` by `tx.type` before converting it for your SDK.
+EVM transactions have no `nonce`; the host selects it. `SKTxMeta` includes
+`txId` and `providersDetails` for the signing screen.
+
+| Outcome                                      | Resolve the signing or transaction callback with                                                                 |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Signed a message                             | `{ type: "success", signature }`                                                                                 |
+| Broadcast a transaction                      | `{ type: "success", txHash }` as soon as it is broadcast; don't wait for confirmation.                           |
+| User declined before signing or broadcasting | `{ type: "cancelled" }` so the user can retry without a failure.                                                 |
+| Failed before broadcast                      | `{ type: "error", error }` with a user-facing message.                                                           |
+| Failed after broadcast                       | `{ type: "error", error, txHash }` so the widget tracks the transaction instead of asking for another signature. |
+| Accepted for later broadcast                 | Only when `txMeta.externalRequest` is true: [return a pending request](#external-transaction-requests).          |
+
+**Always return the hash after broadcast**, even if the user left the steps.
+While mounted, the widget still registers it. Omitting the hash can let the
+user sign and send the transaction twice. A rejected promise is a failure
+without a hash, not a cancellation. Convert a user decline from your SDK into
+the `cancelled` result. Error messages may be shown to the user. A bare hash
+or signature string fails the call and triggers `yield-config-error`.
+
+Within one widget instance, leaving and reopening a transaction while a wallet
+request is in flight waits for that request. A retry after a decline, refusal
+or dropped transaction can call the wallet again. The widget checks a continued
+or later step against Yield before requesting another signature.
+
+## External Transaction Requests
+
+For approvals that outlive the page, implement the optional read-only
+`getTransactionStatus(externalId)` callback. Only then, and only for a Yield
+transaction recorded by the API, can `sendTransaction` receive
+`txMeta.externalRequest: true` and resolve with a pending request:
+
+```ts
+return { type: "pending", externalId: "workspace:request-28" };
+```
+
+All other calls require an immediate result. Borrow, message signing and the
+widget's direct transactions (including Zama approvals and conversions) never
+accept `pending`.
+
+Use a permanent, non-secret ID, 1–255 characters, unique within the Yield
+project. **Deduplicate by `txMeta.txId`**, including concurrent calls from
+other tabs or devices. Repeated calls for that transaction must return the
+same request ID.
+
+The widget registers the ID immediately and retries registration with that
+same ID, not a new wallet request. Until Yield acknowledges it, the widget
+asks for confirmation before leaving the steps. Closing the page before the
+acknowledgement can lose the request. Afterwards an authorized user with the
+same wallet can resume on another device.
+
+Resolve `getTransactionStatus` with an `SKTransactionStatus` object, using
+`status` rather than the signing callback's `type`:
+
+| `status`                                     | Other fields and meaning                                                                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `pending`, `approved`                        | Not broadcast yet. Optional `approvals: { received, required }` (whole counts, `received >= 0`, `required >= 1`) and an HTTP(S) `url`. |
+| `broadcast`                                  | Required `txHash`. The widget submits it to Yield for on-chain tracking.                                                               |
+| `rejected`, `cancelled`, `failed`, `expired` | Definitive unsuccessful outcome. The widget reports it to Yield.                                                                       |
+| `not_found`                                  | Not visible to this user. Keep waiting.                                                                                                |
+
+Approval is not broadcast. A rejected lookup or malformed result is temporary,
+not permission to send again. The widget checks every 30 seconds while open
+for the wallet, or every 3 seconds for the first minute the steps wait for a
+request. It pauses while the page is hidden and checks when it becomes visible.
+
+If the widget isn't open, Yield learns the outcome when someone reopens it.
+You can also report it directly with
+`PUT /v1/external-transactions/:externalId/outcome` using
+`{ status: "BROADCASTED", hash }` or an unsuccessful status. A 404 before
+registration means you should retry later.
+
+## Borrow
+
+For staking alone, `SKWallet` is sufficient. For Borrow set `layout: "dashboard"`,
+keep `yieldGrouping: "category"` (the dashboard default), set
+`borrowEnabled: true` and supply an `SKBorrowWallet`. The widget checks both
+additional callbacks during configuration:
+
+- `sendBorrowTransaction(tx, txMeta)` takes `SKBorrowTx` and `SKBorrowTxMeta`
+  and returns `SKBorrowTxResult`.
+- `signTypedData(typedData, txMeta)` signs an `SKEip712TypedData` authorization
+  with the same metadata and returns `SKBorrowSignatureResult`.
+
+Use the same immediate result shapes as [signing and broadcasting](#signing-and-broadcasting).
+The EVM payload preserves `"0x0"` (legacy, `gasPrice`) or `"0x2"` (EIP-1559,
+`maxFeePerGas` and `maxPriorityFeePerGas`). Estimate fees when not quoted.
+`txMeta.txType` can be `"unknown"` for a new API action type; validate the
+transaction payload as usual rather than relying on that label.
+
+## Zama confidential vaults
+
+Zama deposits require `signZamaPermit(typedData, meta)` on `SKWallet` or
+`SKBorrowWallet`. It signs the EIP-712 permit to reveal confidential balances
+and returns `SKZamaPermitResult`. Without it the widget blocks deposits because
+the user couldn't reveal their balance to withdraw.
+
+Webpack, Turbopack and Vite copy the encryption worker from `dist`. The widget
+checks for a same-origin copy with `HEAD` (`connect-src 'self'`). Otherwise,
+for example with Angular, a CDN or a cross-origin Next.js `assetPrefix`, it
+tries an inlined worker (`worker-src blob:` or `data:`). If neither works,
+encryption runs on the main thread.
+
+## Wallet dialogs
+
+Wallet SDKs such as WalletConnect/AppKit and TON Connect can open dialogs in
+the page body, outside the widget. A host modal can block focus or presses
+there. Use a non-modal container or connect the wallet yourself through
+`externalProviders` so the widget doesn't open an SDK dialog.
