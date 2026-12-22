@@ -28,7 +28,10 @@ import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import type { TransactionFlowTrail } from "../../../src/features/transaction-flow/views.ts";
 import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
 import { WalletKey } from "../../../src/features/wallet/views.ts";
-import { OpenLedgerLiveEarn } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
+import {
+  OpenLedgerLiveEarn,
+  RefreshPositions,
+} from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
 import {
   PlanConfidentialHandoff,
   PlanReviewConversion,
@@ -202,6 +205,7 @@ export const app = (
     preview,
     ...reviewPageLayers,
     OpenLedgerLiveEarn.layer,
+    RefreshPositions.layer,
     plans,
   ]);
   return routedApp(seed, (h, route) => {
