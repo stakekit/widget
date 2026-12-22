@@ -3205,6 +3205,128 @@ describe("a Solana step, whose payload does not date itself", () => {
       });
     })
   );
+
+  describe("continued again while its prompt is open", () => {
+    const later = new ApiRequestError({
+      cause: new Error("offline"),
+      failure: { _tag: "Unreachable" },
+      operation: "submit",
+    });
+
+    /** The second of two continuations: the first left with the prompt open. */
+    const continueTwice = Effect.fn("test.continueTwice")(function* () {
+      const answers =
+        yield* Queue.unbounded<
+          Effect.Effect<WalletTransactionResult, WalletRequestCancelledError>
+        >();
+      const submit = vi.fn(() => Effect.fail(later));
+      const action = yieldApiActionFixture({
+        address,
+        id: "yield-action-1",
+        status: "WAITING_FOR_NEXT",
+        transactions: [step()],
+        yieldId,
+      });
+      const kit = yield* makeTransactionWorkflowTestKit(
+        makeCapabilities({
+          initialWalletState: makeConnectedWalletState(solanaScope),
+          wallet: {
+            signTransaction: () => Effect.flatten(Queue.take(answers)),
+          },
+          yieldOperations: {
+            getTransactionStatus: () =>
+              Effect.succeed({
+                explorerUrl: null,
+                external: null,
+                hash: null,
+                status: "CREATED",
+              }),
+            submitSignedTransaction: submit,
+          },
+          yieldResources: {
+            getActivityAction: () => Effect.succeed(Option.some(action)),
+          },
+        })
+      );
+      const services = yield* Layer.build(kit.layer);
+      const settle = Effect.repeat(Effect.yieldNow, { times: 40 });
+      const open = Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const machine = yield* TransactionWorkflowService.use(({ make }) =>
+          make(
+            makeYieldTransactionWorkflowInput({
+              action,
+              inputToken: undefined,
+              previewedAt: null,
+              providersDetails: [],
+              walletScope: solanaScope,
+            })
+          )
+        ).pipe(Effect.provide(services), Scope.provide(scope));
+        yield* settle;
+        return { leave: Scope.close(scope, Exit.void), machine } as const;
+      });
+      yield* (yield* open).leave;
+      const { machine } = yield* open;
+      return {
+        answer: (
+          reply: Effect.Effect<
+            WalletTransactionResult,
+            WalletRequestCancelledError
+          >
+        ) => Queue.offer(answers, reply).pipe(Effect.andThen(settle)),
+        reach: (tag: "SignFailed" | "SubmissionFailed") =>
+          machine.states.pipe(
+            Stream.filter(({ _tag }) => _tag === tag),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+            Effect.map(projectTransactionExecution)
+          ),
+        retry: machine.dispatch({ _tag: "Retry" }),
+        submit,
+      } as const;
+    });
+    const signed = Effect.succeed({
+      broadcasted: false as const,
+      signedTx: signedPayload,
+    });
+
+    it.effect.each([
+      ["signs", signed, { _tag: "NextStepExpired" }],
+      ["declines", decline(), { _tag: "Cancelled", expired: true }],
+    ] as const)(
+      "is as old as that prompt when the user %s",
+      ([, reply, failure]) =>
+        Effect.gen(function* () {
+          const flow = yield* continueTwice();
+          yield* TestClock.adjust("61 seconds");
+          yield* flow.answer(reply);
+
+          expect(yield* flow.reach("SignFailed")).toMatchObject({
+            failure,
+            retryable: false,
+          });
+          expect(flow.submit).not.toHaveBeenCalled();
+        })
+    );
+
+    it.effect("is not submitted again once that prompt's preview expired", () =>
+      Effect.gen(function* () {
+        const flow = yield* continueTwice();
+        yield* flow.answer(signed);
+        yield* flow.reach("SubmissionFailed");
+        yield* TestClock.adjust("61 seconds");
+        yield* flow.retry;
+        // It reads the step again and asks for a new signature instead.
+        yield* flow.answer(decline());
+
+        expect(yield* flow.reach("SignFailed")).toMatchObject({
+          failure: { _tag: "Cancelled", expired: false },
+        });
+        expect(flow.submit).toHaveBeenCalledOnce();
+      })
+    );
+  });
 });
 
 describe("transaction workflow leave guard", () => {

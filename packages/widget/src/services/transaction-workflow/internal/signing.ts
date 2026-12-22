@@ -227,6 +227,23 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     };
   };
 
+  /**
+   * `context` with its payload as old as the one the wallet was shown: an
+   * Execution that joins a request did not read the step itself.
+   */
+  const asOpened = (
+    context: TransactionWorkflowContext,
+    execution: WalletRequester["execution"]
+  ): TransactionWorkflowContext => {
+    const opener = requests.openedBy(execution);
+    return opener && context.domain._tag === "Yield"
+      ? {
+          ...context,
+          domain: { ...context.domain, previewedAt: opener.previewedAt },
+        }
+      : context;
+  };
+
   /** The current transaction, and how it reaches the wallet or fails. */
   const describe = Effect.fnUntraced(function* ({
     context,
@@ -256,12 +273,21 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
                   walletSignFailureReason(
                     cause,
                     operation,
-                    isCurrentStepExpired(context, now)
+                    isCurrentStepExpired(
+                      asOpened(context, requester.execution),
+                      now
+                    )
                   )
                 )
           )
         ),
-      requester: { ...requester, operation, source },
+      requester: {
+        ...requester,
+        operation,
+        previewedAt:
+          context.domain._tag === "Yield" ? context.domain.previewedAt : null,
+        source,
+      },
     } as const;
   });
 
@@ -278,11 +304,12 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     { current, fail, requester }: Described
   ) {
     const { source } = current.transaction;
+    const opened = asOpened(context, requester.execution);
     const now = yield* DateTime.now;
     if (
       !("externalId" in answer) &&
       !answer.broadcasted &&
-      isCurrentStepExpired(context, now)
+      isCurrentStepExpired(opened, now)
     ) {
       yield* requests.settle(requester.execution);
       return yield* fail({ _tag: "NextStepExpired" });
@@ -295,7 +322,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
         yieldId: getCurrentWorkflowTrackingYieldId(current),
       })
     );
-    return { signed: withSignedTransaction(context, answer), unattended };
+    return { signed: withSignedTransaction(opened, answer), unattended };
   });
 
   /**
