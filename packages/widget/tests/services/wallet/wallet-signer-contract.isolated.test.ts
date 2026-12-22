@@ -251,7 +251,16 @@ const rows: Readonly<Record<string, ContractRow>> = {
     declines: walletConnectDeclines,
   },
   "a Solana Wallet Standard extension": {
-    wallet: wallets.solanaStandardWallet,
+    wallet: wallets.solanaStandardWallet({ broadcasts: true }),
+    declines: {
+      "the EIP-1193 rejection": Object.assign(
+        new Error("User rejected the request."),
+        { code: 4001 }
+      ),
+    },
+  },
+  "a Solana extension that only signs": {
+    wallet: wallets.solanaStandardWallet({ broadcasts: false }),
     declines: {
       "the EIP-1193 rejection": Object.assign(
         new Error("User rejected the request."),
@@ -267,6 +276,10 @@ const rows: Readonly<Record<string, ContractRow>> = {
         message: "User rejected the request.",
       },
     },
+  },
+  "Solana WalletConnect": {
+    wallet: wallets.solanaWalletConnect,
+    declines: walletConnectDeclines,
   },
   TronLink: {
     wallet: wallets.tronLink,
