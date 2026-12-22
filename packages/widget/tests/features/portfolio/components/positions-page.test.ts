@@ -22,6 +22,7 @@ import {
   makeBorrowMarket,
 } from "../../../fixtures/borrow.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { earnPosition, positionYield } from "./positions-fixtures.ts";
 
@@ -77,7 +78,7 @@ describe("Compact positions page", () => {
       const s = yield* page(PositionsPageNoDeps);
       s.expect(skeleton)
         .toExist()
-        .loaded("positions", { items: [earnPosition()] })
+        .loaded("positions", walletPositions([earnPosition()]))
         .loaded("yields", yields)
         .expect(skeleton)
         .toBeAbsent()
@@ -93,7 +94,7 @@ describe("Compact positions page", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* page(PositionsPageNoDeps);
-        s.loaded("positions", { items: [earnPosition()] })
+        s.loaded("positions", walletPositions([earnPosition()]))
           .keepPending("yields")
           // No row shows on its own stand-in before the others.
           .expect(skeleton)
@@ -103,7 +104,9 @@ describe("Compact positions page", () => {
           .loaded("yields", yields)
           .expect(positionLink)
           .toExist()
-          .loaded("positions", { items: [earnPosition()] }, { waiting: true })
+          .loaded("positions", walletPositions([earnPosition()]), {
+            waiting: true,
+          })
           .loaded("yields", yields, { waiting: true })
           .expect(skeleton)
           .toBeAbsent()
@@ -117,7 +120,7 @@ describe("Compact positions page", () => {
   it.effect("leads an empty wallet to Earn", () =>
     Effect.gen(function* () {
       const s = yield* page(PositionsPageNoDeps);
-      s.loaded("positions", { items: [] })
+      s.loaded("positions", walletPositions([]))
         .loaded("yields", { items: [], missingYieldIds: [] })
         .expect(Locator.testId("positions-empty"))
         .toExist()
@@ -143,7 +146,7 @@ describe("Compact positions page", () => {
   it.effect("opens a position's page", () =>
     Effect.gen(function* () {
       const s = yield* page(PositionsPageNoDeps);
-      s.loaded("positions", { items: [earnPosition()] })
+      s.loaded("positions", walletPositions([earnPosition()]))
         .loaded("yields", yields)
         .click(positionLink)
         .emitted({
@@ -166,7 +169,7 @@ describe("Dashboard Manage page", () => {
           layout: "dashboard",
           borrowEnabled: true,
         });
-        s.loaded("positions", { items: [earnPosition()] })
+        s.loaded("positions", walletPositions([earnPosition()]))
           .keepPending("yields")
           .loaded("positionMarkets", [makeBorrowMarket()])
           .loaded("positionData", [
@@ -188,7 +191,7 @@ describe("Dashboard Manage page", () => {
   it.effect("titles the list and counts its active positions", () =>
     Effect.gen(function* () {
       const s = yield* page(ManagePageNoDeps);
-      s.loaded("positions", { items: [earnPosition()] })
+      s.loaded("positions", walletPositions([earnPosition()]))
         .loaded("yields", yields)
         .expect(HtmlLocator.role("heading", { name: "My positions" }))
         .toExist()
@@ -202,7 +205,7 @@ describe("Dashboard Manage page", () => {
   it.effect("keeps the positions over a failed refetch and flags it", () =>
     Effect.gen(function* () {
       const s = yield* page(ManagePageNoDeps);
-      s.loaded("positions", { items: [earnPosition()] })
+      s.loaded("positions", walletPositions([earnPosition()]))
         .loaded("yields", yields)
         .loadFailed("positions", offline)
         .expect(Locator.testId("positions-partial-error"))
@@ -222,7 +225,7 @@ describe("Positions page logic", () => {
         .given(
           { now: null, reveal: "idle" },
           {
-            positions: { items: [earnPosition()] },
+            positions: walletPositions([earnPosition()]),
             handles: new Map(),
             providers: new Map(),
             campaigns: [],
@@ -251,7 +254,7 @@ describe("Positions page logic", () => {
         .given(
           { now: null, reveal: "revealing" },
           {
-            positions: { items: [earnPosition()] },
+            positions: walletPositions([earnPosition()]),
             handles: new Map(),
             providers: new Map(),
             campaigns: [],

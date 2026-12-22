@@ -24,6 +24,7 @@ import {
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { unreachable } from "../../../support/queries.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 /** The Compact Layout's arrangement: every control in one column. */
@@ -372,7 +373,7 @@ describe("Compact Earn page logic", () => {
           .shared(MountAnimationKey, { finished: true, revealReady: true })
           .loaded("providers", new Map())
           .loaded("campaigns", [])
-          .loaded("positions", { items: [] })
+          .loaded("positions", walletPositions([]))
           .loaded("balances", [])
           .loaded("tokenOffers", [])
           .loaded("tokenCatalog", catalogOf(ethStaking))

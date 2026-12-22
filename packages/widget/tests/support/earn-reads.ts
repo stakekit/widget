@@ -247,7 +247,10 @@ const answersTo = (
       ));
   const { tokenCatalog, balancePrices } = reads;
   return {
-    positions: AsyncResult.success({ items: api.positions ?? [] }),
+    positions: AsyncResult.success({
+      items: api.positions ?? [],
+      uncheckedYieldIds: [],
+    }),
     balances: AsyncResult.map(answered(api.balances ?? []), scanOf),
     categoryCatalogs: (categories ?? []).map((category) => ({
       args: { category },

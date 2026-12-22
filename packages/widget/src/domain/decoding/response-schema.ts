@@ -36,6 +36,37 @@ const decodeIdentifier = (
   return Result.isSuccess(result) ? String(result.success) : undefined;
 };
 
+/** Each entry decoded on its own, in order: its item, or the input rejected. */
+const decodeEntries = <Item extends Schema.ConstraintDecoder<unknown>>(
+  item: Item,
+  options: ArrayResponseSchemaOptions,
+  inputs: ReadonlyArray<unknown>
+) =>
+  Effect.forEach(
+    inputs,
+    (
+      input,
+      index
+    ): Effect.Effect<Option.Option<Result.Result<Item["Type"], unknown>>> => {
+      if (options.isSupported && !options.isSupported(input)) {
+        return Effect.succeedNone;
+      }
+
+      return Result.match(Schema.decodeUnknownResult(item)(input), {
+        onFailure: (failure) => {
+          const identifier = decodeIdentifier(options.identifier, input);
+          return logDecodeRejection({
+            operation: options.operation,
+            location: index,
+            ...(identifier === undefined ? {} : { identifier }),
+            issue: failure.message,
+          }).pipe(Effect.as(Option.some(Result.fail(input))));
+        },
+        onSuccess: (value) => Effect.succeedSome(Result.succeed(value)),
+      });
+    }
+  ).pipe(Effect.map(EArray.getSomes));
+
 /**
  * A response schema that rejects invalid array entries independently, at any
  * depth of a response. The complete item schema is applied once per entry, so
@@ -49,31 +80,55 @@ export const TolerantArray = <Item extends Schema.ConstraintDecoder<unknown>>(
   Schema.Array(Schema.Unknown).pipe(
     Schema.decodeTo(Schema.Array(Schema.toType(item)), {
       decode: SchemaGetter.transformEffect((inputs) =>
-        Effect.forEach(inputs, (input, index) => {
-          if (options.isSupported && !options.isSupported(input)) {
-            return Effect.succeedNone;
-          }
-
-          const result = Schema.decodeUnknownResult(item)(input);
-
-          return Result.match(result, {
-            onFailure: (failure) => {
-              const identifier = decodeIdentifier(options.identifier, input);
-              return logDecodeRejection({
-                operation: options.operation,
-                location: index,
-                ...(identifier === undefined ? {} : { identifier }),
-                issue: failure.message,
-              }).pipe(Effect.as(Option.none<Item["Type"]>()));
-            },
-            onSuccess: Effect.succeedSome,
-          });
-        }).pipe(Effect.map(EArray.getSomes))
+        decodeEntries(item, options, inputs).pipe(
+          Effect.map(EArray.getSuccesses)
+        )
       ),
       encode: SchemaGetter.forbidden(
         () => "Cannot encode a tolerant array response"
       ),
     })
+  );
+
+/**
+ * A `TolerantArray` that also says which entries it rejected, by the
+ * identifier each still names; one without a readable identifier is only
+ * logged.
+ */
+export const PartitionedArray = <
+  Item extends Schema.ConstraintDecoder<unknown>,
+  Identifier extends Schema.ConstraintDecoder<PropertyKey>,
+>(
+  item: Item,
+  options: ArrayResponseSchemaOptions & { readonly identifier: Identifier }
+) =>
+  Schema.Array(Schema.Unknown).pipe(
+    Schema.decodeTo(
+      Schema.Struct({
+        items: Schema.Array(Schema.toType(item)),
+        rejected: Schema.Array(Schema.toType(options.identifier)),
+      }),
+      {
+        decode: SchemaGetter.transformEffect((inputs) =>
+          decodeEntries(item, options, inputs).pipe(
+            Effect.map((entries) => {
+              const [items, rejected] = EArray.separate(entries);
+              return {
+                items,
+                rejected: EArray.getSuccesses(
+                  rejected.map((input) =>
+                    Schema.decodeUnknownResult(options.identifier)(input)
+                  )
+                ),
+              };
+            })
+          )
+        ),
+        encode: SchemaGetter.forbidden(
+          () => "Cannot encode a partitioned array response"
+        ),
+      }
+    )
   );
 
 /**

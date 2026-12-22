@@ -105,7 +105,7 @@ describe("shouldWarmTabs", () => {
 describe("warmTabs", () => {
   it.effect("warms the Manage positions and the Activity All feed", () => {
     const getPositions = vi.fn<GetPositions>(() =>
-      Effect.succeed({ items: [] })
+      Effect.succeed({ items: [], uncheckedYieldIds: [] })
     );
     const listActivity = vi.fn<ListActivity>((request) =>
       Effect.succeed({

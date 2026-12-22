@@ -20,6 +20,7 @@ import { workflowInputOf } from "../../../src/features/yield-transaction-flow/mo
 import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { instanceShare } from "../../support/instance-share.ts";
 import { executionFixture } from "../../support/transaction-workflow.ts";
+import { walletPositions } from "../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../support/wallet.ts";
 import { enterFlow, owner, previewedAction, subject } from "./fixtures.ts";
 
@@ -53,7 +54,7 @@ const completeOf = (ledgerLive: boolean) =>
         WalletKey,
         walletShare({ ...connectedWallet(), isLedgerLive: ledgerLive })
       )
-      .loaded("positions", { items: [] });
+      .loaded("positions", walletPositions([]));
     return s;
   });
 
