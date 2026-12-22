@@ -155,6 +155,7 @@ const makeSession = ({
     storage?.removeItem(cosmosWalletConnectStorageKey)
   );
 
+  let released = false;
   const release = (chainId: string) => {
     owned.get(chainId)?.unsubscribe();
     owned.delete(chainId);
@@ -172,6 +173,12 @@ const makeSession = ({
     readonly topic: WalletConnectTopic;
   }) =>
     Effect.gen(function* () {
+      if (released) {
+        return yield* cosmosError(
+          "cosmos-connect",
+          "The Widget Instance has ended"
+        );
+      }
       const record = (selected: string) => ({
         connectorId,
         topic,
@@ -352,6 +359,7 @@ const makeSession = ({
         )
       ),
     release: () => {
+      released = true;
       for (const chainId of owned.keys()) release(chainId);
     },
     isAuthorized: () =>

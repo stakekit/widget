@@ -8,14 +8,24 @@
 export const makeAnswer = () => {
   let refusal: { readonly cause: unknown } | undefined;
   let requests = 0;
+  let approval = Promise.resolve();
+  const asked = Promise.withResolvers<void>();
   return {
     /** How often the wallet was asked. */
     requests: () => requests,
     decline: (cause: unknown) => {
       refusal = { cause };
     },
+    /** Leaves requests waiting for the user until `approve`. */
+    hold: () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      approval = promise;
+      return { asked: asked.promise, approve: resolve };
+    },
     give: async <A>(value: A): Promise<A> => {
       requests += 1;
+      asked.resolve();
+      await approval;
       if (refusal) throw refusal.cause;
       return value;
     },

@@ -95,6 +95,11 @@ export type SignerWallet = Readonly<{
   requests?: () => number;
   /** The wallet refuses to connect with `cause`; only where the row tests it. */
   declineConnect?: (cause: unknown) => void;
+  /** Leaves the wallet's connect prompt open until `approve`. */
+  holdConnect?: () => {
+    readonly asked: Promise<void>;
+    readonly approve: () => void;
+  };
   /** The user picks another account in the wallet; returns its address. */
   switchAccount: (() => string) | undefined;
   /** The user disconnects the site in the wallet. */
@@ -242,6 +247,7 @@ export const evmExtension: MakeSignerWallet = Effect.gen(function* () {
     decline: answer.decline,
     requests: answer.requests,
     declineConnect: access.decline,
+    holdConnect: access.hold,
     switchAccount: () => {
       events.emit("accountsChanged", [evmOtherAccount]);
       return evmOtherAccount;
@@ -283,6 +289,7 @@ export const evmWalletConnect: MakeSignerWallet = Effect.sync(() => {
     decline: answer.decline,
     requests: answer.requests,
     declineConnect: approval.decline,
+    holdConnect: approval.hold,
     switchAccount: () => {
       provider.emit("accountsChanged", [evmOtherAccount]);
       return evmOtherAccount;
@@ -593,6 +600,7 @@ export const cosmosExtension: MakeSignerWallet = Effect.gen(function* () {
     decline: answer.decline,
     requests: answer.requests,
     declineConnect: access.decline,
+    holdConnect: access.hold,
     switchAccount: () => {
       address = cosmosOtherAddress;
       page.dispatchEvent(new Event("keplr_keystorechange"));
@@ -784,6 +792,10 @@ export const solanaStandardWallet = ({
         accounts = [];
         access.decline(cause);
       },
+      holdConnect: () => {
+        accounts = [];
+        return access.hold();
+      },
       switchAccount: () => {
         share([solanaOtherAddress]);
         return solanaOtherAddress;
@@ -917,53 +929,72 @@ const tronConnector = (
   );
 };
 
-/** TronLink's TIP-1193 provider, announced as TIP-6963 asks. */
-export const tronLink: MakeSignerWallet = Effect.gen(function* () {
-  const answer = makeAnswer();
-  const access = makeAnswer();
-  const events = makeEvents();
-  const tronWeb = {
-    defaultAddress: { base58: tronAddress as string | false },
-    trx: { sign: () => answer.give(tronSigned) },
-  };
-  const provider = {
-    isTronLink: true,
-    tronWeb,
-    request: () => access.give([tronWeb.defaultAddress.base58]),
-    on: events.on,
-    removeListener: events.off,
-  };
-  yield* injectPage({ tron: provider });
-  window.addEventListener("TIP6963:requestProvider", () => {
-    window.dispatchEvent(
-      Object.assign(new Event("TIP6963:announceProvider"), {
-        detail: { info: { name: "TronLink" }, provider },
-      })
-    );
+/** TronLink's TIP-1193 provider, announced as TIP-6963 asks once `found`. */
+export const tronLinkFound = (found: Promise<void>): MakeSignerWallet =>
+  Effect.gen(function* () {
+    const answer = makeAnswer();
+    const access = makeAnswer();
+    const events = makeEvents();
+    const tronWeb = {
+      defaultAddress: { base58: tronAddress as string | false },
+      trx: { sign: () => answer.give(tronSigned) },
+    };
+    const provider = {
+      isTronLink: true,
+      tronWeb,
+      request: async () => {
+        await access.give(undefined);
+        return [tronWeb.defaultAddress.base58];
+      },
+      on: events.on,
+      removeListener: events.off,
+    };
+    yield* injectPage({ tron: provider });
+    const page = window;
+    page.addEventListener("TIP6963:requestProvider", () => {
+      void found.then(() => {
+        page.dispatchEvent(
+          Object.assign(new Event("TIP6963:announceProvider"), {
+            detail: { info: { name: "TronLink" }, provider },
+          })
+        );
+      });
+    });
+    const select = (address: string | false) => {
+      tronWeb.defaultAddress.base58 = address;
+      events.emit("accountsChanged", address ? [address] : []);
+    };
+    return {
+      ...tronWallet,
+      connector: tronConnector("tronLink"),
+      decline: answer.decline,
+      requests: answer.requests,
+      declineConnect: (cause) => {
+        // The adapter asks only for an account TronLink does not share yet.
+        select(false);
+        access.decline(cause);
+      },
+      holdConnect: () => {
+        select(false);
+        const { approve, asked } = access.hold();
+        return {
+          asked,
+          approve: () => {
+            tronWeb.defaultAddress.base58 = tronAddress;
+            approve();
+          },
+        };
+      },
+      switchAccount: () => {
+        select(tronOtherAddress);
+        return tronOtherAddress;
+      },
+      // Locking TronLink or removing the site.
+      disconnect: () => select(false),
+      listeners: events.count,
+    };
   });
-  const select = (address: string | false) => {
-    tronWeb.defaultAddress.base58 = address;
-    events.emit("accountsChanged", address ? [address] : []);
-  };
-  return {
-    ...tronWallet,
-    connector: tronConnector("tronLink"),
-    decline: answer.decline,
-    requests: answer.requests,
-    declineConnect: (cause) => {
-      // The adapter asks only for an account TronLink does not share yet.
-      select(false);
-      access.decline(cause);
-    },
-    switchAccount: () => {
-      select(tronOtherAddress);
-      return tronOtherAddress;
-    },
-    // Locking TronLink or removing the site.
-    disconnect: () => select(false),
-    listeners: events.count,
-  };
-});
+export const tronLink = tronLinkFound(Promise.resolve());
 
 export const tronBitget: MakeSignerWallet = Effect.gen(function* () {
   const answer = makeAnswer();
@@ -1072,6 +1103,7 @@ const substrateExtension = (id: "talisman" | "subwallet-js") =>
       decline: answer.decline,
       requests: answer.requests,
       declineConnect: access.decline,
+      holdConnect: access.hold,
       switchAccount: () => {
         events.emit("accounts", shared([bob]));
         return bob;

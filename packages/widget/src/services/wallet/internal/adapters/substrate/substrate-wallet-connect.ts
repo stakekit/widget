@@ -78,7 +78,13 @@ export const makeSubstrateWalletConnect = ({
     state.session = undefined;
   };
 
+  let released = false;
   const establish = (session: WalletConnectSession) => {
+    if (released) {
+      return Effect.fail(
+        walletError("substrate-connect", "The Widget Instance has ended")
+      );
+    }
     if (!usable(session)) {
       return Effect.fail(
         walletError(
@@ -145,7 +151,10 @@ export const makeSubstrateWalletConnect = ({
         ? caipAddresses(state.session.accounts, chainId)
         : [];
     },
-    releaseListeners: release,
+    releaseListeners: () => {
+      released = true;
+      release();
+    },
     canRestore: () =>
       runWalletEffect(restoredSession).then(Predicate.isNotUndefined),
     signPayload: (payload: SignerPayloadJSON) => {
