@@ -440,7 +440,12 @@ export const earnReads = ({
   const resolveWith = (answers: Partial<EarnQueryResults>) => {
     const context = {
       reads: { instance, wallet: share, earnEntry: state },
-      model: { previous, now: null, validatorSearch: "" },
+      model: {
+        previous,
+        now: null,
+        validatorSearch: "",
+        validatorsViewMore: false,
+      },
     };
     const current = {
       ...context,

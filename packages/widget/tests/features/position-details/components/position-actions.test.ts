@@ -970,4 +970,55 @@ describe("PositionActions validators under a Validator Policy", () => {
       assert.deepStrictEqual(listed(s), allowed);
     })
   );
+
+  it.effect(
+    "reads a search on past pages holding only validators it can't offer",
+    () =>
+      Effect.gen(function* () {
+        const page = (offset: number) => ({
+          list: null,
+          name: offset,
+          address: null,
+        });
+        const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
+        const nothingFound = Locator.text("No validators found");
+        s.loaded("validators", [{ items: others.slice(2, 5), next: null }])
+          .type(
+            HtmlLocator.role("combobox", {
+              name: "Search for validators by address or name",
+            }),
+            "chainflow"
+          )
+          // The validator the stake leaves, then one the host blocks.
+          .loaded("searchedValidators", [{ items: [jailed], next: page(1) }])
+          .expect(nothingFound)
+          .toBeAbsent()
+          .loadedMore("searchedValidators", {
+            items: [others[1]!],
+            next: page(2),
+          })
+          .expect(nothingFound)
+          .toBeAbsent()
+          .loadedMore("searchedValidators", {
+            items: [others[7]!],
+            next: null,
+          });
+        assert.deepStrictEqual(listed(s), ["validator-7"]);
+      })
+  );
+
+  it.effect("reads the whole list on past a page it can't offer", () =>
+    Effect.gen(function* () {
+      const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
+      s.loaded("validators", [
+        {
+          items: [others[1]!],
+          next: { list: 100, name: null, address: null },
+        },
+      ])
+        .click(button("View all"))
+        .loadedMore("validators", { items: [others[7]!], next: null });
+      assert.deepStrictEqual(listed(s), ["validator-7"]);
+    })
+  );
 });

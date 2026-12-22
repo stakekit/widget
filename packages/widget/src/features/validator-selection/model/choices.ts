@@ -109,6 +109,7 @@ export const listedValidators = <E>(
 const valueOf = <A, E>(result: Result<A, E> | undefined) =>
   result && Option.getOrUndefined(AsyncResult.value(result));
 
+/** The page a list goes on from, and the validators loaded so far. */
 const pageOf = <E, const Key extends string | null>(
   result: Result<ValidatorPages, E> | undefined,
   nextPage: Key
@@ -119,10 +120,28 @@ const pageOf = <E, const Key extends string | null>(
     items: value?.items ?? [],
     hasMore: value?.more._tag === "Available",
     loadingMore: value?.more._tag === "Loading",
-    loading:
-      result !== undefined &&
-      (AsyncResult.isInitial(result) || result.waiting) &&
-      !value?.items.length,
+    waiting:
+      result !== undefined && (AsyncResult.isInitial(result) || result.waiting),
+  };
+};
+
+/**
+ * The choices a picker lists. While the user looks past the first ones (a
+ * search, or "View all"), pages without any to offer are read on until one
+ * has some: `missingPage` is the query to load the next page of now.
+ */
+const choicesOf = <Key extends string | null>(
+  { waiting, ...page }: ReturnType<typeof pageOf<unknown, Key>>,
+  items: ReadonlyArray<EligibleValidator>,
+  { browsing, loading }: Readonly<{ browsing: boolean; loading: boolean }>
+) => {
+  const readsOn = browsing && items.length === 0;
+  return {
+    ...page,
+    items,
+    loading: loading || (readsOn && (page.hasMore || page.loadingMore)),
+    missingPage:
+      readsOn && page.hasMore && !waiting && !loading ? page.nextPage : null,
   };
 };
 
@@ -131,6 +150,7 @@ export const earnValidatorChoices = <E>({
   policy,
   condensed,
   search,
+  viewMore,
   directory,
   searched,
   items,
@@ -139,6 +159,7 @@ export const earnValidatorChoices = <E>({
   policy: ValidatorPolicy | undefined;
   condensed: boolean;
   search: string;
+  viewMore: boolean;
   directory: Result<ValidatorPages, E> | undefined;
   searched: Result<ValidatorPages, E> | undefined;
   items: Validators;
@@ -149,27 +170,53 @@ export const earnValidatorChoices = <E>({
     [];
   if (search.trim()) {
     const page = pageOf(searched, "searchedValidators");
-    return { ...page, items: eligible(page.items) };
+    const found = eligible(page.items);
+    return choicesOf(page, found, {
+      browsing: true,
+      loading: page.waiting && found.length === 0,
+    });
   }
   const page =
     policy?.listing.fromDirectory === "all"
       ? pageOf(directory, "directoryValidators")
       : pageOf(undefined, null);
-  return { ...page, items: eligible(items), loading };
+  return choicesOf(page, eligible(items), { browsing: viewMore, loading });
 };
 
 /** A position has no default to settle. Offer each usable batch as it arrives,
  * keeping named validators ahead of a partially loaded directory. */
-export const positionValidatorChoices = (
-  policy: ValidatorPolicy | undefined,
-  search: string,
-  queries: PositionValidatorQueries
-) => {
-  if (!policy) return { ...pageOf(undefined, null), items: [] };
-  const { eligible, listing } = policy;
+export const positionValidatorChoices = ({
+  policy,
+  excluded,
+  search,
+  viewMore,
+  queries,
+}: Readonly<{
+  policy: ValidatorPolicy | undefined;
+  /** The keys of validators the action can't choose, such as the one it leaves. */
+  excluded: ReadonlyArray<string>;
+  search: string;
+  viewMore: boolean;
+  queries: PositionValidatorQueries;
+}>) => {
+  if (!policy) {
+    return choicesOf(pageOf(undefined, null), [], {
+      browsing: false,
+      loading: false,
+    });
+  }
+  const { listing } = policy;
+  const eligible = (validators: Validators) =>
+    policy
+      .eligible(validators, "preferredFirst")
+      .filter(({ key }) => !excluded.includes(key));
   if (search.trim()) {
     const page = pageOf(queries.searchedValidators, "searchedValidators");
-    return { ...page, items: eligible(page.items, "preferredFirst") };
+    const found = eligible(page.items);
+    return choicesOf(page, found, {
+      browsing: true,
+      loading: page.waiting && found.length === 0,
+    });
   }
   const lookups = queries.namedValidators ?? [];
   const named = inPolicyOrder(listing.named, matches(lookups));
@@ -177,16 +224,16 @@ export const positionValidatorChoices = (
     listing.fromDirectory === "all"
       ? pageOf(queries.validators, "validators")
       : pageOf(undefined, null);
-  const items =
+  const items = eligible(
     listing.fromDirectory === "preferred"
       ? [...(valueOf(queries.policyPreferred) ?? []), ...named]
-      : [...named, ...page.items];
-  return {
-    ...page,
-    items: eligible(items, "preferredFirst"),
+      : [...named, ...page.items]
+  );
+  return choicesOf(page, items, {
+    browsing: viewMore,
     loading:
-      page.loading ||
+      (page.waiting && page.items.length === 0) ||
       (named.length === 0 &&
         lookups.some(({ result }) => AsyncResult.isInitial(result))),
-  };
+  });
 };

@@ -355,9 +355,12 @@ export const EarnPageNoDeps = Html.component({
             ? settled
             : settled.emit(EarnPageEvents.TokensReady());
         const entry = shownEntryState(current);
-        return entry === entryState(current)
-          ? reported
-          : reported.send(EarnEntryKey, changedEarnEntry(entry));
+        const next =
+          entry === entryState(current)
+            ? reported
+            : reported.send(EarnEntryKey, changedEarnEntry(entry));
+        const { missingPage } = validatorSheetOf(current);
+        return missingPage ? next.loadMore(missingPage) : next;
       }
       case "Ticked":
         return $.evolve({ now: message.now });

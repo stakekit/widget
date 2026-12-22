@@ -2,7 +2,7 @@
  * The Earn page for Plays: the real page under its entry's owner, reading
  * what `reads` answers, which a scenario may change while the page is open.
  */
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
@@ -13,6 +13,7 @@ import {
 import { Locator, TestHost } from "effect/ui/testing";
 
 import { WidgetInstanceState } from "../../../../src/app/widget-instance.ts";
+import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
 import type { Token } from "../../../../src/domain/token/token.ts";
 import type { WalletNetwork } from "../../../../src/domain/wallet/network.ts";
@@ -94,12 +95,22 @@ import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 type Read<A> = Effect.Effect<A, ApiReadError>;
 
+type ValidatorPage = Readonly<{
+  items: ReadonlyArray<EarnValidator>;
+  /** Whether another page follows. */
+  more: boolean;
+}>;
+
 /** What the API answers now; a scenario reassigns a field to change it. */
 export type EarnReads = {
   /** The yields of the Earn Catalog. */
   catalog: Read<ReadonlyArray<EarnYield>>;
   /** The wallet's token scan. */
   balances: Read<ReadonlyArray<BalanceInput>>;
+  /** The API's Preferred Validators; none by default. */
+  preferred?: ReadonlyArray<EarnValidator>;
+  /** A page of the validators a search finds; none by default. */
+  search?: (page: number) => Read<ValidatorPage>;
   /** USD prices by token symbol. */
   prices: Readonly<Record<string, number>>;
 };
@@ -198,8 +209,21 @@ const queriesOf = (reads: EarnReads) =>
     YieldPositions.toLayer(answering(walletPositions([]))),
     YieldProviders.toLayer(answering(new Map())),
     ProjectCampaigns.toLayer(answering([])),
-    PreferredValidators.toLayer(answering([])),
-    Validators.toLayer(answering({ items: [], next: null })),
+    PreferredValidators.toLayer(
+      Effect.sync(() => () => Effect.succeed(reads.preferred ?? []))
+    ),
+    Validators.toLayer(
+      Effect.succeed(({ search }, cursor) => {
+        if (search === null || reads.search === undefined) {
+          return Effect.succeed({ items: [], next: null });
+        }
+        const page = Option.getOrNull(cursor)?.name ?? 0;
+        return Effect.map(reads.search(page), ({ items, more }) => ({
+          items,
+          next: more ? { list: null, name: page + 1, address: null } : null,
+        }));
+      })
+    ),
     ValidatorsAtAddresses.toLayer(answering([])),
     WalletCampaignRewards.toLayer(Effect.succeed(() => Effect.never)),
     YieldKycStatus.toLayer(Effect.succeed(() => Effect.never)),
@@ -219,7 +243,7 @@ export const earnPlay = <A, E, R>(
   reads: EarnReads,
   body: (
     world: Readonly<{
-      play: Effect.Success<ReturnType<typeof openPage>>;
+      play: EarnPlay;
       selected: ReadonlyArray<string | number>;
     }>
   ) => Effect.Effect<A, E, R>,
@@ -310,6 +334,8 @@ const openPage = Effect.fn("openPage")(function* (
     {}
   );
 });
+
+export type EarnPlay = Effect.Success<ReturnType<typeof openPage>>;
 
 export const amountInput = Locator.testId("number-input");
 export const amountSection = Locator.testId("stake-token-section");
