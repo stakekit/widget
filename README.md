@@ -69,6 +69,22 @@ Only one `<yield-widget>` per document runs at a time: a second one shows a
 notice and dispatches `yield-error`. Remove the first before adding another.
 The widget does not render on the server; load the definition on the client.
 
+**Server-rendered React.** React sets no properties on a custom element while
+it hydrates server-rendered HTML, so the widget receives no configuration and
+reports that the API key was not received. Render the component that holds
+`<yield-widget>` on the client only (in Next.js, `next/dynamic` with
+`ssr: false`), or also assign `config` through a ref in an effect and load
+the definition after it:
+
+```tsx
+useEffect(() => {
+  if (widget.current) widget.current.config = config;
+  void import("@stakekit/widget/define");
+}, [config]);
+
+return <yield-widget ref={widget} config={config} />;
+```
+
 ## Configuration
 
 For TypeScript, assign a complete `widget.config` or use `satisfies
@@ -555,6 +571,11 @@ Any other value, such as `embed=false`, used to turn it on too and replaced
 the wallet list. If you open the page from Ledger Live with another value, use
 `embed=true`. The README now lists the
 [URL parameters](#url-parameters) the widget reads.
+
+A missing `apiKey` is now reported as not received instead of "invalid value".
+The usual cause is a `<yield-widget>` that React rendered on the server: see
+[Quick start](#quick-start) for rendering it on the client or assigning
+`config` through a ref.
 
 A wallet connected on a network your project doesn't enable now stays visible.
 The header shows its account and an "Unsupported network" control that opens

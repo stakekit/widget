@@ -930,10 +930,30 @@ even within the same task.
 
 ## Server rendering
 
-The widget does not render on the server. A server can emit an empty
-`<yield-widget>` tag (with attributes); it renders in the browser once the
-definition loads. Load the definition on the client only, as the
-[Next.js](#nextjs) example does with `next/dynamic` and `ssr: false`.
+The widget does not render on the server. HTML you write yourself can hold a
+`<yield-widget>` tag with its kebab-case attributes, such as `api-key`; it
+renders in the browser once the definition loads. Load the definition on the
+client only.
+
+React is different: it sets no properties on a custom element while it hydrates
+server-rendered HTML, and the attributes it writes on the server (`apiKey`, not
+`api-key`) are not the widget's. The widget then receives no configuration,
+shows its unavailable notice and dispatches `yield-config-error` saying the API
+key was not received. Either:
+
+- render the component on the client only, as the [Next.js](#nextjs) example
+  does with `next/dynamic` and `ssr: false`; or
+- also assign `config` through a ref in an effect, and load the definition
+  after it, so the widget starts with its configuration:
+
+  ```tsx
+  useEffect(() => {
+    if (widget.current) widget.current.config = config;
+    void import("@stakekit/widget/define");
+  }, [config]);
+
+  return <yield-widget ref={widget} config={config} />;
+  ```
 
 ## Supported browsers
 
