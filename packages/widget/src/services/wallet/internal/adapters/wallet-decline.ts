@@ -1,20 +1,18 @@
-import { Predicate } from "effect";
 import { UserRejectedRequestError } from "viem";
 
 import {
+  isDeclineMessage,
   isWalletRejection,
   someWalletError,
 } from "../../wallet-cancellation.ts";
 
 /**
- * How many wallets word a decline when they send another code or none. Not
- * for every family: xBull words a missing key as a rejected request.
+ * Reads the shared wording of a decline. Not for every family: xBull words a
+ * missing key as a rejected request.
  */
 export const isWordedDecline: Parameters<typeof someWalletError>[1] = ({
   message,
-}) =>
-  Predicate.isString(message) &&
-  /user (?:rejected|rejects|denied)|request rejected/i.test(message);
+}) => message !== undefined && isDeclineMessage(message);
 
 /**
  * Turns the way one wallet family words a decline into EIP-1193's rejection,

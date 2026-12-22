@@ -1,4 +1,4 @@
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { WalletDecodeError } from "../../../wallet-errors.ts";
 import {
@@ -28,7 +28,7 @@ export const asTronRejection = asWalletRejection(
   (error) =>
     isWordedDecline(error) ||
     error.statusCode === refusedOnDevice ||
-    (Predicate.isString(error.message) &&
+    (error.message !== undefined &&
       (declineMessages.has(error.message.replace(/\.+$/, "")) ||
         error.message.includes("(0x6985)")))
 );

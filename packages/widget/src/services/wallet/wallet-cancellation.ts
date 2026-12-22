@@ -1,46 +1,67 @@
-import { Predicate } from "effect";
+import { Effect, Option, Schema, SchemaTransformation } from "effect";
 
-/** What a wallet's error may carry; every field is as the wallet sent it. */
-type WalletErrorFields = Readonly<{
-  code: unknown;
-  message: unknown;
-  name: unknown;
-  statusCode: unknown;
-}>;
+/** A field a wallet may send as anything; one of another type is left out. */
+const tolerant = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) =>
+  Schema.optional(
+    Schema.UndefinedOr(schema).pipe(
+      Schema.catchDecoding(() => Effect.succeedSome(undefined))
+    )
+  );
 
-const field = (error: unknown, key: string): unknown =>
-  Predicate.hasProperty(error, key) ? error[key] : undefined;
+const WalletErrorEnvelope = Schema.Struct({
+  code: tolerant(Schema.Union([Schema.Number, Schema.String])),
+  message: tolerant(Schema.String),
+  name: tolerant(Schema.String),
+  statusCode: tolerant(Schema.Number),
+  /** What the error wraps: most use `cause`, the Solana and Tron adapters `error`. */
+  cause: Schema.optional(Schema.Unknown),
+  error: Schema.optional(Schema.Unknown),
+});
+type WalletErrorFields = Omit<
+  typeof WalletErrorEnvelope.Type,
+  "cause" | "error"
+>;
 
-/**
- * Whether a wallet's error, or one it wraps, matches. Errors wrap others under
- * `cause`; the Solana and Tron wallet adapters' under `error`. Some wallets
- * reject with a bare string, which reads as a message.
- */
+const decodeEnvelope = Schema.decodeUnknownOption(
+  Schema.Union([
+    WalletErrorEnvelope,
+    // Some wallets reject with a bare string, which reads as a message.
+    Schema.String.pipe(
+      Schema.decodeTo(
+        Schema.toType(WalletErrorEnvelope),
+        SchemaTransformation.transform({
+          decode: (message): typeof WalletErrorEnvelope.Type => ({ message }),
+          encode: ({ message = "" }) => message,
+        })
+      )
+    ),
+  ])
+);
+
+/** Whether a wallet's error, or one it wraps, matches. */
 export const someWalletError = (
   cause: unknown,
   matches: (error: WalletErrorFields) => boolean
 ): boolean => {
   const visited = new Set<unknown>();
-  for (
-    let current = cause;
-    current !== undefined && !visited.has(current);
-    current = field(current, "cause") ?? field(current, "error")
-  ) {
+  let current = cause;
+  while (!visited.has(current)) {
     visited.add(current);
-    if (
-      matches({
-        code: field(current, "code"),
-        message: Predicate.isString(current)
-          ? current
-          : field(current, "message"),
-        name: field(current, "name"),
-        statusCode: field(current, "statusCode"),
-      })
-    )
-      return true;
+    const error = Option.getOrUndefined(decodeEnvelope(current));
+    if (!error) return false;
+    if (matches(error)) return true;
+    current = error.cause ?? error.error;
   }
   return false;
 };
+
+/** How many wallets word a decline when they send another code or none. */
+export const isDeclineMessage = (message: string): boolean =>
+  /user (?:rejected|rejects|denied)|request rejected/i.test(message);
+
+/** How wallets and their dialogs word a connect the user closed. */
+export const isClosedConnectMessage = (message: string): boolean =>
+  /connection request reset|(?:modal|user) closed/i.test(message);
 
 /**
  * Whether a wallet's error shows the user declined the request, by the code

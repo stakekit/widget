@@ -8,7 +8,6 @@ import {
   FiberSet,
   Layer,
   Option,
-  Predicate,
   Schema,
   type Scope,
   Semaphore,
@@ -19,7 +18,10 @@ import {
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import { config } from "../../../../shared/config/widget-defaults.ts";
-import { isWalletRejection } from "../../wallet-cancellation.ts";
+import {
+  isClosedConnectMessage,
+  isWalletRejection,
+} from "../../wallet-cancellation.ts";
 import { WalletIntegrationError } from "../../wallet-errors.ts";
 import {
   asWalletRejection,
@@ -262,8 +264,7 @@ const protocolError = (operation: string, cause?: unknown) =>
 const asProtocolRejection = asWalletRejection(
   (error) =>
     isWordedDecline(error) ||
-    (Predicate.isString(error.message) &&
-      /connection request reset/i.test(error.message))
+    (error.message !== undefined && isClosedConnectMessage(error.message))
 );
 
 /** The wallet's own answer to a proposal or request, unlike a client error. */
