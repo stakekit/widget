@@ -72,6 +72,7 @@ import {
   ownerWalletState,
   type TransactionWorkflowKitOptions,
 } from "../../support/transaction-workflow.ts";
+import { walletPositions } from "../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../support/wallet.ts";
 import { enterIntake, owner, stake } from "./fixtures.ts";
 
@@ -245,7 +246,7 @@ const flowQueries = Layer.mergeAll(
     ])
   ),
   TokenPrices.toLayer(answering(new Prices(new Map()))),
-  YieldPositions.toLayer(answering({ items: [] }))
+  YieldPositions.toLayer(answering(walletPositions([])))
 );
 
 /** The memory history a scenario moves through, as the back button would. */

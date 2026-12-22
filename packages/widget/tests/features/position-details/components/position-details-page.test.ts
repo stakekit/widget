@@ -30,6 +30,7 @@ import {
   yieldBalanceFixture,
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import {
   earnPosition,
@@ -79,7 +80,7 @@ describe("Compact position details page", () => {
         s.expect(skeleton)
           .toExist()
           .loaded("opportunity", positionYield)
-          .loaded("positions", { items: [earnPosition()] })
+          .loaded("positions", walletPositions([earnPosition()]))
           .keepPending("prices")
           .expect(skeleton)
           .toBeAbsent()
@@ -104,7 +105,7 @@ describe("Compact position details page", () => {
   it.effect("loads a failed page again", () =>
     Effect.gen(function* () {
       const s = yield* page(CompactPage);
-      s.loaded("positions", { items: [earnPosition()] })
+      s.loaded("positions", walletPositions([earnPosition()]))
         .loadFailed("opportunity", offline)
         .expectExact(PresentYieldError)
         .resolve(PresentYieldError, Component.noop)
@@ -121,9 +122,10 @@ describe("Compact position details page", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* page(CompactPage);
-        s.loaded("opportunity", positionYield).loaded("positions", {
-          items: [],
-        });
+        s.loaded("opportunity", positionYield).loaded(
+          "positions",
+          walletPositions([])
+        );
         assert.include(s.subscriptions, positionLost);
         s.subscription(positionLost, PositionDetailsMessage.LostPosition())
           .expectExact(Router.Replace)
@@ -140,7 +142,7 @@ describe("Compact position details page", () => {
           `position-actions:ethereum:${address.toLowerCase()}`;
         const s = yield* page(CompactPage);
         s.loaded("opportunity", positionYield)
-          .loaded("positions", { items: [earnPosition()] })
+          .loaded("positions", walletPositions([earnPosition()]))
           .keepPending("prices")
           .childEmit(PositionActions, actionsOf(owner.address), {
             _tag: "PressedReveal",
@@ -167,7 +169,7 @@ describe("Compact position details page", () => {
         });
         // The other owner holds the position too: its actions are new ones.
         s.shared(WalletKey, walletShare(other))
-          .loaded("positions", { items: [earnPosition()] })
+          .loaded("positions", walletPositions([earnPosition()]))
           .keepPending("prices")
           .keepPending("rewardsSummary")
           .childEmit(PositionActions, actionsOf(other.address), {
@@ -204,7 +206,7 @@ describe("Dashboard position details page", () => {
         .toBeAbsent()
         .expect(summary)
         .toBeAbsent()
-        .loaded("positions", { items: [earnPosition()] })
+        .loaded("positions", walletPositions([earnPosition()]))
         .keepPending("prices")
         .expect(skeleton)
         .toBeAbsent()
@@ -219,7 +221,9 @@ describe("Dashboard position details page", () => {
 describe("Position details page logic", () => {
   const given = {
     opportunity: positionYield,
-    positions: { items: [earnPosition({ handle: `0x${"01".repeat(32)}` })] },
+    positions: walletPositions([
+      earnPosition({ handle: `0x${"01".repeat(32)}` }),
+    ]),
     handles: new Map(),
     providers: new Map(),
     campaigns: [],
@@ -326,7 +330,7 @@ describe("Position details sections", () => {
     Effect.gen(function* () {
       const s = yield* page(CompactPage);
       s.loaded("opportunity", positionYield)
-        .loaded("positions", { items: [earnPosition()] })
+        .loaded("positions", walletPositions([earnPosition()]))
         .keepPending("prices")
         .expect(
           HtmlLocator.role("heading", { name: positionYield.metadata.name })
@@ -341,7 +345,7 @@ describe("Position details sections", () => {
     Effect.gen(function* () {
       const s = yield* page(CompactPage);
       s.loaded("opportunity", positionYield)
-        .loaded("positions", { items: [earnPosition()] })
+        .loaded("positions", walletPositions([earnPosition()]))
         .keepPending("prices")
         .expect(Locator.testId("yield-facts"))
         .toExist()
@@ -373,7 +377,7 @@ describe("Position details sections", () => {
           .loaded("campaigns", [])
           .keepPending("rewardsSummary")
           .loaded("opportunity", positionYield)
-          .loaded("positions", { items: [validatorPosition] })
+          .loaded("positions", walletPositions([validatorPosition]))
           .keepPending("prices")
           .expect(validators)
           .toHaveText(/Staked via Validator A.*Staked via Validator B/)
@@ -417,7 +421,7 @@ describe("Position details sections", () => {
       });
       const s = yield* page(CompactPage);
       s.loaded("opportunity", campaignYield)
-        .loaded("positions", { items: [earnPosition()] })
+        .loaded("positions", walletPositions([earnPosition()]))
         .keepPending("prices")
         .expect(Locator.testId("reward-rate-breakdown__total"))
         .toHaveText(/Up to 8\.00%/);

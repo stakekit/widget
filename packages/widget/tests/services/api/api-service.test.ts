@@ -187,6 +187,30 @@ describe("application API services", () => {
       })
   );
 
+  it.effect("reads the other positions beside a malformed one", () =>
+    Effect.gen(function* () {
+      const source = makeYieldResourceSource({
+        YieldsControllerGetAggregateBalances: () =>
+          Effect.succeed({
+            errors: [],
+            items: [
+              { yieldId: "ethereum-aave-usdc", balances: null },
+              { yieldId: firstYieldId, balances: [yieldBalanceFixture()] },
+            ],
+          }),
+      } as never);
+
+      const result = yield* source.getPositions({
+        queries: [{ address, network: "ethereum" }],
+      });
+
+      expect(result.items.map(({ yieldId }) => yieldId)).toEqual([
+        firstYieldId,
+      ]);
+      expect(result.uncheckedYieldIds).toEqual(["ethereum-aave-usdc"]);
+    })
+  );
+
   it.effect(
     "reads a provider page with its paging, leaving out an unreadable provider",
     () =>

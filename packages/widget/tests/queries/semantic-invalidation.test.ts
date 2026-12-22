@@ -149,6 +149,7 @@ describe("Semantic invalidation", () => {
               ) ?? "0"
             ),
           ],
+          uncheckedYieldIds: [],
         })
       );
       const calls = (

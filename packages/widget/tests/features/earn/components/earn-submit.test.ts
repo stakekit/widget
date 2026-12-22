@@ -29,6 +29,7 @@ import {
 } from "../../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 const ethStaking = yieldApiYieldFixture({
@@ -67,7 +68,7 @@ const typedEntry = (amount: string) =>
       .shared(MountAnimationKey, { finished: true, revealReady: true })
       .loaded("providers", new Map())
       .loaded("campaigns", [])
-      .loaded("positions", { items: [] })
+      .loaded("positions", walletPositions([]))
       .loaded("balances", tenEth)
       .loaded("tokenOffers", [])
       .loaded("tokenCatalog", [
