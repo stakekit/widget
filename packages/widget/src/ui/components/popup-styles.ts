@@ -12,7 +12,7 @@ import { font, fontSize, lineHeight } from "../tokens/typography.stylex.ts";
 const enteringOrLeaving = ":is([data-starting-style], [data-ending-style])";
 
 /**
- * Shared by popups that open from a control (Select, Menu, Popover, InfoTip):
+ * Shared by popups that open from a control (Select, InfoTip, Tooltip):
  * the raised surface that fades in and out with the kit's starting and ending
  * style attributes, and the highlighted row of a list inside it. A row draws
  * its focus ring inside its edge, where the scrolling list cannot clip it.
@@ -46,7 +46,7 @@ export const popupStyles = stylex.create({
     transitionProperty: "opacity",
     transitionTimingFunction: motion.easing,
   },
-  // A popup that holds text rather than a list: a popover or an info tip.
+  // A popup that holds text rather than a list, such as an info tip.
   panel: {
     padding: space[12],
     gap: space[4],

@@ -130,8 +130,8 @@ const styles = stylex.create({
     fontSize: fontSize.caption,
     fontWeight: fontWeight.medium,
     lineHeight: lineHeight.caption,
-    // As wide as the room inside its boundary allows, so a long hint wraps
-    // rather than shifting past the Widget's edge.
+    // As wide as the room in the viewport allows, so a long hint wraps rather
+    // than running past the viewport's edge.
     maxWidth: `min(var(--available-width), ${overlaySize.tooltipMaxWidth})`,
   },
 });

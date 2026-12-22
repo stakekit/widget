@@ -30,7 +30,7 @@ export const overlaySize = stylex.defineConsts({
 /**
  * How far a popup stands off its anchor: a hint, such as a tooltip or an
  * info tip, clear of the control it explains; a list close under its field.
- * Base UI takes them in pixels, as numbers.
+ * Effect UI's kit takes them in pixels, as numbers.
  */
 export const popupOffset = stylex.defineConsts({
   hint: "8px",

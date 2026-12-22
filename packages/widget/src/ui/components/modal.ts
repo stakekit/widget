@@ -295,8 +295,7 @@ const ModalComponent = Html.component({
     return Drawer(h, {
       // Stepped aside, the dialog stays open, so it keeps its opener, but
       // draws nothing and is not modal, so the surface over it takes focus and
-      // presses, as the old Modal's `suspended` did. Clearing `initialFocus`
-      // as it shows again moves focus back in.
+      // presses. Setting `initialFocus` as it shows again moves focus back in.
       props: {
         id: h.props.id,
         // The kit retains the opener at activation too: a conditional
