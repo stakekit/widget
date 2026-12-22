@@ -478,7 +478,9 @@ Yield and Borrow transactions now end the same way. Cancel or Back returns to
 Review while nothing was sent; in Borrow it used to return to the form. Once a
 transaction was sent, or the host wallet holds it for approval, every way out
 leads to the page the user started from, never to a Review that could send it
-again. An action continued from Activity returns to its details. `yield-track`
+again. Two cases differ: a confidential vault's wrap or approval alone still
+returns to Review, which resumes it instead of sending it again, and leaving an
+action continued from Activity returns to its details. `yield-track`
 reports `Action steps cancelled` each time the user goes back to Review from
 the transaction steps, in Borrow too, so expect more of these events. No host
 changes are needed.
