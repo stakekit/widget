@@ -32,6 +32,7 @@ import { getConfig as getCosmosConfig } from "../adapters/cosmos/config.ts";
 import { getConfig as getEvmConfig } from "../adapters/evm/config.ts";
 import { withConnectDeclines } from "../adapters/evm/decline.ts";
 import { announcedWalletAvailability } from "../adapters/evm/injected-availability.ts";
+import { injectedConnector } from "../adapters/evm/injected-connector.ts";
 import { externalProviderConnector } from "../adapters/external-provider/index.ts";
 import { getConfig as getLedgerLiveConfig } from "../adapters/ledger/config.ts";
 import { getConfig as getSafeConnector } from "../adapters/safe/config.ts";
@@ -225,6 +226,8 @@ export const buildWagmiConfig = (
               runWalletEffect,
             })
           ),
+          // The start fails here, before wagmi sets up any connector.
+          opts.solana ?? Effect.void,
         ] as const,
         { concurrency: "unbounded" }
       );
@@ -469,9 +472,13 @@ export const buildWagmiConfig = (
               ...unseenProviders.map((provider, index) => ({
                 ...wagmiConfig._internal.connectors.setup(
                   withConnectDeclines(
-                    wagmiConfig._internal.connectors.providerDetailToConnector(
-                      provider
-                    )
+                    injectedConnector({
+                      target: {
+                        ...provider.info,
+                        id: provider.info.rdns,
+                        provider: provider.provider,
+                      },
+                    })
                   )
                 ),
                 walletDetails: {

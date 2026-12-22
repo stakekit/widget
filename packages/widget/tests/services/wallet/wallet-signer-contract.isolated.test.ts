@@ -226,8 +226,6 @@ type ContractRow = Readonly<{
   noAccountChange?: string;
   /** Why the wallet reports no disconnect. */
   noDisconnect?: string;
-  /** Why the widget releases nothing of the connector's. */
-  noRelease?: string;
 }>;
 
 /** What wallets send for a decline without the code that names one. */
@@ -272,7 +270,6 @@ const rows: Readonly<Record<string, ContractRow>> = {
       "EIP-1193": { code: 4001, message: "User rejected the request." },
       ...wordedDeclines,
     },
-    noRelease: "the connector and its listeners are wagmi's own",
   },
   "EVM WalletConnect": {
     wallet: wallets.evmWalletConnect,
@@ -635,26 +632,24 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
       }).pipe(Effect.scoped)
   );
 
-  it.live.skipIf(row.noRelease !== undefined)(
-    `releases its listeners with the Widget Instance (${row.noRelease ?? "released"})`,
-    () =>
-      Effect.gen(function* () {
-        const wallet = yield* connected(row.wallet);
-        yield* wallet.unmount;
-        const reported = vi.fn();
-        wallet.connector.emitter.on("change", reported);
-        wallet.connector.emitter.on("disconnect", reported);
+  it.live("releases its listeners with the Widget Instance", () =>
+    Effect.gen(function* () {
+      const wallet = yield* connected(row.wallet);
+      yield* wallet.unmount;
+      const reported = vi.fn();
+      wallet.connector.emitter.on("change", reported);
+      wallet.connector.emitter.on("disconnect", reported);
 
-        wallet.switchAccount?.();
-        wallet.disconnect?.();
+      wallet.switchAccount?.();
+      wallet.disconnect?.();
 
-        expect(reported).not.toHaveBeenCalled();
-        expect(wallet.listeners()).toBe(0);
-      }).pipe(Effect.scoped)
+      expect(reported).not.toHaveBeenCalled();
+      expect(wallet.listeners()).toBe(0);
+    }).pipe(Effect.scoped)
   );
 
-  it.live.skipIf(row.noRelease !== undefined)(
-    `attaches no listener for a connect that outlives the Widget Instance (${row.noRelease ?? "released"})`,
+  it.live(
+    "attaches no listener for a connect that outlives the Widget Instance",
     () =>
       Effect.gen(function* () {
         const wallet = yield* mounted(row.wallet);

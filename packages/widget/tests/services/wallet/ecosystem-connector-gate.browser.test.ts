@@ -27,6 +27,7 @@ import {
 } from "../../../src/services/wallet/internal/runtime/wagmi-config.ts";
 import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import { WalletIntegrationError } from "../../../src/services/wallet/wallet-errors.ts";
+import { makeFakeExtension } from "../../support/fake-extension.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
 import { stubWalletModal } from "../../support/wallet-modal.ts";
@@ -555,6 +556,69 @@ describe("ecosystem connector gate", () => {
       const failure = new Error("The wallet is locked");
       expect(yield* connectAnnounced(failure)).toBe(failure);
     }).pipe(Effect.scoped)
+  );
+
+  it.live("releases an announced wallet with the configuration", () =>
+    Effect.gen(function* () {
+      const extension = makeFakeExtension({ accounts: [] });
+      const rdns = `wallet.${crypto.randomUUID()}`;
+      const announce = () =>
+        window.dispatchEvent(
+          new CustomEvent("eip6963:announceProvider", {
+            detail: {
+              info: {
+                icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>",
+                name: rdns,
+                rdns,
+                uuid: crypto.randomUUID(),
+              },
+              provider: extension.provider,
+            },
+          })
+        );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* buildControllerEffect({
+            disableInjectedProviderDiscovery: false,
+          });
+          announce();
+          yield* Effect.sleep("20 millis");
+          expect(extension.listeners()).toBeGreaterThan(0);
+        })
+      );
+      expect(extension.listeners()).toBe(0);
+
+      // The wallet can answer after the configuration ended.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* buildControllerEffect({
+            disableInjectedProviderDiscovery: false,
+          });
+          announce();
+        })
+      );
+      yield* Effect.sleep("20 millis");
+      expect(extension.listeners()).toBe(0);
+    })
+  );
+
+  it.live("starts no wallet when the Solana wallets cannot load", () =>
+    Effect.gen(function* () {
+      const failure = new WalletIntegrationError({
+        message: "Could not load Solana wallet support",
+        operation: "load-solana",
+      });
+      const walletListFactory = vi.fn(() => []);
+
+      const error = yield* buildController({
+        solana: Effect.fail(failure),
+        walletListFactory,
+      }).pipe(Effect.flip);
+
+      expect(error).toBe(failure);
+      expect(walletListFactory).not.toHaveBeenCalled();
+    })
   );
 
   it.live("adds each provider once from cumulative MIPD announcements", () =>
