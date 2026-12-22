@@ -125,6 +125,38 @@ describe("HostConfigurationStore", () => {
     expect(store.flush()).toMatchObject({ configuration: { language: "fr" } });
   });
 
+  it.each(["write", "update"] as const)(
+    "keeps a valid %s of the value an invalid patch wrote before it",
+    (kind) => {
+      const store = new HostConfigurationStore(() => connect);
+      const other = { ...provider, currentAddress: "0xdef" };
+      store.writeFields("config", {
+        apiKey: "key",
+        language: "en",
+        externalProviders: provider,
+      });
+      store.flush();
+
+      store.writeFields("update", { language: "de", externalProviders: other });
+      if (kind === "write") store.write("externalProviders", other);
+      else store.writeFields("update", { externalProviders: other });
+      expect(store.flush()).toMatchObject({ _tag: "Rejected" });
+      expect(store.snapshot()).toEqual({
+        apiKey: "key",
+        language: "en",
+        externalProviders: other,
+      });
+
+      store.write("language", "fr");
+      expect(store.flush()).toMatchObject({
+        configuration: {
+          language: "fr",
+          externalProviders: { currentAddress: "0xdef" },
+        },
+      });
+    }
+  );
+
   it("remembers a patch that only the rest of the configuration makes invalid", () => {
     const store = new HostConfigurationStore(() => connect);
     store.writeFields("config", {

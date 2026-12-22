@@ -326,8 +326,8 @@ type HostConfigurationFlush =
       issues: ReadonlyArray<ConfigurationIssue>;
     }>;
 
-/** An `update()`, with the fields it was applied to. */
-type WrittenPatch = Readonly<{ patch: HostInput; previous: HostInput }>;
+/** One write: a property's or attribute's, or an `update()` patch. */
+type Write = Readonly<{ fields: HostInput; patch: boolean }>;
 
 /**
  * Whether a patch is invalid whatever it is applied to: a value that does not
@@ -344,10 +344,11 @@ const isInvalidAlone = (patch: HostInput) =>
  * history.
  */
 export class HostConfigurationStore {
-  #requested: RequestedFields = {};
+  #requested: HostInput = {};
   #invalidWrite: ConfigurationIssue | undefined;
-  /** The patches since the last flush. */
-  #patches: Array<WrittenPatch> = [];
+  /** The request before the batch's first patch, and the writes from it on. */
+  #beforeWrites: HostInput = {};
+  #writes: Array<Write> = [];
   #connect: ConnectContext | undefined;
   #mounted: MountedConfiguration | undefined;
   readonly #reported = new Set<string>();
@@ -368,7 +369,15 @@ export class HostConfigurationStore {
   }
 
   write(field: HostConfigurationField, value: unknown): void {
-    this.#requested[field] = value;
+    this.#apply({ fields: { [field]: value }, patch: false });
+  }
+
+  #apply(write: Write): void {
+    if (write.patch || this.#writes.length > 0) {
+      if (this.#writes.length === 0) this.#beforeWrites = this.#requested;
+      this.#writes.push(write);
+    }
+    this.#requested = { ...this.#requested, ...write.fields };
   }
 
   /** An object or patch that is invalid as a write leaves nothing behind. */
@@ -385,9 +394,9 @@ export class HostConfigurationStore {
     );
     const written: HostInput = Struct.pick(value, fields);
     if (source === "config") {
-      this.#requested = { ...written };
+      this.#requested = written;
       this.#invalidWrite = undefined;
-      this.#patches = [];
+      this.#writes = [];
       return;
     }
     const fixed = fields.find((field) => fixedFields.has(field));
@@ -398,26 +407,23 @@ export class HostConfigurationStore {
       };
       return;
     }
-    this.#patches.push({ patch: written, previous: this.#requested });
-    this.#requested = { ...this.#requested, ...written };
+    this.#apply({ fields: written, patch: true });
   }
 
   /**
    * Keeps a rejected request for the next write to complete, but for what can
-   * never apply: a patch invalid by itself, unless written over since, and
-   * adding or removing the host wallet.
+   * never apply: a patch invalid by itself, and adding or removing the host
+   * wallet.
    */
-  #keepRejected(patches: ReadonlyArray<WrittenPatch>): void {
-    for (const { patch, previous } of patches.toReversed()) {
-      if (!isInvalidAlone(patch)) continue;
-      for (const field of hostConfigurationFields) {
-        if (
-          Object.hasOwn(patch, field) &&
-          this.#requested[field] === patch[field]
-        ) {
-          this.#requested[field] = previous[field];
-        }
-      }
+  #keepRejected(writes: ReadonlyArray<Write>): void {
+    const kept = writes.filter(
+      ({ fields, patch }) => !patch || !isInvalidAlone(fields)
+    );
+    if (kept.length < writes.length) {
+      this.#requested = kept.reduce<HostInput>(
+        (requested, { fields }) => ({ ...requested, ...fields }),
+        this.#beforeWrites
+      );
     }
     if (this.#mounted) {
       const { externalProviders } = this.#mounted.host;
@@ -425,7 +431,7 @@ export class HostConfigurationStore {
         (this.#requested.externalProviders === undefined) !==
         (externalProviders === undefined)
       ) {
-        this.#requested.externalProviders = externalProviders;
+        this.#requested = { ...this.#requested, externalProviders };
       }
     }
   }
@@ -437,10 +443,10 @@ export class HostConfigurationStore {
       ? { _tag: "Rejected" as const, issues: [this.#invalidWrite] }
       : checkHostConfiguration(this.#requested, this.#mounted, this.#connect);
     this.#invalidWrite = undefined;
-    const patches = this.#patches;
-    this.#patches = [];
+    const writes = this.#writes;
+    this.#writes = [];
     if (check._tag === "Rejected") {
-      this.#keepRejected(patches);
+      this.#keepRejected(writes);
       return {
         _tag: "Rejected",
         initial: this.#mounted === undefined,
@@ -451,8 +457,10 @@ export class HostConfigurationStore {
     const { host, configuration, initParams, errors, warnings } = check;
     // Ignored fields still read back as requested. Provider presence is the
     // exception: restore the latest accepted wallet, not the initial one.
-    if (errors.length > 0)
-      this.#requested.externalProviders = host.externalProviders;
+    if (errors.length > 0) {
+      const { externalProviders } = host;
+      this.#requested = { ...this.#requested, externalProviders };
+    }
     this.#mounted = {
       host,
       configuration: this.#mounted?.configuration ?? configuration,
