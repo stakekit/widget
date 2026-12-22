@@ -489,7 +489,10 @@ const resolveCategoryStage = (
         own?.offers ?? loading()
       )
     : null;
-  const resolve = (observations: Partial<EarnViewObservations>) =>
+  const resolve = (
+    observations: Partial<EarnViewObservations>,
+    from: EarnEntryValues = values
+  ) =>
     resolveEarnView({
       entry,
       observations: {
@@ -504,7 +507,7 @@ const resolveCategoryStage = (
         ...observations,
       },
       shownDirectory,
-      values,
+      values: from,
     });
   return { choice, initial, network, resolve, view: resolve({}) };
 };
@@ -535,9 +538,6 @@ export const evaluateSelection = (
     resolve,
     view: categoryView,
   } = resolveCategoryStage(inputs, shownDirectory);
-  /** What later stages resolve from once `view` found the choice gone. */
-  const remaining = (view: EarnSelectionView) =>
-    view.choiceLeft ? nothingChosen : values;
   const tokenCatalog =
     categoryView.blockingFailure ||
     categoryView.loading.categories ||
@@ -588,8 +588,27 @@ export const evaluateSelection = (
         : { yieldCatalog: directory };
     const { tokens } = selected;
     const view = resolve({ ...tokens, ...yields });
+    // Once this view finds the choice gone, no later one may take it up again:
+    // another token's directory says nothing about it. The category stays, as
+    // the tokens here are its own.
+    const remaining: EarnEntryValues = view.choiceLeft
+      ? {
+          ...nothingChosen,
+          chosen: {
+            category: view.selection.category,
+            tokenKey: null,
+            yieldId: null,
+          },
+        }
+      : values;
+    const resolveNext = (
+      observations: Partial<EarnViewObservations>
+    ): EarnSelectionView => ({
+      ...resolve(observations, remaining),
+      choiceLeft: view.choiceLeft,
+    });
     const reachable = reachableDefaultRead({
-      chosen: remaining(view).chosen,
+      chosen: remaining.chosen,
       entry,
       directory,
       positions: initial.positions,
@@ -597,6 +616,8 @@ export const evaluateSelection = (
     });
     return {
       view,
+      remaining,
+      resolveNext,
       tokens,
       yields,
       reachable,
@@ -607,7 +628,7 @@ export const evaluateSelection = (
   const destination = lazy(() => {
     const source = catalog();
     if (!source) return null;
-    const { reachable, tokens, directory } = source;
+    const { reachable, resolveNext, tokens, directory } = source;
     if (reachable._tag === "none")
       return {
         view: source.view,
@@ -618,7 +639,7 @@ export const evaluateSelection = (
       reachable._tag === "read"
         ? observed.reachableYields
         : loading<ReadonlyArray<EarnYieldWithProvider>>();
-    const view = resolve({ ...tokens, reachableDefaultYields });
+    const view = resolveNext({ ...tokens, reachableDefaultYields });
     const read = view.selection.token && tokenYieldsRead(view.selection.token);
     const moved =
       read &&
@@ -637,22 +658,26 @@ export const evaluateSelection = (
       ? { yieldCatalog: observed.movedTokenYields }
       : source.yields;
     const inputs = { ...source.tokens, ...yields, reachableDefaultYields };
-    const view = reachableDefaultYields ? resolve(inputs) : source.view;
+    const view = reachableDefaultYields
+      ? source.resolveNext(inputs)
+      : source.view;
     const selected = view.selection.yield;
     const validators =
       selected && isYieldValidatorSelectionRequired(selected)
         ? validatorListing(selected, observed.validatorsConfig)
         : undefined;
-    return { view, inputs, validators };
+    return {
+      view,
+      inputs,
+      validators,
+      entered: source.remaining.entered,
+      resolveNext: source.resolveNext,
+    };
   });
   const listed = lazy(() => {
     const source = opportunity();
     return source?.validators
-      ? validatorList(
-          source.validators,
-          observed,
-          remaining(source.view).entered
-        )
+      ? validatorList(source.validators, observed, source.entered)
       : null;
   });
   const finalView = lazy(() => {
@@ -664,7 +689,10 @@ export const evaluateSelection = (
       );
     const list = listed();
     const view = list
-      ? resolve({ ...selected.inputs, validators: list.observation })
+      ? selected.resolveNext({
+          ...selected.inputs,
+          validators: list.observation,
+        })
       : selected.view;
     return bindValidatorsKey(view, selected.validators);
   });

@@ -567,6 +567,48 @@ describe("Earn selection", () => {
       });
 
       it.each([
+        { layout: "compact" as const, name: "a flat Earn" },
+        { layout: "dashboard" as const, name: "a Yield Category" },
+      ])(
+        "never shows the amount on the token that replaces it, in $name",
+        ({ layout }) => {
+          const catalog = catalogOf([firstYield, secondYield]);
+          const both = {
+            ...rich,
+            catalog,
+            categoryCatalogs: { defi: catalog, stake: [], rwa: [] },
+          };
+          const earn = earnReads({
+            host: { layout, yieldCategoryOrder: ["defi", "stake", "rwa"] },
+            href: linkToUsdc,
+          });
+          earn.resolve(both);
+          earn.change((entry, onScreen) => setAmount(entry, onScreen, "100"));
+          earn.resolve(both);
+
+          // USDC's directory is empty; ETH's own one still loads.
+          const dropped = earn.resolve({
+            ...both,
+            yields: (ids) => {
+              if (ids.includes(secondYield.id)) return [firstYield];
+              return loading<ReadonlyArray<EarnYield>>();
+            },
+          });
+          const settled = earn.resolve({ ...both, yields: [firstYield] });
+
+          for (const view of [...dropped.views, ...settled.views]) {
+            expect(view.form).toMatchObject({
+              amountTouched: false,
+              stakeAmount: "",
+            });
+            expect(shownEntry(view).submission._tag).not.toBe("StartYieldFlow");
+          }
+          expect(dropped.view.selection.token?.token.symbol).toBe("ETH");
+          expect(shown(settled.view)).toEqual(startedOver);
+        }
+      );
+
+      it.each([
         {
           name: "loads again",
           read: AsyncResult.success(without.catalog, { waiting: true }),
