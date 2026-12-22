@@ -208,18 +208,86 @@ const isDebtChange = (change: RiskChange): change is DebtChange =>
 const isCollateralChange = (change: RiskChange): change is CollateralChange =>
   !isDebtChange(change);
 
-/** The debt once it is borrowed to and repaid, at `price` in the debt's unit. */
-const debtAfter = (
+/** The reported total once `debt` is left, clear of its rounding when none is. */
+const totalDebtAfter = (
+  reportedUsd: BigNumber,
   debt: BigNumber,
-  changes: ReadonlyArray<RiskChange>,
-  price: (marketId: MarketId) => BigNumber
+  changeUsd: BigNumber
 ) =>
-  changes.filter(isDebtChange).reduce((owed, { amount, marketId, type }) => {
-    const value = amount.multipliedBy(price(marketId));
-    return type === "borrow"
-      ? owed.plus(value)
-      : BigNumber.maximum(owed.minus(value), 0);
-  }, debt);
+  debt.isZero()
+    ? exactZero()
+    : BigNumber.maximum(reportedUsd.plus(changeUsd), 0);
+
+/** What a pooled account owes in one market. */
+type ReserveDebt = {
+  readonly amount: BigNumber;
+  readonly marketId: MarketId;
+  /** Null without any price. */
+  readonly valueUsd: BigNumber | null;
+};
+
+/**
+ * What a pooled account owes after its debt changes; null when it can't be
+ * valued. A repayment takes its share out of what that market is owed: at the
+ * catalog's price, rounded to the cent, repaying everything would leave some.
+ */
+const pooledDebtAfter = ({
+  changes,
+  debtUsd,
+  loanPrices,
+  reserveDebts,
+}: {
+  readonly changes: ReadonlyArray<DebtChange>;
+  readonly debtUsd: BigNumber;
+  readonly loanPrices: ReadonlyMap<MarketId, BigNumber>;
+  readonly reserveDebts: ReadonlyArray<ReserveDebt>;
+}): BigNumber | null => {
+  const amountIn = (marketId: MarketId, type: DebtChange["type"]) =>
+    sumExact(
+      changes
+        .filter(
+          (change) => change.marketId === marketId && change.type === type
+        )
+        .map(({ amount }) => amount)
+    );
+  const remaining = reserveDebts.map((reserve) => {
+    const repaid = amountIn(reserve.marketId, "repay").dividedBy(
+      reserve.amount
+    );
+    return {
+      ...reserve,
+      share: BigNumber.maximum(repaid.negated().plus(1), 0),
+    };
+  });
+  const existingAfter = () => {
+    if (remaining.every(({ share }) => share.eq(1))) return debtUsd;
+    if (remaining.every(({ share }) => share.isZero())) return exactZero();
+    if (remaining.some(({ valueUsd }) => valueUsd === null)) return null;
+    const valueOf = ({ valueUsd }: ReserveDebt) => valueUsd ?? exactZero();
+    return debtUsd
+      .multipliedBy(
+        sumExact(
+          remaining.map((reserve) =>
+            valueOf(reserve).multipliedBy(reserve.share)
+          )
+        )
+      )
+      .dividedBy(sumExact(remaining.map(valueOf)));
+  };
+  const existing = existingAfter();
+  const borrows = changes.filter(({ type }) => type === "borrow");
+  if (borrows.some(({ marketId }) => !loanPrices.get(marketId)?.gt(0))) {
+    return null;
+  }
+  return (
+    existing &&
+    borrows.reduce(
+      (owed, { amount, marketId }) =>
+        owed.plus(amount.multipliedBy(loanPrices.get(marketId) ?? 0)),
+      existing
+    )
+  );
+};
 
 /** What a change does to one collateral. */
 type CollateralMove = {
@@ -292,6 +360,7 @@ const projectAtDisplayPrices = (
     isEstimate,
     loanPrices,
     reportedDebtUsd,
+    reserveDebts,
   }: {
     readonly account: DisplayAccount;
     readonly definitions: CollateralDefinitions;
@@ -300,6 +369,7 @@ const projectAtDisplayPrices = (
     readonly loanPrices: ReadonlyMap<MarketId, BigNumber>;
     /** The debt the API reports, without the dust it rounds to nothing. */
     readonly reportedDebtUsd: BigNumber;
+    readonly reserveDebts: ReadonlyArray<ReserveDebt>;
   },
   changes: ReadonlyArray<RiskChange>
 ): Projection | null => {
@@ -315,14 +385,13 @@ const projectAtDisplayPrices = (
     liquidationCapacity: capacity,
   };
 
-  const isUnpriced = ({ marketId }: DebtChange) =>
-    !loanPrices.get(marketId)?.gt(0);
-  if (changes.filter(isDebtChange).some(isUnpriced)) return null;
-  const debt = debtAfter(
+  const debt = pooledDebtAfter({
+    changes: changes.filter(isDebtChange),
     debtUsd,
-    changes,
-    (marketId) => loanPrices.get(marketId) ?? exactZero()
-  );
+    loanPrices,
+    reserveDebts,
+  });
+  if (debt === null) return null;
   const valued = changes
     .filter(isCollateralChange)
     .map((change) => collateralMoveOf(change, definitions, holdings));
@@ -406,7 +475,7 @@ const projectAtDisplayPrices = (
           limitsMatchHoldings({ ...account, holdings }))),
     totals: {
       collateralUsd: after.collateral,
-      debtUsd: BigNumber.maximum(reportedDebtUsd.plus(debt.minus(debtUsd)), 0),
+      debtUsd: totalDebtAfter(reportedDebtUsd, debt, debt.minus(debtUsd)),
     },
   };
 };
@@ -432,6 +501,19 @@ export const makeAccountRiskPosition = ({
     maxLtv: snapshot?.maxLtv ?? exactZero(),
   };
   const reportedDebtUsd = snapshot?.totalBorrowedUsd ?? exactZero();
+  const reserveDebts = (snapshot?.debtBalances ?? [])
+    .filter(({ balance }) => balance.gt(0))
+    .map((debtBalance): ReserveDebt => {
+      const valueUsd = getDebtUsd({
+        debtBalance,
+        loanTokenPriceUsd: loanPrices.get(debtBalance.marketId) ?? exactZero(),
+      });
+      return {
+        amount: debtBalance.balance,
+        marketId: debtBalance.marketId,
+        valueUsd: valueUsd.gt(0) ? valueUsd : null,
+      };
+    });
   const holdings = getHoldings({
     definitions,
     supplyBalances: snapshot?.supplyBalances ?? [],
@@ -455,6 +537,7 @@ export const makeAccountRiskPosition = ({
           isEstimate: false,
           loanPrices,
           reportedDebtUsd,
+          reserveDebts,
         },
         changes
       ),
@@ -538,7 +621,15 @@ const projectFromAnchor = (
   if (collateralChanges.some(({ tokenId }) => tokenId !== holding?.tokenId)) {
     return null;
   }
-  const debt = debtAfter(anchor.debt, changes, () => exactDecimal(1));
+  const debt = changes
+    .filter(isDebtChange)
+    .reduce(
+      (owed, change) =>
+        change.type === "borrow"
+          ? owed.plus(change.amount)
+          : BigNumber.maximum(owed.minus(change.amount), 0),
+      anchor.debt
+    );
   const held = holding?.amount ?? exactZero();
   // An isolated market has no collateral switch, so its collateral only
   // comes in or goes out.
@@ -565,11 +656,10 @@ const projectFromAnchor = (
     ? totals.collateralUsd.plus(amount.minus(held).multipliedBy(priceUsd))
     : null;
   const debtUsd = market.loanTokenPriceUsd.gt(0)
-    ? BigNumber.maximum(
-        totals.debtUsd.plus(
-          debt.minus(anchor.debt).multipliedBy(market.loanTokenPriceUsd)
-        ),
-        0
+    ? totalDebtAfter(
+        totals.debtUsd,
+        debt,
+        debt.minus(anchor.debt).multipliedBy(market.loanTokenPriceUsd)
       )
     : null;
 
@@ -659,6 +749,7 @@ export const makeMarketRiskPosition = ({
         isEstimate: true,
         loanPrices: getLoanPrices([market]),
         reportedDebtUsd: exactZero(),
+        reserveDebts: [],
       },
       changes
     );
