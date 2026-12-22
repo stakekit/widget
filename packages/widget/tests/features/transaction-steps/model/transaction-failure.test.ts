@@ -130,8 +130,16 @@ describe("Transaction failure copy", () => {
       "The transaction was dropped by the network. Try again to send it.",
     ],
     [
-      executionFailures.submission(),
+      executionFailures.submission("NotSent"),
       "The transaction couldn't be sent. Try again.",
+    ],
+    [
+      executionFailures.submission("Unknown"),
+      "We don't know yet whether the transaction went through. Try again to check.",
+    ],
+    [
+      executionFailures.submission("Ended"),
+      "The transaction failed and can't be sent again. Go back and start again.",
     ],
     [
       executionFailures.advance(),
@@ -143,6 +151,17 @@ describe("Transaction failure copy", () => {
       detail: null,
       message,
     });
+  });
+});
+
+describe("A transaction the API ended", () => {
+  it("shows the API's reason under the message", () => {
+    expect(
+      describeTransactionFailure(
+        t,
+        executionFailures.submission("Ended", "out of gas")
+      )?.detail
+    ).toBe("out of gas");
   });
 });
 

@@ -1497,6 +1497,8 @@
       "unsignable": "This transaction can't be signed. Go back and try again.",
       "prepare_failed": "This transaction couldn't be prepared. Try again.",
       "not_sent": "The transaction couldn't be sent. Try again.",
+      "outcome_unknown": "We don't know yet whether the transaction went through. Try again to check.",
+      "submission_ended": "The transaction failed and can't be sent again. Go back and start again.",
       "failed": "The transaction failed. Try again.",
       "failed_on_chain": "The transaction failed on chain: {{reason}}.",
       "unconfirmed": "We couldn't confirm the transaction. Try again to check its status.",

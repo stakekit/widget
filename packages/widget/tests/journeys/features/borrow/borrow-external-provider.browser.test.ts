@@ -344,9 +344,12 @@ describe("Borrow with an external provider", () => {
     await app.getByRole("button", { name: "Try again" }).click();
     await expect
       .element(
-        app.getByText("The transaction couldn't be sent. Try again.", {
-          exact: false,
-        })
+        app.getByText(
+          "We don't know yet whether the transaction went through.",
+          {
+            exact: false,
+          }
+        )
       )
       .toBeInTheDocument();
     expect(api.submitted.has(withdrawTransaction.id)).toBe(false);

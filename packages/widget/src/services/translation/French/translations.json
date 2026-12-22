@@ -960,6 +960,8 @@
       "unsignable": "Cette transaction ne peut pas être signée. Revenez en arrière et réessayez.",
       "prepare_failed": "Cette transaction n'a pas pu être préparée. Réessayez.",
       "not_sent": "La transaction n'a pas pu être envoyée. Réessayez.",
+      "outcome_unknown": "Nous ne savons pas encore si la transaction est passée. Réessayez pour vérifier.",
+      "submission_ended": "La transaction a échoué et ne peut pas être renvoyée. Revenez en arrière et recommencez.",
       "failed": "La transaction a échoué. Réessayez.",
       "failed_on_chain": "La transaction a échoué sur la blockchain : {{reason}}.",
       "unconfirmed": "Nous n'avons pas pu confirmer la transaction. Réessayez pour vérifier son statut.",

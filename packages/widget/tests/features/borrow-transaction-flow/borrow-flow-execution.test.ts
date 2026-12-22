@@ -331,7 +331,9 @@ describe("Borrow flow", () => {
           yield* play.click(confirm);
           yield* play
             .expect(
-              Locator.text("The transaction couldn't be sent. Try again.")
+              Locator.text(
+                "We don't know yet whether the transaction went through. Try again to check."
+              )
             )
             .toHaveCount(1);
           // Sent, it can no longer be cancelled: the footer offers Leave.

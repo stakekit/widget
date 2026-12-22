@@ -26,7 +26,16 @@ export const projectTransactionFailure = (
     case "TransactionAdvanceError":
       return { _tag: "AdvanceFailed" };
     case "TransactionSubmissionError":
-      return error.external ? { _tag: "NotRegistered" } : { _tag: "NotSent" };
+      switch (error.outcome) {
+        case "NotRegistered":
+          return { _tag: "NotRegistered" };
+        case "NotSent":
+          return { _tag: "NotSent" };
+        case "Unknown":
+          return { _tag: "OutcomeUnknown" };
+        case "Ended":
+          return { _tag: "SubmissionEnded", reason: error.reason };
+      }
     case "TransactionExternalRequestError":
       return { _tag: "ExternalRequestEnded", outcome: error.outcome };
     case "TransactionConfirmationError":
@@ -116,7 +125,7 @@ type Transaction = TransactionExecution["transactions"][number];
 
 /**
  * What a transaction's state shows of it. It counts as sent while it is being
- * submitted and once a host accepted it, unless the host `ended` it: neither
+ * submitted or may have been, and once a host accepted it, unless the host `ended` it: neither
  * can be cancelled here.
  */
 const projectState = (
@@ -156,6 +165,7 @@ const projectState = (
 const projectTransaction = (
   transaction: TransactionWorkflowTransaction,
   phases: TransactionPhaseProgress,
+  sending: boolean,
   ended: boolean
 ): Transaction => {
   const { source } = transaction;
@@ -172,7 +182,7 @@ const projectTransaction = (
       type,
       done: isTransactionDone(transaction),
       phases,
-      ...projectState(transaction, phases.broadcast === "active", ended),
+      ...projectState(transaction, sending, ended),
     }) as const;
   switch (source._tag) {
     case "Borrow":
@@ -210,15 +220,19 @@ export const projectTransactionExecution = (
   const { phase, phases } = stages[state._tag];
   const current = getCurrentTransactionWorkflowTransaction(context);
   const currentId = current?.source.transaction.id;
+  const sending =
+    state._tag === "Submitting" ||
+    (state._tag === "SubmissionFailed" && state.error.outcome === "Unknown");
   const transactions: Array<Transaction> = [];
   for (const batch of context.batches) {
     for (const transaction of batch.transactions) {
-      const pending =
-        currentId === transaction.source.transaction.id ? phases : idle;
+      const isCurrent = currentId === transaction.source.transaction.id;
+      const pending = isCurrent ? phases : idle;
       transactions.push(
         projectTransaction(
           transaction,
           isTransactionDone(transaction) ? done : pending,
+          isCurrent && sending,
           state._tag === "ExternalEnded"
         )
       );

@@ -50,12 +50,16 @@ export const makeBorrowOperations = (
   });
 
   const getAction = Effect.fn("BorrowOperations.getAction")(function* (
-    actionId: BorrowActionId
+    actionId: BorrowActionId,
+    options?: { readonly background: boolean }
   ) {
     const client = yield* requireTransport();
-    const response = yield* client.read
+    const read = client.read
       .ActionsControllerGetActionV1(actionId, undefined)
-      .pipe(withApiRequestError("borrow-action-status"), presentRequestError);
+      .pipe(withApiRequestError("borrow-action-status"));
+    const response = yield* options?.background
+      ? read
+      : presentRequestError(read);
 
     if (!response) return null;
 

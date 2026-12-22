@@ -34,6 +34,10 @@ type ExecutionFailure =
     }
   | { readonly _tag: "WalletFailed"; readonly detail: string | null }
   | { readonly _tag: "NotSent" }
+  /** It was submitted, but nobody could say yet whether it went through. */
+  | { readonly _tag: "OutcomeUnknown" }
+  /** The API ended the transaction, with why when it says. */
+  | { readonly _tag: "SubmissionEnded"; readonly reason: string | null }
   /** The host accepted the request, but Yield has not recorded it yet. */
   | { readonly _tag: "NotRegistered" }
   /** The host ended the request without broadcasting it: the action ended. */
