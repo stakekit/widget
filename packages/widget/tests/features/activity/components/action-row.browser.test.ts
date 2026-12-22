@@ -5,14 +5,16 @@
  * package's `activity-action-list-item-layout.browser.test.tsx`.
  */
 import { describe, expect, it } from "@effect/vitest";
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 
+import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { ActionRow } from "../../../../src/features/activity/components/action-row.ts";
 import type { YieldActivityItem } from "../../../../src/features/activity/model/activity-action.ts";
 import { Box } from "../../../../src/ui/index.ts";
 import {
   yieldApiActionFixture,
   yieldApiProviderFixture,
+  yieldApiValidatorFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
@@ -96,8 +98,8 @@ const rows = {
 /** Rows as Activity's list draws them, in a size container `width` wide. */
 const mountRows = (
   width: number,
-  shown: ReadonlyArray<keyof typeof rows> = Object.keys(rows) as never,
-  selected: keyof typeof rows | null = null
+  shown: ReadonlyArray<YieldActivityItem> = Object.values(rows),
+  selected: YieldActivityItem | null = null
 ) =>
   Effect.gen(function* () {
     const { configuration, translator } = yield* instanceShare();
@@ -105,14 +107,14 @@ const mountRows = (
       Box(h)
         .attr("style", `container-type:inline-size;width:${width}px`)
         .children(
-          ...shown.map((name) =>
+          ...shown.map((action) =>
             ActionRow(h, {
-              action: rows[name],
+              action,
               configuration,
               externalProgress: new Map(),
               locale: "en-US",
               presentationTime: { now, timeZone: DateTime.zoneMakeLocal() },
-              selected: name === selected,
+              selected: action === selected,
               t: translator.t,
               onPress: {} as never,
             })
@@ -203,9 +205,27 @@ describe("Activity rows", () => {
       })
   );
 
+  it.effect.each([
+    [["A"], "via A"],
+    [["A", "B"], "via A + 1 more"],
+    [["A", "B", "C"], "via A + 2 more"],
+  ] as const)("counts the validators it doesn't name, of %j", ([names, line]) =>
+    Effect.gen(function* () {
+      const root = yield* mountRows(400, [
+        {
+          ...rows.completed,
+          validatorsData: names.map((name) =>
+            Schema.decodeSync(EarnValidator)(yieldApiValidatorFixture({ name }))
+          ),
+        },
+      ]);
+      expect(exactText(root, line).checkVisibility()).toBe(true);
+    })
+  );
+
   it.effect("marks the selected feed item", () =>
     Effect.gen(function* () {
-      const root = yield* mountRows(400, ["completed"], "completed");
+      const root = yield* mountRows(400, [rows.completed], rows.completed);
       const selected = root.querySelector<HTMLElement>(
         '[data-testid="activity-list-item-selected"]'
       );

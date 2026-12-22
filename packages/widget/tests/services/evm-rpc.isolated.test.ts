@@ -238,6 +238,29 @@ describe("EvmRpc", () => {
     )
   );
 
+  it.effect("stops polling for a receipt once nobody waits for it", () =>
+    provideEvmRpc(
+      Effect.gen(function* () {
+        const signals: Array<AbortSignal | undefined> = [];
+        rpc.waitForTransactionReceipt.mockImplementationOnce(
+          (_client: unknown, options: { readonly signal?: AbortSignal }) => {
+            signals.push(options.signal);
+            return new Promise(() => {});
+          }
+        );
+        const rpcService = yield* EvmRpc;
+        const waiting = yield* Effect.forkChild(
+          rpcService.awaitOutcome(sentTransaction)
+        );
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        expect(signals.map((signal) => signal?.aborted)).toEqual([false]);
+
+        yield* Fiber.interrupt(waiting);
+        expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
+      })
+    )
+  );
+
   it.effect("reports a reverted receipt", () =>
     provideEvmRpc(
       Effect.gen(function* () {

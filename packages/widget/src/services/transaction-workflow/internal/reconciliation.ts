@@ -80,6 +80,8 @@ const settleSubmission = (
  * transaction confirmed next if it was sent, awaited if a host holds it,
  * submitted if the API never got it, or signed again if the API `refused` its
  * payload and can take another; and how the host `ended` its request, if so.
+ * A payload the API holds without saying what became of it is never sent
+ * again: a duplicate's rejection could mark one that landed as failed.
  */
 export const makeReconcileSubmission = Effect.gen(function* () {
   const [acceptSubmission, borrowOperations, yieldOperations] =
@@ -117,7 +119,7 @@ export const makeReconcileSubmission = Effect.gen(function* () {
     }
     const { id } = current.transaction.source.transaction;
     const fail = (
-      outcome: "Ended" | "Unknown",
+      outcome: "Ended" | "Expired" | "Unknown",
       message: string,
       { cause, reason = null }: { cause?: unknown; reason?: string | null } = {}
     ) =>
@@ -243,7 +245,9 @@ export const makeReconcileSubmission = Effect.gen(function* () {
           reason: recorded.reason,
         });
       case "Unknown":
-        return yield* unread();
+        return yield* isCurrentStepExpired(context, now)
+          ? fail("Expired", "The transaction expired with its outcome unknown.")
+          : unread();
     }
   });
 });

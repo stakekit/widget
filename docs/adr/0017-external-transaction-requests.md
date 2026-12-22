@@ -20,7 +20,8 @@ resume the same Yield Action without keeping the initiating tab open.
   host report. Approval counts, progress and links stay with the host.
 - The Widget registers the ID as soon as the host accepts the request. The
   External Requests service reconciles requests for the current Wallet Scope
-  Owner with the host and the Yield API, whether or not Steps is open. A lookup
+  Owner with the host and the Yield API, whether or not Steps is open, and
+  follows each broadcast one until the chain confirms or fails it. A lookup
   failure or loss of access is not permission to sign again.
 - Reconciliation belongs to a service (ADR 0002), not to a Resource, because
   it writes: it registers hashes, reports outcomes and publishes Widget
@@ -47,9 +48,10 @@ the widget. Neither elapsed time nor a temporary outage ends a request.
 
 Only an active Execution automatically advances after confirmation.
 Background reconciliation never prompts the wallet. Activity offers Continue
-for a valid next step whatever the action's age. An expired payload requires a
-fresh Review, not a silent replacement, so the user always confirms what the
-wallet will sign.
+for an externally executed action's valid next step whatever its age, and for
+other actions only within seven days. An expired payload requires a fresh
+Review, not a silent replacement, so the user always confirms what the wallet
+will sign.
 
 This decision does not change immediate wallet results, message signing,
 Borrow or Direct Transactions. Direct Transactions in particular have no Yield

@@ -39,6 +39,8 @@ type ExecutionFailure =
   | { readonly _tag: "NotSent" }
   /** It was submitted, but nobody could say yet whether it went through. */
   | { readonly _tag: "OutcomeUnknown" }
+  /** It expired before anybody could say so: checking again tells no more. */
+  | { readonly _tag: "SubmissionExpired" }
   /** The API ended the transaction, with why when it says. */
   | { readonly _tag: "SubmissionEnded"; readonly reason: string | null }
   /** The host accepted the request, but Yield has not recorded it yet. */

@@ -152,7 +152,10 @@ const receiptTimeout = Duration.minutes(5);
 /** The wallet's answer waits for this read, so a slow node is not waited on. */
 const senderTimeout = Duration.seconds(5);
 
-const tryRpc = <A>(operation: string, run: () => Promise<A>) =>
+const tryRpc = <A>(
+  operation: string,
+  run: (signal: AbortSignal) => Promise<A>
+) =>
   Effect.tryPromise({
     try: run,
     catch: (cause) => new EvmRpcError({ cause, operation }),
@@ -206,9 +209,10 @@ export class EvmRpc extends Context.Service<EvmRpc, EvmRpcApi>()(
             // A replaced transaction resolves with its replacement's receipt;
             // only a repriced one still does what was sent.
             let replaced: ReplacementReason | null = null;
-            return yield* tryRpc("wait-receipt", () =>
+            return yield* tryRpc("wait-receipt", (signal) =>
               waitForTransactionReceipt(client, {
                 hash,
+                signal,
                 onReplaced: ({ reason }) => {
                   replaced = reason;
                 },

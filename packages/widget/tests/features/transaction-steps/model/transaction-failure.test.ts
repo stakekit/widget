@@ -95,7 +95,8 @@ describe("Transaction failure copy", () => {
     ).toEqual({
       cancelled: false,
       detail: null,
-      message: "The transaction failed on chain: insufficient allowance.",
+      message:
+        "The transaction failed on chain: insufficient allowance. Go back and start again.",
     });
   });
 
@@ -113,14 +114,22 @@ describe("Transaction failure copy", () => {
     ).toEqual({
       cancelled: false,
       detail: reason,
-      message: "The transaction failed. Try again.",
+      message: "The transaction failed. Go back and start again.",
     });
   });
 
   it.each([
     [
       executionFailures.confirmation("Failed", null),
+      "The transaction failed. Go back and start again.",
+    ],
+    [
+      executionFailures.confirmation("Reverted", null),
       "The transaction failed. Try again.",
+    ],
+    [
+      executionFailures.confirmation("ApprovedTooLittle", null),
+      "You approved less than this deposit needs. Try again and keep the suggested amount.",
     ],
     [
       executionFailures.confirmation("Unconfirmed", null),
@@ -141,6 +150,10 @@ describe("Transaction failure copy", () => {
     [
       executionFailures.submission("Ended"),
       "The transaction failed and can't be sent again. Go back and start again.",
+    ],
+    [
+      executionFailures.submission("Expired"),
+      "This step expired before we could tell whether it went through. Check your wallet's history, then go back and start again.",
     ],
     [
       executionFailures.advance(),

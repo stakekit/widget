@@ -267,6 +267,52 @@ describe("Activity action list item projection", () => {
     });
   });
 
+  it.each([
+    ["enter", "Deposited ETH", "+1 ETH"],
+    ["exit", "Withdrew ETH", "\u22121 ETH"],
+    ["manage", "Other ETH action", "1 ETH"],
+  ] as const)(
+    "names an action of an unknown type by its intent (%s)",
+    (intent, title, amountText) => {
+      const projection = projectActivityActionListItem({
+        action: makeItem(
+          yieldApiActionFixture({
+            amount: "1",
+            intent,
+            status: "SUCCESS",
+            type: "unknown",
+          }),
+          yieldApiYieldFixture()
+        ),
+        locale: "en-US",
+        presentationTime: null,
+      });
+
+      expect(
+        activityTitle(standaloneTranslator("en").t, projection.title)
+      ).toBe(title);
+      expect(projection.amountText).toBe(amountText);
+    }
+  );
+
+  it("never offers to continue an action of an unknown type", () => {
+    const now = DateTime.makeUnsafe("2026-08-20T11:00:00.000Z");
+    const continuable = (type: "WRAP" | "unknown") => {
+      const item = makeItem(
+        yieldApiActionFixture({
+          createdAt: DateTime.makeUnsafe("2026-08-20T10:00:00.000Z"),
+          status: "WAITING_FOR_NEXT",
+          type,
+        }),
+        yieldApiYieldFixture()
+      );
+      return isContinuableYieldAction(item.actionData, item.walletScope, now);
+    };
+
+    expect(continuable("WRAP")).toBe(true);
+    expect(continuable("unknown")).toBe(false);
+  });
+
   it("allows continuation before, but not at, the 168 hour cutoff", () => {
     const action = yieldApiActionFixture({
       createdAt: DateTime.makeUnsafe("2026-08-20T10:00:00.000Z"),
@@ -664,6 +710,45 @@ describe("Activity action list item projection", () => {
       title: { _tag: "unstaked", tokenSymbol: "USDS" },
       amountTokenSymbol: "DAI",
     });
+  });
+
+  it.each([
+    [
+      "the token it names",
+      "0x00000000000000000000000000000000000000b2",
+      "wstETH",
+    ],
+    ["the Value Token when it names none", null, "stETH"],
+  ] as const)("counts a Lido exit in %s", (_name, inputToken, symbol) => {
+    const stEth = {
+      address: "0x00000000000000000000000000000000000000b1",
+      decimals: 18,
+      name: "Lido Staked ETH",
+      network: "ethereum",
+      symbol: "stETH",
+    } as const;
+    const wstEth = {
+      ...stEth,
+      address: "0x00000000000000000000000000000000000000b2",
+      name: "Wrapped stETH",
+      symbol: "wstETH",
+    };
+    const projection = projectActivityActionListItem({
+      action: makeItem(
+        yieldApiActionFixture({
+          amount: "1",
+          intent: "exit",
+          rawArguments: inputToken === null ? null : { inputToken },
+          status: "SUCCESS",
+          type: "UNSTAKE",
+        }),
+        yieldApiYieldFixture({ token: stEth, tokens: [stEth, wstEth] })
+      ),
+      locale: "en-US",
+      presentationTime: null,
+    });
+
+    expect(projection.amountText).toBe(`\u22121 ${symbol}`);
   });
 
   it("projects a governance action as neutral", () => {

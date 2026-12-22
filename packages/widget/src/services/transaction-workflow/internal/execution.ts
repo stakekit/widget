@@ -36,6 +36,8 @@ export const projectTransactionFailure = (
           return { _tag: "NotSent" };
         case "Unknown":
           return { _tag: "OutcomeUnknown" };
+        case "Expired":
+          return { _tag: "SubmissionExpired" };
         case "Ended":
           return { _tag: "SubmissionEnded", reason: error.reason };
       }
@@ -226,7 +228,8 @@ export const projectTransactionExecution = (
   const currentId = current?.source.transaction.id;
   const sending =
     state._tag === "Submitting" ||
-    (state._tag === "SubmissionFailed" && state.error.outcome === "Unknown");
+    (state._tag === "SubmissionFailed" &&
+      (state.error.outcome === "Unknown" || state.error.outcome === "Expired"));
   const transactions: Array<Transaction> = [];
   for (const batch of context.batches) {
     for (const transaction of batch.transactions) {

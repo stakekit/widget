@@ -246,6 +246,23 @@ describe("isContinuableYieldAction", () => {
     expect(isContinuableYieldAction(ordinary, owner, monthLater)).toBe(false);
   });
 
+  it("does not continue an ordinary action whose next step expired", () => {
+    const hourLater = DateTime.add(createdAt, { hours: 1 });
+    const expiringAt = (expiresAt: DateTime.Utc) =>
+      action([yieldApiTransactionFixture({ ...nextStep, expiresAt })]);
+
+    expect(
+      isContinuableYieldAction(
+        expiringAt(DateTime.add(hourLater, { minutes: 1 })),
+        owner,
+        hourLater
+      )
+    ).toBe(true);
+    expect(
+      isContinuableYieldAction(expiringAt(hourLater), owner, hourLater)
+    ).toBe(false);
+  });
+
   it("does not continue while an External Request holds the next step", () => {
     const pending = yieldApiTransactionFixture({
       ...nextStep,

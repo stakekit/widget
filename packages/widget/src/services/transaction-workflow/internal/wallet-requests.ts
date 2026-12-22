@@ -1,13 +1,4 @@
-import {
-  type DateTime,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  FiberSet,
-  Option,
-  Ref,
-} from "effect";
+import { Deferred, Effect, Exit, Fiber, FiberSet, Option, Ref } from "effect";
 
 import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import type {
@@ -24,6 +15,7 @@ import type {
 } from "../transaction-workflow-model.ts";
 import type { HeldHashRegistration } from "./held-hash-registration.ts";
 import type {
+  PayloadDates,
   TransactionWorkflowSource,
   TransactionWorkflowSubmission,
   WalletAnswer,
@@ -49,8 +41,8 @@ export type WalletRequester = Readonly<{
   /** Names the Flow Session a Direct Transaction belongs to. */
   ledger: DirectTransactionLedger;
   operation: WalletRequestOperation;
-  /** When the payload was last known fresh; null when nobody can tell. */
-  previewedAt: DateTime.Utc | null;
+  /** The age of the payload the wallet is shown; null for a Borrow one. */
+  dates: PayloadDates | null;
   source: TransactionWorkflowSource;
 }>;
 

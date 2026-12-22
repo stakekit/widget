@@ -9,11 +9,11 @@ import {
   enrichedFeed,
   enrichmentQueries,
   type EnrichmentResults,
-  feedArgs,
   filterOptionsOf,
   type ListedQueries,
 } from "../../../../src/features/activity/components/activity-source.ts";
 import type { ActivityHistoryEntry } from "../../../../src/features/activity/model/activity-action.ts";
+import { feedArgs } from "../../../../src/features/activity/model/feed-args.ts";
 import {
   ValidatorsAtAddresses,
   validatorsAtAddressesArgs,
@@ -129,6 +129,33 @@ describe("Activity feed rows", () => {
     expect(batch?.actions[0]).toMatchObject({ _tag: "yield", yieldData: null });
   });
 
+  it("keeps the rows of a failed fact while it is read again", () => {
+    const result = enrichedFeed(feed([pageOf([entry("a1")], false)]), scope, {
+      ...known([]),
+      yields: [
+        {
+          args: { yieldId: staking.id },
+          result: AsyncResult.failure(Cause.fail(unreachable("yield")), {
+            waiting: true,
+          }),
+        },
+      ],
+    });
+    expect(rowIds(result)).toEqual(["a1"]);
+  });
+
+  it("lists an action once when the feed shifted between its pages", () => {
+    const result = enrichedFeed(
+      feed([
+        pageOf([entry("a1"), entry("a2")], true),
+        pageOf([entry("a2"), entry("a3")], false),
+      ]),
+      scope,
+      known([staking])
+    );
+    expect(rowIds(result)).toEqual(["a1", "a2", "a3"]);
+  });
+
   it("keeps an action's validator address when the directory lists none there", () => {
     const address = ValidatorAddress.make("0xvalidator");
     const staked: ActivityHistoryEntry = {
@@ -242,6 +269,31 @@ describe("Activity filter chips", () => {
       { count: 2, filter: "all" },
       { count: 2, filter: "stake" },
     ]);
+  });
+
+  it("keeps the last loaded chips when a count fails to refresh", () => {
+    const loaded = counts(5, [2, 1, 0, 0]);
+    const chips = Option.getOrThrow(AsyncResult.value(filterOptionsOf(loaded)));
+    const failedRefresh = <A>(result: AsyncResult.Success<A, never>) =>
+      AsyncResult.failure(Cause.fail(unreachable("count")), {
+        previousSuccess: Option.some(result),
+      });
+
+    const category = filterOptionsOf({
+      ...loaded,
+      categoryCounts: loaded.categoryCounts.map((count, index) =>
+        index === 0 ? { ...count, result: failedRefresh(count.result) } : count
+      ),
+    });
+    expect(AsyncResult.isFailure(category)).toBe(true);
+    expect(Option.getOrThrow(AsyncResult.value(category))).toEqual(chips);
+
+    const all = filterOptionsOf({
+      ...loaded,
+      allCount: failedRefresh(loaded.allCount),
+    });
+    expect(AsyncResult.isFailure(all)).toBe(true);
+    expect(Option.getOrThrow(AsyncResult.value(all))).toEqual(chips);
   });
 
   it("waits for every category's count", () => {

@@ -38,6 +38,7 @@ import {
   getCurrentTransactionWorkflowBatch,
   getCurrentTransactionWorkflowTransaction,
   isFinalizePending,
+  isSubmissionOver,
   isTransactionDone,
   type TransactionWorkflowContext,
   type TransactionWorkflowState,
@@ -292,7 +293,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           refused,
         }),
         onFailure: (error) =>
-          (error.outcome === "Ended"
+          (isSubmissionOver(error)
             ? requests.settle(execution)
             : Effect.void
           ).pipe(

@@ -2,7 +2,6 @@ import { DateTime } from "effect";
 
 import {
   ActionStatus,
-  type ActionType,
   findYieldToken,
   getActionInputToken,
   TransactionStatus,
@@ -10,10 +9,11 @@ import {
 } from "../../../domain/action/rules.ts";
 import {
   awaitsNextStep,
+  isContinuableYieldAction,
   isExternallyExecutedYieldAction,
-  otherReceiver,
 } from "../../../domain/activity/action-capabilities.ts";
 import { toBorrowNetworkToken } from "../../../domain/borrow/token.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import {
   type ConfidentialActionKind,
   type ConfidentialSettlement,
@@ -110,6 +110,8 @@ export type ActivityActionTitle =
       readonly tokenSymbol: string | null;
     }
   | { readonly _tag: "rewards" }
+  /** Acting on a balance in a way this widget version has no name for. */
+  | { readonly _tag: "other"; readonly tokenSymbol: string | null }
   | {
       readonly _tag: "generic";
       readonly actionLabel: string;
@@ -252,7 +254,17 @@ const resolveYieldEndedAt = (
   );
 };
 
-const getActivityDirection = (type: ActionType): ActivityDirection => {
+/** All that is known of what an action of an unknown type does. */
+const INTENT_DIRECTION = {
+  enter: "deposit",
+  exit: "withdraw",
+  manage: "neutral",
+} as const satisfies Record<YieldAction["intent"], ActivityDirection>;
+
+const getActivityDirection = ({
+  intent,
+  type,
+}: Pick<YieldAction, "intent" | "type">): ActivityDirection => {
   switch (type) {
     case "STAKE":
     case "STAKE_LOCKED":
@@ -284,7 +296,12 @@ const getActivityDirection = (type: ActionType): ActivityDirection => {
     case "RESTAKE":
     // Hands back an expired request's tokens.
     case "REFUND_REQUEST":
+    // Swap a staked token for its wrapped form and back.
+    case "WRAP":
+    case "UNWRAP":
       return "neutral";
+    case "unknown":
+      return INTENT_DIRECTION[intent];
   }
 };
 
@@ -366,7 +383,7 @@ const projectActivityStatusLabel = (
       if (presentationTime === null) return "in_progress";
       if (!awaitsNextStep(action, presentationTime.now)) return "expired";
       return isExternallyExecutedYieldAction(action) &&
-        otherReceiver(action, walletScope) === null
+        isContinuableYieldAction(action, walletScope, presentationTime.now)
         ? "ready_to_continue"
         : "in_progress";
     case ActionStatus.CANCELED:
@@ -401,8 +418,9 @@ const getReadableRawTokenSymbol = (
 /**
  * The tokens an action shows: its amount in the token of the field it came
  * from, its title in what it put in or paid out. An enter is in its input
- * token; an exit's amount is in the Exit Unit and its title names the Exit
- * Receive Token; any other action pays the Value Token.
+ * token; an exit's amount is in the input token it names, else in the Exit
+ * Unit, and its title names the Exit Receive Token; any other action pays the
+ * Value Token.
  */
 const resolveActivityActionTokens = (
   yieldData: EarnYieldWithProvider,
@@ -416,8 +434,10 @@ const resolveActivityActionTokens = (
       return { amountToken: token, titleToken: token };
     }
     case "exit": {
-      const amountToken = getExitAmountToken(yieldData);
-      const outputToken = action.rawArguments?.outputToken;
+      const { inputToken, outputToken } = action.rawArguments ?? {};
+      const amountToken =
+        (inputToken ? findYieldToken(yieldData, inputToken) : undefined) ??
+        getExitAmountToken(yieldData);
       return {
         amountToken,
         titleToken:
@@ -560,6 +580,7 @@ const resolveTitle = ({
         (getActionValidatorAddresses(actionData) ?? []).length > 0
       )
         return { _tag: completed ? "redelegated" : "redelegate", tokenSymbol };
+      if (actionData.type === "unknown") return { _tag: "other", tokenSymbol };
       return {
         _tag: "generic",
         actionLabel: sentenceCaseEnumValue(actionData.type),
@@ -654,7 +675,7 @@ export const projectActivityActionListItem = ({
     return projectBorrowActivityListItem({ action, locale, presentationTime });
   }
 
-  const direction = getActivityDirection(action.actionData.type);
+  const direction = getActivityDirection(action.actionData);
   const confidentialKind = action.yieldData
     ? getConfidentialActionKind(action.yieldData, action.actionData)
     : null;
