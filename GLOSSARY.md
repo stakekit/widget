@@ -216,7 +216,8 @@ Wallet Scope Owner, and Earn Catalog.
 **Earn Initialization**: The one-time capture of host or deep-link parameters
 for the first Earn Selection after Wallet Bootstrap settles. Connecting a
 wallet where none was connected keeps what it selected, as far as the
-wallet's Network offers it.
+wallet's Network offers it, and so does moving to another Network, until the
+user chose something.
 
 **Earn Readiness**: The condition in which every authoritative fact required by
 the resolved Earn path has a usable value.

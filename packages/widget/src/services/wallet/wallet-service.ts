@@ -227,6 +227,8 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
     Duration.zero
   );
 
+  yield* bootstrap.prompts.pipe(Effect.forkScoped);
+
   // Request the host's initial chain only when supported. Family connectors
   // publish their own routing choices; otherwise use the enabled EVM chains.
   const connectionInput = Effect.fn("connectionInput")(function* ({

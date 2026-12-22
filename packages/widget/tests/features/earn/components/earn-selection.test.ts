@@ -796,6 +796,43 @@ describe("Earn selection", () => {
           ).toBe("USDC");
         });
 
+        describe("while the wallet is asked to switch to it", () => {
+          const elsewhere = {
+            ...connectedWallet(),
+            network: "optimism" as const,
+          };
+
+          it("waits for the switch", () => {
+            const earn = earnReads({
+              href: deepLink(`yieldId=${dai.id}`),
+              wallet: elsewhere,
+            });
+            // The wallet's own Network lacks the yield.
+            const { view } = earn.resolve(offering(onNetwork));
+            expect(selected(view).yieldId).toBe(other.id);
+
+            earn.connect(connectedWallet());
+            expect(selected(earn.resolve(offering(everywhere)).view)).toEqual({
+              token: "DAI",
+              yieldId: dai.id,
+            });
+          });
+
+          it("gives way to what the user chose meanwhile", () => {
+            const earn = earnReads({
+              href: deepLink(`yieldId=${dai.id}`),
+              wallet: elsewhere,
+            });
+            earn.resolve(offering(onNetwork));
+            earn.change((entry, shown) => setAmount(entry, shown, "100"));
+
+            earn.connect(connectedWallet());
+            expect(
+              selected(earn.resolve(offering(everywhere)).view).yieldId
+            ).not.toBe(dai.id);
+          });
+        });
+
         it("drops a yield only once every Yield Category settled without it", () => {
           const earn = earnReads({
             host: {

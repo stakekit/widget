@@ -138,6 +138,7 @@ const makeHarness = ({
         states: Stream.never,
       },
       externalProviders: { current: snapshot },
+      prompts: Effect.void,
       snapshot: {
         browser: {
           href: "https://widget.test/",

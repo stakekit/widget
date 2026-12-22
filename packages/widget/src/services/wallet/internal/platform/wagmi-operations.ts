@@ -186,7 +186,13 @@ const endRestore = ({ restoring }: ConnectionOwner) =>
 export const wagmiOperations = {
   connect: Effect.fn("connect")(function* (
     config: Config,
-    input: WalletConnectInput
+    {
+      background = false,
+      ...input
+    }: WalletConnectInput & {
+      /** The user did not ask for it: the pages go on without the answer. */
+      readonly background?: boolean;
+    }
   ): Effect.fn.Return<
     { readonly accounts: readonly Address[]; readonly chainId: number },
     WagmiOperationsError
@@ -204,7 +210,8 @@ export const wagmiOperations = {
     owner.pending = attempt;
     for (const connector of config.connectors) ownConnector(config, connector);
     ownConnector(config, input.connector);
-    config.setState((state) => ({ ...state, status: "connecting" }));
+    if (!background)
+      config.setState((state) => ({ ...state, status: "connecting" }));
     input.connector.emitter.emit("message", { type: "connecting" });
 
     return yield* Effect.gen(function* () {

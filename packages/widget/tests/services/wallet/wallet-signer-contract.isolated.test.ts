@@ -123,7 +123,7 @@ const wagmiPlatform = (
         wagmiConfig,
       });
     }),
-  initialize: () => Effect.void,
+  initialize: () => Effect.succeed(Effect.void),
   observeCore: (controller) =>
     Effect.succeed(observeCore(controller.wagmiConfig)),
 });

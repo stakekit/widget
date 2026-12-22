@@ -1078,6 +1078,7 @@ describe("WalletService acquisition", () => {
             Effect.gen(function* () {
               yield* Deferred.succeed(initializeStarted, undefined);
               yield* Deferred.await(initializeRelease);
+              return Effect.void;
             }),
           observeCore: () => Effect.succeed(observeConfig(wagmiConfig)),
         },
@@ -1119,6 +1120,38 @@ describe("WalletService acquisition", () => {
     })
   );
 
+  it.effect("is up before its prompts, which end with it", () =>
+    Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>();
+      const ended = yield* Deferred.make<void>();
+      const wagmiConfig = makeDefaultConfig();
+      const layer = makeWalletServiceLayer({
+        wagmi: {
+          ...servingWagmi(
+            makeWalletTestController({ actions: {}, wagmiConfig }),
+            observeConfig(wagmiConfig)
+          ),
+          initialize: () =>
+            Effect.succeed(
+              Deferred.succeed(asked, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() => Deferred.succeed(ended, undefined))
+              )
+            ),
+        },
+      });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const wallet = yield* WalletService;
+          yield* Deferred.await(asked);
+          expect((yield* wallet.state).connection.status).toBe("disconnected");
+        }).pipe(Effect.provide(layer))
+      );
+      yield* Deferred.await(ended);
+    })
+  );
+
   it.effect(
     "builds and initializes the wallet config once from bootstrap inputs",
     () =>
@@ -1141,6 +1174,7 @@ describe("WalletService acquisition", () => {
             initialize: (input) =>
               Effect.sync(() => {
                 initializations.push(input);
+                return Effect.void;
               }),
             observeCore: () => Effect.succeed(observeConfig(wagmiConfig)),
           },
@@ -1185,7 +1219,7 @@ describe("WalletService acquisition", () => {
               buildInputs.push(input);
               return controller;
             }),
-          initialize: () => Effect.void,
+          initialize: () => Effect.succeed(Effect.void),
           observeCore: () => Effect.succeed(observeConfig(wagmiConfig)),
         },
       });
@@ -1224,7 +1258,7 @@ describe("WalletService acquisition", () => {
                   wagmiConfig,
                 })
               ),
-            initialize: () => Effect.void,
+            initialize: () => Effect.succeed(Effect.void),
             observeCore: () => Effect.succeed(observeConfig(wagmiConfig)),
           },
         });
@@ -1243,7 +1277,7 @@ describe("WalletService acquisition", () => {
         const layer = makeWalletServiceLayer({
           wagmi: {
             buildConfig: () => Effect.fail({ cause } as never),
-            initialize: () => Effect.void,
+            initialize: () => Effect.succeed(Effect.void),
             observeCore: () => Effect.die("must not observe"),
           },
         });
@@ -1267,7 +1301,7 @@ describe("WalletService acquisition", () => {
         ),
         wagmi: {
           buildConfig: () => Effect.die("must not build"),
-          initialize: () => Effect.void,
+          initialize: () => Effect.succeed(Effect.void),
           observeCore: () => Effect.die("must not observe"),
         },
       });
