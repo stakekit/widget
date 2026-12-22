@@ -1026,7 +1026,8 @@ once per device and stores the answer in `localStorage` under
 `sk-widget@1//tosAccepted`, as 0.0.x did. A host that has already collected
 the user's acceptance can skip the dialog by setting that key to `"true"`
 before the widget mounts:
-`localStorage.setItem("sk-widget@1//tosAccepted", "true")`.
+`localStorage.setItem("sk-widget@1//tosAccepted", "true")`. When the browser
+can't store the answer, it counts until the page reloads.
 
 ## Changes your users will notice
 
@@ -1051,7 +1052,9 @@ before the widget mounts:
   connect it once more. Disconnecting in the widget clears only the widget's
   wallet storage; 0.0.x deleted every IndexedDB database of your origin. It
   always ends the connection in the widget, even when the wallet can't be
-  reached.
+  reached, and no later page load connects a wallet until the user connects one
+  again. Ledger Live, Safe and `externalProviders` wallets still connect by
+  themselves.
 - **One wallet at a time.** Connecting a wallet replaces the connected one, and
   a reload restores only the one used last.
 - **Start.** The widget waits five seconds at most for a wallet to reconnect.
@@ -1074,7 +1077,8 @@ before the widget mounts:
   details of any other show its receiver in full.
 - **Borrow.** The health factor, LTV and max LTV are the API's, read again every
   minute while on screen. If one lending provider can't be read, positions at
-  the others stay usable.
+  the others stay usable, and forms say when their figures are from an earlier
+  read.
 - **Manage.** It lists every position the wallet holds, also in yields you
   removed from your project, and says what it couldn't check.
 - **Confidential balances.** Revealed amounts are forgotten when the wallet's
