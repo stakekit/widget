@@ -626,15 +626,21 @@ describe("a first borrow on an isolated market", () => {
   it.each([
     ["1720", allow],
     ["1800", warn],
-    ["1807", blockHealthFactor],
+    ["1807", warn],
+    ["6000", warn],
   ])(
-    "gives $%s against $1,720 of capacity the 5%% margin",
+    "warns at most about borrowing %s USDC against 1,720 of capacity",
     (amount, verdict) => {
       expect(riskOf(borrow(nothing, market, amount, "1")).verdict).toEqual(
         verdict
       );
     }
   );
+
+  it("never blocks a borrow whose collateral the API may not see", () => {
+    // Collateral supplied outside the API would back it.
+    expect(riskOf(borrow(nothing, market, "1000")).verdict).toEqual(warn);
+  });
 
   it("is not an estimate while nothing is borrowed", () => {
     const result = borrow(nothing, market, "0", "1");

@@ -352,6 +352,34 @@ describe("BorrowEntryPage view", () => {
     })
   );
 
+  it.effect(
+    "warns about an estimate past its limit and still offers Review",
+    () =>
+      Effect.gen(function* () {
+        const isolated = makeBorrowMarket({ type: "isolated" });
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({
+              selectedMarketId: isolated.id,
+              borrowAmount: "6000",
+              collateralAmount: "1",
+            }),
+          })
+          .loaded("integrations", [integration])
+          .loaded("positionData", [])
+          .loaded("positionMarkets", [isolated])
+          .loaded("tokenBalances", balances)
+          .loaded("markets", [isolated])
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expect(Locator.text("Collateral is too low for this borrow amount."))
+          .toExist()
+          .expect(HtmlLocator.role("button", { name: "Review borrow" }))
+          .toBeDisabled(false);
+      })
+  );
+
   it.effect("keeps the typed amounts through a refetch of every read", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });

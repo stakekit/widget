@@ -88,7 +88,7 @@ type Projection = {
   readonly before: Valuation;
   readonly isEstimate: boolean;
   readonly pricing: "display" | "oracle";
-  /** Whether every changed value is known well enough to block on. */
+  /** Whether everything behind the figures is known well enough to block on. */
   readonly sure: boolean;
   readonly totals: RiskProposal["totals"];
 };
@@ -397,11 +397,14 @@ const projectAtDisplayPrices = (
     before,
     isEstimate: isEstimate && debt.gt(0),
     pricing: "display",
+    // The API doesn't see collateral supplied to an isolated market outside
+    // it, which could back an estimated borrow.
     sure:
-      moves.length === 0 ||
-      (allLeaves && moves.every(({ joinsUsd }) => joinsUsd.isZero())) ||
-      (moves.every(({ definition }) => definition.consistent) &&
-        limitsMatchHoldings({ ...account, holdings })),
+      !isEstimate &&
+      (moves.length === 0 ||
+        (allLeaves && moves.every(({ joinsUsd }) => joinsUsd.isZero())) ||
+        (moves.every(({ definition }) => definition.consistent) &&
+          limitsMatchHoldings({ ...account, holdings }))),
     totals: {
       collateralUsd: after.collateral,
       debtUsd: BigNumber.maximum(reportedDebtUsd.plus(debt.minus(debtUsd)), 0),
