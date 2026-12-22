@@ -2,9 +2,8 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Logger, Schema } from "effect";
 
 import { Action } from "../../../src/domain/borrow/action.ts";
-import { Integration } from "../../../src/domain/borrow/integration.ts";
+import { BorrowAccountSnapshot } from "../../../src/domain/borrow/borrow-account-snapshot.ts";
 import {
-  BorrowIntegrationPositionsResponse,
   BorrowIntegrationsResponse,
   BorrowMarketsResponse,
 } from "../../../src/domain/borrow/responses.ts";
@@ -119,28 +118,32 @@ describe("Borrow API boundary policies", () => {
     })
   );
 
-  it.effect("omits an invalid complete position entry", () =>
-    Effect.gen(function* () {
-      const decodedIntegration =
-        yield* Schema.decodeEffect(Integration)(integration);
-      const result = yield* decode(BorrowIntegrationPositionsResponse, [
-        { integration: decodedIntegration, position: accountPosition },
-        {
-          integration: decodedIntegration,
-          position: { ...accountPosition, address: "invalid-address" },
-        },
-      ]);
-
-      expect(result).toHaveLength(1);
-    })
+  it.effect.each([
+    ["its owner", { address: "invalid-address" }],
+    [
+      "one of its balances",
+      {
+        supplyBalances: [
+          supplyBalance,
+          { ...supplyBalance, tokenSymbol: "INVALID", balance: "NaN" },
+        ],
+      },
+    ],
+  ] as const)(
+    "rejects an account whole when %s is unreadable",
+    ([, unreadable]) =>
+      Effect.gen(function* () {
+        const failure = yield* Effect.flip(
+          decode(BorrowAccountSnapshot, { ...accountPosition, ...unreadable })
+        );
+        expect(failure._tag).toBe("SchemaError");
+      })
   );
 
   it.effect(
-    "keeps a position and drops only pending actions the widget cannot run",
+    "keeps an account and drops only pending actions the widget cannot run",
     () =>
       Effect.gen(function* () {
-        const decodedIntegration =
-          yield* Schema.decodeEffect(Integration)(integration);
         const withdraw = {
           type: "withdraw",
           label: "Withdraw",
@@ -150,53 +153,23 @@ describe("Borrow API boundary policies", () => {
             marketId: market.id,
           },
         };
-        const result = yield* decode(BorrowIntegrationPositionsResponse, [
-          {
-            integration: decodedIntegration,
-            position: {
-              ...accountPosition,
-              supplyBalances: [
-                {
-                  ...supplyBalance,
-                  pendingActions: [
-                    withdraw,
-                    { ...withdraw, type: "supply", label: "Supply" },
-                    { ...withdraw, type: "action-added-later", label: "New" },
-                  ],
-                },
+        const result = yield* decode(BorrowAccountSnapshot, {
+          ...accountPosition,
+          supplyBalances: [
+            {
+              ...supplyBalance,
+              pendingActions: [
+                withdraw,
+                { ...withdraw, type: "supply", label: "Supply" },
+                { ...withdraw, type: "action-added-later", label: "New" },
               ],
             },
-          },
-        ]);
+          ],
+        });
 
         expect(
-          result[0]?.position.supplyBalances[0]?.pendingActions.map(
-            ({ type }) => type
-          )
+          result.supplyBalances[0]?.pendingActions.map(({ type }) => type)
         ).toEqual(["withdraw"]);
-      })
-  );
-
-  it.effect(
-    "rejects the complete position instead of salvaging valid balance siblings",
-    () =>
-      Effect.gen(function* () {
-        const decodedIntegration =
-          yield* Schema.decodeEffect(Integration)(integration);
-        const result = yield* decode(BorrowIntegrationPositionsResponse, [
-          {
-            integration: decodedIntegration,
-            position: {
-              ...accountPosition,
-              supplyBalances: [
-                supplyBalance,
-                { ...supplyBalance, tokenSymbol: "INVALID", balance: "NaN" },
-              ],
-            },
-          },
-        ]);
-
-        expect(result).toEqual([]);
       })
   );
 

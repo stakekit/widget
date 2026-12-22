@@ -12,7 +12,6 @@ import {
   UtcDateTimeFromString,
 } from "../finance/scalars.ts";
 import { ActionMetadata } from "./action.ts";
-import { BorrowAccountSnapshot } from "./borrow-account-snapshot.ts";
 import {
   ActionId,
   IntegrationId,
@@ -59,16 +58,6 @@ export const BorrowMarketsResponse = Schema.Struct({
   ]),
   items: Schema.optionalKey(BorrowMarketItems),
 });
-
-const IntegrationPositionResponse = Schema.Struct({
-  integration: Schema.toType(Integration),
-  position: BorrowAccountSnapshot,
-});
-
-export const BorrowIntegrationPositionsResponse = TolerantArray(
-  IntegrationPositionResponse,
-  { operation: "borrow-positions" }
-);
 
 const BorrowActivityRawArguments = Schema.Struct({
   marketId: MarketId,

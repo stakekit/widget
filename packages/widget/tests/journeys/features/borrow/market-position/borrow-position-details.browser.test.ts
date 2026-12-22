@@ -378,6 +378,43 @@ describe("Borrow position details", () => {
     await app.unmount();
   });
 
+  it("keeps an open loan and its alert when a later read of it is unreadable", async ({
+    worker,
+  }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const atRisk = { ...position, healthFactor: "1.05" };
+    let readable = true;
+    worker.use(
+      http.get(borrowApiRoute("/v1/positions"), () =>
+        HttpResponse.json(
+          readable ? atRisk : { ...atRisk, totalBorrowedUsd: "NaN" }
+        )
+      ),
+      ...positionHandlers()
+    );
+    const app = await openManage();
+    await userEvent.click(app.getByText("WETH/USDC"));
+    const alert = app.getByTestId("borrow-position-risk-alert");
+    await expect.element(alert).toBeVisible();
+
+    readable = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const notice = app.getByTestId("borrow-position-not-up-to-date");
+    await expect.element(notice).toBeVisible();
+    await expect.element(alert).toBeVisible();
+    await expect
+      .element(app.getByTestId("borrow-position-summary").getByText("$400.00"))
+      .toBeVisible();
+
+    readable = true;
+    await userEvent.click(notice.getByRole("button", { name: "Try again" }));
+    await expect.element(notice).not.toBeInTheDocument();
+  });
+
   it("refreshes an open position every minute without touching what is being typed", async ({
     worker,
   }) => {
@@ -443,8 +480,7 @@ describe("Borrow position details", () => {
       { wallets: mockWalletListFactory({ accounts: [account] }) }
     );
 
-    // The tab's name also counts the positions that ask for attention.
-  await userEvent.click(app.getByRole("tab", { name: /^Manage/ }));
+    await userEvent.click(app.getByText("Manage"));
     const row = app.getByRole("link", { name: /WETH\/USDC/ });
     await expect.element(row).toBeInTheDocument();
 
@@ -680,8 +716,7 @@ describe("Borrow position details", () => {
       { wallets: mockWalletListFactory({ accounts: [account] }) }
     );
 
-    // The tab's name also counts the positions that ask for attention.
-  await userEvent.click(app.getByRole("tab", { name: /^Manage/ }));
+    await userEvent.click(app.getByText("Manage"));
     await userEvent.click(app.getByText("USDC", { exact: true }).first());
     await app
       .getByTestId("borrow-collateral-toggle__disableCollateral")
@@ -772,8 +807,7 @@ describe("Borrow position details", () => {
       { wallets: mockWalletListFactory({ accounts: [account] }) }
     );
 
-    // The tab's name also counts the positions that ask for attention.
-  await userEvent.click(app.getByRole("tab", { name: /^Manage/ }));
+    await userEvent.click(app.getByText("Manage"));
     await userEvent.click(app.getByText("USDC", { exact: true }).first());
     await expect
       .poll(
@@ -880,8 +914,7 @@ describe("Borrow position details", () => {
       { wallets: mockWalletListFactory({ accounts: [account] }) }
     );
 
-    // The tab's name also counts the positions that ask for attention.
-  await userEvent.click(app.getByRole("tab", { name: /^Manage/ }));
+    await userEvent.click(app.getByText("Manage"));
     await userEvent.click(app.getByText("WETH/USDC"));
     await app.getByRole("tab", { name: "Withdraw", exact: true }).click();
     await expect

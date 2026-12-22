@@ -301,6 +301,8 @@ export type BorrowPositionRow = Readonly<{
   borrowApy: string;
   value: string;
   subvalue: string;
+  /** Says the figures are as last read; none for a position read now. */
+  notUpToDate: string | undefined;
 }>;
 
 export const borrowPositionRow = ({
@@ -356,12 +358,13 @@ export const borrowPositionRow = ({
           locale
         )} ${t("borrow.position_details.debt").toLowerCase()}`
       : t("borrow.position_details.supplied"),
+    notUpToDate: position.upToDate ? undefined : t("positions.not_up_to_date"),
   };
 };
 
 /** A balance without its market, as its row shows it. */
 export const unmanagedBalanceRow = ({
-  unmanaged: { balance, integration, market, side },
+  unmanaged: { balance, integration, market, side, upToDate },
   t,
   locale,
 }: Readonly<{
@@ -381,4 +384,5 @@ export const unmanagedBalanceRow = ({
       : "borrow.position_details.supplied"
   ).toLowerCase()}`,
   note: t(`positions.market_${market}`),
+  notUpToDate: upToDate ? undefined : t("positions.not_up_to_date"),
 });

@@ -6,7 +6,10 @@ import { Locator, Story } from "effect/ui/testing";
 
 import { TokenAddress } from "../../../../../src/domain/borrow/ids.ts";
 import { BorrowPositionActionKey } from "../../../../../src/domain/borrow/position-action-key.ts";
-import { exactZero } from "../../../../../src/domain/finance/exact.ts";
+import {
+  exactDecimal,
+  exactZero,
+} from "../../../../../src/domain/finance/exact.ts";
 import { TokenBalancesResponse } from "../../../../../src/domain/finance/models.ts";
 import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
 import { BorrowFlowRoute } from "../../../../../src/features/borrow-transaction-flow/views.ts";
@@ -548,6 +551,32 @@ describe("BorrowPositionPage view", () => {
           .loaded("positionData", [readBorrowAccount(repayOnly)])
           .expect(HtmlLocator.role("button", { name: "Review repayment" }))
           .toExist();
+      })
+  );
+
+  it.effect(
+    "keeps a position as last read, with its alert and Repay, and says so",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* scene;
+        const account = readBorrowAccount({
+          ...repayOnly,
+          healthFactor: exactDecimal("1.05"),
+        });
+        const notice = Locator.testId("borrow-position-not-up-to-date");
+        s.loaded("positionData", [account])
+          .expect(notice)
+          .toBeAbsent()
+          .loaded("positionData", [{ ...account, _tag: "Kept" }])
+          .expect(notice)
+          .toHaveText(/Not up to date/)
+          .expect(Locator.testId("borrow-position-risk-alert"))
+          .toHaveText(/High liquidation risk/)
+          .expect(HtmlLocator.role("button", { name: "Review repayment" }))
+          .toExist()
+          .click(HtmlLocator.role("button", { name: "Try again" }))
+          .expectExact(RetryBorrowPosition)
+          .resolve(RetryBorrowPosition, Component.noop);
       })
   );
 
