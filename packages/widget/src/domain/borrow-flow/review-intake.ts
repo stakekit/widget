@@ -5,6 +5,7 @@ import { CollateralToken } from "../borrow/collateral-token.ts";
 import { Integration } from "../borrow/integration.ts";
 import { Market } from "../borrow/market.ts";
 import { BorrowNetwork } from "../borrow/network.ts";
+import { RiskGateVerdict, RiskGateWarning } from "../borrow/risk-gate.ts";
 
 /** The Borrow Constraint Warnings a Review lists (the Risk Gate's among them). */
 const BorrowConstraintWarning = Schema.Literals([
@@ -13,8 +14,7 @@ const BorrowConstraintWarning = Schema.Literals([
   "AmountExceedsWalletBalance",
   "ProjectedDebtBelowMarketMinimum",
   "RemainingDebtBelowMarketMinimum",
-  "RiskCapacityExceeded",
-  "RiskUnavailable",
+  ...RiskGateWarning.literals,
 ]);
 
 const common = {
@@ -121,19 +121,6 @@ export const BorrowReviewSummary = Schema.Union([
     collateralTokenSymbol: Schema.String,
     existingCollateralUsd: Schema.String,
     projectedCollateralUsd: Schema.NullOr(Schema.String),
-  }),
-]);
-
-/** The Risk Gate's verdict on the prepared action (`RiskGateVerdict`). */
-const RiskGateVerdict = Schema.Union([
-  Schema.TaggedStruct("Allow", {}),
-  Schema.TaggedStruct("Warn", {
-    warnings: Schema.Array(
-      Schema.Literals(["RiskCapacityExceeded", "RiskUnavailable"])
-    ),
-  }),
-  Schema.TaggedStruct("Block", {
-    reason: Schema.Literals(["healthFactor", "ltv"]),
   }),
 ]);
 
