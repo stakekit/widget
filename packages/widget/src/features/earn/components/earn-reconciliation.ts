@@ -1,6 +1,6 @@
-import { type DateTime, Effect, Option, Predicate, Schema } from "effect";
+import { type DateTime, Effect, Predicate, Schema } from "effect";
 import { memoize } from "effect/Function";
-import { AsyncResult, Reactivity } from "effect/reactivity";
+import { Reactivity } from "effect/reactivity";
 import { Command } from "effect/ui";
 
 import type { Token } from "../../../domain/token/token.ts";
@@ -58,7 +58,11 @@ import {
   makeResolvingWalletView,
 } from "../model/earn-selection/view-model.ts";
 import { earnEntryWallet, reconcileEarnEntry } from "../model/entry-owner.ts";
-import { earnObserved, type EarnQueryResults } from "./earn-reads.ts";
+import {
+  earnObserved,
+  type EarnQueryResults,
+  unansweredYieldIds,
+} from "./earn-reads.ts";
 
 /** The directory the page shows a yield from, for its Wallet Scope Owner. */
 export type ShownDirectory = Readonly<{
@@ -248,17 +252,11 @@ const awaitingWiderDirectory = (
   next: YieldCatalogRead | undefined
 ) => {
   if (!before || !next) return false;
-  const directory = queries.tokenYields;
-  if (!directory) return true;
-  const snapshot = AsyncResult.value(directory).pipe(Option.getOrNull);
-  if (!snapshot) return true;
-  const { items, missingYieldIds } = snapshot;
-  return next.yieldIds.some(
-    (id, index) =>
-      index >= before.yieldIds.length &&
-      !missingYieldIds.includes(id) &&
-      !items.some((item) => item.id === id)
+  const open = unansweredYieldIds(
+    queries.tokenYields,
+    next.yieldIds.slice(before.yieldIds.length)
   );
+  return open === null || open.length > 0;
 };
 
 /** Remember only the directory key, never the read results. */

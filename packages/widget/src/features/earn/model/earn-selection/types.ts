@@ -143,6 +143,8 @@ export type EarnSelectionView = {
     readonly initialSelection: boolean;
     readonly tokens: boolean;
     readonly yields: boolean;
+    /** The yields shown are the last token's: the token's own can replace the selected one. */
+    readonly ownYields: boolean;
     readonly positions: boolean;
     /** The wallet's balances are read again after none could be. */
     readonly balance: boolean;

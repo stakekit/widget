@@ -6,7 +6,9 @@ import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
+import { tokenString } from "../../../../src/domain/token/token.ts";
 import { earnYieldSelection } from "../../../../src/features/earn/model/earn-page.ts";
+import { selectToken } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
 import {
   type BalanceInput,
@@ -65,6 +67,39 @@ describe("Earn background refetch", () => {
       disabled: true,
       loading: true,
     });
+  });
+
+  it("waits for a chosen token's own yields while it holds the last token's", () => {
+    const own = yieldApiYieldFixture({
+      id: "ethereum-usdc-own-staking",
+      token: { ...stake.token, address: "0xusdc", symbol: "USDC" },
+    });
+    const usdc = own.token;
+    const shared = yieldApiYieldFixture({
+      id: "ethereum-eth-shared-staking",
+      inputTokens: [stake.token, usdc],
+    });
+    const api = {
+      catalog: [
+        { token: stake.token, availableYields: [shared.id] },
+        { token: usdc, availableYields: [own.id, shared.id] },
+      ],
+      yields: [own, shared],
+      balances: [
+        { token: stake.token, amount: "5" },
+        { token: usdc, amount: "5" },
+      ],
+    };
+    const earn = earnReads();
+    earn.resolve(api);
+    earn.change((entry, shown) => selectToken(entry, shown, tokenString(usdc)));
+    const { view, views } = earn.resolve(api);
+
+    expect(views[0]?.selection.yield?.id).toBe(shared.id);
+    expect(views[0]?.loading.yields).toBe(false);
+    expect(shownEntry(views[0]!).cta).toMatchObject({ loading: true });
+    expect(view.selection.yield?.id).toBe(own.id);
+    expect(shownEntry(view).cta).toMatchObject({ loading: false });
   });
 
   it("keeps the yield selection and its list loaded while the yields revalidate", () => {

@@ -93,6 +93,14 @@ export type EarnObserved = Readonly<{
   previousDirectory: EarnResourceResult<ReadonlyArray<EarnYieldWithProvider>>;
   reachableYields: EarnResourceResult<ReadonlyArray<EarnYieldWithProvider>>;
   movedTokenYields: EarnResourceResult<ReadonlyArray<EarnYieldWithProvider>>;
+  /**
+   * The yields among `yieldIds` a token's list says nothing about yet: until
+   * its own loads, it shows the last token's.
+   */
+  awaitedYieldIds: (
+    read: "tokenYields" | "movedTokenYields",
+    yieldIds: ReadonlyArray<YieldId>
+  ) => ReadonlyArray<YieldId>;
   validators: Readonly<{
     preferred: EarnResourceResult<ReadonlyArray<EarnValidator>>;
     /** The directory's first pages and whether it has more. */
@@ -766,6 +774,9 @@ export const evaluateSelection = (
       ? source.resolveNext(inputs)
       : source.view;
     const selected = view.selection.yield;
+    const awaited = moved
+      ? observed.awaitedYieldIds("movedTokenYields", moved.yieldIds)
+      : observed.awaitedYieldIds("tokenYields", source.directory.yieldIds);
     const validators =
       selected && isYieldValidatorSelectionRequired(selected)
         ? policyFor(observed.validatorsConfig, selected)
@@ -773,6 +784,8 @@ export const evaluateSelection = (
     return {
       view,
       inputs,
+      // A display-only yield still loading never replaces the one shown.
+      provisional: awaited.some((id) => !isDisplayOnlyYield(id)),
       validators,
       entered: source.remaining.values.entered,
       resolveNext: source.resolveNext,
@@ -798,7 +811,10 @@ export const evaluateSelection = (
           validators: list.observation,
         })
       : selected.view;
-    return bindValidatorsKey(view, selected.validators);
+    const shown = bindValidatorsKey(view, selected.validators);
+    return selected.provisional
+      ? { ...shown, loading: { ...shown.loading, ownYields: true } }
+      : shown;
   });
   return {
     tokenCatalog,

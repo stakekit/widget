@@ -177,6 +177,7 @@ export const earnEntry = ({
       loading.positions ||
       loading.balance ||
       loading.yields ||
+      loading.ownYields ||
       awaitingNetwork
     ) {
       return "Refreshing";
