@@ -38,6 +38,10 @@ export type YieldSummaryRewardToken = Readonly<{
   readonly rewardTokens: ReturnType<typeof getYieldRewardTokens>;
 }>;
 
+/** `name`, or `fallback` for one that is missing or blank. */
+const nameOr = (name: string | undefined, fallback: string) =>
+  name?.trim() ? name : fallback;
+
 const getValidatorProvider = (
   validator: EarnValidator
 ): YieldSummaryProvider => {
@@ -46,7 +50,7 @@ const getValidatorProvider = (
     address: validator.address,
     commission: validator.commission,
     logo: validator.logoURI,
-    name: validator.name ?? validator.address,
+    name: nameOr(validator.name, validator.address),
     preferred: validator.preferred,
     rewardRate,
     rewardType: validator.rewardRate?.rateType?.toLowerCase(),
@@ -64,7 +68,7 @@ const getYieldProvider = (
   const provider = selectedYield.provider;
   return {
     logo: provider?.logoURI ?? selectedYield.metadata.logoURI,
-    name: provider?.name ?? selectedYield.metadata.name,
+    name: nameOr(provider?.name, selectedYield.metadata.name),
     rewardRate,
     rewardType: selectedYield.rewardRate.rateType?.toLowerCase(),
     website: provider?.website,

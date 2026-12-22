@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
+import { ProviderId } from "../../../../src/domain/identity/identifiers.ts";
 import { resolveYieldSummaryView } from "../../../../src/features/yield-summary/model/yield-summary.ts";
 import {
   yieldApiValidatorFixture,
@@ -49,5 +50,29 @@ describe("Yield Summary", () => {
         rewardType: "apr",
       },
     ]);
+  });
+
+  it.each(["", "  "])("reads the blank name %j as none", (name) => {
+    const validator = Schema.decodeSync(EarnValidator)(
+      yieldApiValidatorFixture({ name })
+    );
+    const yieldDto = yieldApiYieldFixture();
+    const nameOf = (validators: ReadonlyArray<EarnValidator>) =>
+      resolveYieldSummaryView({
+        validators,
+        yield: {
+          ...yieldDto,
+          provider: {
+            id: ProviderId.make("provider"),
+            name,
+            logoURI: "",
+            website: "",
+            tvlUsd: null,
+          },
+        },
+      }).providers?.[0]?.name;
+
+    expect(nameOf([validator])).toBe(validator.address);
+    expect(nameOf([])).toBe(yieldDto.metadata.name);
   });
 });
