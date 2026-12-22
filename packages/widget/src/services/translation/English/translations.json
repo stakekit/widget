@@ -1502,7 +1502,7 @@
       "failed": "The transaction failed. Try again.",
       "failed_on_chain": "The transaction failed on chain: {{reason}}.",
       "unconfirmed": "We couldn't confirm the transaction. Try again to check its status.",
-      "dropped": "The transaction was dropped by the network. Try again to send it.",
+      "dropped": "The transaction was cancelled or dropped before it went through. Try again to send it.",
       "advance_failed": "The next step couldn't be prepared. Try again.",
       "external_not_registered": "Your wallet accepted the request, but it couldn't be saved. Try again to save it. Nothing is sent again.",
       "external_rejected": "The request was rejected in your wallet. Nothing was sent.",

@@ -396,8 +396,8 @@ export class TransactionExternalRequestError extends Data.TaggedError(
 
 /**
  * The transaction did not confirm. `Failed`: the chain or the API says it
- * failed. `Dropped`: the network dropped it unspent, so retrying signs it
- * again. `Unconfirmed`: its outcome could not be learned, such as when
+ * failed. `Dropped`: the network lost it, or the user replaced it in the
+ * wallet, so nothing was spent and retrying signs it again. `Unconfirmed`: its outcome could not be learned, such as when
  * polling ran out or the status could not be read.
  */
 export type TransactionConfirmationOutcome =

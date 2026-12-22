@@ -965,7 +965,7 @@
       "failed": "La transaction a échoué. Réessayez.",
       "failed_on_chain": "La transaction a échoué sur la blockchain : {{reason}}.",
       "unconfirmed": "Nous n'avons pas pu confirmer la transaction. Réessayez pour vérifier son statut.",
-      "dropped": "La transaction a été abandonnée par le réseau. Réessayez pour l'envoyer.",
+      "dropped": "La transaction a été annulée ou abandonnée avant d'aboutir. Réessayez pour l'envoyer.",
       "advance_failed": "L'étape suivante n'a pas pu être préparée. Réessayez.",
       "external_not_registered": "Votre portefeuille a accepté la demande, mais elle n'a pas pu être enregistrée. Réessayez pour l'enregistrer. Rien n'est renvoyé.",
       "external_rejected": "La demande a été rejetée dans votre portefeuille. Rien n'a été envoyé.",

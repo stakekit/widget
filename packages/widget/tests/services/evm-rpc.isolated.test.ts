@@ -1,11 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import {
+  type Chain,
+  type Client,
   createClient,
+  custom,
+  type EIP1193Parameters,
   http,
   HttpRequestError,
   InvalidInputRpcError,
   TransactionNotFoundError,
+  type Transport,
   WaitForTransactionReceiptTimeoutError,
 } from "viem";
 import { mainnet } from "viem/chains";
@@ -40,14 +45,17 @@ const owner = Schema.decodeSync(WalletAddress)(
 
 const client = createClient({ chain: mainnet, transport: http() });
 
-const provideEvmRpc = <A, E>(effect: Effect.Effect<A, E, EvmRpc>) =>
+const provideEvmRpc = <A, E>(
+  effect: Effect.Effect<A, E, EvmRpc>,
+  evmClient: Client<Transport, Chain> = client
+) =>
   Effect.gen(function* () {
     const wallet = yield* makeTestWallet({
       initialState: makeConnectedWalletState(
         new WalletScopeKey({ address: owner, network: "ethereum" })
       ),
       getEvmChain: (chainId) => (chainId === mainnet.id ? mainnet : undefined),
-      getEvmClient: () => Effect.succeed(client),
+      getEvmClient: () => Effect.succeed(evmClient),
     });
     return yield* effect.pipe(
       Effect.provide(EvmRpc.layer.pipe(Layer.provide(wallet.layer)))
@@ -149,9 +157,9 @@ describe("EvmRpc", () => {
           );
           const rpcService = yield* EvmRpc;
 
-          expect(yield* rpcService.awaitOutcome({ chainId: 1, hash })).toBe(
-            "Dropped"
-          );
+          expect(yield* rpcService.awaitOutcome({ chainId: 1, hash })).toEqual({
+            _tag: "Dropped",
+          });
         })
       )
   );
@@ -180,12 +188,115 @@ describe("EvmRpc", () => {
         });
         const rpcService = yield* EvmRpc;
 
-        expect(yield* rpcService.awaitOutcome({ chainId: 1, hash })).toBe(
-          "Reverted"
-        );
+        expect(yield* rpcService.awaitOutcome({ chainId: 1, hash })).toEqual({
+          _tag: "Reverted",
+        });
       })
     )
   );
+
+  describe("a transaction the user replaced in the wallet", () => {
+    const finalHash = `0x${"cd".repeat(32)}` as const;
+    const wrapper = "0x00000000000000000000000000000000000000c0";
+    const sent = {
+      blockHash: null,
+      blockNumber: null,
+      from: owner,
+      hash,
+      input: "0xea598cb0",
+      nonce: "0x5",
+      to: wrapper,
+      transactionIndex: null,
+      type: "0x2",
+      value: "0x0",
+    };
+
+    /** A node that mined `replacement` in place of `sent`, for real viem. */
+    const nodeThatMined = (
+      replacement: Partial<typeof sent>,
+      status: "0x0" | "0x1" = "0x1"
+    ) =>
+      createClient({
+        chain: mainnet,
+        pollingInterval: 1,
+        transport: custom({
+          request: ({ method, params }: EIP1193Parameters) => {
+            const [asked] = (params ?? []) as ReadonlyArray<unknown>;
+            switch (method) {
+              case "eth_blockNumber":
+                return Promise.resolve("0x10");
+              case "eth_getTransactionByHash":
+                return Promise.resolve(sent);
+              case "eth_getTransactionReceipt":
+                return Promise.resolve(
+                  asked === finalHash
+                    ? {
+                        blockNumber: "0x10",
+                        logs: [],
+                        status,
+                        transactionHash: finalHash,
+                      }
+                    : null
+                );
+              case "eth_getBlockByNumber":
+                return Promise.resolve({
+                  number: "0x10",
+                  transactions: [
+                    {
+                      ...sent,
+                      blockNumber: "0x10",
+                      hash: finalHash,
+                      ...replacement,
+                    },
+                  ],
+                });
+              default:
+                return Promise.reject(new Error(`unexpected ${method}`));
+            }
+          },
+        }),
+      });
+
+    it.effect.each([
+      [
+        "is confirmed by its final hash once sped up",
+        nodeThatMined({}),
+        { _tag: "Confirmed", hash: finalHash },
+      ],
+      [
+        "is reverted when its faster copy reverted",
+        nodeThatMined({}, "0x0"),
+        { _tag: "Reverted" },
+      ],
+      [
+        "is dropped once cancelled",
+        nodeThatMined({ input: "0x", to: owner }),
+        { _tag: "Dropped" },
+      ],
+      [
+        "is dropped once another transaction took its place",
+        nodeThatMined({ input: "0xdeadbeef" }),
+        { _tag: "Dropped" },
+      ],
+    ] as const)("%s", ([, node, outcome]) =>
+      provideEvmRpc(
+        Effect.gen(function* () {
+          const viem = yield* Effect.promise(() =>
+            vi.importActual<typeof import("viem/actions")>("viem/actions")
+          );
+          rpc.waitForTransactionReceipt.mockImplementationOnce(
+            viem.waitForTransactionReceipt
+          );
+          const rpcService = yield* EvmRpc;
+
+          expect(yield* rpcService.awaitOutcome({ chainId: 1, hash })).toEqual(
+            outcome
+          );
+        }),
+        node
+      )
+    );
+  });
 });
 
 describe("explorerAddressUrl", () => {
