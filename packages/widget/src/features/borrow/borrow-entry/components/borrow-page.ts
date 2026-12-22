@@ -161,7 +161,10 @@ const entryView = (
     : null;
   return {
     ...resolveBorrowEntryView({
-      integrationsResult: queries.integrations,
+      integrationsResult: AsyncResult.map(
+        queries.integrations,
+        ({ items }) => items
+      ),
       intent: form.intent,
       key: new BorrowEntryViewKey({
         network: owner.network,
@@ -632,7 +635,7 @@ const flowDetails = (
     intake.details,
     AsyncResult.isSuccess(queries.markets) ? queries.markets.value.items : null,
     AsyncResult.isSuccess(queries.integrations)
-      ? queries.integrations.value
+      ? queries.integrations.value.items
       : null
   );
   return borrowMarketDetails(h, {

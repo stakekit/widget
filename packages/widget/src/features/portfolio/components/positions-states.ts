@@ -2,6 +2,7 @@ import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
+import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
 import {
   type WalletScopeKey,
   walletScopeOwnerId,
@@ -156,19 +157,28 @@ export const BorrowPositionsNotice = <M>(
     : Notice(h, {
         tone: "warning",
         testId: "borrow-positions-unchecked",
-        title: t("positions.borrow_unchecked_title", {
-          names: formatList(
-            borrow.unchecked.map(({ integration }) =>
-              formatBorrowProviderName(integration.name)
-            ),
-            locale
-          ),
-        }),
+        title: borrowUncheckedTitle(borrow.unchecked, t, locale),
         body: t("positions.borrow_unchecked_body"),
         actions: [
           Button(h, { size: "sm", label: t("shared.retry"), onPress: onRetry }),
         ],
       });
+
+/** The unchecked integrations by name, or how many when none has one. */
+const borrowUncheckedTitle = (
+  unchecked: BorrowPositions["unchecked"],
+  t: TFunction,
+  locale: string
+) => {
+  const names = unchecked.flatMap(({ name }) =>
+    name === null ? [] : [formatBorrowProviderName(name)]
+  );
+  return names.length === 0
+    ? t("positions.borrow_unchecked_count", { count: unchecked.length })
+    : t("positions.borrow_unchecked_title", {
+        names: uncheckedNames(names, unchecked.length, t, locale),
+      });
+};
 
 const uncheckedNames = (
   names: ReadonlyArray<string>,

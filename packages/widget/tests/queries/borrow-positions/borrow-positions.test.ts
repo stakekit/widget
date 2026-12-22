@@ -29,6 +29,7 @@ import {
   makeBorrowMarket,
   makeBorrowMarketDto,
   makeBorrowSupplyBalanceDto,
+  borrowIntegrations,
 } from "../../fixtures/borrow.ts";
 import {
   advance,
@@ -80,7 +81,7 @@ describe("Borrow queries", () => {
       }).pipe(
         provideBorrow(
           borrowResourceSourceLayer({
-            getIntegrations: Effect.succeed([integration]),
+            getIntegrations: Effect.succeed(borrowIntegrations(integration)),
             getMarkets: (request) =>
               Effect.succeed(
                 marketsPage(request, request.scope === "all" ? [market] : [])
@@ -105,7 +106,10 @@ describe("Borrow queries", () => {
       false
     );
     return Effect.gen(function* () {
-      expect(yield* BorrowIntegrations.get({})).toEqual([]);
+      expect(yield* BorrowIntegrations.get({})).toEqual({
+        items: [],
+        rejected: [],
+      });
       expect(
         yield* BorrowMarkets.get({ network: "ethereum", scope: "all" })
       ).toEqual({ items: [], rejected: [] });
@@ -135,7 +139,9 @@ describe("Borrow queries", () => {
     () => {
       const integration = makeBorrowIntegration();
       const position = makeBorrowAccountSnapshot();
-      const getIntegrations = vi.fn(() => Effect.succeed([integration]));
+      const getIntegrations = vi.fn(() =>
+        Effect.succeed(borrowIntegrations(integration))
+      );
       const getPositionData = vi.fn(() => Effect.succeed(position));
       return Effect.gen(function* () {
         yield* BorrowPositionData.get(owner);
@@ -243,7 +249,7 @@ describe("Borrow queries", () => {
       }).pipe(
         provideBorrow(
           borrowResourceSourceLayer({
-            getIntegrations: Effect.succeed([integration]),
+            getIntegrations: Effect.succeed(borrowIntegrations(integration)),
             getMarkets,
             getPositionData,
           })
@@ -276,7 +282,7 @@ describe("Borrow queries", () => {
       }).pipe(
         provideBorrow(
           borrowResourceSourceLayer({
-            getIntegrations: Effect.succeed([integration]),
+            getIntegrations: Effect.succeed(borrowIntegrations(integration)),
             getMarkets: (request) =>
               offline
                 ? Effect.fail(requestError)
@@ -356,10 +362,7 @@ describe("Borrow positions of several integrations", () => {
     const { items, riskFor, unchecked } = AsyncResult.getOrThrow(positions());
     return {
       positions: items.map(({ id, upToDate }) => [id, upToDate]),
-      unchecked: unchecked.map(({ integration, kept }) => [
-        integration.name,
-        kept,
-      ]),
+      unchecked: unchecked.map(({ name, kept }) => [name, kept]),
       morphoRisk: riskFor(makeBorrowMarket(morpho)) !== null,
     };
   };
@@ -511,5 +514,92 @@ describe("Borrow positions of several integrations", () => {
         morpho: () => Effect.succeed({ ...morphoAccount, address: "invalid" }),
       })
     )
+  );
+
+  const listedAave = makeBorrowIntegrationDto();
+  const listedMorpho = makeBorrowIntegrationDto({
+    id: "morpho-blue",
+    name: "Morpho Blue",
+  });
+
+  it.effect.each([
+    ["leaves the list", [listedAave]],
+    ["is listed unreadably", [listedAave, { ...listedMorpho, name: 1 }]],
+  ] as const)(
+    "keeps the loan of an integration that %s, until it is back",
+    ([, changed]) => {
+      let listed: ReadonlyArray<unknown> = [listedAave, listedMorpho];
+      return Effect.gen(function* () {
+        const positions = yield* positionsOf;
+        const readAll = [
+          [aave.id, true],
+          [morpho.id, true],
+        ];
+        expect(summaryOf(positions).positions).toEqual(readAll);
+
+        listed = changed;
+        yield* advance("2 minutes");
+        // And again: it isn't forgotten after one read without it.
+        yield* advance("2 minutes");
+        expect(summaryOf(positions)).toEqual({
+          positions: [
+            [aave.id, true],
+            [morpho.id, false],
+          ],
+          unchecked: [["Morpho Blue", true]],
+          morphoRisk: true,
+        });
+
+        listed = [listedAave, listedMorpho];
+        yield* advance("2 minutes");
+        expect(summaryOf(positions)).toEqual({
+          positions: readAll,
+          unchecked: [],
+          morphoRisk: true,
+        });
+      }).pipe(
+        api({
+          integrations: () => Effect.sync(() => listed),
+          morpho: () => Effect.succeed(morphoAccount),
+        })
+      );
+    }
+  );
+
+  it.effect(
+    "counts an integration listed unreadably from the start as unchecked, and names it once it can",
+    () => {
+      let readable = false;
+      let up = false;
+      return Effect.gen(function* () {
+        const positions = yield* positionsOf;
+        expect(summaryOf(positions)).toEqual({
+          positions: [[aave.id, true]],
+          unchecked: [[null, false]],
+          morphoRisk: false,
+        });
+
+        // Listed readably, its account still failing.
+        readable = true;
+        yield* advance("2 minutes");
+        expect(summaryOf(positions).unchecked).toEqual([
+          ["Morpho Blue", false],
+        ]);
+
+        up = true;
+        yield* advance("2 minutes");
+        expect(summaryOf(positions).unchecked).toEqual([]);
+      }).pipe(
+        api({
+          integrations: () =>
+            Effect.sync(() => [
+              listedAave,
+              readable ? listedMorpho : { ...listedMorpho, name: 1 },
+            ]),
+          morpho: () =>
+            up ? Effect.succeed(morphoAccount) : Effect.fail(noAnswer),
+        })
+      );
+    }
   );
 });

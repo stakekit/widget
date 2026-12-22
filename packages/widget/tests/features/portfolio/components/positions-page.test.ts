@@ -4,6 +4,7 @@ import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
+import { IntegrationId } from "../../../../src/domain/borrow/ids.ts";
 import { YieldId } from "../../../../src/domain/identity/identifiers.ts";
 import { PositionsPageNoDeps } from "../../../../src/features/portfolio/components/compact/positions-page.ts";
 import { ManagePageNoDeps } from "../../../../src/features/portfolio/components/dashboard/manage-page.ts";
@@ -563,6 +564,28 @@ describe("Dashboard borrow positions the widget knows only in part", () => {
           .expect(marks)
           .toHaveCount(2);
       })
+  );
+
+  it.effect("counts the integrations it can't name", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded;
+      const nameless = (id: string) => ({
+        _tag: "Unread" as const,
+        integration: { id: IntegrationId.make(id), name: null },
+      });
+      s.loaded("positionData", [readBorrowAccount(), nameless("new-lender")])
+        .expect(notice)
+        .toHaveText(/We couldn't check 1 borrow provider/)
+        .expect(Locator.text("Excludes 1 borrow provider we couldn't check."))
+        .toExist()
+        .loaded("positionData", [
+          readBorrowAccount(),
+          { _tag: "Unread", integration: morpho },
+          nameless("new-lender"),
+        ])
+        .expect(notice)
+        .toHaveText(/We couldn't check Morpho Blue and 1 more/);
+    })
   );
 
   it.effect("counts an account as last read, and names it", () =>

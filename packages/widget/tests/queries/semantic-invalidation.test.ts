@@ -35,6 +35,7 @@ import {
   makeBorrowDebtBalanceDto,
   makeBorrowIntegration,
   makeBorrowMarket,
+  borrowIntegrations,
 } from "../fixtures/borrow.ts";
 import {
   yieldApiActionFixture,
@@ -330,7 +331,9 @@ describe("Semantic invalidation", () => {
       let updated = false;
       const integration = makeBorrowIntegration();
       const market = makeBorrowMarket();
-      const getIntegrations = vi.fn(() => Effect.succeed([integration]));
+      const getIntegrations = vi.fn(() =>
+        Effect.succeed(borrowIntegrations(integration))
+      );
       const getMarkets = vi.fn(() =>
         Effect.succeed({
           items: { items: [market], rejected: [] },

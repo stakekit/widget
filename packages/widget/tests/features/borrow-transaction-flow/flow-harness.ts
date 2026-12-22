@@ -68,6 +68,7 @@ import {
   wethTokenAddress,
   readBorrowAccount,
   emptyBorrowAccount,
+  borrowIntegrations,
 } from "../../fixtures/borrow.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import { queryTestLayer } from "../../support/queries.ts";
@@ -198,7 +199,7 @@ const queriesOf = (account: BorrowAccountSnapshot | undefined) =>
   queryTestLayer(
     Layer.mergeAll(
       BorrowMarkets.toLayer(answering({ items: [market], rejected: [] })),
-      BorrowIntegrations.toLayer(answering([integration])),
+      BorrowIntegrations.toLayer(answering(borrowIntegrations(integration))),
       BorrowPositionData.toLayer(
         answering([
           readBorrowAccount(account ?? emptyBorrowAccount(), integration),

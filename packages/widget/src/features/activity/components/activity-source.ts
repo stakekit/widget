@@ -440,7 +440,7 @@ const enrichmentFacts = (results: EnrichmentResults) => {
   }
   const integrations = settled(results.borrowIntegrations);
   const borrowIntegrationsById = new Map<IntegrationId, Integration>(
-    Option.getOrElse(integrations, () => null)?.map(
+    Option.getOrElse(integrations, () => null)?.items.map(
       (integration) => [integration.id, integration] as const
     ) ?? []
   );

@@ -33,6 +33,7 @@ import {
   wethTokenAddress,
   readBorrowAccount,
   emptyBorrowAccount,
+  borrowIntegrations,
 } from "../../../../fixtures/borrow.ts";
 import { instanceShare } from "../../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../../support/wallet.ts";
@@ -93,7 +94,7 @@ const page = (form: BorrowFormState | null = null) =>
       .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
       .shared(WalletKey, connected)
       .shared(BorrowEntryKey, { form })
-      .loaded("integrations", [integration])
+      .loaded("integrations", borrowIntegrations(integration))
       .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
       .loaded("positionMarkets", borrowMarkets(market, otherMarket))
       .loaded("tokenBalances", balances)
@@ -275,7 +276,7 @@ describe("BorrowEntryPage view", () => {
               collateralAmount: "1",
             }),
           })
-          .loaded("integrations", [integration])
+          .loaded("integrations", borrowIntegrations(integration))
           .loaded("positionMarkets", borrowMarkets(market))
           .keepPending("positionData")
           .keepPending("tokenBalances")
@@ -321,7 +322,7 @@ describe("BorrowEntryPage view", () => {
           .shared(BorrowEntryKey, {
             form: formWith({ selectedMarketId: market.id, ...amounts }),
           })
-          .loaded("integrations", [integration, unread])
+          .loaded("integrations", borrowIntegrations(integration, unread))
           .loaded("positionData", accounts)
           .loaded("positionMarkets", markets)
           .loaded("tokenBalances", balances)
@@ -374,7 +375,7 @@ describe("BorrowEntryPage view", () => {
           .shared(BorrowEntryKey, {
             form: formWith({ selectedMarketId: market.id, ...amounts }),
           })
-          .loaded("integrations", [integration, other])
+          .loaded("integrations", borrowIntegrations(integration, other))
           .loaded("positionData", [read, { ...otherRead, _tag: "Kept" }])
           .loaded("positionMarkets", markets)
           .loaded("tokenBalances", balances)
@@ -413,7 +414,7 @@ describe("BorrowEntryPage view", () => {
             true
           ),
         })
-        .loaded("integrations", [integration])
+        .loaded("integrations", borrowIntegrations(integration))
         .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
@@ -443,7 +444,7 @@ describe("BorrowEntryPage view", () => {
             collateralAmount: "1",
           }),
         })
-        .loaded("integrations", [integration])
+        .loaded("integrations", borrowIntegrations(integration))
         .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(isolated))
         .loaded("tokenBalances", balances)
@@ -476,7 +477,7 @@ describe("BorrowEntryPage view", () => {
               collateralAmount: "1",
             }),
           })
-          .loaded("integrations", [integration])
+          .loaded("integrations", borrowIntegrations(integration))
           .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
           .loaded("positionMarkets", borrowMarkets(isolated))
           .loaded("tokenBalances", balances)
@@ -510,7 +511,7 @@ describe("BorrowEntryPage view", () => {
             collateralAmount: "1",
           }),
         })
-        .loaded("integrations", [integration])
+        .loaded("integrations", borrowIntegrations(integration))
         .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
@@ -566,7 +567,7 @@ describe("BorrowEntryPage view", () => {
               collateralAmount: "1",
             }),
           })
-          .loaded("integrations", [integration])
+          .loaded("integrations", borrowIntegrations(integration))
           .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
           .loaded("positionMarkets", borrowMarkets(isolated))
           .loaded("tokenBalances", balances)
@@ -612,7 +613,7 @@ describe("BorrowEntryPage view", () => {
         .toExist()
         .expect(details)
         .toExist()
-        .loaded("integrations", [integration])
+        .loaded("integrations", borrowIntegrations(integration))
         .expect(amount)
         .toExist()
         .expect(details)

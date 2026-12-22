@@ -23,17 +23,26 @@ import { Integration } from "./integration.ts";
 import { Market } from "./market.ts";
 import { Transaction } from "./transaction.ts";
 
-const itemIdentifier = (id: typeof IntegrationId | typeof ActionId) =>
-  Schema.Struct({ id }).pipe(
-    Schema.decodeTo(Schema.String, {
-      decode: SchemaGetter.transform((value) => value.id),
-      encode: SchemaGetter.forbidden(() => "Item identifier is decode-only"),
-    })
-  );
+const actionIdentifier = Schema.Struct({ id: ActionId }).pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform((value) => value.id),
+    encode: SchemaGetter.forbidden(() => "Action identifier is decode-only"),
+  })
+);
 
-export const BorrowIntegrationsResponse = TolerantArray(Integration, {
+const IntegrationIdentifier = Schema.Struct({ id: IntegrationId }).pipe(
+  Schema.decodeTo(Schema.toType(IntegrationId), {
+    decode: SchemaGetter.transform(({ id }) => id),
+    encode: SchemaGetter.forbidden(
+      () => "Integration identifier is decode-only"
+    ),
+  })
+);
+
+/** Integrations, and the ids of those listed that the widget can't read. */
+export const BorrowIntegrationsResponse = PartitionedArray(Integration, {
   operation: "borrow-integrations",
-  identifier: itemIdentifier(IntegrationId),
+  identifier: IntegrationIdentifier,
 });
 
 const MarketIdentifier = Schema.Struct({ id: MarketId }).pipe(
@@ -115,7 +124,7 @@ export const BorrowActionsPage = Schema.Struct({
   items: Schema.optionalKey(
     TolerantArray(BorrowActivityAction, {
       operation: "borrow-actions",
-      identifier: itemIdentifier(ActionId),
+      identifier: actionIdentifier,
     })
   ),
 });

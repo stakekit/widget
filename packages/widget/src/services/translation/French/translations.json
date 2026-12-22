@@ -1265,6 +1265,8 @@
     "unchecked_more_one": "{{count}} autre",
     "unchecked_more_other": "{{count}} autres",
     "borrow_unchecked_title": "Nous n'avons pas pu vérifier {{names}}",
+    "borrow_unchecked_count_one": "Nous n'avons pas pu vérifier {{count}} fournisseur d'emprunt",
+    "borrow_unchecked_count_other": "Nous n'avons pas pu vérifier {{count}} fournisseurs d'emprunt",
     "borrow_unchecked_body": "Vos positions y sont peut-être absentes ou pas à jour.",
     "market_closed": "Ce marché est fermé",
     "market_unreadable": "Détails du marché indisponibles"
