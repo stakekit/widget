@@ -85,6 +85,7 @@ export const InstanceEvents = UiSchema.TaggedEnum({
 
 export const WalletScopeMessage = UiSchema.TaggedEnum({
   FailedWallets: {},
+  FailedLayout: {},
   ChangedWallet: { chainState: Schema.NullOr(ChainStateSchema) },
   RequestedSwitchChain: { chainId: Schema.Number },
   PressedSwitchNetwork: {},
@@ -111,6 +112,9 @@ export class SwitchChainForHost extends Command.Service<SwitchChainForHost>()(
 }
 
 const walletFailure = "The wallets could not start";
+
+/** The host's `yield-error` for a defect in the widget itself. */
+export const unexpectedFailure = "The widget failed unexpectedly";
 
 /**
  * Builds the wallets and the Transaction Workflow for the pages below it,
@@ -173,6 +177,10 @@ export const WalletScopeNoDeps = Html.component({
     FailedWallets: ($) =>
       $.evolve({ failed: true }).emit(
         InstanceEvents.Failed({ message: walletFailure })
+      ),
+    FailedLayout: ($) =>
+      $.evolve({ failed: true }).emit(
+        InstanceEvents.Failed({ message: unexpectedFailure })
       ),
     ChangedWallet: ($, { chainState }) =>
       Equal.equals(chainState, $.model.chainState)
@@ -253,6 +261,7 @@ export const WalletScopeNoDeps = Html.component({
         walletScope: walletScopeFromState(wallet.connection),
         borrowEnabled: configuration.borrowEnabled,
       },
+      onFailure: () => WalletScopeMessage.FailedLayout(),
     };
     return Box(h).children(
       layout === "Dashboard"

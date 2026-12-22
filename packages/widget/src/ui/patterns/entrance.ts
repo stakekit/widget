@@ -7,13 +7,17 @@ import { sx } from "../sx.ts";
 import { motion, motionTravel } from "../tokens/motion.stylex.ts";
 
 /**
- * Resolves once the element's entrance has played: at once when it has
- * none, such as `still` or under reduced motion.
+ * Resolves once the element's entrance has played or was cancelled: at once
+ * when it has none, such as `still` or under reduced motion. The browser
+ * cancels a CSS animation, rejecting `finished`, when the host hides the
+ * element or moves it in the document.
  */
 const EntranceSettled = Mount.make("EntranceSettled", {}, (node: Element) =>
   Effect.promise(() =>
-    Promise.all(node.getAnimations().map((animation) => animation.finished))
-  ).pipe(Effect.ignore, Effect.as(null))
+    Promise.allSettled(
+      node.getAnimations().map((animation) => animation.finished)
+    )
+  ).pipe(Effect.as(null))
 );
 
 type EntranceStage = keyof typeof stageStyles;

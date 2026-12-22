@@ -1,5 +1,12 @@
 import { assert, describe, expect, it, layer } from "@effect/vitest";
-import { DateTime, Effect, Layer, Schema, SubscriptionRef } from "effect";
+import {
+  Cause,
+  DateTime,
+  Effect,
+  Layer,
+  Schema,
+  SubscriptionRef,
+} from "effect";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlPlay, HtmlScene } from "effect/ui/html/testing";
@@ -22,6 +29,7 @@ import {
   WidgetInstanceKey,
   type WidgetInstanceShare,
 } from "../../src/features/widget-instance/index.ts";
+import { CompactLayout, DashboardLayout } from "../../src/layouts/layouts.ts";
 import { checkHostConfiguration } from "../../src/services/config/host-configuration.ts";
 import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
 import { GeoBlockService } from "../../src/services/geoblocking.ts";
@@ -241,6 +249,34 @@ describe("WalletScope", () => {
         .toHaveText(/Something went wrong/);
     })
   );
+});
+
+describe("WalletScope and a failing Layout", () => {
+  for (const [layout, component] of [
+    ["Compact", CompactLayout],
+    ["Dashboard", DashboardLayout],
+  ] as const) {
+    it.effect(`reports a defect in the ${layout} Layout`, () =>
+      Effect.gen(function* () {
+        const seed = yield* instanceSeed({ apiKey: "key" });
+        const s = yield* HtmlScene.make(WalletScopeNoDeps, {
+          layout,
+          initialPath: "/",
+          switchRequest: null,
+          underMaintenance: false,
+        });
+
+        s.shared(WidgetInstanceKey, share(seed))
+          .shared(WalletKey, wallet)
+          .childFailure(component, layout, Cause.die("broken page"))
+          .emitted(
+            InstanceEvents.Failed({ message: "The widget failed unexpectedly" })
+          )
+          .expect(Locator.testId("widget-unavailable"))
+          .toHaveText(/Something went wrong/);
+      })
+    );
+  }
 });
 
 describe("WalletScope and the wallet", () => {

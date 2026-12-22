@@ -79,6 +79,38 @@ describe("Widget error fallback", () => {
     await app.unmount();
   });
 
+  it("shows the widget-unavailable notice and reports a yield-error when the Layout fails", async ({
+    worker,
+  }) => {
+    setup(worker);
+    silenceConsoleErrors();
+    const getAnimations = vi
+      .spyOn(Element.prototype, "getAnimations")
+      .mockImplementation(() => {
+        throw new Error("getAnimations failed");
+      });
+    onTestFinished(() => getAnimations.mockRestore());
+    const errors: Array<string> = [];
+
+    const app = await mountWidget(
+      {},
+      {
+        listeners: {
+          "yield-error": ({ detail }) => errors.push(detail.message),
+        },
+      }
+    );
+
+    await expect
+      .element(
+        app.getByTestId("widget-unavailable").getByText("Something went wrong")
+      )
+      .toBeInTheDocument();
+    expect(errors).toEqual(["The widget failed unexpectedly"]);
+
+    await app.unmount();
+  });
+
   // The old "shows the widget-unavailable notice when rendering fails outside
   // the routes" threw from `SKApp` children, which rendered inside the
   // Widget root. The element takes host content only as slotted DOM

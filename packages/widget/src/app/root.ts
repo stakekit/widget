@@ -24,6 +24,7 @@ import {
   type InstanceSeed,
   InstanceSeedSchema,
   TranslatorSchema,
+  unexpectedFailure,
   WidgetConfigSchema,
   WidgetInstance,
 } from "./widget-instance.ts";
@@ -295,7 +296,7 @@ const RootNoDeps = Html.component({
                     },
                     onFailure: () =>
                       RootMessage.FailedInstance({
-                        message: "The widget failed unexpectedly",
+                        message: unexpectedFailure,
                       }),
                     // Nothing while its services build: the Layout's
                     // frame opens from no height once they are ready.

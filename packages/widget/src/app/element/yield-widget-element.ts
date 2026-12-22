@@ -43,7 +43,7 @@ import {
   type RootState,
   unavailableNotice,
 } from "../root.ts";
-import type { InstanceSeed } from "../widget-instance.ts";
+import { type InstanceSeed, unexpectedFailure } from "../widget-instance.ts";
 import { attributes } from "./attributes.ts";
 import { installPageCss, shadowSheet } from "./stylesheets.ts";
 import { version } from "./version.ts";
@@ -532,7 +532,7 @@ export class YieldWidgetElement extends ElementBase {
         // The root itself failed: nothing of it can render the notice.
         fallback: (_failure, h) => {
           this.#dispatch("yield-error", {
-            message: "The widget failed unexpectedly",
+            message: unexpectedFailure,
           });
           return unavailableNotice(h, standaloneTranslator());
         },
