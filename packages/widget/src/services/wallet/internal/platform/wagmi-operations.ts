@@ -177,6 +177,14 @@ const withStorage = <A>(
  */
 const endedKey = ({ id }: Pick<Connector, "id">) => `${id}.disconnected`;
 
+/** Marks `wallets`, but for those the user could never connect again here. */
+const markEnded = (storage: Storage, wallets: ReadonlyArray<Connector>) =>
+  Promise.all(
+    wallets
+      .filter(canDisconnect)
+      .map(async (wallet) => storage.setItem(endedKey(wallet), true))
+  );
+
 /**
  * Set by the user's Disconnect until they connect a wallet: no wallet of
  * theirs connects by itself meanwhile, whatever the extensions approved.
@@ -221,8 +229,7 @@ const hold = (config: Config, connection: HeldConnection) =>
     return withStorage(config, async (storage) => {
       await storage.setItem("recentConnectorId", connector.id);
       await storage.removeItem(endedKey(connector));
-      for (const previous of replaced)
-        await storage.setItem(endedKey(previous), true);
+      await markEnded(storage, replaced);
     });
   }).pipe(Effect.uninterruptible);
 
@@ -334,7 +341,7 @@ export const wagmiOperations = {
     // Written before the wallets answer: by then another one can be connected.
     yield* withStorage(config, (storage) =>
       Promise.all([
-        ...ended.map((wallet) => storage.setItem(endedKey(wallet), true)),
+        markEnded(storage, ended),
         ...(connector === undefined
           ? [
               storage.removeItem("recentConnectorId"),
@@ -398,7 +405,8 @@ export const wagmiOperations = {
       const ended = yield* withStorage(config, (storage) =>
         storage.getItem(endedKey(connector))
       );
-      if (Option.exists(ended, Boolean)) return yield* notRestored;
+      if (canDisconnect(connector) && Option.exists(ended, Boolean))
+        return yield* notRestored;
       if (!(yield* answer(() => connector.isAuthorized())))
         return yield* notRestored;
       const provider = yield* answer(() => connector.getProvider());
@@ -428,10 +436,9 @@ export const wagmiOperations = {
     // An earlier version kept several connections: only one goes on.
     const retireOthers = (kept: string) =>
       withStorage(config, (storage) =>
-        Promise.all(
-          stored
-            .filter(({ id }) => id !== kept)
-            .map(async (wallet) => storage.setItem(endedKey(wallet), true))
+        markEnded(
+          storage,
+          stored.filter(({ id }) => id !== kept)
         )
       );
     for (const { id } of last) yield* retireOthers(id);
