@@ -195,7 +195,7 @@ const answering = <A>(value: A) => Effect.succeed(() => Effect.succeed(value));
 const queriesOf = (account: BorrowAccountSnapshot | undefined) =>
   queryTestLayer(
     Layer.mergeAll(
-      BorrowMarkets.toLayer(answering([market])),
+      BorrowMarkets.toLayer(answering({ items: [market], rejected: [] })),
       BorrowIntegrations.toLayer(answering([integration])),
       BorrowPositionData.toLayer(
         answering(

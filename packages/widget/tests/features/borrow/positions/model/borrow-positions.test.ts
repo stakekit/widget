@@ -125,19 +125,38 @@ describe("borrow position items", () => {
 
     expect(positions.items).toEqual([]);
     expect(
-      positions.closedMarketBalances.map(({ balance, side }) => [
+      positions.unmanagedBalances.map(({ balance, market, side }) => [
+        market,
         side,
         balance.balance.toFixed(),
         balance.tokenSymbol,
       ])
     ).toEqual([
-      ["debt", "820", "USDC"],
-      ["supply", "0.5", "WETH"],
+      ["closed", "debt", "820", "USDC"],
+      ["closed", "supply", "0.5", "WETH"],
     ]);
     expect(positions.totals).toEqual({
       totalBorrowedUsd: new BigNumber(820),
       totalSuppliedUsd: new BigNumber(1000),
     });
+  });
+
+  it("tells a market it couldn't read from one the API no longer lists", () => {
+    const { items, unmanagedBalances } = deriveBorrowPositions({
+      integrationAccountSnapshots: [
+        {
+          accountSnapshot: makeBorrowAccountSnapshot(),
+          integration: makeBorrowIntegration(),
+        },
+      ],
+      markets: [],
+      unreadableMarketIds: [makeBorrowMarket().id],
+    });
+
+    expect(items).toEqual([]);
+    expect(unmanagedBalances).toMatchObject([
+      { market: "unreadable", side: "debt" },
+    ]);
   });
 
   it("shows a closed reserve's collateral once, with the pool debt it backs", () => {
@@ -153,7 +172,7 @@ describe("borrow position items", () => {
     });
 
     expect(positions.items[0]?.balances.supply).toHaveLength(1);
-    expect(positions.closedMarketBalances).toEqual([]);
+    expect(positions.unmanagedBalances).toEqual([]);
   });
 
   it("builds semantic descriptors for borrow position pending actions", () => {

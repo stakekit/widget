@@ -42,11 +42,13 @@ type BorrowAccountTotals = {
 };
 
 /**
- * A balance in a market the API no longer lists. Without the market it has no
- * position: it can be shown, not managed.
+ * A balance whose market the widget doesn't have. Without the market it has
+ * no position: it can be shown, not managed.
  */
-export type ClosedMarketBalance = {
-  readonly _tag: "ClosedMarketBalance";
+export type UnmanagedBalance = {
+  readonly _tag: "UnmanagedBalance";
+  /** `unreadable` when the API lists the market but the widget can't read it. */
+  readonly market: "closed" | "unreadable";
   readonly integration: Integration;
   readonly network: BorrowNetwork;
 } & (
@@ -56,7 +58,7 @@ export type ClosedMarketBalance = {
 
 export type BorrowPositions = {
   /** Balances no position in `items` holds. `totals` count them already. */
-  readonly closedMarketBalances: ReadonlyArray<ClosedMarketBalance>;
+  readonly unmanagedBalances: ReadonlyArray<UnmanagedBalance>;
   readonly items: ReadonlyArray<MarketPosition>;
   readonly riskFor: (market: Market) => RiskPosition;
   readonly totals: BorrowAccountTotals;
@@ -82,11 +84,16 @@ const getPoolRiskId = ({
 export const deriveBorrowPositions = ({
   integrationAccountSnapshots,
   markets,
+  unreadableMarketIds = [],
 }: {
   readonly integrationAccountSnapshots: ReadonlyArray<IntegrationAccountSnapshot>;
   readonly markets: ReadonlyArray<Market>;
+  /** Markets the API lists but the widget can't read. */
+  readonly unreadableMarketIds?: ReadonlyArray<MarketId>;
 }): BorrowPositions => {
   const marketsById = new Map(markets.map((market) => [market.id, market]));
+  const marketStateOf = (marketId: MarketId) =>
+    unreadableMarketIds.includes(marketId) ? "unreadable" : "closed";
   const accountSnapshotsByPoolRiskId = new Map<
     PoolRiskId,
     BorrowAccountSnapshot
@@ -147,12 +154,12 @@ export const deriveBorrowPositions = ({
     return risk;
   };
   const positionsByMarketId = new Map<MarketId, MarketPosition>();
-  const closedMarketBalances: ClosedMarketBalance[] = [];
+  const unmanagedBalances: UnmanagedBalance[] = [];
 
   for (const { accountSnapshot, integration } of integrationAccountSnapshots) {
     const debtBalances = accountSnapshot.debtBalances;
-    const closedMarket = {
-      _tag: "ClosedMarketBalance",
+    const unmanaged = {
+      _tag: "UnmanagedBalance",
       integration,
       network: accountSnapshot.network,
     } as const;
@@ -198,9 +205,10 @@ export const deriveBorrowPositions = ({
     for (const debtBalance of debtBalances) {
       const market = marketsById.get(debtBalance.marketId);
       if (!market) {
-        closedMarketBalances.push({
-          ...closedMarket,
+        unmanagedBalances.push({
+          ...unmanaged,
           balance: debtBalance,
+          market: marketStateOf(debtBalance.marketId),
           side: "debt",
         });
         continue;
@@ -238,9 +246,10 @@ export const deriveBorrowPositions = ({
 
       const market = marketsById.get(supplyBalance.marketId);
       if (!market) {
-        closedMarketBalances.push({
-          ...closedMarket,
+        unmanagedBalances.push({
+          ...unmanaged,
           balance: supplyBalance,
+          market: marketStateOf(supplyBalance.marketId),
           side: "supply",
         });
         continue;
@@ -287,7 +296,7 @@ export const deriveBorrowPositions = ({
   }
 
   return {
-    closedMarketBalances,
+    unmanagedBalances,
     items: [...positionsByMarketId.values()],
     riskFor,
     totals: deriveBorrowAccountTotals(
@@ -297,7 +306,7 @@ export const deriveBorrowPositions = ({
 };
 
 export const emptyBorrowPositions: BorrowPositions = {
-  closedMarketBalances: [],
+  unmanagedBalances: [],
   items: [],
   riskFor: (market) =>
     market.type === "pool"

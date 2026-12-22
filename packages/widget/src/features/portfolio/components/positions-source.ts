@@ -227,9 +227,9 @@ export const positionsSources = ({
             positions: toPresentable(
               AsyncResult.map(
                 borrowPositions,
-                ({ closedMarketBalances, items }) => [
+                ({ unmanagedBalances, items }) => [
                   ...items,
-                  ...closedMarketBalances,
+                  ...unmanagedBalances,
                 ]
               )
             ),

@@ -158,14 +158,15 @@ export const borrowPositionsFailed = ({
 
 const positionsFrom = (
   snapshots: Query.Success<typeof BorrowPositionData>,
-  markets: Query.Success<typeof BorrowMarkets>
+  { items, rejected }: Query.Success<typeof BorrowMarkets>
 ) =>
   deriveBorrowPositions({
     integrationAccountSnapshots: snapshots.map(({ integration, position }) => ({
       accountSnapshot: position,
       integration,
     })),
-    markets,
+    markets: items,
+    unreadableMarketIds: rejected,
   });
 
 /** A failed refetch keeps the last usable positions. */
@@ -197,6 +198,8 @@ export const lastBorrowPositionsOf = (results: BorrowPositionsResults) =>
   Option.getOrNull(
     Option.all({
       positions: AsyncResult.value(borrowPositionsOf(results)),
-      markets: AsyncResult.value(results.positionMarkets),
+      markets: AsyncResult.value(results.positionMarkets).pipe(
+        Option.map(({ items }) => items)
+      ),
     })
   );

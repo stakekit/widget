@@ -18,6 +18,7 @@ import { ApiRequestError } from "../../../../src/services/api/resource-sources.t
 import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
 import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
 import {
+  borrowMarkets,
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,
   makeBorrowIntegration,
@@ -177,7 +178,7 @@ describe("Dashboard Manage page", () => {
         });
         s.loaded("positions", walletPositions([earnPosition()]))
           .keepPending("yields")
-          .loaded("positionMarkets", [makeBorrowMarket()])
+          .loaded("positionMarkets", borrowMarkets(makeBorrowMarket()))
           .loaded("positionData", [
             {
               integration: makeBorrowIntegration(),
@@ -205,7 +206,7 @@ describe("Dashboard Manage page", () => {
         });
         s.loaded("positions", walletPositions([]))
           .loaded("yields", { items: [], missingYieldIds: [] })
-          .loaded("positionMarkets", [])
+          .loaded("positionMarkets", borrowMarkets())
           .loaded("positionData", [
             {
               integration: makeBorrowIntegration(),
@@ -234,6 +235,36 @@ describe("Dashboard Manage page", () => {
           .expect(HtmlLocator.role("link", { name: /USDC/ }))
           .toBeAbsent()
           .expect(HtmlLocator.role("button", { name: "Repay" }))
+          .toBeAbsent();
+      })
+  );
+
+  it.effect(
+    "doesn't call a market closed when only its details are unread",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(ManagePageNoDeps, {
+          apiKey: "key",
+          layout: "dashboard",
+          borrowEnabled: true,
+        });
+        s.loaded("positions", walletPositions([]))
+          .loaded("yields", { items: [], missingYieldIds: [] })
+          .loaded("positionMarkets", {
+            items: [],
+            rejected: [makeBorrowMarket().id],
+          })
+          .loaded("positionData", [
+            {
+              integration: makeBorrowIntegration(),
+              position: makeBorrowAccountSnapshot(),
+            },
+          ])
+          .expect(Locator.text("Market details unavailable"))
+          .toExist()
+          .expect(Locator.text("400 USDC"))
+          .toExist()
+          .expect(Locator.text("This market is closed"))
           .toBeAbsent();
       })
   );

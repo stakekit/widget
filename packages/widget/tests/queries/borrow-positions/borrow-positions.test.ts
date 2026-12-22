@@ -49,7 +49,7 @@ const marketsPage = (
   request: MarketsRequest,
   items: ReadonlyArray<Market>
 ) => ({
-  items: [...items],
+  items: { items, rejected: [] },
   limit: 100,
   offset: request.offset,
   total: items.length,
@@ -101,7 +101,7 @@ describe("Borrow queries", () => {
       expect(yield* BorrowIntegrations.get({})).toEqual([]);
       expect(
         yield* BorrowMarkets.get({ network: "ethereum", scope: "all" })
-      ).toEqual([]);
+      ).toEqual({ items: [], rejected: [] });
       expect(AsyncResult.getOrThrow((yield* positionsOf)()).items).toEqual([]);
       expect(getIntegrations).not.toHaveBeenCalled();
       expect(getMarkets).not.toHaveBeenCalled();
@@ -189,7 +189,7 @@ describe("Borrow queries", () => {
                   : makeBorrowMarket({ id: "aave-v3-ethereum-usdt" }),
               ];
         return Effect.succeed({
-          items,
+          items: { items, rejected: [] },
           limit: 100,
           offset,
           total: network === "base" ? 1 : 101,
@@ -197,11 +197,11 @@ describe("Borrow queries", () => {
       });
       return Effect.gen(function* () {
         const all = { network: "ethereum", scope: "all" } as const;
-        expect(yield* BorrowMarkets.get(all)).toHaveLength(2);
-        expect(yield* BorrowMarkets.get({ ...all })).toHaveLength(2);
+        expect((yield* BorrowMarkets.get(all)).items).toHaveLength(2);
+        expect((yield* BorrowMarkets.get({ ...all })).items).toHaveLength(2);
         expect(
           yield* BorrowMarkets.get({ network: "base", scope: "all" })
-        ).toEqual([baseMarket]);
+        ).toEqual({ items: [baseMarket], rejected: [] });
         expect(getMarkets.mock.calls.map(([request]) => request)).toEqual([
           { limit: 100, network: "ethereum", offset: 0, scope: "all" },
           { limit: 100, network: "ethereum", offset: 100, scope: "all" },
