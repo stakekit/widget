@@ -91,8 +91,8 @@ export const TolerantArray = <Item extends Schema.ConstraintDecoder<unknown>>(
   );
 
 /**
- * A `TolerantArray` that also says which entries it rejected, by the
- * what `rejected` still reads of each, such as its id; one it can't read is
+ * A `TolerantArray` that also says which entries it rejected, by what
+ * `rejected` still reads of each, such as its id; one it can't read is
  * only logged.
  */
 export const PartitionedArray = <
