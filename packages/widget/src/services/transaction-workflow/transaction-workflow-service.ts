@@ -98,13 +98,10 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
         const workflowKind = input._tag === "Borrow" ? "Borrow" : "Yield";
 
         // Registered before the processor forks, so it runs after the processor
-        // is interrupted and reads the state the workflow was left in.
-        yield* Effect.addFinalizer(() =>
-          SubscriptionRef.get(stateRef).pipe(
-            Effect.flatMap((state) =>
-              heldHashes.registerHeldState(state, owner)
-            )
-          )
+        // is interrupted and asks for nothing more.
+        const execution = yield* Effect.acquireRelease(
+          Ref.make(Symbol("TransactionWorkflow execution")),
+          walletRequests.release
         );
 
         yield* SubscriptionRef.changes(stateRef).pipe(
@@ -115,6 +112,7 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
         );
 
         yield* process({
+          execution,
           input,
           queue,
           resourcesChanged: events.publish({

@@ -31,7 +31,7 @@ import {
 } from "./model.ts";
 import { makePrepareAction } from "./preparation.ts";
 import { makeReconcileSubmission } from "./reconciliation.ts";
-import { makeSignCurrent, withSignedTransaction } from "./signing.ts";
+import { makeSignCurrent } from "./signing.ts";
 import {
   findTransaction,
   getCurrentTransactionWorkflowBatch,
@@ -40,7 +40,6 @@ import {
   isTransactionDone,
   type TransactionWorkflowContext,
   type TransactionWorkflowState,
-  type WalletAnswer,
 } from "./state.ts";
 import { makeSubmitCurrent } from "./submission.ts";
 import type { WalletRequests } from "./wallet-requests.ts";
@@ -57,14 +56,17 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
   const { joinWalletRequest, prepareAndSign } =
     yield* makeSignCurrent(requests);
   const reconcileSubmission = yield* makeReconcileSubmission;
-  const submitCurrent = yield* makeSubmitCurrent;
+  const submitCurrent = yield* makeSubmitCurrent(requests);
 
   return ({
+    execution,
     input,
     queue,
     resourcesChanged,
     stateRef,
   }: {
+    /** Identifies this workflow to the wallet and among a request's holders. */
+    readonly execution: Ref.Ref<symbol>;
     readonly input: TransactionWorkflowInput;
     /** The failed states Retry was dispatched from, oldest first. */
     readonly queue: Queue.Queue<TransactionWorkflowState>;
@@ -72,7 +74,6 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     readonly resourcesChanged: Effect.Effect<void>;
     readonly stateRef: SubscriptionRef.SubscriptionRef<TransactionWorkflowState>;
   }) => {
-    const execution = Ref.makeUnsafe(Symbol("TransactionWorkflow execution"));
     // Only a confidential workflow holds Direct transactions.
     const ledger =
       input._tag === "Confidential"
@@ -180,18 +181,10 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         execution,
         expectedOwner: input.walletScope,
         ledger,
-        // The wallet's answer is the workflow's at once: a workflow ending
-        // before Submitting still holds a broadcast hash or External Request
-        // to register.
-        record: (answer: WalletAnswer) =>
-          SubscriptionRef.update(stateRef, (state) => ({
-            ...state,
-            context: withSignedTransaction(state.context, answer),
-          })),
       };
       const joined = yield* joinWalletRequest(signing);
       if (Option.isSome(joined)) {
-        return { _tag: "Signed", signed: joined.value } as const;
+        return { _tag: "Signed", ...joined.value } as const;
       }
       const next = yield* checkNextStep({
         context,
@@ -201,13 +194,11 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
       if (next._tag === "Await") return next;
       const check = yield* checkApproval(next.context);
       if (check._tag === "Continue") return check;
-      return {
-        _tag: "Signed",
-        signed: yield* prepareAndSign({
-          ...signing,
-          context: next.context,
-        }),
-      } as const;
+      const signed = yield* prepareAndSign({
+        ...signing,
+        context: next.context,
+      });
+      return { _tag: "Signed", ...signed } as const;
     });
 
     const sign = (context: TransactionWorkflowContext): Effect.Effect<void> =>
@@ -223,7 +214,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           if (result._tag === "Await") {
             return run({ _tag: "AwaitExternal" }, result.context);
           }
-          const { signed } = result;
+          const { signed, unattended } = result;
           const current = getCurrentTransactionWorkflowTransaction(signed);
           const batch = getCurrentTransactionWorkflowBatch(signed);
 
@@ -236,32 +227,44 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
             );
           }
 
-          return run({ _tag: "Submit" }, signed);
+          // Whoever left it may have sent it, so the API is asked first.
+          return run(
+            unattended
+              ? { _tag: "Reconcile", refused: false }
+              : { _tag: "Submit" },
+            signed
+          );
         },
       });
 
     const submit = (context: TransactionWorkflowContext): Effect.Effect<void> =>
       runStage({
         active: { _tag: "Submitting", context },
-        operation: submitCurrent({ context, ledger }),
-        onFailure: (error) =>
-          SubscriptionRef.set(stateRef, {
-            _tag: "SubmissionFailed",
-            // A payload the node refused cannot be sent again: it is not kept.
-            context: Predicate.isTagged(
-              error.cause,
-              "EvmBroadcastRejectedError"
-            )
-              ? updateCurrentTransactionWorkflowTransaction({
-                  context,
-                  update: ({ source }) => ({
-                    source,
-                    state: { _tag: "Unsigned" },
-                  }),
-                })
-              : context,
-            error,
-          }),
+        operation: submitCurrent({ context, execution, ledger }),
+        onFailure: (error) => {
+          const failed = (context: TransactionWorkflowContext) =>
+            SubscriptionRef.set(stateRef, {
+              _tag: "SubmissionFailed",
+              context,
+              error,
+            });
+          // A payload the node refused cannot be sent again: it is not kept.
+          return Predicate.isTagged(error.cause, "EvmBroadcastRejectedError")
+            ? requests.settle(execution).pipe(
+                Effect.andThen(
+                  failed(
+                    updateCurrentTransactionWorkflowTransaction({
+                      context,
+                      update: ({ source }) => ({
+                        source,
+                        state: { _tag: "Unsigned" },
+                      }),
+                    })
+                  )
+                )
+              )
+            : failed(context);
+        },
         onSuccess: continueFrom,
       });
 
@@ -277,8 +280,20 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           refused,
         }),
         onFailure: (error) =>
-          settleFailed({ _tag: "SubmissionFailed", context, error }),
-        onSuccess: continueFrom,
+          (error.outcome === "Ended"
+            ? requests.settle(execution)
+            : Effect.void
+          ).pipe(
+            Effect.andThen(
+              settleFailed({ _tag: "SubmissionFailed", context, error })
+            )
+          ),
+        // The answer is only still to be sent if nothing about it changed.
+        onSuccess: (reconciled) =>
+          (reconciled === context
+            ? Effect.void
+            : requests.settle(execution)
+          ).pipe(Effect.andThen(continueFrom(reconciled))),
       });
 
     /**

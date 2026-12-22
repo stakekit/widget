@@ -39,7 +39,9 @@ type RecordedTransaction = Readonly<{
 /** What the wallet returned and no API acknowledged. */
 type HeldState = Extract<
   TransactionWorkflowTransactionState,
-  { readonly _tag: "Signed" } | { readonly submitted: false }
+  | { readonly _tag: "Signed" }
+  | { readonly registered: boolean }
+  | { readonly submitted: false }
 >;
 
 /** What a failed submission came to, given what the API holds now. */
@@ -62,8 +64,8 @@ const settleSubmission = (
     case "CREATED":
     case "WAITING_FOR_SIGNATURE":
       if (hash !== null) return "Sent";
-      // The wallet sent it already: signing again would send another.
-      if (held._tag === "Broadcast") return "Submit";
+      // The wallet or its host sent it already: signing would send another.
+      if (held._tag !== "Signed") return "Submit";
       if (refused) return "Sign";
       // The API stores a payload before it broadcasts it, so one it holds
       // without a hash may be on its way.
@@ -72,11 +74,12 @@ const settleSubmission = (
 };
 
 /**
- * Asks the API what became of a submission that failed before it is repeated:
- * its response may have been lost, or the API may have recorded or ended the
- * transaction. Returns the workflow with its current transaction confirmed
- * next if it was sent, awaited if a host holds it, submitted again if the API never got it, or signed
- * again if the API `refused` its payload and can take another.
+ * Asks the API what became of a wallet's answer before it is sent again: a
+ * response may have been lost, everyone who held it may have left, or the API
+ * may have ended the transaction. Returns the workflow with its current
+ * transaction confirmed next if it was sent, awaited if a host holds it,
+ * submitted if the API never got it, or signed again if the API `refused` its
+ * payload and can take another.
  */
 export const makeReconcileSubmission = Effect.gen(function* () {
   const [acceptSubmission, borrowOperations, yieldOperations] =
@@ -101,6 +104,7 @@ export const makeReconcileSubmission = Effect.gen(function* () {
       current._tag === "Direct" ||
       !(
         state._tag === "Signed" ||
+        state._tag === "HostHeld" ||
         (state._tag === "Broadcast" && !state.submitted)
       )
     ) {
@@ -198,7 +202,7 @@ export const makeReconcileSubmission = Effect.gen(function* () {
     // A host holds it: Yield takes no payload for it, only its broadcast's
     // hash, and says how the request ended.
     if (
-      state._tag === "Signed" &&
+      state._tag !== "Broadcast" &&
       (external?._tag === "Pending" || external?._tag === "Ended")
     ) {
       return holding({

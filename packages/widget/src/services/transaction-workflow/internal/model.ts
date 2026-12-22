@@ -828,9 +828,9 @@ export const getNextTransactionWorkflowStage = (
       // Nothing is left to submit once the node refused what was signed.
       if (current?.state._tag === "Unsigned") return { _tag: "Sign" };
       // The node knows a Direct transaction by its hash, and Yield an External
-      // Request by its ID, so either is simply sent again.
+      // Request it failed to register by its ID, so either is simply sent again.
       return current?.source._tag === "Direct" ||
-        current?.state._tag === "HostHeld"
+        state.error.outcome === "NotRegistered"
         ? { _tag: "Submit" }
         : { _tag: "Reconcile", refused: state.error.refused };
     }

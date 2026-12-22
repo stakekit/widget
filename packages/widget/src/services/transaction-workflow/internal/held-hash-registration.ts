@@ -16,11 +16,9 @@ import {
 import { WidgetDomainEvents } from "../../events/widget-domain-events.ts";
 import { ExternalRequests } from "../../external-requests/external-requests.ts";
 import { HostEvents } from "../../host-events/host-events.ts";
-import {
-  getCurrentTransactionWorkflowTransaction,
-  type TransactionWorkflowState,
-  type TransactionWorkflowTransactionFor,
-  type WalletAnswer,
+import type {
+  TransactionWorkflowTransactionFor,
+  WalletAnswer,
 } from "./state.ts";
 
 /** Retries after the first attempt: five attempts in all, 1s, 2s, 4s, 8s apart. */
@@ -105,7 +103,8 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
   const registerHash = (
     source: ApiRecordedSource,
     hash: TransactionHash,
-    owner: WalletScopeOwner
+    owner: WalletScopeOwner,
+    onRegistered: Effect.Effect<void>
   ): Effect.Effect<void> => {
     const register = Match.value(source).pipe(
       Match.tag("Yield", (source) =>
@@ -138,6 +137,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
         onSuccess: () =>
           Effect.logInfo("Held broadcast hash registered").pipe(
             Effect.annotateLogs(annotations),
+            Effect.andThen(onRegistered),
             // Activity was last refreshed when the workflow ended, before
             // the API knew the transaction was sent.
             Effect.andThen(
@@ -159,7 +159,8 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
   /** Registers an External Request ID no Execution is left to register. */
   const registerExternalRequest = (
     source: YieldSource,
-    externalId: ExternalRequestId
+    externalId: ExternalRequestId,
+    onRegistered: Effect.Effect<void>
   ): Effect.Effect<void> => {
     const annotations = {
       event: "held_external_request_registration",
@@ -188,6 +189,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
         onSuccess: () =>
           Effect.logInfo("Held External Request registered").pipe(
             Effect.annotateLogs(annotations),
+            Effect.andThen(onRegistered),
             Effect.andThen(externalRequests.refresh)
           ),
       }),
@@ -200,51 +202,26 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
   };
 
   /**
-   * Registers what a wallet answered once no workflow was left to use it: a
-   * hash or a request ID. A payload it only signed is dropped.
+   * Registers the hash or request ID a wallet answered, once no workflow is
+   * left to use it, and runs `onRegistered` when its API acknowledged it.
    */
   const registerLateAnswer = (
     source: ApiRecordedSource,
     answer: WalletAnswer,
-    owner: WalletScopeOwner
+    owner: WalletScopeOwner,
+    onRegistered: Effect.Effect<void>
   ): Effect.Effect<void> => {
     if ("externalId" in answer) {
       return source._tag === "Yield"
-        ? registerExternalRequest(source, answer.externalId)
+        ? registerExternalRequest(source, answer.externalId, onRegistered)
         : Effect.void;
     }
     return answer.broadcasted
-      ? registerHash(source, answer.signedTx, owner)
+      ? registerHash(source, answer.signedTx, owner, onRegistered)
       : Effect.void;
   };
 
-  /** Registers the hash or External Request a closed workflow still held. */
-  const registerHeldState = (
-    state: TransactionWorkflowState,
-    owner: WalletScopeOwner
-  ): Effect.Effect<void> => {
-    const current = getCurrentTransactionWorkflowTransaction(state.context);
-    if (!current) return Effect.void;
-    const { source, state: held } = current;
-    switch (held._tag) {
-      case "HostHeld":
-        return source._tag === "Yield" && !held.registered
-          ? registerExternalRequest(source, held.id)
-          : Effect.void;
-      case "Broadcast":
-        // No API records a Direct transaction; its Ledger holds the hash.
-        return held.submitted || source._tag === "Direct"
-          ? Effect.void
-          : registerHash(source, held.hash, owner);
-      case "Unsigned":
-      case "Signed":
-      case "Confirmed":
-      case "Skipped":
-        return Effect.void;
-    }
-  };
-
-  return { registerHeldState, registerLateAnswer } as const;
+  return { registerLateAnswer } as const;
 });
 
 export type HeldHashRegistration = Effect.Success<

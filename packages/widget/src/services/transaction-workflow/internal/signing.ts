@@ -42,6 +42,7 @@ import type {
   WalletAnswer,
 } from "./state.ts";
 import type {
+  JoinedAnswer,
   WalletRequester,
   WalletRequestFailure,
   WalletRequests,
@@ -120,7 +121,7 @@ const signedState = (
 };
 
 /** `context` with its current transaction holding what the wallet returned. */
-export const withSignedTransaction = (
+const withSignedTransaction = (
   context: TransactionWorkflowContext,
   signed: WalletAnswer
 ): TransactionWorkflowContext =>
@@ -160,7 +161,7 @@ const withoutExternalRequest = <E>(
 
 type SigningInput = Pick<
   WalletRequester,
-  "execution" | "expectedOwner" | "ledger" | "record"
+  "execution" | "expectedOwner" | "ledger"
 > & { readonly context: TransactionWorkflowContext };
 
 export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
@@ -273,8 +274,8 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
    */
   const signedBy = Effect.fnUntraced(function* (
     context: TransactionWorkflowContext,
-    answer: WalletAnswer,
-    { current, fail }: Described
+    { answer, unattended }: JoinedAnswer,
+    { current, fail, requester }: Described
   ) {
     const { source } = current.transaction;
     const now = yield* DateTime.now;
@@ -283,6 +284,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
       !answer.broadcasted &&
       isCurrentStepExpired(context, now)
     ) {
+      yield* requests.settle(requester.execution);
       return yield* fail({ _tag: "NextStepExpired" });
     }
     const { id, network } = source.transaction;
@@ -293,7 +295,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
         yieldId: getCurrentWorkflowTrackingYieldId(current),
       })
     );
-    return withSignedTransaction(context, answer);
+    return { signed: withSignedTransaction(context, answer), unattended };
   });
 
   /**

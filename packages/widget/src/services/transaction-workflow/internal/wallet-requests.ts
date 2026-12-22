@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit, FiberSet, Option, Ref } from "effect";
+import { Deferred, Effect, Exit, Fiber, FiberSet, Option, Ref } from "effect";
 
 import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import type {
@@ -11,9 +11,14 @@ import type {
   DirectTransactionLedger,
   TransactionSignError,
   TransactionSignWalletOperationCause,
+  TransactionSubmissionError,
 } from "../transaction-workflow-model.ts";
 import type { HeldHashRegistration } from "./held-hash-registration.ts";
-import type { TransactionWorkflowSource, WalletAnswer } from "./state.ts";
+import type {
+  TransactionWorkflowSource,
+  TransactionWorkflowSubmission,
+  WalletAnswer,
+} from "./state.ts";
 
 export type WalletRequestFailure =
   | TransactionSignWalletOperationCause
@@ -35,18 +40,51 @@ export type WalletRequester = Readonly<{
   /** Names the Flow Session a Direct Transaction belongs to. */
   ledger: DirectTransactionLedger;
   operation: WalletRequestOperation;
-  /** Records the wallet's answer in the workflow's state at once. */
-  record: (answer: WalletAnswer) => Effect.Effect<void>;
   source: TransactionWorkflowSource;
 }>;
 
+/** What an API or a node said to a wallet's answer. */
+export type Delivered =
+  | { readonly _tag: "Registered" }
+  | {
+      readonly _tag: "Submitted";
+      readonly submission: TransactionWorkflowSubmission;
+    };
+
+/** One attempt to deliver a request's answer, for everyone who holds it. */
+type Delivery = {
+  fiber: Fiber.Fiber<unknown, unknown> | null;
+  readonly result: Deferred.Deferred<Delivered, TransactionSubmissionError>;
+  /** The Executions told its result: only a Retry of theirs starts another. */
+  readonly told: Set<Holder>;
+};
+
+/** An Execution, by the identity it keeps on its every Retry. */
+type Holder = WalletRequester["execution"];
+
 type WalletRequest = {
   answer: WalletAnswer | null;
+  delivery: Delivery | null;
   readonly execution: symbol;
   /** The Executions waiting for the answer, or given it. */
-  holders: number;
+  readonly holders: Set<Holder>;
   readonly outcome: Deferred.Deferred<WalletAnswer, RequestFailure>;
+  /** The Execution that opened it. */
+  readonly requester: WalletRequester;
+  /** Nothing is left to deliver: an API acknowledged it or can't take it. */
+  settled: boolean;
+  /**
+   * Whether everyone left it answered. The background may have delivered it,
+   * so the API's record is read before it is sent again.
+   */
+  unattended: boolean;
 };
+
+/** An answer, and whether to read the API's record before sending it. */
+export type JoinedAnswer = Readonly<{
+  readonly answer: WalletAnswer;
+  readonly unattended: boolean;
+}>;
 
 /** Why a request got no answer, or could not be prepared. */
 type RequestFailure = TransactionSignError | WalletRequestFailure;
@@ -56,30 +94,31 @@ type Send = (
   execution: symbol
 ) => Effect.Effect<WalletAnswer, WalletRequestFailure>;
 
-type Restore = <A, E, R>(
-  effect: Effect.Effect<A, E, R>
-) => Effect.Effect<A, E, R>;
-
 /**
  * The one way to ask the wallet. A transaction has at most one request: an
  * Execution that needs one the wallet is already asking about joins it, and a
- * decline ends it for all of them.
+ * decline ends it for all of them. They share its answer too, which is sent to
+ * its API or node once, for everyone.
  *
  * Requests run under the Application Runtime Generation, not the workflow: a
  * wallet can keep signing after the user leaves the Transaction Flow. An
  * answer that finds every Execution gone is registered, if it is a hash or an
- * External Request, and dropped if the wallet only signed.
+ * External Request, and dropped if the wallet only signed. Until the API holds
+ * a hash or an External Request, only this answer says that asking again would
+ * send a second one, so it is kept until then, and no longer.
  */
 export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
   heldHashes: HeldHashRegistration
 ) {
   const wallet = yield* WalletService;
-  const fibers = yield* FiberSet.make();
+  const run = yield* FiberSet.makeRuntime();
   // By transaction; a Direct one's ID is unique only in its Flow Session.
   const requests = new Map<
     DirectTransactionLedger | "Borrow" | "Yield",
     Map<string, WalletRequest>
   >();
+  /** What each Execution holds, also once others can no longer join it. */
+  const holding = new WeakMap<Holder, WalletRequest>();
   const scopeOf = ({ ledger, source }: WalletRequester) =>
     source._tag === "Direct" ? ledger : source._tag;
   const find = (requester: WalletRequester) =>
@@ -89,56 +128,63 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     const scoped = requests.get(scope) ?? new Map<string, WalletRequest>();
     requests.set(scope, scoped.set(requester.source.transaction.id, request));
   };
-  const remove = (requester: WalletRequester) => {
+  /** Lets nobody join `request` anymore; whoever holds it still does. */
+  const close = (request: WalletRequest) => {
+    const { requester } = request;
+    if (find(requester) !== request) return;
     const scope = scopeOf(requester);
     const scoped = requests.get(scope);
     scoped?.delete(requester.source.transaction.id);
     if (scoped?.size === 0) requests.delete(scope);
   };
+  const settle = (request: WalletRequest) => {
+    request.settled = true;
+    close(request);
+  };
 
   /**
-   * Whether the wallet put a transaction an API records on its way. Its
-   * request is kept: until the API holds the hash or the External Request,
-   * only this answer says that asking again would send a second one. The
-   * Direct Transaction Ledger says so for a Direct Transaction.
+   * Leaves an answered request to the background once nobody holds it: a hash
+   * or an External Request is registered, and a payload the wallet only
+   * signed is dropped. The Direct Transaction Ledger keeps a Direct one's.
    */
-  const isSent = (
-    { source }: WalletRequester,
-    { answer }: WalletRequest
-  ): boolean =>
-    source._tag !== "Direct" &&
-    answer !== null &&
-    ("externalId" in answer || answer.broadcasted);
+  const leaveUnattended = (request: WalletRequest) =>
+    Effect.suspend(() => {
+      const { answer, holders, requester, settled } = request;
+      if (answer === null || settled || holders.size > 0) return Effect.void;
+      const { expectedOwner, source } = requester;
+      const sent = "externalId" in answer || answer.broadcasted;
+      if (source._tag === "Direct" || !sent) {
+        close(request);
+        return Effect.void;
+      }
+      request.unattended = true;
+      return heldHashes.registerLateAnswer(
+        source,
+        answer,
+        expectedOwner,
+        Effect.sync(() => settle(request))
+      );
+    });
 
-  /** Registers an answer no Execution is left to use. */
-  const registerUnheld = (
-    { expectedOwner, source }: WalletRequester,
-    { answer, holders }: WalletRequest
-  ) =>
-    answer !== null && holders === 0 && source._tag !== "Direct"
-      ? heldHashes.registerLateAnswer(source, answer, expectedOwner)
-      : Effect.void;
+  /** Ends `holder`'s share in what it holds; the last one stops sending it. */
+  const release = (holder: Holder): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const request = holding.get(holder);
+      if (!request) return Effect.void;
+      holding.delete(holder);
+      request.holders.delete(holder);
+      if (request.holders.size > 0) return Effect.void;
+      const fiber = request.delivery?.fiber;
+      request.delivery = null;
+      return (fiber ? Fiber.interrupt(fiber) : Effect.void).pipe(
+        Effect.andThen(leaveUnattended(request))
+      );
+    });
 
-  /**
-   * Awaits `outcome` for an Execution counted among the request's holders,
-   * from an uninterruptible region. The answer is recorded before the
-   * workflow can be interrupted again, so a workflow ending right after it
-   * still holds it for `registerHeldState`.
-   */
-  const receive = (
-    requester: WalletRequester,
-    request: WalletRequest,
-    outcome: Effect.Effect<WalletAnswer, RequestFailure>
-  ) =>
-    outcome.pipe(
-      Effect.onError(() =>
-        Effect.suspend(() => {
-          request.holders -= 1;
-          return registerUnheld(requester, request);
-        })
-      ),
-      Effect.tap(requester.record)
-    );
+  const hold = (holder: Holder, request: WalletRequest) => {
+    request.holders.add(holder);
+    holding.set(holder, request);
+  };
 
   /** The wallet refuses another account's request; so does joining one. */
   const checkOwner = ({ expectedOwner, operation }: WalletRequester) =>
@@ -146,17 +192,17 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
       requireWalletOwner(operation, connection, expectedOwner)
     );
 
-  const awaitOpen = (
+  const joinRequest = (
     requester: WalletRequester,
-    request: WalletRequest,
-    restore: Restore
-  ) => {
-    request.holders += 1;
+    request: WalletRequest
+  ): Effect.Effect<JoinedAnswer, RequestFailure> => {
+    const { execution } = requester;
+    hold(execution, request);
     return checkOwner(requester).pipe(
-      Effect.andThen(Ref.set(requester.execution, request.execution)),
+      Effect.tapError(() => release(execution)),
+      Effect.andThen(Ref.set(execution, request.execution)),
       Effect.andThen(Deferred.await(request.outcome)),
-      restore,
-      (outcome) => receive(requester, request, outcome)
+      Effect.map((answer) => ({ answer, unattended: request.unattended }))
     );
   };
 
@@ -177,47 +223,82 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
   };
 
   /** The answer the transaction has or waits for; null when it has neither. */
-  const resume = (requester: WalletRequester, restore: Restore) => {
+  const resume = (
+    requester: WalletRequester
+  ): Effect.Effect<JoinedAnswer, RequestFailure> | null => {
     const request = find(requester);
-    if (request) return awaitOpen(requester, request, restore);
-    const sent = findSent(requester);
-    return sent && Effect.as(requester.record(sent), sent);
+    if (request) return joinRequest(requester, request);
+    const answer = findSent(requester);
+    if (!answer) return null;
+    // What it held was for an earlier transaction.
+    holding.delete(requester.execution);
+    return Effect.succeed({ answer, unattended: false });
   };
 
   const open = (
     requester: WalletRequester,
-    prepare: Effect.Effect<Send, TransactionSignError>,
-    restore: Restore
-  ) => {
+    prepare: Effect.Effect<Send, TransactionSignError>
+  ): Effect.Effect<JoinedAnswer, RequestFailure> => {
     const execution = Ref.getUnsafe(requester.execution);
     const request: WalletRequest = {
       answer: null,
+      delivery: null,
       execution,
-      holders: 1,
+      holders: new Set(),
       outcome: Deferred.makeUnsafe(),
+      requester,
+      settled: false,
+      unattended: false,
     };
     add(requester, request);
-    return prepare.pipe(
-      // Everyone may leave while it is prepared: then nobody asked.
-      Effect.flatMap((send) =>
-        request.holders === 0 ? Effect.interrupt : send(execution)
-      ),
-      Effect.onExit((exit) =>
-        Effect.suspend(() => {
-          if (Exit.isSuccess(exit)) request.answer = exit.value;
-          if (!isSent(requester, request)) remove(requester);
-          return registerUnheld(requester, request);
-        }).pipe(Effect.andThen(Deferred.done(request.outcome, exit)))
-      ),
-      FiberSet.run(fibers),
-      Effect.andThen(
-        receive(requester, request, restore(Deferred.await(request.outcome)))
+    hold(requester.execution, request);
+    run(
+      prepare.pipe(
+        // Everyone may leave while it is prepared: then nobody asked.
+        Effect.flatMap((send) => {
+          if (request.holders.size > 0) return send(execution);
+          settle(request);
+          return Effect.interrupt;
+        }),
+        Effect.onExit((exit) =>
+          Effect.suspend(() => {
+            if (Exit.isSuccess(exit)) request.answer = exit.value;
+            else settle(request);
+            return leaveUnattended(request);
+          }).pipe(Effect.andThen(Deferred.done(request.outcome, exit)))
+        )
       )
     );
+    return Effect.map(Deferred.await(request.outcome), (answer) => ({
+      answer,
+      unattended: false,
+    }));
   };
 
-  // Each finds and holds a request in one step, so nothing opens a second one
-  // in between, and an interruption never leaves one nobody was counted for.
+  /** Sends the answer everyone holds, once for all of them. */
+  const startDelivery = (
+    request: WalletRequest,
+    send: Effect.Effect<Delivered, TransactionSubmissionError>
+  ): Delivery => {
+    const delivery: Delivery = {
+      fiber: null,
+      result: Deferred.makeUnsafe(),
+      told: new Set(),
+    };
+    request.delivery = delivery;
+    delivery.fiber = run(
+      send.pipe(
+        Effect.onExit((exit) => {
+          if (Exit.isSuccess(exit)) settle(request);
+          return Deferred.done(delivery.result, exit);
+        })
+      )
+    );
+    return delivery;
+  };
+
+  // `ask` and `join` find and hold a request in one step, so nothing opens a
+  // second one in between. A workflow must `release` what it holds as it ends.
   return {
     /**
      * Asks the wallet with what `prepare` makes, unless it was already asked.
@@ -226,21 +307,45 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     ask: (
       requester: WalletRequester,
       prepare: Effect.Effect<Send, TransactionSignError>
-    ): Effect.Effect<WalletAnswer, RequestFailure> =>
-      Effect.uninterruptibleMask(
-        (restore) =>
-          resume(requester, restore) ?? open(requester, prepare, restore)
-      ),
+    ): Effect.Effect<JoinedAnswer, RequestFailure> =>
+      Effect.suspend(() => resume(requester) ?? open(requester, prepare)),
     /**
      * Joins the transaction's request, open or answered by sending it;
      * `None` when it has none.
      */
     join: (
       requester: WalletRequester
-    ): Effect.Effect<Option.Option<WalletAnswer>, RequestFailure> =>
-      Effect.uninterruptibleMask((restore) => {
-        const answer = resume(requester, restore);
+    ): Effect.Effect<Option.Option<JoinedAnswer>, RequestFailure> =>
+      Effect.suspend(() => {
+        const answer = resume(requester);
         return answer ? Effect.asSome(answer) : Effect.succeedNone;
+      }),
+    /**
+     * Delivers the answer `holder` holds with `send`, or shares the attempt
+     * under way. One whose result it was already told is tried again.
+     */
+    deliver: (
+      holder: Holder,
+      send: Effect.Effect<Delivered, TransactionSubmissionError>
+    ): Effect.Effect<Delivered, TransactionSubmissionError> =>
+      Effect.suspend(() => {
+        const request = holding.get(holder);
+        // The Ledger's hash is held by no request, and is already sent.
+        if (!request) return send;
+        const delivery =
+          request.delivery && !request.delivery.told.has(holder)
+            ? request.delivery
+            : startDelivery(request, send);
+        return Deferred.await(delivery.result).pipe(
+          Effect.onExit(() => Effect.sync(() => delivery.told.add(holder)))
+        );
+      }),
+    release,
+    /** What `holder` holds is over, so nobody joins or registers it. */
+    settle: (holder: Holder): Effect.Effect<void> =>
+      Effect.sync(() => {
+        const request = holding.get(holder);
+        if (request) settle(request);
       }),
   } as const;
 });
