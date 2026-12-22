@@ -22,7 +22,8 @@ how you mount the widget, how it reports to you, and how you style it.
 - [From `theme` to `appearance`](#from-theme-to-appearance)
 - [Renamed translation keys](#renamed-translation-keys)
 - [Tracking](#tracking)
-- [Wallet adapter results](#wallet-adapter-results)
+- [Wallet adapter results](#wallet-adapter-results),
+  [host wallet contract](#host-wallet-contract)
 - [Hosts](#hosts): [React 19](#react-19), [Next.js](#nextjs),
   [Angular](#angular), [Vue](#vue), [plain HTML](#plain-html),
   [CDN](#cdn)
@@ -86,13 +87,14 @@ logs a warning when the versions differ.
 | A rejected configuration was only logged                                            | Still logged, and also reported as `yield-config-error` with its issues. A value the widget drops or a change it ignores is a `yield-config-warning`. A widget failure is `yield-error`.                                           |
 | Remounting to change a mount-time field                                             | Replace the element. The element reports the ignored change as `yield-config-warning`.                                                                                                                                             |
 | A second widget on the page was allowed at your own risk                            | Refused: it shows a notice and dispatches `yield-error`. See [One widget per page](#one-widget-per-page).                                                                                                                          |
+| `SKExternalProviders`, `SKWallet`, `SKTransactionResult`, `SKTxMeta`                | The same, with wider chain IDs and new optional members, as is `SKBorrowTxMeta`. See [Host wallet contract](#host-wallet-contract).                                                                                                |
+| IRISnet's Cosmos chain ID `irishub-1`                                               | `irishub-2`, if your wallet integration uses the chain ID. The Yield network name stays `irisnet`.                                                                                                                                 |
 | React 19 peer dependency                                                            | None.                                                                                                                                                                                                                              |
 
-Unchanged: every other configuration field and its value type, except the
-wider [host wallet chain IDs](#configuration); the wallet, transaction, token
-and tracking payload types (`SKWallet`, `SKTx`, `SKTxMeta`,
-`SKExternalProviders`, `SKBorrowWallet`, `SKTrackEvent`, `SKTrackPage`, …); the chain ID, `YieldCategory` and `YieldProviderId`
-constants; the `customTranslations` rich-text tags (`<link0>`, `<bold>`);
+Unchanged: every other configuration field and its value type; the
+transaction and token payload types (`SKTx`, `SKBorrowTx`, `SKToken`, …) and
+`SKTrackPage`; the chain ID, `YieldCategory` and `YieldProviderId` constants;
+the `customTranslations` rich-text tags (`<link0>`, `<bold>`);
 and the terms-of-use storage key (see
 [Skipping the terms dialog](#skipping-the-terms-dialog-tosaccepted)).
 
@@ -186,11 +188,12 @@ A boolean attribute is `true` when present and `false` when its value is
   makes the whole configuration valid applies all of it, and until then each
   batch of writes is rejected and reported again. An `update()` patch that is
   invalid by itself, such as one with a mount-time field, and adding or
-  removing `externalProviders` leave nothing behind. Invalid values inside `appearance`, and invalid or
-  unknown-network entries in `validatorsConfig`, `chainIconMapping`,
-  `preferredTokenYieldsPerNetwork` and `yieldProviderOrder`, are dropped with
-  a `yield-config-warning`, and the rest applies. So are the
-  `externalProviders.supportedChainIds` the widget doesn't support.
+  removing `externalProviders` leave nothing behind. Invalid values inside
+  `appearance`, and invalid or unknown-network entries in `validatorsConfig`,
+  `chainIconMapping`, `preferredTokenYieldsPerNetwork` and
+  `yieldProviderOrder`, are dropped with a `yield-config-warning`, and the rest
+  applies. So are the `externalProviders.supportedChainIds` the widget doesn't
+  support.
 - **Host wallet chains.** `externalProviders.currentChain` and
   `supportedChainIds` accept any chain ID, typed `number`; 0.0.x rejected the
   configuration for one it didn't know. Pass the chain your wallet is really
@@ -223,15 +226,15 @@ Each event is a `CustomEvent` that bubbles and crosses shadow roots.
 `YieldWidgetEventMap` types them, and `addEventListener` on a
 `YieldWidgetElement` is typed by event name.
 
-| Event                            | `detail`                                                       | When                                                                                                                                                                                    |
-| -------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `yield-track`                    | `{ event: SKTrackEvent, properties }`                          | A tracked action, with the same names and properties as `trackEvent` (`"Connected wallet"` still carries `address`).                                                                    |
-| `yield-page-view`                | `{ page: SKTrackPage, properties }`                            | A tracked page, with the same names as `trackPageView`.                                                                                                                                 |
-| `yield-mount-animation-complete` | `null`                                                         | The initial mount animation finished.                                                                                                                                                   |
-| `yield-chain-state`              | `{ selectedChainId: number, chainIds: ReadonlyArray<number> }` | The connected wallet's chain, or the chains it can switch to, changed. Sent only while a wallet that can switch chains is connected.                                                    |
-| `yield-config-error`             | `{ issues: ReadonlyArray<{ path, message }> }`                 | The configuration was rejected, or a change cannot apply.                                                                                                                               |
-| `yield-config-warning`           | `{ path, message }`                                            | A value was dropped or a change ignored; the rest applies. Also sent for a `switchChain` or `openHelp` argument the widget cannot use. A configuration warning is sent once per widget. |
-| `yield-error`                    | `{ message }`                                                  | The widget failed, or does not render (a second widget on the page).                                                                                                                    |
+| Event                            | `detail`                                                       | When                                                                                                                                                                                                                                                          |
+| -------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `yield-track`                    | `{ event: SKTrackEvent, properties }`                          | A tracked action, with the same names and properties as `trackEvent` (`"Connected wallet"` still carries `address`).                                                                                                                                          |
+| `yield-page-view`                | `{ page: SKTrackPage, properties }`                            | A tracked page, with the same names as `trackPageView`.                                                                                                                                                                                                       |
+| `yield-mount-animation-complete` | `null`                                                         | The initial mount animation finished.                                                                                                                                                                                                                         |
+| `yield-chain-state`              | `{ selectedChainId: number, chainIds: ReadonlyArray<number> }` | The connected wallet's chain, or the chains it can switch to, changed. Sent only while a wallet that can switch chains is connected. With `?network=` or `?yieldId=` it can report the wallet's old network first, then the new one once the wallet switches. |
+| `yield-config-error`             | `{ issues: ReadonlyArray<{ path, message }> }`                 | The configuration was rejected, or a change cannot apply.                                                                                                                                                                                                     |
+| `yield-config-warning`           | `{ path, message }`                                            | A value was dropped or a change ignored; the rest applies. Also sent for a `switchChain` or `openHelp` argument the widget cannot use. A configuration warning is sent once per widget.                                                                       |
+| `yield-error`                    | `{ message }`                                                  | The widget failed, could not start its wallets (once for each failed start), or does not render (a second widget on the page).                                                                                                                                |
 
 `properties` is always an object. Narrow `detail.event` or `detail.page`
 to use the corresponding properties, for example `detail.properties.address`
@@ -338,6 +341,20 @@ longer reads the old ones:
 
 Plural and context forms (`_one`, `_other`, …) move with their key.
 
+`dashboard.overview.summary.excludes_confidential` is replaced by
+`portfolio.summary.left_out` and the `portfolio.summary.left_out_*` keys. These
+keys are gone, and nothing reads them:
+
+- `dashboard.details.tabs.overview` and `dashboard.details.tabs.rewards`
+- `dashboard.earn_details.instant`
+- `details.rewards.usd_per_year`
+- `details.lockup_period_one` and `_other`
+- `details.native_staking.unstake_time_*` and `details.restake.unstake_time_*`
+- `details.vault.withdrawn_time_immediately`, `_one` and `_other`, and the same
+  keys under `details.lend`
+- `details.restake.withdrawn_not_available_without_receipt`
+- `help_modals.network_not_supported.switch_network`
+
 ## Tracking
 
 `yield-track` and `yield-page-view` carry the names and properties
@@ -361,6 +378,33 @@ tagged result:
 In an `error`, include `txHash` whenever the transaction was broadcast before
 the failure: the widget then follows that transaction instead of asking to
 sign it again.
+
+### Host wallet contract
+
+- `currentChain` and `supportedChainIds` accept any chain ID; see **Host wallet
+  chains** under [Configuration](#configuration).
+  `SKExternalProviders.supportedChainIds` is now a `ReadonlyArray<number>`; copy
+  it before changing it or passing it on as a mutable array.
+- `txMeta.providersDetails` lists who runs the action, as in 0.0.x: the
+  validators, or the yield's own provider when it has none. A validator whose
+  name is missing or blank has its address as `name`.
+- Right before each request, the widget compares your wallet's `currentAddress`,
+  `currentChain` and `supportedChainIds` with the account and network the
+  request is for, and asks nothing when they differ. Publish every change,
+  including the one your `switchChain` makes.
+- The widget has one open request per transaction at a time. While
+  `sendTransaction` is unanswered, a user who leaves and comes back waits for
+  that call. It is called again only when they retry a transaction that was
+  declined, refused or dropped.
+- `getTransactionStatus(externalId)` is new and optional on `SKWallet`. With
+  it, `sendTransaction` may resolve to `{ type: "pending", externalId }` when
+  `txMeta.externalRequest` is `true`; see
+  [External Transaction Requests](../../README.md#external-transaction-requests).
+  If your code switches exhaustively over `SKTransactionResult`, handle the
+  `pending` member.
+- `SKBorrowTxMeta.txType` gains `"UNWRAP"` and `"unknown"`, a type the Borrow
+  API added after your widget version. Sign an `"unknown"` transaction like any
+  other.
 
 ## Hosts
 
@@ -1002,7 +1046,39 @@ before the widget mounts:
   apart from a wagmi, WalletConnect or TonConnect integration of your page.
   So a wallet connected in 0.0.x is not reconnected after the upgrade: users
   connect it once more. Disconnecting in the widget clears only the widget's
-  wallet storage; 0.0.x deleted every IndexedDB database of your origin.
+  wallet storage; 0.0.x deleted every IndexedDB database of your origin. It
+  always ends the connection in the widget, even when the wallet can't be
+  reached.
+- **One wallet at a time.** Connecting a wallet replaces the connected one, and
+  a reload restores only the one used last.
+- **Start.** The widget waits five seconds at most for a wallet to reconnect.
+  One that answers later still connects, unless the user has chosen another.
+  With `?network=` or `?yieldId=`, the widget shows the wallet's current network
+  until the wallet switches. If the wallets can't start, the notice offers **Try
+  again**, and the widget tries by itself when maintenance ends.
+- **Unsupported networks.** A wallet on a network your project doesn't enable
+  stays connected, with **Switch network** as the way back.
+- **Transactions.** Before a continued or later step, the widget reads the
+  action again and doesn't ask for a step already sent elsewhere. If it can't
+  tell whether a transaction was sent, it says so, and **Try again** checks
+  first. Once something was sent, every way out leads to the page the user
+  started from, not to Review.
+- **Review.** Confirming a Review whose transaction has expired prepares it
+  again, which can create a second action through the API; the first is never
+  sent. If what the user saw has changed, they confirm once more. A 403 to
+  creating a Yield action offers no retry.
+- **Activity.** Only actions paid to the connected wallet can be continued. The
+  details of any other show its receiver in full.
+- **Borrow.** The health factor, LTV and max LTV are the API's, read again every
+  minute while on screen. If one lending provider can't be read, positions at
+  the others stay usable.
+- **Manage.** It lists every position the wallet holds, also in yields you
+  removed from your project, and says what it couldn't check.
+- **Confidential balances.** Revealed amounts are forgotten when the wallet's
+  account changes and when the widget is removed.
+- **Blocked storage.** Where the page can't use storage, such as a sandboxed
+  iframe without `allow-same-origin`, the widget starts and keeps its state in
+  memory until the page reloads.
 - **Page views** (`yield-page-view`):
   - each page view is reported once; 0.0.x reported every view after the
     first twice in a row;
