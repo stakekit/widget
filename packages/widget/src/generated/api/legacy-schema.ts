@@ -226,22 +226,18 @@ export type StakeKitErrorDto = {
   readonly path?: string;
 };
 export const StakeKitErrorDto = Schema.Struct({
-  message: Schema.String.annotate({ examples: ["MissingArgumentsError"] }),
-  code: Schema.Number.annotate({ examples: [400] }).check(
+  message: Schema.String,
+  code: Schema.Number.check(
     Schema.isFinite().annotate({ expected: "a finite number" })
   ),
-  type: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  type: Schema.optionalKey(Schema.String),
   details: Schema.optionalKey(
     Schema.Record(
       Schema.String,
       Schema.Json.annotate({ expected: "JSON value" })
-    ).annotate({ examples: [{ reason: 'Argument "amount" is required.' }] })
+    )
   ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/actions/enter"] })
-  ),
+  path: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "StakeKitErrorDto" });
 export type PriceResponseDto = { readonly [x: string]: never };
 export const PriceResponseDto = Schema.Record(
@@ -250,11 +246,7 @@ export const PriceResponseDto = Schema.Record(
 ).annotate({ identifier: "PriceResponseDto" });
 export type CosmosAdditionalAddressesDto = { readonly cosmosPubKey: string };
 export const CosmosAdditionalAddressesDto = Schema.Struct({
-  cosmosPubKey: Schema.String.annotate({
-    description: "Cosmos SDK public key encoded in base64 for secp256k1",
-    examples: ["AsmXWSC1KITfWpuce/M22ThgL+xnM2asdz/gHUOCR41W"],
-    format: "byte",
-  })
+  cosmosPubKey: Schema.String.annotate({ format: "byte" })
     .check(
       Schema.isMinCodePoints(44).annotate({
         expected: "a string with at least 44 code points",
@@ -450,10 +442,8 @@ export type StructuredTransactionTronDto = {
   readonly lock_period?: number;
 };
 export const StructuredTransactionTronDto = Schema.Struct({
-  type: Schema.String.annotate({ examples: ["Vote"] }),
-  owner_address: Schema.String.annotate({
-    examples: ["TJRabPrwbZy45sbavfcjinPJC18kjpRTv8"],
-  }),
+  type: Schema.String,
+  owner_address: Schema.String,
   votes: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -463,29 +453,25 @@ export const StructuredTransactionTronDto = Schema.Struct({
     )
   ),
   frozen_balance: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [1000000] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  resource: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["BANDWIDTH"] })
-  ),
+  resource: Schema.optionalKey(Schema.String),
   unfreeze_balance: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [1000000] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  receiver_address: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["TJRabPrwbZy45sbavfcjinPJC18kjpRTv8"] })
-  ),
+  receiver_address: Schema.optionalKey(Schema.String),
   balance: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [1000000] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  lock: Schema.optionalKey(Schema.Boolean.annotate({ examples: [false] })),
+  lock: Schema.optionalKey(Schema.Boolean),
   lock_period: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [3] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -497,12 +483,10 @@ export type AnnotatedFieldDto = {
   readonly description: string;
 };
 export const AnnotatedFieldDto = Schema.Struct({
-  key: Schema.String.annotate({ examples: ["amount"] }),
-  value: Schema.String.annotate({ examples: ["1.5"] }),
-  label: Schema.String.annotate({ examples: ["Amount"] }),
-  description: Schema.String.annotate({
-    examples: ["Amount of tokens to stake"],
-  }),
+  key: Schema.String,
+  value: Schema.String,
+  label: Schema.String,
+  description: Schema.String,
 }).annotate({ identifier: "AnnotatedFieldDto" });
 export type TronResourceType = "BANDWIDTH" | "ENERGY";
 export const TronResourceType = Schema.Literals([
@@ -543,9 +527,7 @@ export type AddressWithTokenDto = {
   readonly tokenAddress?: string;
 };
 export const AddressWithTokenDto = Schema.Struct({
-  address: Schema.String.annotate({
-    examples: ["0x120FA5738751b275aed7F7b46B98beB38679e093"],
-  }),
+  address: Schema.String,
   additionalAddresses: Schema.optionalKey(
     Schema.Union([
       CosmosAdditionalAddressesDto,
@@ -555,9 +537,7 @@ export const AddressWithTokenDto = Schema.Struct({
       AvalancheCAdditionalAddressesDto,
     ])
   ),
-  network: Schema.suspend((): Schema.Codec<Networks> => Networks).annotate({
-    examples: ["ethereum"],
-  }),
+  network: Schema.suspend((): Schema.Codec<Networks> => Networks),
   tokenAddress: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "AddressWithTokenDto" });
 export type TokenBalanceScanResponseDto = {
@@ -583,7 +563,7 @@ export type PriceRequestDto = {
   readonly tokenList: ReadonlyArray<TokenDto>;
 };
 export const PriceRequestDto = Schema.Struct({
-  currency: Schema.String.annotate({ examples: ["usd"] }),
+  currency: Schema.String,
   tokenList: Schema.Array(TokenDto),
 }).annotate({ identifier: "PriceRequestDto" });
 export type BalanceResponseDto = {

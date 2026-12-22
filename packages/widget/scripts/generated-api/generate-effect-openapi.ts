@@ -3,8 +3,9 @@
  *
  * Run via `pnpm gen:api [SpecName…]`; without names every spec regenerates.
  * Fetches StakeKit specs, prunes them to the allowlisted operations, applies
- * patches, runs openapigen, formats the output, then runs the generated schema
- * safety check. Adding an operation means adding its `operationId` to the
+ * patches, runs openapigen, drops the documentation from the schemas'
+ * annotations, formats the output, then runs the generated schema safety
+ * check. Adding an operation means adding its `operationId` to the
  * spec's `prune.operations` and regenerating.
  */
 import { spawn } from "node:child_process";
@@ -29,6 +30,7 @@ import {
   stripExtraSchemaRoots,
   withExtraSchemaRoots,
 } from "./prune-openapi-document.ts";
+import { stripAnnotationDocs } from "./strip-annotation-docs.ts";
 
 type JsonPatchOperation = {
   op: "replace";
@@ -605,9 +607,12 @@ const generateSpec = async (api: API, spec: SpecConfig, tempDir: string) => {
     }
 
     const generatedOutput = output.schemaOnly
-      ? stripExtraSchemaRoots(
-          extractSchemaOnlyOutput(stdout, spec.name),
-          extraSchemas
+      ? stripAnnotationDocs(
+          api,
+          stripExtraSchemaRoots(
+            extractSchemaOnlyOutput(stdout, spec.name),
+            extraSchemas
+          )
         )
       : normalizeGeneratedTypeOnlySource(stdout);
 
