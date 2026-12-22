@@ -9,6 +9,7 @@ import type {
 import {
   type CollateralDefinition,
   type CollateralDefinitions,
+  debtAndCapacityOf,
   getAccountDebtUsd,
   getCollateralDefinitions,
   getDebtUsd,
@@ -302,7 +303,8 @@ const projectAtDisplayPrices = (
   },
   changes: ReadonlyArray<RiskChange>
 ): Projection | null => {
-  const { collateralUsd, debtUsd, healthFactor } = account;
+  const { collateralUsd } = account;
+  const { capacity, debt: debtUsd } = debtAndCapacityOf(account);
   const thresholdCapacity = collateralUsd.multipliedBy(
     account.liquidationThreshold
   );
@@ -310,10 +312,7 @@ const projectAtDisplayPrices = (
     borrowCapacity: collateralUsd.multipliedBy(account.maxLtv),
     collateral: collateralUsd,
     debt: debtUsd,
-    liquidationCapacity:
-      healthFactor && debtUsd.gt(0)
-        ? healthFactor.multipliedBy(debtUsd)
-        : thresholdCapacity,
+    liquidationCapacity: capacity,
   };
 
   const isUnpriced = ({ marketId }: DebtChange) =>

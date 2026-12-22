@@ -277,22 +277,36 @@ describe("a pooled account with three collaterals rounded to the cent", () => {
 });
 
 describe("a pooled account with a debt of about a cent", () => {
-  it("can take out most of its collateral", () => {
-    // $0.0149 of debt reads $0.01, a third less than the health factor knows.
-    const market = makeBorrowMarket();
-    const positions = accountOf(
-      {
-        currentLtv: "0.0000",
-        debtBalances: [debtOf("0.0149")],
-        healthFactor: "57046.979865771812080536",
-        supplyBalances: [supplyOf()],
-        totalBorrowedUsd: "0.01",
-        totalCollateralUsd: "1000.00",
-        totalSuppliedUsd: "1000.00",
-      },
-      market
-    );
+  // $0.0149 of debt reads $0.01, a third less than the health factor knows.
+  const market = makeBorrowMarket();
+  const positions = accountOf(
+    {
+      currentLtv: "0.0000",
+      debtBalances: [debtOf("0.0149")],
+      healthFactor: "57046.979865771812080536",
+      supplyBalances: [supplyOf()],
+      totalBorrowedUsd: "0.01",
+      totalCollateralUsd: "1000.00",
+      totalSuppliedUsd: "1000.00",
+    },
+    market
+  );
 
+  it("can borrow up to its $850 and $800 of capacity", () => {
+    expect(riskOf(borrow(positions, market, "700"))).toEqual({
+      healthFactor: "1.2143",
+      ltv: "0.7",
+      verdict: allow,
+    });
+  });
+
+  it("still blocks withdrawing all of its collateral", () => {
+    expect(riskOf(withdraw(positions, "0.5")).verdict).toEqual(
+      blockHealthFactor
+    );
+  });
+
+  it("can take out most of its collateral", () => {
     expect(riskOf(withdraw(positions, "0.35"))).toMatchObject({
       healthFactor: "17114.094",
       verdict: allow,

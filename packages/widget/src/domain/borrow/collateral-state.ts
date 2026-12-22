@@ -211,3 +211,33 @@ export const getAccountDebtUsd = ({
 
   return snapshot.totalBorrowedUsd.plus(dustUsd);
 };
+
+/**
+ * An account's debt and the liquidation capacity behind it, which its exact
+ * health factor ties together. Only one of them can come from the API's
+ * rounded figures, the other follows from it: a debt of about a cent is far
+ * coarser than the capacity, a large one far finer.
+ */
+export const debtAndCapacityOf = ({
+  collateralUsd,
+  debtUsd,
+  healthFactor,
+  liquidationThreshold,
+}: {
+  readonly collateralUsd: BigNumber;
+  readonly debtUsd: BigNumber;
+  readonly healthFactor: BigNumber | null;
+  readonly liquidationThreshold: BigNumber;
+}) => {
+  const capacity = collateralUsd.multipliedBy(liquidationThreshold);
+  if (!healthFactor || !debtUsd.gt(0)) return { capacity, debt: debtUsd };
+
+  const capacityError = CENT.dividedBy(collateralUsd).plus(
+    LIMIT_STEP.dividedBy(liquidationThreshold)
+  );
+  return capacity.gt(0) &&
+    healthFactor.gt(0) &&
+    CENT.dividedBy(debtUsd).gt(capacityError)
+    ? { capacity, debt: capacity.dividedBy(healthFactor) }
+    : { capacity: healthFactor.multipliedBy(debtUsd), debt: debtUsd };
+};
