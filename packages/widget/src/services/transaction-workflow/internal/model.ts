@@ -20,6 +20,7 @@ import {
 import {
   getCurrentTransactionWorkflowBatch,
   getCurrentTransactionWorkflowTransaction,
+  isSubmissionOver,
   isTransactionDone,
   type TransactionWorkflowBatch,
   type TransactionWorkflowContext,
@@ -182,6 +183,7 @@ const toTransactionWorkflowDomain = (
         _tag: "Yield",
         actionMeta,
         previewedAt,
+        verifiedAt: null,
         yieldId,
       })
     ),
@@ -191,6 +193,7 @@ const toTransactionWorkflowDomain = (
         _tag: "Yield",
         actionMeta: null,
         previewedAt: null,
+        verifiedAt: null,
         yieldId,
       })
     ),
@@ -472,6 +475,7 @@ export const attachPreparedYieldAction = ({
       _tag: "Yield",
       actionMeta: prepared.actionMeta,
       previewedAt: prepared.previewedAt ?? null,
+      verifiedAt: null,
       yieldId: prepared.yieldId,
     },
     finalize: finalizing ? { ...finalize, done: true } : finalize,
@@ -684,7 +688,10 @@ export const confirmCurrentTransactionWorkflowTransaction = ({
     : selectNextTransactionWorkflowTransaction(confirmed);
 };
 
-/** Runs `transaction` before the current one; it becomes current. */
+/**
+ * Runs `transaction` before the current one; it becomes current. One that ran
+ * before runs again in its own place.
+ */
 export const insertBeforeCurrentTransactionWorkflowTransaction = (
   context: TransactionWorkflowContext,
   transaction: DirectTransaction
@@ -693,16 +700,22 @@ export const insertBeforeCurrentTransactionWorkflowTransaction = (
   if (currentBatchIndex === null || currentTransactionIndex === null) {
     return context;
   }
+  const heldIndex =
+    context.batches[currentBatchIndex]?.transactions.findIndex(
+      ({ source }) => source.transaction.id === transaction.id
+    ) ?? -1;
+  const index = heldIndex === -1 ? currentTransactionIndex : heldIndex;
 
   return {
     ...context,
+    currentTransactionIndex: index,
     batches: context.batches.map((batch, batchIndex) =>
       batchIndex === currentBatchIndex
         ? {
             ...batch,
             transactions: batch.transactions.toSpliced(
-              currentTransactionIndex,
-              0,
+              index,
+              heldIndex === -1 ? 0 : 1,
               toDirectTransaction({
                 recorded: undefined,
                 transaction,
@@ -774,13 +787,20 @@ export type TransactionWorkflowStep =
 /** Whether asking the wallet again may help. */
 const canSignAgain = (reason: TransactionSignFailureReason): boolean => {
   switch (reason._tag) {
+    case "DecodeFailed":
+    case "MissingBorrowMeta":
+    case "MissingUnsignedPayload":
     case "NextStepInvalid":
     case "NextStepExpired":
     case "OutsideWalletScope":
+    case "UnsupportedBorrowSigningFormat":
       return false;
     case "WalletRequestCancelled":
       return !reason.expired;
-    default:
+    case "EstimateFailed":
+    case "NextStepUnavailable":
+    case "WalletOperationFailed":
+    case "WalletUnavailable":
       return true;
   }
 };
@@ -823,7 +843,7 @@ export const getNextTransactionWorkflowStage = (
         ? { _tag: "Sign" }
         : null;
     case "SubmissionFailed": {
-      if (!retry || state.error.outcome === "Ended") return null;
+      if (!retry || isSubmissionOver(state.error)) return null;
       const current = getCurrentTransactionWorkflowTransaction(state.context);
       // Nothing is left to submit once the node refused what was signed.
       if (current?.state._tag === "Unsigned") return { _tag: "Sign" };
@@ -836,12 +856,16 @@ export const getNextTransactionWorkflowStage = (
     }
     case "ConfirmationFailed": {
       if (!retry) return null;
-      // A reverted or dropped Direct transaction left no hash to wait on.
-      const current = getCurrentTransactionWorkflowTransaction(state.context);
-      return current?.source._tag === "Direct" &&
-        current.state._tag === "Unsigned"
-        ? { _tag: "Sign" }
-        : { _tag: "Confirm" };
+      switch (state.error.outcome) {
+        case "Failed":
+          return null;
+        case "Unconfirmed":
+          return { _tag: "Confirm" };
+        case "ApprovedTooLittle":
+        case "Dropped":
+        case "Reverted":
+          return { _tag: "Sign" };
+      }
     }
     case "AdvanceFailed":
       return retry ? { _tag: "Advance", reconcile: true } : null;

@@ -52,6 +52,45 @@ const signaturePrompt = (
       };
 };
 
+const stateLabels = ({ t }: Translator) => ({
+  active: t("steps.state.active"),
+  broadcasting: t("steps.state.broadcasting"),
+  cancelled: t("steps.state.cancelled"),
+  done: t("steps.state.done"),
+  failed: t("steps.state.failed"),
+  pending: t("steps.state.pending"),
+  signing: t("steps.state.signing"),
+});
+
+/**
+ * What the steps say in one line, for assistive technology to hear as it
+ * changes: the step under way, or the last one done, with its state and the
+ * wallet's prompt or its message. Empty before the first step starts.
+ */
+export const transactionStepsStatus = (
+  translator: Translator,
+  steps: ReadonlyArray<TransactionStep>,
+  wallet: TransactionStepsWallet | null
+) => {
+  const step =
+    steps.find(({ state }) => state !== "done" && state !== "pending") ??
+    steps.findLast(({ state }) => state === "done");
+  if (step === undefined) return "";
+  const prompt =
+    step.state === "signing"
+      ? signaturePrompt(translator, step.type, wallet)
+      : undefined;
+  return [
+    step.label,
+    stateLabels(translator)[step.state],
+    prompt?.title,
+    prompt?.description,
+    step.message,
+  ]
+    .filter((part) => part !== undefined)
+    .join(". ");
+};
+
 /**
  * A flow's transactions as its Steps page shows them: how many are
  * confirmed, each state by name, and the short hash of each transaction
@@ -87,15 +126,7 @@ export const TransactionSteps = <M>(
     label: t("steps.progress_label"),
     progressLabel: ({ confirmed, total }) =>
       t("steps.progress_count", { confirmed, total }),
-    stateLabels: {
-      active: t("steps.state.active"),
-      broadcasting: t("steps.state.broadcasting"),
-      cancelled: t("steps.state.cancelled"),
-      done: t("steps.state.done"),
-      failed: t("steps.state.failed"),
-      pending: t("steps.state.pending"),
-      signing: t("steps.state.signing"),
-    },
+    stateLabels: stateLabels(translator),
     explorerLink: {
       label: t("steps.view_transaction"),
       newTabLabel: t("shared.opens_in_new_tab"),

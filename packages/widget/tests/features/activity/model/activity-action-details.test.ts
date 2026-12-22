@@ -244,6 +244,30 @@ describe("Activity action details projection", () => {
     expect(view.canContinue).toBe(false);
   });
 
+  it("asks for a fresh Review of an ordinary action whose next step expired", () => {
+    const view = projectActivityActionDetails({
+      item: makeItem({
+        createdAt: DateTime.makeUnsafe("2026-08-27T09:00:00.000Z"),
+        status: "WAITING_FOR_NEXT",
+        transactions: [
+          yieldApiTransactionFixture({
+            expiresAt: DateTime.makeUnsafe("2026-08-27T09:20:00.000Z"),
+            status: "CREATED",
+            unsignedTransaction: "0xpayload",
+          }),
+        ],
+      }),
+      locale: "en-US",
+      presentationTime,
+    });
+
+    expect(view).toMatchObject({
+      canContinue: false,
+      continuationExpired: true,
+      statusLabel: "expired",
+    });
+  });
+
   it("keeps an action-only receipt when Yield metadata is unavailable", () => {
     const view = projectActivityActionDetails({
       item: makeItem(

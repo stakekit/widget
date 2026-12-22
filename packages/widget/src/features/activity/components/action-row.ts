@@ -197,7 +197,11 @@ export const ActionRow = <M>(
     externalProgress: ExternalProgressById;
     locale: string;
     presentationTime: ActivityPresentationTime | null;
-    selected: boolean;
+    /**
+     * Whether the row's details show beside the list; undefined where the row
+     * opens a page.
+     */
+    selected: boolean | undefined;
     t: TFunction;
     onPress: M;
   }>
@@ -216,6 +220,13 @@ export const ActionRow = <M>(
         }).providers ?? [])
       : [];
   const [firstProvider] = providers;
+  const subtitle = (() => {
+    if (!firstProvider) return undefined;
+    const providerName = firstProvider.name ?? firstProvider.address;
+    return providers.length === 1
+      ? t("positions.via", { providerName })
+      : t("positions.via_more", { providerName, count: providers.length - 1 });
+  })();
   const time = (() => {
     switch (row.time?.unit) {
       case undefined:
@@ -243,18 +254,13 @@ export const ActionRow = <M>(
         token: row.token,
       }),
       title: activityTitle(t, row.title),
-      subtitle: firstProvider
-        ? t("positions.via", {
-            providerName: firstProvider.name ?? firstProvider.address,
-            count: Math.max(providers.length - 1, 1),
-          })
-        : undefined,
+      subtitle,
       status: status ?? undefined,
       value: row.amountText ?? undefined,
       valueStruck: row.amountText !== null && row.voided,
       subvalue: when === "" ? undefined : when,
       onPress,
-      selected,
+      ...(selected === undefined ? {} : { selected }),
       testId: selected ? "activity-list-item-selected" : "activity-list-item",
     })
   );

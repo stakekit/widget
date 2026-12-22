@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Queue } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Option, Queue } from "effect";
 
 import type {
   ActionTransactionReceipt,
@@ -11,7 +11,11 @@ import {
   TransactionHash,
   TransactionId,
 } from "../../../src/domain/identity/identifiers.ts";
-import type { SKWallet } from "../../../src/public-api/types.ts";
+import { countExternalRequests } from "../../../src/features/activity/model/external-requests.ts";
+import type {
+  SKTransactionStatus,
+  SKWallet,
+} from "../../../src/public-api/types.ts";
 import {
   type ExternalProgress,
   ExternalRequests,
@@ -24,11 +28,13 @@ import {
   currentSnapshot,
   externalRequestsKit,
   firstRead,
+  firstReadOf,
   heldAction,
   readAfter,
   readIn,
   replaceProvider,
   requestsOwner,
+  solanaWallet,
 } from "../../support/external-requests.ts";
 import { advance, flush, unreachable } from "../../support/queries.ts";
 
@@ -353,6 +359,258 @@ describe("ExternalRequests", () => {
   );
 
   it.effect(
+    "reports a recorded broadcast again once the chain confirms it, then stops reading it",
+    () =>
+      Effect.gen(function* () {
+        let actions: ReadonlyArray<YieldAction> = [heldAction("held")];
+        let receipt = broadcastReceipt;
+        const readReceipt = vi.fn(() => Effect.succeed(receipt));
+        const { layer, events } = yield* externalRequestsKit({
+          actions: () => actions,
+          getTransactionStatus: async () => ({
+            status: "broadcast",
+            txHash: hash,
+          }),
+          yieldOperations: {
+            getTransactionStatus: readReceipt,
+            submitTransactionHashInBackground: () =>
+              Effect.sync(() => {
+                // Yield no longer lists an action that waits for its last step.
+                actions = [];
+                return broadcastReceipt;
+              }),
+          },
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          yield* readIn("30 seconds");
+          expect(yield* events).toHaveLength(1);
+
+          receipt = { ...broadcastReceipt, status: "CONFIRMED" };
+          yield* readIn("30 seconds");
+          expect(yield* events).toEqual([
+            { _tag: "ExternalRequestsChanged", owner: requestsOwner },
+            { _tag: "ExternalRequestsChanged", owner: requestsOwner },
+          ]);
+
+          const reads = readReceipt.mock.calls.length;
+          yield* readIn("30 seconds");
+          expect(readReceipt).toHaveBeenCalledTimes(reads);
+          expect(yield* events).toHaveLength(2);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "follows a broadcast reported elsewhere until it fails, whatever provider the host passes",
+    () =>
+      Effect.gen(function* () {
+        let actions: ReadonlyArray<YieldAction> = [heldAction("held")];
+        let receipt = broadcastReceipt;
+        const { layer, events } = yield* externalRequestsKit({
+          actions: () => actions,
+          getTransactionStatus: pending,
+          yieldOperations: {
+            getTransactionStatus: () => Effect.sync(() => receipt),
+          },
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          actions = [];
+          yield* readIn("30 seconds");
+          expect(yield* events).toHaveLength(2);
+
+          yield* readAfter(replaceProvider(async () => pending("held")));
+          expect(yield* events).toHaveLength(2);
+          receipt = { ...broadcastReceipt, status: "FAILED" };
+          yield* readIn("30 seconds");
+          expect(yield* events).toHaveLength(3);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "keeps following a request while the host's answers about others hang",
+    () =>
+      Effect.gen(function* () {
+        let approved = false;
+        const hanging = ["1", "2", "3", "4", "5"];
+        const { layer } = yield* externalRequestsKit({
+          actions: () => [...hanging, "held"].map(heldAction),
+          getTransactionStatus: (id) =>
+            id === "held"
+              ? Promise.resolve({ status: approved ? "approved" : "pending" })
+              : Promise.withResolvers<never>().promise,
+        });
+        yield* Effect.gen(function* () {
+          yield* flush;
+          const snapshot = yield* currentSnapshot;
+          expect(snapshot?.actions).toHaveLength(6);
+          expect(snapshot?.progress).toEqual(
+            new Map([["tx-held", { approved: false }]])
+          );
+
+          // Steps waits: it reads every three seconds, not after the hung ones.
+          yield* readAfter(awaitHeld);
+          approved = true;
+          const { progress } = yield* readIn("3 seconds");
+          expect(progress).toEqual(new Map([["tx-held", { approved: true }]]));
+        }).pipe(Effect.scoped, Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "records an outcome once when the host gives it while the list is read again",
+    () =>
+      Effect.gen(function* () {
+        const answer = Promise.withResolvers<SKTransactionStatus>();
+        const listing = Promise.withResolvers<ReadonlyArray<YieldAction>>();
+        const listings = [[heldAction("held")], listing.promise];
+        const submitted = vi.fn(() => Effect.succeed(broadcastReceipt));
+        const { layer } = yield* externalRequestsKit({
+          actions: () => listings.shift() ?? [],
+          getTransactionStatus: () => answer.promise,
+          yieldOperations: {
+            getTransactionStatus: () => Effect.succeed(broadcastReceipt),
+            submitTransactionHashInBackground: submitted,
+          },
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          yield* readAfter(
+            ExternalRequests.use((requests) => requests.refresh)
+          );
+          answer.resolve({ status: "broadcast", txHash: hash });
+          yield* flush;
+          // Yield listed it before it recorded the hash.
+          listing.resolve([heldAction("held")]);
+          yield* flush;
+
+          expect((yield* currentSnapshot)?.actions).toEqual([]);
+          expect(submitted).toHaveBeenCalledTimes(1);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "reports no change when the host passes another provider for the same requests",
+    () =>
+      Effect.gen(function* () {
+        const { layer, events } = yield* externalRequestsKit({
+          actions: () => [heldAction("held")],
+          getTransactionStatus: pending,
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          expect(yield* events).toHaveLength(1);
+          for (let swap = 0; swap < 3; swap++) {
+            const { progress } = yield* readAfter(
+              replaceProvider(async () => ({ status: "approved" }))
+            );
+            expect(progress.get("tx-held")).toEqual({ approved: true });
+          }
+          expect(yield* events).toHaveLength(1);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  describe("a Solana action's next step", () => {
+    const { scope: owner } = solanaWallet;
+    const step = yieldApiTransactionFixture({
+      id: "tx-next",
+      network: "solana",
+      stepIndex: 1,
+      unsignedTransaction: "next",
+    });
+    /** As Yield lists it: whether its blockhash expired is not checked. */
+    const listed = yieldApiActionFixture({
+      id: "action-next",
+      address: owner.address,
+      status: "WAITING_FOR_NEXT",
+      transactions: [
+        yieldApiTransactionFixture({
+          network: "solana",
+          stepIndex: 0,
+          status: "CONFIRMED",
+          external: ExternalRequest.cases.Broadcast.make({ id: "host-1" }),
+        }),
+        step,
+      ],
+    });
+    /** As Yield's own read of the action gives it once the blockhash expired. */
+    const expired = {
+      ...listed,
+      transactions: [
+        ...listed.transactions.slice(0, 1),
+        {
+          ...step,
+          unsignedTransaction: null,
+          expiresAt: DateTime.makeUnsafe(0),
+        },
+      ],
+    };
+    const ready = Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      return countExternalRequests(yield* firstReadOf(owner), owner, now).ready;
+    });
+
+    it.effect("is ready until its blockhash expires, then read no more", () =>
+      Effect.gen(function* () {
+        let detail: YieldAction = listed;
+        const read = vi.fn(() => Effect.sync(() => Option.some(detail)));
+        const { layer } = yield* externalRequestsKit({
+          actions: () => [listed],
+          getActivityAction: read,
+          getTransactionStatus: pending,
+          wallet: solanaWallet,
+        });
+        yield* Effect.gen(function* () {
+          expect(yield* ready).toBe(1);
+          detail = expired;
+          yield* advance("30 seconds");
+          expect(yield* ready).toBe(0);
+
+          const reads = read.mock.calls.length;
+          yield* advance("30 seconds");
+          expect(yield* ready).toBe(0);
+          expect(read).toHaveBeenCalledTimes(reads);
+        }).pipe(Effect.provide(layer));
+      })
+    );
+
+    it.effect("is not ready while Yield can't tell whether it expired", () =>
+      Effect.gen(function* () {
+        let reachable = true;
+        let listable = true;
+        const { layer } = yield* externalRequestsKit({
+          actions: () => (listable ? [listed] : null),
+          getActivityAction: () =>
+            Effect.suspend(() =>
+              reachable
+                ? Effect.succeed(Option.some(listed))
+                : Effect.fail(unreachable("activity-action"))
+            ),
+          getTransactionStatus: pending,
+          wallet: solanaWallet,
+        });
+        yield* Effect.gen(function* () {
+          expect(yield* ready).toBe(1);
+          reachable = false;
+          yield* advance("30 seconds");
+          expect(yield* ready).toBe(0);
+
+          reachable = true;
+          yield* advance("30 seconds");
+          expect(yield* ready).toBe(1);
+          listable = false;
+          yield* advance("30 seconds");
+          expect(yield* ready).toBe(0);
+        }).pipe(Effect.provide(layer));
+      })
+    );
+  });
+
+  it.effect(
     "settles a wait by Yield's receipt while the list can't be read",
     () =>
       Effect.gen(function* () {
@@ -479,9 +737,13 @@ describe("ExternalRequests", () => {
           expect(yield* Queue.take(progress)).toEqual({ approved: true });
           yield* Deferred.await(asked);
 
-          yield* replaceProvider(() => newAnswer.promise);
-          expect(yield* Queue.take(progress)).toEqual({ approved: false });
-          expect(yield* currentSnapshot).toBeNull();
+          const swapped = yield* readAfter(
+            replaceProvider(() => newAnswer.promise)
+          );
+          expect(swapped.progress.size).toBe(0);
+          expect((yield* Queue.takeAll(progress)).at(-1)).toEqual({
+            approved: false,
+          });
           lateAnswer.resolve({ status: "broadcast", txHash: hash });
           yield* flush;
           expect(submitted).not.toHaveBeenCalled();

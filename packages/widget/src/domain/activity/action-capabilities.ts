@@ -108,53 +108,72 @@ const decodeTronExpiry = Schema.decodeUnknownOption(
 /**
  * Whether the step's payload expired by `now`: Yield's `expiresAt` (the
  * deadline its calldata carries) or a TRON payload's own expiry passed.
+ * Both are dated by a server, and this device's clock may be off: once the
+ * device previewed the action, at `previewedAt` by its own clock, the time
+ * since then is counted from the step's creation instead.
  * Yield withholds a payload it found expired and dates the check: that one
  * is expired whatever this device's clock says. Unknown is not expired.
  */
 export const isPayloadExpired = (
-  { expiresAt, unsignedTransaction }: ActionTransaction,
+  { createdAt, expiresAt, unsignedTransaction }: ActionTransaction,
+  previewedAt: DateTime.Utc | null,
   now: DateTime.Utc
-) =>
-  (expiresAt !== undefined &&
-    (unsignedTransaction == null || !DateTime.isGreaterThan(expiresAt, now))) ||
-  Option.match(decodeTronExpiry(unsignedTransaction), {
-    onNone: () => false,
-    onSome: ({ raw_data }) =>
-      raw_data.expiration <= DateTime.toEpochMillis(now),
-  });
+): boolean => {
+  const serverNow =
+    previewedAt === null
+      ? now
+      : DateTime.addDuration(createdAt, DateTime.distance(previewedAt, now));
+  return (
+    (expiresAt !== undefined &&
+      (unsignedTransaction == null ||
+        !DateTime.isGreaterThan(expiresAt, serverNow))) ||
+    Option.match(decodeTronExpiry(unsignedTransaction), {
+      onNone: () => false,
+      onSome: ({ raw_data }) =>
+        raw_data.expiration <= DateTime.toEpochMillis(serverNow),
+    })
+  );
+};
 
 /** Whether a step still has something to sign, send or confirm. */
 const isUnfinished = ({ status }: ActionTransaction) =>
   status !== TransactionStatus.CONFIRMED &&
   status !== TransactionStatus.SKIPPED;
 
-/** How long a Solana preview's recent blockhash is counted on. */
-const solanaPreviewLifetime = Duration.seconds(60);
+/** How long a Solana step's recent blockhash is counted on. */
+const blockhashLifetime = Duration.seconds(60);
 
 /**
- * Whether an action previewed at `previewedAt` expired by `now`: a step's
- * payload did, or it is a Solana preview older than its blockhash is counted
- * on, which the payload itself does not date.
+ * Whether a Solana step's recent blockhash, last known valid at `validAt`, is
+ * older by `now` than it is counted on. The payload itself does not date it.
  */
+export const isBlockhashExpired = (
+  { network }: ActionTransaction,
+  validAt: DateTime.Utc,
+  now: DateTime.Utc
+): boolean =>
+  network === "solana" &&
+  Duration.isGreaterThan(DateTime.distance(validAt, now), blockhashLifetime);
+
+/** Whether a step of an action previewed at `previewedAt` expired by `now`. */
 export const isPreviewExpired = (
   action: Pick<YieldAction, "transactions">,
   previewedAt: DateTime.Utc,
   now: DateTime.Utc
-): boolean => {
-  const steps = action.transactions.filter(isUnfinished);
-  return (
-    steps.some((step) => isPayloadExpired(step, now)) ||
-    (steps.some(({ network }) => network === "solana") &&
-      Duration.isGreaterThan(
-        DateTime.distance(previewedAt, now),
-        solanaPreviewLifetime
-      ))
-  );
-};
+): boolean =>
+  action.transactions
+    .filter(isUnfinished)
+    .some(
+      (step) =>
+        isPayloadExpired(step, previewedAt, now) ||
+        isBlockhashExpired(step, previewedAt, now)
+    );
 
+/** `previewedAt` is when this device previewed the action, if it did. */
 export const nextYieldStep = (
   action: YieldAction,
-  now: DateTime.Utc
+  now: DateTime.Utc,
+  previewedAt: DateTime.Utc | null = null
 ): NextYieldStep => {
   const signing =
     action.status === ActionStatus.WAITING_FOR_NEXT ||
@@ -183,7 +202,7 @@ export const nextYieldStep = (
   ) {
     return unavailable;
   }
-  if (isPayloadExpired(next, now))
+  if (isPayloadExpired(next, previewedAt, now))
     return { _tag: "Expired", transaction: next };
   return next.unsignedTransaction == null
     ? unavailable
@@ -210,8 +229,9 @@ export const otherReceiver = (
 
 /**
  * Whether the action still waits for its next step, with no External Request
- * holding that step. An action an External Request ran waits for as long as
- * its next step is valid; any other only within seven days of its creation.
+ * holding that step and its payload not expired. An action an External
+ * Request ran waits for as long as its next step is valid; any other only
+ * within seven days of its creation.
  */
 export const awaitsNextStep = (
   action: YieldAction,
@@ -222,6 +242,7 @@ export const awaitsNextStep = (
   if (isExternallyExecutedYieldAction(action)) return next._tag === "Signable";
   return (
     next._tag !== "AwaitingExternal" &&
+    next._tag !== "Expired" &&
     Duration.isLessThan(
       DateTime.distance(action.createdAt, now),
       Duration.hours(168)
@@ -230,15 +251,17 @@ export const awaitsNextStep = (
 };
 
 /**
- * Whether Activity offers Continue: the action still waits for its next step
- * and pays its owner.
+ * Whether Activity offers Continue: the action is of a type the widget knows,
+ * still waits for its next step and pays its owner.
  */
 export const isContinuableYieldAction = (
   action: YieldAction,
   owner: WalletScopeOwner,
   now: DateTime.Utc
 ): boolean =>
-  otherReceiver(action, owner) === null && awaitsNextStep(action, now);
+  action.type !== "unknown" &&
+  otherReceiver(action, owner) === null &&
+  awaitsNextStep(action, now);
 
 export const isActivityActionOwnedByScope = ({
   action,

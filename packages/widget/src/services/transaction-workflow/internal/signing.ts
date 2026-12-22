@@ -1,4 +1,4 @@
-import { DateTime, Effect, Match, Option, Schema } from "effect";
+import { DateTime, Effect, Match, Option, Schema, Struct } from "effect";
 import { isAddress } from "viem";
 
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
@@ -237,10 +237,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
   ): TransactionWorkflowContext => {
     const opener = requests.openedBy(execution);
     return opener && context.domain._tag === "Yield"
-      ? {
-          ...context,
-          domain: { ...context.domain, previewedAt: opener.previewedAt },
-        }
+      ? { ...context, domain: { ...context.domain, ...opener.dates } }
       : context;
   };
 
@@ -284,8 +281,10 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
       requester: {
         ...requester,
         operation,
-        previewedAt:
-          context.domain._tag === "Yield" ? context.domain.previewedAt : null,
+        dates:
+          context.domain._tag === "Yield"
+            ? Struct.pick(context.domain, ["previewedAt", "verifiedAt"])
+            : null,
         source,
       },
     } as const;
@@ -390,7 +389,9 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
                         annotatedTransaction: null,
                         gasEstimate: undefined,
                         structuredTransaction: null,
-                        txId: TransactionId.make(direct.id),
+                        txId: TransactionId.make(
+                          `${ledger.flowSessionId}:${direct.id}`
+                        ),
                         // The wallet labels a reset as the approval it is.
                         txType: direct.type === "WRAP" ? "WRAP" : "APPROVAL",
                       },

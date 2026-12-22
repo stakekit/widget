@@ -3,7 +3,6 @@ import { DateTime } from "effect";
 
 import {
   isContinuableYieldAction,
-  isExternallyExecutedYieldAction,
   nextYieldStep,
   otherReceiver,
 } from "../../../domain/activity/action-capabilities.ts";
@@ -127,8 +126,8 @@ export type ActivityActionDetailsProjection = Readonly<{
   readonly canceledAt: string | null;
   readonly completedAt: string | null;
   /**
-   * An External Request ran the action's last step, and its next step's
-   * payload expired since: only a fresh Review continues it.
+   * The action waits for its next step, whose payload expired: only a fresh
+   * Review continues it.
    */
   readonly continuationExpired: boolean;
   /** The action waits for its next step but pays another address. */
@@ -348,7 +347,6 @@ const projectYieldActivityDetails = ({
     continuationExpired:
       receiver === null &&
       action.status === "WAITING_FOR_NEXT" &&
-      isExternallyExecutedYieldAction(action) &&
       nextYieldStep(action, presentationTime.now)._tag === "Expired",
     continuationPaysOther:
       receiver !== null && action.status === "WAITING_FOR_NEXT",

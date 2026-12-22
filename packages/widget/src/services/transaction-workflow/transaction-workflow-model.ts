@@ -1,5 +1,6 @@
 import type BigNumber from "bignumber.js";
 import { Data, type DateTime, Match, Ref, type Schema } from "effect";
+import { bytesToHex } from "viem";
 
 import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
 import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
@@ -45,11 +46,21 @@ export type DirectTransactionRecord = Readonly<{
  */
 export type DirectTransactionLedger = Ref.Ref<
   ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>
->;
+> & {
+  /**
+   * Tells the Flow Session's Direct Transactions from any other's to a host
+   * wallet, which may deduplicate requests by ID.
+   */
+  readonly flowSessionId: string;
+};
 
 export const makeDirectTransactionLedger = (): DirectTransactionLedger =>
-  Ref.makeUnsafe<ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>>(
-    new Map()
+  Object.assign(
+    Ref.makeUnsafe<
+      ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>
+    >(new Map()),
+    // `crypto.randomUUID` is missing on a page served over HTTP.
+    { flowSessionId: bytesToHex(crypto.getRandomValues(new Uint8Array(16))) }
   );
 
 type YieldTransactionWorkflowInputFields = {
@@ -57,8 +68,9 @@ type YieldTransactionWorkflowInputFields = {
   /** An action resumed from Activity, even if no prior step is in the list. */
   readonly continuation?: boolean;
   /**
-   * When the action was previewed, which its payloads are no older than; null
-   * for one that was only listed, which is read before it is signed.
+   * When this device asked for the action's preview, just before its payloads
+   * were made; null for one that was only listed, which is read before it is
+   * signed.
    */
   readonly previewedAt?: DateTime.Utc | null;
   readonly transactions: YieldAction["transactions"];
@@ -389,12 +401,14 @@ export const getTransactionSignCustomMessage = (
 /**
  * What is known of a submission that failed. `NotSent`: nothing reached the
  * network. `Unknown`: it may have, such as when the response was lost or the
- * wallet broadcast it before the API recorded it. `Ended`: the API ended the
+ * wallet broadcast it before the API recorded it. `Expired`: that is still
+ * unknown, and its payload can no longer land. `Ended`: the API ended the
  * transaction, so nothing can be submitted for it again. `NotRegistered`:
  * Yield did not acknowledge an External Request the host accepted.
  */
 export type TransactionSubmissionOutcome =
   | "Ended"
+  | "Expired"
   | "NotRegistered"
   | "NotSent"
   | "Unknown";
@@ -417,14 +431,20 @@ export class TransactionExternalRequestError extends Data.TaggedError(
 )<WorkflowErrorFields & { readonly outcome: UnsuccessfulExternalStatus }> {}
 
 /**
- * The transaction did not confirm. `Failed`: the chain or the API says it
- * failed. `Dropped`: the network lost it, or the user replaced it in the
- * wallet, so nothing was spent and retrying signs it again. `Unconfirmed`: its outcome could not be learned, such as when
- * polling ran out or the status could not be read.
+ * The transaction did not confirm. `Failed`: the API says it failed, for good.
+ * `Unconfirmed`: its outcome could not be learned, such as when polling ran
+ * out or the status could not be read.
+ *
+ * Retrying signs a Direct Transaction again after the others. `Reverted`: it
+ * failed on chain. `Dropped`: the network lost it, or the user replaced it in
+ * the wallet. `ApprovedTooLittle`: it confirmed, but the user lowered the
+ * amount in the wallet, so what follows it cannot succeed.
  */
 export type TransactionConfirmationOutcome =
+  | "ApprovedTooLittle"
   | "Dropped"
   | "Failed"
+  | "Reverted"
   | "Unconfirmed";
 
 export class TransactionConfirmationError extends Data.TaggedError(

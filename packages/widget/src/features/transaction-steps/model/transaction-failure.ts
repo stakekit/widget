@@ -44,7 +44,7 @@ const declined = (t: TFunction, expired: boolean): TransactionFailure => ({
   ),
 });
 
-/** A failed transaction, named by its reason when the reason is short. */
+/** A transaction that failed for good, named by its reason when that is short. */
 const describeOnChainFailure = (
   t: TFunction,
   reason: string | null
@@ -75,6 +75,10 @@ export const describeTransactionFailure = (
     ConfirmationFailed: ({ outcome, reason }) =>
       Match.value(outcome).pipe(
         Match.when("Failed", () => describeOnChainFailure(t, reason)),
+        Match.when("Reverted", () => plain(t("steps.failure.reverted"))),
+        Match.when("ApprovedTooLittle", () =>
+          plain(t("steps.failure.approved_too_little"))
+        ),
         Match.when("Dropped", () => plain(t("steps.failure.dropped"))),
         Match.when("Unconfirmed", () => plain(t("steps.failure.unconfirmed"))),
         Match.exhaustive
@@ -91,6 +95,7 @@ export const describeTransactionFailure = (
     PreparationRejected: () => plain(t("steps.prepare_rejected")),
     NotSent: () => plain(t("steps.failure.not_sent")),
     OutcomeUnknown: () => plain(t("steps.failure.outcome_unknown")),
+    SubmissionExpired: () => plain(t("steps.failure.submission_expired")),
     SubmissionEnded: ({ reason }) => ({
       cancelled: false,
       detail: reason,

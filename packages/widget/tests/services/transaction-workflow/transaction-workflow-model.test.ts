@@ -298,6 +298,68 @@ describe("transaction workflow model", () => {
     ).toBe("borrow-2");
   });
 
+  const yieldContext = initializeTransactionWorkflow(
+    new YieldTransactionWorkflowInput({
+      actionMeta,
+      transactions: [yieldTransaction("tx", "BROADCASTED", 0)],
+      walletScope: yieldWalletScope,
+      yieldId,
+    })
+  ).context;
+  const borrowContext = initializeTransactionWorkflow(
+    new BorrowTransactionWorkflowInput({
+      action: borrowAction({
+        transactions: [borrowTransaction("tx", "BROADCASTED")],
+      }),
+      walletScope: borrowWalletScope,
+    })
+  ).context;
+  const txError = {
+    batchId: "batch",
+    message: "failed",
+    network: "ethereum",
+    transactionId: TransactionId.make("tx"),
+    workflowId: TransactionWorkflowId.make("action-1"),
+  } as const;
+
+  it.each([
+    ["Yield", yieldContext],
+    ["Borrow", borrowContext],
+  ] as const)(
+    "offers no Retry for a %s transaction the API says failed, and lets the user leave",
+    (_, context) => {
+      expect(
+        projectTransactionExecution({
+          _tag: "ConfirmationFailed",
+          context,
+          error: new TransactionConfirmationError({
+            ...txError,
+            outcome: "Failed",
+            reason: null,
+          }),
+        })
+      ).toMatchObject({ leaveGuarded: false, retryable: false, sent: true });
+    }
+  );
+
+  it.each([
+    { _tag: "MissingUnsignedPayload" },
+    { _tag: "MissingBorrowMeta" },
+    { _tag: "UnsupportedBorrowSigningFormat", signingFormat: null as never },
+    { _tag: "DecodeFailed", cause: null as never },
+  ] as const)(
+    "offers no Retry for a transaction that can't be signed: $_tag",
+    (reason) => {
+      expect(
+        projectTransactionExecution({
+          _tag: "SignFailed",
+          context: yieldContext,
+          error: new TransactionSignError({ ...txError, reason }),
+        })
+      ).toMatchObject({ failure: { _tag: "Unsignable" }, retryable: false });
+    }
+  );
+
   it("allows the one retry command only from the matching failed phase", () => {
     const context = initializeTransactionWorkflow(
       new YieldTransactionWorkflowInput({
@@ -331,7 +393,11 @@ describe("transaction workflow model", () => {
           error: new TransactionSignError({
             ...common,
             network: "ethereum",
-            reason: { _tag: "MissingUnsignedPayload" },
+            reason: {
+              _tag: "WalletRequestCancelled",
+              expired: false,
+              operation: "transaction",
+            },
           }),
         } as const,
         stage: { _tag: "Sign" },

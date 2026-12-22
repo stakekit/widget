@@ -2,10 +2,7 @@ import { Data, Effect, Match, Ref, Schedule } from "effect";
 import { isHex } from "viem";
 
 import { isTransactionError } from "../../../domain/action/rules.ts";
-import {
-  type Action as BorrowAction,
-  isUnsuccessfulBorrowActionStatus,
-} from "../../../domain/borrow/action.ts";
+import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import {
   type BorrowOperationFailure,
@@ -44,6 +41,13 @@ class ConfirmationPendingError extends Data.TaggedError(
  * cannot succeed later, is a failure to show.
  */
 const confirmationWindowSeconds = 296;
+
+class ApprovedTooLittleError extends Data.TaggedError(
+  "ApprovedTooLittleError"
+) {}
+
+/** A node may answer with the allowance before an approval it just mined. */
+const allowancePoll = { interval: "1 second", times: 3 } as const;
 
 type ConfirmationCheckResult =
   | {
@@ -95,7 +99,7 @@ export const makeConfirmCurrent = Effect.gen(function* () {
     /** Its outcome could not be learned: retrying checks again. */
     const fail = (message: string, cause?: unknown) =>
       makeError("Unconfirmed", message, { cause });
-    /** The chain or the API says it failed, with why when the API says. */
+    /** The API says it failed, with why when it says. */
     const failed = (message: string, reason: string | null) =>
       makeError("Failed", message, { reason });
 
@@ -124,8 +128,11 @@ export const makeConfirmCurrent = Effect.gen(function* () {
           )
         );
 
-      if (outcome._tag !== "Confirmed") {
-        // Nothing was spent, so Retry signs it again.
+      /** Fails it so that Retry signs it again. */
+      const failUnsigned = Effect.fnUntraced(function* (
+        reported: TransactionConfirmationOutcome,
+        message: string
+      ) {
         yield* recordDirectTransaction(ledger, direct, null);
         yield* Ref.update(latestContextRef, (latest) =>
           updateCurrentTransactionWorkflowTransaction({
@@ -133,9 +140,44 @@ export const makeConfirmCurrent = Effect.gen(function* () {
             update: ({ source }) => ({ source, state: { _tag: "Unsigned" } }),
           })
         );
-        return yield* outcome._tag === "Reverted"
-          ? failed("The transaction reverted.", null)
-          : makeError("Dropped", "The transaction was dropped.", {});
+        return yield* makeError(reported, message, {});
+      });
+
+      // Neither spent anything.
+      if (outcome._tag === "Reverted") {
+        return yield* failUnsigned("Reverted", "The transaction reverted.");
+      }
+      if (outcome._tag === "Dropped") {
+        return yield* failUnsigned("Dropped", "The transaction was dropped.");
+      }
+
+      const { approval, type } = direct;
+      if (type === "APPROVAL" && approval) {
+        const covered = yield* evmRpc
+          .readAllowance({ chainId, ...approval })
+          .pipe(
+            Effect.filterOrFail(
+              (allowance) => allowance >= approval.amount,
+              () => new ApprovedTooLittleError()
+            ),
+            Effect.retry({
+              schedule: Schedule.spaced(allowancePoll.interval),
+              times: allowancePoll.times,
+            }),
+            Effect.as(true),
+            Effect.catchTag("ApprovedTooLittleError", () =>
+              Effect.succeed(false)
+            ),
+            Effect.mapError((cause) =>
+              fail("The approved allowance could not be read.", cause)
+            )
+          );
+        if (!covered) {
+          return yield* failUnsigned(
+            "ApprovedTooLittle",
+            "The wallet approved less than the amount."
+          );
+        }
       }
 
       // Sped up in the wallet, it was mined with another hash.
@@ -235,7 +277,12 @@ export const makeConfirmCurrent = Effect.gen(function* () {
                   return Effect.fail(fail("Borrow action was not found."));
                 }
 
-                if (isUnsuccessfulBorrowActionStatus(action.status)) {
+                // A stale action's transaction may still be on its way, so
+                // the transaction's own status tells.
+                if (
+                  action.status === "FAILED" ||
+                  action.status === "CANCELED"
+                ) {
                   return Effect.fail(
                     failed(
                       `Borrow action ended with ${action.status} status.`,

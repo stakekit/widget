@@ -1,8 +1,9 @@
 import { DateTime, Effect, Equal, Option } from "effect";
 
 import {
+  isBlockhashExpired,
+  isExternallyExecutedYieldAction,
   isPayloadExpired,
-  isPreviewExpired,
   nextYieldStep,
   otherReceiver,
 } from "../../../domain/activity/action-capabilities.ts";
@@ -131,6 +132,7 @@ export const makeAwaitExternalOutcome = Effect.gen(function* () {
 /**
  * Whether the current step's payload expired by `now`, by the same rule that
  * makes Review prepare its preview again: nothing but a fresh one replaces it.
+ * A blockhash Yield never checked is as old as the preview it came with.
  */
 export const isCurrentStepExpired = (
   context: TransactionWorkflowContext,
@@ -139,10 +141,15 @@ export const isCurrentStepExpired = (
   const step = getCurrentTransactionWorkflowTransactionFor(context, "Yield");
   if (!step || context.domain._tag !== "Yield") return false;
   const { transaction } = step.source;
-  const { previewedAt } = context.domain;
-  return previewedAt === null
-    ? isPayloadExpired(transaction, now)
-    : isPreviewExpired({ transactions: [transaction] }, previewedAt, now);
+  const { previewedAt, verifiedAt } = context.domain;
+  return (
+    isPayloadExpired(transaction, previewedAt, now) ||
+    isBlockhashExpired(
+      transaction,
+      verifiedAt ?? previewedAt ?? transaction.createdAt,
+      now
+    )
+  );
 };
 
 /**
@@ -226,7 +233,7 @@ export const makeCheckNextStep = Effect.gen(function* () {
 
     // The read took a while: a deadline may have passed since.
     const readAt = yield* DateTime.now;
-    const next = nextYieldStep(action, readAt);
+    const next = nextYieldStep(action, readAt, domain.previewedAt);
     if (
       next._tag === "Unavailable" ||
       next.transaction.id !== transaction.id ||
@@ -248,8 +255,11 @@ export const makeCheckNextStep = Effect.gen(function* () {
       ) {
         return yield* invalid;
       }
-      // Yield just offered it: the read is its preview, from when it was asked.
-      const offered = { ...context, domain: { ...domain, previewedAt: now } };
+      // Yield checks a blockhash only when it reads an action an External
+      // Request ran: that one was valid when it was asked.
+      const offered = isExternallyExecutedYieldAction(action)
+        ? { ...context, domain: { ...domain, verifiedAt: now } }
+        : context;
       return isCurrentStepExpired(offered, readAt)
         ? yield* fail({ _tag: "NextStepExpired" })
         : ({ _tag: "Sign", context: offered } as const);
