@@ -360,6 +360,7 @@ export const makeWalletConnectStellarWalletClient = Effect.fn(
             "stellar_signAuthEntry",
             "stellar_signMessage",
           ],
+          optionalEvents: ["accountsChanged"],
         });
         const address = caipAddresses(
           session.accounts,

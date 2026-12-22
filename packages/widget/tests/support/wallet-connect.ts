@@ -45,6 +45,8 @@ export const walletConnectSession = (input: {
   readonly namespace: string;
   readonly accounts: ReadonlyArray<string>;
   readonly methods?: ReadonlyArray<string>;
+  /** What the wallet may emit. Defaults to its account changes. */
+  readonly events?: ReadonlyArray<string>;
   /** Seconds since epoch. Defaults to 2100-01-01. */
   readonly expiry?: number;
 }) => ({
@@ -54,7 +56,7 @@ export const walletConnectSession = (input: {
     [input.namespace]: {
       accounts: [...input.accounts],
       methods: [...(input.methods ?? [])],
-      events: [],
+      events: [...(input.events ?? ["accountsChanged"])],
     },
   },
 });
@@ -67,6 +69,15 @@ const decodeNamespaced = Schema.decodeUnknownOption(
   Schema.Struct({
     topic: Schema.String,
     namespaces: Schema.Record(Schema.String, Schema.Unknown),
+  })
+);
+/** The events the wallet approved, which are all the SDK lets it emit. */
+const decodeApprovedEvents = Schema.decodeUnknownOption(
+  Schema.Struct({
+    namespaces: Schema.Record(
+      Schema.String,
+      Schema.Struct({ events: Schema.Array(Schema.String) })
+    ),
   })
 );
 const decodeNamespace = Schema.decodeUnknownOption(
@@ -91,7 +102,7 @@ export type FakeSignClient = Readonly<{
   reject: (cause: unknown) => void;
   /** Simulates a wallet-side `session_delete` for `topic`. */
   end: (topic: string) => void;
-  /** Simulates the wallet's `accountsChanged` event on `topic`. */
+  /** Simulates the wallet's `accountsChanged` event on `topic`, if approved. */
   changeAccounts: (
     topic: string,
     chainId: string,
@@ -173,12 +184,22 @@ export const makeFakeSignClient = (
       removeSession(topic);
       events.emit("session_delete", { id: 1, topic });
     },
-    changeAccounts: (topic, chainId, accounts) =>
+    changeAccounts: (topic, chainId, accounts) => {
+      const approved = state.sessions
+        .filter(
+          (session) =>
+            Option.getOrUndefined(decodeTopic(session))?.topic === topic
+        )
+        .flatMap((session) => Option.toArray(decodeApprovedEvents(session)))
+        .flatMap(({ namespaces }) => Object.values(namespaces))
+        .some((namespace) => namespace.events.includes("accountsChanged"));
+      if (!approved) return;
       events.emit("session_event", {
         id: 1,
         topic,
         params: { chainId, event: { name: "accountsChanged", data: accounts } },
-      }),
+      });
+    },
     update: (session) => {
       const topic = Option.getOrThrow(decodeTopic(session)).topic;
       removeSession(topic);

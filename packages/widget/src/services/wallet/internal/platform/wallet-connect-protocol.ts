@@ -88,6 +88,8 @@ export type WalletConnectProposal = Readonly<{
   requiredMethods: ReadonlyArray<string>;
   optionalMethods?: ReadonlyArray<string>;
   events?: ReadonlyArray<string>;
+  /** Events a wallet may leave out and still satisfy `requiredMethods`. */
+  optionalEvents?: ReadonlyArray<string>;
   /** Wallet-specific handoff for this request; not part of the pending key. */
   deepLink?: (uri: string) => string | undefined;
 }>;
@@ -331,6 +333,51 @@ const toSession = (
     })
   );
 
+const storedAccounts = (
+  signClient: WalletConnectSignClient,
+  topic: WalletConnectTopic
+): ReadonlyArray<CaipAccountId> =>
+  signClient
+    .sessions()
+    .flatMap((value) => Option.toArray(decodeStoredSession(value)))
+    .filter((stored) => stored.topic === topic)
+    .flatMap((stored) => Object.values(stored.namespaces))
+    .flatMap((entry) => Option.toArray(decodeSessionNamespace(entry)))
+    .flatMap(({ accounts }) =>
+      accounts.flatMap((account) => Option.toArray(decodeCaipAccount(account)))
+    );
+
+type SelectedAccounts = Map<WalletConnectTopic, ReadonlyArray<CaipAccountId>>;
+const pageSelectedAccounts = new WeakMap<
+  WalletConnectSignClient,
+  SelectedAccounts
+>();
+
+/**
+ * The accounts wallets selected since their sessions were stored, by topic.
+ * They last as long as the page's SignClient, so it is followed from its first
+ * use on, whether or not a widget is mounted. A reload starts from the stored
+ * accounts again.
+ */
+const selectedAccounts = (
+  signClient: WalletConnectSignClient
+): SelectedAccounts => {
+  const known = pageSelectedAccounts.get(signClient);
+  if (known) return known;
+  const selected: SelectedAccounts = new Map();
+  pageSelectedAccounts.set(signClient, selected);
+  signClient.subscribe((event) => {
+    if (event._tag === "AccountsChanged") {
+      const accounts =
+        selected.get(event.topic) ?? storedAccounts(signClient, event.topic);
+      selected.set(event.topic, withChangedAccounts(accounts, event));
+    } else {
+      selected.delete(event.topic);
+    }
+  });
+  return selected;
+};
+
 const sessionHintKey = `${config.appPrefix}@1//walletConnectSessions`;
 const sessionOwnerKeyPrefix = `${config.appPrefix}@1//walletConnectSessionOwner/`;
 
@@ -399,12 +446,6 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
       WalletConnectTopic,
       Set<WalletConnectSessionListener>
     >();
-    // The accounts the wallet selected since the session was stored. A reload
-    // starts from the stored ones again.
-    const selectedAccounts = new Map<
-      WalletConnectTopic,
-      ReadonlyArray<CaipAccountId>
-    >();
     const pendingProposals = new Map<string, PendingProposal>();
     // Approved after their presentation was dismissed, by proposal key. The
     // next `connect` with that key adopts them; unclaimed ones stay owned.
@@ -425,7 +466,6 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
         unsubscribe = undefined;
         client = undefined;
         listeners.clear();
-        selectedAccounts.clear();
         pendingProposals.clear();
         unclaimedSessions.clear();
       })
@@ -438,22 +478,6 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
         ? Effect.fail(protocolError("wallet-connect-disposed"))
         : Effect.void
     );
-    const sessionAccounts = (
-      signClient: WalletConnectSignClient,
-      topic: WalletConnectTopic
-    ): ReadonlyArray<CaipAccountId> =>
-      selectedAccounts.get(topic) ??
-      signClient
-        .sessions()
-        .flatMap((value) => Option.toArray(decodeStoredSession(value)))
-        .filter((stored) => stored.topic === topic)
-        .flatMap((stored) => Object.values(stored.namespaces))
-        .flatMap((entry) => Option.toArray(decodeSessionNamespace(entry)))
-        .flatMap(({ accounts }) =>
-          accounts.flatMap((account) =>
-            Option.toArray(decodeCaipAccount(account))
-          )
-        );
     const onSessionEvent = (
       signClient: WalletConnectSignClient,
       event: WalletConnectSessionEvent
@@ -462,20 +486,13 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
       // Snapshot: a listener may unsubscribe or subscribe while this runs.
       const following = Array.from(listeners.get(topic) ?? []);
       if (event._tag === "Ended") {
-        selectedAccounts.delete(topic);
         runFork(sessionOwners.remove(topic).pipe(Effect.ignore));
         for (const { onEnded } of following) onEnded();
         return;
       }
-      if (event._tag === "AccountsChanged") {
-        selectedAccounts.set(
-          topic,
-          withChangedAccounts(sessionAccounts(signClient, topic), event)
-        );
-      } else {
-        selectedAccounts.delete(topic);
-      }
-      const accounts = sessionAccounts(signClient, topic);
+      const accounts =
+        selectedAccounts(signClient).get(topic) ??
+        storedAccounts(signClient, topic);
       for (const { onAccounts } of following) onAccounts(accounts);
     };
     // Loads once; a failed load is retried by the next caller.
@@ -484,6 +501,8 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
       if (client) return client;
       const loaded = yield* loadClient;
       yield* disposed;
+      // Follows the page's sessions before this runtime reads what changed.
+      selectedAccounts(loaded);
       client = loaded;
       unsubscribe = loaded.subscribe((event) => onSessionEvent(loaded, event));
       return loaded;
@@ -515,6 +534,10 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
                   optionalNamespaces: {
                     [proposal.namespace]: {
                       ...namespace,
+                      events: [
+                        ...namespace.events,
+                        ...(proposal.optionalEvents ?? []),
+                      ],
                       methods: proposal.optionalMethods ?? [],
                     },
                   },
@@ -611,7 +634,7 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
           .map((session) => ({
             ...session,
             accounts:
-              selectedAccounts
+              selectedAccounts(signClient)
                 .get(session.topic)
                 ?.filter((account) => account.startsWith(`${namespace}:`)) ??
               session.accounts,
@@ -682,6 +705,7 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
             try: () => signClient.disconnect(topic),
             catch: (cause) => protocolError("wallet-connect-disconnect", cause),
           });
+          selectedAccounts(signClient).delete(topic);
           yield* sessionOwners.remove(topic).pipe(Effect.ignore);
           yield* Effect.try({
             try: () => signClient.sessions().length > 0,
