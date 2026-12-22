@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
@@ -182,17 +182,21 @@ export const borrowPositionsOf = ({
       positionsFrom(positionData, positionMarkets)
   );
 
-/** Complete needs the same markets, and cannot settle on a previous value. */
-export const freshBorrowPositionsOf = ({
+/** Both reads succeeded and none is under way. */
+export const borrowPositionsAreFresh = ({
   positionData,
   positionMarkets,
 }: BorrowPositionsResults) =>
   AsyncResult.isSuccess(positionData) &&
   !positionData.waiting &&
   AsyncResult.isSuccess(positionMarkets) &&
-  !positionMarkets.waiting
-    ? {
-        positions: positionsFrom(positionData.value, positionMarkets.value),
-        markets: positionMarkets.value,
-      }
-    : null;
+  !positionMarkets.waiting;
+
+/** The last positions read, through a refetch or a failed one, and markets. */
+export const lastBorrowPositionsOf = (results: BorrowPositionsResults) =>
+  Option.getOrNull(
+    Option.all({
+      positions: AsyncResult.value(borrowPositionsOf(results)),
+      markets: AsyncResult.value(results.positionMarkets),
+    })
+  );

@@ -1,5 +1,4 @@
 import type BigNumber from "bignumber.js";
-import { Schema } from "effect";
 
 import type { ActionMetadata } from "../../../domain/borrow/action.ts";
 import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
@@ -31,23 +30,22 @@ export type BorrowPositionChange = {
 };
 
 /** The position as the Borrow API reports it after the action. */
-export const BorrowSettledPosition = Schema.Struct({
-  collateralUsd: Schema.NullOr(Schema.String),
-  debtUsd: Schema.NullOr(Schema.String),
-  healthFactor: Schema.NullOr(Schema.String),
-  ltv: Schema.NullOr(Schema.String),
-  maxLtv: Schema.NullOr(Schema.String),
+export type BorrowSettledPosition = {
+  readonly collateralUsd: string | null;
+  readonly debtUsd: string | null;
+  readonly healthFactor: string | null;
+  readonly ltv: string | null;
+  readonly maxLtv: string | null;
   /** Whether the position the flow returns to still has balances. */
-  positionOpen: Schema.Boolean,
-});
-export type BorrowSettledPosition = typeof BorrowSettledPosition.Type;
+  readonly positionOpen: boolean;
+};
 
 /**
  * Settles figures in the scope Review projected them: the market's risk
  * position, which for a pooled market is the whole account, so a collateral
  * reserve settles even though its supply shows under the debt it backs.
  * Repayment is the exception: Review projects the repaid reserve's own debt.
- * An unknown market has nothing to settle.
+ * A market the API no longer has leaves no position and no figures.
  */
 export const settleBorrowPosition = ({
   action,
@@ -62,9 +60,18 @@ export const settleBorrowPosition = ({
   /** The position page's market; a pool collateral action targets another. */
   readonly positionMarketId: MarketId;
   readonly positions: BorrowPositions;
-}): BorrowSettledPosition | null => {
+}): BorrowSettledPosition => {
   const market = markets.find((candidate) => candidate.id === marketId);
-  if (!market) return null;
+  if (!market) {
+    return {
+      collateralUsd: null,
+      debtUsd: null,
+      healthFactor: null,
+      ltv: null,
+      maxLtv: null,
+      positionOpen: false,
+    };
+  }
 
   const { current, totals } = positions.riskFor(market);
   const reserveDebtUsd =
