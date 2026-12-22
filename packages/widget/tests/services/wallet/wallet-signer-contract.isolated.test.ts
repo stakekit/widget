@@ -309,7 +309,7 @@ const rows: Readonly<Record<string, ContractRow>> = {
   },
   "the host's External Provider": {
     wallet: wallets.hostWallet,
-    declines: { "a `cancelled` result": undefined },
+    declines: { "a `cancelled` result": wallets.hostCancellation },
     noAccountChange: "External Provider synchronization reports it",
     noDisconnect: "External Provider synchronization reports it",
   },
@@ -565,7 +565,6 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
   it.live("reports any other wallet error as a failure", () =>
     Effect.gen(function* () {
       const wallet = yield* connected(row.wallet);
-      if (Object.values(row.declines).includes(undefined)) return;
       wallet.decline(new Error("The network rejected the fee"));
 
       expect((yield* Effect.flip(wallet.sign()))._tag).toMatch(

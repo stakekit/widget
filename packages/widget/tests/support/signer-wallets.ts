@@ -8,6 +8,7 @@ import { Effect, Queue, type Scope } from "effect";
 import { mainnet } from "viem/chains";
 import { vi } from "vitest";
 
+import type { SKTransactionResult } from "../../src/domain/wallet/contract.ts";
 import type { WalletNetwork } from "../../src/domain/wallet/network.ts";
 import { getCardanoConnectors } from "../../src/services/wallet/internal/adapters/cardano/cardano-connector.ts";
 import {
@@ -435,9 +436,12 @@ export const ledgerLive: MakeSignerWallet = Effect.gen(function* () {
   };
 });
 
+/** What the contract declines the host's wallet with. */
+export const hostCancellation = Symbol("cancelled");
+
 /** The host's own wallet; External Provider synchronization follows its account. */
 export const hostWallet: MakeSignerWallet = Effect.sync(() => {
-  let declined = false;
+  let result: SKTransactionResult = { type: "success", txHash: evmHash };
   return {
     ...evmWallet,
     connector: onlyConnector(
@@ -449,10 +453,7 @@ export const hostWallet: MakeSignerWallet = Effect.sync(() => {
             currentAddress: evmAccount,
             currentChain: 1,
             provider: {
-              sendTransaction: async () =>
-                declined
-                  ? { type: "cancelled" }
-                  : { type: "success", txHash: evmHash },
+              sendTransaction: async () => result,
               signMessage: async () => ({ type: "cancelled" }),
               switchChain: async () => undefined,
             },
@@ -461,8 +462,12 @@ export const hostWallet: MakeSignerWallet = Effect.sync(() => {
         runWalletEffect
       )
     ),
-    decline: () => {
-      declined = true;
+    // A host returns its outcome; only its `cancelled` result is a decline.
+    decline: (cause) => {
+      result =
+        cause === hostCancellation
+          ? { type: "cancelled" }
+          : { type: "error", error: String(cause) };
     },
     switchAccount: undefined,
     disconnect: undefined,
