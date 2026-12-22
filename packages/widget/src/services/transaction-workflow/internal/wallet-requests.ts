@@ -1,4 +1,13 @@
-import { Deferred, Effect, Exit, Fiber, FiberSet, Option, Ref } from "effect";
+import {
+  type DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Option,
+  Ref,
+} from "effect";
 
 import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import type {
@@ -40,6 +49,8 @@ export type WalletRequester = Readonly<{
   /** Names the Flow Session a Direct Transaction belongs to. */
   ledger: DirectTransactionLedger;
   operation: WalletRequestOperation;
+  /** When the payload was last known fresh; null when nobody can tell. */
+  previewedAt: DateTime.Utc | null;
   source: TransactionWorkflowSource;
 }>;
 
@@ -341,6 +352,9 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
         );
       }),
     release,
+    /** Who opened what `holder` holds, whose payload the wallet was shown. */
+    openedBy: (holder: Holder): WalletRequester | undefined =>
+      holding.get(holder)?.requester,
     /** What `holder` holds is over, so nobody joins or registers it. */
     settle: (holder: Holder): Effect.Effect<void> =>
       Effect.sync(() => {
