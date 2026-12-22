@@ -37,8 +37,9 @@ from and finishes on.
 
 Leaving Steps with nothing sent returns to Review. Once a transaction was
 sent, no way out, Back included, reaches a Review that could send it again:
-the flow ends on the page it started from. Finishing removes the flow's
-Review and Steps from history.
+the flow ends on the page it started from. A Direct Transaction alone doesn't
+count, as its Ledger resumes it from Review. Once a flow finished, Back never
+returns to its Review or Steps.
 
 Review supplies the intake for a new Flow Session. Work that can produce a
 Handoff belongs to the active Review, not to the whole Transaction Flow or
