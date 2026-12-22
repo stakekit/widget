@@ -364,6 +364,93 @@ describe("The prompts a start leads to", () => {
     }).pipe(Effect.scoped)
   );
 
+  /** Starts in a wallet app whose wallet and the one used last are silent. */
+  const startInWalletApp = Effect.fnUntraced(function* () {
+    const last = makeFakeExtension({ accounts: [secondAddress] });
+    const app = makeFakeExtension({ accounts: [firstAddress] });
+    const answerLast = last.silence("eth_accounts");
+    const answerApp = app.silence("wallet_requestPermissions");
+    const page = makePage();
+    page.entries.set("wagmi.recentConnectorId", '"last"');
+    const config = load({ last, injected: app }, page);
+    const starting = yield* initialize(config, {
+      initialChainId: optimism.id,
+      isMobileWallet: true,
+    }).pipe(Effect.forkChild({ startImmediately: true }));
+    yield* settle;
+    yield* TestClock.adjust("5 seconds");
+    const prompts = yield* Fiber.join(starting);
+    const prompting = yield* prompts.pipe(
+      Effect.forkScoped({ startImmediately: true })
+    );
+    yield* settle;
+    return { answerApp, answerLast, app, config, prompting };
+  });
+
+  it.effect("give way to the wallet used last when it answers first", () =>
+    Effect.gen(function* () {
+      const { answerApp, answerLast, app, config, prompting } =
+        yield* startInWalletApp();
+      expect(app.requests).toContain("wallet_requestPermissions");
+
+      answerLast();
+      yield* Fiber.join(prompting);
+      expect(getConnection(config)).toMatchObject({
+        address: secondAddress,
+        chainId: optimism.id,
+        status: "connected",
+      });
+
+      answerApp();
+      yield* settle;
+      expect(getConnection(config).address).toBe(secondAddress);
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("end the wait for the wallet used last when they connect", () =>
+    Effect.gen(function* () {
+      const { answerApp, answerLast, app, config, prompting } =
+        yield* startInWalletApp();
+      expect(app.requests).toContain("wallet_requestPermissions");
+
+      answerApp();
+      yield* Fiber.join(prompting);
+      answerLast();
+      yield* settle;
+
+      expect(getConnection(config)).toMatchObject({
+        address: firstAddress,
+        status: "connected",
+      });
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("leave the wallet used last its turn after a failed one", () =>
+    Effect.gen(function* () {
+      const last = makeFakeExtension({ accounts: [secondAddress] });
+      const answer = last.silence("eth_accounts");
+      const page = makePage();
+      page.entries.set("wagmi.recentConnectorId", '"last"');
+      const config = load(
+        { last, injected: makeFakeExtension({ accounts: [] }) },
+        page
+      );
+      const starting = yield* initialize(config, { isMobileWallet: true }).pipe(
+        Effect.forkChild({ startImmediately: true })
+      );
+      yield* settle;
+      yield* TestClock.adjust("5 seconds");
+      const prompts = yield* Fiber.join(starting);
+      yield* prompts.pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* settle;
+
+      answer();
+      yield* settle;
+
+      expect(getConnection(config).address).toBe(secondAddress);
+    }).pipe(Effect.scoped)
+  );
+
   it.effect("end with a request the wallet declines", () =>
     Effect.gen(function* () {
       const app = makeFakeExtension({ accounts: [] });
