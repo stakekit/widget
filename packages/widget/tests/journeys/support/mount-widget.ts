@@ -7,6 +7,7 @@ import { afterEach, onTestFinished } from "vitest";
 import { type LocatorSelectors, utils } from "vitest/browser";
 
 import type { HostInput } from "../../../src/services/config/host-configuration.ts";
+import { wagmiStorageKey } from "../../../src/services/wallet/internal/platform/wallet-storage.ts";
 import { emulateMediaFeature } from "../../support/emulated-media.ts";
 import { mountYieldWidget } from "../../support/mount-yield-widget.ts";
 import type { WidgetConfigChanges } from "./contract.ts";
@@ -61,6 +62,10 @@ export const mountWidget = async (
 afterEach(async () => {
   for (const instance of mounted) await instance.unmount();
   mounted.clear();
+  // The wallet a test connected or disconnected is not the next one's.
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(wagmiStorageKey)) localStorage.removeItem(key);
+  }
 });
 
 /**

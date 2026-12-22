@@ -601,6 +601,34 @@ it("keeps the header wallet summary mounted while switching networks", async ({
   }
 });
 
+it("disconnects a wallet that cannot be told, and offers to connect again", async ({
+  worker,
+}) => {
+  setup(worker);
+  const app = await mountWidget(
+    {},
+    {
+      wallets: mockWalletListFactory({
+        accounts: ["0xB6c5273e79E2aDD234EBC07d87F3824e0f94B2F7"],
+        connectorParams: {
+          disconnect: async () => {
+            throw new Error("No internet connection detected");
+          },
+        },
+      }),
+    }
+  );
+  await app.getByRole("button", { name: "0xB6…B2F7", exact: true }).click();
+  await page.getByTestId("wallet-account-disconnect").click();
+
+  await expect
+    .element(app.getByRole("button", { name: "Connect wallet" }))
+    .toBeVisible();
+  await expect
+    .element(app.getByRole("button", { name: "0xB6…B2F7", exact: true }))
+    .not.toBeInTheDocument();
+});
+
 /** Opens the `kind` dialog, then the host disconnects and reconnects. */
 const expectNoReopenAfterExternalDisconnect = async (
   kind: "account" | "chain",

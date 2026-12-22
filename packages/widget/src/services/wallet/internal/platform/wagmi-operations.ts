@@ -5,7 +5,6 @@ import {
   type Storage,
 } from "@wagmi/core";
 import {
-  disconnect,
   sendTransaction,
   signMessage,
   signTypedData,
@@ -61,8 +60,8 @@ class WalletNotRestored extends Schema.TaggedError<
 >()("WalletNotRestored", {}) {}
 const notRestored = WalletNotRestored.make({});
 
-/** How long a start waits for the wallets to answer. */
-const restoreLimit = Duration.seconds(5);
+/** How long a wallet has to answer what the user did not ask it for. */
+const answerLimit = Duration.seconds(5);
 
 export type WalletRestore = Readonly<{
   /** Whether a wallet connected in time. */
@@ -145,6 +144,9 @@ type HeldConnection = Readonly<{
   connector: Connector;
 }>;
 
+const connectedWallets = ({ state }: Config): ReadonlyArray<Connector> =>
+  Array.from(state.connections.values(), ({ connector }) => connector);
+
 /** Uses wagmi's storage; without a working one nothing is remembered. */
 const withStorage = <A>(
   { storage }: Config,
@@ -164,19 +166,32 @@ const withStorage = <A>(
         Effect.option
       );
 
+/**
+ * Marks a wallet whose connection the widget ended, so `restore` leaves it
+ * alone until the user connects it again. wagmi's `injected` reads and writes
+ * the same marker for its own wallets.
+ */
+const endedKey = ({ id }: Pick<Connector, "id">) => `${id}.disconnected`;
+
 /** Makes `connection` the only one, and its wallet the one used last. */
 const hold = (config: Config, connection: HeldConnection) =>
   Effect.suspend(() => {
     const { connector } = connection;
+    const replaced = connectedWallets(config).filter(
+      ({ id }) => id !== connector.id
+    );
     config.setState((state) => ({
       ...state,
       connections: new Map([[connector.uid, connection]]),
       current: connector.uid,
       status: "connected",
     }));
-    return withStorage(config, (storage) =>
-      storage.setItem("recentConnectorId", connector.id)
-    );
+    return withStorage(config, async (storage) => {
+      await storage.setItem("recentConnectorId", connector.id);
+      await storage.removeItem(endedKey(connector));
+      for (const previous of replaced)
+        await storage.setItem(endedKey(previous), true);
+    });
   });
 
 /** The user chose or disconnected a wallet: a late answer no longer counts. */
@@ -255,29 +270,54 @@ export const wagmiOperations = {
       )
     );
   }),
+  /**
+   * Ends the connection of `connector`, or every one without it. The widget
+   * lets go of the wallet first, so a wallet or relay that fails or never
+   * answers changes nothing for the user; that is only logged.
+   */
   disconnect: Effect.fn("disconnect")(function* (
     config: Config,
-    input?: WalletDisconnectInput
-  ): Effect.fn.Return<void, WagmiOperationsError> {
+    { connector }: WalletDisconnectInput = {}
+  ): Effect.fn.Return<void> {
     yield* endRestore(connectionOwner(config));
-    return yield* Effect.tryPromise({
-      try: () => disconnect(config, input),
-      catch: (cause) =>
-        WagmiOperationsError.make({ cause, operation: "disconnect" }),
-    }).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          for (const connector of config.connectors)
-            ownConnector(config, connector);
-        })
-      )
+    const ended = connectedWallets(config).filter(
+      ({ uid }) => connector === undefined || uid === connector.uid
+    );
+    if (ended.length === 0) return;
+    config.setState((state) => ({
+      ...state,
+      connections: new Map(),
+      current: null,
+      status: "disconnected",
+    }));
+    yield* Effect.forEach(
+      ended,
+      (wallet) =>
+        withStorage(config, (storage) =>
+          storage.setItem(endedKey(wallet), true)
+        ).pipe(
+          Effect.andThen(
+            Effect.tryPromise({
+              try: () => wallet.disconnect(),
+              catch: (cause) =>
+                WagmiOperationsError.make({ cause, operation: "disconnect" }),
+            })
+          ),
+          Effect.timeout(answerLimit),
+          Effect.catch((cause) =>
+            Effect.logWarning("The wallet was not told to disconnect").pipe(
+              Effect.annotateLogs({ cause, connectorId: wallet.id })
+            )
+          )
+        ),
+      { concurrency: "unbounded", discard: true }
     );
   }),
   /**
    * Restores the wallet used last without asking the user. When none is known,
    * or the widget no longer offers it, every wallet is asked at once and the
    * first to connect is kept, so a silent one holds up nobody. After
-   * `restoreLimit` the start goes on: a wallet that answers later still
+   * `answerLimit` the start goes on: a wallet that answers later still
    * connects, until `connect` or `disconnect` decides otherwise.
    */
   restore: Effect.fn("restore")(function* (
@@ -298,6 +338,10 @@ export const wagmiOperations = {
     const answer = <A>(ask: () => Promise<A>) =>
       Effect.tryPromise({ try: ask, catch: () => notRestored });
     const restoreFrom = Effect.fnUntraced(function* (connector: Connector) {
+      const ended = yield* withStorage(config, (storage) =>
+        storage.getItem(endedKey(connector))
+      );
+      if (Option.exists(ended, Boolean)) return yield* notRestored;
       if (!(yield* answer(() => connector.isAuthorized())))
         return yield* notRestored;
       const provider = yield* answer(() => connector.getProvider());
@@ -331,7 +375,7 @@ export const wagmiOperations = {
     const settled = Fiber.await(restoring).pipe(
       Effect.map((exit) => Exit.isSuccess(exit) && exit.value)
     );
-    const connected = yield* settled.pipe(Effect.timeoutOption(restoreLimit));
+    const connected = yield* settled.pipe(Effect.timeoutOption(answerLimit));
     return { connected: Option.getOrElse(connected, () => false), settled };
   }),
   sendTransaction: Effect.fn("sendTransaction")(function* (

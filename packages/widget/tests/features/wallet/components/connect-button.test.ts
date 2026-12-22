@@ -7,6 +7,7 @@ import { mainnet } from "viem/chains";
 
 import {
   AddAccount,
+  ConnectActionMessage,
   ConnectButton,
   ConnectWalletState,
   OpenConnectDialog,
@@ -24,7 +25,7 @@ import { decliningHostWallet } from "../../../support/host-wallet.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
-const pressed = { _tag: "Pressed" } as const;
+const pressed = ConnectActionMessage.Pressed();
 
 const ledgerPlaceholder = {
   ...connectedWallet(),
@@ -57,9 +58,33 @@ describe("ConnectButton", () => {
             expected: walletCommandIdentity(ledgerPlaceholder),
           })
         )
-        .resolve(AddAccount, Component.noop);
+        .resolve(AddAccount, ConnectActionMessage.AddedAccount());
     })
   );
+
+  for (const [where, view] of [
+    ["the button", ConnectButton],
+    ["a section's state", ConnectWalletState],
+  ] as const) {
+    it.effect(`says at ${where} that no account was added, until retried`, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(view, { title: "Connect" });
+        const alert = Locator.attr("role", "alert");
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .shared(WalletKey, walletShare(ledgerPlaceholder))
+          .expect(alert)
+          .toBeAbsent()
+          .click(Locator.text("Add account", { exact: true }))
+          .resolve(AddAccount, ConnectActionMessage.FailedAddAccount())
+          .expect(alert)
+          .toHaveText(/account/)
+          .click(Locator.text("Add account", { exact: true }))
+          .expect(alert)
+          .toBeAbsent()
+          .resolve(AddAccount, ConnectActionMessage.AddedAccount());
+      })
+    );
+  }
 });
 
 describe("ConnectWalletState", () => {

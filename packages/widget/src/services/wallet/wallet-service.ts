@@ -212,17 +212,18 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
     const { address, network } = captured;
     return yield* use(routing, { address, network });
   });
-  // Once the wallet is disconnected the cleanup runs to its end: the
-  // disconnect unmounts the views whose commands started the logout.
+  // It runs to its end, whatever fails: the disconnect unmounts the views
+  // whose commands started the logout.
   const logout = yield* Effect.cachedWithTTL(
-    Effect.uninterruptibleMask((restore) =>
-      restore(withContext((routing) => routing.actions.disconnect())).pipe(
-        Effect.andThen(
-          storageCleanup.clearOwnedStorage.pipe(
-            Effect.ensuring(modal.closeChain)
-          )
+    Effect.suspend(() => bootstrap.controller.actions.disconnect()).pipe(
+      Effect.andThen(storageCleanup.clearOwnedStorage),
+      Effect.catch((cause) =>
+        Effect.logWarning("The wallet's storage was not cleared").pipe(
+          Effect.annotateLogs({ cause })
         )
-      )
+      ),
+      Effect.andThen(modal.closeChain),
+      Effect.uninterruptible
     ),
     Duration.zero
   );

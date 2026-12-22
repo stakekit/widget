@@ -30,7 +30,7 @@ import {
   makePrepareLedgerLiveTransaction,
   type PrepareLedgerLiveTransaction,
 } from "./prepare-ledger-live-transaction.ts";
-import { makeLedgerSigner } from "./signer.ts";
+import { asLedgerRejection, makeLedgerSigner } from "./signer.ts";
 import {
   type EnabledChainsMap,
   getFilteredSupportedLedgerFamiliesWithCurrency,
@@ -305,7 +305,7 @@ const createLedgerLiveConnector = ({
             walletApiClient.account.request({ currencyIds: [currencyId] }),
           catch: (cause) =>
             new WalletIntegrationError({
-              cause,
+              cause: asLedgerRejection(cause),
               message: "could not request account",
               operation: "ledger-request-account",
             }),

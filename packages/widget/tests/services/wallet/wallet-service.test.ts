@@ -1337,7 +1337,7 @@ const makeLogoutLayer = ({
 }: {
   readonly cleanup: Effect.Effect<void, WalletStorageCleanupError>;
   readonly close: Effect.Effect<void>;
-  readonly disconnect: Effect.Effect<void, WalletConnectionError>;
+  readonly disconnect: Effect.Effect<void>;
 }) =>
   makeWalletServiceLayer({
     modal: Layer.succeed(WalletModal, stubWalletModal({ closeChain: close })),
@@ -1378,33 +1378,48 @@ describe("WalletService logout", () => {
     })
   );
 
-  it.effect("does not clean or close when disconnect fails", () =>
+  it.effect("ends even when the widget's storage cannot be cleared", () =>
     Effect.gen(function* () {
-      const cleanup = vi.fn();
       const close = vi.fn();
-      expect(
-        yield* Effect.flip(
-          runLogout(
-            makeLogoutLayer({
-              cleanup: Effect.sync(cleanup),
-              close: Effect.sync(close),
-              disconnect: Effect.fail(
-                new WalletConnectionError({
-                  cause: new Error("rejected"),
-                  operation: "disconnect",
-                })
-              ),
-            })
-          )
-        )
-      ).toMatchObject({ _tag: "WalletConnectionError" });
+      yield* runLogout(
+        makeLogoutLayer({
+          cleanup: Effect.fail(
+            new WalletStorageCleanupError({ cause: new Error("blocked") })
+          ),
+          close: Effect.sync(close),
+          disconnect: Effect.void,
+        })
+      );
 
-      expect(cleanup).not.toHaveBeenCalled();
-      expect(close).not.toHaveBeenCalled();
+      expect(close).toHaveBeenCalledOnce();
     })
   );
 
-  it.effect("shares concurrent calls and permits a later retry", () =>
+  it.effect("runs to its end when the view that asked for it goes", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const cleanup = vi.fn();
+      const layer = makeLogoutLayer({
+        cleanup: Effect.sync(cleanup),
+        close: Effect.void,
+        disconnect: Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(release))
+        ),
+      });
+      yield* Effect.gen(function* () {
+        const wallet = yield* WalletService;
+        const view = yield* Effect.forkChild(wallet.logout);
+        yield* Deferred.await(started);
+        const gone = yield* Effect.forkChild(Fiber.interrupt(view));
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(gone);
+        expect(cleanup).toHaveBeenCalledOnce();
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    })
+  );
+
+  it.effect("shares concurrent calls and permits a later one", () =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
@@ -1418,40 +1433,29 @@ describe("WalletService logout", () => {
         )
       );
       const close = vi.fn();
-      const cleanupError = new WalletStorageCleanupError({
-        cause: new Error("blocked"),
-      });
       const layer = makeLogoutLayer({
-        cleanup: Effect.fail(cleanupError),
+        cleanup: Effect.void,
         close: Effect.sync(close),
         disconnect: Effect.suspend(disconnect),
       });
 
-      const failures = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const wallet = yield* WalletService;
-          const first = yield* wallet.logout.pipe(
-            Effect.flip,
-            Effect.forkChild
-          );
-          yield* Deferred.await(started);
-          const second = yield* wallet.logout.pipe(
-            Effect.flip,
-            Effect.forkChild({ startImmediately: true })
-          );
-          yield* Deferred.succeed(release, undefined);
-          const concurrent = yield* Effect.all([
-            Fiber.join(first),
-            Fiber.join(second),
-          ]);
-          const retry = yield* wallet.logout.pipe(Effect.flip);
-          return [...concurrent, retry];
-        }).pipe(Effect.provide(layer))
-      );
+      yield* Effect.gen(function* () {
+        const wallet = yield* WalletService;
+        const first = yield* Effect.forkChild(wallet.logout);
+        yield* Deferred.await(started);
+        const second = yield* wallet.logout.pipe(
+          Effect.forkChild({ startImmediately: true })
+        );
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+        expect(disconnect).toHaveBeenCalledOnce();
+
+        yield* wallet.logout;
+      }).pipe(Effect.scoped, Effect.provide(layer));
 
       expect(disconnect).toHaveBeenCalledTimes(2);
       expect(close).toHaveBeenCalledTimes(2);
-      expect(failures).toEqual([cleanupError, cleanupError, cleanupError]);
     })
   );
 });

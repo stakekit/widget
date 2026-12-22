@@ -574,6 +574,41 @@ describe("WalletConnect protocol", () => {
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
+  it.live("forgets a session it cannot tell the wallet about", () =>
+    Effect.gen(function* () {
+      const store = yield* makeWalletConnectTestStore({ topic: "solana" });
+      const signClient = makeFakeSignClient({
+        sessions: [
+          walletConnectSession({
+            topic: "topic",
+            namespace: "solana",
+            accounts: [solanaAccount],
+          }),
+        ],
+      });
+      const { protocol } = yield* makeTestWalletConnect(
+        {
+          ...signClient,
+          client: {
+            ...signClient.client,
+            // As the SDK while the relay is unreachable: the session stays.
+            disconnect: async () => {
+              throw new Error("No internet connection detected");
+            },
+          },
+        },
+        { store }
+      );
+      expect(yield* protocol.sessions("solana")).toHaveLength(1);
+
+      expect(
+        yield* Effect.exit(protocol.disconnect(toTopic("topic")))
+      ).toMatchObject({ _tag: "Failure" });
+
+      expect(yield* protocol.sessions("solana")).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
   it.live(
     "keeps every topic owned when two tabs sharing storage approve sessions",
     () =>

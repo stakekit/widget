@@ -258,7 +258,9 @@ export class CloseChainDialog extends Command.Service<CloseChainDialog>()(
 
 /**
  * Selects a network in the header's network dialog: closing the dialog
- * interrupts it, a selection that lands closes the dialog.
+ * interrupts it, a selection that lands closes the dialog. A switch that
+ * fails stays marked on its row (`WalletChainSelection`); only a broken Wallet
+ * Runtime fails the command, which the page shows as such.
  */
 export class SelectChain extends Command.Service<SelectChain>()(
   "@stakekit/widget/features/wallet/SelectChain",
@@ -270,7 +272,7 @@ export class SelectChain extends Command.Service<SelectChain>()(
       WalletChainSelection,
       (selection) =>
         ({ chainId }) =>
-          selection.select(chainId).pipe(Effect.orDie)
+          selection.select(chainId).pipe(Effect.ignore({ log: true }))
     )
   );
 }
@@ -285,10 +287,7 @@ export class DisconnectWallet extends Command.Service<DisconnectWallet>()(
   "@stakekit/widget/features/wallet/DisconnectWallet"
 ) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      WalletService,
-      (wallet) => () => wallet.logout.pipe(Effect.orDie)
-    )
+    Effect.map(WalletService, (wallet) => () => wallet.logout)
   );
 }
 
@@ -544,7 +543,7 @@ export class SelectChainHere extends Command.Service<SelectChainHere>()(
     Effect.map(
       WalletChainSelection,
       (selection) => (request) =>
-        selection.selectScoped(request).pipe(Effect.orDie)
+        selection.selectScoped(request).pipe(Effect.ignore({ log: true }))
     )
   );
 }

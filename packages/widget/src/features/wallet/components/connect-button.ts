@@ -5,10 +5,11 @@ import { Html } from "effect/ui/html";
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
 import { trackEventDetail } from "../../../services/tracking/types.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
+import { isWalletRejection } from "../../../services/wallet/wallet-cancellation.ts";
 import { WalletCommandIdentity } from "../../../services/wallet/wallet-command-identity.ts";
 import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
-import { Button, EmptyState } from "../../../ui/index.ts";
+import { Button, EmptyState, Stack } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { unsupportedNetworkRecovery } from "../model/network-recovery.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
@@ -16,6 +17,7 @@ import {
   NetworkRecoveryAction,
   NetworkRecoveryState,
 } from "./network-recovery.ts";
+import { WalletAlert } from "./wallet-alert.ts";
 import { WalletKey } from "./wallet-key.ts";
 
 /** Opens the wallet picker. */
@@ -34,22 +36,42 @@ export class OpenConnectDialog extends Command.Service<OpenConnectDialog>()(
   );
 }
 
+export const ConnectActionMessage = UiSchema.TaggedEnum({
+  Pressed: {},
+  /** Ledger Live is done: an account was added, or the user declined. */
+  AddedAccount: {},
+  FailedAddAccount: {},
+});
+
 /** Adds an account for the current wallet placeholder. */
 export class AddAccount extends Command.Service<AddAccount>()(
   "@stakekit/widget/features/wallet/AddAccount",
-  { args: { expected: WalletCommandIdentity }, mode: "concurrent" }
+  {
+    args: { expected: WalletCommandIdentity },
+    mode: "concurrent",
+    success: ConnectActionMessage,
+  }
 ) {
   static readonly layer = this.toLayer(
     Effect.map(
       WalletService,
       (wallet) =>
         ({ expected }) =>
-          wallet.addAccount(expected).pipe(Effect.orDie)
+          wallet.addAccount(expected).pipe(
+            Effect.catch((error) =>
+              isWalletRejection(error) ? Effect.void : Effect.fail(error)
+            ),
+            Effect.as(ConnectActionMessage.AddedAccount()),
+            Effect.catch((error) =>
+              Effect.logWarning("No Ledger account was added").pipe(
+                Effect.annotateLogs({ cause: error }),
+                Effect.as(ConnectActionMessage.FailedAddAccount())
+              )
+            )
+          )
     )
   );
 }
-
-const ConnectActionMessage = UiSchema.TaggedEnum({ Pressed: {} });
 
 /**
  * What connecting a wallet takes from here: Ledger Live's placeholder
@@ -65,6 +87,20 @@ const connectAction = (wallet: WalletShare, { t }: Translator) => {
       };
 };
 
+/** What pressing the action came to: a Ledger account it could not add. */
+const ConnectActionModel = Schema.Struct({ addFailed: Schema.Boolean });
+
+/** Says that no account was added, while there is still one to add. */
+const addAccountAlert = <M>(
+  h: Html.H<M>,
+  { addFailed }: typeof ConnectActionModel.Type,
+  { choices }: WalletShare,
+  { t }: Translator
+) =>
+  addFailed &&
+  choices.addAccount !== null &&
+  WalletAlert(h, t("wallet_modal.add_account_error"));
+
 const connectLayer = Layer.mergeAll(OpenConnectDialog.layer, AddAccount.layer);
 
 /**
@@ -76,14 +112,20 @@ const ConnectButtonNoDeps = Html.component({
   props: Schema.Struct({
     size: Schema.optional(Schema.Literals(["md", "lg", "cta"])),
   }),
-  model: Schema.Null,
+  model: ConnectActionModel,
   message: ConnectActionMessage,
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
 }).make({
-  init: () => null,
-  update: ($) =>
-    $.run(connectAction($.reads.wallet, $.reads.instance.translator).command),
-  view: (h) => {
+  init: () => ({ addFailed: false }),
+  update: ($, { _tag }) => {
+    const next = $.evolve({ addFailed: _tag === "FailedAddAccount" });
+    return _tag === "Pressed"
+      ? next.run(
+          connectAction($.reads.wallet, $.reads.instance.translator).command
+        )
+      : next;
+  },
+  view: (h, model) => {
     const { wallet, instance } = h.reads;
     const recovery = unsupportedNetworkRecovery(
       wallet,
@@ -94,12 +136,15 @@ const ConnectButtonNoDeps = Html.component({
         props: { recovery, canDisconnect: wallet.choices.canDisconnect },
       });
     }
-    return Button(h, {
-      label: connectAction(wallet, instance.translator).label,
-      variant: "primary",
-      size: h.props.size ?? "cta",
-      onPress: ConnectActionMessage.Pressed(),
-    });
+    return Stack(h, { gap: 12 }).children(
+      addAccountAlert(h, model, wallet, instance.translator),
+      Button(h, {
+        label: connectAction(wallet, instance.translator).label,
+        variant: "primary",
+        size: h.props.size ?? "cta",
+        onPress: ConnectActionMessage.Pressed(),
+      })
+    );
   },
 });
 
@@ -120,14 +165,20 @@ const ConnectWalletStateNoDeps = Html.component({
     title: Schema.String,
     testId: Schema.optional(Schema.String),
   }),
-  model: Schema.Null,
+  model: ConnectActionModel,
   message: ConnectActionMessage,
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
 }).make({
-  init: () => null,
-  update: ($) =>
-    $.run(connectAction($.reads.wallet, $.reads.instance.translator).command),
-  view: (h) => {
+  init: () => ({ addFailed: false }),
+  update: ($, { _tag }) => {
+    const next = $.evolve({ addFailed: _tag === "FailedAddAccount" });
+    return _tag === "Pressed"
+      ? next.run(
+          connectAction($.reads.wallet, $.reads.instance.translator).command
+        )
+      : next;
+  },
+  view: (h, model) => {
     const { configuration, translator } = h.reads.instance;
     const recovery = unsupportedNetworkRecovery(
       h.reads.wallet,
@@ -141,19 +192,22 @@ const ConnectWalletStateNoDeps = Html.component({
         },
       });
     }
-    return EmptyState(h, {
-      fill: true,
-      icon: "WalletIcon",
-      title: h.props.title,
-      testId: h.props.testId,
-      action:
-        configuration.externalProviders === undefined
-          ? {
-              label: connectAction(h.reads.wallet, translator).label,
-              onPress: ConnectActionMessage.Pressed(),
-            }
-          : undefined,
-    });
+    return Stack(h, { grow: true }).children(
+      addAccountAlert(h, model, h.reads.wallet, translator),
+      EmptyState(h, {
+        fill: true,
+        icon: "WalletIcon",
+        title: h.props.title,
+        testId: h.props.testId,
+        action:
+          configuration.externalProviders === undefined
+            ? {
+                label: connectAction(h.reads.wallet, translator).label,
+                onPress: ConnectActionMessage.Pressed(),
+              }
+            : undefined,
+      })
+    );
   },
 });
 
