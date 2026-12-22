@@ -41,6 +41,7 @@ const readyView = (
   actions: Array<ActivityActionItem> = [feedItem("newest-action")]
 ): ActivityPageView => ({
   actions,
+  borrowUnavailable: false,
   filterOptions: [],
   pagination: { status: "complete" },
   selectedFilter: "all",
@@ -52,7 +53,12 @@ const readyView = (
 const feedPage = AsyncResult.success({
   done: false,
   items: [
-    { actions: [feedItem("newest-action")], hasNextPage: true, total: 2 },
+    {
+      actions: [feedItem("newest-action")],
+      borrowUnavailable: false,
+      hasNextPage: true,
+      total: 2,
+    },
   ],
 }) as ActivityActionsResult;
 

@@ -48,11 +48,13 @@ import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import { resourceInvalidationKeys } from "../../../services/resource-invalidation.ts";
 import { held } from "../../../shared/effect/held-schema.ts";
 import {
+  Button,
   ChipGroup,
   EmptyState,
   ErrorState,
   ListSkeleton,
   LoadingRegion,
+  Notice,
   Stack,
   Text,
   VirtualList,
@@ -79,6 +81,7 @@ import {
   type ActivityFilter,
   type ActivityFilterOption,
   getActivityFeedFilter,
+  totalActivity,
   withPendingFilterOption,
 } from "../model/filters.ts";
 import {
@@ -549,10 +552,10 @@ const pageProjection = (input: PageInput, state: PageState): PageProjection => {
     filterOptionsOf(queries),
     (options) =>
       withPendingFilterOption({
-        allCount: Option.getOrElse(
-          AsyncResult.value(queries.allCount),
-          () => 0
-        ),
+        allCount: Option.match(AsyncResult.value(queries.allCount), {
+          onNone: () => 0,
+          onSome: totalActivity,
+        }),
         options,
         pendingCount: pending.length,
       })
@@ -698,7 +701,7 @@ const FilterChips = (
     options: options.map(({ filter, count }) => ({
       value: filter,
       label: t(`activity.filters.${filter}`),
-      count: String(count),
+      count: count === null ? undefined : String(count),
     })),
     value: [selectedFilter],
     // Choosing a chip switches to it.
@@ -707,6 +710,21 @@ const FilterChips = (
         filter:
           next.find((filter) => filter !== selectedFilter) ?? selectedFilter,
       }),
+  });
+
+/** Borrow's actions failed to load; what loaded stays listed under it. */
+const borrowUnavailableNotice = (h: Html.H<typeof Msg.Type>, t: TFunction) =>
+  Notice(h, {
+    tone: "warning",
+    testId: "activity-borrow-unavailable",
+    body: t("activity.borrow_unavailable"),
+    actions: [
+      Button(h, {
+        size: "sm",
+        label: t("shared.retry"),
+        onPress: Msg.PressedRetry(),
+      }),
+    ],
   });
 
 /**
@@ -785,8 +803,11 @@ const readyList = (
           })),
           stickyHeaders: true,
         });
+  const notice = view.borrowUnavailable && borrowUnavailableNotice(h, t);
+  if (view.actions.length === 0 && notice) return notice;
   return view.actions.length > 0
     ? Stack(h, { grow: true, gap: 8 }).children(
+        notice,
         showsCount &&
           Stack(h, { direction: "row", justify: "end" }).children(
             Text(h, { variant: "caption", tone: "muted" }).children(

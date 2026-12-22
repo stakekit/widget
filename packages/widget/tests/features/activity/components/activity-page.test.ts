@@ -54,8 +54,10 @@ const action = (id: string, status: "SUCCESS" | "FAILED" = "SUCCESS") =>
 const page = (
   ids: ReadonlyArray<string>,
   next: "more" | null = null,
-  total = ids.length
+  total = ids.length,
+  borrowUnavailable = false
 ) => ({
+  borrowUnavailable,
   actions: ids.map((id) => ({ _tag: "yield" as const, action: action(id) })),
   total,
   next:
@@ -64,13 +66,14 @@ const page = (
       : {
           yield: { buffered: [], nextOffset: ids.length, total },
           borrow: { buffered: [], nextOffset: null, total: 0 },
+          borrowUnavailable,
         },
 });
 
 const rows = Locator.testId("activity-list-item");
 
 /** The Activity tab of a connected wallet, on the All filter. */
-const activity = (filter: "all" | "stake" | "other" = "all") =>
+const activity = (filter: "all" | "stake" | "borrow" | "other" = "all") =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ActivityPageNoDeps, {});
     return s
@@ -84,7 +87,7 @@ describe("Activity page", () => {
   it.effect("lists the wallet's actions once their yields load", () =>
     Effect.gen(function* () {
       const s = yield* activity();
-      s.loaded("allCount", 2)
+      s.loaded("allCount", { yield: 2, borrow: 0 })
         .keepPending("categoryCounts")
         .loaded("feed", [page(["a1", "a2"])])
         .expect(Locator.testId("activity-page-skeleton"))
@@ -114,7 +117,7 @@ describe("Activity page", () => {
   it.effect("leads to Earn when the wallet has no activity", () =>
     Effect.gen(function* () {
       const s = yield* activity();
-      s.loaded("allCount", 0)
+      s.loaded("allCount", { yield: 0, borrow: 0 })
         .loaded("feed", [page([])])
         .expect(Locator.testId("activity-empty"))
         .toExist()
@@ -127,7 +130,7 @@ describe("Activity page", () => {
   it.effect("loads a failed feed again", () =>
     Effect.gen(function* () {
       const s = yield* activity();
-      s.loaded("allCount", 1)
+      s.loaded("allCount", { yield: 1, borrow: 0 })
         .keepPending("categoryCounts")
         .loadFailed("feed", unreachable("activity"))
         .expect(Locator.testId("activity-page-error"))
@@ -146,12 +149,21 @@ describe("Activity page", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* activity();
-        s.loaded("allCount", 2)
+        s.loaded("allCount", { yield: 2, borrow: 0 })
           .loadedMany("categoryCounts", [
-            { args: stakeFeed, value: 2 },
-            { args: feedArgs(scope, "defi", false)!, value: 0 },
-            { args: feedArgs(scope, "rwa", false)!, value: 0 },
-            { args: feedArgs(scope, "borrow", false)!, value: 0 },
+            { args: stakeFeed, value: { yield: 2, borrow: 0 } },
+            {
+              args: feedArgs(scope, "defi", false)!,
+              value: { yield: 0, borrow: 0 },
+            },
+            {
+              args: feedArgs(scope, "rwa", false)!,
+              value: { yield: 0, borrow: 0 },
+            },
+            {
+              args: feedArgs(scope, "borrow", false)!,
+              value: { yield: 0, borrow: 0 },
+            },
           ])
           .expectExact(PrefetchFeeds)
           .resolve(PrefetchFeeds, Component.noop)
@@ -174,7 +186,7 @@ describe("Activity page", () => {
   it.effect("opens an action's details", () =>
     Effect.gen(function* () {
       const s = yield* activity();
-      s.loaded("allCount", 1)
+      s.loaded("allCount", { yield: 1, borrow: 0 })
         .keepPending("categoryCounts")
         .loaded("feed", [page(["a1"])])
         .loaded("yields", { yieldId: stake.id }, stake)
@@ -200,7 +212,7 @@ describe("Activity page", () => {
         .shared(WalletKey, walletShare(wallet))
         .shared(ActivityFilterKey, "all")
         .loaded("providers", new Map())
-        .loaded("allCount", 2)
+        .loaded("allCount", { yield: 2, borrow: 0 })
         .keepPending("categoryCounts")
         .loaded("feed", [page(["a1", "a2"])])
         // Its rows wait on their yields: it shows none yet.
@@ -228,7 +240,7 @@ describe("Activity page", () => {
         .shared(WalletKey, walletShare(wallet))
         .shared(ActivityFilterKey, "all")
         .loaded("providers", new Map())
-        .loaded("allCount", 2)
+        .loaded("allCount", { yield: 2, borrow: 0 })
         .keepPending("categoryCounts")
         .loaded("feed", [page(["a1", "a2"])])
         .loaded("yields", { yieldId: stake.id }, stake)
@@ -236,6 +248,106 @@ describe("Activity page", () => {
         .toHaveCount(1)
         .expect(rows)
         .toHaveCount(1);
+    })
+  );
+});
+
+describe("Activity page when Borrow history fails", () => {
+  const notice = Locator.testId("activity-borrow-unavailable");
+  const retry = Locator.inside(
+    notice,
+    HtmlLocator.role("button", { name: "Try again" })
+  );
+  const reloadArgs = {
+    owner: { address: scope.address, network: scope.network },
+  };
+  /** Counts of the chips' feeds, with Borrow's unknown. */
+  const counts = (staked: number) => [
+    { args: stakeFeed, value: { yield: staked, borrow: 0 } },
+    {
+      args: feedArgs(scope, "defi", false)!,
+      value: { yield: 0, borrow: 0 },
+    },
+    { args: feedArgs(scope, "rwa", false)!, value: { yield: 0, borrow: 0 } },
+    {
+      args: feedArgs(scope, "borrow", false)!,
+      value: { yield: 0, borrow: null },
+    },
+  ];
+
+  it.effect.each(["all", "borrow"] as const)(
+    "offers a retry in place of the empty state (%s)",
+    (filter) =>
+      Effect.gen(function* () {
+        const s = yield* activity(filter);
+        s.loaded("allCount", { yield: 0, borrow: null })
+          .loadedMany("categoryCounts", counts(0))
+          .resolve(PrefetchFeeds, Component.noop)
+          .loaded("feed", [page([], null, 0, true)])
+          .expect(notice)
+          .toHaveText(/Some Borrow activity could not be loaded/)
+          .expect(Locator.testId("activity-empty"))
+          .toBeAbsent()
+          .expect(Locator.testId("activity-filter-empty"))
+          .toBeAbsent()
+          .click(retry)
+          .expectExact(ReloadActivity);
+        assert.deepStrictEqual(s.pending[0]?.command.args, reloadArgs);
+        s.resolve(ReloadActivity, Component.noop);
+      })
+  );
+
+  it.effect("tells it over a feed that is empty before the counts load", () =>
+    Effect.gen(function* () {
+      const s = yield* activity();
+      s.keepPending("allCount")
+        .loaded("feed", [page([], null, 0, true)])
+        .expect(notice)
+        .toExist()
+        .expect(Locator.testId("activity-empty"))
+        .toBeAbsent();
+    })
+  );
+
+  it.effect("keeps the Yield rows, and a Borrow chip without a count", () =>
+    Effect.gen(function* () {
+      const s = yield* activity("borrow");
+      const chip = (name: string) => HtmlLocator.role("button", { name });
+      s.loaded("allCount", { yield: 2, borrow: null })
+        .loadedMany("categoryCounts", counts(2))
+        .resolve(PrefetchFeeds, Component.noop)
+        .loaded("feed", [page([], null, 0, true)])
+        // The filter the user chose stays chosen.
+        .expect(chip("Borrow"))
+        .toHaveAttribute("aria-pressed", "true")
+        .expect(chip("All"))
+        .toExist()
+        .expect(chip("Stake2"))
+        .toExist()
+        .shared(ActivityFilterKey, "all")
+        .loaded("feed", [page(["a1", "a2"], null, 2, true)])
+        .loaded("yields", { yieldId: stake.id }, stake)
+        .expect(rows)
+        .toHaveCount(2)
+        .expect(notice)
+        .toExist();
+    })
+  );
+
+  it.effect("tells a failure on a later page", () =>
+    Effect.gen(function* () {
+      const s = yield* activity();
+      s.loaded("allCount", { yield: 2, borrow: 2 })
+        .keepPending("categoryCounts")
+        .loaded("feed", [page(["a1"], "more", 4)])
+        .loaded("yields", { yieldId: stake.id }, stake)
+        .expect(notice)
+        .toBeAbsent()
+        .loaded("feed", [page(["a1"], "more", 4), page(["a2"], null, 4, true)])
+        .expect(rows)
+        .toHaveCount(2)
+        .expect(notice)
+        .toExist();
     })
   );
 });
@@ -281,12 +393,13 @@ describe("Activity page with External Requests", () => {
           now: DateTime.makeUnsafe("2026-01-01T11:00:00Z"),
         }))
         .loaded("providers", new Map())
-        .loaded("allCount", 1)
+        .loaded("allCount", { yield: 1, borrow: 0 })
         .keepPending("categoryCounts")
         .loaded("external", { actions: [held], progress: new Map() })
         .loaded("feed", [
           {
             actions: [{ _tag: "yield", action: listed }],
+            borrowUnavailable: false,
             total: 1,
             next: null,
           },
@@ -462,7 +575,7 @@ describe("Activity page logic", () => {
         .shared(WalletKey, walletShare(wallet))
         .shared(ActivityFilterKey, "all")
         .loaded("providers", new Map())
-        .loaded("allCount", 4)
+        .loaded("allCount", { yield: 4, borrow: 0 })
         .keepPending("categoryCounts")
         .loaded("feed", [page(["a1", "a2"], "more", 4)])
         .loaded("yields", { yieldId: stake.id }, stake)
@@ -484,12 +597,21 @@ describe("Activity page logic", () => {
           .shared(WalletKey, walletShare(wallet))
           .shared(ActivityFilterKey, "other")
           .loaded("providers", new Map())
-          .loaded("allCount", 3)
+          .loaded("allCount", { yield: 3, borrow: 0 })
           .loadedMany("categoryCounts", [
-            { args: stakeFeed, value: 2 },
-            { args: feedArgs(scope, "defi", false)!, value: 0 },
-            { args: feedArgs(scope, "rwa", false)!, value: 0 },
-            { args: feedArgs(scope, "borrow", false)!, value: 0 },
+            { args: stakeFeed, value: { yield: 2, borrow: 0 } },
+            {
+              args: feedArgs(scope, "defi", false)!,
+              value: { yield: 0, borrow: 0 },
+            },
+            {
+              args: feedArgs(scope, "rwa", false)!,
+              value: { yield: 0, borrow: 0 },
+            },
+            {
+              args: feedArgs(scope, "borrow", false)!,
+              value: { yield: 0, borrow: 0 },
+            },
           ])
           .resolve(PrefetchFeeds, Component.noop)
           // The All feed's first page holds only staking actions.
@@ -522,11 +644,12 @@ describe("Activity page logic", () => {
           .shared(WalletKey, walletShare(wallet))
           .shared(ActivityFilterKey, "all")
           .loaded("providers", new Map())
-          .loaded("allCount", 1)
+          .loaded("allCount", { yield: 1, borrow: 0 })
           .keepPending("categoryCounts")
           .loaded("feed", [
             {
               actions: [{ _tag: "yield", action: awaiting }],
+              borrowUnavailable: false,
               total: 2,
               next: page(["a1"], "more", 2).next,
             },
