@@ -6,7 +6,7 @@ import {
   internal,
   storeMessageRelaxed,
 } from "@ton/core";
-import { Effect, Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 import { zeroAddress } from "viem";
 
 import {
@@ -50,15 +50,16 @@ const tx = JSON.stringify({
 
 const txMeta = {} as YieldTransactionMeta;
 
-/** Signs as `address` with the methods of a host's provider. */
+type HostWalletNow = ReturnType<
+  Parameters<typeof makeExternalProviderSigner>[1]
+>;
+
+/** Signs with the methods of a host's provider, its wallet being `current`. */
 const signerFor = (
   provider: object,
-  currentAddress: () => string | undefined = () => zeroAddress
+  current: () => HostWalletNow = () => ({ currentAddress: zeroAddress })
 ) =>
-  makeExternalProviderSigner(
-    provider as unknown as ExternalProvider,
-    currentAddress
-  );
+  makeExternalProviderSigner(provider as unknown as ExternalProvider, current);
 
 /** The command fields the host never sees. */
 const signingAs = (address: string, network: WalletNetwork = "ethereum") => ({
@@ -111,12 +112,41 @@ describe("external-provider wallet signer", () => {
 
   it.effect.each([
     {
-      current: "0x1111111111111111111111111111111111111111",
+      name: "another account",
+      current: { currentAddress: "0x1111111111111111111111111111111111111111" },
       reason: "account-changed",
     },
-    { current: undefined, reason: "disconnected" },
+    {
+      name: "no account",
+      current: { currentAddress: "" },
+      reason: "disconnected",
+    },
+    {
+      name: "a chain the widget does not know",
+      current: { currentAddress: zeroAddress, currentChain: 324 },
+      reason: "network-changed",
+    },
+    {
+      name: "another chain the widget knows",
+      current: { currentAddress: zeroAddress, currentChain: 10 },
+      reason: "network-changed",
+    },
+    {
+      name: "a chain it no longer supports",
+      current: {
+        currentAddress: zeroAddress,
+        currentChain: 1,
+        supportedChainIds: [10],
+      },
+      reason: "network-changed",
+    },
+    {
+      name: "no chain it reports, and none it supports",
+      current: { currentAddress: zeroAddress, supportedChainIds: [] },
+      reason: "network-changed",
+    },
   ])(
-    "asks the host nothing for an account it left: $reason",
+    "asks the host nothing once its wallet is on $name",
     ({ current, reason }) =>
       Effect.gen(function* () {
         const provider = {
@@ -299,6 +329,14 @@ describe("external-provider wallet signer", () => {
     body: "Deposit",
   });
   const tonMessageInfo = tonMessage.info as CommonMessageInfoRelaxedInternal;
+  const tonMessageTransaction = JSON.stringify({
+    seqno: 0,
+    message: beginCell()
+      .store(storeMessageRelaxed(tonMessage))
+      .endCell()
+      .toBoc()
+      .toString("base64"),
+  });
   const rawTonTransaction = [
     {
       address: "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",
@@ -323,14 +361,7 @@ describe("external-provider wallet signer", () => {
     {
       name: "a TON message as its raw transfer",
       network: "ton",
-      tx: JSON.stringify({
-        seqno: 0,
-        message: beginCell()
-          .store(storeMessageRelaxed(tonMessage))
-          .endCell()
-          .toBoc()
-          .toString("base64"),
-      }),
+      tx: tonMessageTransaction,
       expected: {
         type: "ton",
         tx: [
@@ -359,7 +390,9 @@ describe("external-provider wallet signer", () => {
       };
 
       expect(
-        yield* signerFor(provider, () => "host-address").signTransaction({
+        yield* signerFor(provider, () => ({
+          currentAddress: "host-address",
+        })).signTransaction({
           ...signingAs("host-address", network),
           family: "yield",
           tx,
@@ -368,6 +401,40 @@ describe("external-provider wallet signer", () => {
       ).toEqual({ broadcasted: true, signedTx: "hash" });
       expect(received).toEqual([expected, txMeta]);
     })
+  );
+
+  it.effect(
+    "asks the host nothing when its wallet changes chain while a TON transaction is decoded",
+    () =>
+      Effect.gen(function* () {
+        const host = { currentAddress: "host-address", currentChain: 3412 };
+        const asked: Array<unknown> = [];
+        const signer = signerFor(
+          {
+            sendTransaction: (input: unknown) => {
+              asked.push(input);
+              return Effect.succeed("hash");
+            },
+          },
+          () => host
+        );
+
+        const signing = yield* signer
+          .signTransaction({
+            ...signingAs("host-address", "ton"),
+            family: "yield",
+            tx: tonMessageTransaction,
+            txMeta,
+          })
+          .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+        host.currentChain = 324;
+
+        expect(yield* Fiber.join(signing)).toMatchObject({
+          _tag: "WalletOwnerMismatchError",
+          reason: "network-changed",
+        });
+        expect(asked).toEqual([]);
+      })
   );
 
   it.effect(

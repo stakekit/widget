@@ -242,7 +242,7 @@ export const externalProviderConnector = (
             ...asWidgetConnector({
               signer: makeExternalProviderSigner(
                 provider,
-                () => variant.current.currentAddress
+                () => variant.current
               ),
               // External Provider synchronization follows the host.
               releaseListeners: () => {},

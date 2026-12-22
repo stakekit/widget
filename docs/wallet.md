@@ -227,7 +227,9 @@ looks the signer up on the connected connector and falls back to wagmi on EVM
 networks; a method the signer lacks is a capability the wallet lacks. A
 wallet can move to another account a moment before Wallet State does, so a
 signer whose wallet reports its account compares it with the command's owner
-right before asking the wallet, and refuses a mismatch.
+right before asking the wallet, and refuses a mismatch. For an
+External Provider it also compares the host's current and supported chains with
+the owner's network.
 
 Each family's adapter turns its wallets' own way of declining into EIP-1193's
 rejection where it calls them, so the shared check knows only the codes 4001
