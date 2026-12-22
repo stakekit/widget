@@ -11,7 +11,7 @@ import { DateTime, Duration, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 
 import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import {
@@ -42,6 +42,7 @@ import {
   answering,
   cancelled,
   complete,
+  heldByHost,
   link,
   routedApp,
   scenarioOver,
@@ -232,6 +233,36 @@ describe("Continuing an Activity action", () => {
             "transaction-1",
           ]);
           assert.strictEqual(yield* started, 2);
+        })
+      )
+  );
+
+  it.effect.each(["page", "pane"] as const)(
+    "goes back to the action's details, unasked, once the host holds its step (%s)",
+    (placement) =>
+      activityScenario((history) =>
+        Effect.gen(function* () {
+          const { play, requests, previews, ended } = yield* openWaitingStake(
+            [heldByHost],
+            placement
+          );
+          yield* play.click(continueButton);
+          yield* TestHost.settle;
+          yield* play
+            .expect(steps)
+            .toHaveText(/You can leave and continue from Activity/);
+
+          yield* Router.Back.make().effect;
+          yield* play.expect(receipt).toHaveCount(1);
+          yield* play.expect(steps).toBeAbsent();
+          yield* play.expect(confirmLeave).toBeAbsent();
+          assert.strictEqual(
+            history.entries()[history.index()],
+            `/activity/${actionId}`
+          );
+          assert.deepStrictEqual(yield* requests, ["transaction-1"]);
+          assert.strictEqual(yield* previews, 0);
+          assert.strictEqual(yield* ended, 1);
         })
       )
   );

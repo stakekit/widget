@@ -22,6 +22,7 @@ import {
   WidgetDomainEvents,
 } from "../../src/services/events/widget-domain-events.ts";
 import { EvmRpc } from "../../src/services/evm-rpc/evm-rpc.ts";
+import type { ExternalRequests } from "../../src/services/external-requests/external-requests.ts";
 import { TrackingService } from "../../src/services/tracking/tracking-service.ts";
 import {
   projectTransactionExecution,
@@ -150,6 +151,8 @@ export type TransactionWorkflowKitOptions = Readonly<{
   yieldOperations?: Partial<YieldOperations["Service"]>;
   borrow?: Partial<BorrowOperations["Service"]>;
   evmRpc?: Partial<EvmRpc["Service"]>;
+  /** The shared reconciliation an External Request is awaited through. */
+  externalRequests?: ExternalRequests["Service"];
   zama?: Partial<ZamaService["Service"]>;
 }>;
 
@@ -163,6 +166,7 @@ export const makeTransactionWorkflowKit = Effect.fn(
   const events = yield* makeDomainEvents();
   const wallet = yield* makeScriptedWallet(options.wallet, options.signing);
   const tracked = yield* Ref.make<ReadonlyArray<SKTrackEventDetail>>([]);
+  const { externalRequests } = options;
   const dependencies = Layer.mergeAll(
     events.layer,
     wallet.layer,
@@ -239,7 +243,10 @@ export const makeTransactionWorkflowKit = Effect.fn(
     layer: Layer.merge(
       dependencies,
       TransactionWorkflowService.layer.pipe(
-        Layer.provide([dependencies, workflowRequestLayers()])
+        Layer.provide([
+          dependencies,
+          workflowRequestLayers(externalRequests && { externalRequests }),
+        ])
       )
     ),
     setWalletState: wallet.setState,

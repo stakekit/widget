@@ -289,6 +289,36 @@ describe("Steps", () => {
     })
   );
 
+  // Its Ledger resumes a sent conversion; another flow would wrap again.
+  it.effect(
+    "returns to Review, not out of the flow, while only a conversion was sent",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* onSteps;
+        const { transactions, ...execution } = workflowState("signing");
+        s.send(
+          YieldFlowMessage.ChangedWorkflow({
+            state: {
+              ...execution,
+              sent: true,
+              transactions: [
+                {
+                  ...transactions[0]!,
+                  kind: "Direct",
+                  type: "WRAP",
+                  sent: true,
+                },
+              ],
+            },
+          })
+        );
+
+        s.send(YieldFlowMessage.ChangedRoute({ route: review })).expectNone();
+        assert.deepStrictEqual(s.model.intake, intake);
+        assert.isFalse(s.model.finishing);
+      })
+  );
+
   it.effect("leaves a sent Execution running, out of the flow", () =>
     Effect.gen(function* () {
       const s = yield* onSteps;

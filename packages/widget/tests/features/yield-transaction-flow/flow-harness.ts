@@ -15,9 +15,13 @@ import {
   type InstanceSeed,
   WidgetInstanceState,
 } from "../../../src/app/widget-instance.ts";
+import { ExternalRequest } from "../../../src/domain/earn/external-request.ts";
 import { exactDecimal } from "../../../src/domain/finance/exact.ts";
 import { Prices } from "../../../src/domain/finance/prices.ts";
-import { SignedTransactionPayload } from "../../../src/domain/identity/identifiers.ts";
+import {
+  ExternalRequestId,
+  SignedTransactionPayload,
+} from "../../../src/domain/identity/identifiers.ts";
 import type { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
@@ -46,6 +50,7 @@ import { YieldPositions } from "../../../src/queries/yield-positions/yield-posit
 import { YieldProviders } from "../../../src/queries/yield-provider/yield-provider.ts";
 import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
 import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
+import { ExternalRequests } from "../../../src/services/external-requests/external-requests.ts";
 import { GeoBlockService } from "../../../src/services/geoblocking.ts";
 import { ExternalNavigation } from "../../../src/services/navigation/external-navigation.ts";
 import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
@@ -56,9 +61,8 @@ import {
 } from "../../../src/services/translation/widget-translation.ts";
 import { WalletRequestCancelledError } from "../../../src/services/wallet/wallet-errors.ts";
 import type {
-  WalletBroadcastResult,
-  WalletSignedPayloadResult,
   WalletSignTransactionInput,
+  WalletTransactionResult,
 } from "../../../src/services/wallet/wallet-transactions.ts";
 import { queryTestLayer } from "../../support/queries.ts";
 import {
@@ -149,12 +153,15 @@ export const routedApp = <R>(
 };
 
 /**
- * Earn's Stake button, and the flow under one key on its routes, previewing
- * with `preview`.
+ * Earn's Stake button, which opens `start`'s Review, and the flow under one
+ * key on its routes, previewing with `preview`. A position's own page is the
+ * same button.
  */
 export const app = (
   preview: Layer.Layer<PreviewYieldAction>,
-  seed: InstanceSeed
+  seed: InstanceSeed,
+  start: YieldFlowRoute = review,
+  placement: "page" | "pane" = "page"
 ) => {
   const Flow = Component.provide(YieldFlowNoDeps, [
     preview,
@@ -169,9 +176,9 @@ export const app = (
     ),
   ]);
   return routedApp(seed, (h, route) =>
-    route._tag === "Earn"
-      ? link(h, "Stake", review)
-      : Flow(h, { key: "flow", props: { route, owner } })
+    route._tag === "Earn" || route._tag === "PositionDetails"
+      ? link(h, "Stake", start)
+      : Flow(h, { key: "flow", props: { route, owner, placement } })
   );
 };
 
@@ -254,13 +261,18 @@ export const scenario = scenarioOver(Layer.empty);
 
 /** How the wallet answers a signature request. */
 export type WalletAnswer = Effect.Effect<
-  WalletBroadcastResult | WalletSignedPayloadResult,
+  WalletTransactionResult,
   WalletRequestCancelledError
 >;
 
 const signed: WalletAnswer = Effect.succeed({
   broadcasted: false,
   signedTx: SignedTransactionPayload.make("0xsigned"),
+});
+
+/** A host's wallet holds the transaction, to broadcast it later. */
+export const heldByHost: WalletAnswer = Effect.succeed({
+  externalId: ExternalRequestId.make("host-request"),
 });
 
 /** The user turns the request down in the wallet. */
@@ -272,13 +284,16 @@ export const cancelled: WalletAnswer = Effect.fail(
  * Executions over the real Transaction Workflow service for `scope`'s
  * wallet, with the Yield API operations Review and Steps call: the wallet
  * answers each request with the next of `answers` (signing once they run
- * out), and the API confirms every transaction. Records the wallet's
+ * out), and the API confirms every transaction, unless `confirms` is false:
+ * they then stay unconfirmed. A request the host holds is registered and
+ * never settles. Records the wallet's
  * requests, the previews asked for (none are answered), the workflows
  * started and ended, and the Held Hashes registered.
  */
 export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
   answers: ReadonlyArray<WalletAnswer>,
-  scope: WalletScopeKey = owner
+  scope: WalletScopeKey = owner,
+  { confirms = true }: Readonly<{ confirms?: boolean }> = {}
 ) {
   const queued = yield* Ref.make(answers);
   const requests = yield* Ref.make<ReadonlyArray<string>>([]);
@@ -295,7 +310,21 @@ export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
           Effect.flatten
         ),
     },
+    externalRequests: ExternalRequests.of({
+      enabled: Effect.succeed(false),
+      awaitOutcome: () => Effect.never,
+      refresh: Effect.void,
+      snapshots: () => Stream.die("scriptedWorkflows: no snapshots"),
+    }),
     yieldOperations: {
+      reportExternalTransaction: ({ externalId }) =>
+        Effect.succeed({
+          error: null,
+          explorerUrl: null,
+          external: ExternalRequest.cases.Pending.make({ id: externalId }),
+          hash: null,
+          status: "WAITING_FOR_SIGNATURE",
+        } as never),
       previewAction: () =>
         Ref.update(previews, (count) => count + 1).pipe(
           Effect.andThen(Effect.die("scriptedWorkflows: no preview"))
@@ -321,7 +350,10 @@ export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
           } as never)
         ),
       getTransactionStatus: () =>
-        Effect.succeed({ explorerUrl: null, status: "CONFIRMED" } as never),
+        Effect.succeed({
+          explorerUrl: null,
+          status: confirms ? "CONFIRMED" : "BROADCASTED",
+        } as never),
     },
   });
   const workflows = (

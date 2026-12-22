@@ -217,6 +217,33 @@ const finishOf = (route: YieldFlowRoute): YieldFlowRoute => {
     : YieldFlowRoute.PositionDetails({ params: position });
 };
 
+/**
+ * Whether going back to `route`'s Review would offer an action that already
+ * ran, or is running, as a new one. A Direct Transaction alone doesn't
+ * count: the Session's ledger resumes it from Review. Nor does a continued
+ * action, whose details show the action itself.
+ */
+const wouldSendAgain = (
+  model: Pick<YieldFlowModel, "route" | "state">,
+  route: YieldFlowRoute
+) => {
+  if (pageOf(route) !== "Review") return false;
+  switch (pageOf(model.route)) {
+    case "Complete":
+      return true;
+    case "Steps":
+      return (
+        continuedActionOf(route) === null &&
+        model.state !== null &&
+        model.state.transactions.some(
+          ({ kind, sent }) => sent && kind !== "Direct"
+        )
+      );
+    default:
+      return false;
+  }
+};
+
 /** Why the user is leaving Steps, for what it reports once they have. */
 const ExitReason = Schema.Literals(["Cancel", "Leave"]);
 
@@ -248,7 +275,7 @@ const YieldFlowModel = Schema.Struct({
   ledger: LedgerSchema,
   /** The Steps button the user pressed to leave, until they left. */
   exit: Schema.NullOr(ExitReason),
-  /** Back from Complete: the flow is done, so it goes on to where it started. */
+  /** Back to a Review that would send again: it goes on to where it started. */
   finishing: Schema.Boolean,
 });
 type YieldFlowModel = typeof YieldFlowModel.Type;
@@ -431,13 +458,11 @@ export const YieldFlowNoDeps = flow.component(
           ) {
             return $.model;
           }
-          // Back from Complete: the flow is done, so it goes on to where it
-          // started instead of a Review that could send it again.
-          if (
-            pageOf($.model.route) === "Complete" &&
-            pageOf(route) === "Review"
-          ) {
-            return $.evolve({ route, finishing: true }).run(
+          // However Back was pressed, the flow goes on to where it started.
+          // Its Execution may still run and guard leaving: without the
+          // Handoff, its block can't stop the navigation.
+          if (wouldSendAgain($.model, route)) {
+            return $.evolve({ route, handoff: null, finishing: true }).run(
               FinishFlow.make({ finish: finishOf(route), depth: 1 }).pipe(
                 Command.asNoop
               )
