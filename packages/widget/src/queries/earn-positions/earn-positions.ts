@@ -202,7 +202,7 @@ export type PositionYield =
   /** Its Yield couldn't be read; the position's balances still show. */
   | { readonly _tag: "Missing" };
 
-export type EarnPositionWithYield = Readonly<{
+type EarnPositionWithYield = Readonly<{
   position: EarnPosition;
   yield: PositionYield;
   /** False for an Unchecked Yield's position, which is as last read. */

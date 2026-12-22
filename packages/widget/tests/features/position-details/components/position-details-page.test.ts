@@ -50,7 +50,7 @@ const offline = new ApiRequestError({
 });
 
 /** A position's page with a connected wallet whose other sources loaded. */
-const page = (component: typeof CompactPage) =>
+const page = (component: typeof DashboardPage) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(component, props);
     return s
@@ -214,6 +214,54 @@ describe("Dashboard position details page", () => {
         .toExist()
         .expect(summary)
         .toHaveText(/\$5\.00/);
+    })
+  );
+});
+
+describe.each<[string, typeof DashboardPage]>([
+  ["Compact", CompactPage],
+  ["Dashboard", DashboardPage],
+])("%s page of a yield the API couldn't check", (_layout, component) => {
+  const failed = Locator.testId("position-details-load-failed");
+  const notUpToDate = Locator.testId("position-not-up-to-date");
+  const retry = HtmlLocator.role("button", { name: "Try again" });
+
+  it.effect("keeps the open position as last read and checks it again", () =>
+    Effect.gen(function* () {
+      const s = yield* page(component);
+      s.loaded("opportunity", positionYield)
+        .loaded("positions", walletPositions([earnPosition()]))
+        .keepPending("prices")
+        .expect(notUpToDate)
+        .toBeAbsent()
+        .loaded("positions", walletPositions([], { kept: [earnPosition()] }));
+      assert.notInclude(s.subscriptions, positionLost);
+      s.expect(summary)
+        .toHaveText(/\$5\.00/)
+        .expect(notUpToDate)
+        .toExist()
+        .click(retry)
+        .expectExact(RetryPositionDetails)
+        .resolve(RetryPositionDetails, Component.noop)
+        .loaded("positions", walletPositions([]));
+      // Read again without the position: it is gone for good.
+      assert.include(s.subscriptions, positionLost);
+    })
+  );
+
+  it.effect("shows the failure when it has no earlier position to show", () =>
+    Effect.gen(function* () {
+      const s = yield* page(component);
+      s.loaded("opportunity", positionYield).loaded(
+        "positions",
+        walletPositions([], { unseen: [positionYield.id] })
+      );
+      assert.notInclude(s.subscriptions, positionLost);
+      s.expect(failed)
+        .toHaveText(/We couldn't check this position/)
+        .click(retry)
+        .expectExact(RetryPositionDetails)
+        .resolve(RetryPositionDetails, Component.noop);
     })
   );
 });

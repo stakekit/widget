@@ -12,15 +12,18 @@ const loadedPosition = AsyncResult.success(positionValue);
 const failure = () => Cause.fail("load failed");
 
 const pageOf = ({
+  checked = true,
   position = loadedPosition,
   validatorsLoading = false,
   yieldOpportunity = loadedYield,
 }: {
+  readonly checked?: boolean;
   readonly position?: AsyncResult.AsyncResult<unknown, unknown>;
   readonly validatorsLoading?: boolean;
   readonly yieldOpportunity?: AsyncResult.AsyncResult<unknown, unknown>;
 }) =>
   resolvePositionDetailsPageState({
+    checked,
     position: toPresentable(position),
     validatorsLoading,
     yieldOpportunity: toPresentable(yieldOpportunity),
@@ -69,6 +72,14 @@ describe("Position details page state", () => {
     expect(pageOf({ position: AsyncResult.success(null) })).toEqual({
       _tag: "PositionLost",
     });
+  });
+
+  it("fails, and never leaves, when the yield couldn't be checked", () => {
+    expect(
+      pageOf({ checked: false, position: AsyncResult.success(null) })
+    ).toEqual({ _tag: "Failed" });
+    // The position last read still shows.
+    expect(pageOf({ checked: false })).toEqual({ _tag: "Ready" });
   });
 
   it("leaves for the list when there is no yield to show the position of", () => {

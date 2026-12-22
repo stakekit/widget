@@ -6,6 +6,7 @@ import { PageContainer } from "../../../widget-shell/views.ts";
 import {
   PositionDetailsLoadFailed,
   PositionDetailsSkeleton,
+  PositionNotUpToDate,
   PositionSummaryCard,
   positionOverview,
 } from "../overview.ts";
@@ -50,6 +51,7 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
           return null;
         case "Failed":
           return PositionDetailsLoadFailed(h, {
+            upToDate: sources.upToDate,
             t,
             onRetry: PositionDetailsMessage.PressedRetry(),
           });
@@ -59,6 +61,11 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
         case "Ready":
           return Stack(h, { grow: true, gap: 24 }).children(
             PositionHeader(h, { sources, configuration, translator }),
+            PositionNotUpToDate(h, {
+              t,
+              upToDate: sources.upToDate,
+              onRetry: PositionDetailsMessage.PressedRetry(),
+            }),
             PositionSummaryCard(h, {
               t,
               overview,

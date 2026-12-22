@@ -40,7 +40,10 @@ export const initialExit = {
 
 type ExitCurrent = Readonly<{
   props: Readonly<{
-    position: Pick<PositionActionFacts, "integration" | "balancesByType">;
+    position: Pick<
+      PositionActionFacts,
+      "integration" | "balancesByType" | "upToDate"
+    >;
   }>;
   model: Readonly<{ exit: PositionExitForm }>;
   reads: Readonly<{
@@ -54,12 +57,13 @@ export const exitOf = (
   current: ExitCurrent,
   gate = positionKyc.resolve(current)
 ) => {
-  const { integration, balancesByType } = current.props.position;
+  const { integration, balancesByType, upToDate } = current.props.position;
   return positionExit({
     integration,
     balancesByType,
     form: current.model.exit,
     kycBlocking: gate.blocking,
+    upToDate,
     wallet: connectedWallet(current.reads.wallet),
   });
 };

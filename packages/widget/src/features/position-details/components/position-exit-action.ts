@@ -252,10 +252,12 @@ export const exitView = (h: H, input: ExitView) => {
   const cta: PageCta<Msg> = {
     disabled: exit.disabled,
     loading: false,
-    label:
-      exit.disabled && exit.blocker !== null
-        ? blockerLabel(exit.blocker, symbol, t)
-        : label,
+    label: (() => {
+      if (!exit.disabled || exit.blocker === null) return label;
+      return exit.blocker === "AwaitingBalance"
+        ? t("position_details.awaiting_balance")
+        : blockerLabel(exit.blocker, symbol, t);
+    })(),
     onIntent: exit.submission._tag === "Start" ? reviewIntent : undefined,
     onPress: Msg.PressedExit(),
   };
@@ -328,7 +330,7 @@ export const exitView = (h: H, input: ExitView) => {
           ? {
               label: t("shared.max"),
               onPress: Msg.PressedExitMax(),
-              disabled: exit.balance.amount.isZero(),
+              disabled: !exit.canFillMax,
             }
           : undefined,
         notes: exitNetworkFeeNotes(
