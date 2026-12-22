@@ -1,4 +1,4 @@
-import { Effect, Match } from "effect";
+import { Effect, Match, type Ref } from "effect";
 import { type Hex, isHex, keccak256 } from "viem";
 
 import {
@@ -18,6 +18,7 @@ import { trackEventDetail } from "../../tracking/types.ts";
 import {
   type DirectTransactionLedger,
   TransactionSubmissionError,
+  TransactionWorkflowInvariantError,
 } from "../transaction-workflow-model.ts";
 import {
   getCurrentWorkflowTrackingYieldId,
@@ -30,6 +31,7 @@ import type {
   TransactionWorkflowContext,
   TransactionWorkflowSubmission,
 } from "./state.ts";
+import type { WalletRequests } from "./wallet-requests.ts";
 
 /**
  * Statuses that say the request never reached the transaction: a missing or
@@ -108,7 +110,9 @@ export const makeAcceptSubmission = Effect.gen(function* () {
   });
 });
 
-export const makeSubmitCurrent = Effect.gen(function* () {
+export const makeSubmitCurrent = Effect.fn("makeSubmitCurrent")(function* (
+  requests: WalletRequests
+) {
   const [acceptSubmission, borrowOperations, evmRpc, yieldOperations] =
     yield* Effect.all([
       makeAcceptSubmission,
@@ -119,9 +123,12 @@ export const makeSubmitCurrent = Effect.gen(function* () {
 
   return Effect.fn("TransactionWorkflow.submitCurrent")(function* ({
     context,
+    execution,
     ledger,
   }: {
     readonly context: TransactionWorkflowContext;
+    /** The Execution that holds the wallet's answer. */
+    readonly execution: Ref.Ref<symbol>;
     readonly ledger: DirectTransactionLedger;
   }) {
     const current = yield* requireCurrentWorkflow(context);
@@ -157,16 +164,20 @@ export const makeSubmitCurrent = Effect.gen(function* () {
       state._tag === "HostHeld" &&
       !state.registered
     ) {
-      yield* registerPendingRequest(
-        yieldOperations,
-        current.transaction.source,
-        state.id
-      ).pipe(
-        Effect.mapError((cause) =>
-          fail("The External Request could not be registered.", {
-            cause,
-            outcome: "NotRegistered",
-          })
+      yield* requests.deliver(
+        execution,
+        registerPendingRequest(
+          yieldOperations,
+          current.transaction.source,
+          state.id
+        ).pipe(
+          Effect.as({ _tag: "Registered" } as const),
+          Effect.mapError((cause) =>
+            fail("The External Request could not be registered.", {
+              cause,
+              outcome: "NotRegistered",
+            })
+          )
         )
       );
       return updateCurrentTransactionWorkflowTransaction({
@@ -190,7 +201,7 @@ export const makeSubmitCurrent = Effect.gen(function* () {
       });
     }
 
-    const submission = yield* Match.value(current).pipe(
+    const send = Match.value(current).pipe(
       Match.tag("Direct", ({ transaction }) => {
         const { source } = transaction;
         const direct = source.transaction;
@@ -333,6 +344,17 @@ export const makeSubmitCurrent = Effect.gen(function* () {
       Match.exhaustive
     );
 
-    return yield* acceptSubmission(context, submission);
+    const delivered = yield* requests.deliver(
+      execution,
+      Effect.map(send, (submission) => ({ _tag: "Submitted", submission }))
+    );
+    return delivered._tag === "Submitted"
+      ? yield* acceptSubmission(context, delivered.submission)
+      : yield* Effect.die(
+          new TransactionWorkflowInvariantError({
+            message: "A submission was answered as an External Request.",
+            workflowId,
+          })
+        );
   });
 });

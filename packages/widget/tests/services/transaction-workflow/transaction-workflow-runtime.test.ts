@@ -2118,7 +2118,8 @@ describe("two Executions of one action", () => {
    * once the test does, and the hashes submitted, in a flow or after it.
    */
   const sharedWallet = Effect.fn("test.sharedWallet")(function* (
-    yieldOperations: Partial<YieldOperations["Service"]> = {}
+    yieldOperations: Partial<YieldOperations["Service"]> = {},
+    borrow?: Partial<BorrowOperations["Service"]>
   ) {
     const executions: Array<symbol> = [];
     const answers = yield* Queue.unbounded<WalletReply>();
@@ -2138,6 +2139,10 @@ describe("two Executions of one action", () => {
         });
     const kit = yield* makeTransactionWorkflowTestKit(
       makeCapabilities({
+        ...(borrow && {
+          borrow,
+          initialWalletState: makeConnectedWalletState(borrowWalletScope),
+        }),
         wallet: {
           signTransaction: ({ execution }) => {
             executions.push(execution);
@@ -2155,7 +2160,14 @@ describe("two Executions of one action", () => {
     const start = Effect.gen(function* () {
       const scope = yield* Scope.make();
       const machine = yield* TransactionWorkflowService.use(({ make }) =>
-        make(key)
+        make(
+          borrow
+            ? new BorrowTransactionWorkflowInput({
+                action: borrowAction(),
+                walletScope: borrowWalletScope,
+              })
+            : key
+        )
       ).pipe(Effect.provide(services), Scope.provide(scope));
       const reach = (tag: TransactionWorkflowState["_tag"]) =>
         machine.states.pipe(
@@ -2266,7 +2278,12 @@ describe("two Executions of one action", () => {
     "use a hash that is still being registered instead of asking again",
     () =>
       Effect.gen(function* () {
+        let reads = 0;
         const wallet = yield* sharedWallet({
+          getTransactionStatus: () =>
+            Effect.suspend(() =>
+              recordedAs(++reads === 1 ? "CREATED" : "CONFIRMED")
+            ),
           submitTransactionHashInBackground: () => Effect.never,
         });
         const first = yield* wallet.start;
@@ -2279,6 +2296,227 @@ describe("two Executions of one action", () => {
         expect(wallet.executions).toHaveLength(1);
         expect(wallet.submitted).toEqual(["flow"]);
       })
+  );
+
+  const settle = Effect.repeat(Effect.yieldNow, { times: 40 });
+  const recordedAs = (status: string, overrides: object = {}) =>
+    Effect.succeed({
+      explorerUrl: null,
+      external: null,
+      hash: null,
+      status,
+      ...overrides,
+    } as never);
+
+  describe.each([
+    ["a payload Yield submits", "Yield", false],
+    ["a hash Yield records", "Yield", true],
+    ["a payload Borrow submits", "Borrow", false],
+  ] as const)("holding %s", (_, kind, broadcasts) => {
+    const answer = Effect.succeed(
+      broadcasts
+        ? hashAnswer
+        : ({ broadcasted: false, signedTx: signedPayload } as const)
+    );
+
+    /** Two Executions whose wallet answered; `respond` ends each submission. */
+    const submitting = Effect.gen(function* () {
+      const responses = yield* Queue.unbounded<"accepted" | "lost">();
+      let submissions = 0;
+      let recorded = false;
+      const submit = () =>
+        Effect.suspend(() => {
+          submissions += 1;
+          return Queue.take(responses);
+        }).pipe(
+          Effect.flatMap((response) =>
+            response === "lost" || recorded
+              ? Effect.fail(
+                  new ApiRequestError({
+                    cause: null,
+                    failure:
+                      response === "lost"
+                        ? { _tag: "Unreachable" }
+                        : { _tag: "ErrorStatus", body: null, status: 400 },
+                    operation: "submit",
+                  })
+                )
+              : Effect.sync(() => {
+                  recorded = true;
+                  return {
+                    explorerUrl: null,
+                    hash: transactionHash,
+                    link: null,
+                    status: "BROADCASTED",
+                    transactionHash,
+                  } as never;
+                })
+          )
+        );
+      const wallet = yield* sharedWallet(
+        {
+          getTransactionStatus: () =>
+            Effect.suspend(() =>
+              recordedAs(recorded ? "CONFIRMED" : "CREATED")
+            ),
+          submitSignedTransaction: submit,
+          submitTransactionHash: submit,
+        },
+        kind === "Borrow"
+          ? {
+              getAction: () =>
+                Effect.sync(() =>
+                  borrowAction({
+                    status: recorded ? "SUCCESS" : "CREATED",
+                  })
+                ),
+              submitTransaction: submit,
+            }
+          : undefined
+      );
+      const first = yield* wallet.start;
+      const second = yield* wallet.start;
+      yield* wallet.answer(answer);
+      yield* settle;
+      return {
+        first,
+        respond: (response: "accepted" | "lost") =>
+          Queue.offer(responses, response).pipe(Effect.andThen(settle)),
+        second,
+        submissions: () => submissions,
+        wallet,
+      } as const;
+    });
+
+    it.effect("submit it once, and both confirm it", () =>
+      Effect.gen(function* () {
+        const { first, respond, second, submissions } = yield* submitting;
+        yield* respond("accepted");
+        yield* respond("accepted");
+
+        for (const execution of [first, second]) {
+          yield* execution.reach("Completed");
+        }
+        expect(submissions()).toBe(1);
+      })
+    );
+
+    it.effect("confirm it though the first left while it was submitted", () =>
+      Effect.gen(function* () {
+        const { first, respond, second, submissions } = yield* submitting;
+        yield* first.leave;
+        yield* respond("accepted");
+        yield* respond("accepted");
+
+        yield* second.reach("Completed");
+        expect(submissions()).toBe(1);
+      })
+    );
+
+    it.effect("both learn that it failed, and share the next attempt", () =>
+      Effect.gen(function* () {
+        const { first, respond, second, submissions, wallet } =
+          yield* submitting;
+        yield* respond("lost");
+        for (const execution of [first, second]) {
+          expect(yield* execution.reach("SubmissionFailed")).toMatchObject({
+            retryable: true,
+          });
+        }
+        expect(submissions()).toBe(1);
+
+        yield* first.retry;
+        yield* second.retry;
+        yield* settle;
+        yield* respond("accepted");
+        yield* respond("accepted");
+        for (const execution of [first, second]) {
+          yield* execution.reach("Completed");
+        }
+        expect(submissions()).toBe(2);
+        expect(wallet.executions).toHaveLength(1);
+      })
+    );
+  });
+
+  it.effect("leave nothing to join once the API holds the hash", () =>
+    Effect.gen(function* () {
+      const wallet = yield* sharedWallet();
+      const first = yield* wallet.start;
+      yield* wallet.answer(Effect.succeed(hashAnswer));
+      yield* first.reach("Completed");
+      yield* wallet.start;
+      expect(wallet.executions).toHaveLength(2);
+    })
+  );
+
+  it.effect("leave nothing to join once the background registered it", () =>
+    Effect.gen(function* () {
+      const wallet = yield* sharedWallet();
+      yield* (yield* wallet.start).leave;
+      yield* wallet.answer(Effect.succeed(hashAnswer));
+      yield* settle;
+      expect(wallet.submitted).toEqual(["background"]);
+      yield* wallet.start;
+      expect(wallet.executions).toHaveLength(2);
+    })
+  );
+
+  /** An Execution over an answer left behind, that the background can't register. */
+  const comeBack = Effect.fn("test.comeBack")(function* (
+    answer: WalletTransactionResult,
+    status: ReturnType<typeof recordedAs>
+  ) {
+    const wallet = yield* sharedWallet({
+      getTransactionStatus: () => status,
+      reportExternalTransaction: () => Effect.never,
+      submitTransactionHashInBackground: () => Effect.never,
+    });
+    yield* (yield* wallet.start).leave;
+    yield* wallet.answer(Effect.succeed(answer));
+    yield* settle;
+    return { execution: yield* wallet.start, wallet } as const;
+  });
+
+  it.effect("confirm a hash left behind that the API recorded meanwhile", () =>
+    Effect.gen(function* () {
+      const { execution, wallet } = yield* comeBack(
+        hashAnswer,
+        recordedAs("CONFIRMED", { hash: transactionHash })
+      );
+      yield* execution.reach("Completed");
+      expect(wallet.executions).toHaveLength(1);
+      expect(wallet.submitted).toEqual([]);
+    })
+  );
+
+  it.effect("end with a hash left behind whose transaction the API ended", () =>
+    Effect.gen(function* () {
+      const { execution, wallet } = yield* comeBack(
+        hashAnswer,
+        recordedAs("FAILED", { error: "out of gas" })
+      );
+      expect(yield* execution.reach("SubmissionFailed")).toMatchObject({
+        failure: { _tag: "SubmissionEnded" },
+        retryable: false,
+      });
+      expect(wallet.executions).toHaveLength(1);
+      expect(wallet.submitted).toEqual([]);
+    })
+  );
+
+  it.effect("await a request left behind that Yield already holds", () =>
+    Effect.gen(function* () {
+      const { execution, wallet } = yield* comeBack(
+        { externalId: "host-request" } as never,
+        recordedAs("CREATED", {
+          external: { _tag: "Pending", id: "host-request" },
+        })
+      );
+      const { transactions } = yield* execution.reach("AwaitingExternal");
+      expect(transactions[0]?.external?.registered).toBe(true);
+      expect(wallet.executions).toHaveLength(1);
+    })
   );
 
   it.effect("refresh Activity once a hash left behind is registered", () =>
