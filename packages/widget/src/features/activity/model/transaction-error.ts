@@ -1,3 +1,8 @@
+import {
+  isClosedConnectMessage,
+  isDeclineMessage,
+} from "../../../services/wallet/wallet-cancellation.ts";
+
 /**
  * Why a transaction did not go through, as a receipt says it in words. A
  * request declined in the wallet is a Cancelled Wallet Request, never a
@@ -26,9 +31,7 @@ const ERROR_REASON_MATCHERS: ReadonlyArray<
   [matches(/insufficient funds/i), "insufficient_funds"],
   [matches(/nonce|replace/i), "nonce"],
   [
-    matches(
-      /user rejected|user rejects|user denied|request rejected|connection request reset|user closed|modal closed/i
-    ),
+    (error) => isDeclineMessage(error) || isClosedConnectMessage(error),
     "cancelled_in_wallet",
   ],
   [matches(/gas/i), "out_of_gas"],

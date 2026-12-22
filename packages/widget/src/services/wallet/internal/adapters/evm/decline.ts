@@ -1,6 +1,6 @@
 import type { CreateConnectorFn } from "@wagmi/core";
-import { Predicate } from "effect";
 
+import { isClosedConnectMessage } from "../../../wallet-cancellation.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 
@@ -13,8 +13,7 @@ export const asEvmRejection = asWalletRejection(isWordedDecline);
 export const asEvmConnectRejection = asWalletRejection(
   (error) =>
     isWordedDecline(error) ||
-    (Predicate.isString(error.message) &&
-      /connection request reset|(?:modal|user) closed/i.test(error.message))
+    (error.message !== undefined && isClosedConnectMessage(error.message))
 );
 
 /** Connects `connector`, reading a decline as EIP-1193's rejection. */
