@@ -172,7 +172,7 @@ is ignored.
 | `yield-config-error`               | `{ issues }`: the configuration was rejected                                                                                     |
 | `yield-config-warning`             | `{ path, message }`: a value was dropped                                                                                         |
 | `yield-external-request-untracked` | `{ externalId, transactionId, status }`: Yield refused to register a [request your wallet holds](#external-transaction-requests) |
-| `yield-error`                      | `{ message }`: the widget failed or does not run                                                                                 |
+| `yield-error`                      | `{ message }`: the widget or its wallets failed, or it does not run                                                              |
 
 Every event bubbles and crosses shadow roots; `YieldWidgetEventMap` types
 them. Listen before you append the element to catch the first ones.
@@ -311,6 +311,11 @@ values. Each assignment replaces the whole value; it does not merge.
 is a `yield-config-error`. While the host wallet is disconnected, keep it and
 set `currentAddress` to `""`, not `null` or `undefined`. Restoring the address
 reconnects the provider.
+
+Right before each request, the widget compares `currentAddress`,
+`currentChain` and `supportedChainIds` with the account and network the request
+is for. If they differ, it asks your wallet nothing and the step fails, so
+publish every change, including the one your `switchChain` makes.
 
 Deferred signing and transaction operations use the current provider callbacks
 when execution starts. Updating an adapter does not cancel an operation that
@@ -545,11 +550,15 @@ transaction is proposed once: retrying resumes the proposal still waiting for
 the Safe's owners.
 
 `externalProviders.currentChain` and `supportedChainIds` now accept any chain
-ID, typed `number`. Pass the chain your wallet is really on. Before, a chain
-the widget didn't know rejected the whole update, and the widget kept showing
-the previous account and chain. Now it shows the new account on an unsupported
-network and asks for no signature there. If you left `currentChain` out for
-such a chain, pass it. Unknown IDs in `supportedChainIds` are dropped with a
+ID, typed `number`. `SKExternalProviders.supportedChainIds` is now a
+`ReadonlyArray<number>`: code that changes the array in place, or passes it on
+as a mutable one, must copy it first. Pass the chain your wallet is really on.
+Before, a chain the widget didn't know rejected the whole update, and the
+widget kept showing the previous account and chain. Now it shows the new
+account on an unsupported network and asks for no signature there. If you left
+`currentChain` out for such a chain, pass it. The widget also compares your
+wallet's account and chain right before each request, and asks nothing once
+either has changed. Unknown IDs in `supportedChainIds` are dropped with a
 `yield-config-warning`; a list that leaves no supported chain is a
 `yield-config-error`. When the wallet is on a chain your project doesn't enable
 but supports one it does, the widget shows its pages with **Switch network**
@@ -579,10 +588,10 @@ The usual cause is a `<yield-widget>` that React rendered on the server: see
 
 `txMeta.providersDetails` in `sendTransaction` names who runs the action again,
 as in `0.0.x`. A yield without validators, such as a vault, sends its own
-provider instead of an empty list; a validator without a name is sent with its
-address as `name` instead of being left out; and `rewardType` is set (`"apr"`,
-`"apy"`). If your signing screen shows this list, expect an entry for every
-yield.
+provider instead of an empty list; a validator with no name or a blank one is
+sent with its address as `name` instead of being left out; and `rewardType` is
+set (`"apr"`, `"apy"`). If your signing screen shows this list, expect an entry
+for every yield.
 
 A wallet connected on a network your project doesn't enable now stays visible.
 The header shows its account and an "Unsupported network" control that opens
@@ -634,12 +643,14 @@ can't start, its notice offers **Try again**, and it tries by itself when
 maintenance ends; each failed start dispatches `yield-error`. A TON wallet on a
 test network is refused with a message.
 
-The widget asks a wallet for each transaction once. A user who leaves and
-comes back while the wallet still asks waits for that request, so
-`sendTransaction` isn't called again for it. Before a continued or later step,
-the widget reads the action again: if another tab or device already sent the
-step, the wallet isn't asked. If it can't tell whether a transaction was sent,
-it says so, and **Try again** checks before sending anything.
+The widget has one open wallet request per transaction at a time. A user who
+leaves and comes back while the wallet still asks waits for that request, so
+`sendTransaction` isn't called a second time meanwhile. It is called again when
+the user retries a transaction that was declined, refused or dropped. Before a
+continued or later step, the widget reads the action again: if another tab or
+device already sent the step, the wallet isn't asked. If it can't tell whether
+a transaction was sent, it says so, and **Try again** checks before sending
+anything.
 
 Confirming a Review whose transaction has expired, or a Solana one older than
 60 seconds, prepares it again first. If anything the user saw has changed, they
@@ -652,8 +663,9 @@ address through the API, their remaining steps can't be signed in the widget.
 Activity titles use the past tense only for completed actions, unstaking reads
 "Unstaked", and a failed Borrow history says so and offers a retry.
 
-When the API refuses to create an action with a 403, the widget says "This
-isn't available. It may be restricted in your region." and offers no retry.
+When the API answers 403 to creating a Yield action, the widget offers no
+retry. It says "This isn't available. It may be restricted in your region."
+unless the API's error has its own copy, which it shows instead.
 After opening an identity verification, users can check its status at once.
 
 Earn now says why its button is disabled when the wallet's balance can't be
