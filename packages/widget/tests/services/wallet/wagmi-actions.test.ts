@@ -34,7 +34,11 @@ const makeOperations = (): WagmiOperationsService => ({
   ),
   disconnect: vi.fn(() => Effect.void),
   restore: vi.fn(() =>
-    Effect.succeed({ connected: false, settled: Effect.succeed(false) })
+    Effect.succeed({
+      connected: false,
+      settled: Effect.succeed(false),
+      offered: [],
+    })
   ),
   sendTransaction: vi.fn(() => Effect.succeed(`0x${"1".repeat(64)}` as Hash)),
   signMessage: vi.fn(() => Effect.succeed("0xsigned" as Hex)),
