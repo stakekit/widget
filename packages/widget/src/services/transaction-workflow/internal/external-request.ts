@@ -1,6 +1,9 @@
 import { DateTime, Effect, Equal, Option } from "effect";
 
-import { nextYieldStep } from "../../../domain/activity/action-capabilities.ts";
+import {
+  isPayloadExpired,
+  nextYieldStep,
+} from "../../../domain/activity/action-capabilities.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
 import {
   ExternalRequest,
@@ -126,7 +129,8 @@ export const makeAwaitExternalOutcome = Effect.gen(function* () {
 /**
  * Reads the action again before a continued or later step: another tab or
  * device may have sent it, or handed it to a host, since it was last read.
- * Only the first step of an action Review just created is signed unread.
+ * Only the first step of an action Review just created is signed unread,
+ * unless its payload expired meanwhile.
  * The step is signed only while Yield still offers it, with the same payload, to
  * the same wallet; a request another session registered for it is awaited
  * instead.
@@ -165,9 +169,6 @@ export const makeCheckNextStep = Effect.gen(function* () {
         ({ source, state }) =>
           source._tag === "Yield" && state._tag !== "Skipped"
       );
-    if (!continuation && !later && transaction.external === null) {
-      return { _tag: "Sign" } as const;
-    }
     const fail = (reason: TransactionSignFailureReason) =>
       makeTransactionSignError({
         batchId: batch?.id ?? "unknown",
@@ -176,6 +177,12 @@ export const makeCheckNextStep = Effect.gen(function* () {
         transactionId: transaction.id,
         workflowId: getTransactionWorkflowId(context.domain),
       });
+    const now = yield* DateTime.now;
+    if (!continuation && !later && transaction.external === null) {
+      return isPayloadExpired(transaction, now)
+        ? yield* fail({ _tag: "NextStepExpired" })
+        : ({ _tag: "Sign" } as const);
+    }
 
     const read = yield* resources
       .getActivityAction(actionMeta.actionId)
@@ -195,8 +202,9 @@ export const makeCheckNextStep = Effect.gen(function* () {
       return yield* invalid;
     }
 
-    const now = yield* DateTime.now;
-    const next = nextYieldStep(action, now);
+    // The read took a while: a deadline may have passed since.
+    const readAt = yield* DateTime.now;
+    const next = nextYieldStep(action, readAt);
     if (
       next._tag === "Unavailable" ||
       next.transaction.id !== transaction.id ||

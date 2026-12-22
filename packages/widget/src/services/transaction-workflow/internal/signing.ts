@@ -1,6 +1,7 @@
-import { Effect, Match, Option, Ref, Schema } from "effect";
+import { DateTime, Effect, Match, Option, Ref, Schema } from "effect";
 import { isAddress } from "viem";
 
+import { isPayloadExpired } from "../../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import {
   decodeBorrowTransactionForWallet,
@@ -249,8 +250,19 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     return {
       current,
       fail,
+      // Whatever the wallet says of a step that expired meanwhile, only a
+      // fresh Review can replace it.
       failWallet: (cause: WalletRequestFailure) =>
-        fail(walletSignFailureReason(cause, operation)),
+        Effect.flatMap(DateTime.now, (now) =>
+          Effect.fail(
+            fail(
+              source._tag === "Yield" &&
+                isPayloadExpired(source.transaction, now)
+                ? { _tag: "NextStepExpired" }
+                : walletSignFailureReason(cause, operation)
+            )
+          )
+        ),
       requester: { ...requester, operation, source },
     } as const;
   });
@@ -285,7 +297,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
             ? Effect.succeed(resumed)
             : requests.join(requester)
         ),
-        Effect.mapError(failWallet)
+        Effect.catch(failWallet)
       );
       if (Option.isNone(answer)) return Option.none();
       const signed = yield* signedBy(input.context, answer.value);
@@ -467,7 +479,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
 
       const answer = yield* requests
         .ask(requester, send)
-        .pipe(Effect.mapError(failWallet));
+        .pipe(Effect.catch(failWallet));
       return yield* signedBy(context, answer);
     }
   );

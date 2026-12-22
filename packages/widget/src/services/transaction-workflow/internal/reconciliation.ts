@@ -1,5 +1,6 @@
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 
+import { isPayloadExpired } from "../../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
 import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
@@ -167,6 +168,12 @@ export const makeReconcileSubmission = Effect.gen(function* () {
     const recorded = yield* Effect.mapError(read, unread);
     if (!recorded) return yield* unread();
 
+    const now = yield* DateTime.now;
+    const unsigned = () =>
+      updateCurrentTransactionWorkflowTransaction({
+        context,
+        update: ({ source }) => ({ source, state: { _tag: "Unsigned" } }),
+      });
     switch (settleSubmission(recorded, state, refused)) {
       case "Sent":
         return yield* acceptSubmission(context, {
@@ -177,12 +184,14 @@ export const makeReconcileSubmission = Effect.gen(function* () {
           source: current.transaction.source,
         });
       case "Submit":
-        return context;
+        // Signing refuses an expired step, whose payload no node takes now.
+        return state._tag === "Signed" &&
+          current._tag === "Yield" &&
+          isPayloadExpired(current.transaction.source.transaction, now)
+          ? unsigned()
+          : context;
       case "Sign":
-        return updateCurrentTransactionWorkflowTransaction({
-          context,
-          update: ({ source }) => ({ source, state: { _tag: "Unsigned" } }),
-        });
+        return unsigned();
       case "Ended":
         return yield* fail("Ended", "The API ended the transaction.", {
           reason: recorded.reason,

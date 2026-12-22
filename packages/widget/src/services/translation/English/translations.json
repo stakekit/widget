@@ -1511,7 +1511,7 @@
       "external_failed": "Your wallet couldn't send the request.",
       "next_step_unavailable": "We couldn't check the next step. Try again.",
       "next_step_invalid": "This step can no longer be signed. Go back and start again.",
-      "next_step_expired": "This step expired while it waited for approvals. Go back and review it again to sign a new one.",
+      "next_step_expired": "This step expired before it was sent. Go back and review it again to sign a new one.",
       "detail": "Details: {{detail}}"
     },
     "progress_label": "Transaction progress",

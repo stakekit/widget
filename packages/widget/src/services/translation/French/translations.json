@@ -974,7 +974,7 @@
       "external_failed": "Votre portefeuille n'a pas pu envoyer la demande.",
       "next_step_unavailable": "Nous n'avons pas pu vérifier l'étape suivante. Réessayez.",
       "next_step_invalid": "Cette étape ne peut plus être signée. Revenez en arrière et recommencez.",
-      "next_step_expired": "Cette étape a expiré en attendant les approbations. Revenez en arrière et vérifiez-la à nouveau pour en signer une nouvelle.",
+      "next_step_expired": "Cette étape a expiré avant d'être envoyée. Revenez en arrière et vérifiez-la à nouveau pour en signer une nouvelle.",
       "detail": "Détails : {{detail}}"
     },
     "progress_label": "Progression de la transaction",
