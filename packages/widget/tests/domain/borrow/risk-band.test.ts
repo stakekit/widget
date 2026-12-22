@@ -41,29 +41,25 @@ describe("Borrow risk band", () => {
     ["0.8001", "danger"],
     ["1", "danger"],
   ] as const)(
-    "reads an LTV of %s against an 80%% max LTV as %s",
+    "without a health factor, reads an LTV of %s against an 80%% max LTV as %s",
     (ltv, expected) => {
       expect(band({ ltv, maxLtv: "0.8" })).toBe(expected);
     }
   );
 
-  it("takes the worse of the health factor and the LTV", () => {
-    expect(band({ healthFactor: "2", ltv: "0.81", maxLtv: "0.8" })).toBe(
-      "danger"
-    );
-    expect(band({ healthFactor: "1.03", ltv: "0.4", maxLtv: "0.8" })).toBe(
-      "danger"
-    );
-    expect(band({ healthFactor: "1.3", ltv: "0.4", maxLtv: "0.8" })).toBe(
-      "caution"
-    );
-  });
-
-  it("reads a position at 92% LTV and health factor 1.03 as danger", () => {
-    expect(band({ healthFactor: "1.03", ltv: "0.92", maxLtv: "0.8" })).toBe(
-      "danger"
-    );
-  });
+  it.each([
+    // Zero-LTV collateral lowers max LTV and still protects the position.
+    ["1.79", "0.45", "0.4", "safe"],
+    ["2", "1.2", "0.8", "safe"],
+    ["1.3", "0.4", "0.8", "caution"],
+    ["1.05", "0.4", "0.8", "danger"],
+    ["1.03", "0.92", "0.8", "danger"],
+  ] as const)(
+    "lets a health factor of %s alone decide, at LTV %s against max LTV %s",
+    (healthFactor, ltv, maxLtv, expected) => {
+      expect(band({ healthFactor, ltv, maxLtv })).toBe(expected);
+    }
+  );
 
   it("has no band without debt", () => {
     expect(band({ ltv: "0", maxLtv: "0.8" })).toBeNull();

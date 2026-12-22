@@ -21,6 +21,8 @@ import {
   getBorrowPositionActionDescriptors,
   getBorrowPositionDetailsModel,
 } from "../../../../../src/features/borrow/market-position/model/details.ts";
+import { borrowPositionRow } from "../../../../../src/features/portfolio/model/position-row.ts";
+import { pendingActionsCount } from "../../../../../src/features/portfolio/model/positions-list.ts";
 import {
   type BorrowAccountSnapshotDto,
   type BorrowMarketDto,
@@ -454,6 +456,49 @@ describe("a pooled account holding collateral the API doesn't describe", () => {
     expect(result._tag === "Ready" && result.warnings).toEqual([
       "RiskUnavailable",
     ]);
+  });
+});
+
+describe("a pooled account past a max LTV its zero-LTV collateral lowers", () => {
+  // $10,000 of WETH (80% / 83%) and $10,000 of USDC (0% / 78%) behind $9,000.
+  const market = makeBorrowMarket({
+    collateralTokens: [
+      makeBorrowCollateralTokenDto({ liquidationThreshold: "0.83" }),
+    ],
+  });
+  const position = accountOf(
+    {
+      availableToBorrowUsd: "0.00",
+      currentLtv: "0.4500",
+      debtBalances: [debtOf("9000")],
+      healthFactor: "1.788888888888888888",
+      liquidationThreshold: "0.805",
+      maxLtv: "0.4",
+      supplyBalances: [
+        supplyOf({ balance: "5", balanceUsd: "10000.00" }),
+        supplyOf({
+          balance: "10000",
+          balanceUsd: "10000.00",
+          tokenAddress: usdcTokenAddress,
+          tokenSymbol: "USDC",
+        }),
+      ],
+      totalBorrowedUsd: "9000.00",
+      totalCollateralUsd: "20000.00",
+      totalSuppliedUsd: "20000.00",
+    },
+    market
+  ).items[0]!;
+
+  it("is safe at a health factor of 1.79", () => {
+    const model = getBorrowPositionDetailsModel({ locale: "en", position, t });
+
+    expect(model.riskBand).toBe("safe");
+    expect(model.riskAlert).toBeNull();
+    expect(
+      borrowPositionRow({ locale: "en", position, t }).status
+    ).toBeUndefined();
+    expect(pendingActionsCount([], [position])).toBe(0);
   });
 });
 

@@ -423,13 +423,15 @@ block and blocks only changes the protocol would reject; Risk Unavailable
 never blocks.
 
 **Risk Band**: How close a position with debt sits to liquidation: safe,
-caution (health factor below 1.5, or LTV within 90% of max LTV) or danger
-(health factor below 1.1, or LTV past max LTV). One band, the worse of the two
-figures, tones the LTV, its meter and the health factor alike: safe reads
-plain, caution as a warning, danger as danger; caution and danger raise an
-alert with Repay, and a status on the position's Manage row ("Close to
-liquidation", "High liquidation risk") that sorts it first and counts it in
-the Manage tab. It informs only; the Risk Gate decides.
+caution (health factor below 1.5) or danger (health factor below 1.1). The
+health factor alone decides; only a debt without one is judged by its LTV:
+caution from 90% of max LTV, danger past max LTV or at 100%. With a health
+factor, an LTV past max LTV means nothing more can be borrowed, which is the
+Risk Gate's to say. The one band tones the LTV, its meter and the health factor
+alike: safe reads plain, caution as a warning, danger as danger; caution and
+danger raise an alert with Repay, and a status on the position's Manage row
+("Close to liquidation", "High liquidation risk") that sorts it first and
+counts it in the Manage tab. It informs only; the Risk Gate decides.
 
 **Action Rejection Reason**: The API's own message when it refuses to create an
 action. Review shows it in place of generic failure copy.
