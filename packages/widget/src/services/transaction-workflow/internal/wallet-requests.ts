@@ -9,6 +9,7 @@ import { requireWalletOwner } from "../../wallet/wallet-owner-check.ts";
 import { WalletService } from "../../wallet/wallet-service.ts";
 import type {
   DirectTransactionLedger,
+  TransactionSignError,
   TransactionSignWalletOperationCause,
 } from "../transaction-workflow-model.ts";
 import type { HeldHashRegistration } from "./held-hash-registration.ts";
@@ -44,9 +45,13 @@ type WalletRequest = {
   readonly execution: symbol;
   /** The Executions waiting for the answer, or given it. */
   holders: number;
-  readonly outcome: Deferred.Deferred<WalletAnswer, WalletRequestFailure>;
+  readonly outcome: Deferred.Deferred<WalletAnswer, RequestFailure>;
 };
 
+/** Why a request got no answer, or could not be prepared. */
+type RequestFailure = TransactionSignError | WalletRequestFailure;
+
+/** Asks the wallet, under the Execution the request was opened with. */
 type Send = (
   execution: symbol
 ) => Effect.Effect<WalletAnswer, WalletRequestFailure>;
@@ -123,7 +128,7 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
   const receive = (
     requester: WalletRequester,
     request: WalletRequest,
-    outcome: Effect.Effect<WalletAnswer, WalletRequestFailure>
+    outcome: Effect.Effect<WalletAnswer, RequestFailure>
   ) =>
     outcome.pipe(
       Effect.onError(() =>
@@ -155,7 +160,35 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     );
   };
 
-  const open = (requester: WalletRequester, send: Send, restore: Restore) => {
+  /**
+   * The hash the Ledger holds for a Direct Transaction sent since the workflow
+   * read it. A confirmed approval proves nothing about the allowance now.
+   */
+  const findSent = ({
+    ledger,
+    source,
+  }: WalletRequester): WalletAnswer | null => {
+    if (source._tag !== "Direct") return null;
+    const { approval, id } = source.transaction;
+    const sent = Ref.getUnsafe(ledger).get(id);
+    return !sent || (sent._tag === "Confirmed" && approval)
+      ? null
+      : { broadcasted: true, signedTx: sent.hash };
+  };
+
+  /** The answer the transaction has or waits for; null when it has neither. */
+  const resume = (requester: WalletRequester, restore: Restore) => {
+    const request = find(requester);
+    if (request) return awaitOpen(requester, request, restore);
+    const sent = findSent(requester);
+    return sent && Effect.as(requester.record(sent), sent);
+  };
+
+  const open = (
+    requester: WalletRequester,
+    prepare: Effect.Effect<Send, TransactionSignError>,
+    restore: Restore
+  ) => {
     const execution = Ref.getUnsafe(requester.execution);
     const request: WalletRequest = {
       answer: null,
@@ -164,7 +197,11 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
       outcome: Deferred.makeUnsafe(),
     };
     add(requester, request);
-    return send(execution).pipe(
+    return prepare.pipe(
+      // Everyone may leave while it is prepared: then nobody asked.
+      Effect.flatMap((send) =>
+        request.holders === 0 ? Effect.interrupt : send(execution)
+      ),
       Effect.onExit((exit) =>
         Effect.suspend(() => {
           if (Exit.isSuccess(exit)) request.answer = exit.value;
@@ -182,29 +219,28 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
   // Each finds and holds a request in one step, so nothing opens a second one
   // in between, and an interruption never leaves one nobody was counted for.
   return {
-    /** Asks the wallet through `send`, unless it was already asked. */
+    /**
+     * Asks the wallet with what `prepare` makes, unless it was already asked.
+     * The request is held while it is prepared, so nobody else opens one.
+     */
     ask: (
       requester: WalletRequester,
-      send: Send
-    ): Effect.Effect<WalletAnswer, WalletRequestFailure> =>
-      Effect.uninterruptibleMask((restore) => {
-        const request = find(requester);
-        return request
-          ? awaitOpen(requester, request, restore)
-          : open(requester, send, restore);
-      }),
+      prepare: Effect.Effect<Send, TransactionSignError>
+    ): Effect.Effect<WalletAnswer, RequestFailure> =>
+      Effect.uninterruptibleMask(
+        (restore) =>
+          resume(requester, restore) ?? open(requester, prepare, restore)
+      ),
     /**
      * Joins the transaction's request, open or answered by sending it;
      * `None` when it has none.
      */
     join: (
       requester: WalletRequester
-    ): Effect.Effect<Option.Option<WalletAnswer>, WalletRequestFailure> =>
+    ): Effect.Effect<Option.Option<WalletAnswer>, RequestFailure> =>
       Effect.uninterruptibleMask((restore) => {
-        const request = find(requester);
-        return request
-          ? Effect.asSome(awaitOpen(requester, request, restore))
-          : Effect.succeedNone;
+        const answer = resume(requester, restore);
+        return answer ? Effect.asSome(answer) : Effect.succeedNone;
       }),
   } as const;
 });

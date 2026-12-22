@@ -792,6 +792,80 @@ describe("confidential transaction workflow", () => {
       }).pipe(Effect.scoped)
   );
 
+  describe("a wrap that is still being estimated", () => {
+    /** A Flow Session whose estimates wait, in order, until the test lets one go. */
+    const estimating = Effect.fn("test.estimating")(function* () {
+      const asked: Array<string> = [];
+      const estimates: Array<Deferred.Deferred<void>> = [];
+      const ledger = makeDirectTransactionLedger();
+      const kit = yield* makeTransactionWorkflowTestKit(
+        capabilities({
+          evmRpc: {
+            awaitOutcome: confirmOutcome,
+            broadcast: () => Effect.void,
+            prepare: () =>
+              Effect.suspend(() => {
+                const estimate = Deferred.makeUnsafe<void>();
+                estimates.push(estimate);
+                return Deferred.await(estimate);
+              }).pipe(Effect.as("unsigned-wrap")),
+          },
+          signTransaction: ({ txMeta }) =>
+            Effect.sync(() => asked.push(txMeta.txId)).pipe(
+              Effect.as(signedPayload)
+            ),
+        })
+      );
+      const services = yield* Layer.build(kit.layer);
+      const settle = Effect.repeat(Effect.yieldNow, { times: 40 });
+      return {
+        asked,
+        estimate: Effect.suspend(() => {
+          const next = estimates.shift();
+          return next ? Deferred.succeed(next, undefined) : Effect.void;
+        }).pipe(Effect.andThen(settle)),
+        start: Effect.gen(function* () {
+          const scope = yield* Scope.make();
+          const workflow = yield* TransactionWorkflowService.use(({ make }) =>
+            make(makeInput({ conversion: [wrap], ledger }))
+          ).pipe(Effect.provide(services), Scope.provide(scope));
+          yield* settle;
+          return { leave: Scope.close(scope, Exit.void), workflow } as const;
+        }),
+      } as const;
+    });
+
+    it.effect("is asked for once by two Executions that need it", () =>
+      Effect.gen(function* () {
+        const session = yield* estimating();
+        const first = yield* session.start;
+        const second = yield* session.start;
+        yield* session.estimate;
+        // The first wrap went out before a second estimate could answer.
+        yield* session.estimate;
+        for (const { workflow } of [first, second]) {
+          yield* awaitState(workflow, (state) => state._tag === "Completed");
+        }
+
+        expect(session.asked.filter((id) => id === wrap.id)).toHaveLength(1);
+      }).pipe(Effect.scoped)
+    );
+
+    it.effect("never reaches the wallet once everyone left", () =>
+      Effect.gen(function* () {
+        const session = yield* estimating();
+        yield* (yield* session.start).leave;
+        yield* session.estimate;
+        expect(session.asked).toEqual([]);
+
+        const { workflow } = yield* session.start;
+        yield* session.estimate;
+        yield* awaitState(workflow, (state) => state._tag === "Completed");
+        expect(session.asked).toEqual(["conversion-wrap", "deposit"]);
+      }).pipe(Effect.scoped)
+    );
+  });
+
   describe("a wrap prompt left open", () => {
     const wrapHash = TransactionHash.make("0xeeee");
 

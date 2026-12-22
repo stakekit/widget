@@ -1,4 +1,4 @@
-import { DateTime, Effect, Match, Option, Ref, Schema } from "effect";
+import { DateTime, Effect, Match, Option, Schema } from "effect";
 import { isAddress } from "viem";
 
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
@@ -24,6 +24,7 @@ import type {
 } from "../../wallet/wallet-transactions.ts";
 import {
   makeTransactionSignError,
+  type TransactionSignError,
   TransactionWorkflowInvariantError,
   type TransactionSignFailureReason,
 } from "../transaction-workflow-model.ts";
@@ -127,24 +128,6 @@ export const withSignedTransaction = (
     context,
     update: ({ source }) => ({ source, state: signedState(signed) }),
   });
-
-/**
- * The hash the Ledger holds for a Direct Transaction sent since the workflow
- * read it. A confirmed approval proves nothing about the allowance now.
- */
-const resumeDirectTransaction = Effect.fnUntraced(function* ({
-  ledger,
-  record,
-  source,
-}: WalletRequester) {
-  if (source._tag !== "Direct") return Option.none();
-  const { approval, id } = source.transaction;
-  const sent = (yield* Ref.get(ledger)).get(id);
-  if (!sent || (sent._tag === "Confirmed" && approval)) return Option.none();
-  const answer = { broadcasted: true, signedTx: sent.hash } as const;
-  yield* record(answer);
-  return Option.some(answer);
-});
 
 const operationOf = (
   source: TransactionWorkflowSource
@@ -263,16 +246,18 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     return {
       current,
       fail,
-      failWallet: (cause: WalletRequestFailure) =>
+      failWallet: (cause: TransactionSignError | WalletRequestFailure) =>
         Effect.flatMap(DateTime.now, (now) =>
           Effect.fail(
-            fail(
-              walletSignFailureReason(
-                cause,
-                operation,
-                isCurrentStepExpired(context, now)
-              )
-            )
+            cause._tag === "TransactionSignError"
+              ? cause
+              : fail(
+                  walletSignFailureReason(
+                    cause,
+                    operation,
+                    isCurrentStepExpired(context, now)
+                  )
+                )
           )
         ),
       requester: { ...requester, operation, source },
@@ -319,14 +304,9 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     function* (input: SigningInput) {
       const described = yield* describe(input);
       const { failWallet, requester } = described;
-      const answer = yield* resumeDirectTransaction(requester).pipe(
-        Effect.flatMap((resumed) =>
-          Option.isSome(resumed)
-            ? Effect.succeed(resumed)
-            : requests.join(requester)
-        ),
-        Effect.catch(failWallet)
-      );
+      const answer = yield* requests
+        .join(requester)
+        .pipe(Effect.catch(failWallet));
       if (Option.isNone(answer)) return Option.none();
       const signed = yield* signedBy(input.context, answer.value, described);
       return Option.some(signed);
@@ -340,7 +320,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
       const { current, fail, failWallet, requester } = described;
       const { workflowId } = current;
 
-      const send = yield* Match.value(current).pipe(
+      const prepare = Match.value(current).pipe(
         Match.tag("Direct", ({ domain, transaction }) => {
           const direct = transaction.source.transaction;
           const from = expectedOwner.address;
@@ -532,7 +512,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
       );
 
       const answer = yield* requests
-        .ask(requester, send)
+        .ask(requester, prepare)
         .pipe(Effect.catch(failWallet));
       return yield* signedBy(context, answer, described);
     }
