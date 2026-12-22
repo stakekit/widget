@@ -268,7 +268,11 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     ): Effect.Effect<void> =>
       runStage({
         active: { _tag: "Submitting", context },
-        operation: reconcileSubmission({ context, refused }),
+        operation: reconcileSubmission({
+          context,
+          expectedOwner: input.walletScope,
+          refused,
+        }),
         onFailure: (error) =>
           settleFailed({ _tag: "SubmissionFailed", context, error }),
         onSuccess: continueFrom,

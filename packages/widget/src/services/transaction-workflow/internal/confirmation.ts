@@ -24,6 +24,7 @@ import { requireCurrentWorkflow } from "./current.ts";
 import { recordDirectTransaction } from "./ledger.ts";
 import {
   confirmCurrentTransactionWorkflowTransaction,
+  describeBorrowActionMismatch,
   isTransactionWorkflowDoneStatus,
   reconcileBorrowTransactionWorkflowBatch,
   updateCurrentTransactionWorkflowTransaction,
@@ -206,6 +207,12 @@ export const makeConfirmCurrent = Effect.gen(function* () {
           .getAction(domain.action.id, { background: true })
           .pipe(
             Effect.mapError(unreadStatus),
+            Effect.tap((action) => {
+              const mismatch =
+                action &&
+                describeBorrowActionMismatch(action, input.walletScope);
+              return mismatch ? Effect.fail(fail(mismatch)) : Effect.void;
+            }),
             Effect.tap((action) =>
               action
                 ? Ref.update(latestContextRef, (latest) =>

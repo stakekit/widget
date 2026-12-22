@@ -1788,7 +1788,10 @@ describe("a Borrow step outside the workflow's wallet", () => {
     });
     const failed = yield* machine.states.pipe(
       Stream.filter(
-        ({ _tag }) => _tag === "SignFailed" || _tag === "AdvanceFailed"
+        ({ _tag }) =>
+          _tag === "SignFailed" ||
+          _tag === "AdvanceFailed" ||
+          _tag === "ConfirmationFailed"
       ),
       Stream.runHead,
       Effect.map(Option.getOrThrow)
@@ -1850,9 +1853,30 @@ describe("a Borrow step outside the workflow's wallet", () => {
       })
   );
 
-  it.effect(
-    "never reaches the wallet when it changed while an earlier one confirmed",
-    () =>
+  it.effect.each([
+    [
+      "a later step changed",
+      borrowAction({
+        status: "PROCESSING",
+        transactions: [
+          confirmedFirst,
+          borrowTransaction("borrow-2", { address: otherAddress }),
+        ],
+      }),
+    ],
+    [
+      "the finished action changed",
+      {
+        ...borrowAction({
+          status: "SUCCESS",
+          transactions: [confirmedFirst],
+        }),
+        address: otherAddress as never,
+      },
+    ],
+  ] as const)(
+    "never replaces the workflow's action while it confirms, when %s",
+    ([, polled]) =>
       Effect.gen(function* () {
         const { asked, execution } = yield* runToFailure({
           first: borrowAction({
@@ -1861,21 +1885,38 @@ describe("a Borrow step outside the workflow's wallet", () => {
               borrowTransaction("borrow-2"),
             ],
           }),
-          polled: borrowAction({
-            status: "PROCESSING",
-            transactions: [
-              confirmedFirst,
-              borrowTransaction("borrow-2", { address: otherAddress }),
-            ],
-          }),
+          polled,
         });
 
-        expect(execution).toMatchObject({
-          failure: { _tag: "Unsignable" },
-          retryable: false,
+        expect(execution.failure).toMatchObject({
+          _tag: "ConfirmationFailed",
+          outcome: "Unconfirmed",
         });
+        expect(execution.transactions.map(({ done }) => done)).toEqual([
+          false,
+          false,
+        ]);
         expect(asked).toEqual(["borrow-1"]);
       })
+  );
+
+  it.effect("never completes a step with an action of another account", () =>
+    Effect.gen(function* () {
+      const { execution } = yield* runToFailure({
+        first: borrowAction({ hasNextStep: true, totalSteps: 2 }),
+        polled: borrowAction({
+          hasNextStep: true,
+          totalSteps: 2,
+          transactions: [confirmedFirst],
+        }),
+        stepped: {
+          ...borrowAction({ currentStep: 2, status: "SUCCESS" }),
+          address: otherAddress as never,
+        },
+      });
+
+      expect(execution.failure).toEqual({ _tag: "AdvanceFailed" });
+    })
   );
 });
 

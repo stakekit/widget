@@ -162,6 +162,12 @@ export const makeAdvanceBatch = Effect.gen(function* () {
       workflowId,
     });
 
+    const mismatch = describeBorrowActionMismatch(
+      resolution.action,
+      expectedOwner
+    );
+    if (mismatch !== null) return yield* fail(mismatch);
+
     return yield* Match.value(resolution).pipe(
       Match.tag("Complete", ({ action }) =>
         Effect.succeed({
@@ -170,8 +176,6 @@ export const makeAdvanceBatch = Effect.gen(function* () {
         })
       ),
       Match.tag("NextBatch", ({ action }) => {
-        const mismatch = describeBorrowActionMismatch(action, expectedOwner);
-        if (mismatch !== null) return Effect.fail(fail(mismatch));
         const domain = { _tag: "Borrow" as const, action };
         const nextBatch = makeBorrowTransactionWorkflowBatch(action);
         const next = appendTransactionWorkflowBatch({
