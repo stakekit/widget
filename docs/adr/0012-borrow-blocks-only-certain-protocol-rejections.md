@@ -19,6 +19,16 @@ The Risk Gate is the only widget-side block:
   by 5%, absorbing display prices that differ from the protocol oracle.
   Overshoots inside the margin warn.
 
+A position's current LTV and health factor are always the API's. The widget
+calculates only projections, by applying the change to the API's figures. A
+change to collateral it can't value exactly warns at most. When it can't
+project a change that adds risk to a position already in caution or danger, it
+warns and doesn't block.
+
+A first borrow on an isolated market has no position to anchor an oracle price
+on. Its projection is display-priced, is labelled an estimate, and uses the 5%
+margin.
+
 Full repayment is not blocked when the scanned wallet balance falls short of
 the debt. The scan can be stale, and the API rechecks the live balance before
 it builds the action. When the API refuses an action, Review shows its

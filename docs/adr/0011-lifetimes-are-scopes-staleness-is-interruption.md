@@ -31,8 +31,14 @@ a component key, is allowed; it never decides whether work continues.
 
 One Transaction Flow component spans Review, Steps and Complete. Yield and
 Borrow share the rules for Flow Session ownership, Handoff, Execution,
-retry and Leave Confirmation. Each decides what it hands off, when its
-Transaction Workflow is complete and where to navigate.
+retry, Leave Confirmation and how a flow ends. Each decides what it hands
+off, when its Transaction Workflow is complete and which pages it starts
+from and finishes on.
+
+Leaving Steps with nothing sent returns to Review. Once a transaction was
+sent, no way out, Back included, reaches a Review that could send it again:
+the flow ends on the page it started from. Finishing removes the flow's
+Review and Steps from history.
 
 Review supplies the intake for a new Flow Session. Work that can produce a
 Handoff belongs to the active Review, not to the whole Transaction Flow or
