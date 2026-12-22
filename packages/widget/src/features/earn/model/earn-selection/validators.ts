@@ -17,8 +17,8 @@ export const matchesRequestedValidator = (
 
 /**
  * A requested validator wins over the default; when neither the catalog nor
- * the directory lookup (`requestedMatch`) has it, the selection stays empty so
- * the user picks one explicitly.
+ * the directory lookup (`requestedMatch`) has it as an Eligible Validator, the
+ * selection stays empty so the user picks one explicitly.
  */
 export const resolveValidators = ({
   complete,

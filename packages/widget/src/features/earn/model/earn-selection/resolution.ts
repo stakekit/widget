@@ -6,6 +6,7 @@ import type { YieldCategory } from "../../../../domain/earn/contract.ts";
 import type { EarnValidator } from "../../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import {
+  filterValidators,
   isDisplayOnlyYield,
   isYieldValidatorSelectionRequired,
   type ValidatorsConfig,
@@ -327,7 +328,12 @@ const validatorList = (
           ? AsyncResult.map(
               observed.validators.requested,
               (items) =>
-                items.find((validator) =>
+                filterValidators({
+                  network: read.network,
+                  validators: items,
+                  validatorsConfig: observed.validatorsConfig,
+                  yieldId: read.yieldId,
+                }).find((validator) =>
                   matchesRequestedValidator(validator, lookup)
                 ) ?? null
             )

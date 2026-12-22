@@ -188,6 +188,83 @@ describe("Earn initial validator", () => {
   });
 });
 
+describe("Earn link to a validator under a Validator Policy", () => {
+  const eligible = validator(
+    "0x1111111111111111111111111111111111111111",
+    "Eligible"
+  );
+  const excluded = validator(
+    "0x2222222222222222222222222222222222222222",
+    "Excluded"
+  );
+  /** The API lists both validators, and finds either by name or address. */
+  const directory = api({
+    directory: [eligible, excluded],
+    search: (query) =>
+      [eligible, excluded].filter(
+        ({ address, name }) =>
+          address === query || name?.toLowerCase() === query.toLowerCase()
+      ),
+  });
+  const policies: Readonly<Record<string, ValidatorsConfig>> = {
+    blocked: { [network]: { blocked: [excluded.address] } },
+    allowed: { [network]: { allowed: [eligible.address] } },
+    preferredOnly: {
+      [network]: { preferred: [eligible.address], preferredOnly: true },
+    },
+  };
+
+  for (const [policy, validatorsConfig] of Object.entries(policies)) {
+    for (const by of ["address", "name"] as const) {
+      it(`selects no validator for a link to one the ${policy} policy excludes, by ${by}`, () => {
+        const earn = earnOver({
+          requested: excluded[by] ?? "",
+          validatorsConfig,
+        });
+        earn.resolve(directory);
+        earn.change((intent) => setAmount(intent, "1"));
+        const { view } = earn.resolve(directory);
+
+        expect(listed(view)).toEqual([eligible.address]);
+        expect(chosen(view)).toEqual([]);
+        expect(view.loading.validators).toBe(false);
+        expect(shownEntry(view).cta).toMatchObject({
+          _tag: "Submit",
+          disabled: true,
+        });
+      });
+
+      it(`selects the validator a link names under the ${policy} policy, by ${by}`, () => {
+        const { view } = earnOver({
+          requested: eligible[by] ?? "",
+          validatorsConfig,
+        }).resolve(directory);
+
+        expect(chosen(view)).toEqual([eligible.address]);
+      });
+    }
+  }
+
+  it("finds an eligible validator that shares its name with an excluded one", () => {
+    const namesake = validator(
+      "0x3333333333333333333333333333333333333333",
+      "Excluded"
+    );
+    const { view } = earnOver({
+      requested: "excluded",
+      validatorsConfig: policies.blocked!,
+    }).resolve(
+      api({
+        directory: [eligible],
+        more: true,
+        search: () => [excluded, namesake],
+      })
+    );
+
+    expect(chosen(view)).toEqual([namesake.address]);
+  });
+});
+
 describe("Earn validators under a Validator Policy", () => {
   const apiPreferred = validator("api-preferred", "api-preferred", true);
   const others = Array.from({ length: 150 }, (_, index) =>
