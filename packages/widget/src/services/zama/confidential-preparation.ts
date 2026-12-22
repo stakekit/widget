@@ -35,9 +35,9 @@ export type ConfidentialPreparationApi = Readonly<{
     preparation: ConfidentialEncryptPreparation
   ) => Effect.Effect<ActionCommand, ConfidentialPreparationError>;
   /**
-   * Fails when a deposit's amount exceeds the hidden balance it spends. A
-   * balance already revealed is read from memory; revealing one otherwise
-   * may ask the wallet for a permit signature.
+   * Fails when a deposit's amount exceeds the hidden balance it spends, as the
+   * chain holds it now. The wallet is asked for a permit signature only when
+   * the owner has not signed one yet.
    */
   readonly checkConfidentialBalance: (
     preparation: ConfidentialEncryptPreparation

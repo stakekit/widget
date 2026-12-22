@@ -104,7 +104,9 @@ vi.mock("@zama-fhe/sdk", () => ({
   ZamaSDK: class {
     decryption;
     encrypt = sdk.encrypt;
+    #config;
     constructor(config: (typeof sdk.configs)[number]) {
+      this.#config = config;
       sdk.configs.push(config);
       this.decryption = {
         decryptPublicValues: sdk.decryptPublicValues,
@@ -112,7 +114,9 @@ vi.mock("@zama-fhe/sdk", () => ({
       };
     }
     createToken() {
-      return { balanceOf: sdk.balanceOf };
+      return {
+        balanceOf: (address: unknown) => sdk.balanceOf(address, this.#config),
+      };
     }
     terminate = sdk.terminate;
   },
@@ -158,6 +162,17 @@ const permit = {
   types: {
     UserDecryptRequestVerification: [{ name: "publicKey", type: "bytes" }],
   },
+};
+
+type SdkConfig = (typeof sdk.configs)[number];
+
+/** Signs a permit unless the SDK's storage holds one, as the SDK does. */
+const permitFor = async (
+  signer: SdkConfig["signer"],
+  storage: SdkConfig["storage"]
+) => {
+  if (await storage.get("permit")) return;
+  await storage.set("permit", await signer.signTypedData(permit));
 };
 
 const makeLayer = Effect.fn("makeZamaTestLayer")(function* (options: {
@@ -376,33 +391,48 @@ describe("ZamaService", () => {
     })
   );
 
-  it.effect(
-    "checks a deposit against its already revealed balance without asking the wallet",
-    () =>
+  it.effect.each([
+    { change: "fell", current: 4_999_999n, fits: false, revealed: 9_000_000n },
+    { change: "rose", current: 9_000_000n, fits: true, revealed: 4_999_999n },
+  ])(
+    "checks a deposit against the current balance when it $change since it was revealed, without another permit",
+    ({ current, fits, revealed }) =>
       Effect.gen(function* () {
-        const signPermit = vi.fn(() => Effect.die("unexpected permit"));
+        const signPermit = vi.fn(() =>
+          Effect.succeed(WalletSignature.make("0x5167"))
+        );
+        const balance = { now: revealed };
+        sdk.balanceOf.mockImplementation(
+          async (_owner: unknown, { signer, storage }: SdkConfig) => {
+            await permitFor(signer, storage);
+            return balance.now;
+          }
+        );
         const { layer } = yield* makeLayer({ signPermit });
         const preparation = depositPreparation("asset");
-        const token = preparation.balance?.token;
-        if (!token) return yield* Effect.die("Expected a spent balance");
+        const token = preparation.balance!.token;
 
-        const error = yield* Effect.gen(function* () {
-          const values = yield* RevealedBalances;
-          yield* values.addTokenBalance(
-            new ConfidentialTokenBalanceKey({ owner, token }),
-            4_000_000n
-          );
-          return yield* ZamaService.use((zama) =>
-            zama.checkConfidentialBalance(preparation)
-          );
-        }).pipe(Effect.provide(layer), Effect.flip);
+        const { checked, shown } = yield* Effect.gen(function* () {
+          const zama = yield* ZamaService;
+          yield* zama.revealTokenBalance({ chainId: 11155111, owner, token });
+          balance.now = current;
+          return {
+            checked: yield* Effect.exit(
+              zama.checkConfidentialBalance(preparation)
+            ),
+            shown: (yield* (yield* RevealedBalances).current).tokenBalances,
+          };
+        }).pipe(Effect.provide(layer));
 
-        expect(error).toMatchObject({
-          message: "Amount exceeds the confidential balance.",
-          retryable: false,
-        });
-        expect(sdk.balanceOf).not.toHaveBeenCalled();
-        expect(signPermit).not.toHaveBeenCalled();
+        expect(Exit.isSuccess(checked)).toBe(fits);
+        expect(
+          HashMap.getUnsafe(
+            shown,
+            new ConfidentialTokenBalanceKey({ owner, token })
+          )
+        ).toBe(current);
+        expect(signPermit).toHaveBeenCalledTimes(1);
+        sdk.balanceOf.mockReset();
       })
   );
 
@@ -596,12 +626,9 @@ describe("ZamaService", () => {
     "asks for one permit per account, and for another once the user comes back to it",
     () =>
       Effect.gen(function* () {
-        // As the SDK does: a permit in its storage is used again.
         sdk.decryptValues.mockImplementation(
-          async (_inputs: unknown, { signer, storage }) => {
-            if (!(await storage.get("permit"))) {
-              await storage.set("permit", await signer.signTypedData(permit));
-            }
+          async (_inputs: unknown, { signer, storage }: SdkConfig) => {
+            await permitFor(signer, storage);
             return { [permitHandle]: 42n };
           }
         );

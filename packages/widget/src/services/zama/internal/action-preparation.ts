@@ -1,7 +1,6 @@
-import { Effect, HashMap, Option } from "effect";
+import { Effect, Option } from "effect";
 import { isHex } from "viem";
 
-import { ConfidentialTokenBalanceKey } from "../../../domain/earn/confidential-balance.ts";
 import type { ConfidentialEncryptPreparation } from "../../../domain/earn/confidential-vault.ts";
 import {
   planConfidentialEncryption,
@@ -12,7 +11,6 @@ import {
   type ConfidentialPreparationApi,
   ConfidentialPreparationError,
 } from "../confidential-preparation.ts";
-import { RevealedBalances } from "../revealed-balances.ts";
 import {
   findUnwrapRequest,
   readUnwrapReceipt,
@@ -45,7 +43,6 @@ export const makeConfidentialPreparation = Effect.fn(
   readonly sdk: ZamaSdkAdapter;
 }) {
   const wallet = yield* WalletService;
-  const values = yield* RevealedBalances;
 
   /** A deposit the wallet could never reveal again is not prepared. */
   const requirePermitSigner = Effect.fn("ZamaService.requirePermitSigner")(
@@ -73,23 +70,14 @@ export const makeConfidentialPreparation = Effect.fn(
     Effect.fn("ZamaService.checkConfidentialBalance")(function* (preparation) {
       const { amount, balance: spent, command } = preparation;
       if (!spent) return;
-      const owner = command.address;
-      const revealed = HashMap.get(
-        (yield* values.current).tokenBalances,
-        new ConfidentialTokenBalanceKey({ owner, token: spent.token })
-      );
-      // Only revealing it asks the wallet for a permit.
-      const balance = Option.isSome(revealed)
-        ? revealed.value
-        : yield* requirePermitSigner(preparation).pipe(
-            Effect.andThen(
-              revealTokenBalance({
-                chainId: spent.chainId,
-                owner,
-                token: spent.token,
-              }).pipe(Effect.mapError(retryableFailure))
-            )
-          );
+      yield* requirePermitSigner(preparation);
+      // The balance may have changed since it was revealed. The SDK keeps the
+      // owner's permit, so reading it again asks the wallet for nothing.
+      const balance = yield* revealTokenBalance({
+        chainId: spent.chainId,
+        owner: command.address,
+        token: spent.token,
+      }).pipe(Effect.mapError(retryableFailure));
       if (balance < amount) {
         return yield* unpreparable("Amount exceeds the confidential balance.", {
           amount,
