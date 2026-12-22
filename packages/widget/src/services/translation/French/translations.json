@@ -1224,7 +1224,8 @@
     "unchecked_title_other": "Nous n'avons pas pu vérifier {{count}} rendements",
     "unchecked_body": "Si vous y avez une position, elle n'est pas affichée.",
     "unchecked_more_one": "{{count}} autre",
-    "unchecked_more_other": "{{count}} autres"
+    "unchecked_more_other": "{{count}} autres",
+    "market_closed": "Ce marché est fermé"
   },
   "yield_types": {
     "native_staking": {

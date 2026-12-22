@@ -56,6 +56,7 @@ import {
   yieldCampaignView,
 } from "../../campaigns/index.ts";
 import type { WalletShare } from "../../wallet/index.ts";
+import type { BorrowListItem } from "../model/positions-list.ts";
 import {
   toWalletConnection,
   type WalletConnection,
@@ -110,7 +111,8 @@ type QueryResults = BorrowPositionsResults &
 
 /** A positions view's borrow positions, while Borrow is on for the wallet. */
 type BorrowSource = Readonly<{
-  positions: Presentable<BorrowPositions["items"], unknown>;
+  /** Its positions, then its balances in closed markets. */
+  positions: Presentable<ReadonlyArray<BorrowListItem>, unknown>;
   totals: Presentable<BorrowPositions["totals"], unknown>;
 }>;
 
@@ -223,7 +225,13 @@ export const positionsSources = ({
         ? null
         : {
             positions: toPresentable(
-              AsyncResult.map(borrowPositions, ({ items }) => items)
+              AsyncResult.map(
+                borrowPositions,
+                ({ closedMarketBalances, items }) => [
+                  ...items,
+                  ...closedMarketBalances,
+                ]
+              )
             ),
             totals: toPresentable(
               AsyncResult.map(borrowPositions, ({ totals }) => totals)
