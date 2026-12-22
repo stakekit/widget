@@ -36,7 +36,7 @@ const completed = executionFixture(
   workflowInputOf({
     flow,
     source: { _tag: "Action", action: previewedAction() },
-    validators: [],
+    subject,
     ledger: makeDirectTransactionLedger(),
     owner,
   }),

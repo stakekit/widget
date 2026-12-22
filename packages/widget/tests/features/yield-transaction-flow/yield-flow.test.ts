@@ -177,7 +177,7 @@ const workflowState = (
     workflowInputOf({
       flow: intake,
       source: { _tag: "Action", action: executed },
-      validators: [],
+      subject,
       ledger: makeDirectTransactionLedger(),
       owner,
     }),

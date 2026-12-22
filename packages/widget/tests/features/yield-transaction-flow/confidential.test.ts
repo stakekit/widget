@@ -182,7 +182,13 @@ const openFlow = Effect.fn("openFlow")(function* (
       executions
         .run(
           "execution",
-          workflowInputOf({ flow, source, validators: [], ledger, owner })
+          workflowInputOf({
+            flow,
+            source,
+            subject: { yieldDto: vault, validators: [] },
+            ledger,
+            owner,
+          })
         )
         .pipe(
           Stream.filter(reached),
@@ -391,7 +397,7 @@ describe("confidential vault Confirm", () => {
             const input = workflowInputOf({
               flow,
               source,
-              validators: [],
+              subject: { yieldDto: vault, validators: [] },
               ledger: makeDirectTransactionLedger(),
               owner,
             });

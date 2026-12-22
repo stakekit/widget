@@ -577,6 +577,13 @@ The usual cause is a `<yield-widget>` that React rendered on the server: see
 [Quick start](#quick-start) for rendering it on the client or assigning
 `config` through a ref.
 
+`txMeta.providersDetails` in `sendTransaction` names who runs the action again,
+as in `0.0.x`. A yield without validators, such as a vault, sends its own
+provider instead of an empty list; a validator without a name is sent with its
+address as `name` instead of being left out; and `rewardType` is set (`"apr"`,
+`"apy"`). If your signing screen shows this list, expect an entry for every
+yield.
+
 A wallet connected on a network your project doesn't enable now stays visible.
 The header shows its account and an "Unsupported network" control that opens
 the network picker, with Disconnect where the user can disconnect from the
