@@ -708,6 +708,132 @@ describe("Earn selection", () => {
         });
       });
 
+      describe("a deep link the wallet's Network doesn't offer", () => {
+        // ETH leads by value, but its only yield needs identity verification.
+        const gatedEth = yieldApiYieldFixture({
+          mechanics: {
+            ...yieldApiYieldDtoFixture().mechanics,
+            requirements: { kycRequired: true },
+          },
+        });
+        const other = yieldApiYieldFixture({
+          id: "ethereum-usdc-other",
+          token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+        });
+        const dai = yieldApiYieldFixture({
+          id: "ethereum-dai-lending",
+          token: {
+            ...yieldApiYieldDtoFixture().token,
+            address: "0x6b175474e89094c44da98b954eedeac495271d0f",
+            symbol: "DAI",
+          },
+        });
+        const everywhere = [gatedEth, other, dai];
+        const onNetwork = [gatedEth, other];
+        const offering = (yields: ReadonlyArray<EarnYield>) => ({
+          ...rich,
+          catalog: catalogOf(yields),
+          yields,
+        });
+        const linked = (query: string) => {
+          const earn = earnReads({
+            href: deepLink(`network=ethereum&${query}`),
+            wallet: disconnectedNormalizedWalletState,
+          });
+          const { view } = earn.resolve(offering(everywhere));
+          expect(selected(view)).toEqual({ token: "DAI", yieldId: dai.id });
+          earn.connect(connectedWallet());
+          return earn;
+        };
+        const links = [
+          { name: "yield", query: `yieldId=${dai.id}` },
+          { name: "token", query: `token=ethereum-${dai.token.address}` },
+        ];
+
+        it.each(links)(
+          "drops its $name, so the default moves to a yield in reach",
+          ({ query }) => {
+            const { view } = linked(query).resolve(offering(onNetwork));
+            expect(selected(view)).toEqual({
+              token: "USDC",
+              yieldId: other.id,
+            });
+          }
+        );
+
+        it.each(links)(
+          "keeps its $name while the catalog loads or fails",
+          ({ query }) => {
+            const earn = linked(query);
+            const { catalog } = offering(onNetwork);
+            const previous = Option.some(AsyncResult.success(catalog));
+            for (const read of [
+              loading<never>(),
+              AsyncResult.success(catalog, { waiting: true }),
+              AsyncResult.fail(unreachable("earn-token-catalog")),
+              AsyncResult.failWithPrevious(unreachable("earn-token-catalog"), {
+                previous,
+              }),
+            ]) {
+              earn.resolve({ ...offering(onNetwork), catalog: read });
+            }
+
+            const { view } = earn.resolve(offering(everywhere));
+            expect(selected(view)).toEqual({ token: "DAI", yieldId: dai.id });
+          }
+        );
+
+        it("keeps a token it names along with a yield that is gone", () => {
+          const earn = linked(
+            `token=ethereum-${usdcAddress}&yieldId=${dai.id}`
+          );
+          const { view } = earn.resolve(offering(onNetwork));
+          expect(view.selection.token?.token.symbol).toBe("USDC");
+          earn.remount();
+          expect(
+            earn.resolve(offering(everywhere)).view.selection.token?.token
+              .symbol
+          ).toBe("USDC");
+        });
+
+        it("drops a yield only once every Yield Category settled without it", () => {
+          const earn = earnReads({
+            host: {
+              layout: "dashboard",
+              yieldCategoryOrder: ["defi", "stake", "rwa"],
+            },
+            href: deepLink(`yieldId=${dai.id}`),
+            wallet: disconnectedNormalizedWalletState,
+          });
+          const grouped = (
+            rwa: NonNullable<
+              NonNullable<FakeEarnApi["categoryCatalogs"]>["rwa"]
+            >
+          ) => ({
+            ...rich,
+            categoryCatalogs: {
+              defi: catalogOf([other]),
+              stake: catalogOf([gatedEth]),
+              rwa,
+            },
+            yields: everywhere,
+          });
+          earn.resolve(grouped(catalogOf([dai])));
+          earn.connect(connectedWallet());
+          earn.resolve(
+            grouped(AsyncResult.fail(unreachable("earn-token-catalog")))
+          );
+          expect(
+            earn.resolve(grouped(catalogOf([dai]))).view.selection.yield?.id
+          ).toBe(dai.id);
+
+          earn.resolve(grouped([]));
+          expect(
+            earn.resolve(grouped(catalogOf([dai]))).view.selection.yield?.id
+          ).toBe(other.id);
+        });
+      });
+
       it("starts over from one wallet to another", () => {
         const earn = earnReads({ href: linkToUsdc });
         earn.resolve(rich);

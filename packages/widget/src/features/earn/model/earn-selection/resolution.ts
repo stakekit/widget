@@ -22,6 +22,7 @@ import type {
   InputValidationError,
   ResponseDecodeError,
 } from "../../../../services/api/resource-sources.ts";
+import type { InitParams } from "../../../../services/config/init-params.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
 import {
   listedValidators,
@@ -285,6 +286,46 @@ const catalogChoice = (
   );
 };
 
+type SettlingCatalog = Readonly<{
+  result: EarnResourceResult<ReadonlyArray<CatalogToken>>;
+  offers: EarnResourceResult<unknown>;
+}>;
+
+/** A link's validator belongs to the yield it names, so it goes with it. */
+const withoutSeededYield = (seed: InitParams): InitParams | null =>
+  seed.token ? { ...seed, yieldId: null, validator: null } : null;
+
+/**
+ * What the settled catalogs offer of the token and yield the seed names. A
+ * loading or failed one leaves the seed whole.
+ */
+const offeredSeed = (
+  seed: InitParams | null,
+  catalogs: ReadonlyArray<SettlingCatalog>
+): InitParams | null => {
+  if (!seed?.token && !seed?.yieldId) return seed;
+  const tokens = catalogs.flatMap(({ result }) =>
+    Option.getOrElse(
+      AsyncResult.value(result),
+      (): ReadonlyArray<CatalogToken> => []
+    )
+  );
+  const left = (named: InitParams) =>
+    choiceListing(
+      !!findInitToken(named, tokens, "ranked"),
+      catalogs.flatMap(({ result, offers }) =>
+        !named.yieldId || isDisplayOnlyYield(named.yieldId)
+          ? [result, offers]
+          : [result]
+      )
+    ) === "left";
+  const offered =
+    seed.yieldId && left({ ...seed, token: null })
+      ? withoutSeededYield(seed)
+      : seed;
+  return offered && !offered.yieldId && left(offered) ? null : offered;
+};
+
 /** Start the directory without settling selection before offers and ranking. */
 const initialTokenYieldsRead = (
   entry: EarnEntry,
@@ -462,6 +503,29 @@ export type EarnSelectionInputs = Readonly<{
   values: EarnEntryValues;
 }>;
 
+/** What a stage resolves from, once earlier ones dropped what is gone. */
+type Remaining = Pick<EarnSelectionInputs, "entry" | "values">;
+
+/** Until the seed is spent, the only requested validator is its own. */
+const withOfferedSeed = (
+  { entry, values }: Remaining,
+  catalogs: ReadonlyArray<SettlingCatalog>
+): Remaining => {
+  const seed = offeredSeed(entry.initParams, catalogs);
+  return seed === entry.initParams
+    ? { entry, values }
+    : {
+        entry: { ...entry, initParams: seed },
+        values: {
+          ...values,
+          entered: {
+            ...values.entered,
+            requestedValidator: seed?.validator ?? null,
+          },
+        },
+      };
+};
+
 /** The first stage, which the Dashboard's category tabs share with the page. */
 const resolveCategoryStage = (
   { entry, observed, values }: EarnSelectionInputs,
@@ -478,9 +542,9 @@ const resolveCategoryStage = (
       }
     : { _tag: "disabled" };
   const initial = { network, positions: observed.positions };
-  const own = observed.categoryCatalogs.find(
-    (catalog) => catalog.category === values.chosen?.category
-  );
+  const catalogOf = (category: YieldCategory | null | undefined) =>
+    observed.categoryCatalogs.find((catalog) => catalog.category === category);
+  const own = catalogOf(values.chosen?.category);
   // Flat, the token catalog decides, which this stage asks for.
   const choice = entry.categoryGrouping
     ? catalogChoice(
@@ -489,12 +553,21 @@ const resolveCategoryStage = (
         own?.offers ?? loading()
       )
     : null;
+  const offered = entry.categoryGrouping
+    ? withOfferedSeed(
+        { entry, values },
+        entry.categoryOrder.map(
+          (listed) =>
+            catalogOf(listed) ?? { result: loading(), offers: loading() }
+        )
+      )
+    : { entry, values };
   const resolve = (
     observations: Partial<EarnViewObservations>,
-    from: EarnEntryValues = values
+    from: Remaining
   ) =>
     resolveEarnView({
-      entry,
+      ...from,
       observations: {
         category,
         choice,
@@ -507,9 +580,15 @@ const resolveCategoryStage = (
         ...observations,
       },
       shownDirectory,
-      values: from,
     });
-  return { choice, initial, network, resolve, view: resolve({}) };
+  return {
+    choice,
+    initial,
+    network,
+    offered,
+    resolve,
+    view: resolve({}, offered),
+  };
 };
 
 /** The Yield Categories with something to earn, and the one selected. */
@@ -535,6 +614,7 @@ export const evaluateSelection = (
     choice: categoryChoice,
     initial,
     network,
+    offered: categoryOffered,
     resolve,
     view: categoryView,
   } = resolveCategoryStage(inputs, shownDirectory);
@@ -559,15 +639,21 @@ export const evaluateSelection = (
             observed.tokenOffers
           ),
     };
-    const view = resolve(tokens);
+    const offered = entry.categoryGrouping
+      ? categoryOffered
+      : withOfferedSeed(inputs, [
+          { result: observed.tokenCatalog, offers: observed.tokenOffers },
+        ]);
+    const view = resolve(tokens, offered);
     const selected = view.selection.token;
     const prefetch =
       !selected && view.loading.tokens
-        ? initialTokenYieldsRead(entry, observed)
+        ? initialTokenYieldsRead(offered.entry, observed)
         : undefined;
     const read = selected && tokenYieldsRead(selected);
     return {
       view,
+      offered,
       tokens,
       directory: read ?? prefetch,
       previousDirectory: read
@@ -586,21 +672,36 @@ export const evaluateSelection = (
             widerYieldCatalog: directory,
           }
         : { yieldCatalog: directory };
-    const { tokens } = selected;
-    const view = resolve({ ...tokens, ...yields });
-    // Once this view finds the choice gone, no later one may take it up again:
-    // another token's directory says nothing about it. The category stays, as
-    // the tokens here are its own.
-    const remaining: EarnEntryValues = view.choiceLeft
+    const { offered, tokens } = selected;
+    const view = resolve({ ...tokens, ...yields }, offered);
+    const shownToken = view.selection.token;
+    const seed = offered.entry.initParams;
+    const seededYieldLeft =
+      !!seed?.yieldId &&
+      !!shownToken?.availableYields.includes(seed.yieldId) &&
+      choiceListing(
+        view.resources.yields.items.some(({ id }) => id === seed.yieldId),
+        [directory]
+      ) === "left";
+    const dropped = view.choiceLeft || seededYieldLeft;
+    // Once the directory lacks the choice or the seeded yield, no later view may
+    // take it up again: another token's directory says nothing about it. The
+    // token stays unless a default in reach replaces it.
+    const remaining: Remaining = dropped
       ? {
-          ...nothingChosen,
-          chosen: {
-            category: view.selection.category,
-            tokenKey: null,
-            yieldId: null,
+          entry: seededYieldLeft
+            ? { ...entry, initParams: withoutSeededYield(seed) }
+            : offered.entry,
+          values: {
+            ...nothingChosen,
+            chosen: {
+              category: view.selection.category,
+              tokenKey: shownToken && tokenString(shownToken.token),
+              yieldId: null,
+            },
           },
         }
-      : values;
+      : offered;
     const resolveNext = (
       observations: Partial<EarnViewObservations>
     ): EarnSelectionView => ({
@@ -608,8 +709,8 @@ export const evaluateSelection = (
       choiceLeft: view.choiceLeft,
     });
     const reachable = reachableDefaultRead({
-      chosen: remaining.chosen,
-      entry,
+      chosen: dropped ? null : remaining.values.chosen,
+      entry: remaining.entry,
       directory,
       positions: initial.positions,
       view,
@@ -670,7 +771,7 @@ export const evaluateSelection = (
       view,
       inputs,
       validators,
-      entered: source.remaining.entered,
+      entered: source.remaining.values.entered,
       resolveNext: source.resolveNext,
     };
   });
@@ -722,6 +823,12 @@ export const evaluateSelection = (
       return selectedValidators === null && requestedValidator !== null
         ? listed()?.lookup
         : null;
+    },
+    /** The seed as far as the Earn Catalog offers it. */
+    get seed() {
+      const { entry } =
+        catalog()?.remaining ?? token()?.offered ?? categoryOffered;
+      return entry.initParams;
     },
     get view() {
       return finalView();

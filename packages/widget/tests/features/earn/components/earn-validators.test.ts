@@ -17,6 +17,10 @@ import {
 import type { EarnSelectionView } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
 import {
+  disconnectedNormalizedWalletState,
+  type NormalizedWalletState,
+} from "../../../../src/services/wallet/wallet-state.ts";
+import {
   yieldApiValidatorFixture,
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
@@ -24,16 +28,19 @@ import {
 import {
   catalogOf,
   earnReads,
+  type FakeEarnApi,
   type FakeValidators,
   shownEntry,
 } from "../../../support/earn-reads.ts";
 import { unreachable } from "../../../support/queries.ts";
+import { connectedWallet } from "../../../support/wallet.ts";
 
+const validatorYieldMechanics = {
+  ...yieldApiYieldDtoFixture().mechanics,
+  requiresValidatorSelection: true,
+};
 const validatorYield: EarnYield = yieldApiYieldFixture({
-  mechanics: {
-    ...yieldApiYieldDtoFixture().mechanics,
-    requiresValidatorSelection: true,
-  },
+  mechanics: validatorYieldMechanics,
 });
 const { network } = validatorYield.token;
 
@@ -50,11 +57,14 @@ type ValidatorsConfig = NonNullable<HostInput["validatorsConfig"]>;
 const earnOver = ({
   validatorsConfig,
   requested,
+  wallet = connectedWallet(),
 }: {
   readonly validatorsConfig?: ValidatorsConfig;
   readonly requested?: string;
+  readonly wallet?: NormalizedWalletState;
 } = {}) =>
   earnReads({
+    wallet,
     host: validatorsConfig ? { validatorsConfig } : {},
     href: `https://host.test/?tab=earn&network=ethereum&yieldId=${validatorYield.id}${
       requested ? `&validator=${requested}` : ""
@@ -244,6 +254,68 @@ describe("Earn link to a validator under a Validator Policy", () => {
       });
     }
   }
+
+  describe("opened before a wallet connects", () => {
+    const connected = (requested: EarnValidator, on: FakeEarnApi) => {
+      const earn = earnOver({
+        requested: requested.address,
+        validatorsConfig: policies.blocked!,
+        wallet: disconnectedNormalizedWalletState,
+      });
+      earn.resolve(directory);
+      earn.connect({
+        ...disconnectedNormalizedWalletState,
+        status: "connecting",
+      });
+      earn.resolve(directory);
+      earn.connect(connectedWallet());
+      return earn.resolve(on).view;
+    };
+
+    it("still selects no validator the policy excludes once one does", () => {
+      const view = connected(excluded, directory);
+      expect(view.selection.yield?.id).toBe(validatorYield.id);
+      expect(listed(view)).toEqual([eligible.address]);
+      expect(chosen(view)).toEqual([]);
+    });
+
+    it("still selects the validator the link names once one does", () => {
+      const second = validator(
+        "0x4444444444444444444444444444444444444444",
+        "Second"
+      );
+      const both = {
+        ...directory,
+        validators: { directory: [eligible, second] },
+      };
+      expect(chosen(connected(second, both))).toEqual([second.address]);
+    });
+
+    const fallback = yieldApiYieldFixture({
+      id: "ethereum-eth-fallback",
+      mechanics: validatorYieldMechanics,
+    });
+    it.each([
+      {
+        name: "catalog",
+        on: { catalog: catalogOf([fallback]), yields: [fallback] },
+      },
+      {
+        name: "directory",
+        on: {
+          catalog: catalogOf([validatorYield, fallback]),
+          yields: [fallback],
+        },
+      },
+    ])(
+      "starts another yield on its own first validator once the $name lacks the linked one",
+      ({ on }) => {
+        const view = connected(excluded, { ...directory, ...on });
+        expect(view.selection.yield?.id).toBe(fallback.id);
+        expect(chosen(view)).toEqual([eligible.address]);
+      }
+    );
+  });
 
   it("finds an eligible validator that shares its name with an excluded one", () => {
     const namesake = validator(
