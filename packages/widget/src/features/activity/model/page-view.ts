@@ -51,7 +51,10 @@ type ActivityPagePagination =
 
 type ActivityPageReadyView = {
   readonly actions: Array<ActivityActionItem>;
-  /** Borrow's actions or their count failed to load: never an empty state. */
+  /**
+   * The filter lists Borrow actions, and they or their count failed to load:
+   * never an empty state.
+   */
   readonly borrowUnavailable: boolean;
   readonly filterOptions: Array<ActivityFilterOption>;
   readonly pagination: ActivityPagePagination;
@@ -249,9 +252,12 @@ export const projectActivityPageView = <E, F>({
     filterOptions,
     selectedFilter,
   });
+  // Other reads the All feed but lists only Yield actions of it.
+  const listsBorrow = selectedFilter === "all" || selectedFilter === "borrow";
   const borrowUnavailable =
-    history.value.items.some((batch) => batch.borrowUnavailable) ||
-    filterOptions.some(({ count }) => count === null);
+    listsBorrow &&
+    (history.value.items.some((batch) => batch.borrowUnavailable) ||
+      filterOptions.some(({ count }) => count === null));
   const refreshFailed = Option.isSome(history.refreshFailure);
   // Other loads the All feed's pages on its own until it has all its actions.
   const refreshing =
