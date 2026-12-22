@@ -67,7 +67,8 @@ type ExternalRequestsApi = {
   ) => Stream.Stream<ExternalRequestsSnapshot | null>;
   /**
    * Waits for Yield's receipt of the request's outcome, reporting the host's
-   * progress meanwhile. Interrupts itself without a connected wallet.
+   * progress meanwhile, or by reading Yield alone while the host tracks no
+   * requests. Interrupts itself without a connected wallet.
    */
   readonly awaitOutcome: (
     txId: TransactionId,
@@ -129,6 +130,24 @@ const makeExternalRequests = Effect.gen(function* () {
     Stream.orDie
   );
 
+  // On a hidden page only a wake reads again: the page showing, or a command.
+  const wakeWithin = (interval: Duration.Duration) =>
+    Queue.take(wake).pipe(
+      Effect.timeoutOption(interval),
+      Effect.filterOrElse(
+        (woken) => Option.isSome(woken) || visibility.get(),
+        () => Effect.asSome(Queue.take(wake))
+      )
+    );
+  /** How long until the next read: sooner at the start of a wait. */
+  const readInterval = Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const until = yield* Ref.get(waitingUntil);
+    return until !== null && DateTime.isLessThan(now, until)
+      ? waitingInterval
+      : idleInterval;
+  });
+
   /** Reads one observer's requests from nothing, for as long as it is current. */
   const poll = (observer: Observer): Stream.Stream<Reading> => {
     const { owner, host } = observer;
@@ -145,22 +164,12 @@ const makeExternalRequests = Effect.gen(function* () {
     let previous = empty;
     let delay: Duration.Duration | null = null;
     let emptyReads = 0;
-    // On a hidden page only a wake reads again: the page showing, or a command.
-    const wakeWithin = (interval: Duration.Duration) =>
-      Queue.take(wake).pipe(
-        Effect.timeoutOption(interval),
-        Effect.filterOrElse(
-          (woken) => Option.isSome(woken) || visibility.get(),
-          () => Effect.asSome(Queue.take(wake))
-        )
-      );
     const read = Effect.gen(function* () {
       const woken = delay === null ? Option.none() : yield* wakeWithin(delay);
       const forced = Option.isSome(woken);
       const now = yield* DateTime.now;
-      const until = yield* Ref.get(waitingUntil);
-      const waiting = until !== null && DateTime.isLessThan(now, until);
-      const interval = waiting ? waitingInterval : idleInterval;
+      const interval = yield* readInterval;
+      const waiting = interval === waitingInterval;
       // A wake starts the pace over, and a failed read backs off from there.
       if (forced) delay = null;
       if (forced || waiting) emptyReads = 0;
@@ -270,9 +279,34 @@ const makeExternalRequests = Effect.gen(function* () {
     )
       return yield* Effect.interrupt;
     const owner = walletScopeOwnerKey(initial.value.connection);
-    const receiptAfter = Effect.fnUntraced(function* (reading: Reading | null) {
+    /** Yield's receipt, once it says how the request ended. */
+    const readReceipt = operations
+      .getTransactionStatus({ transactionId: txId }, { background: true })
+      .pipe(
+        Effect.option,
+        Effect.map(
+          Option.filter(
+            ({ external }) =>
+              external?.id === externalId && external._tag !== "Pending"
+          )
+        )
+      );
+    // No host wallet tells of its requests here: another device, or the host
+    // itself, reports the outcome to Yield.
+    const unobserved = Stream.concat(
+      Stream.fromEffect(
+        onProgress({ approved: false }).pipe(Effect.andThen(readReceipt))
+      ),
+      Stream.fromEffectRepeat(
+        readInterval.pipe(
+          Effect.flatMap(wakeWithin),
+          Effect.andThen(readReceipt)
+        )
+      )
+    );
+    const receiptAfter = Effect.fnUntraced(function* (reading: Reading) {
       const origin = yield* current;
-      const snapshot = reading?.snapshot;
+      const { snapshot } = reading;
       if (
         !snapshot ||
         !sameWalletScopeOwner(owner, reading.observer.owner) ||
@@ -296,20 +330,14 @@ const makeExternalRequests = Effect.gen(function* () {
       }
       // The host may have reported directly. An absent discovery row isn't
       // proof of an outcome; only Yield's receipt for this request is.
-      const receipt = yield* operations
-        .getTransactionStatus({ transactionId: txId }, { background: true })
-        .pipe(Effect.option);
+      const receipt = yield* readReceipt;
       const latest = yield* current;
-      if (!sameObserver(origin, latest))
-        return Option.none<ActionTransactionReceipt>();
-      return Option.filter(
-        receipt,
-        ({ external }) =>
-          external?.id === externalId && external._tag !== "Pending"
-      );
+      return sameObserver(origin, latest) ? receipt : Option.none();
     });
     const wait = SubscriptionRef.changes(readings).pipe(
-      Stream.switchMap((reading) => Stream.fromEffect(receiptAfter(reading))),
+      Stream.switchMap((reading) =>
+        reading === null ? unobserved : Stream.fromEffect(receiptAfter(reading))
+      ),
       Stream.filter(Option.isSome),
       Stream.map((receipt) => receipt.value),
       Stream.runHead,
