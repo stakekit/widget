@@ -111,8 +111,8 @@ const wagmiPlatform = (
     Effect.succeed(observeCore(controller.wagmiConfig)),
 });
 
-/** The mounted Wallet Runtime with `make`'s wallet connected. */
-const connected = Effect.fn("connectedSignerWallet")(function* (
+/** The mounted Wallet Runtime offering `make`'s wallet. */
+const mounted = Effect.fn("mountedSignerWallet")(function* (
   make: wallets.MakeSignerWallet
 ) {
   yield* wallets.stubPage;
@@ -134,6 +134,22 @@ const connected = Effect.fn("connectedSignerWallet")(function* (
   const service = yield* WalletService.pipe(Effect.provide(context));
   const connector = config?.connectors[0];
   if (!config || !connector) return yield* Effect.die("No connector was built");
+
+  return {
+    ...wallet,
+    config,
+    connector: connector as Connector,
+    instance,
+    service,
+  };
+});
+
+/** The mounted Wallet Runtime with `make`'s wallet connected. */
+const connected = Effect.fn("connectedSignerWallet")(function* (
+  make: wallets.MakeSignerWallet
+) {
+  const { config, instance, service, ...wallet } = yield* mounted(make);
+  const { connector } = wallet;
 
   const connection = (
     matches: (connection: WalletState["connection"]) => boolean
@@ -158,7 +174,6 @@ const connected = Effect.fn("connectedSignerWallet")(function* (
     ...wallet,
     address,
     connection,
-    connector: connector as Connector,
     reconnect: connect,
     /** Ends the Widget Instance. */
     unmount: Scope.close(instance, Exit.void),
@@ -179,6 +194,10 @@ type ContractRow = Readonly<{
   wallet: Parameters<typeof connected>[0];
   /** How the wallet itself words a decline, by where that was read. */
   declines: Readonly<Record<string, unknown>>;
+  /** How it ends a connect the user declined or dismissed. */
+  connectDeclines?: Readonly<Record<string, unknown>>;
+  /** Its failures worded much like a decline. */
+  failures?: Readonly<Record<string, unknown>>;
   /** Why the wallet reports no account change. */
   noAccountChange?: string;
   /** Why the wallet reports no disconnect. */
@@ -187,7 +206,25 @@ type ContractRow = Readonly<{
   noRelease?: string;
 }>;
 
+/** What wallets send for a decline without the code that names one. */
+const wordedDeclines = {
+  "only the words `User rejected`": {
+    code: -32_000,
+    message: "User rejected the request",
+  },
+  "only the words `User denied`": new Error(
+    "User denied transaction signature."
+  ),
+  "only the words `User rejects`": new Error("User rejects the request"),
+  "only the words `Request rejected`": new Error("Request rejected"),
+};
+
 const walletConnectDeclines = {
+  ...wordedDeclines,
+  "WalletConnect's refused methods": {
+    code: 5002,
+    message: "User rejected methods.",
+  },
   "WalletConnect's rejection": { code: 5000, message: "User rejected." },
   "the EIP-1193 rejection": { code: 4001, message: "User rejected" },
 };
@@ -197,12 +234,25 @@ const rows: Readonly<Record<string, ContractRow>> = {
     wallet: wallets.evmExtension,
     declines: {
       "EIP-1193": { code: 4001, message: "User denied transaction signature." },
+      ...wordedDeclines,
+    },
+    connectDeclines: {
+      "EIP-1193": { code: 4001, message: "User rejected the request." },
+      ...wordedDeclines,
     },
     noRelease: "the connector and its listeners are wagmi's own",
   },
   "EVM WalletConnect": {
     wallet: wallets.evmWalletConnect,
     declines: walletConnectDeclines,
+    connectDeclines: {
+      ...walletConnectDeclines,
+      "a closed pairing": new Error(
+        "Connection request reset. Please try again."
+      ),
+      "a closed AppKit": new Error("Modal closed"),
+      "a closed wallet": new Error("User closed modal"),
+    },
   },
   Safe: {
     wallet: wallets.safeWallet,
@@ -356,6 +406,13 @@ const rows: Readonly<Record<string, ContractRow>> = {
         message: "no elements in sequence",
       },
     },
+    failures: {
+      "its missing key": {
+        code: -1,
+        message:
+          "Wallet encryption public key is not provided, request rejected.",
+      },
+    },
     noAccountChange: "its API has no events",
     noDisconnect: "its API has no events",
   },
@@ -396,6 +453,52 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
         expect(
           yield* wallet.connection(({ status }) => status === "connected")
         ).toMatchObject({ address: wallet.address });
+      }).pipe(Effect.scoped)
+  );
+
+  it.live.each(Object.entries(row.connectDeclines ?? {}))(
+    "ends a connect declined with %s without a failure",
+    ([, cause]) =>
+      Effect.gen(function* () {
+        const wallet = yield* mounted(row.wallet);
+        wallet.declineConnect?.(cause);
+
+        yield* wallet.service.connect({ connector: wallet.connector });
+
+        expect(yield* wallet.service.connectionAttempt).toEqual({
+          _tag: "Idle",
+        });
+        expect((yield* wallet.service.state).connection.status).toBe(
+          "disconnected"
+        );
+      }).pipe(Effect.scoped)
+  );
+
+  it.live.skipIf(row.connectDeclines === undefined)(
+    "reports any other connect error as a failure",
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* mounted(row.wallet);
+        wallet.declineConnect?.(new Error("The wallet is locked"));
+
+        yield* wallet.service.connect({ connector: wallet.connector });
+
+        expect(yield* wallet.service.connectionAttempt).toEqual({
+          _tag: "Failed",
+        });
+      }).pipe(Effect.scoped)
+  );
+
+  it.live.each(Object.entries(row.failures ?? {}))(
+    "reports %s as a failure",
+    ([, cause]) =>
+      Effect.gen(function* () {
+        const wallet = yield* connected(row.wallet);
+        wallet.decline(cause);
+
+        expect((yield* Effect.flip(wallet.sign()))._tag).toBe(
+          "WalletSigningError"
+        );
       }).pipe(Effect.scoped)
   );
 

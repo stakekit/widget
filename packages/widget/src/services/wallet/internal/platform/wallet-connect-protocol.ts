@@ -8,6 +8,7 @@ import {
   FiberSet,
   Layer,
   Option,
+  Predicate,
   Schema,
   type Scope,
   Semaphore,
@@ -16,10 +17,14 @@ import {
   Struct,
 } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import { UserRejectedRequestError } from "viem";
 
 import { config } from "../../../../shared/config/widget-defaults.ts";
+import { isWalletRejection } from "../../wallet-cancellation.ts";
 import { WalletIntegrationError } from "../../wallet-errors.ts";
+import {
+  asWalletRejection,
+  isWordedDecline,
+} from "../adapters/wallet-decline.ts";
 import { memoizeForPage } from "./wallet-connect-page-clients.ts";
 import {
   makeWalletConnectConnection,
@@ -137,7 +142,7 @@ export type WalletConnectProtocol = Readonly<{
   >;
   /**
    * Sends a JSON-RPC request on a session and decodes its response. Wallet
-   * rejections fail with a `UserRejectedRequestError` cause.
+   * rejections fail with a cause `isWalletRejection` recognizes.
    */
   request: <A>(
     input: WalletConnectRequest<A>
@@ -231,12 +236,6 @@ const decodeAccountsChanged = Schema.decodeUnknownOption(
 const decodeSessionProperties = Schema.decodeUnknownOption(
   Schema.Record(Schema.String, Schema.String)
 );
-const decodeRejection = Schema.decodeUnknownOption(
-  Schema.Struct({
-    code: Schema.Literals([4001, 5000]),
-    message: Schema.optional(Schema.String),
-  })
-);
 
 const appKitNamespaces: Record<
   WalletConnectNamespace,
@@ -251,22 +250,31 @@ const appKitNamespaces: Record<
 };
 
 const protocolError = (operation: string, cause?: unknown) =>
-  Option.match(decodeRejection(cause), {
-    onNone: () =>
-      new WalletIntegrationError({
+  new WalletIntegrationError({
+    cause,
+    message: "WalletConnect request failed",
+    operation,
+  });
+
+/** What a wallet of any namespace answers when the user declines or resets. */
+const asProtocolRejection = asWalletRejection(
+  (error) =>
+    isWordedDecline(error) ||
+    (Predicate.isString(error.message) &&
+      /connection request reset/i.test(error.message))
+);
+
+/** The wallet's own answer to a proposal or request, unlike a client error. */
+const walletAnswerError = (operation: string, answer: unknown) => {
+  const cause = asProtocolRejection(answer);
+  return isWalletRejection(cause)
+    ? new WalletIntegrationError({
         cause,
-        message: "WalletConnect request failed",
-        operation,
-      }),
-    onSome: (rejection) =>
-      new WalletIntegrationError({
-        cause: new UserRejectedRequestError(
-          new Error(rejection.message ?? "User rejected the request")
-        ),
         message: "WalletConnect request rejected",
         operation,
-      }),
-  });
+      })
+    : protocolError(operation, answer);
+};
 
 type AccountsChanged = Extract<
   WalletConnectSessionEvent,
@@ -511,12 +519,14 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
                     },
                   },
                 }),
-              catch: (cause) => protocolError("wallet-connect-propose", cause),
+              catch: (cause) =>
+                walletAnswerError("wallet-connect-propose", cause),
             });
             if (uri) yield* SubscriptionRef.set(latestUri, uri);
             const approved = yield* Effect.tryPromise({
               try: approval,
-              catch: (cause) => protocolError("wallet-connect-approval", cause),
+              catch: (cause) =>
+                walletAnswerError("wallet-connect-approval", cause),
             });
             const session = yield* toSession(proposal.namespace, approved).pipe(
               Effect.fromOption,
@@ -652,7 +662,8 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
                   chainId,
                   request: { method, params },
                 }),
-              catch: (cause) => protocolError("wallet-connect-request", cause),
+              catch: (cause) =>
+                walletAnswerError("wallet-connect-request", cause),
             })
           ),
           Effect.flatMap((value) =>

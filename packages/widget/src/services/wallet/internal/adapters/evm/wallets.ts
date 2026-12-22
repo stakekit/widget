@@ -22,6 +22,7 @@ import {
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import { asWidgetConnector, type WidgetConnector } from "../wallet-signer.ts";
+import { connectEvmWallet } from "./decline.ts";
 import coinbaseWalletIcon from "./icons/coinbase-wallet.svg";
 import injectedWalletIcon from "./icons/injected-wallet.svg";
 import ledgerWalletIcon from "./icons/ledger-wallet.svg";
@@ -382,16 +383,7 @@ const createMetaMaskWallet =
           await connector.setup?.();
         },
         async connect(parameters) {
-          const connector = await selectConnector();
-          const result = await connector.connect({
-            ...parameters,
-            withCapabilities: false,
-          });
-          return wagmiConnectResult(
-            parameters?.withCapabilities,
-            result.accounts,
-            result.chainId
-          );
+          return connectEvmWallet(await selectConnector(), parameters);
         },
         disconnect: () => activeConnector.disconnect(),
         getAccounts: () => activeConnector.getAccounts(),
@@ -440,16 +432,20 @@ export const coinbaseWallet: CreateWalletDescriptor = ({
 }) => ({
   chainGroup: evmChainGroup,
   createConnector: (details) =>
-    ((config) => ({
-      ...createCoinbaseConnector({
+    ((config) => {
+      const connector = createCoinbaseConnector({
         appName,
         ...(appIcon === undefined ? {} : { appLogoUrl: appIcon }),
         // The SDK otherwise posts analytics to cca-lite.coinbase.com once
         // wagmi creates it, as when checking for a stored connection.
         preference: { options: "all", telemetry: false },
-      })(config),
-      walletDetails: details.walletDetails,
-    })) satisfies ReturnType<WalletDescriptor["createConnector"]>,
+      })(config);
+      return {
+        ...connector,
+        connect: (parameters) => connectEvmWallet(connector, parameters),
+        walletDetails: details.walletDetails,
+      };
+    }) satisfies ReturnType<WalletDescriptor["createConnector"]>,
   iconBackground: "#0052FF",
   iconUrl: coinbaseWalletIcon,
   id: "coinbase",
