@@ -150,8 +150,8 @@ const borrowAction = ({
   readonly status?: string;
   readonly totalSteps?: number;
   readonly transactions?: ReadonlyArray<Transaction>;
-} = {}) =>
-  Schema.decodeUnknownSync(Action)({
+} = {}) => ({
+  ...Schema.decodeUnknownSync(Action)({
     address,
     action: "borrow",
     createdAt: "2026-07-10T12:00:00.000Z",
@@ -166,10 +166,10 @@ const borrowAction = ({
     },
     status,
     totalSteps,
-    transactions: transactions.map((transaction) =>
-      Schema.encodeSync(Transaction)(transaction)
-    ),
-  });
+    transactions: [],
+  }),
+  transactions,
+});
 
 const makeCapabilities = (
   overrides: WorkflowTestCapabilityOverrides = {}
