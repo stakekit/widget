@@ -66,9 +66,18 @@ export class WidgetPersistence extends Context.Service<WidgetPersistence>()(
         _tag: "Loading",
       });
       const tosPermit = yield* Semaphore.make(1);
+      const publicKeysPermit = yield* Semaphore.make(1);
+      // The keys are a cache the wallet can fill again, so storage that
+      // cannot be read or written never fails its caller.
       const readStoredPublicKeys = publicKeysStore
         .get(widgetStorageKeys.skPubKeys)
         .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not read the stored public keys").pipe(
+              Effect.annotateLogs({ cause }),
+              Effect.as(Option.none<StoredPublicKeys>())
+            )
+          ),
           Effect.map(Option.getOrElse(() => widgetStorageDefaults.skPubKeys))
         );
 
@@ -130,19 +139,27 @@ export class WidgetPersistence extends Context.Service<WidgetPersistence>()(
         },
         upsertStoredPublicKey: Effect.fn(
           "WidgetPersistence.upsertStoredPublicKey"
-        )(function* ({
-          address,
-          publicKey,
-        }: {
-          readonly address: WalletAddress;
-          readonly publicKey: string;
-        }) {
-          const previous = yield* readStoredPublicKeys;
-          yield* publicKeysStore.set(widgetStorageKeys.skPubKeys, {
-            ...previous,
-            [address]: publicKey,
-          });
-        }),
+        )(
+          function* ({
+            address,
+            publicKey,
+          }: {
+            readonly address: WalletAddress;
+            readonly publicKey: string;
+          }) {
+            const previous = yield* readStoredPublicKeys;
+            yield* publicKeysStore.set(widgetStorageKeys.skPubKeys, {
+              ...previous,
+              [address]: publicKey,
+            });
+          },
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not store the public key").pipe(
+              Effect.annotateLogs({ cause })
+            )
+          ),
+          publicKeysPermit.withPermits(1)
+        ),
       } as const;
     }),
   }
