@@ -191,4 +191,82 @@ describe("Restoring a wallet", () => {
       expect(getConnection(config).status).toBe("disconnected");
     }).pipe(Effect.scoped)
   );
+
+  it.effect(
+    "asks only the wallet used last, though another one is approved",
+    () =>
+      Effect.gen(function* () {
+        const approved = makeFakeExtension({ accounts: [firstAddress] });
+        const last = makeFakeExtension({ accounts: [secondAddress] });
+        const page = makePage();
+        page.entries.set("wagmi.recentConnectorId", '"last"');
+
+        const config = load({ approved, last }, page);
+        yield* initialize(config);
+        expect(getConnection(config).address).toBe(secondAddress);
+        expect(config.state.connections.size).toBe(1);
+
+        // The wallet used last is locked: the other one does not take its place.
+        const locked = makeFakeExtension({ accounts: [] });
+        const reloaded = load({ approved, last: locked }, page);
+        yield* initialize(reloaded);
+        expect(getConnection(reloaded).status).toBe("disconnected");
+        expect(approved.requests).not.toContain("eth_accounts");
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect("keeps to the wallet it restored first on the next start", () =>
+    Effect.gen(function* () {
+      const first = makeFakeExtension({ accounts: [firstAddress] });
+      const second = makeFakeExtension({ accounts: [secondAddress] });
+      const page = makePage();
+
+      const answer = first.silence("eth_accounts");
+      yield* initialize(load({ first, second }, page));
+      answer();
+
+      const reloaded = load({ first, second }, page);
+      yield* initialize(reloaded);
+      expect(getConnection(reloaded).address).toBe(secondAddress);
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect(
+    "tries the wallets it offers when it no longer offers the last",
+    () =>
+      Effect.gen(function* () {
+        const offered = makeFakeExtension({ accounts: [firstAddress] });
+        const page = makePage();
+        page.entries.set("wagmi.recentConnectorId", '"uninstalled"');
+
+        const config = load({ offered }, page);
+        yield* initialize(config);
+        expect(getConnection(config).address).toBe(firstAddress);
+      }).pipe(Effect.scoped)
+  );
+});
+
+describe("Connecting another wallet", () => {
+  it.effect("replaces the connected one", () =>
+    Effect.gen(function* () {
+      const first = makeFakeExtension({ accounts: [firstAddress] });
+      const second = makeFakeExtension({ accounts: [secondAddress] });
+      const config = load({ first, second });
+      yield* wagmiOperations.connect(config, {
+        connector: connector(config, "first"),
+      });
+
+      yield* wagmiOperations.connect(config, {
+        connector: connector(config, "second"),
+      });
+      expect([...config.state.connections.values()]).toMatchObject([
+        { accounts: [secondAddress] },
+      ]);
+
+      // Nothing takes the wallet's place when it ends the connection.
+      second.emit("disconnect", new Error("Locked"));
+      yield* settle;
+      expect(getConnection(config).status).toBe("disconnected");
+    })
+  );
 });

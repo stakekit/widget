@@ -2,6 +2,7 @@ import {
   type Config,
   type Connector,
   ConnectorAlreadyConnectedError,
+  type Storage,
 } from "@wagmi/core";
 import {
   disconnect,
@@ -47,6 +48,11 @@ export class WagmiOperationsError extends Schema.TaggedError<
     "switch-chain",
   ]),
 }) {}
+
+class WagmiStorageError extends Schema.TaggedError<
+  WagmiStorageError,
+  { readonly brand: unique symbol }
+>()("WagmiStorageError", { cause: Schema.Defect() }) {}
 
 /** The wallet was not connected here before, or cannot connect by itself. */
 class WalletNotRestored extends Schema.TaggedError<
@@ -107,16 +113,7 @@ const ownConnector = (config: Config, connector: Connector) => {
     if (config.state.current === connector.uid) events.change(data);
   };
   const onDisconnect: typeof events.disconnect = (data) => {
-    if (config.state.current !== connector.uid) {
-      if (config.state.connections.has(connector.uid)) {
-        config.setState((state) => {
-          const connections = new Map(state.connections);
-          connections.delete(connector.uid);
-          return { ...state, connections };
-        });
-      }
-      return;
-    }
+    if (config.state.current !== connector.uid) return;
     events.disconnect(data);
     detachCoreListeners(config, connector);
   };
@@ -148,17 +145,39 @@ type HeldConnection = Readonly<{
   connector: Connector;
 }>;
 
-/** Makes `connection` the current one. */
+/** Uses wagmi's storage; without a working one nothing is remembered. */
+const withStorage = <A>(
+  { storage }: Config,
+  use: (storage: Storage) => A | Promise<A>
+) =>
+  storage === null
+    ? Effect.succeedNone
+    : Effect.tryPromise({
+        try: async () => use(storage),
+        catch: (cause) => WagmiStorageError.make({ cause }),
+      }).pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("Wallet storage failed").pipe(
+            Effect.annotateLogs({ cause })
+          )
+        ),
+        Effect.option
+      );
+
+/** Makes `connection` the only one, and its wallet the one used last. */
 const hold = (config: Config, connection: HeldConnection) =>
-  config.setState((state) => ({
-    ...state,
-    connections: new Map(state.connections).set(
-      connection.connector.uid,
-      connection
-    ),
-    current: connection.connector.uid,
-    status: "connected",
-  }));
+  Effect.suspend(() => {
+    const { connector } = connection;
+    config.setState((state) => ({
+      ...state,
+      connections: new Map([[connector.uid, connection]]),
+      current: connector.uid,
+      status: "connected",
+    }));
+    return withStorage(config, (storage) =>
+      storage.setItem("recentConnectorId", connector.id)
+    );
+  });
 
 /** The user chose or disconnected a wallet: a late answer no longer counts. */
 const endRestore = ({ restoring }: ConnectionOwner) =>
@@ -202,17 +221,6 @@ export const wagmiOperations = {
           WagmiOperationsError.make({ cause, operation: "connect" }),
       });
       if (owner.pending !== attempt) return yield* Effect.interrupt;
-      yield* Effect.tryPromise({
-        try: async () => {
-          await config.storage?.setItem(
-            "recentConnectorId",
-            input.connector.id
-          );
-        },
-        catch: (cause) =>
-          WagmiOperationsError.make({ cause, operation: "connect" }),
-      });
-      if (owner.pending !== attempt) return yield* Effect.interrupt;
       const accounts = result.accounts;
       // Wagmi records a connection only with at least one account.
       if (!EArray.isReadonlyArrayNonEmpty(accounts)) {
@@ -221,7 +229,7 @@ export const wagmiOperations = {
           operation: "connect",
         });
       }
-      hold(config, {
+      yield* hold(config, {
         accounts,
         chainId: result.chainId,
         connector: input.connector,
@@ -259,8 +267,9 @@ export const wagmiOperations = {
     );
   }),
   /**
-   * Restores a wallet without asking the user. Every wallet is asked at once
-   * and the first to connect is kept, so a silent one holds up nobody. After
+   * Restores the wallet used last without asking the user. When none is known,
+   * or the widget no longer offers it, every wallet is asked at once and the
+   * first to connect is kept, so a silent one holds up nobody. After
    * `restoreLimit` the start goes on: a wallet that answers later still
    * connects, until `connect` or `disconnect` decides otherwise.
    */
@@ -295,15 +304,19 @@ export const wagmiOperations = {
         : yield* notRestored;
     });
 
+    const lastId = yield* withStorage(config, (storage) =>
+      storage.getItem("recentConnectorId")
+    );
+    const last = config.connectors.filter(({ id }) =>
+      Option.contains(lastId, id)
+    );
     const restoring = yield* Effect.raceAll([
-      ...config.connectors.map(restoreFrom),
+      ...(last.length > 0 ? last : config.connectors).map(restoreFrom),
       // A race without contenders never ends.
       Effect.fail(notRestored),
     ]).pipe(
-      Effect.map((connection) => {
-        hold(config, connection);
-        return true;
-      }),
+      Effect.flatMap((connection) => hold(config, connection)),
+      Effect.as(true),
       Effect.orElseSucceed(() => false),
       Effect.forkScoped({ startImmediately: true })
     );
