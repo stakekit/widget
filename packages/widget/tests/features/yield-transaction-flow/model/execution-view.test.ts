@@ -1,15 +1,25 @@
 /**
  * The summary heading Steps (ported from the old package's
- * `yield-steps-summary.dom.test.tsx`).
+ * `yield-steps-summary.dom.test.tsx`), and what Complete says an exit paid
+ * out.
  */
 import { describe, expect, it } from "@effect/vitest";
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 
 import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
-import { stepsSummary } from "../../../../src/features/yield-transaction-flow/model/execution-view.ts";
+import { TokenAddress } from "../../../../src/domain/identity/identifiers.ts";
+import type { FlowIntake } from "../../../../src/features/yield-transaction-flow/model/continuation.ts";
+import {
+  completeView,
+  stepsSummary,
+} from "../../../../src/features/yield-transaction-flow/model/execution-view.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
-import { yieldApiValidatorFixture } from "../../../fixtures/index.ts";
-import { enterFlow, stake, subject } from "../fixtures.ts";
+import {
+  yieldApiActionFixture,
+  yieldApiValidatorFixture,
+  yieldApiYieldFixture,
+} from "../../../fixtures/index.ts";
+import { enterFlow, exitFlow, owner, stake, subject } from "../fixtures.ts";
 
 const { t } = standaloneTranslator();
 
@@ -49,4 +59,84 @@ describe("Yield Steps summary", () => {
       src: "https://example.com/figment.png",
     });
   });
+});
+
+describe("An exit into another token, on Complete", () => {
+  const eth = {
+    address: "0x00000000000000000000000000000000000000e1",
+    decimals: 18,
+    name: "Ether",
+    network: "ethereum",
+    symbol: "ETH",
+  } as const;
+  const rsEth = {
+    ...eth,
+    address: "0x00000000000000000000000000000000000000e2",
+    name: "Restaked Ether",
+    symbol: "rsETH",
+  } as const;
+  const yieldDto = yieldApiYieldFixture({ token: rsEth, tokens: [rsEth, eth] });
+  const exit = exitFlow("10");
+  const flows: ReadonlyArray<readonly [string, FlowIntake]> = [
+    [
+      "an exit from its position",
+      {
+        ...exit,
+        intake: {
+          ...exit.intake,
+          unstakeToken: yieldDto.token,
+          receiveToken: {
+            address: TokenAddress.make(eth.address),
+            symbol: "ETH",
+          },
+        },
+      },
+    ],
+    [
+      "an exit continued from Activity",
+      {
+        _tag: "Continue",
+        intake: {
+          action: yieldApiActionFixture({
+            amount: "10",
+            intent: "exit",
+            type: "UNSTAKE",
+            rawArguments: { amount: "10", outputToken: eth.address },
+            yieldId: yieldDto.id,
+          }),
+          yieldDto,
+          validators: [],
+          owner,
+        },
+      },
+    ],
+  ];
+
+  it.each(flows)(
+    "names the token without an amount, as Review does: %s",
+    (_case, flow) => {
+      const view = completeView({
+        flow,
+        subject: { ...subject, yieldDto },
+        transactions: [],
+        completedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+        now: null,
+        timeZone: DateTime.zoneMakeNamedUnsafe("UTC"),
+        position: null,
+        t,
+        locale: "en",
+        tokenLogo: (token) => ({ name: token.name }),
+      });
+
+      expect(view.rows).toEqual([
+        expect.objectContaining({
+          testId: "complete-received",
+          value: "ETH",
+          logo: { name: "Ether" },
+        }),
+      ]);
+      // The amount stays with the token it was entered in.
+      expect(view.title).toMatch(/10 rsETH/);
+    }
+  );
 });
