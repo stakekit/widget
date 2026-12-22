@@ -233,6 +233,27 @@ describe("checkHostConfiguration", () => {
     });
   });
 
+  it("tells an API key it never received from an invalid one", () => {
+    expect(
+      checkHostConfiguration({ language: "de" }, undefined, connect)
+    ).toEqual({
+      _tag: "Rejected",
+      issues: [
+        {
+          path: "apiKey",
+          message:
+            "not received; set it in the browser, as React sets no properties while hydrating server-rendered HTML",
+        },
+        { path: "language", message: "invalid value" },
+      ],
+    });
+    expect(
+      checkHostConfiguration({ apiKey: 1 }, undefined, connect)
+    ).toMatchObject({
+      issues: [{ path: "apiKey", message: "invalid value" }],
+    });
+  });
+
   it("rejects a cross-field rule with its message", () => {
     expect(
       checkHostConfiguration(

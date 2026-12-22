@@ -156,9 +156,16 @@ const semanticIssues: Record<SemanticIssue, ConfigurationIssue> = {
   },
 };
 
-/** A decode failure names only the paths; a semantic issue says what is wrong. */
+const missingApiKeyMessage =
+  "not received; set it in the browser, as React sets no properties while hydrating server-rendered HTML";
+
+/**
+ * A decode failure names only the paths, and an API key the host never set; a
+ * semantic issue says what is wrong.
+ */
 const issuesOf = (
-  error: InvalidHostConfiguration
+  error: InvalidHostConfiguration,
+  host: HostInput
 ): ReadonlyArray<ConfigurationIssue> => {
   const semantic = error.issues.flatMap((issue) => {
     switch (issue) {
@@ -175,7 +182,13 @@ const issuesOf = (
     }
   });
   return semantic.length === 0
-    ? error.issuePaths.map((path) => ({ path, message: "invalid value" }))
+    ? error.issuePaths.map((path) => ({
+        path,
+        message:
+          path === "apiKey" && host.apiKey === undefined
+            ? missingApiKeyMessage
+            : "invalid value",
+      }))
     : semantic;
 };
 
@@ -264,7 +277,7 @@ export const checkHostConfiguration = (
   if (Result.isFailure(decoded)) {
     return {
       _tag: "Rejected",
-      issues: [...errors, ...issuesOf(decoded.failure)],
+      issues: [...errors, ...issuesOf(decoded.failure, host)],
     };
   }
   const configuration = normalizeWidgetConfig(
