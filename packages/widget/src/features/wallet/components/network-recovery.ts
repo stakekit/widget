@@ -176,32 +176,56 @@ export const NetworkRecoveryAction = makeNetworkRecovery((h, state) => {
   );
 });
 
+/** What stands in for a section until its wallet is on another network. */
+type RecoveryMessage = Readonly<{
+  icon: "ArrowsLeftRightIcon" | "LayersIcon";
+  title: string;
+  /** What the way back is. */
+  body: string | undefined;
+  testId: string;
+}>;
+
+/** A centered `message` over the way back, as the wallet allows it. */
+export const makeNetworkRecoveryState = (
+  message: (
+    state: Pick<
+      NetworkRecoveryView,
+      "translator" | "recovery" | "canDisconnect"
+    >
+  ) => RecoveryMessage
+) =>
+  makeNetworkRecovery((h, state) => {
+    const { translator, recovery } = state;
+    return Stack(h, { grow: true }).children(
+      state.failed && switchFailedNotice(h, translator),
+      EmptyState(h, {
+        ...message(state),
+        fill: true,
+        action:
+          recovery._tag === "SwitchChain"
+            ? {
+                label: translator.t("wallet_modal.unsupported_network.switch"),
+                loading: state.switching,
+                onPress: state.onSwitch,
+              }
+            : undefined,
+      }).children(
+        disconnectable(state) &&
+          DisconnectButton(h, { key: "disconnect", props: { size: "md" } })
+      ),
+      state.picker
+    );
+  });
+
 /**
  * Stands in for what a section shows once a wallet is on a supported
  * network, such as positions or activity: what happened and the way back.
  */
-export const NetworkRecoveryState = makeNetworkRecovery((h, state) => {
-  const { translator, recovery } = state;
-  return Stack(h, { grow: true }).children(
-    state.failed && switchFailedNotice(h, translator),
-    EmptyState(h, {
-      fill: true,
-      icon: "ArrowsLeftRightIcon",
-      title: translator.t("wallet_modal.unsupported_network.title"),
-      body: unsupportedNetworkBody(translator, recovery),
-      testId: "unsupported-network",
-      action:
-        recovery._tag === "SwitchChain"
-          ? {
-              label: translator.t("wallet_modal.unsupported_network.switch"),
-              loading: state.switching,
-              onPress: state.onSwitch,
-            }
-          : undefined,
-    }).children(
-      disconnectable(state) &&
-        DisconnectButton(h, { key: "disconnect", props: { size: "md" } })
-    ),
-    state.picker
-  );
-});
+export const NetworkRecoveryState = makeNetworkRecoveryState(
+  ({ translator, recovery }) => ({
+    icon: "ArrowsLeftRightIcon",
+    title: translator.t("wallet_modal.unsupported_network.title"),
+    body: unsupportedNetworkBody(translator, recovery),
+    testId: "unsupported-network",
+  })
+);
