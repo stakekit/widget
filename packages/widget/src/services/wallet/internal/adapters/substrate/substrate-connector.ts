@@ -91,7 +91,11 @@ const createSubstrateConnector = ({
       name,
       type,
       ...asWidgetConnector({
-        signer: makeSubstrateSigner({ encodeSignedExtrinsic, wallet }),
+        signer: makeSubstrateSigner({
+          currentAddress: () => wallet.getAccounts(currentChainId())[0],
+          encodeSignedExtrinsic,
+          wallet,
+        }),
         releaseListeners: wallet.releaseListeners,
       }),
       connect: async (args) => {

@@ -51,8 +51,14 @@ const tx = JSON.stringify({
 const txMeta = {} as YieldTransactionMeta;
 
 /** Signs as `address` with the methods of a host's provider. */
-const signerFor = (provider: object) =>
-  makeExternalProviderSigner(provider as unknown as ExternalProvider);
+const signerFor = (
+  provider: object,
+  currentAddress: () => string | undefined = () => zeroAddress
+) =>
+  makeExternalProviderSigner(
+    provider as unknown as ExternalProvider,
+    currentAddress
+  );
 
 /** The command fields the host never sees. */
 const signingAs = (address: string, network: WalletNetwork = "ethereum") => ({
@@ -101,6 +107,48 @@ describe("external-provider wallet signer", () => {
         expect(failure.customMessage).toBe("Request rejected by host policy");
       }
     })
+  );
+
+  it.effect.each([
+    {
+      current: "0x1111111111111111111111111111111111111111",
+      reason: "account-changed",
+    },
+    { current: undefined, reason: "disconnected" },
+  ])(
+    "asks the host nothing for an account it left: $reason",
+    ({ current, reason }) =>
+      Effect.gen(function* () {
+        const provider = {
+          canSignZamaPermit: () => true,
+          sendBorrowTransaction: () => Effect.die("asked"),
+          sendTransaction: () => Effect.die("asked"),
+          signMessage: () => Effect.die("asked"),
+          signTypedData: () => Effect.die("asked"),
+          signZamaPermit: () => Effect.die("asked"),
+        };
+        const signer = signerFor(provider, () => current);
+        const owned = signingAs(zeroAddress);
+        const commands: ReadonlyArray<Effect.Effect<unknown, unknown>> = [
+          signer.signTransaction({ ...owned, family: "yield", tx, txMeta }),
+          signer.signTransaction({
+            ...owned,
+            family: "borrow",
+            tx,
+            txMeta: borrowTxMeta,
+          }),
+          signer.signMessage!({ message: "hello", owner: owned.owner }),
+          signer.signTypedData!({ owner: owned.owner } as never),
+          signer.signPermit!({ owner: owned.owner } as never),
+        ];
+
+        for (const command of commands) {
+          expect(yield* Effect.flip(command)).toMatchObject({
+            _tag: "WalletOwnerMismatchError",
+            reason,
+          });
+        }
+      })
   );
 
   it.effect("never passes a quoted nonce to the host wallet", () =>
@@ -311,7 +359,7 @@ describe("external-provider wallet signer", () => {
       };
 
       expect(
-        yield* signerFor(provider).signTransaction({
+        yield* signerFor(provider, () => "host-address").signTransaction({
           ...signingAs("host-address", network),
           family: "yield",
           tx,

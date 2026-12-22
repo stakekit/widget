@@ -246,7 +246,10 @@ export const externalProviderConnector = (
             onAccountsChanged,
             switchChain,
             ...asWidgetConnector({
-              signer: makeExternalProviderSigner(provider),
+              signer: makeExternalProviderSigner(
+                provider,
+                () => variant.current.currentAddress
+              ),
               // External Provider synchronization follows the host.
               releaseListeners: () => {},
             }),

@@ -19,7 +19,10 @@ import { getWalletNetworkLogo } from "../../runtime/assets.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { ton } from "../configured-chains.ts";
-import { broadcastResult } from "../transaction-signing.ts";
+import {
+  broadcastResult,
+  requireOwnerAccount,
+} from "../transaction-signing.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import {
   followAccounts,
@@ -136,15 +139,11 @@ const createTonConnector = (
       unsubscribeModal();
     };
 
+    const connectedAddress = () =>
+      connectedWallet && toUserFriendlyAddress(connectedWallet.account.address);
+
     const sendTransaction = (tx: string) =>
       Effect.gen(function* () {
-        if (!connectedWallet) {
-          return yield* new WalletIntegrationError({
-            message: "No wallet connected",
-            operation: "ton-send-transaction",
-          });
-        }
-
         const { message } = yield* Schema.decodeEffect(
           Schema.fromJsonString(unsignedTonTransactionTonConnectCodec)
         )(tx).pipe(
@@ -202,7 +201,10 @@ const createTonConnector = (
       type: configMeta.type,
       ...asWidgetConnector({
         signer: {
-          signTransaction: ({ tx }) => broadcastResult(sendTransaction(tx)),
+          signTransaction: ({ owner, tx }) =>
+            Effect.suspend(() =>
+              requireOwnerAccount("transaction", owner, connectedAddress())
+            ).pipe(Effect.andThen(broadcastResult(sendTransaction(tx)))),
         },
         releaseListeners,
       }),

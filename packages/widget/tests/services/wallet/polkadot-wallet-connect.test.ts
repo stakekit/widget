@@ -121,9 +121,13 @@ const connect = (
           }),
   });
 
-const sign = (connector: Connector, tx: Partial<typeof signerPayload> = {}) =>
+const sign = (
+  connector: Connector,
+  tx: Partial<typeof signerPayload> = {},
+  owner = alicePolkadot
+) =>
   signWithConnector(connector, {
-    address: alice,
+    address: owner,
     network: "polkadot",
     tx: JSON.stringify({
       metadataRpc: "0x04",
@@ -670,7 +674,7 @@ describe("Substrate extension wallets", () => {
         signature: "0xsignature",
         signedTransaction: "0xsigned-extrinsic",
       });
-      expect(yield* sign(connector)).toEqual(
+      expect(yield* sign(connector, {}, alice)).toEqual(
         signedExtrinsic("0xsigned-extrinsic")
       );
       expect(extension.signPayload).toHaveBeenCalledWith({
@@ -683,7 +687,9 @@ describe("Substrate extension wallets", () => {
         signature: "0xsignature",
         signedTransaction: new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0x0a]),
       });
-      expect(yield* sign(connector)).toEqual(signedExtrinsic("0xdeadbeef0a"));
+      expect(yield* sign(connector, {}, alice)).toEqual(
+        signedExtrinsic("0xdeadbeef0a")
+      );
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
@@ -695,7 +701,7 @@ describe("Substrate extension wallets", () => {
         injectedWeb3.talisman = fakeExtension({ signer: {} }).injected;
         yield* Effect.promise(() => connector.connect());
 
-        expect(yield* Effect.flip(sign(connector))).toMatchObject({
+        expect(yield* Effect.flip(sign(connector, {}, alice))).toMatchObject({
           _tag: "WalletSigningError",
           cause: { message: "signer missing", operation: "substrate-sign" },
         });

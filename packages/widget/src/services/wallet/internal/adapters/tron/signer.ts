@@ -1,7 +1,11 @@
 import { Effect, Schema } from "effect";
 
 import { WalletDecodeError } from "../../../wallet-errors.ts";
-import { requestWallet, signedPayloadResult } from "../transaction-signing.ts";
+import {
+  requestWallet,
+  requireOwnerAccount,
+  signedPayloadResult,
+} from "../transaction-signing.ts";
 import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
 import { unsignedTronTransactionCodec } from "./transaction.ts";
@@ -28,13 +32,16 @@ export const asTronRejection = asWalletRejection(
 const encodeSigned = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 export const makeTronSigner = (
-  wallet: Pick<TronWallet, "signTransaction">
+  wallet: Pick<TronWallet, "address" | "signTransaction">
 ): WalletSigner => ({
-  signTransaction: ({ tx }) =>
+  signTransaction: ({ owner, tx }) =>
     Schema.decodeEffect(Schema.fromJsonString(unsignedTronTransactionCodec))(
       tx
     ).pipe(
       Effect.mapError((cause) => new WalletDecodeError({ cause })),
+      Effect.tap(() =>
+        requireOwnerAccount("transaction", owner, wallet.address())
+      ),
       Effect.flatMap((transaction) =>
         signedPayloadResult(
           requestWallet(

@@ -1,10 +1,16 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
+import { WalletAddress } from "../../../../domain/identity/identifiers.ts";
+import {
+  sameWalletScopeOwner,
+  type WalletScopeOwner,
+} from "../../../../domain/wallet/wallet-scope.ts";
 import { isWalletRejection } from "../../wallet-cancellation.ts";
 import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletIntegrationError,
+  WalletOwnerMismatchError,
   WalletRequestCancelledError,
   WalletSigningError,
 } from "../../wallet-errors.ts";
@@ -44,6 +50,29 @@ export const requestWallet = <A>(
         operation,
       }),
   });
+
+/**
+ * Refuses a command once the wallet is on another account than its owner.
+ * Wallet State follows the wallet a moment later, so a signer that reads its
+ * account when a command starts checks it right before asking the wallet.
+ */
+export const requireOwnerAccount = (
+  operation: WalletOwnerMismatchError["operation"],
+  owner: WalletScopeOwner,
+  current: string | null | undefined
+): Effect.Effect<void, WalletOwnerMismatchError> => {
+  if (!current) {
+    return Effect.fail(
+      new WalletOwnerMismatchError({ operation, reason: "disconnected" })
+    );
+  }
+  const address = Schema.decodeSync(WalletAddress)(current);
+  return sameWalletScopeOwner({ address, network: owner.network }, owner)
+    ? Effect.void
+    : Effect.fail(
+        new WalletOwnerMismatchError({ operation, reason: "account-changed" })
+      );
+};
 
 /** The connector has no connected wallet to sign the transaction. */
 export const transactionUnavailable = (connectorId: string) =>

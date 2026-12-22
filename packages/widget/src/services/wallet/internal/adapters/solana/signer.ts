@@ -16,7 +16,11 @@ import {
   decodeWalletSignedPayloadResult,
   type WalletTransactionResult,
 } from "../../../wallet-transactions.ts";
-import { requestWallet, signFailure } from "../transaction-signing.ts";
+import {
+  requestWallet,
+  requireOwnerAccount,
+  signFailure,
+} from "../transaction-signing.ts";
 import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
 import { decodeSolanaTransactionToBuffer } from "./transaction.ts";
@@ -84,11 +88,14 @@ export const makeSolanaSigner = ({
   readonly adapter: Adapter;
   readonly connection: Connection;
 }): WalletSigner => ({
-  signTransaction: ({ tx }) =>
+  signTransaction: ({ owner, tx }) =>
     Effect.try({
       try: () => deserializeSolanaTransaction(tx),
       catch: (cause) => new WalletDecodeError({ cause }),
     }).pipe(
+      Effect.tap(() =>
+        requireOwnerAccount("transaction", owner, adapter.publicKey?.toBase58())
+      ),
       Effect.flatMap((transaction) =>
         requestWallet(
           "solana-send-transaction",
