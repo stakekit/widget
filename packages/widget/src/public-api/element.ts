@@ -44,11 +44,17 @@ type ConfigurationProperties = {
  */
 export interface YieldWidgetElement
   extends HTMLElement, ConfigurationProperties {
-  /** A shallow snapshot of requested fields, including writes awaiting validation. */
+  /**
+   * A shallow snapshot of requested fields, including a rejected update, which
+   * the next write that makes the whole valid applies.
+   */
   get config(): Readonly<Partial<ConfigurationProperties>>;
   /** Replaces every field; set a complete configuration, including the API key. */
   set config(value: YieldWidgetConfiguration);
-  /** Patches only the supplied live fields, in the same batch as property writes. */
+  /**
+   * Patches only the supplied live fields, in the same batch as property
+   * writes. A patch that is invalid by itself leaves nothing behind.
+   */
   update(patch: YieldWidgetUpdate): void;
   /** Switches the connected wallet to `chainId`, one of `yield-chain-state`'s `chainIds`. */
   switchChain(chainId: number): void;

@@ -179,6 +179,48 @@ describe("yield-chain-state and switchChain", () => {
     });
   });
 
+  it("applies the wallet of a rejected update once the host repairs it", async () => {
+    const { externalProviders, setup } = hostWallet();
+    const addresses: Array<string> = [];
+    const widget = await mountYieldWidget(
+      { ...base, language: "en", externalProviders },
+      {
+        setup,
+        listeners: {
+          "yield-track": ({ detail }) => {
+            if (detail.event === "Connected wallet") {
+              addresses.push(detail.properties.address);
+            }
+          },
+        },
+      }
+    );
+    await onChain(widget, 1);
+    const [first] = addresses;
+
+    // A framework writes only the props that changed.
+    const second = "0x0000000000000000000000000000000000000002";
+    await widget.update({
+      language: "de",
+      externalProviders: {
+        ...externalProviders,
+        currentAddress: second,
+        currentChain: 10,
+      },
+    });
+    expect(addresses).toEqual([first]);
+    await widget.update({ language: "fr" });
+
+    await onChain(widget, 10);
+    await expect.poll(() => addresses.at(-1)).toBe(second);
+    expect(
+      widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
+    ).toBe("fr");
+    expect(
+      widget.events.filter(({ type }) => type === "yield-config-error")
+    ).toHaveLength(1);
+  });
+
   it("keeps the root across a synchronous move", async () => {
     const widget = await mountWithHostWallet();
     await onChain(widget, 1);

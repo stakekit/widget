@@ -132,8 +132,9 @@ widget.update({ language: "fr" });
   writes win. On upgrade, existing attributes apply first, then `config`, then
   individual properties set before definition.
 - Reading `config` returns a shallow snapshot of requested fields, not
-  resolved defaults. A rejected batch after mount rolls back to the last
-  accepted inputs. Ignored changes still trigger the read-time rules below.
+  resolved defaults. That includes a rejected update, which the widget
+  remembers (see **Rejected values**). Ignored changes still trigger the
+  read-time rules below.
 
 Every field of `YieldWidgetConfiguration` is a property of the element, named
 as the old prop was (`apiKey`, `appearance`, `externalProviders`,
@@ -181,7 +182,11 @@ A boolean attribute is `true` when present and `false` when its value is
 - **Rejected values.** An invalid initial configuration shows the
   widget-unavailable notice and dispatches `yield-config-error`. An invalid
   update is rejected whole, with `yield-config-error`, and the widget keeps
-  what it applied before. Invalid values inside `appearance`, and invalid or
+  what it applied before. It remembers what you asked for: the next write that
+  makes the whole configuration valid applies all of it, and until then each
+  batch of writes is rejected and reported again. An `update()` patch that is
+  invalid by itself, such as one with a mount-time field, and adding or
+  removing `externalProviders` leave nothing behind. Invalid values inside `appearance`, and invalid or
   unknown-network entries in `validatorsConfig`, `chainIconMapping`,
   `preferredTokenYieldsPerNetwork` and `yieldProviderOrder`, are dropped with
   a `yield-config-warning`, and the rest applies. So are the
