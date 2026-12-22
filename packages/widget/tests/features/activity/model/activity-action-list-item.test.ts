@@ -6,13 +6,19 @@ import {
   isContinuableYieldAction,
 } from "../../../../src/domain/activity/action-capabilities.ts";
 import { BorrowActivityAction } from "../../../../src/domain/borrow/responses.ts";
-import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
+import {
+  ValidatorAddress,
+  WalletAddress,
+} from "../../../../src/domain/identity/identifiers.ts";
 import { WalletScopeOwnerKey } from "../../../../src/domain/wallet/wallet-scope.ts";
+import { activityTitle } from "../../../../src/features/activity/components/action-row.ts";
 import { projectActivityActionListItem } from "../../../../src/features/activity/model/activity-action-list-item.ts";
 import type {
+  ActivityActionItem,
   BorrowActivityItem,
   YieldActivityItem,
 } from "../../../../src/features/activity/model/activity-action.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import {
   confidentialFixture,
   confidentialYieldFixture,
@@ -91,7 +97,7 @@ describe("Activity action list item projection", () => {
       isPositive: true,
       time: { unit: "hours", value: 2 },
       title: {
-        _tag: "deposited",
+        _tag: "deposit",
         tokenSymbol: yieldData.token.symbol,
       },
       token: { symbol: yieldData.token.symbol },
@@ -209,7 +215,7 @@ describe("Activity action list item projection", () => {
     expect(projection).toMatchObject({
       amountFiat: "$0.14",
       amountTokenSymbol: null,
-      title: { _tag: "deposited", tokenSymbol: null },
+      title: { _tag: "deposit", tokenSymbol: null },
     });
   });
 
@@ -396,34 +402,6 @@ describe("Activity action list item projection", () => {
 
     expect(projection.statusLabel).toBe(statusLabel);
   });
-
-  it.each([
-    ["STAKE", "deposit", "deposited"],
-    ["UNSTAKE", "withdraw", "withdrew"],
-  ] as const)(
-    "titles a waiting %s by what it does, a finished one by what it did",
-    (type, waitingTag, doneTag) => {
-      const yieldData = yieldApiYieldFixture();
-      const project = (status: "SUCCESS" | "WAITING_FOR_NEXT") =>
-        projectActivityActionListItem({
-          action: makeItem(
-            yieldApiActionFixture({ status, type, yieldId: yieldData.id }),
-            yieldData
-          ),
-          locale: "en-US",
-          presentationTime: null,
-        });
-
-      expect(project("WAITING_FOR_NEXT").title).toEqual({
-        _tag: waitingTag,
-        tokenSymbol: yieldData.token.symbol,
-      });
-      expect(project("SUCCESS").title).toEqual({
-        _tag: doneTag,
-        tokenSymbol: yieldData.token.symbol,
-      });
-    }
-  );
 
   it("calls out a waiting action until its continuation window closes", () => {
     const yieldData = yieldApiYieldFixture();
@@ -649,7 +627,7 @@ describe("Activity action list item projection", () => {
 
     expect(projection).toMatchObject({
       statusLabel: "completed",
-      title: { _tag: "withdrew", tokenSymbol: yieldData.token.symbol },
+      title: { _tag: "unstaked", tokenSymbol: yieldData.token.symbol },
     });
   });
 
@@ -683,7 +661,7 @@ describe("Activity action list item projection", () => {
     });
 
     expect(projection).toMatchObject({
-      title: { _tag: "withdrew", tokenSymbol: "USDS" },
+      title: { _tag: "unstaked", tokenSymbol: "USDS" },
       amountTokenSymbol: "DAI",
     });
   });
@@ -774,14 +752,14 @@ describe("Activity action list item projection", () => {
   });
 
   it.each([
-    ["borrow", "FAILED", "neutral", "failed", false],
-    ["repay", "PROCESSING", "neutral", "processing", true],
-    ["supply", "WAITING_FOR_NEXT", "deposit", "in_progress", true],
-    ["withdraw", "SUCCESS", "withdraw", "completed", false],
-    ["disableCollateral", "CANCELED", "neutral", "canceled", false],
+    ["borrow", "FAILED", "neutral", "failed"],
+    ["repay", "PROCESSING", "neutral", "processing"],
+    ["supply", "WAITING_FOR_NEXT", "deposit", "in_progress"],
+    ["withdraw", "SUCCESS", "withdraw", "completed"],
+    ["disableCollateral", "CANCELED", "neutral", "canceled"],
   ] as const)(
     "projects a Borrow %s action as %s",
-    (action, status, direction, statusLabel, inProgress) => {
+    (action, status, direction, statusLabel) => {
       const projection = projectActivityActionListItem({
         action: makeBorrowItem({ action, status }),
         locale: "en-US",
@@ -792,8 +770,168 @@ describe("Activity action list item projection", () => {
         amount: null,
         direction,
         statusLabel,
-        title: { _tag: "borrow", action, inProgress },
+        title: { _tag: "borrow", action },
       });
     }
   );
+});
+
+describe("Activity action titles", () => {
+  const { t } = standaloneTranslator();
+  const staking = yieldApiYieldFixture();
+  const vault = {
+    ...staking,
+    mechanics: { ...staking.mechanics, type: "vault" as const },
+  };
+  const validatorAddress = ValidatorAddress.make("0xvalidator");
+  const statuses = [
+    "CANCELED",
+    "CREATED",
+    "FAILED",
+    "PROCESSING",
+    "STALE",
+    "SUCCESS",
+    "WAITING_FOR_NEXT",
+  ] as const;
+  type Status = (typeof statuses)[number];
+  const yieldAction =
+    (
+      type: YieldActivityItem["actionData"]["type"],
+      yieldData: YieldActivityItem["yieldData"],
+      rawArguments: YieldActivityItem["actionData"]["rawArguments"] = null
+    ) =>
+    (status: Status): ActivityActionItem =>
+      makeItem(
+        yieldApiActionFixture({ rawArguments, status, type }),
+        yieldData
+      );
+  const borrowAction =
+    (action: BorrowActivityItem["actionData"]["action"]) =>
+    (status: Status): ActivityActionItem =>
+      makeBorrowItem({ action, status });
+  const confidential = confidentialYieldFixture();
+
+  // [action, its title once completed, its title in every other status]
+  it.each([
+    ["a stake", yieldAction("STAKE", staking), "Deposited ETH", "Deposit ETH"],
+    [
+      "an unstake",
+      yieldAction("UNSTAKE", staking),
+      "Unstaked ETH",
+      "Unstake ETH",
+    ],
+    [
+      "the withdrawal after an unstake",
+      yieldAction("WITHDRAW", staking),
+      "Withdrew ETH",
+      "Withdraw ETH",
+    ],
+    [
+      "a vault's exit",
+      yieldAction("UNSTAKE", vault),
+      "Withdrew ETH",
+      "Withdraw ETH",
+    ],
+    [
+      "an exit of an unlisted yield",
+      yieldAction("UNSTAKE", null),
+      "Withdrew",
+      "Withdraw",
+    ],
+    [
+      "a Redelegation",
+      yieldAction("RESTAKE", staking, { validatorAddress }),
+      "Redelegated ETH",
+      "Redelegate ETH",
+    ],
+    [
+      "a confidential deposit, before its batch",
+      yieldAction("STAKE", confidential),
+      "USDC deposit submitted",
+      "Deposit USDC",
+    ],
+    [
+      "a confidential private exit, before its batch",
+      yieldAction("UNSTAKE", confidential),
+      "csteakcUSDC private withdrawal requested",
+      "Withdraw csteakcUSDC",
+    ],
+    [
+      "an instant exit's payout",
+      yieldAction("WITHDRAW", confidential),
+      "USDC instant withdrawal finalized",
+      "Withdraw USDC",
+    ],
+    ["a supply", borrowAction("supply"), "Supplied USDC", "Supply USDC"],
+    ["a borrow", borrowAction("borrow"), "Borrowed USDC", "Borrow USDC"],
+    [
+      "a supply and borrow",
+      borrowAction("supplyAndBorrow"),
+      "Supplied and borrowed USDC",
+      "Supply and borrow USDC",
+    ],
+    ["a repayment", borrowAction("repay"), "Repaid USDC", "Repay USDC"],
+    [
+      "a collateral withdrawal",
+      borrowAction("withdraw"),
+      "Withdrew USDC",
+      "Withdraw USDC",
+    ],
+    [
+      "enabling collateral",
+      borrowAction("enableCollateral"),
+      "Enabled USDC as collateral",
+      "Enable USDC as collateral",
+    ],
+    [
+      "disabling collateral",
+      borrowAction("disableCollateral"),
+      "Disabled USDC as collateral",
+      "Disable USDC as collateral",
+    ],
+  ])(
+    "say what %s did only once it completed",
+    (_case, actionIn, completed, otherwise) => {
+      expect(
+        Object.fromEntries(
+          statuses.map((status) => [
+            status,
+            activityTitle(
+              t,
+              projectActivityActionListItem({
+                action: actionIn(status),
+                locale: "en-US",
+                presentationTime: null,
+              }).title
+            ),
+          ])
+        )
+      ).toEqual({
+        CANCELED: otherwise,
+        CREATED: otherwise,
+        FAILED: otherwise,
+        PROCESSING: otherwise,
+        STALE: otherwise,
+        SUCCESS: completed,
+        WAITING_FOR_NEXT: otherwise,
+      });
+    }
+  );
+
+  it("shows a Redelegation's amount as neither added nor withdrawn", () => {
+    const action = yieldApiActionFixture({
+      amount: "1",
+      rawArguments: { validatorAddress },
+      status: "SUCCESS",
+      type: "RESTAKE",
+    });
+
+    expect(
+      projectActivityActionListItem({
+        action: makeItem(action, staking),
+        locale: "en-US",
+        presentationTime: null,
+      })
+    ).toMatchObject({ amountText: "1 ETH", direction: "neutral" });
+  });
 });
