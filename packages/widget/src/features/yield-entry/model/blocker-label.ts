@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 
-import type { YieldEntryCtaBlocker } from "./yield-entry.ts";
+import type { YieldEntryCta, YieldEntryCtaBlocker } from "./yield-entry.ts";
 
 /** The reason a yield action is unavailable replaces its verb on the button. */
 export const blockerLabel = (
@@ -11,6 +11,8 @@ export const blockerLabel = (
   switch (blocker) {
     case "AboveMaximum":
       return t("details.cta_blocker.above_maximum");
+    case "BalanceUnavailable":
+      return t("borrow.balance_unavailable");
     case "BelowMinimum":
       return t("details.cta_blocker.below_minimum");
     case "EnterAmount":
@@ -27,3 +29,9 @@ export const blockerLabel = (
       return t("details.cta_blocker.yield_closed");
   }
 };
+
+/** The second action beside a blocked button, when reading again may unblock it. */
+export const blockerRetry = <M>(cta: YieldEntryCta, t: TFunction, onPress: M) =>
+  cta._tag === "Submit" && cta.blocker === "BalanceUnavailable"
+    ? { label: t("shared.retry"), disabled: false, loading: false, onPress }
+    : null;

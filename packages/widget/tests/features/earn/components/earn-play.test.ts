@@ -3,11 +3,18 @@ import { describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Locator } from "effect/ui/testing";
 
-import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
+import {
+  yieldApiYieldDtoFixture,
+  yieldApiYieldFixture,
+} from "../../../fixtures/index.ts";
+import { unreachable } from "../../../support/queries.ts";
+import { walletShare } from "../../../support/wallet.ts";
 import {
   amountInput,
   amountSection,
+  button,
   earnPlay,
+  enabledButton,
   type EarnReads,
 } from "./earn-harness.ts";
 
@@ -41,6 +48,86 @@ describe("The value of an amount", () => {
         yield* play.type(amountInput, "1.5");
         yield* play.expect(usd).toBeAbsent();
       })
+    )
+  );
+});
+
+describe("A wallet balance that can't be read", () => {
+  const unread = button("Couldn't load your balance");
+  const retry = button("Try again");
+  const failing = (): EarnReads => ({
+    ...loaded(),
+    balances: Effect.fail(unreachable("token-balances-scan")),
+  });
+
+  it.effect("is said on the button, with Retry beside it", () => {
+    const reads = failing();
+    return earnPlay(reads, ({ play }) =>
+      Effect.gen(function* () {
+        yield* play.expect(unread).toBeDisabled();
+        yield* play.type(amountInput, "1.5");
+        yield* play.expect(unread).toBeDisabled();
+
+        reads.balances = Effect.never;
+        yield* play.click(retry);
+        // It says nothing is wrong while it reads again.
+        yield* play.expect(unread).toBeAbsent();
+        yield* play.expect(retry).toBeAbsent();
+      })
+    );
+  });
+
+  it.effect("goes on with the amount typed once Retry reads it", () => {
+    const reads = failing();
+    return earnPlay(reads, ({ play }) =>
+      Effect.gen(function* () {
+        yield* play.type(amountInput, "1.5");
+        reads.balances = loaded().balances;
+        yield* play.click(retry);
+        yield* play.expect(amountSection).toHaveText(/10 ETH available/);
+        yield* play.expect(enabledButton("Stake")).toExist();
+        yield* play.expect(retry).toBeAbsent();
+      })
+    );
+  });
+
+  it.effect("limits an amount by the yield alone", () => {
+    const { mechanics } = yieldApiYieldDtoFixture();
+    const capped = yieldApiYieldFixture({
+      mechanics: {
+        ...mechanics,
+        arguments: {
+          enter: {
+            fields: [
+              {
+                name: "amount",
+                type: "string",
+                label: "Amount",
+                required: true,
+                maximum: "1000",
+              },
+            ],
+          },
+          exit: { fields: [] },
+        },
+      },
+    });
+    return earnPlay(
+      { ...failing(), catalog: Effect.succeed([capped]) },
+      ({ play }) => play.expect(amountSection).toHaveText(/Max 1,000 ETH/)
+    );
+  });
+
+  it.effect("doesn't stop a visitor without a wallet", () =>
+    earnPlay(
+      failing(),
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(enabledButton("Connect wallet")).toExist();
+          yield* play.expect(unread).toBeAbsent();
+          yield* play.expect(retry).toBeAbsent();
+        }),
+      { wallet: walletShare() }
     )
   );
 });

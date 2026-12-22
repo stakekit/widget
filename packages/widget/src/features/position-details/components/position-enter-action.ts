@@ -4,7 +4,7 @@ import { PickerTrigger, SelectSheet, Stack } from "../../../ui/index.ts";
 import { campaignFooterNote } from "../../campaigns/views.ts";
 import { tokenLogo } from "../../widget-instance/index.ts";
 import { PageCtaButton, type PageCta } from "../../widget-shell/views.ts";
-import { blockerLabel } from "../../yield-entry/index.ts";
+import { blockerLabel, blockerRetry } from "../../yield-entry/index.ts";
 import {
   EntryAmountPanel,
   TronResourceSelection,
@@ -177,6 +177,9 @@ export const enterView = (h: H, input: EnterView) => {
       onSelect: (value) => Msg.SelectedTronResource({ value }),
       translator,
     }),
-    PageCtaButton(h, { cta }),
+    PageCtaButton(h, {
+      cta,
+      secondary: blockerRetry(enter.cta, t, Msg.PressedRetryBalance()),
+    }),
   ];
 };

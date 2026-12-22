@@ -24,6 +24,7 @@ import {
   PositionDraftKey,
   ChangedPositionDraft,
 } from "../../../../src/features/position-details/components/position-draft-key.ts";
+import { RetryTokenBalances } from "../../../../src/features/position-details/components/position-enter-state.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
@@ -42,6 +43,7 @@ import {
   yieldRewardRateFixture,
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import { unreachable } from "../../../support/queries.ts";
 import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
@@ -732,6 +734,37 @@ describe("PositionActions view", () => {
           .expect(button("Hide"))
           .toExist();
       })
+  );
+
+  it.effect("says the balance can't be read, and reads it again on Retry", () =>
+    Effect.gen(function* () {
+      const s = yield* view(
+        props,
+        {
+          ...stakingYield,
+          status: { ...stakingYield.status, exit: false },
+        },
+        claimablePosition
+      );
+      s.keepPending("entryPrices")
+        .loadFailed("tokenBalances", unreachable("token-balances-scan"))
+        .expect(button("Couldn't load your balance"))
+        .toBeDisabled()
+        .click(button("Try again"))
+        .expectExact(
+          RetryTokenBalances.make({
+            address: owner.toLowerCase(),
+            network: "ethereum",
+          } as never)
+        )
+        .resolve(RetryTokenBalances, Component.noop)
+        .loaded("tokenBalances", tenOfYieldToken)
+        .keepPending("reserveSimulation")
+        .expect(button("Try again"))
+        .toBeAbsent()
+        .expect(Locator.text("10 ETH available"))
+        .toExist();
+    })
   );
 
   it.effect("notes the yield's campaign among the entry's notes", () =>

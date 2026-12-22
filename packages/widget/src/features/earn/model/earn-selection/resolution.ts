@@ -211,7 +211,7 @@ const tokenPricing = (observed: EarnObserved) => {
     balances:
       AsyncResult.isFailure(balances) &&
       Option.isNone(AsyncResult.value(balances))
-        ? AsyncResult.success(null)
+        ? AsyncResult.success(null, { waiting: balances.waiting })
         : balances,
     catalog: observed.tokenCatalog,
   });

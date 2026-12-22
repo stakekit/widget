@@ -144,6 +144,8 @@ export type EarnSelectionView = {
     readonly tokens: boolean;
     readonly yields: boolean;
     readonly positions: boolean;
+    /** The wallet's balances are read again after none could be. */
+    readonly balance: boolean;
     readonly validators: boolean;
   };
   readonly empty: {

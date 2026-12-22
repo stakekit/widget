@@ -167,6 +167,7 @@ export const earnEntry = ({
     if (view.empty.yields) return "Empty";
     if (
       view.loading.positions ||
+      view.loading.balance ||
       resources.tokenOptions.waiting ||
       resources.yields.waiting
     ) {
