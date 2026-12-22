@@ -20,6 +20,9 @@ export const projectTransactionFailure = (
 ): NonNullable<TransactionExecution["failure"]> => {
   switch (error._tag) {
     case "TransactionPrepareError":
+      if (error.refused) {
+        return { _tag: "PreparationRefused", refusal: error.refused.refusal };
+      }
       return error.retryable
         ? { _tag: "PreparationFailed" }
         : { _tag: "PreparationRejected" };

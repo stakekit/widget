@@ -216,7 +216,12 @@ export class TransactionPrepareError extends Data.TaggedError(
 )<{
   readonly cause: unknown;
   readonly message: string;
-  /** False when the request itself is invalid, so retrying cannot help. */
+  /**
+   * Set when the API refused to create the action: the Rich Error Identity of
+   * an error of its own, whose copy the error dialog shows, or null.
+   */
+  readonly refused: Readonly<{ readonly refusal: string | null }> | null;
+  /** False when the request itself is invalid or refused. */
   readonly retryable: boolean;
   readonly workflowId: TransactionWorkflowId;
 }> {}

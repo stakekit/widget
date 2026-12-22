@@ -175,6 +175,18 @@ describe("A request declined after its step expired", () => {
   });
 });
 
+describe("An action the API refuses to create on Steps", () => {
+  it.each([
+    [null, "This isn't available. It may be restricted in your region."],
+    // The error dialog shows this error's own copy.
+    ["UnauthorizedError", "Unauthorized request"],
+  ])("says what Review says of refusal %s", (refusal, message) => {
+    expect(
+      describeTransactionFailure(t, { _tag: "PreparationRefused", refusal })
+    ).toEqual({ cancelled: false, detail: null, message });
+  });
+});
+
 describe("A transaction the API ended", () => {
   it("shows the API's reason under the message", () => {
     expect(

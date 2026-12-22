@@ -22,6 +22,8 @@ import type {
 type ExecutionFailure =
   | { readonly _tag: "PreparationFailed" }
   | { readonly _tag: "PreparationRejected" }
+  /** The API refused the action, by an error with copy of its own if named. */
+  | { readonly _tag: "PreparationRefused"; readonly refusal: string | null }
   | { readonly _tag: "Unsignable" }
   | { readonly _tag: "EstimateFailed" }
   /** The user declined; once the step `expired`, only a new Review helps. */

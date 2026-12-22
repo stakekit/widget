@@ -80,6 +80,14 @@ export const describeTransactionFailure = (
         Match.exhaustive
       ),
     PreparationFailed: () => plain(t("steps.failure.prepare_failed")),
+    PreparationRefused: ({ refusal }) => {
+      const refused = t("review.action_refused");
+      return plain(
+        refusal === null
+          ? refused
+          : t(`errors.${refusal}.title`, { defaultValue: refused })
+      );
+    },
     PreparationRejected: () => plain(t("steps.prepare_rejected")),
     NotSent: () => plain(t("steps.failure.not_sent")),
     OutcomeUnknown: () => plain(t("steps.failure.outcome_unknown")),

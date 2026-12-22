@@ -348,6 +348,7 @@ export const confidentialExecutionFixture = (
       error: new TransactionPrepareError({
         cause: null,
         message: "invalid",
+        refused: null,
         retryable: false,
         workflowId: failureFields.workflowId,
       }),
