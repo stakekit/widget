@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { Box } from "../../../ui/index.ts";
 import { HelpRequestKey } from "../../preferences/index.ts";
 import {
+  geoBlockOf,
   type HelpContent,
   HelpDialog,
   helpTitles,
@@ -56,7 +57,8 @@ export const GlobalModals = Html.component({
     ),
   ],
   view: (h, { closedHelp, closedGeoBlock, termsAcknowledged }) => {
-    const { configuration, geoBlock, translator } = h.reads.instance;
+    const { configuration, translator } = h.reads.instance;
+    const geoBlock = geoBlockOf(h.reads.instance.geoBlock);
     const help = h.reads.help;
     const dialog = (
       key: string,
@@ -74,23 +76,19 @@ export const GlobalModals = Html.component({
         onEmit: { Closed: () => onClose },
       });
     // The geo-block notice shows over everything else until "Got it".
-    const geoBlockShown = geoBlock !== false && !closedGeoBlock;
+    const geoBlockShown = geoBlock !== null && !closedGeoBlock;
     const termsShown =
       !geoBlockShown &&
       configuration.hostProfile.requiresTermsAcknowledgement &&
       termsAcknowledged === false;
     return Box(h).children(
-      geoBlock !== false &&
+      geoBlock !== null &&
         dialog(
           "geo-block",
           geoBlockShown,
           {
             _tag: "GeoBlock",
-            geoBlock: {
-              countryCode: geoBlock.countryCode,
-              regionCode: geoBlock.regionCode,
-              tags: [...geoBlock.tags],
-            },
+            geoBlock,
           },
           GlobalModalsMessage.ClosedGeoBlock()
         ),

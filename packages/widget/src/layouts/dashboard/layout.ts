@@ -15,6 +15,7 @@ import {
   widgetSectionOf,
 } from "../../features/navigation/index.ts";
 import { PendingActionsCount } from "../../features/portfolio/pages.ts";
+import { geoBlockOf } from "../../features/preferences/views.ts";
 import { trackEvent } from "../../features/tracking/views.ts";
 import {
   type HeaderWalletControls,
@@ -405,7 +406,8 @@ export const DashboardLayoutNoDeps = Html.component({
         model,
         translator,
         h.props.walletScope,
-        tabLabelKeys[earnTab]
+        tabLabelKeys[earnTab],
+        wallet.unavailable ? geoBlockOf(instance.geoBlock) : null
       ),
     });
   },

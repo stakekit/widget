@@ -1,36 +1,32 @@
-import { Effect, Schema, Stream } from "effect";
-import { Subscription, UiSchema } from "effect/ui";
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import type { Translator } from "../../../services/translation/widget-translation.ts";
-import { formatCountryCode } from "../../../shared/lib/formatters.ts";
 import {
   Button,
   ExternalLink,
   Icon,
   InlineIcon,
   Modal,
-  RichText,
   Stack,
   Text,
 } from "../../../ui/index.ts";
 import { trackEvent } from "../../tracking/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
-import { geoBlockNotice } from "../model/geo-block.ts";
-import { regionName } from "../model/region-names.ts";
+import {
+  GeoBlock,
+  geoBlockBody,
+  geoBlockTitle,
+  regionNameSubscription,
+  ResolvedRegion,
+} from "./geo-block-copy.ts";
 
 const siteUrl = "https://yield.xyz/";
 const faqUrl = "https://docs.yield.xyz/docs/faqs";
 const xUrl = "https://x.com/yield_xyz";
 
 const helpTopics = ["getInTouch", "whatIsStakeKit"] as const;
-
-/** Where the API refused the user's region, as its geo block names it. */
-const GeoBlock = Schema.Struct({
-  countryCode: Schema.NullOr(Schema.String),
-  regionCode: Schema.NullOr(Schema.String),
-  tags: Schema.Array(Schema.String),
-});
 
 /** What the dialog shows: help on a topic, or the geo-block notice. */
 export const HelpContent = Schema.Union([
@@ -39,33 +35,13 @@ export const HelpContent = Schema.Union([
 ]);
 export type HelpContent = typeof HelpContent.Type;
 
-const HelpDialogMessage = UiSchema.TaggedEnum({
-  /** The region's name arrived, or `null` when it has none. */
-  ResolvedRegion: { name: Schema.NullOr(Schema.String) },
-  RequestedClose: {},
-});
+const RequestedClose = Schema.TaggedStruct("RequestedClose", {});
+const HelpDialogMessage = Schema.Union([ResolvedRegion, RequestedClose]);
 
 const HelpDialogEvents = UiSchema.TaggedEnum({
   /** The user closed it; its owner closes it. */
   Closed: {},
 });
-
-/**
- * The place a geo block's copy names: the region under litigation, otherwise
- * the country; null while or when it is unknown.
- */
-const blockedPlace = (
-  language: Translator["language"],
-  { countryCode, tags }: typeof GeoBlock.Type,
-  regionName: string | null
-) => {
-  if (geoBlockNotice(new Set(tags)).key === "pending_litigation") {
-    return regionName;
-  }
-  return countryCode === null
-    ? null
-    : formatCountryCode({ language, countryCode });
-};
 
 /** The help dialog's title, and the one analytics records for it. */
 export const helpTitles = (
@@ -82,14 +58,9 @@ export const helpTitles = (
       return { title, trackedTitle: title };
     }
     case "GeoBlock": {
-      const place = blockedPlace(language, content.geoBlock, regionName);
-      const genericTitle = t("help_modals.geo_block.title");
       return {
-        title:
-          place === null
-            ? genericTitle
-            : t("help_modals.geo_block.title_in", { place }),
-        trackedTitle: genericTitle,
+        title: geoBlockTitle({ t, language }, content.geoBlock, regionName),
+        trackedTitle: t("help_modals.geo_block.title"),
       };
     }
   }
@@ -110,42 +81,6 @@ const linkAction = (
     newTabLabel: t("shared.opens_in_new_tab"),
     button: { variant, size: "cta" },
   });
-
-const geoBlockCopy = (
-  h: H,
-  translator: Translator,
-  geoBlock: typeof GeoBlock.Type,
-  region: string | null
-) => {
-  const { t, language } = translator;
-  const place = blockedPlace(language, geoBlock, region);
-  // Every notice names the place, so without one only the refusal is said.
-  if (place === null) {
-    return Text(h, { as: "p" }).children(
-      t("help_modals.geo_block.unknown_place")
-    );
-  }
-  const notice = geoBlockNotice(new Set(geoBlock.tags));
-  const text = t(`help_modals.geo_block.${notice.key}`, {
-    countryName: place,
-    nameOfRegion: place,
-  });
-  const link = (href: string) => (content: ReadonlyArray<unknown>) =>
-    ExternalLink(h, {
-      href,
-      // RichText draws the tag's content; it is plain text here.
-      label: content.filter((part) => typeof part === "string").join(""),
-      newTabLabel: t("shared.opens_in_new_tab"),
-    });
-  return Text(h, { as: "p" }).children(
-    ...RichText(h, {
-      text,
-      parts: Object.fromEntries(
-        Object.entries(notice.links).map(([tag, href]) => [tag, link(href)])
-      ),
-    })
-  );
-};
 
 /**
  * The help dialog (spec §2): what Yield.xyz is, where to get help, or why the
@@ -180,32 +115,22 @@ export const HelpDialog = Html.component({
     RequestedClose: ($) => $.emit(HelpDialogEvents.Closed()),
   },
   subscriptions: ({ props }) =>
-    props.content._tag === "GeoBlock" &&
-    props.content.geoBlock.regionCode !== null
-      ? [
-          Subscription.make(
-            "region-name",
-            props.content.geoBlock.regionCode,
-            (regionCode) =>
-              Stream.fromEffect(
-                regionName(regionCode).pipe(Effect.orElseSucceed(() => null))
-              ).pipe(
-                Stream.map((name) => HelpDialogMessage.ResolvedRegion({ name }))
-              )
-          ),
-        ]
+    props.content._tag === "GeoBlock"
+      ? [regionNameSubscription(props.content.geoBlock)]
       : [],
   view: (h, { regionName: region }) => {
     const { translator } = h.reads.instance;
     const { t } = translator;
     const { content, open } = h.props;
     const { title } = helpTitles(translator, content, region);
-    const close = HelpDialogMessage.RequestedClose();
+    const close = RequestedClose.make({});
     const slots = (() => {
       switch (content._tag) {
         case "GeoBlock":
           return {
-            body: geoBlockCopy(h, translator, content.geoBlock, region),
+            body: Text(h, { as: "p" }).children(
+              geoBlockBody(h, translator, content.geoBlock, region)
+            ),
             footer: Button(h, {
               label: t("help_modals.geo_block.dismiss"),
               variant: "secondary",
