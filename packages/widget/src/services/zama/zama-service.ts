@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Exit, Fiber, FiberSet, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
@@ -22,8 +22,10 @@ import {
   planConversion,
 } from "./internal/confidential-contracts.ts";
 import { type HandleInput, makeZamaSdk } from "./internal/sdk.ts";
-import type { ZamaError } from "./internal/zama-error.ts";
+import { accountChanged, type ZamaError } from "./internal/zama-error.ts";
 import { RevealedBalances } from "./revealed-balances.ts";
+
+export { isAccountChange } from "./internal/zama-error.ts";
 
 type ZamaServiceApi = ConfidentialPreparationApi &
   Readonly<{
@@ -73,7 +75,34 @@ const makeZamaService = Effect.fn("makeZamaService")(function* () {
   const values = yield* RevealedBalances;
   const events = yield* WidgetDomainEvents;
 
-  // Cleartext belongs to one account.
+  const sdk = yield* makeZamaSdk;
+  const accountWork = yield* FiberSet.make<unknown, ZamaError>();
+
+  /**
+   * Runs `effect`, storing what it revealed included, only for as long as the
+   * wallet keeps its account.
+   */
+  const whileAccount = <A>(
+    effect: Effect.Effect<A, ZamaError>
+  ): Effect.Effect<A, ZamaError> =>
+    Effect.gen(function* () {
+      const work = yield* FiberSet.run(accountWork, effect);
+      const exit = yield* Fiber.await(work).pipe(
+        Effect.onInterrupt(() => Fiber.interrupt(work))
+      );
+      return yield* Exit.hasInterrupts(exit)
+        ? Effect.fail(accountChanged())
+        : exit;
+    });
+
+  // The work ends before the values are cleared, so none is stored after.
+  const forgetAccount = sdk.forget.pipe(
+    Effect.andThen(FiberSet.clear(accountWork)),
+    Effect.andThen(values.clear)
+  );
+  yield* Effect.addFinalizer(() => forgetAccount);
+
+  // Cleartexts, keys and permits belong to one account.
   yield* Stream.concat(
     Stream.succeed((yield* wallet.state).connection.address),
     wallet.states.pipe(Stream.map((state) => state.connection.address))
@@ -81,7 +110,7 @@ const makeZamaService = Effect.fn("makeZamaService")(function* () {
     Stream.map((address) => address?.toLowerCase() ?? null),
     Stream.changes,
     Stream.drop(1),
-    Stream.runForEach(() => values.clear),
+    Stream.runForEach(() => forgetAccount),
     Effect.forkScoped
   );
 
@@ -99,32 +128,42 @@ const makeZamaService = Effect.fn("makeZamaService")(function* () {
     Effect.forkScoped
   );
 
-  const sdk = yield* makeZamaSdk;
-
   const revealHandles: ZamaServiceApi["revealHandles"] = Effect.fn(
     "ZamaService.revealHandles"
-  )(function* (input) {
-    const handles = yield* sdk.decryptHandles(input);
-    yield* values.addHandles(handles);
-  }, logRevealFailure);
+  )(
+    function* (input) {
+      const handles = yield* sdk.decryptHandles(input);
+      yield* values.addHandles(handles);
+    },
+    logRevealFailure,
+    whileAccount
+  );
 
   const revealTokenBalance: ZamaServiceApi["revealTokenBalance"] = Effect.fn(
     "ZamaService.revealTokenBalance"
-  )(function* (input) {
-    const balance = yield* sdk.decryptTokenBalance(input);
-    yield* values.addTokenBalance(
-      new ConfidentialTokenBalanceKey({
-        owner: input.owner,
-        token: input.token,
-      }),
-      balance
-    );
-    return balance;
-  }, logRevealFailure);
+  )(
+    function* (input) {
+      const balance = yield* sdk.decryptTokenBalance(input);
+      yield* values.addTokenBalance(
+        new ConfidentialTokenBalanceKey({
+          owner: input.owner,
+          token: input.token,
+        }),
+        balance
+      );
+      return balance;
+    },
+    logRevealFailure,
+    whileAccount
+  );
 
   const preparation = yield* makeConfidentialPreparation({
     revealTokenBalance,
-    sdk,
+    sdk: {
+      ...sdk,
+      encrypt: (input) => whileAccount(sdk.encrypt(input)),
+      publicDecrypt: (input) => whileAccount(sdk.publicDecrypt(input)),
+    },
   });
 
   return {
