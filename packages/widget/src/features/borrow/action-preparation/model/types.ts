@@ -10,7 +10,10 @@ import type {
 import type { Integration } from "../../../../domain/borrow/integration.ts";
 import type { Market } from "../../../../domain/borrow/market.ts";
 import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
-import type { RiskGateVerdict } from "../../../../domain/borrow/risk-gate.ts";
+import type {
+  RiskFigures,
+  RiskProposal,
+} from "../../../../domain/borrow/risk-position.ts";
 import type { TokenBalance } from "../../../../domain/finance/models.ts";
 import type { WalletAddress } from "../../../../domain/identity/identifiers.ts";
 import type {
@@ -26,19 +29,11 @@ import type {
 
 export type BorrowConstraintWarning = BorrowFlowConstraintWarning;
 
-export type BorrowRiskProjection =
-  | {
-      readonly currentHealthFactor: BigNumber | null;
-      readonly currentLtv: BigNumber | null;
-      readonly maxLtv: BigNumber | null;
-      readonly projectedHealthFactor: BigNumber | null;
-      readonly projectedLtv: BigNumber;
-      readonly status: "available";
-    }
-  | {
-      readonly currentLtv: BigNumber | null;
-      readonly status: "unavailable";
-    };
+/** A position's risk now, and what the action would make of it. */
+export type BorrowActionRisk = {
+  readonly current: RiskFigures | null;
+  readonly proposal: RiskProposal;
+};
 
 export type OpenPositionProjection = {
   readonly _tag: "OpenPosition";
@@ -47,7 +42,8 @@ export type OpenPositionProjection = {
   readonly collateralMaxAmount: BigNumber;
   readonly collateralUsd: BigNumber;
   readonly financials: OpenPositionFinancialFacts;
-  readonly risk: BorrowRiskProjection;
+  /** Null without a position read. */
+  readonly risk: BorrowActionRisk | null;
 };
 
 export type OpenPositionDraft = {
@@ -74,7 +70,7 @@ export type RepayProjection = {
   readonly remainingDebt: BigNumber;
   readonly repayAll: boolean;
   readonly repayUsd: BigNumber;
-  readonly risk: BorrowRiskProjection;
+  readonly risk: BorrowActionRisk;
 };
 
 export type RepayDraft = {
@@ -93,7 +89,7 @@ export type WithdrawProjection = {
     readonly existingCollateralUsd: BigNumber;
     readonly projectedCollateralUsd: BigNumber | null;
   };
-  readonly risk: BorrowRiskProjection;
+  readonly risk: BorrowActionRisk;
   readonly withdrawUsd: BigNumber;
 };
 
@@ -110,7 +106,7 @@ export type CollateralToggleProjection = {
   readonly financials: {
     readonly existingCollateralUsd: BigNumber;
   };
-  readonly risk: BorrowRiskProjection;
+  readonly risk: BorrowActionRisk;
 };
 
 export type CollateralToggleIntent = {
@@ -126,8 +122,7 @@ export type PreparedActionCommonFacts = {
   readonly marketLabel: string;
   readonly network: BorrowNetwork;
   readonly providerName: string;
-  readonly risk: BorrowRiskProjection;
-  readonly riskVerdict: RiskGateVerdict;
+  readonly risk: BorrowActionRisk | null;
   readonly warnings: ReadonlyArray<BorrowConstraintWarning>;
 };
 

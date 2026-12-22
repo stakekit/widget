@@ -14,6 +14,7 @@ const BorrowConstraintWarning = Schema.Literals([
   "ProjectedDebtBelowMarketMinimum",
   "RemainingDebtBelowMarketMinimum",
   "RiskCapacityExceeded",
+  "RiskUnavailable",
 ]);
 
 const common = {
@@ -29,6 +30,8 @@ const availableRisk = {
   maxLtv: Schema.optionalKey(Schema.String),
   projectedHealthFactor: Schema.optionalKey(Schema.String),
   projectedLtv: Schema.String,
+  /** Projected from display prices, with no protocol figure behind it. */
+  riskIsEstimate: Schema.optionalKey(Schema.Literal(true)),
   riskStatus: Schema.Literal("available"),
 };
 
@@ -125,7 +128,9 @@ export const BorrowReviewSummary = Schema.Union([
 const RiskGateVerdict = Schema.Union([
   Schema.TaggedStruct("Allow", {}),
   Schema.TaggedStruct("Warn", {
-    warnings: Schema.Array(Schema.Literal("RiskCapacityExceeded")),
+    warnings: Schema.Array(
+      Schema.Literals(["RiskCapacityExceeded", "RiskUnavailable"])
+    ),
   }),
   Schema.TaggedStruct("Block", {
     reason: Schema.Literals(["healthFactor", "ltv"]),

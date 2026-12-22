@@ -168,13 +168,7 @@ type BorrowManageFigures = {
 export const getBorrowPositionRiskBand = ({
   risk: { current },
 }: Pick<BorrowManageFigures, "risk">): RiskBand | null =>
-  current.status === "available"
-    ? classifyRiskBand({
-        healthFactor: current.healthFactor,
-        ltv: current.ltv,
-        maxLtv: current.maxLtv,
-      })
-    : null;
+  current && classifyRiskBand(current);
 
 /** A borrow position in the caution or danger band: it asks for action. */
 export const isBorrowPositionAtRisk = (

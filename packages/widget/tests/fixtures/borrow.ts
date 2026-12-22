@@ -133,6 +133,8 @@ export const makeBorrowAccountSnapshotDto = (
   debtBalances: [makeBorrowDebtBalanceDto()],
   healthFactor: "2.125",
   integrationId: aaveIntegrationId,
+  liquidationThreshold: "0.85",
+  maxLtv: "0.8",
   netApy: "-0.006",
   netWorthUsd: "600",
   network: "ethereum",

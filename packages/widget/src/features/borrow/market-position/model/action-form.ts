@@ -26,7 +26,8 @@ export type BorrowPositionActionFormWarning =
   | "repayMinimum"
   | "walletBalance"
   | "withdrawBalance"
-  | "withdrawLtv";
+  | "withdrawLtv"
+  | "withdrawRisk";
 
 export type BorrowRepayFormIntent = {
   readonly amount: string;
@@ -78,7 +79,6 @@ export type BorrowWithdrawFormView = {
   readonly amount: BigNumber;
   readonly canSubmit: boolean;
   readonly warning: BorrowPositionActionFormWarning | null;
-  readonly riskStatus: "available" | "unavailable";
   /** The limit the Risk Gate blocks on; `warning` never repeats it. */
   readonly riskBlock: RiskGateBlockReason | null;
   readonly preparation: BorrowActionPreparation<WithdrawProjection>;
@@ -90,7 +90,6 @@ export type BorrowCollateralToggleFormView = {
   readonly canSubmit: boolean;
   readonly preparation: BorrowActionPreparation<CollateralToggleProjection>;
   readonly riskBlock: RiskGateBlockReason | null;
-  readonly riskStatus: "available" | "unavailable";
 };
 
 const toAmountString = (amount: BigNumber | number | string) =>
@@ -231,6 +230,7 @@ export const resolveBorrowWithdrawFormView = ({
       return "withdrawBalance";
     }
     if (warnings.includes("RiskCapacityExceeded")) return "withdrawLtv";
+    if (warnings.includes("RiskUnavailable")) return "withdrawRisk";
     return null;
   };
 
@@ -239,7 +239,6 @@ export const resolveBorrowWithdrawFormView = ({
     canSubmit: preparation._tag === "Ready" && riskBlock === null,
     preparation,
     riskBlock,
-    riskStatus: projection.risk.status,
     selectedToken,
     warning: getWarning(),
     withdrawUsd: projection.withdrawUsd,
@@ -264,6 +263,5 @@ export const resolveBorrowCollateralToggleFormView = ({
     canSubmit: preparation._tag === "Ready" && riskBlock === null,
     preparation,
     riskBlock,
-    riskStatus: preparation.projection.risk.status,
   };
 };

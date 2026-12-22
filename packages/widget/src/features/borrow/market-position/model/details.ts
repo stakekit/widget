@@ -258,16 +258,11 @@ export const getBorrowPositionDetailsModel = ({
   const overview = deriveMarketPositionOverview(position);
   const currentRisk = position.risk.current;
   const currentLtv = overview.currentLtv;
-  const healthFactor =
-    currentRisk.status === "available" ? currentRisk.healthFactor : null;
+  const healthFactor = currentRisk?.healthFactor ?? null;
   const marketRisk = deriveMarketRiskLimits(position.market);
-  const maxLtv =
-    (currentRisk.status === "available" ? currentRisk.maxLtv : null) ??
-    marketRisk.maxLtv;
+  const maxLtv = currentRisk?.maxLtv ?? marketRisk.maxLtv;
   const liquidationThreshold =
-    currentRisk.status === "available"
-      ? currentRisk.liquidationThreshold
-      : marketRisk.liquidationThreshold;
+    currentRisk?.liquidationThreshold ?? marketRisk.liquidationThreshold;
   // One band for the LTV, its meter and the health factor.
   const riskBand = classifyRiskBand({ healthFactor, ltv: currentLtv, maxLtv });
   const riskTone = riskValueTone(riskBand);

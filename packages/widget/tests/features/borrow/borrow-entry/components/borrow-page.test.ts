@@ -321,6 +321,37 @@ describe("BorrowEntryPage view", () => {
     })
   );
 
+  it.effect("labels a first isolated borrow's figures as an estimate", () =>
+    Effect.gen(function* () {
+      const isolated = makeBorrowMarket({ type: "isolated" });
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+      s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+        .shared(WalletKey, connected)
+        .shared(BorrowEntryKey, {
+          form: formWith({
+            selectedMarketId: isolated.id,
+            borrowAmount: "1000",
+            collateralAmount: "1",
+          }),
+        })
+        .loaded("integrations", [integration])
+        .loaded("positionData", [])
+        .loaded("positionMarkets", [isolated])
+        .loaded("tokenBalances", balances)
+        .loaded("markets", [isolated])
+        .emitted(BorrowPageEvents.MarketsReady())
+        .expect(
+          Locator.text(
+            "Estimated from market prices. The protocol may value this position differently."
+          )
+        )
+        .toExist()
+        // $2,000 at an 85% threshold behind $1,000.
+        .expect(Locator.text("1.7"))
+        .toExist();
+    })
+  );
+
   it.effect("shows the form and market before protocol metadata arrives", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });

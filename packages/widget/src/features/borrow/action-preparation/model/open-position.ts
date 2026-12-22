@@ -1,7 +1,6 @@
 import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
 import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt.ts";
 import { resolveBorrowOrigination } from "../../../../domain/borrow/origination-fee.ts";
-import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
@@ -10,7 +9,6 @@ import {
   makeOpenPositionFacts,
   toBorrowTransactionFlowReview,
 } from "./review.ts";
-import { projectedTotals, toBorrowRiskProjection } from "./risk-projection.ts";
 import type {
   BorrowActionPreparation,
   BorrowConstraintWarning,
@@ -98,20 +96,16 @@ export const prepareOpenPositionAction = (
         ]
       : []),
   ];
-  const assessment = riskPosition?.assess(changes);
-  const totals = assessment && projectedTotals(assessment.projection);
-  const existingCollateralUsd =
-    riskPosition?.current.totalCollateralUsd ?? null;
-  const existingDebtUsd = riskPosition?.current.totalDebtUsd ?? null;
-  const projectedCollateralUsd = totals?.totalCollateralUsd ?? null;
-  const projectedDebtUsd = totals?.totalDebtUsd ?? null;
-  const risk =
-    riskPosition && assessment
-      ? toBorrowRiskProjection({
-          current: riskPosition.current,
-          projected: assessment.projection,
-        })
-      : { status: "unavailable" as const, currentLtv: null };
+  const risk = riskPosition
+    ? {
+        current: riskPosition.current,
+        proposal: riskPosition.propose(changes),
+      }
+    : null;
+  const existingCollateralUsd = riskPosition?.totals.collateralUsd ?? null;
+  const existingDebtUsd = riskPosition?.totals.debtUsd ?? null;
+  const projectedCollateralUsd = risk?.proposal.totals.collateralUsd ?? null;
+  const projectedDebtUsd = risk?.proposal.totals.debtUsd ?? null;
   const projection: OpenPositionProjection = {
     _tag: "OpenPosition",
     borrowMaxAmount,
@@ -129,7 +123,7 @@ export const prepareOpenPositionAction = (
   const hasBorrow = executableBorrowAmount.gt(0);
   const hasCollateral = executableCollateralAmount.gt(0);
 
-  if ((!hasBorrow && !hasCollateral) || (hasBorrow && !assessment)) {
+  if ((!hasBorrow && !hasCollateral) || (hasBorrow && !risk)) {
     return { _tag: "Idle", projection };
   }
 
@@ -140,12 +134,8 @@ export const prepareOpenPositionAction = (
   if (executableCollateralAmount.gt(collateralMaxAmount)) {
     warnings.push("AmountExceedsWalletBalance");
   }
-  // A supply without debt can proceed without a position snapshot.
-  const riskVerdict = assessment
-    ? assessRiskGate(assessment)
-    : { _tag: "Allow" as const };
-  if (riskVerdict._tag === "Warn") {
-    warnings.push(...riskVerdict.warnings);
+  if (risk?.proposal.verdict._tag === "Warn") {
+    warnings.push(...risk.proposal.verdict.warnings);
   }
   const existingDebtAmount =
     marketPosition?.balances.debt?.balance ?? exactZero();
@@ -175,7 +165,6 @@ export const prepareOpenPositionAction = (
     projectedDebtUsd,
     providerName: integration?.name ?? market.integrationId,
     risk,
-    riskVerdict,
     warnings,
   } satisfies PreparedActionCommonFacts & OpenPositionFinancialFacts;
   const facts = makeOpenPositionFacts({

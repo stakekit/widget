@@ -7,13 +7,12 @@ import { BorrowNetwork } from "./network.ts";
 import { PendingActions } from "./pending-action.ts";
 import { NonNegativeRiskValue, RiskRatio } from "./risk-values.ts";
 
-export const IsolatedRiskSnapshot = Schema.Struct({
+const IsolatedRiskSnapshot = Schema.Struct({
   availableToBorrowUsd: NonNegativeRiskValue,
   currentLtv: NonNegativeRiskValue,
   healthFactor: Schema.NullOr(NonNegativeRiskValue),
   liquidationThreshold: RiskRatio,
 });
-export type IsolatedRiskSnapshot = typeof IsolatedRiskSnapshot.Type;
 
 export const SupplyBalance = Schema.Struct({
   ...Struct.pick(BorrowApi.SupplyBalanceDto.fields, [
@@ -50,6 +49,9 @@ export const BorrowAccountSnapshot = Schema.Struct({
   debtBalances: Schema.Array(DebtBalance),
   healthFactor: Schema.NullOr(NonNegativeRiskValue),
   integrationId: IntegrationId,
+  /** The account's own limits, which in e-mode are not its collateral's. */
+  liquidationThreshold: RiskRatio,
+  maxLtv: RiskRatio,
   netApy: ExactDecimal,
   netWorthUsd: ExactDecimal,
   network: BorrowNetwork,

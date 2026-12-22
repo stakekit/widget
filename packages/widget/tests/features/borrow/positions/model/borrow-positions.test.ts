@@ -92,7 +92,6 @@ describe("borrow position items", () => {
     expect(position?.risk.current).toMatchObject({
       healthFactor: new BigNumber("2.125"),
       ltv: new BigNumber("0.4"),
-      status: "available",
     });
   });
 
@@ -233,6 +232,7 @@ describe("borrow position items", () => {
           projectedDebtUsd: new BigNumber(1),
           projectedHealthFactor: null,
           projectedLtv: new BigNumber(1),
+          riskIsEstimate: false,
           riskStatus,
         },
         t,
@@ -302,6 +302,7 @@ describe("borrow position items", () => {
           projectedDebtUsd: new BigNumber(1),
           projectedHealthFactor: new BigNumber(hf),
           projectedLtv: new BigNumber(ltv),
+          riskIsEstimate: false,
           riskStatus: "available",
         },
         t,
@@ -336,6 +337,7 @@ describe("borrow position items", () => {
         projectedDebtUsd: new BigNumber(1),
         projectedHealthFactor: new BigNumber("1.3"),
         projectedLtv: new BigNumber("0.5"),
+        riskIsEstimate: false,
         riskStatus: "available",
       },
       t,
@@ -492,7 +494,6 @@ describe("borrow position items", () => {
     expect(usdcPosition?.risk.current).toMatchObject({
       healthFactor: new BigNumber("4.3708"),
       ltv: new BigNumber("0.1968"),
-      status: "available",
     });
     expect(usdcPosition?.metrics.borrowApy).toBeCloseTo(0.0385665);
 
@@ -600,6 +601,8 @@ describe("borrow position items", () => {
       debtBalances: [ghoDebt],
       healthFactor: "3.119555400444599555",
       integrationId: integration.id,
+      liquidationThreshold: "0.7800",
+      maxLtv: "0.7500",
       netApy: "0.026599",
       netWorthUsd: "0.03",
       network: "arbitrum" as const,
@@ -720,7 +723,7 @@ describe("borrow position items", () => {
         markets: [usdcMarket, ghoMarket],
       });
 
-      const assessment = positions.riskFor(ghoMarket).assess([
+      const proposal = positions.riskFor(ghoMarket).propose([
         { amount: new BigNumber("10"), marketId: ghoMarket.id, type: "borrow" },
         {
           amount: new BigNumber("20"),
@@ -729,14 +732,11 @@ describe("borrow position items", () => {
         },
       ]);
 
-      expect(assessment.capacity).toBe("withinCapacity");
-      expect(assessment.projection.status).toBe("available");
-      if (assessment.projection.status !== "available") return;
-      // Displayed totals move from the authoritative $0.00 by the supplied value.
-      expect(assessment.projection.totalCollateralUsd.toFixed(6)).toBe(
-        "20.000000"
-      );
-      expect(assessment.projection.ltv.toFixed(4)).toBe("0.5000");
+      expect(proposal.verdict).toEqual({ _tag: "Allow" });
+      // The total moves from the API's $0.00 by the supplied value.
+      expect(proposal.totals.collateralUsd?.toFixed(6)).toBe("20.000000");
+      expect(proposal.figures?.ltv.toFixed(4)).toBe("0.5000");
+      expect(proposal.figures?.healthFactor?.toFixed(4)).toBe("1.5600");
     });
   });
 });
