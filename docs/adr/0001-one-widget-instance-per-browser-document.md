@@ -1,7 +1,5 @@
 # One Widget Instance per browser document
 
-Amends: 0001 (multiple instances are now refused rather than left to the host).
-
 The Widget supports one connected `<yield-widget>` per browser document.
 Document-global wallet discovery, the shared WalletConnect Protocol Client,
 translation and host integrations assume a single Widget Instance. A second
@@ -15,7 +13,7 @@ both versions when they differ.
 
 ## Considered options
 
-- **Leaving concurrent instances to the host's discretion** (the previous
-  decision). Rejected: per-instance Layers make a second instance render, but
+- **Leaving concurrent instances to the host's discretion.** Rejected:
+  per-instance Layers make a second instance render, but
   wallet discovery and the WalletConnect client are document-wide, so two
   instances fail in ways a host cannot diagnose.
