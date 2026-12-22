@@ -6,7 +6,12 @@ import {
   type Action as BorrowAction,
   isUnsuccessfulBorrowActionStatus,
 } from "../../../domain/borrow/action.ts";
-import { BorrowOperations, YieldOperations } from "../../api/operations.ts";
+import {
+  type BorrowOperationFailure,
+  BorrowOperations,
+  isTransientApiFailure,
+  YieldOperations,
+} from "../../api/operations.ts";
 import { EvmRpc } from "../../evm-rpc/evm-rpc.ts";
 import {
   type DirectTransactionLedger,
@@ -26,9 +31,16 @@ import type { TransactionWorkflowContext } from "./state.ts";
 
 class ConfirmationPendingError extends Data.TaggedError(
   "ConfirmationPendingError"
-) {}
+)<{
+  /** Why its status could not be read, if that is why. */
+  readonly cause?: unknown;
+}> {}
 
-/** How long a pending transaction is checked before Retry is offered. */
+/**
+ * How long a pending transaction is checked before Retry is offered. The
+ * checks run in the background: only the end of the window, or a read that
+ * cannot succeed later, is a failure to show.
+ */
 const confirmationWindowSeconds = 296;
 
 type ConfirmationCheckResult =
@@ -85,6 +97,12 @@ export const makeConfirmCurrent = Effect.gen(function* () {
     const failed = (message: string, reason: string | null) =>
       makeError("Failed", message, { reason });
 
+    /** A read that failed for a moment is one more poll, not the end of it. */
+    const unreadStatus = (cause: BorrowOperationFailure) =>
+      isTransientApiFailure(cause)
+        ? new ConfirmationPendingError({ cause })
+        : fail("The transaction status could not be read.", cause);
+
     if (current._tag === "Direct") {
       const direct = current.transaction.source.transaction;
       const { chainId } = direct;
@@ -135,11 +153,12 @@ export const makeConfirmCurrent = Effect.gen(function* () {
         const { source } = transaction;
 
         return yieldOperations
-          .getTransactionStatus({ transactionId: source.transaction.id })
+          .getTransactionStatus(
+            { transactionId: source.transaction.id },
+            { background: true }
+          )
           .pipe(
-            Effect.mapError((cause) =>
-              fail("Transaction status check failed.", cause)
-            ),
+            Effect.mapError(unreadStatus),
             Effect.flatMap(
               (
                 status
@@ -161,7 +180,7 @@ export const makeConfirmCurrent = Effect.gen(function* () {
                       _tag: "Yield",
                       explorerUrl: status.explorerUrl ?? null,
                     })
-                  : Effect.fail(new ConfirmationPendingError());
+                  : Effect.fail(new ConfirmationPendingError({}));
               }
             )
           );
@@ -169,81 +188,81 @@ export const makeConfirmCurrent = Effect.gen(function* () {
       Match.tag("Borrow", ({ domain, transaction }) => {
         const { source } = transaction;
 
-        return borrowOperations.getAction(domain.action.id).pipe(
-          Effect.mapError((cause) =>
-            fail("Borrow action status could not be checked.", cause)
-          ),
-          Effect.tap((action) =>
-            action
-              ? Ref.update(latestContextRef, (latest) =>
-                  reconcileBorrowTransactionWorkflowBatch({
-                    action,
-                    context: latest,
-                  })
-                )
-              : Effect.void
-          ),
-          Effect.flatMap(
-            (
+        return borrowOperations
+          .getAction(domain.action.id, { background: true })
+          .pipe(
+            Effect.mapError(unreadStatus),
+            Effect.tap((action) =>
               action
-            ): Effect.Effect<
-              ConfirmationCheckResult,
-              ConfirmationPendingError | TransactionConfirmationError
-            > => {
-              if (!action) {
-                return Effect.fail(fail("Borrow action was not found."));
-              }
-
-              if (isUnsuccessfulBorrowActionStatus(action.status)) {
-                return Effect.fail(
-                  failed(
-                    `Borrow action ended with ${action.status} status.`,
-                    null
+                ? Ref.update(latestContextRef, (latest) =>
+                    reconcileBorrowTransactionWorkflowBatch({
+                      action,
+                      context: latest,
+                    })
                   )
+                : Effect.void
+            ),
+            Effect.flatMap(
+              (
+                action
+              ): Effect.Effect<
+                ConfirmationCheckResult,
+                ConfirmationPendingError | TransactionConfirmationError
+              > => {
+                if (!action) {
+                  return Effect.fail(fail("Borrow action was not found."));
+                }
+
+                if (isUnsuccessfulBorrowActionStatus(action.status)) {
+                  return Effect.fail(
+                    failed(
+                      `Borrow action ended with ${action.status} status.`,
+                      null
+                    )
+                  );
+                }
+
+                const updated = action.transactions.find(
+                  (candidate) => candidate.id === source.transaction.id
                 );
-              }
 
-              const updated = action.transactions.find(
-                (candidate) => candidate.id === source.transaction.id
-              );
-
-              if (action.status === "SUCCESS") {
-                return Effect.succeed({
-                  _tag: "Borrow",
-                  action,
-                  explorerUrl: null,
-                });
-              }
-
-              if (!updated) {
-                return Effect.fail(
-                  fail(
-                    "Borrow transaction was not present in the action response."
-                  )
-                );
-              }
-
-              if (updated.status === "FAILED") {
-                return Effect.fail(
-                  failed("Borrow transaction ended with FAILED status.", null)
-                );
-              }
-              if (updated.status === "NOT_FOUND") {
-                return Effect.fail(
-                  fail("Borrow transaction ended with NOT_FOUND status.")
-                );
-              }
-
-              return isTransactionWorkflowDoneStatus(updated.status)
-                ? Effect.succeed({
+                if (action.status === "SUCCESS") {
+                  return Effect.succeed({
                     _tag: "Borrow",
                     action,
                     explorerUrl: null,
-                  })
-                : Effect.fail(new ConfirmationPendingError());
-            }
-          )
-        );
+                  });
+                }
+
+                if (!updated) {
+                  return Effect.fail(
+                    fail(
+                      "Borrow transaction was not present in the action response."
+                    )
+                  );
+                }
+
+                if (updated.status === "FAILED") {
+                  return Effect.fail(
+                    failed("Borrow transaction ended with FAILED status.", null)
+                  );
+                }
+                if (updated.status === "NOT_FOUND") {
+                  return Effect.fail(
+                    fail("Borrow transaction ended with NOT_FOUND status.")
+                  );
+                }
+
+                return isTransactionWorkflowDoneStatus(updated.status)
+                  ? Effect.succeed({
+                      _tag: "Borrow",
+                      action,
+                      explorerUrl: null,
+                    })
+                  : Effect.fail(new ConfirmationPendingError({}));
+              }
+            )
+          );
       }),
       Match.exhaustive
     );
@@ -257,7 +276,7 @@ export const makeConfirmCurrent = Effect.gen(function* () {
       }),
       Effect.mapError((error) =>
         error._tag === "ConfirmationPendingError"
-          ? fail("Transaction confirmation polling was exhausted.")
+          ? fail("Transaction confirmation polling was exhausted.", error.cause)
           : error
       )
     );

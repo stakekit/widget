@@ -147,6 +147,42 @@ describe("application API services", () => {
   );
 
   it.effect(
+    "presents a failed Borrow action read only when it is not in the background",
+    () =>
+      Effect.gen(function* () {
+        const present = vi.fn(() => Effect.void);
+        const operations = makeBorrowOperations(
+          {
+            read: {
+              ActionsControllerGetActionV1: () =>
+                Effect.fail(
+                  BorrowApiError(
+                    "500",
+                    undefined,
+                    HttpClientResponse.fromWeb(
+                      HttpClientRequest.get("https://api.test/v1/actions/1"),
+                      new Response(null, { status: 500 })
+                    )
+                  )
+                ),
+            },
+            write: {},
+          } as never,
+          true,
+          { present } as never
+        );
+
+        yield* Effect.flip(
+          operations.getAction(borrowActionId, { background: true })
+        );
+        expect(present).not.toHaveBeenCalled();
+
+        yield* Effect.flip(operations.getAction(borrowActionId));
+        expect(present).toHaveBeenCalledTimes(1);
+      })
+  );
+
+  it.effect(
     "decodes encrypted balances as hidden with zero amounts and their handle",
     () =>
       Effect.gen(function* () {
