@@ -1,3 +1,4 @@
+import { ConnectorAlreadyConnectedError } from "@wagmi/core";
 import {
   Context,
   Duration,
@@ -248,6 +249,23 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
           current.opening === opening ? { _tag: "Idle" as const } : current
         )
       );
+      const connected = SubscriptionRef.set(connectionAttempt, {
+        _tag: "Idle",
+      }).pipe(Effect.andThen(modal.connectOpen.set(false)));
+      // The wallet chosen is the one already connected: nothing to connect,
+      // but on an unsupported network it still has to switch.
+      const alreadyConnected = Effect.gen(function* () {
+        // A wallet event passes through connecting before the network is known.
+        const settled = yield* state.contexts.pipe(
+          Stream.map((context) => context.state.connection.status),
+          Stream.filter((status) => status !== "connecting"),
+          Stream.runHead
+        );
+        yield* connected;
+        if (Option.contains(settled, "unsupported")) {
+          yield* modal.chainOpen.set(true);
+        }
+      });
 
       // Ending the picker opening interrupts the attempt: a dismissed wallet
       // prompt that settles later neither reports nor closes a newer picker.
@@ -257,14 +275,13 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
             bootstrap.controller.actions.connect(input).pipe(
               Effect.matchEffect({
                 onFailure: (error) =>
-                  SubscriptionRef.set(connectionAttempt, {
-                    _tag: connectionFailure(error.cause),
-                    opening,
-                  }),
-                onSuccess: () =>
-                  SubscriptionRef.set(connectionAttempt, {
-                    _tag: "Idle",
-                  }).pipe(Effect.andThen(modal.connectOpen.set(false))),
+                  error.cause instanceof ConnectorAlreadyConnectedError
+                    ? alreadyConnected
+                    : SubscriptionRef.set(connectionAttempt, {
+                        _tag: connectionFailure(error.cause),
+                        opening,
+                      }),
+                onSuccess: () => connected,
               })
             )
           )
