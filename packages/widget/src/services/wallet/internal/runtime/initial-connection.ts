@@ -97,12 +97,19 @@ export const makeInitializeWallet = Effect.gen(function* () {
                 operation: "connect",
               })
             ),
-            Effect.catch(recover)
+            Effect.catch(recover),
+            // The wallet used last can still answer first.
+            Effect.raceFirst(
+              settled.pipe(
+                Effect.flatMap((late) => (late ? Effect.void : Effect.never))
+              )
+            )
           );
       }
+      const asked = wagmiConfig.state.current !== null;
       yield* requestLinkedChain;
       // A wallet that answers after the start is asked too.
-      if (!connected && (yield* settled)) yield* requestLinkedChain;
+      if (!asked && (yield* settled)) yield* requestLinkedChain;
     });
   });
 });

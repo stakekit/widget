@@ -193,9 +193,9 @@ const hold = (config: Config, connection: HeldConnection) =>
       for (const previous of replaced)
         await storage.setItem(endedKey(previous), true);
     });
-  });
+  }).pipe(Effect.uninterruptible);
 
-/** The user chose or disconnected a wallet: a late answer no longer counts. */
+/** Another wallet was chosen or this one disconnected: a late answer is moot. */
 const endRestore = ({ restoring }: ConnectionOwner) =>
   restoring ? Fiber.interrupt(restoring) : Effect.void;
 
@@ -206,7 +206,10 @@ export const wagmiOperations = {
       background = false,
       ...input
     }: WalletConnectInput & {
-      /** The user did not ask for it: the pages go on without the answer. */
+      /**
+       * The user did not ask for it: the pages go on without the answer, and
+       * of it and a late restore the first to connect is kept.
+       */
       readonly background?: boolean;
     }
   ): Effect.fn.Return<
@@ -221,7 +224,7 @@ export const wagmiOperations = {
       });
     }
 
-    yield* endRestore(owner);
+    if (!background) yield* endRestore(owner);
     const attempt = Symbol();
     owner.pending = attempt;
     for (const connector of config.connectors) ownConnector(config, connector);
@@ -243,8 +246,9 @@ export const wagmiOperations = {
         catch: (cause) =>
           WagmiOperationsError.make({ cause, operation: "connect" }),
       });
-      if (owner.pending !== attempt) return yield* Effect.interrupt;
       const accounts = result.accounts;
+      if (background && accounts.length > 0) yield* endRestore(owner);
+      if (owner.pending !== attempt) return yield* Effect.interrupt;
       // Wagmi records a connection only with at least one account.
       if (!EArray.isReadonlyArrayNonEmpty(accounts)) {
         return yield* WagmiOperationsError.make({
@@ -381,6 +385,10 @@ export const wagmiOperations = {
       // A race without contenders never ends.
       Effect.fail(notRestored),
     ]).pipe(
+      Effect.tap(() =>
+        // Only what the user did not ask for can still be pending.
+        Effect.sync(() => (owner.pending = undefined))
+      ),
       Effect.flatMap((connection) => hold(config, connection)),
       Effect.as(true),
       Effect.orElseSucceed(() => false),
