@@ -3,7 +3,6 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { EarnPosition } from "../../../domain/earn/balance.ts";
 import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   BalanceDataKey,
@@ -15,6 +14,7 @@ import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
+import { heldEarnPositions } from "../../../queries/earn-positions/earn-positions.ts";
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
 /**
@@ -96,20 +96,14 @@ const CompleteEvents = UiSchema.TaggedEnum({
 /** How often the presentation clock ticks: a batch or an unlock comes closer. */
 const clockInterval = "1 minute";
 
-/**
- * The Yield's position in a read that settled and checked it, null when the
- * wallet holds none; undefined while a read runs, after one failed, and for
- * an Unchecked Yield.
- */
-const settledPosition = (
+/** Whether a read settled and checked the Yield, whatever the wallet holds. */
+const checkedYield = (
   positions: Query.Result<typeof YieldPositions>,
   yieldId: YieldId
-): EarnPosition | null | undefined =>
+) =>
   AsyncResult.isSuccess(positions) &&
   !positions.waiting &&
-  !positions.value.uncheckedYieldIds.includes(yieldId)
-    ? (positions.value.items.find((item) => item.yieldId === yieldId) ?? null)
-    : undefined;
+  !positions.value.uncheckedYieldIds.includes(yieldId);
 
 export const CompletePage = Html.component({
   name: "YieldCompletePage",
@@ -125,10 +119,13 @@ export const CompletePage = Html.component({
   }),
   model: Schema.Struct({
     now: Schema.NullOr(Schema.DateTimeUtc),
-    /** The positions were read after the transaction, or that read failed. */
-    refreshed: Schema.Boolean,
-    /** The position last read since, which only a settled read replaces. */
-    position: Schema.NullOr(Schema.toType(EarnPosition)),
+    /**
+     * What the positions shown say of the transaction: nothing until they
+     * were `refreshed` after it, and its result once a read since then
+     * `settled` with the Yield checked. From there on they are always from
+     * after the transaction, also while refetching, failed or kept.
+     */
+    positions: Schema.Literals(["before", "refreshed", "settled"]),
   }),
   message: CompleteMessage,
   events: CompleteEvents,
@@ -146,7 +143,7 @@ export const CompletePage = Html.component({
   },
 }).make({
   init: ($) =>
-    $.set({ now: null, refreshed: false, position: null }).run(
+    $.set({ now: null, positions: "before" }).run(
       RefreshPositions.make(walletScopeOwnerArgs($.props.owner)).pipe(
         Command.map(() => CompleteMessage.Refreshed())
       )
@@ -154,17 +151,18 @@ export const CompletePage = Html.component({
   update: {
     Refreshed: ($) =>
       $.evolve({
-        refreshed: true,
-        position:
-          settledPosition($.queries.positions, $.props.subject.yieldDto.id) ??
-          null,
+        positions: checkedYield(
+          $.queries.positions,
+          $.props.subject.yieldDto.id
+        )
+          ? "settled"
+          : "refreshed",
       }),
-    ChangedPositions: ($) => {
-      const position = $.model.refreshed
-        ? settledPosition($.queries.positions, $.props.subject.yieldDto.id)
-        : undefined;
-      return position === undefined ? $.model : $.evolve({ position });
-    },
+    ChangedPositions: ($) =>
+      $.model.positions === "refreshed" &&
+      checkedYield($.queries.positions, $.props.subject.yieldDto.id)
+        ? $.evolve({ positions: "settled" })
+        : $.model,
     Ticked: ($, { now }) => $.evolve({ now }),
     PressedDone: ($) =>
       // Ledger Live desktop leaves for its Earn dashboard; elsewhere the
@@ -192,12 +190,12 @@ export const CompletePage = Html.component({
     const { t } = translator;
     const { flow, subject } = h.props;
     const positionData =
-      model.position === null
-        ? null
-        : getPositionData(
-            toPositionsData([model.position]),
+      model.positions === "settled"
+        ? getPositionData(
+            toPositionsData(heldEarnPositions(h.queries.positions)),
             subject.yieldDto.id
-          );
+          )
+        : null;
     const balanceId =
       positionData === null
         ? null
