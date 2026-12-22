@@ -413,7 +413,7 @@ describe("confidential vault Review", () => {
       const s = yield* preparedReview;
       s.send(ReviewMessage.PressedConfirm())
         .resolve(CheckPreviewExpiry, true)
-        .expectExact(PreviewYieldAction);
+        .expectExact(PreviewYieldAction, PlanReviewConversion);
       assert.deepNestedInclude(s.pending[0]?.command.args, {
         confidential: preparation,
       });
@@ -424,6 +424,7 @@ describe("confidential vault Review", () => {
         action: fresh,
         previewedAt,
       });
+      s.resolve(PlanReviewConversion, { pending: ["WRAP"], gas: "0.002" });
       s.emitted(
         ReviewEvents.Confirmed({
           action: fresh,
@@ -434,6 +435,54 @@ describe("confidential vault Review", () => {
     })
   );
 
+  it.effect.each(["preview", "plan"] as const)(
+    "asks again when the wallet must approve again, whatever answers first (%s)",
+    (first) =>
+      Effect.gen(function* () {
+        const s = yield* preparedReview;
+        const fresh = { ...vaultAction, id: ActionId.make("fresh") };
+        const conversion = {
+          pending: ["RESET_APPROVAL", "APPROVAL", "WRAP"],
+          gas: "0.002",
+        } as const;
+        const preview = {
+          _tag: "Previewed",
+          action: fresh,
+          previewedAt,
+        } as const;
+        s.send(ReviewMessage.PressedConfirm()).resolve(
+          CheckPreviewExpiry,
+          true
+        );
+        if (first === "preview") {
+          s.resolve(PreviewYieldAction, preview).resolve(
+            PlanReviewConversion,
+            conversion
+          );
+        } else {
+          s.resolve(PlanReviewConversion, conversion).resolve(
+            PreviewYieldAction,
+            preview
+          );
+        }
+        assert.strictEqual(s.model.confirmation._tag, "Changed");
+        assert.deepStrictEqual(s.model.conversion, {
+          _tag: "Planned",
+          ...conversion,
+        });
+
+        s.send(ReviewMessage.PressedConfirm())
+          .resolve(CheckPreviewExpiry, false)
+          .emitted(
+            ReviewEvents.Confirmed({
+              action: fresh,
+              preparation,
+              subject: vaultSubject,
+            })
+          );
+      })
+  );
+
   it.effect(
     "asks again before Steps prepares an expired action Review couldn't",
     () =>
@@ -441,7 +490,8 @@ describe("confidential vault Review", () => {
         const s = yield* preparedReview;
         s.send(ReviewMessage.PressedConfirm())
           .resolve(CheckPreviewExpiry, true)
-          .resolve(PreviewYieldAction, { _tag: "Failed", failure: "Request" });
+          .resolve(PreviewYieldAction, { _tag: "Failed", failure: "Request" })
+          .resolve(PlanReviewConversion, { pending: ["WRAP"], gas: "0.002" });
         // Its gas is no longer known, which Review now shows.
         assert.strictEqual(s.model.confirmation._tag, "Changed");
 

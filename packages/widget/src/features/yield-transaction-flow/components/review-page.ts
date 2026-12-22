@@ -397,14 +397,21 @@ export const ReviewEvents = UiSchema.TaggedEnum({
 
 /**
  * Where a confirmation stands: `Checking` whether the preview expired,
- * `Preparing` it again while the expired one still shows, or `Changed`, once
+ * `Preparing` it again, with a confidential deposit's conversion, while the
+ * expired ones still show, or `Changed`, once
  * Review shows something else than the user confirmed (`seen`) and needs a
  * new confirmation.
  */
 const ConfirmationSchema = Schema.Union([
   Schema.TaggedStruct("Idle", {}),
   Schema.TaggedStruct("Checking", { seen: Schema.String }),
-  Schema.TaggedStruct("Preparing", { seen: Schema.String }),
+  Schema.TaggedStruct("Preparing", {
+    seen: Schema.String,
+    /** The fresh preview; null until it answers. */
+    preview: Schema.NullOr(ReviewPreviewSchema),
+    /** The fresh conversion; `Loading` until it is planned. */
+    conversion: ReviewConversionSchema,
+  }),
   Schema.TaggedStruct("Changed", {}),
 ]);
 
@@ -479,6 +486,8 @@ type ReviewReads = Parameters<typeof reviewKyc.resolve>[0] &
     }>;
   }>;
 type ReviewState = typeof ReviewModel.Type;
+/** What Review prepares and the user confirms. */
+type Prepared = Pick<ReviewState, "preview" | "conversion">;
 
 const isConfirming = ({ _tag }: ReviewState["confirmation"]) =>
   _tag === "Checking" || _tag === "Preparing";
@@ -672,23 +681,34 @@ export const ReviewPage = Html.component({
       }).pipe(Command.map((outcome) => ReviewMessage.Previewed({ outcome })));
     const preview = (confidential: ConfidentialPreparation | null) =>
       $.evolve({ preview: { _tag: "Loading" } }).run(prepare(confidential));
+    const plan = (preparation: ConfidentialPreparation, gasFeeToken: Token) =>
+      PlanReviewConversion.make({
+        preparation,
+        ledger: $.props.ledger,
+        gasFeeToken,
+      }).pipe(
+        Command.map((planned) =>
+          ReviewMessage.PlannedConversion({ plan: planned })
+        )
+      );
     /** What Confirm, or its retry, may do with `shown` now. */
-    const readiness = (shown: ReviewState["preview"]) => {
+    const readiness = (shown: Prepared) => {
       const gate = kyc();
       if (gate === null || yieldDto === null) return null;
       const preparation = confidentialPreparationOf($.props.flow, yieldDto);
       const { decision } = reviewReadiness({
         kyc: gate,
-        preview: shown,
-        conversion: reviewConversion(preparation, $.model.conversion),
+        preview: shown.preview,
+        conversion: reviewConversion(preparation, shown.conversion),
         ...gasCheck($.queries.gasBalances),
       });
       return { decision, preparation, yieldDto };
     };
     /** Hands the confirmed preview to the flow, if it can still be. */
-    const handOff = (shown: ReviewState["preview"]) => {
+    const handOff = (shown: Prepared) => {
       const next = $.evolve({
-        preview: shown,
+        preview: shown.preview,
+        conversion: shown.conversion,
         confirmation: { _tag: "Idle" },
       });
       const ready = readiness(shown);
@@ -723,6 +743,25 @@ export const ReviewPage = Html.component({
           )
         : confirmed;
     };
+    /** Goes on, or asks again, once everything prepared again has answered. */
+    const settle = (
+      preparing: Extract<ReviewState["confirmation"], { _tag: "Preparing" }>
+    ) => {
+      const { conversion, seen } = preparing;
+      if (preparing.preview === null || conversion._tag === "Loading")
+        return $.evolve({ confirmation: preparing });
+      const fresh: Prepared = { preview: preparing.preview, conversion };
+      if (printReview($, { ...$.model, ...fresh }) === seen)
+        return handOff(fresh);
+      // A failure Review reports itself needs no word of a change.
+      const failed =
+        fresh.preview._tag === "Failed" &&
+        readiness(fresh)?.decision._tag !== "HandOff";
+      return $.evolve({
+        ...fresh,
+        confirmation: { _tag: failed ? "Idle" : "Changed" },
+      });
+    };
     switch (message._tag) {
       case "Ticked":
         return $.evolve({ now: message.now });
@@ -742,15 +781,9 @@ export const ReviewPage = Html.component({
         const started = preview(preparation);
         return preparation === null
           ? started
-          : started.evolve({ conversion: { _tag: "Loading" } }).run(
-              PlanReviewConversion.make({
-                preparation,
-                ledger: $.props.ledger,
-                gasFeeToken: yieldDto.mechanics.gasFeeToken,
-              }).pipe(
-                Command.map((plan) => ReviewMessage.PlannedConversion({ plan }))
-              )
-            );
+          : started
+              .evolve({ conversion: { _tag: "Loading" } })
+              .run(plan(preparation, yieldDto.mechanics.gasFeeToken));
       }
       case "Previewed": {
         const { outcome } = message;
@@ -763,25 +796,17 @@ export const ReviewPage = Html.component({
               }
             : { _tag: "Failed", failure: outcome.failure };
         const { confirmation } = $.model;
-        if (confirmation._tag !== "Preparing")
-          return $.evolve({ preview: fresh });
-        if (
-          printReview($, { ...$.model, preview: fresh }) === confirmation.seen
-        )
-          return handOff(fresh);
-        // A failure Review reports itself needs no word of a change.
-        const failed =
-          fresh._tag === "Failed" &&
-          readiness(fresh)?.decision._tag !== "HandOff";
-        return $.evolve({
-          preview: fresh,
-          confirmation: { _tag: failed ? "Idle" : "Changed" },
-        });
+        return confirmation._tag === "Preparing"
+          ? settle({ ...confirmation, preview: fresh })
+          : $.evolve({ preview: fresh });
       }
-      case "PlannedConversion":
-        return $.evolve({
-          conversion: { _tag: "Planned", ...message.plan },
-        });
+      case "PlannedConversion": {
+        const { confirmation } = $.model;
+        const conversion = { _tag: "Planned", ...message.plan } as const;
+        return confirmation._tag === "Preparing"
+          ? settle({ ...confirmation, conversion })
+          : $.evolve({ conversion });
+      }
       case "PressedRetry":
       case "PressedConfirm": {
         if (message._tag === "PressedRetry" && message.target === "yield") {
@@ -805,7 +830,7 @@ export const ReviewPage = Html.component({
         }
         const { confirmation, preview: shown } = $.model;
         if (isConfirming(confirmation)) return $.model;
-        const ready = readiness(shown);
+        const ready = readiness($.model);
         if (message._tag === "PressedRetry") {
           return ready?.decision._tag === "RetryPreview"
             ? preview(ready.preparation)
@@ -829,18 +854,31 @@ export const ReviewPage = Html.component({
                 )
               )
             )
-          : handOff(shown);
+          : handOff($.model);
       }
       case "CheckedExpiry": {
         const { confirmation } = $.model;
         if (confirmation._tag !== "Checking") return $.model;
-        if (!message.expired) return handOff($.model.preview);
-        const ready = readiness($.model.preview);
-        return ready?.decision._tag === "HandOff"
-          ? $.evolve({
-              confirmation: { ...confirmation, _tag: "Preparing" },
-            }).run(prepare(ready.preparation))
-          : $.evolve({ confirmation: { _tag: "Idle" } });
+        if (!message.expired) return handOff($.model);
+        const ready = readiness($.model);
+        if (ready?.decision._tag !== "HandOff")
+          return $.evolve({ confirmation: { _tag: "Idle" } });
+        const { preparation } = ready;
+        const preparing = $.evolve({
+          confirmation: {
+            _tag: "Preparing",
+            seen: confirmation.seen,
+            preview: null,
+            conversion:
+              preparation === null ? $.model.conversion : { _tag: "Loading" },
+          },
+        }).run(prepare(preparation));
+        // The allowance the approve and wrap were planned from may have moved.
+        return preparation === null
+          ? preparing
+          : preparing.run(
+              plan(preparation, ready.yieldDto.mechanics.gasFeeToken)
+            );
       }
       case "PressedTerms":
         return $.run(trackEvent("Terms clicked"));
