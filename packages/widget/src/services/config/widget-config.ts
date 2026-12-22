@@ -18,7 +18,11 @@ import { config } from "../../shared/config/widget-defaults.ts";
 import { type DecodedHostConfiguration, hostLayout } from "./host-decode.ts";
 import { type HostProfile, variantHostProfiles } from "./host-profile.ts";
 import type { InitParams } from "./init-params.ts";
-import type { WidgetConfig, WidgetLayout } from "./widget-config-model.ts";
+import type {
+  LayoutConfig,
+  WidgetConfig,
+  WidgetLayout,
+} from "./widget-config-model.ts";
 
 /** What a Widget Instance reads once, when the element connects. */
 export type ConnectContext = Readonly<{
@@ -42,15 +46,47 @@ const resolveHostProfile = (
     : profile;
 };
 
+const layoutConfig = (
+  host: DecodedHostConfiguration,
+  layout: WidgetLayout
+): LayoutConfig => {
+  const yieldGrouping =
+    host.yieldGrouping ?? (layout === "Dashboard" ? "category" : "flat");
+  return {
+    layout,
+    earnCategoryGrouping:
+      layout === "Dashboard" && yieldGrouping === "category",
+    hostProfile: resolveHostProfile(host.variant ?? "default", layout),
+    mountAnimationStartsFinished:
+      layout === "Dashboard" ||
+      (host.disableInitLayoutAnimation === undefined && config.env.isTestMode),
+    yieldGrouping,
+  };
+};
+
+const widgetLayouts: ReadonlyArray<WidgetLayout> = ["Compact", "Dashboard"];
+
+type ConfigState = Readonly<{
+  /** The latest configuration the element applied. */
+  applied: WidgetConfig;
+  /** The Layout kept while an Execution runs. */
+  heldLayout: WidgetLayout | null;
+}>;
+
+/** The applied configuration, in the Layout held back if one is. */
+const shown = ({ applied, heldLayout }: ConfigState): WidgetConfig =>
+  heldLayout === null
+    ? applied
+    : {
+        ...applied,
+        ...applied.layouts.find(({ layout }) => layout === heldLayout),
+      };
+
 /** A decoded Host Configuration with every default applied. */
 export const normalizeWidgetConfig = (
   host: DecodedHostConfiguration,
   isLedgerLive: boolean
 ): WidgetConfig => {
-  const layout = hostLayout(host);
-  const variant = host.variant ?? "default";
-  const yieldGrouping =
-    host.yieldGrouping ?? (layout === "Dashboard" ? "category" : "flat");
   const yieldCategoryOrder: ReadonlyArray<YieldCategory> = [
     ...new Set([...(host.yieldCategoryOrder ?? []), ...yieldCategories]),
   ];
@@ -78,6 +114,7 @@ export const normalizeWidgetConfig = (
   );
   const { externalProviders } = host;
   return {
+    ...layoutConfig(host, hostLayout(host)),
     ...Struct.pick(host, [
       "customTranslations",
       "initialChain",
@@ -94,8 +131,6 @@ export const normalizeWidgetConfig = (
     borrowEnabled: host.borrowEnabled ?? false,
     borrowMarketsScope: host.borrowMarketsScope ?? "all",
     chainIconMapping: host.chainIconMapping,
-    earnCategoryGrouping:
-      layout === "Dashboard" && yieldGrouping === "category",
     yieldCategoryOrder,
     disableAutoScrollToTop: host.disableAutoScrollToTop ?? false,
     disableInitLayoutAnimation: host.disableInitLayoutAnimation ?? false,
@@ -116,22 +151,17 @@ export const normalizeWidgetConfig = (
     hideChainSelector: host.hideChainSelector ?? false,
     hideGasFee: host.hideGasFee ?? false,
     hideNetworkLogo: host.hideNetworkLogo ?? false,
-    hostProfile: resolveHostProfile(variant, layout),
     institutionalWallets: host.institutionalWallets ?? false,
     isLedgerLive,
     isSafe: host.isSafe ?? false,
-    layout,
+    layouts: widgetLayouts.map((layout) => layoutConfig(host, layout)),
     mapWalletFn: host.mapWalletFn,
-    mountAnimationStartsFinished:
-      layout === "Dashboard" ||
-      (host.disableInitLayoutAnimation === undefined && config.env.isTestMode),
     ...(host.preferredTokenYieldsPerNetwork !== undefined && {
       preferredTokenYieldsPerNetwork: host.preferredTokenYieldsPerNetwork,
     }),
     tokenIconMapping: host.tokenIconMapping,
     validatorsConfig,
-    variant,
-    yieldGrouping,
+    variant: host.variant ?? "default",
     yieldProviderOrder: host.yieldProviderOrder ?? {},
     yieldsApiUrl: host.yieldsApiUrl ?? config.env.yieldsApiUrl,
   };
@@ -140,7 +170,9 @@ export const normalizeWidgetConfig = (
 /**
  * The Widget Configuration of one Widget Instance (spec §4): the authority
  * for the checked configuration. The element applies each accepted Host
- * Configuration; the root subscribes to `values` and shares them.
+ * Configuration; the root subscribes to `values` and shares them. Both reads
+ * give the configuration in the Layout shown: changing it would end an
+ * Execution, so `holdLayout` keeps it while one runs.
  */
 export class WidgetConfigService extends Context.Service<
   WidgetConfigService,
@@ -149,6 +181,11 @@ export class WidgetConfigService extends Context.Service<
     /** The current configuration, then each change. */
     readonly values: Stream.Stream<WidgetConfig>;
     readonly apply: (configuration: WidgetConfig) => Effect.Effect<void>;
+    /**
+     * Keeps the Layout shown now while `held`; the rest of an applied
+     * configuration still takes effect. Released, the latest one applies.
+     */
+    readonly holdLayout: (held: boolean) => Effect.Effect<void>;
     /** Decoded once at connect (spec §7); later URL changes are ignored. */
     readonly initParams: InitParams;
   }
@@ -157,13 +194,26 @@ export class WidgetConfigService extends Context.Service<
     initial: WidgetConfig,
     initParams: InitParams
   ) {
-    const state = yield* SubscriptionRef.make(initial);
+    const state = yield* SubscriptionRef.make<ConfigState>({
+      applied: initial,
+      heldLayout: null,
+    });
     return WidgetConfigService.of({
-      current: SubscriptionRef.get(state),
+      current: Effect.map(SubscriptionRef.get(state), shown),
       values: SubscriptionRef.changes(state).pipe(
+        Stream.map(shown),
         Stream.changesWith((previous, next) => Equal.equals(previous, next))
       ),
-      apply: (configuration) => SubscriptionRef.set(state, configuration),
+      apply: (configuration) =>
+        SubscriptionRef.update(state, (current) => ({
+          ...current,
+          applied: configuration,
+        })),
+      holdLayout: (held) =>
+        SubscriptionRef.update(state, (current) => ({
+          ...current,
+          heldLayout: held ? shown(current).layout : null,
+        })),
       initParams,
     });
   });

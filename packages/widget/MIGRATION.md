@@ -195,7 +195,9 @@ and dispatches `yield-config-warning`; replace the element to apply it:
 | When the wallets start  | `chainIconMapping`, `disableInjectedProviderDiscovery`, `institutionalWallets`, `isSafe`, `mapWalletFn`, `tonConnectManifestUrl`, `walletPolicy`; a `variant` change that changes the wallet list |
 | Presence fixed at mount | `externalProviders`: adding or removing it is a `yield-config-error`. Pass `currentAddress: ""` while the host wallet is disconnected.                                                            |
 
-Everything else applies live.
+Everything else applies live. A changed `layout` waits while the user is on a
+transaction's steps or its result, and applies once they leave. The rest of the
+same update applies at once.
 
 ## Events
 

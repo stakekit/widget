@@ -200,6 +200,46 @@ describe("WidgetConfigService", () => {
       })
   );
 
+  it.effect(
+    "keeps a held Layout's settings, applies the rest, and shows the latest Layout once released",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* WidgetConfigService;
+        const shown = Effect.map(config.current, (current) => ({
+          layout: current.layout,
+          grouping: current.yieldGrouping,
+          categoryTabs: current.earnCategoryGrouping,
+          condensed: current.hostProfile.earnPresentation.condensed,
+          hideNetworkLogo: current.hideNetworkLogo,
+        }));
+        const dashboard = {
+          layout: "Dashboard",
+          grouping: "category",
+          categoryTabs: true,
+          condensed: true,
+        };
+
+        yield* config.holdLayout(true);
+        yield* config.apply(
+          getTestWidgetConfig({ apiKey: "api-key", hideNetworkLogo: true })
+        );
+        expect(yield* shown).toEqual({ ...dashboard, hideNetworkLogo: true });
+
+        yield* config.holdLayout(false);
+        expect(yield* shown).toEqual({
+          layout: "Compact",
+          grouping: "flat",
+          categoryTabs: false,
+          condensed: false,
+          hideNetworkLogo: true,
+        });
+      }).pipe(
+        Effect.provide(
+          widgetConfigLayer({ apiKey: "api-key", layout: "dashboard" })
+        )
+      )
+  );
+
   it.effect("treats a changed host function identity as an update", () =>
     Effect.gen(function* () {
       const first: NonNullable<YieldWidgetConfiguration["mapWalletFn"]> = (

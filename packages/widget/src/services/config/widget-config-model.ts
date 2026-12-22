@@ -50,7 +50,21 @@ type CustomTranslations = Partial<
   Record<WidgetLanguage, { readonly translation: TranslationTree }>
 >;
 
-export type WidgetConfig = {
+/** What the public `layout` decides, for one Layout. */
+export type LayoutConfig = Readonly<{
+  layout: WidgetLayout;
+  /** Earn groups yields into category tabs; only the Dashboard Layout has them. */
+  earnCategoryGrouping: boolean;
+  /** Capabilities resolved from `variant` and `layout`. */
+  hostProfile: HostProfile;
+  mountAnimationStartsFinished: boolean;
+  /** Defaults to `"category"` in the Dashboard Layout, else `"flat"`. */
+  yieldGrouping: YieldGrouping;
+}>;
+
+/** A configuration in its `layout`; `layouts` has what each Layout decides. */
+export type WidgetConfig = LayoutConfig & {
+  readonly layouts: ReadonlyArray<LayoutConfig>;
   readonly apiKey: string;
   readonly baseUrl: string;
   readonly borrowApiUrl: string;
@@ -64,32 +78,23 @@ export type WidgetConfig = {
   readonly disableInitLayoutAnimation: boolean;
   readonly disableInjectedProviderDiscovery: boolean;
   readonly disableResizingInputFontSize: boolean;
-  /** Earn groups yields into category tabs; only the Dashboard Layout has them. */
-  readonly earnCategoryGrouping: boolean;
   readonly externalProviders?: ExternalProviderSnapshot;
   readonly hideAccountAndChainSelector: boolean;
   readonly hideChainSelector: boolean;
   readonly hideGasFee: boolean;
   readonly hideNetworkLogo: boolean;
-  /** Capabilities resolved once from `variant` and `layout`. */
-  readonly hostProfile: HostProfile;
   readonly initialChain?: SupportedSKChainIds;
   readonly institutionalWallets: boolean;
   readonly isLedgerLive: boolean;
   readonly isSafe: boolean;
-  /** The public `layout`. */
-  readonly layout: WidgetLayout;
   readonly language?: WidgetLanguage;
   readonly mapWalletFn?: YieldWidgetConfiguration["mapWalletFn"];
-  readonly mountAnimationStartsFinished: boolean;
   readonly preferredTokenYieldsPerNetwork?: PreferredTokenYieldsPerNetwork;
   readonly tokenIconMapping?: YieldWidgetConfiguration["tokenIconMapping"];
   readonly tonConnectManifestUrl?: string;
   readonly validatorsConfig: ValidatorsConfig;
   readonly variant: WidgetVariant;
   readonly walletPolicy?: WalletPolicy;
-  /** Defaults to `"category"` in the Dashboard Layout, else `"flat"`. */
-  readonly yieldGrouping: YieldGrouping;
   readonly yieldProviderOrder: YieldProviderOrder;
   readonly yieldsApiUrl: string;
 };

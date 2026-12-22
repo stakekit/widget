@@ -1,5 +1,5 @@
-import { Schema } from "effect";
-import { Component, UiSchema } from "effect/ui";
+import { Schema, Stream } from "effect";
+import { Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import type { ChainState } from "../domain/host-events/contract.ts";
@@ -27,6 +27,7 @@ import {
   unexpectedFailure,
   WidgetConfigSchema,
   WidgetInstance,
+  WidgetLayoutSchema,
 } from "./widget-instance.ts";
 
 /**
@@ -42,7 +43,10 @@ export type RootState =
   | Readonly<{
       _tag: "Ready";
       seed: InstanceSeed;
-      /** The latest Widget Configuration, which the instance also reads. */
+      /**
+       * The latest Widget Configuration, as the host asked for it: the
+       * instance can hold its `layout` back.
+       */
       configuration: WidgetConfig;
     }>
   | Readonly<{ _tag: "Unavailable"; language: string | undefined }>
@@ -77,6 +81,8 @@ export const RootMessage = UiSchema.TaggedEnum({
   RequestedHelp: { type: Schema.Literals(helpTypes) },
   /** The Widget Instance failed; it shows the widget-unavailable notice. */
   FailedInstance: { message: Schema.String },
+  /** The Layout the Widget Instance shows, which can trail the host's. */
+  ChangedLayout: { layout: WidgetLayoutSchema },
   /** The mount animation is done (spec §7): its owner tells it once. */
   MountAnimationComplete: {},
 });
@@ -101,6 +107,8 @@ const RootModel = Schema.Struct({
   ),
   /** The host's latest `openHelp`, shared with the shell's global modals. */
   help: HelpRequest,
+  /** The Layout the Widget Instance shows; null until it reports one. */
+  layout: Schema.NullOr(WidgetLayoutSchema),
   /** The copy of the notices shown without a Widget Instance. */
   translator: TranslatorSchema,
 });
@@ -175,11 +183,12 @@ const defaultPresentation: PresentationSettings = presentationSettings(
 
 /**
  * The theme for the root's state (spec §6): the Widget Configuration's
- * Appearance, Host Profile and Layout once one is accepted, the light default
- * before. A `system` color scheme follows the operating system's.
+ * Appearance and Host Profile and the Layout shown once one is accepted, the
+ * light default before. A `system` color scheme follows the operating system's.
  */
 const themeSettingsOf = (
   state: RootState,
+  shownLayout: WidgetLayout | null,
   systemColorScheme: ThemeSettings["colorScheme"]
 ): ThemeSettings => {
   if (state._tag !== "Ready") {
@@ -198,7 +207,7 @@ const themeSettingsOf = (
       appearance.colorScheme === "system"
         ? systemColorScheme
         : appearance.colorScheme,
-    presentation: presentationSettings(layout, hostProfile),
+    presentation: presentationSettings(shownLayout ?? layout, hostProfile),
   };
 };
 
@@ -239,6 +248,7 @@ const RootNoDeps = Html.component({
     chainState: null,
     switchRequest: null,
     help: null,
+    layout: null,
     translator: standaloneTranslator(),
   }),
   update: {
@@ -262,10 +272,22 @@ const RootNoDeps = Html.component({
       $.evolve({
         help: { topic: type, request: ($.model.help?.request ?? 0) + 1 },
       }),
+    ChangedLayout: ($, { layout }) => $.evolve({ layout }),
     FailedInstance: ($, { message }) => $.emit(RootEvents.Failed({ message })),
     MountAnimationComplete: ($) => $.emit(RootEvents.CompletedMountAnimation()),
   },
-  view: (h, { translator, help, switchRequest }) => {
+  subscriptions: ({ props: { state } }) => [
+    state._tag === "Ready" &&
+      Subscription.make(
+        "layout",
+        state.seed.service.values.pipe(
+          Stream.map(({ layout }) => layout),
+          Stream.changes,
+          Stream.map((layout) => RootMessage.ChangedLayout({ layout }))
+        )
+      ),
+  ],
+  view: (h, { translator, help, layout, switchRequest }) => {
     const { state } = h.props;
     const content = () => {
       switch (state._tag) {
@@ -305,7 +327,7 @@ const RootNoDeps = Html.component({
                         ? unavailableNotice(
                             h,
                             translator,
-                            state.configuration.layout
+                            layout ?? state.configuration.layout
                           )
                         : Box(h),
                   }),
@@ -327,7 +349,7 @@ const RootNoDeps = Html.component({
     };
     const ready = state._tag === "Ready" ? state.configuration : undefined;
     return ThemeRoot(h, {
-      ...themeSettingsOf(state, h.reads.display.colorScheme),
+      ...themeSettingsOf(state, layout, h.reads.display.colorScheme),
       language: state._tag === "Unavailable" ? state.language : ready?.language,
     }).children(content(), HostSlot(h, { name: "footer" }));
   },

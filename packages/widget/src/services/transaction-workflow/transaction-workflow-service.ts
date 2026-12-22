@@ -42,17 +42,14 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
       const heldHashes = yield* makeHeldHashRegistration;
       const process = yield* makeTransactionWorkflowProcessor(heldHashes);
       const events = yield* WidgetDomainEvents;
-      // The live workflows that are leave-guarded now.
-      const leaveGuarded = yield* SubscriptionRef.make<ReadonlySet<object>>(
-        new Set()
+      // The live workflows, and whether each is leave-guarded now.
+      const live = yield* SubscriptionRef.make<ReadonlyMap<object, boolean>>(
+        new Map()
       );
       const setLeaveGuarded = (workflow: object, guarded: boolean) =>
-        SubscriptionRef.update(leaveGuarded, (current) => {
-          const next = new Set(current);
-          if (guarded) next.add(workflow);
-          else next.delete(workflow);
-          return next;
-        });
+        SubscriptionRef.update(live, (current) =>
+          new Map(current).set(workflow, guarded)
+        );
 
       const make = Effect.fn("TransactionWorkflowService.make")(function* (
         input: TransactionWorkflowInput
@@ -98,7 +95,13 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
         // Registered before the tracker forks, so it runs after the tracker is
         // interrupted: an ended workflow never stays leave-guarded.
         const workflow = {};
-        yield* Effect.addFinalizer(() => setLeaveGuarded(workflow, false));
+        yield* Effect.addFinalizer(() =>
+          SubscriptionRef.update(live, (current) => {
+            const next = new Map(current);
+            next.delete(workflow);
+            return next;
+          })
+        );
         yield* SubscriptionRef.changes(stateRef).pipe(
           Stream.map(isTransactionWorkflowLeaveGuarded),
           Stream.changes,
@@ -149,7 +152,12 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
 
       return {
         /** Whether any live workflow is leave-guarded, as that changes. */
-        leaveGuarded: SubscriptionRef.changes(leaveGuarded).pipe(
+        leaveGuarded: SubscriptionRef.changes(live).pipe(
+          Stream.map((workflows) => [...workflows.values()].includes(true)),
+          Stream.changes
+        ),
+        /** Whether any workflow is live: a flow is on Steps or Complete. */
+        live: SubscriptionRef.changes(live).pipe(
           Stream.map((workflows) => workflows.size > 0),
           Stream.changes
         ),

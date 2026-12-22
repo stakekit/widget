@@ -112,7 +112,8 @@ attribute, to unset it.
 
 Most fields apply live. The API settings are read at mount and the wallet
 settings when the wallets start; changing one later keeps the first value and
-dispatches `yield-config-warning`. Replace the element to apply it.
+dispatches `yield-config-warning`. Replace the element to apply it. A changed
+`layout` waits until the user leaves a transaction under way or its result.
 `MIGRATION.md` lists the attributes and which fields are read when.
 
 The package exports the supported chain constants, yield categories, wallet
@@ -396,6 +397,11 @@ On a position, Withdraw and Supply keep the accent color even when rewards
 are ready to claim. Review puts warnings above the terms and risk links.
 If the gas balance is unknown, users can retry the check without blocking
 confirmation. Only a known shortfall changes Confirm to **Confirm anyway**.
+
+Changing `layout` while a transaction is under way no longer takes effect at
+once: the widget keeps the transaction and its result on screen and switches
+when the user leaves them. The new layout then opens on its first page. Other
+changes in the same update still apply at once.
 
 Dashboard tabs keep their size as wallet controls load. The network picker
 shows progress on the selected row and closes when the wallet switches.

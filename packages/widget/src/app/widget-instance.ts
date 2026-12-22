@@ -22,6 +22,7 @@ import type { InitParams } from "../services/config/init-params.ts";
 import type { WidgetConfig } from "../services/config/widget-config-model.ts";
 import { WidgetConfigService } from "../services/config/widget-config.ts";
 import { GeoBlockService, GeoBlockState } from "../services/geoblocking.ts";
+import { TransactionWorkflowService } from "../services/transaction-workflow/transaction-workflow-service.ts";
 import {
   type Translator,
   WidgetTranslation,
@@ -65,6 +66,8 @@ export const TranslatorSchema = opaque(
   (value: unknown): value is Translator =>
     Predicate.isObjectOrArray(value) && "t" in value
 );
+
+export const WidgetLayoutSchema = Schema.Literals(["Compact", "Dashboard"]);
 
 const ChainStateSchema = Schema.Struct({
   selectedChainId: Schema.Number,
@@ -124,16 +127,18 @@ export const unexpectedFailure = "The widget failed unexpectedly";
  * Provider is on a chain the Widget does not enable, with the networks it
  * can switch to. It reports the wallet's chain state and runs the host's
  * `switchChain`. The wallets failing to start is a widget failure, as today:
- * the widget-unavailable notice in place of the Layout. When the API refused
- * the user's region, the wallet layer goes on without a wallet instead, and
- * the Layout keeps working behind the geo-block notice. Under maintenance
- * it draws nothing, while its wallets and the Transaction Workflow, which
- * owns pending wallet requests, keep running (spec §§4–5).
+ * the widget-unavailable notice in place of the Layout, and so is a defect in
+ * the Layout. When the API refused the user's region, the wallet layer goes on
+ * without a wallet instead, and the Layout keeps working behind the geo-block
+ * notice. A `layout` the host changes while an Execution runs waits until the
+ * user leaves it, on Steps or Complete. Under maintenance it draws nothing,
+ * while its wallets and the Transaction Workflow, which owns pending wallet
+ * requests, keep running (spec §§4–5).
  */
 export const WalletScopeNoDeps = Html.component({
   name: "WalletScope",
   props: Schema.Struct({
-    layout: Schema.Literals(["Compact", "Dashboard"]),
+    layout: WidgetLayoutSchema,
     initialPath: Schema.String,
     switchRequest: SwitchRequestSchema,
     /** The Widget Instance shows the maintenance notice in its place. */
@@ -163,8 +168,20 @@ export const WalletScopeNoDeps = Html.component({
           chainId: props.switchRequest.chainId,
         })
       : undefined,
-  // What a Transaction Workflow changed on-chain is read again.
   subscriptions: () => [
+    // Another Layout would unmount the Transaction Flow with its Execution.
+    Subscription.make(
+      "layout-hold",
+      Stream.unwrap(
+        TransactionWorkflowService.useSync((workflows) => workflows.live)
+      ).pipe(
+        Stream.mapEffect((live) =>
+          WidgetConfigService.use((config) => config.holdLayout(live))
+        ),
+        Stream.drain
+      )
+    ),
+    // What a Transaction Workflow changed on-chain is read again.
     Subscription.make(
       "transaction-workflow-resources",
       transactionWorkflowResourceEventProjection.pipe(
