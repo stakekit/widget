@@ -84,35 +84,46 @@ export const earnValidatorQueries = <Current, Message>(
     preferredValidators: { ...preferred, onChange },
     directoryValidators: { ...directory, onChange },
     namedValidators: { ...namedValidators, onChange },
-    searchedValidators,
+    searchedValidators: { ...searchedValidators, onChange },
   };
 };
 
-export const positionValidatorPicker = <Current>(
+export const positionValidatorPicker = <Current, Message>(
   subject: (current: Current) => Readonly<{
     yieldDto: EarnYieldWithProvider;
     validatorsConfig: ValidatorsConfig;
+    excluded: ReadonlyArray<string>;
   }> | null,
-  searchOf: (current: Current) => string
+  browsed: (
+    current: Current
+  ) => Readonly<{ search: string; viewMore: boolean }>,
+  onChange: () => Message
 ) => {
   const policyOf = (current: Current) => {
     const data = subject(current);
     return data ? policyFor(data.validatorsConfig, data.yieldDto) : undefined;
   };
-  const { preferred, directory, ...queries } = pickerQueries(
-    policyOf,
-    searchOf,
-    "directoryOrder"
-  );
+  const { preferred, directory, namedValidators, searchedValidators } =
+    pickerQueries(
+      policyOf,
+      (current) => browsed(current).search,
+      "directoryOrder"
+    );
   return {
-    queries: { ...queries, validators: directory, policyPreferred: preferred },
+    queries: {
+      validators: { ...directory, onChange },
+      policyPreferred: preferred,
+      namedValidators: { ...namedValidators, onChange },
+      searchedValidators: { ...searchedValidators, onChange },
+    },
     resolve: (
       current: Current & { readonly queries: PositionValidatorQueries }
     ) =>
-      positionValidatorChoices(
-        policyOf(current),
-        searchOf(current),
-        current.queries
-      ),
+      positionValidatorChoices({
+        policy: policyOf(current),
+        excluded: subject(current)?.excluded ?? [],
+        ...browsed(current),
+        queries: current.queries,
+      }),
   };
 };

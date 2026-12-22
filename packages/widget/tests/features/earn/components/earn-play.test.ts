@@ -3,9 +3,11 @@ import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect } from "effect";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
+import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { avalanche, mainnet, polygon } from "viem/chains";
 
+import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { resourceInvalidationKeys } from "../../../../src/services/resource-invalidation.ts";
 import type { Chain } from "../../../../src/services/wallet/wallet-descriptors.ts";
 import {
@@ -13,6 +15,7 @@ import {
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 import { unreachable } from "../../../support/queries.ts";
+import { decodeValidator } from "../../../support/validators.ts";
 import {
   connectedWallet,
   mockConnector,
@@ -25,6 +28,7 @@ import {
   button,
   earnPlay,
   enabledButton,
+  type EarnPlay,
   type EarnReads,
 } from "./earn-harness.ts";
 
@@ -346,3 +350,125 @@ it.effect("An empty catalog leaves the network to a host's own picker", () =>
     }
   )
 );
+
+describe("A validator search under a Validator Policy", () => {
+  const validator = (address: string, preferred = false) =>
+    decodeValidator({ address, name: address, preferred });
+  const { mechanics } = yieldApiYieldDtoFixture();
+  const validatorYield = yieldApiYieldFixture({
+    mechanics: {
+      ...mechanics,
+      requiresValidatorSelection: true,
+      arguments: {
+        enter: {
+          fields: [
+            {
+              name: "validatorAddresses",
+              type: "string",
+              label: "Validators",
+              required: true,
+              isArray: true,
+            },
+          ],
+        },
+        exit: { fields: [] },
+      },
+    },
+  });
+  const blocked = [validator("kiln-0"), validator("kiln-1")];
+  const searchInput = HtmlLocator.role("combobox", {
+    name: "Search for validators by address or name",
+  });
+  const nothingFound = Locator.text("No validators found");
+  const loading = Locator.attr("aria-busy", "true");
+  /** The first pages hold only validators the host blocks. */
+  const reads = (last: ReadonlyArray<EarnValidator>): EarnReads => ({
+    ...loaded(),
+    catalog: Effect.succeed([validatorYield]),
+    preferred: [validator("chosen", true)],
+    search: (page) =>
+      Effect.succeed(
+        page < 2
+          ? { items: [blocked[page]!], more: true }
+          : { items: last, more: false }
+      ),
+  });
+  const placement = {
+    arrangement: "split",
+    host: {
+      layout: "dashboard",
+      yieldGrouping: "flat",
+      validatorsConfig: { ethereum: { blocked: ["kiln-0", "kiln-1"] } },
+    },
+  } as const;
+  const searchKiln = Effect.fnUntraced(function* (play: EarnPlay) {
+    yield* play.click(button("Manage validators"));
+    yield* play.type(searchInput, "kiln");
+    yield* TestClock.adjust("300 millis");
+  });
+
+  it.effect("reads on until a page holds an eligible one", () =>
+    earnPlay(
+      reads([validator("kiln-2")]),
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* searchKiln(play);
+          yield* TestClock.adjust("1 second");
+          yield* play.expect(Locator.testId("kiln-2")).toExist();
+          yield* play.expect(Locator.testId("kiln-0")).toBeAbsent();
+        }),
+      placement
+    )
+  );
+
+  it.effect("loads meanwhile, and finds none only after the last page", () => {
+    const api = reads([]);
+    const { search } = api;
+    const last = Deferred.makeUnsafe<void>();
+    api.search = (page) =>
+      page < 2
+        ? search!(page)
+        : Effect.andThen(Deferred.await(last), search!(page));
+    return earnPlay(
+      api,
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* searchKiln(play);
+          yield* TestClock.adjust("1 second");
+          yield* play.expect(nothingFound).toBeAbsent();
+          yield* play
+            .expect(Locator.inside(HtmlLocator.role("dialog"), loading))
+            .toExist();
+
+          yield* Deferred.succeed(last, undefined);
+          yield* TestClock.adjust("1 second");
+          yield* play.expect(nothingFound).toExist();
+        }),
+      placement
+    );
+  });
+
+  it.effect("reads on in a search the user comes back to", () => {
+    const api = reads([validator("kiln-2")]);
+    const { search } = api;
+    const second = Deferred.makeUnsafe<void>();
+    api.search = (page) =>
+      page === 1
+        ? Effect.andThen(Deferred.await(second), search!(page))
+        : search!(page);
+    return earnPlay(
+      api,
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* searchKiln(play);
+          yield* play.type(searchInput, "");
+          yield* Deferred.succeed(second, undefined);
+          yield* TestClock.adjust("1 second");
+          yield* play.type(searchInput, "kiln");
+          yield* TestClock.adjust("2 seconds");
+          yield* play.expect(Locator.testId("kiln-2")).toExist();
+        }),
+      placement
+    );
+  });
+});

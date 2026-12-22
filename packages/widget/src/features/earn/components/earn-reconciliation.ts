@@ -86,7 +86,10 @@ type Current = Readonly<{
 }>;
 
 type ValidatorCurrent = Current & {
-  readonly model: { readonly validatorSearch: string };
+  readonly model: {
+    readonly validatorSearch: string;
+    readonly validatorsViewMore: boolean;
+  };
 };
 
 /** The entry as its owner holds it once it has followed the wallet read here. */
@@ -226,6 +229,7 @@ export const validatorSheetOf = (current: ValidatorCurrent) => {
     policy: evaluation?.validators,
     condensed: configuration.hostProfile.earnPresentation.condensed,
     search: current.model.validatorSearch,
+    viewMore: current.model.validatorsViewMore,
     directory: current.queries.directoryValidators,
     searched: current.queries.searchedValidators,
     items: view.resources.validators.items,

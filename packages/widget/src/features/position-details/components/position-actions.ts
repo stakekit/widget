@@ -167,31 +167,27 @@ const selectionOf = (
     : deepLinkedValidatorSelection(offers ?? offersOf(current), type);
 };
 
-const picker = positionValidatorPicker<Current>(
-  (current) => {
+const picker = positionValidatorPicker(
+  (current: Current) => {
     const { integration } = current.props.position;
+    const selection = selectionOf(current);
     return integration &&
       isYieldValidatorSelectionRequired(integration) &&
-      selectionOf(current) !== null
+      selection !== null
       ? {
           yieldDto: integration,
           validatorsConfig:
             current.reads.instance.configuration.validatorsConfig,
+          excluded: selection.excluded,
         }
       : null;
   },
-  (current) => current.model.validatorSearch
+  ({ model }) => ({
+    search: model.validatorSearch,
+    viewMore: model.validatorsViewMore,
+  }),
+  () => Msg.SettledValidators()
 );
-
-const listedValidators = (current: Current, selection: ValidatorSelection) => {
-  const listed = picker.resolve(current);
-  if (!selection.excluded.length) return listed;
-  const excluded = new Set(selection.excluded);
-  return {
-    ...listed,
-    items: listed.items.filter((item) => !excluded.has(item.key)),
-  };
-};
 
 const positionActions = Html.component({
   name: "PositionActions",
@@ -503,9 +499,9 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       const selection = selectionOf(current);
       // A start under way: Review replaces the page next.
       if (selection === null || $.model.starting) return $.model;
-      const validator = listedValidators(current, selection).items.find(
-        (candidate) => candidate.key === message.key
-      );
+      const validator = picker
+        .resolve(current)
+        .items.find((candidate) => candidate.key === message.key);
       const offer = offersOf(current).find(
         (candidate) => candidate.id === selection.offerId
       );
@@ -535,8 +531,18 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       });
     case "SearchedValidators":
       return $.evolve({ validatorSearch: message.value });
-    case "PressedViewAllValidators":
-      return $.evolve({ validatorsViewMore: true });
+    case "PressedViewAllValidators": {
+      const viewed = $.evolve({ validatorsViewMore: true });
+      const { missingPage } = picker.resolve({
+        ...current,
+        model: viewed.model,
+      });
+      return missingPage ? viewed.loadMore(missingPage) : viewed;
+    }
+    case "SettledValidators": {
+      const { missingPage } = picker.resolve(current);
+      return missingPage ? $.loadMore(missingPage) : $.model;
+    }
     case "ReachedValidatorsEnd": {
       const { nextPage } = picker.resolve(current);
       return nextPage ? $.loadMore(nextPage) : $.model;
@@ -647,7 +653,7 @@ const positionActionsView = (h: H, current: Current) => {
         selection,
         controls: model,
         translator,
-        listed: listedValidators(current, selection),
+        listed: picker.resolve(current),
       })
   );
 };

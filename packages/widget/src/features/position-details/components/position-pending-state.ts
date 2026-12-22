@@ -19,6 +19,7 @@ export const pendingMessages = {
   SearchedValidators: { value: Schema.String },
   PressedViewAllValidators: {},
   ReachedValidatorsEnd: {},
+  SettledValidators: {},
 };
 
 export const PendingControls = Schema.Struct({
