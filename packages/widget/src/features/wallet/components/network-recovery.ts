@@ -13,6 +13,7 @@ import { Button, EmptyState, Notice, Stack } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { unsupportedNetworkBody } from "../model/network-recovery.ts";
 import { SelectChainHere, WalletChainPicker } from "./chain-dialog.ts";
+import { DisconnectButton } from "./wallet-header.ts";
 
 const RecoverySchema = opaque(
   "WalletNetworkRecovery",
@@ -33,7 +34,11 @@ export const NetworkRecoveryMessage = UiSchema.TaggedEnum({
  */
 export const networkRecovery = Html.component({
   name: "NetworkRecovery",
-  props: Schema.Struct({ recovery: RecoverySchema }),
+  props: Schema.Struct({
+    recovery: RecoverySchema,
+    /** Offers to disconnect a wallet with no such network. */
+    canDisconnect: Schema.optional(Schema.Boolean),
+  }),
   model: Schema.Struct({
     pickerOpen: Schema.Boolean,
     selection: WalletChainSelectionState,
@@ -106,6 +111,15 @@ const switchFailedNotice = <M>(
     body: t("wallet_modal.unsupported_network.switch_error"),
   });
 
+/** Without a supported network, only another wallet leads on. */
+const disconnectable = ({
+  recovery,
+  canDisconnect,
+}: Readonly<{
+  recovery: WalletNetworkRecovery;
+  canDisconnect?: boolean | undefined;
+}>) => recovery._tag === "Unavailable" && canDisconnect === true;
+
 const parts = {
   init: networkRecoveryInit,
   update: networkRecoveryUpdate,
@@ -115,7 +129,7 @@ const parts = {
 /**
  * The primary call to action of a wallet on an unsupported network: a
  * button that switches it, or a notice saying how where the wallet cannot
- * be switched from here.
+ * be switched from here, with a disconnect where it has no such network.
  */
 export const NetworkRecoveryAction = Component.provide(
   networkRecovery.make({
@@ -124,11 +138,15 @@ export const NetworkRecoveryAction = Component.provide(
       const { translator } = h.reads.instance;
       const { recovery } = h.props;
       if (recovery._tag !== "SwitchChain") {
-        return Notice(h, {
-          tone: "warning",
-          title: translator.t("wallet_modal.unsupported_network.title"),
-          body: unsupportedNetworkBody(translator, recovery),
-        });
+        return Stack(h, { gap: 12 }).children(
+          Notice(h, {
+            tone: "warning",
+            title: translator.t("wallet_modal.unsupported_network.title"),
+            body: unsupportedNetworkBody(translator, recovery),
+          }),
+          disconnectable(h.props) &&
+            DisconnectButton(h, { key: "disconnect", props: { size: "cta" } })
+        );
       }
       return Stack(h, { gap: 12 }).children(
         switchFailedNotice(h, translator, selection),
@@ -174,7 +192,10 @@ export const NetworkRecoveryState = Component.provide(
                   onPress: NetworkRecoveryMessage.PressedSwitch(),
                 }
               : undefined,
-        }),
+        }).children(
+          disconnectable(h.props) &&
+            DisconnectButton(h, { key: "disconnect", props: { size: "md" } })
+        ),
         networkRecoveryPicker(h, recovery, pickerOpen)
       );
     },
