@@ -735,7 +735,8 @@ export const ReviewPage = Html.component({
       const confirmed = next.emit(
         ReviewEvents.Confirmed({
           action: ready.decision.action,
-          previewedAt: shown._tag === "Loaded" ? shown.previewedAt : null,
+          previewedAt:
+            shown.preview._tag === "Loaded" ? shown.preview.previewedAt : null,
           preparation: ready.preparation,
           subject: executionSubjectOf({
             flow,
