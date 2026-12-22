@@ -66,6 +66,12 @@ const IntegrationAccount = Schema.TaggedUnion({
 });
 type IntegrationAccount = typeof IntegrationAccount.Type;
 
+/** Whether the account, as known, holds a supply or a debt. */
+const holdsBalance = (account: IntegrationAccount) =>
+  account._tag !== "Unread" &&
+  (account.position.supplyBalances.length > 0 ||
+    account.position.debtBalances.length > 0);
+
 /** An account that couldn't be read again, `last` being what was known. */
 const afterFailedRead = (last: IntegrationAccount): IntegrationAccount =>
   last._tag === "Read" ? { ...last, _tag: "Kept" } : last;
@@ -77,7 +83,8 @@ const afterFailedRead = (last: IntegrationAccount): IntegrationAccount =>
  *
  * Each integration is read apart: one that fails keeps the account last read
  * this session, or is `Unread`, and never reads as an empty account. One that
- * leaves the list, or is listed unreadably, counts as failed too.
+ * is listed unreadably, or leaves the list with a supply or a debt in it,
+ * counts as failed too.
  */
 export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
   "@stakekit/widget/queries/BorrowPositionData",
@@ -110,7 +117,9 @@ export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
             accounts.map((account) => account.integration.id)
           );
           const missing = lastAccounts().filter(
-            (last) => !read.has(last.integration.id)
+            (last) =>
+              !read.has(last.integration.id) &&
+              (rejected.includes(last.integration.id) || holdsBalance(last))
           );
           const known = new Set(missing.map((last) => last.integration.id));
           return [

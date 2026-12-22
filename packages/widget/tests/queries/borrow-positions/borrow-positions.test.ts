@@ -602,4 +602,32 @@ describe("Borrow positions of several integrations", () => {
       );
     }
   );
+
+  it.effect.each([
+    ["forgets", "leaves the list", [listedAave], []],
+    [
+      "keeps",
+      "is listed unreadably",
+      [listedAave, { ...listedMorpho, name: 1 }],
+      [["Morpho Blue", true]],
+    ],
+  ] as const)(
+    "%s an integration the wallet holds nothing in when it %s",
+    ([, , changed, unchecked]) => {
+      let listed: ReadonlyArray<unknown> = [listedAave, listedMorpho];
+      return Effect.gen(function* () {
+        const positions = yield* positionsOf;
+        expect(summaryOf(positions).morphoRisk).toBe(true);
+
+        listed = changed;
+        yield* advance("2 minutes");
+        expect(summaryOf(positions).unchecked).toEqual(unchecked);
+      }).pipe(
+        api({
+          integrations: () => Effect.sync(() => listed),
+          morpho: () => Effect.succeed({ ...morphoAccount, debtBalances: [] }),
+        })
+      );
+    }
+  );
 });
