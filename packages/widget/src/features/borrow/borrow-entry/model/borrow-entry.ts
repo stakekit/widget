@@ -128,6 +128,8 @@ export type BorrowEntryView = {
   /** The catalog's listed markets and the chosen one; empty until it loads. */
   readonly markets: ReadonlyArray<Market>;
   readonly marketsView: Presentable<ReadonlyArray<Market>, BorrowReadError>;
+  /** False when the figures rest on the chosen integration as last read. */
+  readonly positionUpToDate: boolean;
   readonly preparation: BorrowActionPreparation<OpenPositionProjection> | null;
   readonly projection: BorrowFormProjection;
   readonly selectedCollateralBalance:
@@ -452,6 +454,10 @@ export const resolveBorrowEntryView = ({
     missingRead: AsyncResult.isFailure(marketsResult) ? "catalog" : missing,
     markets,
     marketsView: toPresentable(marketsResult),
+    positionUpToDate: !positions?.unchecked.some(
+      ({ integration, kept }) =>
+        kept && integration.id === selectedMarket?.integrationId
+    ),
     preparation,
     projection,
     selectedCollateralBalance,

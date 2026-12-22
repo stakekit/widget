@@ -35,6 +35,7 @@ import {
   unavailableFigure,
 } from "../../../../shared/lib/number-format.ts";
 import {
+  Button,
   EmptyState,
   LoadingRegion,
   Notice,
@@ -91,6 +92,7 @@ export const BorrowPageMessage = UiSchema.TaggedEnum({
   ToggledDetails: { section: DetailsSectionSchema, open: Schema.Boolean },
   PressedRetryCatalog: {},
   PressedRetryRead: {},
+  PressedRetryPosition: {},
   SettledMarkets: {},
   PressedReview: {},
   ShowedReview: { intake: Schema.toType(BorrowEntryReviewIntake) },
@@ -204,7 +206,7 @@ export class RetryBorrowCatalog extends Command.Service<RetryBorrowCatalog>()(
 }
 
 /** Retry only the missing prerequisite, retaining the form and its choices. */
-class RetryBorrowRead extends Command.Service<RetryBorrowRead>()(
+export class RetryBorrowRead extends Command.Service<RetryBorrowRead>()(
   "@stakekit/widget/features/borrow/RetryBorrowRead",
   {
     args: {
@@ -398,6 +400,10 @@ export const BorrowEntryPageNoDeps = Html.component({
           ? $.run(RetryBorrowRead.make({ owner, read }))
           : $.model;
       }
+      case "PressedRetryPosition":
+        return owner === undefined
+          ? $.model
+          : $.run(RetryBorrowRead.make({ owner, read: "position" }));
       case "PressedRetryCatalog": {
         if (owner === undefined) return $.model;
         return $.run(
@@ -790,6 +796,20 @@ const borrowForm = (
           ? t("borrow.form.validation.wallet_balance")
           : null,
       }),
+      !view.positionUpToDate &&
+        Notice(h, {
+          tone: "warning",
+          testId: "borrow-form-not-up-to-date",
+          title: t("positions.not_up_to_date"),
+          body: t("borrow.form.not_up_to_date"),
+          actions: [
+            Button(h, {
+              size: "sm",
+              label: t("shared.retry"),
+              onPress: BorrowPageMessage.PressedRetryPosition(),
+            }),
+          ],
+        }),
       borrowFormDetails(h, {
         translator,
         hasAmounts: validation.hasAmounts,

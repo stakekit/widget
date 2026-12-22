@@ -1031,6 +1031,7 @@
       "ltv_note": "Liquidation can occur if LTV crosses the selected market threshold.",
       "projection_unavailable": "We couldn't compute the LTV and health factor from this position's data.",
       "projection_estimate": "Estimated from market prices. The protocol may value this position differently.",
+      "not_up_to_date": "We couldn't check your position again. These figures use what we last read.",
       "validation": {
         "available_liquidity": "Amount exceeds available liquidity.",
         "lending_paused": "You can't borrow from this market right now.",

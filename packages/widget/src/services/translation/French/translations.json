@@ -1643,6 +1643,7 @@
       "ltv_note": "La liquidation peut survenir si le LTV dépasse le seuil du marché sélectionné.",
       "projection_unavailable": "Impossible de calculer le LTV et le facteur de santé à partir des données de cette position.",
       "projection_estimate": "Estimation à partir des prix du marché. Le protocole peut évaluer cette position différemment.",
+      "not_up_to_date": "Nous n'avons pas pu vérifier à nouveau votre position. Ces chiffres reposent sur notre dernière lecture.",
       "validation": {
         "available_liquidity": "Le montant dépasse la liquidité disponible.",
         "lending_paused": "Vous ne pouvez pas emprunter sur ce marché pour le moment.",
