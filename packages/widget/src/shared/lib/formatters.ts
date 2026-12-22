@@ -1,4 +1,5 @@
 import type BigNumber from "bignumber.js";
+import type { TFunction } from "i18next";
 
 import { getTokenPriceInUSD } from "../../domain/finance/price.ts";
 import type { Prices } from "../../domain/finance/prices.ts";
@@ -27,6 +28,18 @@ export const formatCountryCode = ({
 /** Several names in one sentence, such as "A, B, and C". */
 export const formatList = (items: ReadonlyArray<string>, locale: string) =>
   new Intl.ListFormat(locale, { type: "conjunction" }).format(items);
+
+/** The line naming the first provider, such as "via A + 2 more"; none without one. */
+export const formatViaProviders = (
+  names: ReadonlyArray<string>,
+  t: TFunction
+): string | undefined => {
+  const [providerName] = names;
+  if (providerName === undefined) return undefined;
+  return names.length === 1
+    ? t("positions.via", { providerName })
+    : t("positions.via_more", { providerName, count: names.length - 1 });
+};
 
 export const getRewardTypeFormatted = (rewardType: string | undefined) => {
   switch (rewardType?.toLowerCase()) {

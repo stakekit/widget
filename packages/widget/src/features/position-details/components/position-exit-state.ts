@@ -20,7 +20,7 @@ export const exitMessages = {
   ToggledExitBalancePrecision: {},
   OpenedExitSources: {},
   ClosedExitSources: {},
-  SelectedExitSource: { inputToken: TokenAddress },
+  SelectedExitSource: { exitSource: TokenAddress },
   OpenedReceiveTokens: {},
   ClosedReceiveTokens: {},
   SearchedReceiveTokens: { value: Schema.String },

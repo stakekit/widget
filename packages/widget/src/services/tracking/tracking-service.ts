@@ -1,10 +1,11 @@
-import { Context, Duration, Effect, Exit, Layer } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 import type {
   SKTrackEventDetail,
   SKTrackPageDetail,
 } from "../../domain/tracking/contract.ts";
 import { config } from "../../shared/config/widget-defaults.ts";
+import { cachedSuccess } from "../../shared/effect/cached-success.ts";
 import { WidgetConfigService } from "../config/widget-config.ts";
 import { HostEvents } from "../host-events/host-events.ts";
 import type { tracking } from "./tracking-variants.ts";
@@ -24,9 +25,9 @@ export class TrackingService extends Context.Service<TrackingService>()(
       const widgetConfig = yield* WidgetConfigService;
       const hostEvents = yield* HostEvents;
       const scope = yield* Effect.scope;
-      // A failed load is not kept, so the next report loads again; a failed
-      // initialization is, as `undefined`.
-      const loadVariantTracking = yield* Effect.cachedWithTTL(
+      // The next report retries a failed load, but not a failed
+      // initialization: that is kept, as `undefined`.
+      const loadVariantTracking = yield* cachedSuccess(
         Effect.tryPromise({
           try: () => import("./tracking-variants.ts"),
           catch: () => undefined,
@@ -40,8 +41,7 @@ export class TrackingService extends Context.Service<TrackingService>()(
               catch: () => undefined,
             }).pipe(Effect.orElseSucceed(() => undefined))
           )
-        ),
-        (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)
+        )
       );
 
       const copyToVariant = Effect.fn("TrackingService.copyToVariant")(

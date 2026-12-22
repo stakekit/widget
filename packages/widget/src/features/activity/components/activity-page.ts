@@ -269,7 +269,7 @@ const activityPage = Html.component({
             queries: Pick<FeedQueryResults, "allCount" | "categoryCounts">;
           }>) =>
           resolveActivityPageFilter({
-            filterOptionsResult: filterOptionsOf(queries),
+            filterOptionsResult: filterOptionsOf(queries, reads.filter),
             selectedFilter: reads.filter,
           })
       ),
@@ -322,7 +322,10 @@ const listFirstRow = activityPage.update(($) => {
 
 /** Reads the feeds of the filter chips the counts give. */
 const prefetchChipFeeds = activityPage.update(($) => {
-  const options = AsyncResult.getOrElse(filterOptionsOf($.queries), () => []);
+  const options = AsyncResult.getOrElse(
+    filterOptionsOf($.queries, $.reads.filter),
+    () => []
+  );
   const feeds = options.flatMap(({ filter }) => {
     const args = walletFeedArgs($.reads, getActivityFeedFilter(filter));
     return args === undefined ? [] : [args];
@@ -538,7 +541,7 @@ const pageProjection = (input: PageInput, state: PageState): PageProjection => {
   const scope = walletScope(reads.wallet);
   const pending = pendingOf(input, state);
   const filterOptionsResult = AsyncResult.map(
-    filterOptionsOf(queries),
+    filterOptionsOf(queries, reads.filter),
     (options) =>
       withPendingFilterOption({
         allCount: Option.match(AsyncResult.value(queries.allCount), {

@@ -1,4 +1,5 @@
 export {
+  hasWallet,
   type HeaderWalletControls,
   headerWalletControls,
   showsChainPickerSlot,

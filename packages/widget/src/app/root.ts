@@ -205,17 +205,28 @@ const presentationSettings = (
   ...hostProfile.presentation,
 });
 
-/** The host's presentation as far as it is known; none for a refused widget. */
-const presentationOf = (state: RootState): HostPresentation | undefined => {
-  switch (state._tag) {
-    case "Ready":
-      return state.configuration;
-    case "Unavailable":
-      return state.presentation;
-    case "Refused":
-      return undefined;
-  }
-};
+/** A state with a host's presentation: a refused widget reads none. */
+type PresentedState = Exclude<RootState, { readonly _tag: "Refused" }>;
+
+/** The host's presentation as far as it is known. */
+const presentationOf = (state: PresentedState): HostPresentation =>
+  state._tag === "Ready" ? state.configuration : state.presentation;
+
+const languageOf = (state: RootState) =>
+  state._tag === "Refused" ? undefined : presentationOf(state).language;
+
+/**
+ * The Layout shown: the one the Widget Instance changed to, or mounted with,
+ * which can trail the host's; without an instance, the one the host asks for.
+ */
+const shownLayoutOf = (
+  state: PresentedState,
+  model: Pick<RootModel, "layout">
+): WidgetLayout =>
+  model.layout ??
+  (state._tag === "Ready"
+    ? state.seed.configuration.layout
+    : state.presentation.layout);
 
 /**
  * The theme for the root's state (spec §6): the Appearance and Host Profile
@@ -224,11 +235,10 @@ const presentationOf = (state: RootState): HostPresentation | undefined => {
  */
 const themeSettingsOf = (
   state: RootState,
-  shownLayout: WidgetLayout | undefined,
+  model: Pick<RootModel, "layout">,
   systemColorScheme: ThemeSettings["colorScheme"]
 ): ThemeSettings => {
-  const presentation = presentationOf(state);
-  if (presentation === undefined) {
+  if (state._tag === "Refused") {
     return {
       appearance: {},
       appearancePreset: "default",
@@ -236,7 +246,7 @@ const themeSettingsOf = (
       presentation: presentationSettings("Compact", { presentation: {} }),
     };
   }
-  const { appearance, hostProfile, layout } = presentation;
+  const { appearance, hostProfile } = presentationOf(state);
   return {
     appearance,
     appearancePreset: hostProfile.appearancePreset,
@@ -244,7 +254,10 @@ const themeSettingsOf = (
       appearance.colorScheme === "system"
         ? systemColorScheme
         : appearance.colorScheme,
-    presentation: presentationSettings(shownLayout ?? layout, hostProfile),
+    presentation: presentationSettings(
+      shownLayoutOf(state, model),
+      hostProfile
+    ),
   };
 };
 
@@ -303,11 +316,11 @@ const RootNoDeps = Html.component({
     help: null,
     instanceLost: false,
     layout: null,
-    translator: standaloneTranslator(presentationOf($.props.state)?.language),
+    translator: standaloneTranslator(languageOf($.props.state)),
   }),
   onPropsChange: ({ state }, previous) => {
-    const language = presentationOf(state)?.language;
-    return language === presentationOf(previous.state)?.language
+    const language = languageOf(state);
+    return language === languageOf(previous.state)
       ? undefined
       : RootMessage.ChangedLanguage({ language });
   },
@@ -361,11 +374,6 @@ const RootNoDeps = Html.component({
   view: (h, model) => {
     const { translator, help, switchRequest } = model;
     const { state } = h.props;
-    const layout =
-      model.layout ??
-      (state._tag === "Ready"
-        ? state.seed.configuration.layout
-        : presentationOf(state)?.layout);
     const content = () => {
       switch (state._tag) {
         case "Ready": {
@@ -403,14 +411,18 @@ const RootNoDeps = Html.component({
                     // frame opens from no height once they are ready.
                     fallback: (result) =>
                       result._tag === "Failure"
-                        ? unavailableNotice(h, translator, layout)
+                        ? unavailableNotice(
+                            h,
+                            translator,
+                            shownLayoutOf(state, model)
+                          )
                         : Box(h),
                   }),
               }),
           });
         }
         case "Unavailable":
-          return unavailableNotice(h, translator, layout);
+          return unavailableNotice(h, translator, shownLayoutOf(state, model));
         case "Refused":
           return ShellNotice(h, {
             translator,
@@ -424,7 +436,7 @@ const RootNoDeps = Html.component({
     };
     return Box(h).children(
       ThemeRoot(h, {
-        ...themeSettingsOf(state, layout, h.reads.display.colorScheme),
+        ...themeSettingsOf(state, model, h.reads.display.colorScheme),
         language: translator.language,
       }).children(
         content(),

@@ -19,16 +19,20 @@ export const matchesRequestedValidator = (
 /**
  * A requested validator wins over the default; when neither the catalog nor
  * the directory lookup (`requestedMatch`) has it as an Eligible Validator, the
- * selection stays empty so the user picks one explicitly.
+ * selection stays empty so the user picks one explicitly. A selected validator
+ * missing from the options goes only when the list that would hold it is
+ * complete.
  */
 export const resolveValidators = ({
   complete,
+  preferredComplete,
   requestedMatch,
   requestedValidator,
   selectedValidators,
   validatorOptions,
 }: {
   readonly complete: boolean;
+  readonly preferredComplete: boolean;
   readonly requestedMatch: EligibleValidator | null;
   readonly requestedValidator: string | null;
   readonly selectedValidators: ReadonlyArray<EligibleValidator> | null;
@@ -40,7 +44,8 @@ export const resolveValidators = ({
         sameValidator(option, selected)
       );
       if (current) return [current];
-      return complete ? [] : [selected];
+      const gone = complete || (preferredComplete && selected.preferred);
+      return gone ? [] : [selected];
     });
   }
 

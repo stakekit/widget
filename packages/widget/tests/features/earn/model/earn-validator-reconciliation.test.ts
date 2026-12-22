@@ -4,7 +4,11 @@ import { resolveValidators } from "../../../../src/features/earn/model/earn-sele
 import { yieldApiValidatorFixture } from "../../../fixtures/index.ts";
 import { eligibleValidators } from "../../../support/validators.ts";
 
-const noRequest = { requestedMatch: null, requestedValidator: null };
+const noRequest = {
+  preferredComplete: false,
+  requestedMatch: null,
+  requestedValidator: null,
+};
 
 describe("Earn validator reconciliation", () => {
   it("refreshes EVM validator snapshots by address identity", () => {

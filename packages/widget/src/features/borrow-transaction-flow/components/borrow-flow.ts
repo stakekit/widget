@@ -37,7 +37,10 @@ import {
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageContainer } from "../../widget-shell/views.ts";
-import { getBorrowFlowHeadline } from "../model/completion.ts";
+import {
+  borrowCompleteTitle,
+  getBorrowFlowHeadline,
+} from "../model/completion.ts";
 import { ActionCreation } from "../model/confirmation.ts";
 import { projectBorrowExecution } from "../model/execution.ts";
 import {
@@ -323,21 +326,25 @@ export const BorrowFlowNoDeps = flow.component(
         trail: "marketId" in model.shown.params ? "tabs.manage" : "tabs.borrow",
         translator,
         wallet: wallet.connection,
-        review: (header) =>
-          intake === null || !flow.owns(h.props.owner, model)
-            ? PageContainer(h)
-            : BorrowReviewPage(h, {
-                translator,
-                hideGasFee: configuration.hideGasFee,
-                review: intake.review,
-                header,
-                confirming: model.confirming || model.handoff !== null,
-                failure: model.failure,
-                gasTipOpen: model.gasTipOpen,
-                onGasTip: (open) => BorrowFlowMessage.ToggledGasTip({ open }),
-                onConfirm: BorrowFlowMessage.PressedConfirm(),
-                onTerms: BorrowFlowMessage.PressedTerms(),
-              }),
+        // A failed confirmation is an alert of its own; nothing else changes.
+        review: (header) => ({
+          content:
+            intake === null || !flow.owns(h.props.owner, model)
+              ? PageContainer(h)
+              : BorrowReviewPage(h, {
+                  translator,
+                  hideGasFee: configuration.hideGasFee,
+                  review: intake.review,
+                  header,
+                  confirming: model.confirming || model.handoff !== null,
+                  failure: model.failure,
+                  gasTipOpen: model.gasTipOpen,
+                  onGasTip: (open) => BorrowFlowMessage.ToggledGasTip({ open }),
+                  onConfirm: BorrowFlowMessage.PressedConfirm(),
+                  onTerms: BorrowFlowMessage.PressedTerms(),
+                }),
+          status: "",
+        }),
         complete: ({ header, intake, state, owner }) => ({
           content: PageContainer(h).children(
             header,
@@ -357,17 +364,10 @@ export const BorrowFlowNoDeps = flow.component(
               },
             })
           ),
-          status: t(
-            `borrow.success_page.titles.${intake.review.summary.action}`,
-            {
-              symbol: getBorrowFlowHeadline(
-                intake.review.summary,
-                projectBorrowTransactionFlowSummary(
-                  intake.review.summary,
-                  state.borrowResult?.metadata
-                )
-              ).symbol,
-            }
+          status: borrowCompleteTitle(
+            intake.review.summary,
+            state.borrowResult?.metadata,
+            t
           ),
         }),
         steps: ({ intake, state, session, leave }) => {

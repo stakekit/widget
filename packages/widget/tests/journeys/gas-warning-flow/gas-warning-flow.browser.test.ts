@@ -72,7 +72,7 @@ describe("Gas warning flow", () => {
       .toBeNull();
 
     const warning = app
-      .getByRole("status")
+      .getByTestId("yield-review")
       .getByText("This action is unlikely to succeed", { exact: false });
     await expect.element(warning).toBeVisible();
     const terms = app.getByText("By selecting Confirm anyway", {

@@ -77,6 +77,15 @@ export const addressOnlyValidator = (
 ): EarnValidator => decodeEarnValidator({ address });
 
 /**
+ * A validator's name, or for one that is missing or blank its address: in
+ * full, or as `shorten` shows it.
+ */
+export const validatorDisplayName = (
+  { address, name }: Pick<EarnValidator, "address" | "name">,
+  shorten: (address: string) => string = (full) => full
+) => (name?.trim() ? name : shorten(address));
+
+/**
  * The most validators one action takes, by network. The API rejects more
  * (each chain's `MAXIMUM_VALIDATOR_COUNT` in the backend chains library)
  * without exposing the bound in the argument schema, so it is mirrored here.
@@ -90,3 +99,12 @@ const maxSelectedValidators: Readonly<Partial<Record<Network, number>>> = {
 
 export const getMaxSelectedValidators = (network: Network): number | null =>
   maxSelectedValidators[network] ?? null;
+
+/** Whether `count` validators are more than one action takes on `network`. */
+export const exceedsMaxSelectedValidators = (
+  network: Network,
+  count: number
+) => {
+  const limit = getMaxSelectedValidators(network);
+  return limit !== null && count > limit;
+};

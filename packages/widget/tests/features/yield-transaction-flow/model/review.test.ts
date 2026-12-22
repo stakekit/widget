@@ -131,8 +131,7 @@ describe("Yield review fees", () => {
 
     expect(view.fees?.rows[0]).toMatchObject({ loading: true });
     expect(view.cta).toMatchObject({ disabled: true, loading: true });
-    expect(view.status?.text).toBe("Checking transaction details…");
-    expect(view.gasWarning).toBe(false);
+    expect(view.status?.key).toBe("review.checking_details");
   });
 
   it("hides the gas estimate but keeps protocol fees when the host hides it", () => {
@@ -164,7 +163,7 @@ describe("Yield review fees", () => {
       input({ hideGasFee: true, gasBalances: balance("0.001") })
     );
 
-    expect(view.gasWarning).toBe(true);
+    expect(view.status?.key).toBe("review.gas_warning");
   });
 
   it("lists an exit's withdrawal fee beside the gas fee, explained", () => {
@@ -196,22 +195,20 @@ describe("Yield review gas warning", () => {
     for (const gasBalances of [[], [other]]) {
       const view = reviewView(input({ gasBalances }));
       expect(view.status?.retry).toBe("gas");
-      expect(view.gasWarning).toBe(false);
       expect(view.cta).toMatchObject({ label: "Confirm", disabled: false });
     }
     const funded = reviewView(input({ gasBalances: [other, ...balance("2")] }));
     expect(funded.status).toBeNull();
-    expect(funded.gasWarning).toBe(false);
     const empty = reviewView(input({ gasBalances: balance("0") }));
     expect(empty.cta.label).toBe("Confirm anyway");
-    expect(empty.gasWarning).toBe(true);
+    expect(empty.status?.key).toBe("review.gas_warning");
   });
 
   it("warns when staking the gas token leaves too little of it for gas", () => {
     // Enough for the 0.002 ETH of gas alone, not once 1 ETH is staked.
     const view = reviewView(input({ gasBalances: balance("1.0015") }));
 
-    expect(view.gasWarning).toBe(true);
+    expect(view.status?.key).toBe("review.gas_warning");
     expect(view.cta).toMatchObject({
       label: "Confirm anyway",
       variant: "secondary",
@@ -496,7 +493,7 @@ describe("a refused action", () => {
 
     expect(reviewView(refused)).toMatchObject({
       status: {
-        text: "This isn't available. It may be restricted in your region.",
+        key: "review.action_refused",
       },
       cta: { disabled: true },
     });
@@ -515,7 +512,10 @@ describe("a refused action", () => {
       })
     );
 
-    expect(status).toEqual({ text: "Unauthorized request", tone: "danger" });
+    expect(status).toEqual({
+      key: "errors.UnauthorizedError.title",
+      tone: "danger",
+    });
   });
 });
 

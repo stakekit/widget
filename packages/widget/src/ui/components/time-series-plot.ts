@@ -183,8 +183,9 @@ const keyMoves: Readonly<Record<string, (at: number, last: number) => number>> =
 
 /**
  * Follows the frame's size and the pointer over it: the point whose time is
- * nearest the pointer is hovered, none once it leaves. A touch hovers too.
- * The keyboard starts on the latest point and moves through the rest.
+ * nearest the pointer is hovered, none once it leaves. A touch hovers too,
+ * until the finger lifts: the focus that follows a tap opens no point. The
+ * keyboard starts on the latest point and moves through the rest.
  */
 const TrackPlot = Mount.makeStream(
   "TrackTimeSeriesPlot",
@@ -222,7 +223,9 @@ const TrackPlot = Mount.makeStream(
           hover(nearestIndex(xs, event.clientX - left));
         };
         const onLeave = () => hover(null);
-        const onFocus = () => hover(hovered ?? xs.length - 1);
+        const onFocus = () => {
+          if (frame.matches(":focus-visible")) hover(hovered ?? xs.length - 1);
+        };
         const onKey = (event: KeyboardEvent) => {
           const move = keyMoves[event.key];
           if (

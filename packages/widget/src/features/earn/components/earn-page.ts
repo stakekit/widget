@@ -1159,7 +1159,10 @@ export const EarnPageNoDeps = Html.component({
     const stackedPage = () =>
       PageContainer(h).children(
         Stack(h, { gap: 12, grow: true }).children(
-          ChainPickerSlot(h, { key: "chain-picker" }),
+          ChainPickerSlot(h, {
+            key: "chain-picker",
+            props: { networkInHeader: false },
+          }),
           LoadingRegion(h, {
             key: formKey,
             loading: formLoading,

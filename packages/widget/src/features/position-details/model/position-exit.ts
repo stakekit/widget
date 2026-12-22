@@ -12,7 +12,10 @@ import {
   isYieldActionAmountEditable,
 } from "../../../domain/earn/stake.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
-import { getYieldActionArg } from "../../../domain/earn/yield.ts";
+import {
+  getYieldActionArg,
+  isBittensorSubnetStaking,
+} from "../../../domain/earn/yield.ts";
 import {
   exactDecimal,
   exactZero,
@@ -44,7 +47,7 @@ export type PositionExitForm = Readonly<{
    * The Exit Source chosen, which the amount is in; null until one is chosen
    * or an amount entered, or for a yield without any.
    */
-  inputToken: TokenAddress | null;
+  exitSource: TokenAddress | null;
   /** The Exit Receive Token chosen; null for the yield's default. */
   receiveToken: TokenAddress | null;
   /** The exit was submitted with an amount it could not use. */
@@ -54,7 +57,7 @@ export type PositionExitForm = Readonly<{
 export const emptyPositionExitForm: PositionExitForm = {
   amount: "",
   useMax: false,
-  inputToken: null,
+  exitSource: null,
   receiveToken: null,
   submitted: false,
 };
@@ -85,14 +88,14 @@ const getExitSources = (
   activeBalances: ReadonlyArray<EarnBalance>
 ) =>
   (getYieldActionArg(integration, "exit", "inputToken")?.options ?? [])
-    .flatMap((inputToken) => {
+    .flatMap((exitSource) => {
       const balances = activeBalances.filter(
         ({ shareToken }) =>
           shareToken?.address !== undefined &&
-          addressIdentity(shareToken.address) === addressIdentity(inputToken)
+          addressIdentity(shareToken.address) === addressIdentity(exitSource)
       );
       const held = getSharesExitBalance(balances);
-      return held ? [{ ...held, balances, inputToken }] : [];
+      return held ? [{ ...held, balances, exitSource }] : [];
     })
     .toSorted(
       (first, second) => second.value.amount.comparedTo(first.value.amount) ?? 0
@@ -200,21 +203,24 @@ export const positionExit = ({
   if (integration === null || active === null) return null;
   const sources = getExitSources(integration, active);
   const source =
-    sources.find(({ inputToken }) => inputToken === entered.inputToken) ??
+    sources.find(({ exitSource }) => exitSource === entered.exitSource) ??
     sources[0] ??
     null;
   const exitBalance: ExitBalance | null =
     source ?? getExitBalance(integration, active);
   if (exitBalance === null) return null;
-  const inputToken = source?.inputToken ?? null;
+  const exitSource = source?.exitSource ?? null;
   // An amount in one token means nothing in another.
   const form =
-    entered.inputToken === null || entered.inputToken === inputToken
+    entered.exitSource === null || entered.exitSource === exitSource
       ? entered
       : { ...entered, amount: "", useMax: false };
+  // A position is held with one validator, so in one subnet at most.
+  const subnetPrice = active[0]?.validator?.subnet?.pricePerShare;
   const constraints = getYieldAmountConstraints({
     availableAmount: exitBalance.amount,
-    pricePerShare: null,
+    pricePerShare: subnetPrice === undefined ? null : exactDecimal(subnetPrice),
+    tokenDecimals: exitBalance.token.decimals,
     type: "exit",
     yield: integration,
   });
@@ -235,10 +241,16 @@ export const positionExit = ({
         exitBalance.token.decimals
       );
   const minimum = constraints.allowedMinimum;
+  // A subnet's minimum is converted at a price that can be hours old: it is
+  // shown, and the API decides.
+  const enforcedMinimum = isBittensorSubnetStaking(integration.id)
+    ? exactZero()
+    : minimum;
   const greaterThanMax = amount.isGreaterThan(constraints.allowedMaximum);
-  const belowMinimumShown = !amount.isZero() && amount.isLessThan(minimum);
+  const belowMinimumShown =
+    !amount.isZero() && amount.isLessThan(enforcedMinimum);
   const amountValid =
-    amount.isGreaterThanOrEqualTo(minimum) &&
+    amount.isGreaterThanOrEqualTo(enforcedMinimum) &&
     amount.isLessThanOrEqualTo(constraints.allowedMaximum) &&
     !amount.isZero();
   // Distinct from the yield's limits: more than the position holds.
@@ -250,7 +262,7 @@ export const positionExit = ({
     amountError: belowMinimumShown || greaterThanMax,
     amountGreaterThanAvailable: greaterThanAvailable,
     kycBlocking,
-    minimum,
+    minimum: enforcedMinimum,
   });
   const canExit = integration.status.exit;
   const amountArgument = getYieldActionArg(integration, "exit", "amount");
@@ -272,7 +284,7 @@ export const positionExit = ({
             additionalAddresses: wallet.additionalAddresses,
             address: wallet.address,
             amount,
-            inputToken,
+            inputToken: exitSource,
             integration,
             receiveToken,
             stakedOrLiquidBalances: source?.balances ?? active,
@@ -305,7 +317,7 @@ export const positionExit = ({
         ? amount.isGreaterThan(constraints.maximum)
         : false) ||
       belowMinimumShown ||
-      (form.submitted && amount.isLessThan(minimum)),
+      (form.submitted && amount.isLessThan(enforcedMinimum)),
     maximum:
       amountArgument && !forceMax ? (amountArgument.maximum ?? null) : null,
     minimum:

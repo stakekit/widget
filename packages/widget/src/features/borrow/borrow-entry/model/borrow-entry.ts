@@ -209,12 +209,14 @@ export const applyBorrowFormAction = ({
         collateralAmount: toAmountString(action.amount),
       };
     case "collateralToken/select":
+      if (intent.selectedCollateralTokenId === action.tokenId) return intent;
       return {
         ...intent,
         collateralAmount: "0",
         selectedCollateralTokenId: action.tokenId,
       };
     case "market/select":
+      if (intent.selectedMarketId === action.marketId) return intent;
       return {
         ...intent,
         borrowAmount: "0",

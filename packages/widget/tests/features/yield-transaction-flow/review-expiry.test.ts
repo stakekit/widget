@@ -168,6 +168,7 @@ describe("Confirming an expired preview", () => {
 
           yield* play.click(confirm);
           yield* play.expect(changedNotice).toHaveText(changed);
+          yield* play.expect(HtmlLocator.role("status")).toHaveText(changed);
           yield* play
             .expect(Locator.testId("yield-review"))
             .toHaveText(/0\.004 ETH/);

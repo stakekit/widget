@@ -9,6 +9,7 @@ import {
   Text,
   VirtualList,
 } from "../../../../ui/index.ts";
+import { headerWalletControls } from "../../../wallet/index.ts";
 import { ChainPickerSlot } from "../../../wallet/views.ts";
 import {
   positionsListRowKey,
@@ -118,7 +119,16 @@ export const ManagePageNoDeps = positionsPage.make({
               onHide: PositionsPageMessage.PressedHide(),
             }),
             Stack(h, { grow: true, gap: 8 }).children(
-              ChainPickerSlot(h, { key: "chain-picker" }),
+              ChainPickerSlot(h, {
+                key: "chain-picker",
+                props: {
+                  networkInHeader: headerWalletControls({
+                    placement: "tabs",
+                    wallet: h.reads.wallet,
+                    configuration,
+                  }).network,
+                },
+              }),
               page._tag === "Ready" &&
                 page.partialFailure &&
                 PositionsPartiallyLoaded(h, {

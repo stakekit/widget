@@ -16,7 +16,7 @@ export const feedArgs = (
   scope: WalletScopeKey | null,
   filter: ActivityFeedFilter,
   borrowEnabled: boolean,
-  tracksExternalRequests = false
+  tracksExternalRequests: boolean
 ) => {
   const { includeBorrow, includeYield, yieldTypes } = getActivityFilterSources(
     filter,

@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { DateTime, Deferred, Effect, Fiber, Option, Queue } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Option,
+  Queue,
+  Stream,
+} from "effect";
 
 import type {
   ActionTransactionReceipt,
@@ -19,6 +27,7 @@ import type {
 import {
   type ExternalProgress,
   ExternalRequests,
+  type ExternalRequestsSnapshot,
 } from "../../../src/services/external-requests/external-requests.ts";
 import {
   yieldApiActionFixture,
@@ -430,6 +439,41 @@ describe("ExternalRequests", () => {
   );
 
   it.effect(
+    "asks the host again about a request the list shows again after leaving it out",
+    () =>
+      Effect.gen(function* () {
+        let actions: ReadonlyArray<YieldAction> = [heldAction("held")];
+        const host = vi.fn(pending);
+        const { layer } = yield* externalRequestsKit({
+          actions: () => actions,
+          getTransactionStatus: host,
+          yieldOperations: {
+            // Still under way when the same read would ask the host.
+            getTransactionStatus: () =>
+              Effect.promise(async () => ({
+                ...broadcastReceipt,
+                external: ExternalRequest.cases.Pending.make({ id: "held" }),
+                hash: null,
+                status: "WAITING_FOR_SIGNATURE" as const,
+              })),
+          },
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          actions = [];
+          yield* readIn("30 seconds");
+          expect(host).toHaveBeenCalledTimes(1);
+
+          actions = [heldAction("held")];
+          host.mockResolvedValue({ status: "approved" });
+          const { progress } = yield* readIn("30 seconds");
+          expect(host).toHaveBeenCalledTimes(2);
+          expect(progress.get("tx-held")).toEqual({ approved: true });
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
     "keeps following a request while the host's answers about others hang",
     () =>
       Effect.gen(function* () {
@@ -514,6 +558,157 @@ describe("ExternalRequests", () => {
       })
   );
 
+  it.effect(
+    "keeps the owner's known requests across a provider swap, without the old host's progress",
+    () =>
+      Effect.gen(function* () {
+        const { layer } = yield* externalRequestsKit({
+          actions: () => [heldAction("held")],
+          getTransactionStatus: async () => ({ status: "approved" }),
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          const seen: Array<ExternalRequestsSnapshot | null> = [];
+          const requests = yield* ExternalRequests;
+          yield* requests.snapshots(requestsOwner).pipe(
+            Stream.runForEach((snapshot) =>
+              Effect.sync(() => seen.push(snapshot))
+            ),
+            Effect.forkScoped
+          );
+          yield* flush;
+          seen.length = 0;
+
+          yield* readAfter(
+            replaceProvider(() => Promise.withResolvers<never>().promise)
+          );
+          expect(seen.length).toBeGreaterThan(0);
+          for (const snapshot of seen) {
+            expect(snapshot?.actions.map(({ id }) => id)).toEqual([
+              "action-held",
+            ]);
+            expect(snapshot?.progress.size).toBe(0);
+          }
+        }).pipe(Effect.scoped, Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "keeps following a request while another transaction's receipt read hangs",
+    () =>
+      Effect.gen(function* () {
+        let actions = [heldAction("held"), heldAction("sent")];
+        let approved = false;
+        const readReceipt = vi.fn(() => Effect.never);
+        const { layer } = yield* externalRequestsKit({
+          actions: () => actions,
+          getTransactionStatus: async () => ({
+            status: approved ? "approved" : "pending",
+          }),
+          yieldOperations: { getTransactionStatus: readReceipt },
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          // Broadcast elsewhere: its receipt is read from now on.
+          actions = [heldAction("held")];
+          yield* readIn("30 seconds");
+          expect(readReceipt).toHaveBeenCalledTimes(1);
+
+          approved = true;
+          const { progress } = yield* readIn("30 seconds");
+          expect(progress.get("tx-held")).toEqual({ approved: true });
+          yield* readIn("30 seconds");
+          expect(readReceipt).toHaveBeenCalledTimes(1);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect("reads the list again after a read of it that hangs", () =>
+    Effect.gen(function* () {
+      let hangs = false;
+      let approved = false;
+      const { layer } = yield* externalRequestsKit({
+        actions: () =>
+          hangs ? Promise.withResolvers<never>().promise : [heldAction("held")],
+        getTransactionStatus: async () => ({
+          status: approved ? "approved" : "pending",
+        }),
+      });
+      yield* Effect.gen(function* () {
+        yield* firstRead;
+        hangs = true;
+        yield* readIn("30 seconds");
+        hangs = false;
+        approved = true;
+        yield* readIn("30 seconds");
+        // Counted as a failed read, it is followed by a backoff.
+        const { progress } = yield* readIn("60 seconds");
+        expect(progress.get("tx-held")).toEqual({ approved: true });
+      }).pipe(Effect.provide(layer));
+    })
+  );
+
+  it.effect(
+    "publishes one event for the requests one read finds broadcast, and one for those it finds confirmed",
+    () =>
+      Effect.gen(function* () {
+        let actions = ["1", "2", "3", "4", "5"].map(heldAction);
+        let receipt = broadcastReceipt;
+        const { layer, events } = yield* externalRequestsKit({
+          actions: () => actions,
+          getTransactionStatus: async () => ({
+            status: "broadcast",
+            txHash: hash,
+          }),
+          yieldOperations: {
+            getTransactionStatus: () => Effect.sync(() => receipt),
+            submitTransactionHashInBackground: ({ transactionId }) =>
+              Effect.promise(async () => {
+                // Each answer takes its own time.
+                for (let i = 0; i < Number(transactionId.at(-1)); i++)
+                  await Promise.resolve();
+                return broadcastReceipt;
+              }),
+          },
+        });
+        yield* Effect.gen(function* () {
+          expect((yield* firstRead).actions).toEqual([]);
+          expect(yield* events).toHaveLength(1);
+
+          actions = [];
+          receipt = { ...broadcastReceipt, status: "CONFIRMED" };
+          yield* readIn("30 seconds");
+          expect(yield* events).toHaveLength(2);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "publishes the outcomes of one read together while another lookup hangs",
+    () =>
+      Effect.gen(function* () {
+        const { layer, events } = yield* externalRequestsKit({
+          actions: () => ["hung", "1", "2", "3"].map(heldAction),
+          getTransactionStatus: (id) =>
+            id === "hung"
+              ? Promise.withResolvers<never>().promise
+              : Promise.resolve({ status: "broadcast", txHash: hash }),
+          yieldOperations: {
+            submitTransactionHashInBackground: () =>
+              Effect.succeed(broadcastReceipt),
+          },
+        });
+        yield* Effect.gen(function* () {
+          const { actions } = yield* firstRead;
+          expect(actions.map(({ id }) => id)).toEqual(["action-hung"]);
+          yield* advance("2 seconds");
+          expect(yield* events).toEqual([
+            { _tag: "ExternalRequestsChanged", owner: requestsOwner },
+          ]);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
   describe("a Solana action's next step", () => {
     const { scope: owner } = solanaWallet;
     const step = yieldApiTransactionFixture({
@@ -576,6 +771,60 @@ describe("ExternalRequests", () => {
           expect(read).toHaveBeenCalledTimes(reads);
         }).pipe(Effect.provide(layer));
       })
+    );
+
+    it.effect(
+      "is not ready while its check hangs, which holds back no other request",
+      () =>
+        Effect.gen(function* () {
+          const held = yieldApiActionFixture({
+            id: "action-held",
+            address: owner.address,
+            transactions: [
+              yieldApiTransactionFixture({
+                id: "tx-held",
+                network: "solana",
+                external: ExternalRequest.cases.Pending.make({ id: "held" }),
+              }),
+            ],
+          });
+          let hangs = false;
+          let approved = false;
+          let inFlight = 0;
+          let mostInFlight = 0;
+          const { layer } = yield* externalRequestsKit({
+            actions: () => [listed, held],
+            getActivityAction: () =>
+              Effect.suspend(() => {
+                inFlight += 1;
+                mostInFlight = Math.max(mostInFlight, inFlight);
+                return hangs
+                  ? Effect.never
+                  : Effect.succeed(Option.some(listed));
+              }).pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    inFlight -= 1;
+                  })
+                )
+              ),
+            getTransactionStatus: async () => ({
+              status: approved ? "approved" : "pending",
+            }),
+            wallet: solanaWallet,
+          });
+          yield* Effect.gen(function* () {
+            expect(yield* ready).toBe(1);
+            hangs = true;
+            yield* advance("30 seconds");
+            approved = true;
+            yield* advance("30 seconds");
+            const { progress } = yield* firstReadOf(owner);
+            expect(progress.get("tx-held")).toEqual({ approved: true });
+            expect(yield* ready).toBe(0);
+            expect(mostInFlight).toBe(1);
+          }).pipe(Effect.provide(layer));
+        })
     );
 
     it.effect("is not ready while Yield can't tell whether it expired", () =>

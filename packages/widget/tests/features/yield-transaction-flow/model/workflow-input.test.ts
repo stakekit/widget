@@ -12,7 +12,6 @@ import {
   ValidatorAddress,
 } from "../../../../src/domain/identity/identifiers.ts";
 import { workflowInputOf } from "../../../../src/features/yield-transaction-flow/model/workflow-input.ts";
-import { makeDirectTransactionLedger } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   yieldApiValidatorFixture,
   yieldApiYieldFixture,
@@ -36,7 +35,6 @@ const providersDetails = (validators: ReadonlyArray<EarnValidator>) => {
     flow: enterFlow(),
     source: { _tag: "Action", action: previewedAction(), previewedAt: null },
     subject: { yieldDto, validators },
-    ledger: makeDirectTransactionLedger(),
     owner,
   });
   return input._tag === "Yield" ? input.actionMeta.providersDetails : null;
@@ -49,7 +47,6 @@ describe("a previewed action", () => {
       flow: enterFlow(),
       source: { _tag: "Action", action: previewedAction(), previewedAt },
       subject: { yieldDto, validators: [] },
-      ledger: makeDirectTransactionLedger(),
       owner,
     });
 

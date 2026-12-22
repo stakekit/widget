@@ -317,6 +317,11 @@ export const BorrowEntryPageNoDeps = Html.component({
               }),
             })
           );
+    /** What the user chose; the form may show a default instead. */
+    const chosen =
+      owner === undefined
+        ? null
+        : borrowFormOf($.reads.entry.form, owner).intent;
     const view = () =>
       borrowScope === undefined
         ? null
@@ -362,8 +367,7 @@ export const BorrowEntryPageNoDeps = Html.component({
       case "ChangedSheetQuery":
         return $.evolve({ query: message.query });
       case "ChoseMarket":
-        // Confirming the market shown keeps what was typed for it.
-        if (view()?.selectedMarketId === message.marketId) {
+        if (chosen?.selectedMarketId === message.marketId) {
           return $.evolve({ sheet: null, query: "" });
         }
         return changeForm({ type: "market/select", marketId: message.marketId })
@@ -380,7 +384,7 @@ export const BorrowEntryPageNoDeps = Html.component({
         if (
           current === null ||
           collateralToken === undefined ||
-          current.selectedCollateralTokenId === message.tokenId
+          chosen?.selectedCollateralTokenId === message.tokenId
         ) {
           return $.evolve({ sheet: null, query: "" });
         }

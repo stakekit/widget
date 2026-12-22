@@ -38,6 +38,8 @@ export type ValidatorObservation =
   | Readonly<{
       readonly _tag: "enabled";
       readonly complete: boolean;
+      /** Whether `options` holds every preferred validator, whatever else is missing. */
+      readonly preferredComplete: boolean;
       readonly options: ReadonlyArray<EligibleValidator>;
       /** Directory lookup for a requested validator missing from `options`; null when not needed. */
       readonly requested: EarnResourceResult<EligibleValidator | null> | null;

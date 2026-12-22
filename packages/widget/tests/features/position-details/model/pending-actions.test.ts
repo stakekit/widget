@@ -21,6 +21,7 @@ import {
   yieldApiYieldFixture,
   yieldBalanceFixture,
 } from "../../../fixtures/index.ts";
+import { tronStaking, votedBalance } from "../../../support/tron-wallets.ts";
 
 const selectedYield = yieldApiYieldFixture();
 const wallet = {
@@ -327,6 +328,29 @@ describe("Pending action validator selection", () => {
           wallet,
         })
       ).toEqual({ _tag: "Unavailable" });
+    }
+  );
+
+  it.each([
+    { count: 5, tag: "Start" },
+    { count: 6, tag: "Unavailable" },
+  ])(
+    "answers $tag for a Tron revote on $count validators",
+    ({ count, tag }) => {
+      const voted = Schema.decodeSync(EarnBalance)(votedBalance);
+      const [offer] = offersOf([voted]);
+
+      expect(
+        pendingActionDecision({
+          integration: tronStaking,
+          offer,
+          validators: Array.from(
+            { length: count },
+            (_, index) => validatorOf(`super-representative-${index}`).address
+          ),
+          wallet,
+        })._tag
+      ).toBe(tag);
     }
   );
 

@@ -351,6 +351,40 @@ describe("A Layout that starts on a wallet's page without the wallet", () => {
   );
 });
 
+// A Layout remounts on the page shown, as when the host changes `layout`.
+describe("A Layout that starts on a wallet's page with the wallet", () => {
+  const owner = connectedWallet();
+  const other = connectedWallet({
+    address: "0x2222222222222222222222222222222222222222",
+  });
+
+  it.effect("leaves it once another account connects", () =>
+    Effect.gen(function* () {
+      const narrow = yield* compact("/review", mounted, owner);
+      assert.strictEqual(narrow.model.route._tag, "EarnReview");
+      narrow
+        .shared(WalletKey, walletShare(other))
+        .expectExact(Router.replace(CompactRoute, CompactRoute.Earn()))
+        .resolve(Router.Replace, "navigated");
+
+      const wide = yield* Story.make(DashboardLayoutNoDeps, {
+        initialPath: "/review",
+        ...frame,
+        walletScope: walletScopeFromState(owner),
+      });
+      wide
+        .shared(WidgetInstanceKey, yield* share())
+        .shared(MountAnimationKey, mounted)
+        .shared(WalletKey, walletShare(owner));
+      assert.strictEqual(wide.model.route._tag, "EarnReview");
+      wide
+        .shared(WalletKey, walletShare(other))
+        .expectExact(Router.replace(DashboardRoute, DashboardRoute.Earn()))
+        .resolve(Router.Replace, "navigated");
+    })
+  );
+});
+
 describe("CompactLayout view", () => {
   it.effect("offers Back off the tab pages", () =>
     Effect.gen(function* () {

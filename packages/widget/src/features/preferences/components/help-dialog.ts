@@ -36,7 +36,12 @@ export const HelpContent = Schema.Union([
 export type HelpContent = typeof HelpContent.Type;
 
 const RequestedClose = Schema.TaggedStruct("RequestedClose", {});
-const HelpDialogMessage = Schema.Union([ResolvedRegion, RequestedClose]);
+const Opened = Schema.TaggedStruct("Opened", {});
+const HelpDialogMessage = Schema.Union([
+  ResolvedRegion,
+  RequestedClose,
+  Opened,
+]);
 
 const HelpDialogEvents = UiSchema.TaggedEnum({
   /** The user closed it; its owner closes it. */
@@ -184,9 +189,9 @@ export const helpModal = <M>(
 
 /**
  * The help dialog (spec §2): what Yield.xyz is, where to get help, or why the
- * user's region is blocked, opened by its owner (`open`). Mounted open, it
- * records "Help modal opened" with its title, so an owner keys it by the
- * request that opened it. It asks its owner to close on Escape,
+ * user's region is blocked, opened by its owner (`open`). Each time it opens,
+ * or mounts open, it records "Help modal opened" with its title, so an owner
+ * keys it by the request that opened it. It asks its owner to close on Escape,
  * the close button or "Got it".
  */
 export const HelpDialog = Html.component({
@@ -210,9 +215,13 @@ export const HelpDialog = Html.component({
         )
       : started;
   },
+  onPropsChange: ({ open }, previous) =>
+    open && !previous.open ? Opened.make({}) : undefined,
   update: {
     ResolvedRegion: ($, { name }) => $.evolve({ regionName: name }),
     RequestedClose: ($) => $.emit(HelpDialogEvents.Closed()),
+    Opened: ($) =>
+      $.run(trackEvent("Help modal opened", { modal: $.props.trackedTitle })),
   },
   subscriptions: ({ props }) =>
     props.content._tag === "GeoBlock"

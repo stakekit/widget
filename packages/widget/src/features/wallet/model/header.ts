@@ -12,6 +12,14 @@ export type HeaderWalletControls = Readonly<{
 }>;
 
 /**
+ * Whether a wallet is connected, or connecting on a network: also one on a
+ * network the Widget does not support, unless it has to be connected again.
+ */
+export const hasWallet = (wallet: Pick<WalletShare, "connection">) =>
+  wallet.connection.network !== null ||
+  unsupportedNetworkRecovery(wallet) !== null;
+
+/**
  * The header's wallet controls, once the wallets started and a wallet is
  * connected or connecting on a network, or connected on one the Widget does
  * not support, which the network pill then leads back from. `row` is a
@@ -36,12 +44,8 @@ export const headerWalletControls = ({
     hostProfile: Readonly<{ hidesHeaderWalletControl: boolean }>;
   }>;
 }>): HeaderWalletControls => {
-  const { connection } = wallet;
   // A connecting wallet without a network yet shows no pill.
-  const shown =
-    wallet.ready &&
-    (connection.network !== null ||
-      unsupportedNetworkRecovery(wallet) !== null);
+  const shown = wallet.ready && hasWallet(wallet);
   const disconnect = shown && wallet.choices.canDisconnect;
   if (placement === "tabs" && configuration.hideAccountAndChainSelector) {
     return { network: false, account: false, disconnect: false };

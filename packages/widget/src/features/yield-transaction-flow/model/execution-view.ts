@@ -349,8 +349,102 @@ type CompleteInput = Presentation &
     tokenLogo: TokenLogoOf;
   }>;
 
+/** What Complete's title names of the action, which is known as it starts. */
+type CompletedAction = Readonly<{
+  /** Formatted; empty when the action names none, or it is encrypted. */
+  amount: string;
+  symbol: string;
+  /** The batch that settles it; null when it settled at once. */
+  batchSide: "subscription" | "redemption" | null;
+  /** What a pending action did, in words; empty for any other. */
+  pendingAction: Readonly<{ pendingAction?: string }>;
+}>;
+
+type TitleInput = Pick<CompleteInput, "flow" | "locale" | "subject" | "t">;
+
+const completedAction = ({
+  flow,
+  locale,
+  subject: { yieldDto },
+  t,
+}: TitleInput): CompletedAction => {
+  const ethena = isEthenaUsdeStaking(yieldDto.id)
+    ? { context: "ethena_usde" }
+    : {};
+  switch (flow._tag) {
+    case "Continue": {
+      const completion = continuationCompletion(flow.intake);
+      const pendingType = continuedPendingAction(flow.intake.action);
+      return {
+        // One it doesn't name, or that is encrypted, is unknown, not zero.
+        amount:
+          completion.amount === null || completion.amount === "hidden"
+            ? ""
+            : formatTokenAmount(completion.amount, locale, "down"),
+        symbol: completion.inputToken.symbol,
+        batchSide: completion.batchSide,
+        pendingAction:
+          pendingType === null
+            ? {}
+            : {
+                pendingAction: t(
+                  `complete.pending_action.${toLowerCase(pendingType)}` as const,
+                  ethena
+                ),
+              },
+      };
+    }
+    case "Enter":
+      return {
+        amount: formatTokenAmount(requestAmount(flow), locale, "down"),
+        symbol: flow.intake.selectedToken.symbol,
+        batchSide: isConfidentialYield(yieldDto) ? "subscription" : null,
+        pendingAction: {},
+      };
+    case "Exit": {
+      const completion = exitCompletion(flow, yieldDto);
+      return {
+        amount: formatTokenAmount(completion.amount, locale, "down"),
+        symbol: completion.token.symbol,
+        batchSide: completion.batched ? "redemption" : null,
+        pendingAction: {},
+      };
+    }
+    case "Manage": {
+      const { intake } = flow;
+      const context = getPendingActionLabelContext(
+        intake.request.action,
+        intake.balanceType,
+        { confidential: isConfidentialYield(yieldDto) }
+      );
+      return {
+        // An encrypted balance's amount is unknown, not zero.
+        amount:
+          intake.balanceHidden || intake.amount === null
+            ? ""
+            : formatTokenAmount(
+                exactDecimal(intake.amount.amount),
+                locale,
+                "down"
+              ),
+        symbol: (intake.amount?.token ?? intake.interactedToken).symbol,
+        batchSide: null,
+        pendingAction: {
+          pendingAction: t(
+            `complete.pending_action.${toLowerCase(intake.request.action)}` as const,
+            context === undefined ? ethena : { context }
+          ),
+        },
+      };
+    }
+  }
+};
+
 /** The success title's key, by what the flow did. */
-const successKey = (flow: FlowIntake, batchSide: string | null) => {
+const successKey = (
+  flow: FlowIntake,
+  batchSide: CompletedAction["batchSide"]
+) => {
   if (batchSide === "redemption") return "complete.withdrawal_submitted";
   const intent = flowIntent(flow);
   if (intent === "exit") return "complete.successfully_unstaked";
@@ -358,6 +452,29 @@ const successKey = (flow: FlowIntake, batchSide: string | null) => {
   if (batchSide !== null) return "complete.deposit_submitted";
   return "complete.successfully_staked";
 };
+
+const titleOf = (
+  { flow, subject: { yieldDto }, t }: TitleInput,
+  { amount, batchSide, pendingAction, symbol }: CompletedAction
+) => {
+  const options = isEthenaUsdeStaking(yieldDto.id)
+    ? { context: "ethena_usde" }
+    : {};
+  const yieldType = getExtendedYieldType(yieldDto);
+  return t(successKey(flow, batchSide), {
+    action:
+      flowIntent(flow) === "exit"
+        ? t(`complete.unstake.${yieldType}`, options)
+        : t(`complete.stake.${yieldType}`, options),
+    amount,
+    tokenNetwork: symbol,
+    ...pendingAction,
+  });
+};
+
+/** Complete's title, which the flow also announces as Complete shows. */
+export const completeTitle = (input: TitleInput) =>
+  titleOf(input, completedAction(input));
 
 /** A deposit's year of rewards, as Review estimated them, with their fiat value in the deposited token. */
 const yearlyEarnings = (
@@ -439,22 +556,17 @@ const receivedRow = (
 });
 
 /**
- * What a continued action adds to Complete: its amount in the token it put
- * in or moved and, for an exit, its payout and when its funds unlock.
+ * What a continued action adds to Complete: for an exit, its payout and when
+ * its funds unlock.
  */
 const continuationVariant = (
   input: CompleteInput,
-  intake: ContinueFlow["intake"]
+  intake: ContinueFlow["intake"],
+  { amount, symbol }: CompletedAction
 ) => {
-  const { locale, t, subject } = input;
+  const { t, subject } = input;
   const completion = continuationCompletion(intake);
-  // One it doesn't name, or that is encrypted, is unknown, not zero.
-  const amount =
-    completion.amount === null || completion.amount === "hidden"
-      ? ""
-      : formatTokenAmount(completion.amount, locale, "down");
   const exit = intake.action.intent === "exit";
-  const pendingType = continuedPendingAction(intake.action);
   const unlockDate =
     exit && input.completedAt !== null
       ? exitUnlockDate({
@@ -465,16 +577,9 @@ const continuationVariant = (
         })
       : null;
   const unlocksAt = unlockDate && formatUnlock(input, unlockDate);
-  const symbol = completion.inputToken.symbol;
   const { receiveToken } = completion;
-  const ethena = isEthenaUsdeStaking(subject.yieldDto.id)
-    ? { context: "ethena_usde" }
-    : {};
   return {
-    amount,
-    symbol,
     markToken: (receiveToken ?? completion.inputToken) as Token | null,
-    batchSide: completion.batchSide as string | null,
     rows: receiveToken
       ? [
           receivedRow(input, {
@@ -489,39 +594,26 @@ const continuationVariant = (
       ? t("complete.unlock_reminder", { amount, date: unlocksAt, symbol })
       : null,
     earnings: undefined,
-    pendingAction:
-      pendingType === null
-        ? {}
-        : {
-            pendingAction: t(
-              `complete.pending_action.${toLowerCase(pendingType)}` as const,
-              ethena
-            ),
-          },
   };
 };
 
-/** What only the flow's own kind adds to Complete. */
-const completeVariant = (input: CompleteInput) => {
+/** What only the flow's own kind adds to Complete, besides its title. */
+const completeVariant = (input: CompleteInput, completed: CompletedAction) => {
   const { flow, subject, locale, t } = input;
   const { yieldDto } = subject;
   switch (flow._tag) {
     case "Continue":
-      return continuationVariant(input, flow.intake);
+      return continuationVariant(input, flow.intake, completed);
     case "Enter": {
-      const amount = requestAmount(flow);
-      const batched = isConfidentialYield(yieldDto);
-      const received = batched
-        ? null
-        : getYieldOutputAmount(yieldDto, {
-            amount,
-            token: flow.intake.selectedToken,
-          });
+      const received =
+        completed.batchSide === null
+          ? getYieldOutputAmount(yieldDto, {
+              amount: requestAmount(flow),
+              token: flow.intake.selectedToken,
+            })
+          : null;
       return {
-        amount: formatTokenAmount(amount, locale, "down"),
-        symbol: flow.intake.selectedToken.symbol,
         markToken: flow.intake.selectedToken as Token | null,
-        batchSide: batched ? "subscription" : null,
         rows: received
           ? [
               {
@@ -533,12 +625,10 @@ const completeVariant = (input: CompleteInput) => {
           : [],
         note: null as string | null,
         earnings: yearlyEarnings(input, flow),
-        pendingAction: {},
       };
     }
     case "Exit": {
       const completion = exitCompletion(flow, yieldDto);
-      const amount = formatTokenAmount(completion.amount, locale, "down");
       const unlockDate =
         input.completedAt === null
           ? null
@@ -554,11 +644,8 @@ const completeVariant = (input: CompleteInput) => {
         ? (findYieldToken(yieldDto, receiveToken.address) ?? null)
         : null;
       return {
-        amount,
-        symbol: completion.token.symbol,
         // A payout in another token shows that token, when the yield lists it.
         markToken: receiveToken ? payoutToken : completion.token,
-        batchSide: completion.batched ? "redemption" : null,
         rows: receiveToken
           ? [
               receivedRow(input, {
@@ -570,51 +657,22 @@ const completeVariant = (input: CompleteInput) => {
           : [],
         note: unlocksAt
           ? t("complete.unlock_reminder", {
-              amount,
+              amount: completed.amount,
               date: unlocksAt,
-              symbol: completion.token.symbol,
+              symbol: completed.symbol,
             })
           : null,
         earnings: undefined,
-        pendingAction: {},
       };
     }
-    case "Manage": {
-      const { intake } = flow;
-      // The action's amount, or none; an encrypted balance's is unknown, not zero.
-      const token = intake.amount?.token ?? intake.interactedToken;
-      const amount =
-        intake.balanceHidden || intake.amount === null
-          ? ""
-          : formatTokenAmount(
-              exactDecimal(intake.amount.amount),
-              locale,
-              "down"
-            );
-      const context = getPendingActionLabelContext(
-        intake.request.action,
-        intake.balanceType,
-        { confidential: isConfidentialYield(yieldDto) }
-      );
-      const ethena = isEthenaUsdeStaking(yieldDto.id)
-        ? { context: "ethena_usde" }
-        : {};
+    case "Manage":
       return {
-        amount,
-        symbol: token.symbol,
-        markToken: token as Token | null,
-        batchSide: null,
+        markToken: (flow.intake.amount?.token ??
+          flow.intake.interactedToken) as Token | null,
         rows: [],
         note: null,
         earnings: undefined,
-        pendingAction: {
-          pendingAction: t(
-            `complete.pending_action.${toLowerCase(intake.request.action)}` as const,
-            context === undefined ? ethena : { context }
-          ),
-        },
       };
-    }
   }
 };
 
@@ -625,23 +683,16 @@ const completeVariant = (input: CompleteInput) => {
  * and its transactions on their block explorer.
  */
 export const completeView = (input: CompleteInput) => {
-  const { flow, subject, transactions, t, locale, tokenLogo } = input;
+  const { subject, transactions, t, locale, tokenLogo } = input;
   const { yieldDto } = subject;
-  const variant = completeVariant(input);
-  const ethena = isEthenaUsdeStaking(yieldDto.id);
-  const translationOptions = ethena ? { context: "ethena_usde" } : {};
-  const yieldType = getExtendedYieldType(yieldDto);
-  const action =
-    flowIntent(flow) === "exit"
-      ? t(`complete.unstake.${yieldType}`, translationOptions)
-      : t(`complete.stake.${yieldType}`, translationOptions);
+  const completed = completedAction(input);
+  const variant = completeVariant(input, completed);
   const nextBatch =
-    variant.batchSide === null
+    completed.batchSide === null
       ? null
       : formatNextBatchTiming({
           now: input.now,
-          side:
-            variant.batchSide === "redemption" ? "redemption" : "subscription",
+          side: completed.batchSide,
           t,
           yieldDto,
         });
@@ -658,16 +709,13 @@ export const completeView = (input: CompleteInput) => {
     ? getPositionValueTotal(input.position.balances)
     : [];
   const total = sums.length === 1 ? (sums[0] ?? null) : null;
-  const typeContext = ethena ? "ETHENA_USDE" : undefined;
+  const typeContext = isEthenaUsdeStaking(yieldDto.id)
+    ? "ETHENA_USDE"
+    : undefined;
   return {
-    title: t(successKey(flow, variant.batchSide), {
-      action,
-      amount: variant.amount,
-      tokenNetwork: variant.symbol,
-      ...variant.pendingAction,
-    }),
+    title: titleOf(input, completed),
     mark: {
-      name: markLogo?.name ?? variant.symbol,
+      name: markLogo?.name ?? completed.symbol,
       tokenSrc: markLogo?.src,
       providerSrc: attribution?.logo,
     },
@@ -711,17 +759,3 @@ export const completeView = (input: CompleteInput) => {
     ),
   };
 };
-
-/** The success title alone, which the flow announces as Complete shows. */
-export const completeTitle = (
-  input: Pick<CompleteInput, "flow" | "locale" | "subject" | "t">
-) =>
-  completeView({
-    ...input,
-    completedAt: null,
-    now: null,
-    position: null,
-    timeZone: DateTime.zoneMakeOffset(0),
-    tokenLogo: ({ name }) => ({ name }),
-    transactions: [],
-  }).title;

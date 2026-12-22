@@ -1,4 +1,5 @@
 import type BigNumber from "bignumber.js";
+import type { TFunction } from "i18next";
 
 import type { ActionMetadata } from "../../../domain/borrow/action.ts";
 import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
@@ -201,6 +202,19 @@ export const getBorrowFlowHeadline = (
       return { amount: null, symbol: summary.collateralTokenSymbol, usd };
   }
 };
+
+/** Complete's title, which the flow also announces as Complete shows. */
+export const borrowCompleteTitle = (
+  summary: Summary,
+  metadata: ActionMetadata | undefined,
+  t: TFunction
+) =>
+  t(`borrow.success_page.titles.${summary.action}`, {
+    symbol: getBorrowFlowHeadline(
+      summary,
+      projectBorrowTransactionFlowSummary(summary, metadata)
+    ).symbol,
+  });
 
 const getCollateralFee = (projected: ProjectedSummary) => {
   const collateral = projected.collateral;

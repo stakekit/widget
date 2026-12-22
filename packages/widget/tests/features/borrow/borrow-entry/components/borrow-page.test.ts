@@ -143,18 +143,60 @@ describe("BorrowEntryPage", () => {
     })
   );
 
-  it.effect.each([
-    [
-      "chosen",
-      { selectedCollateralTokenId: weth, selectedMarketId: market.id },
-    ],
-    ["default", {}],
-  ] as const)(
-    "only closes the sheet when the %s market or collateral is chosen again",
-    ([, selection]) =>
+  it.effect("keeps the default market it shows once the user chooses it", () =>
+    Effect.gen(function* () {
+      const amounts = { borrowAmount: "25", collateralAmount: "1" };
+      const s = yield* page(formWith(amounts));
+      s.send(BorrowPageMessage.OpenedSheet({ sheet: "market" }))
+        .send(BorrowPageMessage.ChoseMarket({ marketId: market.id }))
+        .sent(
+          BorrowEntryKey,
+          ChangedBorrowForm.make({
+            // Its collateral wasn't chosen, so it still follows the balances.
+            form: formWith({ ...amounts, selectedMarketId: market.id }),
+          })
+        )
+        .expectExact(TrackEvent)
+        .resolve(TrackEvent, Component.noop);
+      assert.isNull(s.model.sheet);
+    })
+  );
+
+  it.effect(
+    "keeps the default collateral it shows once the user chooses it",
+    () =>
+      Effect.gen(function* () {
+        const amounts = { borrowAmount: "25", collateralAmount: "1" };
+        const s = yield* page(formWith(amounts));
+        s.send(BorrowPageMessage.OpenedSheet({ sheet: "collateral" }))
+          .send(BorrowPageMessage.ChoseCollateral({ tokenId: weth }))
+          .sent(
+            BorrowEntryKey,
+            ChangedBorrowForm.make({
+              form: formWith({
+                ...amounts,
+                selectedCollateralTokenId: weth,
+                selectedMarketId: market.id,
+              }),
+            })
+          )
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop);
+        assert.isNull(s.model.sheet);
+      })
+  );
+
+  it.effect(
+    "only closes the sheet when the chosen market or collateral is chosen again",
+    () =>
       Effect.gen(function* () {
         const s = yield* page(
-          formWith({ ...selection, borrowAmount: "25", collateralAmount: "1" })
+          formWith({
+            borrowAmount: "25",
+            collateralAmount: "1",
+            selectedCollateralTokenId: weth,
+            selectedMarketId: market.id,
+          })
         );
         // The story fails on a change to the entry's owner it isn't told of.
         s.send(BorrowPageMessage.OpenedSheet({ sheet: "market" }))

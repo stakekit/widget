@@ -348,10 +348,11 @@ export const isYieldValidatorSelectionRequired = (
 const decodeYieldId = Schema.decodeSync(YieldId);
 
 const ethenaUsdeStakingYieldId = decodeYieldId("ethena-usde-staking");
+const bittensorSubnetStakingYieldId = decodeYieldId("bittensor-subnet-staking");
 /** Root staking and subnet staking, which share one validator list. */
 const bittensorStakingYieldIds: ReadonlySet<YieldId> = new Set([
   decodeYieldId("bittensor-native-staking"),
-  decodeYieldId("bittensor-subnet-staking"),
+  bittensorSubnetStakingYieldId,
 ]);
 
 const tronNativeStakingYieldId = decodeYieldId("tron-trx-native-staking");
@@ -365,6 +366,10 @@ export const isTronNativeStaking = (yieldId: YieldId) =>
 
 export const isBittensorStaking = (yieldId: YieldId) =>
   bittensorStakingYieldIds.has(yieldId);
+
+/** Staking in a subnet's own token, not TAO on the root network. */
+export const isBittensorSubnetStaking = (yieldId: YieldId) =>
+  yieldId === bittensorSubnetStakingYieldId;
 
 const zeroRewardRateYieldIdWhitelist = new Set<YieldId>([
   decodeYieldId(

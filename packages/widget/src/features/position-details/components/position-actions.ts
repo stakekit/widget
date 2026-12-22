@@ -195,7 +195,7 @@ const selectionOf = (
 
 /** The Exit Source the exit form shows, which an amount entered is in. */
 const shownExitSource = (current: Current) =>
-  exitOf(current)?.source?.inputToken ?? null;
+  exitOf(current)?.source?.exitSource ?? null;
 
 const picker = positionValidatorPicker(
   (current: Current) => {
@@ -404,7 +404,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
           ...$.model.exit,
           amount: message.value,
           useMax: false,
-          inputToken: shownExitSource(current),
+          exitSource: shownExitSource(current),
         },
       });
     case "PressedExitMax":
@@ -412,7 +412,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         exit: {
           ...$.model.exit,
           useMax: true,
-          inputToken: shownExitSource(current),
+          exitSource: shownExitSource(current),
         },
       }).run(
         trackEvent("Position details page max clicked", {
@@ -426,7 +426,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     case "ClosedExitSources":
       return $.evolve({ exitSourcesOpen: false });
     case "SelectedExitSource":
-      return message.inputToken === shownExitSource(current)
+      return message.exitSource === shownExitSource(current)
         ? $.evolve({ exitSourcesOpen: false })
         : changeForm({
             exit: {
@@ -434,7 +434,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
               // An amount in one token means nothing in another.
               amount: "",
               useMax: false,
-              inputToken: message.inputToken,
+              exitSource: message.exitSource,
             },
           }).evolve({ exitSourcesOpen: false });
     case "PressedExit": {

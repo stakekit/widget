@@ -10,6 +10,7 @@ import { detailsTabOf } from "../../features/navigation/index.ts";
 import { geoBlockOf } from "../../features/preferences/views.ts";
 import { trackEvent } from "../../features/tracking/views.ts";
 import {
+  hasWallet,
   type HeaderWalletControls,
   headerWalletControls,
 } from "../../features/wallet/index.ts";
@@ -172,6 +173,7 @@ export const CompactLayoutNoDeps = Html.component({
       page: compactPages[route._tag],
       restoreScroll: restoreScroll(model, configuration.disableAutoScrollToTop),
       mountAnimation,
+      walletConnected: hasWallet(wallet),
       initParams: instance.initParams,
       header: compactHeader(h, {
         translator,
@@ -188,7 +190,7 @@ export const CompactLayoutNoDeps = Html.component({
         h,
         model,
         instance,
-        h.props.walletScope,
+        h.props,
         wallet.unavailable ? geoBlockOf(instance.geoBlock) : null
       ),
     });

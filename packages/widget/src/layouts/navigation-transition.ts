@@ -102,7 +102,7 @@ export const navigationFor = <R extends DashboardRoute>({
   ): Navigation<R> => ({
     route,
     pageRoutes: { [key]: route },
-    walletOwner: null,
+    walletOwner: guardWalletScope(guardOf(route._tag), null, scope).owner,
     saved: emptyScroll(scope),
     scroll: "idle",
   });

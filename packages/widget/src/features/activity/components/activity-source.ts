@@ -126,13 +126,18 @@ export type FeedQueryResults = Readonly<{
   feed: FeedResult;
 }>;
 
-/** The chips the counts last loaded give; none until each has loaded. */
-const loadedFilterOptions = ({
-  allCount,
-  categoryCounts,
-}: Pick<FeedQueryResults, "allCount" | "categoryCounts">): Option.Option<
-  ReadonlyArray<ActivityFilterOption>
-> =>
+/**
+ * The chips the counts last loaded give; none until each has loaded. Other is
+ * what the categories leave of All: a category that failed to refresh may
+ * leave actions it holds, so Other then shows only while it is selected.
+ */
+const loadedFilterOptions = (
+  {
+    allCount,
+    categoryCounts,
+  }: Pick<FeedQueryResults, "allCount" | "categoryCounts">,
+  selectedFilter: ActivityFilter
+): Option.Option<ReadonlyArray<ActivityFilterOption>> =>
   Option.flatMap(AsyncResult.value(allCount), (allCounts) => {
     if (!mayHoldActivity(allCounts)) return Option.some([]);
     const loaded = activityFilterCategories.flatMap((filter, index) => {
@@ -143,11 +148,17 @@ const loadedFilterOptions = ({
           : Option.getOrNull(AsyncResult.value(count.result));
       return counts === null ? [] : [{ filter, counts }];
     });
-    return loaded.length < activityFilterCategories.length
-      ? Option.none()
-      : Option.some(
-          projectActivityFilterOptions({ allCounts, categoryCounts: loaded })
-        );
+    if (loaded.length < activityFilterCategories.length) return Option.none();
+    const options = projectActivityFilterOptions({
+      allCounts,
+      categoryCounts: loaded,
+    });
+    const showsOther =
+      selectedFilter === "other" ||
+      !categoryCounts.some(({ result }) => AsyncResult.isFailure(result));
+    return Option.some(
+      showsOther ? options : options.filter(({ filter }) => filter !== "other")
+    );
   });
 
 /**
@@ -155,9 +166,10 @@ const loadedFilterOptions = ({
  * them over the chips last loaded.
  */
 export const filterOptionsOf = (
-  queries: Pick<FeedQueryResults, "allCount" | "categoryCounts">
+  queries: Pick<FeedQueryResults, "allCount" | "categoryCounts">,
+  selectedFilter: ActivityFilter
 ): ActivityFilterOptionsResult<unknown> => {
-  const options = loadedFilterOptions(queries);
+  const options = loadedFilterOptions(queries, selectedFilter);
   const counts = [
     queries.allCount,
     ...queries.categoryCounts.map(({ result }) => result),

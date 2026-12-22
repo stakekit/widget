@@ -30,6 +30,7 @@ import {
   manageSummary,
 } from "../../../../src/features/portfolio/model/summary.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
+import { yieldActionSupport } from "../../../../src/services/wallet/yield-action-support.ts";
 import {
   type Presentable,
   toPresentable,
@@ -104,7 +105,11 @@ const makePosition = ({
           { yieldDto, usdPrice: exactDecimal(amountUsd ?? 0) }
         )
       : decoded;
-  const item = toPositionItems(toPositionsData([position]), false)[0]!;
+  const item = toPositionItems(
+    toPositionsData([position]),
+    false,
+    yieldActionSupport({ connector: null })
+  )[0]!;
 
   return { item, yieldDto };
 };
@@ -212,7 +217,8 @@ describe("what the total leaves out", () => {
             yieldId: id,
           }),
         ]),
-        false
+        false,
+        yieldActionSupport({ connector: null })
       );
     const priced = { amount: "1", amountUsd: "100" };
     const other = {
@@ -280,7 +286,11 @@ describe("claimable rewards", () => {
 
     expect(
       getClaimableRewardsUsd([
-        ...toPositionItems(toPositionsData([position]), false),
+        ...toPositionItems(
+          toPositionsData([position]),
+          false,
+          yieldActionSupport({ connector: null })
+        ),
         unclaimable.item,
       ]).toFixed()
     ).toBe("2.5");
@@ -416,7 +426,8 @@ describe("summary derivations", () => {
           yieldId: yieldDto.id,
         }),
       ]),
-      false
+      false,
+      yieldActionSupport({ connector: null })
     );
 
     expect(getPositionsTotal(positions).toFixed()).toBe("1000");
@@ -539,6 +550,7 @@ describe("a holding both Earn and Borrow list", () => {
     "0x00000000000000000000000000000000000000f1",
     "avUSDC"
   );
+  const aaveV4Id = "ethereum-usdc-aave-v4-core-main-lending";
   const aaveLending = {
     id: "ethereum-usdc-aave-v3-lending",
     mechanics: { ...yieldApiYieldDtoFixture().mechanics, type: "lending" },
@@ -556,6 +568,8 @@ describe("a holding both Earn and Borrow list", () => {
 
   type Holdings = {
     readonly balance?: Partial<typeof EarnBalance.Encoded>;
+    /** The Borrow integration's provider. */
+    readonly borrowProviderId?: string;
     readonly debts?: ReadonlyArray<BorrowDebtBalanceDto>;
     readonly markets?: ReadonlyArray<Market>;
     readonly supplied?: BorrowSupplyBalanceDto;
@@ -569,6 +583,7 @@ describe("a holding both Earn and Borrow list", () => {
   /** The summary of $1,000 lent through Earn beside a Borrow account. */
   const summaryOf = ({
     balance = {},
+    borrowProviderId = "aave",
     debts = [makeBorrowDebtBalanceDto()],
     markets = [makeBorrowMarket()],
     supplied = suppliedUsdc,
@@ -584,7 +599,7 @@ describe("a holding both Earn and Borrow list", () => {
             totalBorrowedUsd: String(400 * debts.length),
             totalSuppliedUsd: supplied.balanceUsd,
           }),
-          integration: makeBorrowIntegration(),
+          integration: makeBorrowIntegration({ providerId: borrowProviderId }),
         },
       ],
       markets,
@@ -611,7 +626,8 @@ describe("a holding both Earn and Borrow list", () => {
               yieldId: yieldDto.id,
             }),
           ]),
-          false
+          false,
+          yieldActionSupport({ connector: null })
         )
       ),
       shownCampaignOf: () => null,
@@ -629,6 +645,37 @@ describe("a holding both Earn and Borrow list", () => {
       borrow: { debt: ready(400), netWorth: ready(600) },
       totalValue: ready(1000),
     });
+  });
+
+  it("counts a SparkLend deposit once, whose provider the APIs name differently", () => {
+    expect(
+      summaryOf({
+        borrowProviderId: "sparklend",
+        yieldDto: yieldApiYieldFixture({
+          ...aaveLending,
+          id: "ethereum-usdc-sparklend",
+          providerId: "spark",
+        }),
+      }).totalValue
+    ).toEqual(ready(1000));
+  });
+
+  it("counts a direct pool deposit once in a yield that now enters an allocator vault", () => {
+    expect(
+      summaryOf({
+        yieldDto: yieldApiYieldFixture({
+          ...aaveLending,
+          outputToken: allocatorVault,
+          state: {
+            pricePerShareState: {
+              price: 1.02,
+              quoteToken: usdc,
+              shareToken: allocatorVault,
+            },
+          },
+        }),
+      }).totalValue
+    ).toEqual(ready(1000));
   });
 
   it("counts it once however many debts it backs", () => {
@@ -668,39 +715,29 @@ describe("a holding both Earn and Borrow list", () => {
     [
       "another provider's yield",
       {
-        yieldDto: yieldApiYieldFixture({ ...aaveLending, providerId: "spark" }),
-      },
-    ],
-    [
-      "a yield without a receipt token, such as Aave v4",
-      {
-        yieldDto: Struct.omit(yieldApiYieldFixture(aaveLending), [
-          "outputToken",
-        ]),
-      },
-    ],
-    [
-      "a vault that isn't lending into the pool",
-      {
         yieldDto: yieldApiYieldFixture({
           ...aaveLending,
-          mechanics: { ...aaveLending.mechanics, type: "vault" },
+          id: "ethereum-usdc-sparklend",
+          providerId: "spark",
         }),
       },
     ],
     [
-      "a yield whose output token is an allocator vault's share",
+      "an Aave v4 yield, which lends into another pool",
+      {
+        yieldDto: Struct.omit(
+          yieldApiYieldFixture({ ...aaveLending, id: aaveV4Id }),
+          ["outputToken"]
+        ),
+      },
+    ],
+    [
+      "an Aave v4 yield whose allocator vault has no share price yet",
       {
         yieldDto: yieldApiYieldFixture({
           ...aaveLending,
+          id: aaveV4Id,
           outputToken: allocatorVault,
-          state: {
-            pricePerShareState: {
-              price: 1.02,
-              quoteToken: usdc,
-              shareToken: allocatorVault,
-            },
-          },
         }),
       },
     ],

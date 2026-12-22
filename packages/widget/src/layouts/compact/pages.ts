@@ -2,7 +2,6 @@ import { Record as Records } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
 import { ExternalRequestsBanner } from "../../features/activity/pages.ts";
 import { CompactEarnPage } from "../../features/earn/pages.ts";
 import {
@@ -14,8 +13,7 @@ import { type GeoBlock, RegionGate } from "../../features/preferences/pages.ts";
 import type { WidgetInstanceShare } from "../../features/widget-instance/index.ts";
 import { CompactTabs } from "../../features/widget-shell/pages.ts";
 import { MountAnimatedPage } from "../../features/widget-shell/views.ts";
-import { canTrackExternalRequests } from "../../services/wallet/external-provider.ts";
-import { pendingActionsCountFor } from "../layout-frame.ts";
+import { type LayoutProps, pendingActionsCountFor } from "../layout-frame.ts";
 import {
   ActivityActionPage,
   ActivityPage,
@@ -70,7 +68,10 @@ export const drawCompactPage = (
   h: Html.H<CompactMessage>,
   { route, firstTab, pendingActions, pageRoutes, retries, saved }: CompactModel,
   { configuration, translator }: WidgetInstanceShare,
-  owner: WalletScopeKey | null,
+  {
+    walletScope: owner,
+    tracksExternalRequests,
+  }: Pick<typeof LayoutProps.Type, "walletScope" | "tracksExternalRequests">,
   /** The block that left the Widget without a wallet; null without one. */
   regionBlock: GeoBlock | null
 ) => {
@@ -123,7 +124,7 @@ export const drawCompactPage = (
           },
         }),
         // Only a host wallet that tracks its requests has any.
-        canTrackExternalRequests(configuration.externalProviders) &&
+        tracksExternalRequests &&
           ExternalRequestsBanner(h, {
             key: "external-requests",
             props: { onActivity: shownTab === "activity" },

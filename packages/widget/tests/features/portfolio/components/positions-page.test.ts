@@ -32,6 +32,13 @@ import {
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import {
+  ledgerLiveTron,
+  otherTronWallet,
+  tronPosition,
+  tronStaking,
+  withdrawableBalance,
+} from "../../../support/tron-wallets.ts";
 import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { earnPosition, positionYield } from "./positions-fixtures.ts";
@@ -47,13 +54,14 @@ const offline = new ApiRequestError({
 const page = (
   // Both pages share one definition, so one type.
   component: typeof PositionsPageNoDeps,
-  host?: HostInput
+  host?: HostInput,
+  wallet = walletShare(connectedWallet())
 ) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(component, {});
     return s
       .shared(WidgetInstanceKey, yield* instanceShare(host))
-      .shared(WalletKey, walletShare(connectedWallet()))
+      .shared(WalletKey, wallet)
       .loaded("handles", new Map())
       .loaded("providers", new Map())
       .loaded("campaigns", [])
@@ -96,6 +104,43 @@ describe("Compact positions page", () => {
         .toHaveText(/\$5\.00/)
         .expect(positionLink)
         .toExist();
+    })
+  );
+
+  it.effect("calls out only what the wallet can sign", () =>
+    Effect.gen(function* () {
+      const ready = Locator.text("Ready to withdraw");
+      const row = HtmlLocator.role("link", {
+        name: new RegExp(tronStaking.metadata.name),
+      });
+      const withdrawable = walletPositions([
+        tronPosition([withdrawableBalance]),
+      ]);
+      const tronYields = { items: [tronStaking], missingYieldIds: [] };
+
+      const other = yield* page(
+        PositionsPageNoDeps,
+        undefined,
+        otherTronWallet
+      );
+      other
+        .loaded("positions", withdrawable)
+        .loaded("yields", tronYields)
+        .expect(ready)
+        .toExist();
+
+      const ledger = yield* page(
+        PositionsPageNoDeps,
+        undefined,
+        ledgerLiveTron
+      );
+      ledger
+        .loaded("positions", withdrawable)
+        .loaded("yields", tronYields)
+        .expect(row)
+        .toExist()
+        .expect(ready)
+        .toBeAbsent();
     })
   );
 
