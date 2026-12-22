@@ -9,8 +9,12 @@ import {
   type EarnValidator,
   validatorAddressIdentity,
 } from "../../../domain/earn/validator.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import type { ApiReadError } from "../../../queries/conventions.ts";
-import type { ValidatorPages } from "../../../queries/validator-directory/validator-directory.ts";
+import type {
+  ValidatorPages,
+  ValidatorsAtAddressesArgs,
+} from "../../../queries/validator-directory/validator-directory.ts";
 import { groupBy } from "../../../shared/lib/general.ts";
 
 /**
@@ -35,7 +39,9 @@ type List<V = EarnValidator> = Readonly<{
   complete: boolean;
 }>;
 type Result<A, E = ApiReadError> = AsyncResult.AsyncResult<A, E>;
-type Lookups<E> = ReadonlyArray<Readonly<{ result: Result<Validators, E> }>>;
+type Lookups<E> = ReadonlyArray<
+  Readonly<{ args: ValidatorsAtAddressesArgs; result: Result<Validators, E> }>
+>;
 export type PositionValidatorQueries = Readonly<{
   validators?: Result<ValidatorPages>;
   searchedValidators?: Result<ValidatorPages>;
@@ -43,14 +49,39 @@ export type PositionValidatorQueries = Readonly<{
   policyPreferred?: Result<Validators>;
 }>;
 
-const matches = <E>(lookups: Lookups<E>) =>
+/** Still read for the first time, or again after it failed. */
+const isPending = <A, E>(result: Result<A, E>) =>
+  Option.isNone(AsyncResult.value(result)) &&
+  (AsyncResult.isInitial(result) || result.waiting);
+
+const isFailed = <A, E>(result: Result<A, E>) =>
+  Option.isNone(AsyncResult.value(result)) &&
+  AsyncResult.isFailure(result) &&
+  !result.waiting;
+
+/** The reads beside the pages that failed, to read again. */
+const failedReadsOf = <E>(
+  lookups: Lookups<E>,
+  preferredOf: YieldId | null = null
+) => {
+  const failed = lookups.flatMap(({ args, result }) =>
+    isFailed(result) ? [args] : []
+  );
+  return failed.length > 0 || preferredOf !== null
+    ? { lookups: failed, preferredOf }
+    : null;
+};
+
+const matches = <E>(
+  lookups: ReadonlyArray<Pick<Lookups<E>[number], "result">>
+) =>
   lookups.flatMap(({ result }) =>
     Option.getOrElse(AsyncResult.value(result), () => [])
   );
 
 /** An incomplete lookup may add choices, but cannot disprove a previous selection. */
 export const namedValidators = <E>(
-  lookups: Lookups<E>
+  lookups: ReadonlyArray<Pick<Lookups<E>[number], "result">>
 ): Result<List, never> => {
   if (lookups.some(({ result }) => AsyncResult.isInitial(result)))
     return AsyncResult.initial(true);
@@ -120,12 +151,10 @@ const pageOf = <E, const Key extends string | null>(
     items: value?.items ?? [],
     hasMore: value?.more._tag === "Available",
     loadingMore: value?.more._tag === "Loading",
-    /** The first or the next page couldn't be read; `nextPage` reads it again. */
-    failed: value
+    /** The first or the next page couldn't be read. */
+    pageFailed: value
       ? value.more._tag === "Failed"
-      : result !== undefined &&
-        AsyncResult.isFailure(result) &&
-        !result.waiting,
+      : result !== undefined && isFailed(result),
     waiting:
       result !== undefined && (AsyncResult.isInitial(result) || result.waiting),
   };
@@ -135,17 +164,31 @@ const pageOf = <E, const Key extends string | null>(
  * The choices a picker lists. While the user looks past the first ones (a
  * search, or "View all"), pages without any to offer are read on until one
  * has some: `missingPage` is the query to load the next page of now.
+ * `failed` is what couldn't be loaded: the query to load a page of again,
+ * and the other reads to run again.
  */
 const choicesOf = <Key extends string | null>(
-  { waiting, ...page }: ReturnType<typeof pageOf<unknown, Key>>,
+  { waiting, pageFailed, ...page }: ReturnType<typeof pageOf<unknown, Key>>,
   items: ReadonlyArray<EligibleValidator>,
-  { browsing, loading }: Readonly<{ browsing: boolean; loading: boolean }>
+  {
+    browsing,
+    loading,
+    failedReads = null,
+  }: Readonly<{
+    browsing: boolean;
+    loading: boolean;
+    failedReads?: ReturnType<typeof failedReadsOf>;
+  }>
 ) => {
   const none = items.length === 0;
   const readsOn = browsing && none;
   return {
     ...page,
     items,
+    failed:
+      pageFailed || failedReads
+        ? { page: pageFailed ? page.nextPage : null, reads: failedReads }
+        : null,
     loading: loading || (none && page.loadingMore) || (readsOn && page.hasMore),
     missingPage:
       readsOn && page.hasMore && !waiting && !loading ? page.nextPage : null,
@@ -160,6 +203,7 @@ export const earnValidatorChoices = <E>({
   viewMore,
   directory,
   searched,
+  named,
   items,
   loading,
 }: Readonly<{
@@ -169,6 +213,7 @@ export const earnValidatorChoices = <E>({
   viewMore: boolean;
   directory: Result<ValidatorPages, E> | undefined;
   searched: Result<ValidatorPages, E> | undefined;
+  named: Lookups<E> | undefined;
   items: Validators;
   loading: boolean;
 }>) => {
@@ -187,7 +232,15 @@ export const earnValidatorChoices = <E>({
     policy?.listing.fromDirectory === "all"
       ? pageOf(directory, "directoryValidators")
       : pageOf(undefined, null);
-  return choicesOf(page, eligible(items), { browsing: viewMore, loading });
+  const listed = eligible(items);
+  const lookups = named ?? [];
+  return choicesOf(page, listed, {
+    browsing: viewMore,
+    loading:
+      loading ||
+      (listed.length === 0 && lookups.some(({ result }) => isPending(result))),
+    failedReads: failedReadsOf(lookups),
+  });
 };
 
 /** A position has no default to settle. Offer each usable batch as it arrives,
@@ -231,16 +284,22 @@ export const positionValidatorChoices = ({
     listing.fromDirectory === "all"
       ? pageOf(queries.validators, "validators")
       : pageOf(undefined, null);
-  const items = eligible(
-    listing.fromDirectory === "preferred"
-      ? [...(valueOf(queries.policyPreferred) ?? []), ...named]
-      : [...named, ...page.items]
-  );
+  const preferred =
+    listing.fromDirectory === "preferred" ? queries.policyPreferred : undefined;
+  const items = eligible([
+    ...(valueOf(preferred) ?? []),
+    ...named,
+    ...page.items,
+  ]);
   return choicesOf(page, items, {
     browsing: viewMore,
     loading:
       (page.waiting && page.items.length === 0) ||
-      (named.length === 0 &&
-        lookups.some(({ result }) => AsyncResult.isInitial(result))),
+      (named.length === 0 && lookups.some(({ result }) => isPending(result))) ||
+      (items.length === 0 && preferred !== undefined && isPending(preferred)),
+    failedReads: failedReadsOf(
+      lookups,
+      preferred && isFailed(preferred) ? policy.yieldId : null
+    ),
   });
 };

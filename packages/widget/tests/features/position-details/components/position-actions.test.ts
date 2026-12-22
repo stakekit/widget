@@ -26,6 +26,7 @@ import {
 } from "../../../../src/features/position-details/components/position-draft-key.ts";
 import { RetryTokenBalances } from "../../../../src/features/position-details/components/position-enter-state.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
+import { RetryValidatorReads } from "../../../../src/features/validator-selection/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { ConfidentialEntryBalance } from "../../../../src/features/yield-entry/components/confidential-entry-balance.ts";
@@ -1101,6 +1102,43 @@ describe("PositionActions validators under a Validator Policy", () => {
         .toBeAbsent()
         .click(button("View all"));
       assert.deepStrictEqual(listed(s), ["validator-2", "validator-7"]);
+    })
+  );
+
+  it.effect("says the validators the host names couldn't be loaded", () =>
+    Effect.gen(function* () {
+      const allowed = ["validator-7"];
+      const s = yield* moving({ ethereum: { allowed } });
+      const [batch] = named(allowed);
+      if (batch === undefined) throw new Error("No lookup batch");
+      s.loadFailed("namedValidators", batch, unreachable("validators"))
+        .expect(Locator.text("Couldn't load validators"))
+        .toExist()
+        .expect(Locator.text("No validators available"))
+        .toBeAbsent()
+        .click(retry)
+        .expectExact(
+          RetryValidatorReads.make({ lookups: [batch], preferredOf: null })
+        )
+        .resolve(RetryValidatorReads, Component.noop)
+        .loaded("namedValidators", batch, [others[7]!])
+        .expect(retry)
+        .toBeAbsent();
+      assert.deepStrictEqual(listed(s), allowed);
+    })
+  );
+
+  it.effect("keeps the directory's beside named ones that fail to load", () =>
+    Effect.gen(function* () {
+      const preferred = ["validator-120"];
+      const s = yield* moving({ ethereum: { preferred } });
+      const [batch] = named(preferred);
+      if (batch === undefined) throw new Error("No lookup batch");
+      s.loaded("validators", [{ items: [others[2]!], next: null }])
+        .loadFailed("namedValidators", batch, unreachable("validators"))
+        .expect(Locator.text("Couldn't load more validators"))
+        .toExist();
+      assert.deepStrictEqual(listed(s), ["validator-2"]);
     })
   );
 });

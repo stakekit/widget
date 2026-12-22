@@ -289,8 +289,9 @@ const answersTo = (
     ...(reads.movedTokenYields && {
       movedTokenYields: directory(reads.movedTokenYields),
     }),
-    namedValidators: reads.namedValidators.map(({ addresses }) => ({
-      result: answered(atAddresses(addresses)),
+    namedValidators: reads.namedValidators.map((args) => ({
+      args,
+      result: answered(atAddresses(args.addresses)),
     })),
     ...(reads.preferredValidators && {
       preferredValidators: answered(validators.preferred ?? []),

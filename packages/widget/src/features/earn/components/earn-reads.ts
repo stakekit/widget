@@ -25,7 +25,10 @@ import {
   earningCampaigns,
   liveCampaignRate,
 } from "../../../queries/project-campaigns/project-campaigns.ts";
-import type { ValidatorPages } from "../../../queries/validator-directory/validator-directory.ts";
+import type {
+  ValidatorPages,
+  ValidatorsAtAddressesArgs,
+} from "../../../queries/validator-directory/validator-directory.ts";
 import { enrichedYieldDirectory } from "../../../queries/yield-directory/yield-directory.ts";
 import type { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import type { ProvidersById } from "../../../queries/yield-provider/yield-provider.ts";
@@ -79,7 +82,10 @@ export type EarnQueryResults = Readonly<{
   preferredValidators: Result<ReadonlyArray<EarnValidator>>;
   directoryValidators: Result<ValidatorPages>;
   namedValidators: ReadonlyArray<
-    Readonly<{ result: Result<ReadonlyArray<EarnValidator>> }>
+    Readonly<{
+      args: ValidatorsAtAddressesArgs;
+      result: Result<ReadonlyArray<EarnValidator>>;
+    }>
   >;
   requestedValidators: Result<ValidatorPages>;
   /** The validator sheet's search matches, page by page. */

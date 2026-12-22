@@ -1,13 +1,18 @@
+import { Effect, Schema } from "effect";
+import { Command } from "effect/ui";
+
 import {
   policyFor,
   type ValidatorPolicy,
   type ValidatorsConfig,
 } from "../../../domain/earn/validator-policy.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   PreferredValidators,
   Validators,
   ValidatorsAtAddresses,
+  ValidatorsAtAddressesArgs,
   validatorsArgs,
   validatorsAtAddressesArgs,
 } from "../../../queries/validator-directory/validator-directory.ts";
@@ -15,6 +20,25 @@ import {
   positionValidatorChoices,
   type PositionValidatorQueries,
 } from "../model/choices.ts";
+
+/** Reads again the validators the host names, or a yield's preferred ones. */
+export class RetryValidatorReads extends Command.Service<RetryValidatorReads>()(
+  "@stakekit/widget/features/validator-selection/RetryValidatorReads",
+  {
+    args: {
+      lookups: Schema.Array(ValidatorsAtAddressesArgs),
+      preferredOf: Schema.NullOr(YieldId),
+    },
+    invalidates: ({ lookups, preferredOf }) => [
+      ...lookups.map((args) => ValidatorsAtAddresses.entry(args)),
+      ...(preferredOf === null
+        ? []
+        : [PreferredValidators.entry({ yieldId: preferredOf })]),
+    ],
+  }
+) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
+}
 
 /** Earn needs all preferred validators before it chooses an initial one. A
  * position can instead page through the whole directory in its given order. */

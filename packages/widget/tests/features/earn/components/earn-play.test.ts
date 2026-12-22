@@ -527,6 +527,37 @@ describe("A validator search under a Validator Policy", () => {
     });
   }
 
+  it.effect(
+    "says the allowed validators couldn't be loaded, with Retry",
+    () => {
+      const api = reads([]);
+      api.named = Effect.fail(unreachable("validators"));
+      return earnPlay(
+        api,
+        ({ play }) =>
+          Effect.gen(function* () {
+            const failed = Locator.text("Couldn't load validators");
+            yield* play.click(button("Manage validators"));
+            yield* TestClock.adjust("1 second");
+            yield* play.expect(failed).toExist();
+
+            api.named = Effect.succeed([validator("kiln-3")]);
+            yield* play.click(button("Try again"));
+            yield* TestClock.adjust("1 second");
+            yield* play.expect(failed).toBeAbsent();
+            yield* play.expect(Locator.testId("kiln-3")).toExist();
+          }),
+        {
+          ...placement,
+          host: {
+            ...placement.host,
+            validatorsConfig: { ethereum: { allowed: ["kiln-3"] } },
+          },
+        }
+      );
+    }
+  );
+
   it.effect("reads on in a search the user comes back to", () => {
     const api = reads([validator("kiln-2")]);
     const { search } = api;
