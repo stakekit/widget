@@ -116,11 +116,13 @@ sequenceDiagram
 
 ### After a page reload
 
-Wallet bootstrap runs wagmi reconnect. Each connector answers `isAuthorized`
-from its own state: extensions from the injected provider, WalletConnect
+Wallet bootstrap asks every connector at once (`WagmiOperations.restore`) and
+keeps the first to connect. It waits five seconds at most: a wallet that
+answers later still connects, unless the user connected or disconnected a
+wallet meanwhile. Each connector answers `isAuthorized` from its own state: extensions from the injected provider, WalletConnect
 families from `WalletConnectProtocol.sessions(namespace)` (a live, unexpired
 session the widget approved for that namespace, holding the stored account).
-Explicit disconnects leave a marker that stops restoration. Reconnect never
+Explicit disconnects leave a marker that stops restoration. Restoring never
 shows a QR.
 Cosmos connectors restore the chain they last connected on: extensions save it
 in wagmi storage and enable it again without suggesting a chain; WalletConnect

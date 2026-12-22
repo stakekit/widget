@@ -9,7 +9,7 @@ class WalletInitialConnectionError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("WalletInitialConnectionError", {
   cause: Schema.Defect(),
-  operation: Schema.Literals(["connect", "reconnect", "switch-chain"]),
+  operation: Schema.Literals(["connect", "switch-chain"]),
 }) {}
 
 export type WalletInitialConnectionInput = {
@@ -40,20 +40,11 @@ export const makeInitializeWallet = Effect.gen(function* () {
     queryParamsInitChainId,
     wagmiConfig,
   }: WalletInitialConnectionInput) {
-    const reconnectedCount = yield* operations.reconnect(wagmiConfig).pipe(
-      Effect.mapError((error) =>
-        WalletInitialConnectionError.make({
-          cause: error.cause,
-          operation: "reconnect",
-        })
-      ),
-      Effect.catch((error) => recover(error).pipe(Effect.as([]))),
-      Effect.map((connections) => connections.length)
-    );
+    const { connected } = yield* operations.restore(wagmiConfig);
 
     if (
       !hasExternalProvider &&
-      reconnectedCount === 0 &&
+      !connected &&
       !isLedgerDappBrowser &&
       isMobileWallet
     ) {
