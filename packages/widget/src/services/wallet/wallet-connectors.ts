@@ -16,7 +16,8 @@ export type ConnectorWithHostChain = {
   /**
    * The chain the host's wallet is on while the host reports `reported`. A
    * switch the widget asked for counts from its end until the host reports
-   * another chain than before it, as a host may report it late or never.
+   * another account, or another chain than before it, as a host may report it
+   * late or never.
    */
   hostChainFor: (reported: number | undefined) => number | undefined;
 };
