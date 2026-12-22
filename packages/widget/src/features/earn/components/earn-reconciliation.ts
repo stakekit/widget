@@ -3,7 +3,7 @@ import { memoize } from "effect/Function";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import { Command } from "effect/ui";
 
-import { type Token, tokenString } from "../../../domain/token/token.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import type { WalletScopeOwnerKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
   WalletScopeOwnerArgs,
@@ -40,11 +40,16 @@ import type { WidgetInstanceShare } from "../../widget-instance/index.ts";
 import {
   type EarnEntryState,
   sameOwner,
+  startEarnEntryOver,
 } from "../model/earn-selection/entry-state.ts";
-import { evaluateSelection } from "../model/earn-selection/resolution.ts";
+import {
+  type EarnSelectionInputs,
+  evaluateSelection,
+  resolveCategories,
+} from "../model/earn-selection/resolution.ts";
+import { pinShownYield } from "../model/earn-selection/transitions.ts";
 import type {
   EarnEntry,
-  SelectionIdentity,
   YieldCatalogRead,
 } from "../model/earn-selection/types.ts";
 import {
@@ -54,21 +59,21 @@ import {
 import { earnEntryWallet, reconcileEarnEntry } from "../model/entry-owner.ts";
 import { earnObserved, type EarnQueryResults } from "./earn-reads.ts";
 
-/** The selection kept for the next resolution, for its Wallet Scope Owner. */
-export type SettledSelection = SelectionIdentity &
-  Readonly<{
-    owner: WalletScopeOwnerKey | null;
-  }>;
+/** The directory the page shows a yield from, for its Wallet Scope Owner. */
+export type ShownDirectory = Readonly<{
+  owner: WalletScopeOwnerKey | null;
+  directory: YieldCatalogRead;
+}>;
 
-export const SettledSelectionSchema = opaque(
-  "SettledSelection",
-  (value: unknown): value is SettledSelection =>
-    Predicate.isObjectOrArray(value) && "tokenKey" in value && "owner" in value
+export const ShownDirectorySchema = opaque(
+  "ShownDirectory",
+  (value: unknown): value is ShownDirectory =>
+    Predicate.isObjectOrArray(value) && "directory" in value && "owner" in value
 );
 
 type Current = Readonly<{
   model: Readonly<{
-    previous: SettledSelection | null;
+    previous: ShownDirectory | null;
     now: DateTime.Utc | null;
   }>;
   queries: Partial<EarnQueryResults>;
@@ -83,18 +88,59 @@ type ValidatorCurrent = Current & {
   readonly model: { readonly validatorSearch: string };
 };
 
-/** Before the entry owner first follows the wallet, use its starting state. */
-export const entryStateOf = ({ reads }: Pick<Current, "reads">) =>
-  reads.earnEntry ??
-  reconcileEarnEntry(null, reads.wallet, {
-    categoryGrouping: reads.instance.configuration.earnCategoryGrouping,
-    initParams: reads.instance.initParams,
+/** The entry as its owner holds it once it has followed the wallet read here. */
+const followedEntry = ({ earnEntry, instance, wallet }: Current["reads"]) =>
+  reconcileEarnEntry(earnEntry, wallet, {
+    categoryGrouping: instance.configuration.earnCategoryGrouping,
+    initParams: instance.initParams,
   });
 
 const resolvingWalletView = memoize(makeResolvingWalletView);
 
 /** Yields listed flat follow no provider ranking. */
 const noYieldProviderOrder = {};
+
+/** What the page and the Dashboard's category tabs resolve the entry from. */
+const selectionInputs = (
+  queries: Current["queries"],
+  now: DateTime.Utc | null,
+  { configuration }: Current["reads"]["instance"],
+  wallet: WalletShare,
+  values: EarnEntryState
+): EarnSelectionInputs => {
+  const { walletScope: connected, walletResolution } = earnEntryWallet(wallet);
+  // Keep a warm page subscribed to the settled owner's reads while connecting.
+  const walletScope = walletResolution === "pending" ? values.owner : connected;
+  const categoryGrouping = configuration.earnCategoryGrouping;
+  const entry: EarnEntry = {
+    walletScope,
+    walletResolution,
+    categoryGrouping,
+    categoryOrder: configuration.yieldCategoryOrder,
+    initParams: values.seed,
+    preferredTokenYieldsPerNetwork:
+      configuration.preferredTokenYieldsPerNetwork ?? null,
+    yieldProviderOrder: categoryGrouping
+      ? configuration.yieldProviderOrder
+      : noYieldProviderOrder,
+  };
+  const preferred = walletScope
+    ? entry.preferredTokenYieldsPerNetwork?.[walletScope.network]
+    : entry.preferredTokenYieldsPerNetwork;
+  return {
+    entry,
+    observed: earnObserved({
+      configuration,
+      // A provisional default would outrank the seed or the preference when
+      // offers arrive.
+      needsOffers: !!(values.seed?.token || values.seed?.yieldId || preferred),
+      now,
+      queries,
+      scoped: walletScope !== null,
+    }),
+    values,
+  };
+};
 
 /**
  * Effect UI shares the queries object across the args and view of one
@@ -108,49 +154,25 @@ const forContext = identityMemo(
     wallet: WalletShare,
     earnEntry: EarnEntryState | null
   ) => {
-    const { configuration } = instance;
-    const { owner, intent, initParams } = entryStateOf({
-      reads: { instance, wallet, earnEntry },
-    });
+    const state = followedEntry({ earnEntry, instance, wallet });
+    const { owner } = state;
     const last = model.previous;
     const previous = last && sameOwner(last.owner, owner) ? last : null;
-    const { walletScope: connected, walletResolution } =
-      earnEntryWallet(wallet);
-    const pending = walletResolution === "pending";
-    if (pending && !previous?.tokenKey) {
-      const view = makeEarnView({ intent, loading: { wallet: true } });
-      return { owner, previous, evaluation: null, view };
+    const pending = earnEntryWallet(wallet).walletResolution === "pending";
+    if (pending && !previous) {
+      const view = makeEarnView({
+        entered: state.entered,
+        loading: { wallet: true },
+      });
+      return { state, previous, evaluation: null, view };
     }
-    // Keep a warm page subscribed to the settled owner's reads while connecting.
-    const walletScope = pending ? owner : connected;
-    const categoryGrouping = configuration.earnCategoryGrouping;
-    const entry: EarnEntry = {
-      walletScope,
-      walletResolution,
-      categoryGrouping,
-      categoryOrder: configuration.yieldCategoryOrder,
-      initParams,
-      preferredTokenYieldsPerNetwork:
-        configuration.preferredTokenYieldsPerNetwork ?? null,
-      yieldProviderOrder: categoryGrouping
-        ? configuration.yieldProviderOrder
-        : noYieldProviderOrder,
-    };
-    const preferred = walletScope
-      ? entry.preferredTokenYieldsPerNetwork?.[walletScope.network]
-      : entry.preferredTokenYieldsPerNetwork;
-    const observed = earnObserved({
-      configuration,
-      // A provisional default would outrank the preference when offers arrive.
-      needsOffers: intent.seededSelection || !!preferred,
-      now: model.now,
-      queries,
-      scoped: walletScope !== null,
-    });
-    const evaluation = evaluateSelection({ entry, intent, observed, previous });
+    const evaluation = evaluateSelection(
+      selectionInputs(queries, model.now, instance, wallet, state),
+      previous?.directory ?? null
+    );
     // Only the page needs the wallet overlay, never a query's arguments.
     return {
-      owner,
+      state,
       previous,
       evaluation,
       get view() {
@@ -164,6 +186,23 @@ const reconciliation = ({ queries, model, reads }: Current) =>
   forContext(queries, model, reads.instance, reads.wallet, reads.earnEntry);
 
 export const resolve = (current: Current) => reconciliation(current).view;
+
+/** The entry the selection is resolved from. */
+export const entryState = (current: Current): EarnEntryState =>
+  reconciliation(current).state;
+
+/**
+ * The entry the selection on screen belongs to: started over once the Earn
+ * Catalog no longer offers the user's choice, and with the yield an amount was
+ * typed for before it had loaded.
+ */
+export const shownEntryState = (current: Current): EarnEntryState => {
+  const { state, view } = reconciliation(current);
+  if (view.loading.wallet) return state;
+  return view.choiceLeft
+    ? startEarnEntryOver(state)
+    : pinShownYield(state, view.selection);
+};
 
 /** The token catalog has settled: tokens to list or none to list. */
 export const tokensReady = (current: Current) => {
@@ -215,9 +254,9 @@ const awaitingWiderDirectory = (
   );
 };
 
-/** Remember only the choices and the directory key, never the read results. */
-export const settle = (current: Current): SettledSelection => {
-  const { owner, previous, view, evaluation } = reconciliation(current);
+/** Remember only the directory key, never the read results. */
+export const settle = (current: Current): ShownDirectory | null => {
+  const { state, previous, view, evaluation } = reconciliation(current);
   if (
     previous &&
     (view.loading.wallet ||
@@ -230,16 +269,10 @@ export const settle = (current: Current): SettledSelection => {
   ) {
     return previous;
   }
-  const { category, token, yield: selected } = view.selection;
-  return {
-    owner,
-    category,
-    tokenKey: token ? tokenString(token.token) : null,
-    yieldId: selected?.id ?? null,
-    directory: selected
-      ? (evaluation?.movedTokenYields ?? evaluation?.tokenYields)
-      : undefined,
-  };
+  const directory = evaluation?.movedTokenYields ?? evaluation?.tokenYields;
+  return view.selection.yield && directory && !view.choiceLeft
+    ? { owner: state.owner, directory }
+    : null;
 };
 
 const readingWallet = (reads: Current["reads"]) => {
@@ -277,21 +310,22 @@ export const categoryCatalogQueries = <Message>(onChange: () => Message) => ({
   },
 });
 
-/** The tabs need no selection history, presentation clock or later stages. */
+/**
+ * The tabs show the category the page selects; nothing decides it before the
+ * wallet first settles.
+ */
 export const resolveEarnCategories = ({
   reads,
   queries,
-}: Pick<Current, "reads" | "queries">) => {
-  const selection = reconciliation({
-    reads,
-    queries,
-    model: { previous: null, now: null },
-  });
-  const view = selection.evaluation?.categoryView ?? selection.view;
-  return {
-    available: view.availableCategories,
-    selected: view.selection.category,
-  };
+}: Pick<Current, "reads" | "queries">): ReturnType<
+  typeof resolveCategories
+> => {
+  const state = followedEntry(reads);
+  return state.initialized
+    ? resolveCategories(
+        selectionInputs(queries, null, reads.instance, reads.wallet, state)
+      )
+    : { available: [], selected: null };
 };
 
 export const ownerArgs = ({ reads }: Pick<Current, "reads">) => {

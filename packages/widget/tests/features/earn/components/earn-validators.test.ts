@@ -151,7 +151,7 @@ describe("Earn initial validator", () => {
     const directory = api({ directory: [first, requested] });
     expect(chosen(earn.resolve(directory).view)).toEqual([requested.address]);
 
-    earn.change((intent) => setAmount(intent, "1"));
+    earn.change((entry, shown) => setAmount(entry, shown, "1"));
     const { view } = earn.resolve(directory);
 
     expect(view.form.stakeAmount).toBe("1");
@@ -177,7 +177,7 @@ describe("Earn initial validator", () => {
     expect(reads.requestedValidators?.search).toBe("missing");
     expect(view.loading.validators).toBe(false);
 
-    earn.change((intent) => setAmount(intent, "1"));
+    earn.change((entry, shown) => setAmount(entry, shown, "1"));
     const typed = earn.resolve(directory).view;
 
     expect(chosen(typed)).toEqual([]);
@@ -222,7 +222,7 @@ describe("Earn link to a validator under a Validator Policy", () => {
           validatorsConfig,
         });
         earn.resolve(directory);
-        earn.change((intent) => setAmount(intent, "1"));
+        earn.change((entry, shown) => setAmount(entry, shown, "1"));
         const { view } = earn.resolve(directory);
 
         expect(listed(view)).toEqual([eligible.address]);
@@ -361,10 +361,8 @@ describe("Earn validators under a Validator Policy", () => {
     expect(listed(earn.resolve(directory).view)).toEqual([]);
 
     // Incomplete, the list can't tell the chosen validator is gone.
-    earn.change((intent) =>
-      selectValidator({
-        fallbackSelection: [],
-        intent,
+    earn.change((entry, shown) =>
+      selectValidator(entry, shown, {
         network,
         multiselect: false,
         validator: validator("validator-7"),
@@ -397,10 +395,9 @@ describe("Earn validator directory", () => {
 
   it("drops a chosen validator only once every default page has loaded without it", () => {
     const earn = earnOver();
-    earn.change((intent) =>
-      selectValidator({
-        fallbackSelection: [],
-        intent,
+    earn.resolve(api({ directory: [...firstPage, gone] }));
+    earn.change((entry, shown) =>
+      selectValidator(entry, shown, {
         network,
         multiselect: false,
         validator: gone,

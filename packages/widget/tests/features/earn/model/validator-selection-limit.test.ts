@@ -1,9 +1,15 @@
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { getMaxSelectedValidators } from "../../../../src/domain/earn/validator.ts";
+import { Token } from "../../../../src/domain/token/token.ts";
+import type { EarnEntryState } from "../../../../src/features/earn/model/earn-selection/entry-state.ts";
 import { selectValidator } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
-import { makeDefaultEarnIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
+import {
+  type EarnSelection,
+  nothingEntered,
+} from "../../../../src/features/earn/model/earn-selection/types.ts";
 import { toggleValidator } from "../../../../src/features/position-details/model/pending-actions.ts";
 
 const SUBSTRATE_LIMIT = 16;
@@ -25,29 +31,46 @@ describe("Validator selection limit", () => {
   });
 
   it("does not add a validator to an Earn selection already at the limit", () => {
-    const atLimit = {
-      ...makeDefaultEarnIntent(),
-      selectedValidators: validators.slice(0, SUBSTRATE_LIMIT),
+    const atLimit: EarnEntryState = {
+      owner: null,
+      categoryGrouping: false,
+      initialized: true,
+      seed: null,
+      chosen: null,
+      entered: {
+        ...nothingEntered,
+        selectedValidators: validators.slice(0, SUBSTRATE_LIMIT),
+      },
     };
+    const shown: EarnSelection = {
+      category: null,
+      token: {
+        token: Schema.decodeSync(Token)({
+          decimals: 10,
+          name: "Polkadot",
+          network: "polkadot",
+          symbol: "DOT",
+        }),
+        availableYields: [],
+        amount: null,
+        funded: false,
+        valueUsd: null,
+        source: "default",
+      },
+      yield: null,
+      validators: [],
+    };
+    const selectedAfter = (validator: EarnValidator) =>
+      selectValidator(atLimit, shown, {
+        network: "polkadot",
+        multiselect: true,
+        validator,
+      }).entered.selectedValidators;
 
-    const next = selectValidator({
-      fallbackSelection: [],
-      intent: atLimit,
-      network: "polkadot",
-      multiselect: true,
-      validator: validators[SUBSTRATE_LIMIT]!,
-    });
-
-    expect(next.selectedValidators).toHaveLength(SUBSTRATE_LIMIT);
-
-    const deselected = selectValidator({
-      fallbackSelection: [],
-      intent: atLimit,
-      network: "polkadot",
-      multiselect: true,
-      validator: validators[0]!,
-    });
-    expect(deselected.selectedValidators).toHaveLength(SUBSTRATE_LIMIT - 1);
+    expect(selectedAfter(validators[SUBSTRATE_LIMIT]!)).toHaveLength(
+      SUBSTRATE_LIMIT
+    );
+    expect(selectedAfter(validators[0]!)).toHaveLength(SUBSTRATE_LIMIT - 1);
   });
 
   it("does not add a pending-action validator beyond the Substrate limit", () => {

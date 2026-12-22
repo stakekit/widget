@@ -77,13 +77,17 @@ const entries = (
 ) => {
   const wallet = connectedWallet();
   const earn = earnReads({ wallet });
-  if (amount !== null) earn.change((intent) => setAmount(intent, amount));
-  const { view } = earn.resolve({
+  const api = {
     catalog: catalogOf([integration]),
     yields: [integration],
     balances: [balance],
     positions,
-  });
+  };
+  earn.resolve(api);
+  if (amount !== null) {
+    earn.change((entry, shown) => setAmount(entry, shown, amount));
+  }
+  const { view } = earn.resolve(api);
   const context: YieldEntryContext = {
     wallet: walletShare(wallet),
     configuration: { hideGasFee: false },

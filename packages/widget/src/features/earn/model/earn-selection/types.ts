@@ -38,11 +38,16 @@ export type YieldCatalogRead = Readonly<{
   yieldIds: ReadonlyArray<YieldId>;
 }>;
 
-export type SelectionIdentity = Readonly<{
+/**
+ * What the user made their own: a category alone, a token of it, or a yield
+ * of that token. A default never replaces it. An entered value always has its
+ * token here.
+ */
+export type EarnChoice = Readonly<{
+  /** Null when Earn doesn't group yields by category. */
   category: YieldCategory | null;
   tokenKey: EarnTokenKey | null;
   yieldId: YieldId | null;
-  directory: YieldCatalogRead | undefined;
 }>;
 
 /** A yield anywhere in Earn's catalog, with the category and token selecting it. */
@@ -78,23 +83,25 @@ export type EarnEntry = {
   readonly yieldProviderOrder?: YieldProviderOrder;
 };
 
-export type EarnEntryIntent = {
-  selectedTokenKey: EarnTokenKey | null;
-  selectedYieldId: YieldId | null;
+/** What was entered for the selection; it never outlives the choice it was entered for. */
+export type EarnEntered = Readonly<{
   selectedValidators: ReadonlyArray<EarnValidator> | null;
   /** Validator name or address requested by init params; resolved until the user picks one or changes yield. */
   requestedValidator: string | null;
   selectedProviderOption: ProviderOption | null;
-  selectedCategory: YieldCategory | null;
   /** The entered amount as a decimal string; `""` until the user enters one. */
   stakeAmount: string;
   /** The user has entered an amount since the yield was chosen; validation waits for it. */
   amountTouched: boolean;
   useMaxAmount: boolean;
   tronResource: TronResource | null;
-  /** The token or yield came from init params; a default never replaces it. */
-  seededSelection: boolean;
-};
+}>;
+
+/** The user's choice and what they entered for it. */
+export type EarnEntryValues = Readonly<{
+  chosen: EarnChoice | null;
+  entered: EarnEntered;
+}>;
 
 export type EarnSelection = {
   category: YieldCategory | null;
@@ -111,8 +118,10 @@ export type EarnProviderOption = {
 export type EarnSelectionView = {
   readonly blockingFailure: boolean;
   readonly selection: EarnSelection;
+  /** The Earn Catalog no longer offers the user's choice, so the view shows none of it. */
+  readonly choiceLeft: boolean;
   readonly form: Pick<
-    EarnEntryIntent,
+    EarnEntered,
     | "selectedProviderOption"
     | "stakeAmount"
     | "amountTouched"
@@ -163,18 +172,17 @@ export type EarnSelectionView = {
   };
 };
 
-export const makeDefaultEarnIntent = (
-  initParams: InitParams | null = null
-): EarnEntryIntent => ({
+export const nothingEntered: EarnEntered = {
   amountTouched: false,
-  requestedValidator: initParams?.validator ?? null,
-  seededSelection: !!(initParams?.token || initParams?.yieldId),
+  requestedValidator: null,
   selectedProviderOption: null,
-  selectedTokenKey: null,
   selectedValidators: null,
-  selectedYieldId: null,
   stakeAmount: "",
   tronResource: null,
   useMaxAmount: false,
-  selectedCategory: null,
-});
+};
+
+export const nothingChosen: EarnEntryValues = {
+  chosen: null,
+  entered: nothingEntered,
+};

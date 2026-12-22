@@ -32,21 +32,25 @@ import {
   defaultTokenCandidates,
   findInitToken,
   isDefaultTokenChoice,
+  tokenYieldsRead,
 } from "./token.ts";
-import type {
-  EarnEntry,
-  EarnEntryIntent,
-  EarnSelectionView,
-  EarnTokenOption,
-  SelectionIdentity,
-  YieldCatalogRead,
+import {
+  type EarnChoice,
+  type EarnEntered,
+  type EarnEntry,
+  type EarnEntryValues,
+  type EarnSelectionView,
+  type EarnTokenOption,
+  nothingChosen,
+  type YieldCatalogRead,
 } from "./types.ts";
 import { matchesRequestedValidator } from "./validators.ts";
-import type {
-  CategoryObservation,
-  EarnResourceResult,
-  EarnViewObservations,
-  ValidatorObservation,
+import {
+  type CategoryObservation,
+  choiceListing,
+  type EarnResourceResult,
+  type EarnViewObservations,
+  type ValidatorObservation,
 } from "./view-inputs.ts";
 import { resolveEarnView } from "./view.ts";
 import { isReachableDefaultYield } from "./yield.ts";
@@ -73,11 +77,14 @@ export type EarnObserved = Readonly<{
     Readonly<{
       category: YieldCategory;
       result: EarnResourceResult<ReadonlyArray<CatalogToken>>;
+      offers: EarnResourceResult<unknown>;
     }>
   >;
   /** Enterable tokens before supplemental offers; for directory prefetch only. */
   primaryTokenCatalog?: EarnResourceResult<ReadonlyArray<CatalogToken>>;
   tokenCatalog: EarnResourceResult<ReadonlyArray<CatalogToken>>;
+  /** The supplemental read `tokenCatalog` takes its display-only yields from. */
+  tokenOffers: EarnResourceResult<unknown>;
   /** The wallet's balances by token; success null without a wallet. */
   balances: EarnResourceResult<ReadonlyMap<string, BigNumber> | null>;
   /** The prices of the funded balances; success with none needed. */
@@ -234,47 +241,59 @@ const tokenPricing = (observed: EarnObserved) => {
   };
 };
 
-const tokenYieldsRead = (selected: CatalogToken): YieldCatalogRead => ({
-  network: selected.token.network,
-  token: selected.token.address || selected.token.symbol,
-  yieldIds: selected.availableYields,
-});
-
 /** Supplemental offers only append display-only IDs. Never retain removals. */
 const directoryWhileWidening = (
-  previous: SelectionIdentity | null,
-  category: YieldCategory | null,
-  selected: EarnTokenOption
+  shown: YieldCatalogRead | null,
+  next: YieldCatalogRead
 ) => {
-  if (
-    !previous?.yieldId ||
-    !previous.directory ||
-    previous.category !== category ||
-    previous.tokenKey !== tokenString(selected.token)
-  )
+  if (!shown || shown.network !== next.network || shown.token !== next.token) {
     return undefined;
-  const before = previous.directory.yieldIds;
-  const next = selected.availableYields;
-  return next.length > before.length &&
-    next.every((id, index) =>
+  }
+  const before = shown.yieldIds;
+  return next.yieldIds.length > before.length &&
+    next.yieldIds.every((id, index) =>
       index < before.length ? id === before[index] : isDisplayOnlyYield(id)
     )
-    ? previous.directory
+    ? shown
     : undefined;
+};
+
+/**
+ * Where a token catalog stands on the chosen token and yield. Only offers list
+ * display-only yields, so a missing one stays unknown until they settle.
+ */
+const catalogChoice = (
+  chosen: EarnChoice | null,
+  catalog: EarnResourceResult<ReadonlyArray<CatalogToken>>,
+  offers: EarnResourceResult<unknown>
+) => {
+  if (!chosen?.tokenKey) return null;
+  const { tokenKey, yieldId } = chosen;
+  const listed = Option.getOrElse(
+    AsyncResult.value(catalog),
+    (): ReadonlyArray<CatalogToken> => []
+  ).some(
+    ({ token, availableYields }) =>
+      tokenString(token) === tokenKey &&
+      (yieldId === null || availableYields.includes(yieldId))
+  );
+  return choiceListing(
+    listed,
+    yieldId === null || isDisplayOnlyYield(yieldId)
+      ? [catalog, offers]
+      : [catalog]
+  );
 };
 
 /** Start the directory without settling selection before offers and ranking. */
 const initialTokenYieldsRead = (
   entry: EarnEntry,
-  intent: EarnEntryIntent,
   observed: EarnObserved
 ): YieldCatalogRead | undefined => {
   if (
     !entry.walletScope ||
     entry.walletResolution !== "settled" ||
-    !entry.initParams?.token ||
-    intent.selectedTokenKey !== null ||
-    intent.selectedYieldId !== null
+    !entry.initParams?.token
   ) {
     return undefined;
   }
@@ -298,7 +317,7 @@ const initialTokenYieldsRead = (
 const validatorList = (
   read: ValidatorListing,
   observed: EarnObserved,
-  intent: EarnEntryIntent
+  entered: EarnEntered
 ) => {
   const listed = listedValidators(
     read,
@@ -308,7 +327,7 @@ const validatorList = (
   const value = AsyncResult.value(listed).pipe(Option.getOrNull);
   const options = value?.items ?? [];
   const requested =
-    intent.selectedValidators === null ? intent.requestedValidator : null;
+    entered.selectedValidators === null ? entered.requestedValidator : null;
   const lookup =
     value &&
     requested !== null &&
@@ -353,14 +372,14 @@ const validatorList = (
  * when not needed; loading while the positions it waits for load.
  */
 const reachableDefaultRead = ({
+  chosen,
   entry,
-  intent,
   directory,
   positions,
   view,
 }: {
+  readonly chosen: EarnChoice | null;
   readonly entry: EarnEntry;
-  readonly intent: EarnEntryIntent;
   readonly directory: EarnObserved["tokenYields"];
   readonly positions: EarnObserved["positions"];
   readonly view: EarnSelectionView;
@@ -372,7 +391,7 @@ const reachableDefaultRead = ({
   const token = view.selection.token;
   if (
     !token ||
-    !isDefaultTokenChoice(entry, intent) ||
+    !isDefaultTokenChoice(entry, chosen) ||
     Option.isNone(AsyncResult.value(directory))
   ) {
     return none;
@@ -437,22 +456,17 @@ const bindValidatorsKey = (
         },
       };
 
-/**
- * A query asks for its own arguments, never its own result. The dependencies
- * below run from category to validator lookup; the page alone needs the final
- * view. A stopped selection still exposes any reads it already requested.
- */
-export const evaluateSelection = ({
-  entry,
-  intent,
-  observed,
-  previous,
-}: {
-  readonly entry: EarnEntry;
-  readonly intent: EarnEntryIntent;
-  readonly observed: EarnObserved;
-  readonly previous: SelectionIdentity | null;
-}) => {
+export type EarnSelectionInputs = Readonly<{
+  entry: EarnEntry;
+  observed: EarnObserved;
+  values: EarnEntryValues;
+}>;
+
+/** The first stage, which the Dashboard's category tabs share with the page. */
+const resolveCategoryStage = (
+  { entry, observed, values }: EarnSelectionInputs,
+  shownDirectory: YieldCatalogRead | null
+) => {
   const network = entry.walletScope?.network ?? null;
   const category: CategoryObservation = entry.categoryGrouping
     ? {
@@ -464,25 +478,66 @@ export const evaluateSelection = ({
       }
     : { _tag: "disabled" };
   const initial = { network, positions: observed.positions };
-  const observations = (
-    values: Partial<EarnViewObservations>
-  ): EarnViewObservations => ({
-    category,
-    initial,
-    reachableDefaultYields: null,
-    tokenOptions: loading(),
-    validators: { _tag: "disabled" },
-    yieldCatalog: loading(),
-    ...values,
-  });
-  const resolve = (values: Partial<EarnViewObservations>) =>
+  const own = observed.categoryCatalogs.find(
+    (catalog) => catalog.category === values.chosen?.category
+  );
+  // Flat, the token catalog decides, which this stage asks for.
+  const choice = entry.categoryGrouping
+    ? catalogChoice(
+        values.chosen,
+        own?.result ?? loading(),
+        own?.offers ?? loading()
+      )
+    : null;
+  const resolve = (observations: Partial<EarnViewObservations>) =>
     resolveEarnView({
       entry,
-      intent,
-      observations: observations(values),
-      previous,
+      observations: {
+        category,
+        choice,
+        initial,
+        reachableDefaultYields: null,
+        tokenOptions: loading(),
+        validators: { _tag: "disabled" },
+        widerYieldCatalog: null,
+        yieldCatalog: loading(),
+        ...observations,
+      },
+      shownDirectory,
+      values,
     });
-  const categoryView = resolve({});
+  return { choice, initial, network, resolve, view: resolve({}) };
+};
+
+/** The Yield Categories with something to earn, and the one selected. */
+export const resolveCategories = (inputs: EarnSelectionInputs) => {
+  const { view } = resolveCategoryStage(inputs, null);
+  return {
+    available: view.availableCategories,
+    selected: view.selection.category,
+  };
+};
+
+/**
+ * A query asks for its own arguments, never its own result. The dependencies
+ * below run from category to validator lookup; the page alone needs the final
+ * view. A stopped selection still exposes any reads it already requested.
+ */
+export const evaluateSelection = (
+  inputs: EarnSelectionInputs,
+  shownDirectory: YieldCatalogRead | null
+) => {
+  const { entry, observed, values } = inputs;
+  const {
+    choice: categoryChoice,
+    initial,
+    network,
+    resolve,
+    view: categoryView,
+  } = resolveCategoryStage(inputs, shownDirectory);
+  /** What later stages resolve from once `view` found the choice gone. */
+  const remaining = (view: EarnSelectionView) =>
+    view.choiceLeft ? nothingChosen : values;
   const tokenCatalog =
     categoryView.blockingFailure ||
     categoryView.loading.categories ||
@@ -494,19 +549,29 @@ export const evaluateSelection = ({
   const token = lazy(() => {
     const prices = pricing();
     if (!prices) return null;
-    const tokenOptions = prices.options;
-    const view = resolve({ tokenOptions });
+    const tokens = {
+      tokenOptions: prices.options,
+      choice: entry.categoryGrouping
+        ? categoryChoice
+        : catalogChoice(
+            values.chosen,
+            observed.tokenCatalog,
+            observed.tokenOffers
+          ),
+    };
+    const view = resolve(tokens);
     const selected = view.selection.token;
     const prefetch =
       !selected && view.loading.tokens
-        ? initialTokenYieldsRead(entry, intent, observed)
+        ? initialTokenYieldsRead(entry, observed)
         : undefined;
+    const read = selected && tokenYieldsRead(selected);
     return {
       view,
-      tokenOptions,
-      directory: selected ? tokenYieldsRead(selected) : prefetch,
-      previousDirectory: selected
-        ? directoryWhileWidening(previous, view.selection.category, selected)
+      tokens,
+      directory: read ?? prefetch,
+      previousDirectory: read
+        ? directoryWhileWidening(shownDirectory, read)
         : undefined,
     };
   });
@@ -514,23 +579,26 @@ export const evaluateSelection = ({
     const selected = token();
     if (!selected?.view.selection.token || !selected.directory) return null;
     const directory = observed.tokenYields;
-    const yieldCatalog =
+    const yields =
       selected.previousDirectory && Option.isNone(AsyncResult.value(directory))
-        ? observed.previousDirectory
-        : directory;
-    const { tokenOptions } = selected;
-    const view = resolve({ tokenOptions, yieldCatalog });
+        ? {
+            yieldCatalog: observed.previousDirectory,
+            widerYieldCatalog: directory,
+          }
+        : { yieldCatalog: directory };
+    const { tokens } = selected;
+    const view = resolve({ ...tokens, ...yields });
     const reachable = reachableDefaultRead({
+      chosen: remaining(view).chosen,
       entry,
-      intent,
       directory,
       positions: initial.positions,
       view,
     });
     return {
       view,
-      tokenOptions,
-      yieldCatalog,
+      tokens,
+      yields,
       reachable,
       directory: selected.directory,
     };
@@ -539,7 +607,7 @@ export const evaluateSelection = ({
   const destination = lazy(() => {
     const source = catalog();
     if (!source) return null;
-    const { reachable, tokenOptions, directory } = source;
+    const { reachable, tokens, directory } = source;
     if (reachable._tag === "none")
       return {
         view: source.view,
@@ -550,7 +618,7 @@ export const evaluateSelection = ({
       reachable._tag === "read"
         ? observed.reachableYields
         : loading<ReadonlyArray<EarnYieldWithProvider>>();
-    const view = resolve({ reachableDefaultYields, tokenOptions });
+    const view = resolve({ ...tokens, reachableDefaultYields });
     const read = view.selection.token && tokenYieldsRead(view.selection.token);
     const moved =
       read &&
@@ -563,13 +631,12 @@ export const evaluateSelection = ({
     const source = catalog();
     const target = destination();
     if (!source || !target) return null;
-    const { tokenOptions } = source;
     const { reachableDefaultYields, moved } = target;
     if (reachableDefaultYields && !target.view.selection.token) return null;
-    const yieldCatalog = moved
-      ? observed.movedTokenYields
-      : source.yieldCatalog;
-    const inputs = { reachableDefaultYields, tokenOptions, yieldCatalog };
+    const yields = moved
+      ? { yieldCatalog: observed.movedTokenYields }
+      : source.yields;
+    const inputs = { ...source.tokens, ...yields, reachableDefaultYields };
     const view = reachableDefaultYields ? resolve(inputs) : source.view;
     const selected = view.selection.yield;
     const validators =
@@ -579,8 +646,14 @@ export const evaluateSelection = ({
     return { view, inputs, validators };
   });
   const listed = lazy(() => {
-    const read = opportunity()?.validators;
-    return read ? validatorList(read, observed, intent) : null;
+    const source = opportunity();
+    return source?.validators
+      ? validatorList(
+          source.validators,
+          observed,
+          remaining(source.view).entered
+        )
+      : null;
   });
   const finalView = lazy(() => {
     const selected = opportunity();
@@ -596,7 +669,6 @@ export const evaluateSelection = ({
     return bindValidatorsKey(view, selected.validators);
   });
   return {
-    categoryView,
     tokenCatalog,
     get balancePrices() {
       return pricing()?.tokenList;
@@ -618,8 +690,8 @@ export const evaluateSelection = ({
       return opportunity()?.validators;
     },
     get requestedValidator() {
-      return intent.selectedValidators === null &&
-        intent.requestedValidator !== null
+      const { requestedValidator, selectedValidators } = values.entered;
+      return selectedValidators === null && requestedValidator !== null
         ? listed()?.lookup
         : null;
     },

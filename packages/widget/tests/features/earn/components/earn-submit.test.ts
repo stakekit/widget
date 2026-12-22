@@ -19,11 +19,7 @@ import {
   EarnPageNoDeps as Page,
   EarnPageEvents,
 } from "../../../../src/features/earn/components/earn-page.ts";
-import type { EarnEntryIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
-import {
-  reconcileEarnEntry,
-  withEarnIntent,
-} from "../../../../src/features/earn/model/entry-owner.ts";
+import type { EarnEntryState } from "../../../../src/features/earn/model/earn-selection/entry-state.ts";
 import { MountAnimationKey } from "../../../../src/features/mount-animation/index.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
@@ -85,20 +81,9 @@ const typedEntry = (amount: string) =>
       .send(Msg.ChangedAmount({ value: amount }));
     const send = s.current.sent[0];
     if (send === undefined) throw new Error("The page sent nothing");
-    const { intent } = send.message as { readonly intent: EarnEntryIntent };
+    const { entry } = send.message as { readonly entry: EarnEntryState };
     s.sent(EarnEntryKey, send.message as never);
-    return s
-      .shared(
-        EarnEntryKey,
-        withEarnIntent(
-          reconcileEarnEntry(null, wallet, {
-            categoryGrouping: false,
-            initParams: null,
-          }),
-          intent
-        )
-      )
-      .keepPending("feeSimulation");
+    return s.shared(EarnEntryKey, entry).keepPending("feeSimulation");
   });
 
 /** The Review route the page's last pending push leads to. */

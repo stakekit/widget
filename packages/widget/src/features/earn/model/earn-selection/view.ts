@@ -16,16 +16,19 @@ import {
 import { identityMemo } from "../../../../shared/identity-memo.ts";
 import { confidentialEntryUnderlying } from "../../../yield-entry/index.ts";
 import { findReachableDefaultToken, resolveToken } from "./token.ts";
-import type {
-  EarnCatalogError,
-  EarnEntry,
-  EarnEntryIntent,
-  EarnSelectionView,
-  EarnTokenOption,
-  SelectionIdentity,
+import {
+  type EarnCatalogError,
+  type EarnChoice,
+  type EarnEntry,
+  type EarnEntryValues,
+  type EarnSelectionView,
+  type EarnTokenOption,
+  nothingChosen,
+  type YieldCatalogRead,
 } from "./types.ts";
 import { resolveValidators } from "./validators.ts";
 import {
+  choiceListing,
   disabledValidatorsViewResource,
   type EarnViewObservations,
 } from "./view-inputs.ts";
@@ -108,15 +111,13 @@ const selectCategory = (
 };
 
 const resolveCategorySelection = ({
+  chosen,
   entry,
-  intent,
   observations,
-  previous,
 }: {
+  readonly chosen: EarnChoice | null;
   readonly entry: EarnEntry;
-  readonly intent: EarnEntryIntent;
   readonly observations: EarnViewObservations;
-  readonly previous: SelectionIdentity | null;
 }): {
   readonly available: ReadonlyArray<YieldCategory>;
   readonly blockingFailure: boolean;
@@ -135,14 +136,24 @@ const resolveCategorySelection = ({
   const catalogs = observations.category.catalogs;
   const initYieldId = decodeInitYieldId(entry);
   const preferred = entry.preferredTokenYieldsPerNetwork ?? null;
+  const available = catalogs
+    .filter(({ result }) => readyValue(toPresentable(result), []).length > 0)
+    .map(({ category }) => category);
+  if (observations.choice === "failed") {
+    return {
+      available,
+      blockingFailure: true,
+      category: chosen?.category ?? null,
+      loading: false,
+    };
+  }
   const selected = selectCategory(catalogs, [
-    intent.selectedCategory,
+    observations.choice === "loading" ? "pending" : (chosen?.category ?? null),
     initYieldId
       ? findCategory(catalogs, (option) =>
           option.availableYields.includes(initYieldId)
         )
       : null,
-    previous?.category ?? null,
     preferred
       ? findCategory(
           catalogs,
@@ -164,9 +175,7 @@ const resolveCategorySelection = ({
   }
 
   return {
-    available: catalogs
-      .filter(({ result }) => readyValue(toPresentable(result), []).length > 0)
-      .map(({ category }) => category),
+    available,
     // Every catalog has answered, none with tokens.
     blockingFailure:
       selected === null &&
@@ -186,15 +195,17 @@ const providerOrdered = identityMemo(
 
 export const resolveEarnView = ({
   entry,
-  intent,
   observations,
-  previous = null,
+  shownDirectory,
+  values,
 }: {
   readonly entry: EarnEntry;
-  readonly intent: EarnEntryIntent;
   readonly observations: EarnViewObservations;
-  readonly previous?: SelectionIdentity | null;
+  readonly shownDirectory: YieldCatalogRead | null;
+  readonly values: EarnEntryValues;
 }): EarnSelectionView => {
+  const { choice } = observations;
+  const listed = choice === "left" ? nothingChosen : values;
   const positions = observations.initial.positions;
   const presentedPositions = toPresentable(positions);
   const positionsData = readyValue(
@@ -202,12 +213,13 @@ export const resolveEarnView = ({
     makeEmptyPositionsData()
   );
   const category = resolveCategorySelection({
+    chosen: listed.chosen,
     entry,
-    intent,
     observations,
-    previous,
   });
   const categoryFacts: EarnViewFacts = {
+    choiceLeft: choice === "left",
+    entered: listed.entered,
     availableCategories: category.available,
     blockingFailure: category.blockingFailure,
     empty: {
@@ -229,14 +241,15 @@ export const resolveEarnView = ({
     category.loading ||
     (entry.categoryGrouping && !category.category)
   ) {
-    return makeEarnView({ ...categoryFacts, intent });
+    return makeEarnView(categoryFacts);
   }
 
   const tokenResult = observations.tokenOptions;
   const presentedTokens = toPresentable(tokenResult);
   const tokenOptions = readyValue(presentedTokens, []);
-  const tokenLoading = isListLoading(presentedTokens, tokenOptions);
-  const tokenFailure = presentedTokens._tag === "Failed";
+  const tokenLoading =
+    choice === "loading" || isListLoading(presentedTokens, tokenOptions);
+  const tokenFailure = choice === "failed" || presentedTokens._tag === "Failed";
   const reachableDefaultYields =
     observations.reachableDefaultYields &&
     toPresentable(observations.reachableDefaultYields);
@@ -262,13 +275,12 @@ export const resolveEarnView = ({
     },
   };
 
-  // Waits rather than show a yield the user cannot reach and then switch.
-  if (reachableDefaultLoading) {
-    return makeEarnView({ ...tokenFacts, intent });
+  // Waits rather than show a yield the user cannot reach, or one they didn't
+  // choose, and then switch.
+  if (reachableDefaultLoading || choice === "loading") {
+    return makeEarnView(tokenFacts);
   }
 
-  const previousTokenKey =
-    previous?.category === category.category ? previous.tokenKey : null;
   const selectedToken =
     (reachableDefaultYields
       ? findReachableDefaultToken({
@@ -279,14 +291,14 @@ export const resolveEarnView = ({
         })
       : null) ??
     resolveToken({
+      chosenKey: listed.chosen?.tokenKey ?? null,
       entry,
-      previousTokenKey,
-      selectedTokenKey: intent.selectedTokenKey,
+      shownDirectory,
       tokenOptions,
     });
 
   if (!selectedToken || tokenFailure) {
-    return makeEarnView({ ...tokenFacts, intent });
+    return makeEarnView(tokenFacts);
   }
 
   const yieldResult = observations.yieldCatalog;
@@ -295,22 +307,33 @@ export const resolveEarnView = ({
     selectedToken,
     yieldsById: readyValue(presentedYields, []),
   });
-  const previousYieldId =
-    previous?.directory?.network === selectedToken.token.network
-      ? previous.yieldId
-      : null;
-  const selectedYield = resolveYield({
-    entry,
-    positions: positionsData,
-    previousYieldId,
-    selectedToken,
-    selectedYieldId: intent.selectedYieldId,
-    yieldOptions,
-  });
-  const yieldLoading = isListLoading(presentedYields, yieldOptions);
-  const yieldFailure = presentedYields._tag === "Failed";
+  const chosenYieldId = listed.chosen?.yieldId ?? null;
+  const yieldChoice =
+    chosenYieldId === null
+      ? null
+      : choiceListing(
+          yieldOptions.some(({ id }) => id === chosenYieldId),
+          [observations.widerYieldCatalog ?? yieldResult]
+        );
+  const { entered } = yieldChoice === "left" ? nothingChosen : listed;
+  const selectedYield =
+    yieldChoice === "loading"
+      ? null
+      : resolveYield({
+          chosenYieldId,
+          entry,
+          positions: positionsData,
+          selectedToken,
+          yieldOptions,
+        });
+  const yieldLoading =
+    yieldChoice === "loading" || isListLoading(presentedYields, yieldOptions);
+  const yieldFailure =
+    yieldChoice === "failed" || presentedYields._tag === "Failed";
   const yieldFacts: EarnViewFacts = {
     ...tokenFacts,
+    choiceLeft: choice === "left" || yieldChoice === "left",
+    entered,
     blockingFailure: yieldFailure,
     empty: {
       ...tokenFacts.empty,
@@ -331,14 +354,13 @@ export const resolveEarnView = ({
   };
 
   if (!selectedYield || yieldFailure) {
-    return makeEarnView({ ...yieldFacts, intent });
+    return makeEarnView(yieldFacts);
   }
 
   if (presentedPositions._tag !== "Ready") {
     return makeEarnView({
       ...yieldFacts,
       blockingFailure: presentedPositions._tag === "Failed",
-      intent,
       loading: {
         ...yieldFacts.loading,
         positions: presentedPositions._tag === "Loading",
@@ -385,7 +407,6 @@ export const resolveEarnView = ({
     return makeEarnView({
       ...validatorFacts,
       blockingFailure: presentedValidators._tag === "Failed",
-      intent,
       loading: {
         ...validatorFacts.loading,
         validators: presentedValidators._tag === "Loading",
@@ -394,10 +415,10 @@ export const resolveEarnView = ({
   }
 
   const selectedValidatorIntent =
-    validatorInput._tag === "enabled" && intent.selectedValidators !== null
+    validatorInput._tag === "enabled" && entered.selectedValidators !== null
       ? filterValidators({
           network: selectedYield.token.network,
-          validators: intent.selectedValidators,
+          validators: entered.selectedValidators,
           validatorsConfig: validatorInput.validatorsConfig,
           yieldId: selectedYield.id,
         })
@@ -409,7 +430,7 @@ export const resolveEarnView = ({
   const selectedValidators = resolveValidators({
     complete: validatorInput._tag === "enabled" && validatorInput.complete,
     requestedMatch: requestedLookup ? readyValue(requestedLookup, null) : null,
-    requestedValidator: intent.requestedValidator,
+    requestedValidator: entered.requestedValidator,
     selectedValidators: selectedValidatorIntent,
     validatorOptions,
   });
@@ -427,7 +448,6 @@ export const resolveEarnView = ({
         (validatorInput._tag === "disabled" || selectedValidators.length > 0),
     },
     empty: { ...validatorFacts.empty, validators: validatorsEmpty },
-    intent,
     loading: {
       ...validatorFacts.loading,
       validators:
