@@ -240,19 +240,19 @@ export const makeCheckNextStep = Effect.gen(function* () {
     }
     // The held payload is signed only while Yield still offers it unchanged.
     if (next._tag === "Signable") {
-      return Equal.equals(
-        next.transaction.unsignedTransaction,
-        transaction.unsignedTransaction
-      )
-        ? ({
-            _tag: "Sign",
-            // Yield just offered it: the read is its preview.
-            context: {
-              ...context,
-              domain: { ...domain, previewedAt: now },
-            },
-          } as const)
-        : yield* invalid;
+      if (
+        !Equal.equals(
+          next.transaction.unsignedTransaction,
+          transaction.unsignedTransaction
+        )
+      ) {
+        return yield* invalid;
+      }
+      // Yield just offered it: the read is its preview, from when it was asked.
+      const offered = { ...context, domain: { ...domain, previewedAt: now } };
+      return isCurrentStepExpired(offered, readAt)
+        ? yield* fail({ _tag: "NextStepExpired" })
+        : ({ _tag: "Sign", context: offered } as const);
     }
 
     return {
