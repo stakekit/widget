@@ -7,8 +7,8 @@ import {
 } from "../../wallet-cancellation.ts";
 
 /**
- * How EVM wallets, and any wallet over WalletConnect, word a decline when they
- * send another code or none. Other wallets use these words for failures.
+ * How many wallets word a decline when they send another code or none. Not
+ * for every family: xBull words a missing key as a rejected request.
  */
 export const isWordedDecline: Parameters<typeof someWalletError>[1] = ({
   message,

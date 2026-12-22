@@ -196,9 +196,9 @@ compares it with the command's owner first.
 
 Each family's adapter turns its wallets' own way of declining into EIP-1193's
 rejection where it calls them, so the shared check knows only the codes 4001
-and 5000. EVM and WalletConnect wallets often send only words such as "User
-rejected", so the wagmi signer and connectors and the WalletConnect Protocol
-Client read those; elsewhere the same words can name a failure. A declined request is a Cancelled Wallet Request and leaves the
+and 5000. Many wallets send only words such as "User
+rejected", so EVM, WalletConnect and the Solana, Tron, Cosmos and Substrate
+extensions read those too; elsewhere the same words can name a failure. A declined request is a Cancelled Wallet Request and leaves the
 wallet connected. The same connector value carries the release of its wallet
 listeners, which runs when the Widget Instance ends.
 

@@ -17,7 +17,7 @@ import {
   type WalletTransactionResult,
 } from "../../../wallet-transactions.ts";
 import { requestWallet, signFailure } from "../transaction-signing.ts";
-import { asWalletRejection } from "../wallet-decline.ts";
+import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
 import { decodeSolanaTransactionToBuffer } from "./transaction.ts";
 
@@ -48,10 +48,8 @@ export const deserializeSolanaTransaction = (
   }
 };
 
-/** EIP-1193's wording, which some wallets send without its code. */
-export const asSolanaRejection = asWalletRejection(
-  ({ message }) => message === "User rejected the request."
-);
+/** Many wallets send EIP-1193's wording without its code. */
+export const asSolanaRejection = asWalletRejection(isWordedDecline);
 
 /**
  * Sends through the adapter. A wallet that broadcasts itself answers with the
