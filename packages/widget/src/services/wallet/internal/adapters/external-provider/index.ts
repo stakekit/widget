@@ -23,6 +23,8 @@ import {
 } from "../../wagmi-seam.ts";
 import { makeCurrentValueStream } from "../current-value-stream.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { asWidgetConnector, type WidgetConnector } from "../wallet-signer.ts";
+import { makeExternalProviderSigner } from "./signer.ts";
 
 const configMeta = {
   id: externalProviderConnectorId,
@@ -31,15 +33,7 @@ const configMeta = {
 } as const;
 
 type ExtraProps = ConnectorWithFilteredChains &
-  Pick<
-    ExternalProvider,
-    | "sendBorrowTransaction"
-    | "sendTransaction"
-    | "canSignZamaPermit"
-    | "signMessage"
-    | "signTypedData"
-    | "signZamaPermit"
-  > & {
+  WidgetConnector & {
     onSupportedChainsChanged: (args: {
       supportedChainIds: ReadonlyArray<number> | undefined;
       currentChainId: number;
@@ -251,13 +245,11 @@ export const externalProviderConnector = (
             onChainChanged,
             onAccountsChanged,
             switchChain,
-            sendBorrowTransaction:
-              provider.sendBorrowTransaction.bind(provider),
-            sendTransaction: provider.sendTransaction.bind(provider),
-            signMessage: provider.signMessage.bind(provider),
-            signTypedData: provider.signTypedData.bind(provider),
-            canSignZamaPermit: provider.canSignZamaPermit.bind(provider),
-            signZamaPermit: provider.signZamaPermit.bind(provider),
+            ...asWidgetConnector({
+              signer: makeExternalProviderSigner(provider),
+              // External Provider synchronization follows the host.
+              releaseListeners: () => {},
+            }),
             $filteredChains: filteredChains.changes,
             onSupportedChainsChanged,
           };

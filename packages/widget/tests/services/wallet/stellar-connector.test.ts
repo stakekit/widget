@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import type { Connector } from "@wagmi/core";
-import { Cause, Effect, Exit } from "effect";
+import { Effect } from "effect";
 
 import { getStellarConnectors } from "../../../src/services/wallet/internal/adapters/stellar/stellar-connector.ts";
 import type { StellarWalletClient } from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
+import { signWithConnector } from "../../support/connector-signer.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 
 const address = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
@@ -17,7 +18,7 @@ const makeClient = (id: StellarWalletClient["id"]): StellarWalletClient => ({
   name: id,
   reconnect: () => Effect.succeed({ address }),
   signTransaction: () => Effect.succeed({ signedTxXdr: "signed-xdr" }),
-  subscribeEnded: () => () => {},
+  subscribe: () => () => {},
 });
 
 const clients = [
@@ -57,9 +58,6 @@ const createConnectorForTest = ({
       chainId: number;
     }>;
     getAccounts: () => Promise<readonly string[]>;
-    signTransaction: (
-      input: Parameters<StellarWalletClient["signTransaction"]>[0]
-    ) => ReturnType<StellarWalletClient["signTransaction"]>;
   };
   return { connector, emitter, storage };
 };
@@ -107,7 +105,7 @@ describe("Stellar connector", () => {
     expect(storage.removeItem).toHaveBeenCalledWith("stellar.reconnect");
   });
 
-  it.effect("invalidates a cached connection when signing fails", () =>
+  it.effect("keeps the connection when signing fails", () =>
     Effect.gen(function* () {
       const client = {
         ...clients[0],
@@ -119,25 +117,52 @@ describe("Stellar connector", () => {
       });
       yield* Effect.promise(() => connector.connect());
 
-      const exit = yield* Effect.exit(
-        connector.signTransaction({
-          address,
-          networkPassphrase: "Public Global Stellar Network ; September 2015",
-          transactionXdr: "unsigned-xdr",
-        })
-      );
-      if (Exit.isSuccess(exit)) {
-        throw new Error("Expected Stellar signing to fail");
-      }
-      expect(() => {
-        throw Cause.squash(exit.cause);
-      }).toThrow("wallet operation failed");
+      expect(
+        yield* Effect.flip(
+          signWithConnector(connector, {
+            address,
+            network: "stellar",
+            tx: "unsigned-xdr",
+          })
+        )
+      ).toMatchObject({
+        _tag: "WalletSigningError",
+        cause: { message: "wallet operation failed" },
+      });
 
-      yield* Effect.promise(() =>
-        expect(connector.getAccounts()).resolves.toEqual([])
-      );
-      expect(storage.removeItem).toHaveBeenCalledWith("stellar.reconnect");
-      expect(emitter.emit).toHaveBeenCalledWith("disconnect");
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+        address,
+      ]);
+      expect(storage.removeItem).not.toHaveBeenCalled();
+      expect(emitter.emit).not.toHaveBeenCalledWith("disconnect");
+    })
+  );
+
+  it.effect("saves the account the wallet switched to for the reload", () =>
+    Effect.gen(function* () {
+      const switched =
+        "GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6";
+      let report: (next: string | null) => void = () => {};
+      const { connector, storage } = createConnectorForTest({
+        client: {
+          ...clients[4],
+          subscribe: (listener) => {
+            report = listener;
+            return () => {};
+          },
+        },
+      });
+      yield* Effect.promise(() => connector.connect());
+
+      report(switched);
+
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+        switched,
+      ]);
+      expect(storage.setItem).toHaveBeenLastCalledWith("stellar.reconnect", {
+        address: switched,
+        connectorId: "stellar-wallet-connect",
+      });
     })
   );
 });

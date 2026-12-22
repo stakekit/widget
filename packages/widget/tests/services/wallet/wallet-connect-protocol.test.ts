@@ -8,7 +8,7 @@ import {
   walletConnectSessionHint,
   walletConnectSessionOwners,
 } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
-import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation.ts";
+import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import {
   makeFakeSignClient,
@@ -133,7 +133,7 @@ describe("WalletConnect protocol", () => {
         .pipe(Effect.forkScoped);
       const uri = yield* Queue.take(modal.opened);
       yield* Effect.promise(() => modal.modal.close());
-      expect(isWalletCancellation(yield* Effect.flip(Fiber.join(first)))).toBe(
+      expect(isWalletRejection(yield* Effect.flip(Fiber.join(first)))).toBe(
         true
       );
 
@@ -164,9 +164,9 @@ describe("WalletConnect protocol", () => {
           .pipe(Effect.forkScoped);
         yield* Queue.take(modal.opened);
         yield* Effect.promise(() => modal.modal.close());
-        expect(
-          isWalletCancellation(yield* Effect.flip(Fiber.join(first)))
-        ).toBe(true);
+        expect(isWalletRejection(yield* Effect.flip(Fiber.join(first)))).toBe(
+          true
+        );
 
         signClient.approve(
           walletConnectSession({
@@ -196,7 +196,7 @@ describe("WalletConnect protocol", () => {
       signClient.reject({ code: 5000, message: "User rejected." });
 
       expect(
-        isWalletCancellation(yield* Effect.flip(Fiber.join(connecting)))
+        isWalletRejection(yield* Effect.flip(Fiber.join(connecting)))
       ).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
@@ -280,18 +280,64 @@ describe("WalletConnect protocol", () => {
       );
       yield* protocol.sessions("solana");
       const ended: Array<string> = [];
-      protocol.subscribeEnded(toTopic("first-topic"), () =>
-        ended.push("first")
-      );
-      const unsubscribe = protocol.subscribeEnded(toTopic("second-topic"), () =>
-        ended.push("second")
-      );
+      protocol.subscribe(toTopic("first-topic"), {
+        onAccounts: () => {},
+        onEnded: () => ended.push("first"),
+      });
+      const unsubscribe = protocol.subscribe(toTopic("second-topic"), {
+        onAccounts: () => {},
+        onEnded: () => ended.push("second"),
+      });
 
       signClient.end("first-topic");
       unsubscribe();
       signClient.end("second-topic");
 
       expect(ended).toEqual(["first"]);
+      expect(yield* protocol.sessions("solana")).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("follows the account the wallet selects in a session", () =>
+    Effect.gen(function* () {
+      const session = (accounts: ReadonlyArray<string>) =>
+        walletConnectSession({
+          topic: "followed-topic",
+          namespace: "solana",
+          accounts,
+        });
+      const { protocol, signClient } = yield* makeTestWalletConnect(
+        makeFakeSignClient({ sessions: [session([solanaAccount])] })
+      );
+      const [restored] = yield* protocol.sessions("solana");
+      if (!restored) return yield* Effect.die("No session was restored");
+      const reported: Array<ReadonlyArray<string>> = [];
+      protocol.subscribe(restored.topic, {
+        onAccounts: (accounts) => reported.push(accounts),
+        onEnded: () => {},
+      });
+      const accounts = protocol
+        .sessions("solana")
+        .pipe(Effect.map(([current]) => current?.accounts));
+
+      // Wallets send bare or CAIP-10 addresses.
+      signClient.changeAccounts("followed-topic", solanaChain, ["second"]);
+      expect(yield* accounts).toEqual([`${solanaChain}:second`]);
+      signClient.changeAccounts("followed-topic", solanaChain, [
+        `${solanaChain}:third`,
+      ]);
+      expect(yield* accounts).toEqual([`${solanaChain}:third`]);
+      signClient.changeAccounts("other-topic", solanaChain, ["fourth"]);
+      signClient.update(session([`${solanaChain}:fifth`]));
+      expect(yield* accounts).toEqual([`${solanaChain}:fifth`]);
+      signClient.changeAccounts("followed-topic", solanaChain, []);
+
+      expect(reported).toEqual([
+        [`${solanaChain}:second`],
+        [`${solanaChain}:third`],
+        [`${solanaChain}:fifth`],
+        [],
+      ]);
       expect(yield* protocol.sessions("solana")).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
@@ -350,14 +396,14 @@ describe("WalletConnect protocol", () => {
         signClient.state.respond = async () => ({ signature: 42 });
         const malformed = yield* Effect.flip(protocol.request(request));
         expect(malformed._tag).toBe("WalletIntegrationError");
-        expect(isWalletCancellation(malformed)).toBe(false);
+        expect(isWalletRejection(malformed)).toBe(false);
 
         for (const code of [4001, 5000]) {
           signClient.state.respond = async () => {
             throw { code, message: "Rejected by wallet" };
           };
           expect(
-            isWalletCancellation(yield* Effect.flip(protocol.request(request)))
+            isWalletRejection(yield* Effect.flip(protocol.request(request)))
           ).toBe(true);
         }
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
@@ -614,9 +660,9 @@ describe("WalletConnect protocol", () => {
             loadClient,
           });
           yield* first.protocol.sessions("solana");
-          expect(signClient.endedSubscribers()).toBe(1);
+          expect(signClient.sessionListeners()).toBeGreaterThan(0);
         }).pipe(Effect.scoped);
-        expect(signClient.endedSubscribers()).toBe(0);
+        expect(signClient.sessionListeners()).toBe(0);
 
         const second = yield* makeTestWalletConnect(signClient, {
           store,
@@ -627,7 +673,7 @@ describe("WalletConnect protocol", () => {
           (yield* second.protocol.sessions("solana")).map(({ topic }) => topic)
         ).toEqual(["solana-topic"]);
         expect(inits).toBe(1);
-        expect(signClient.endedSubscribers()).toBe(1);
+        expect(signClient.sessionListeners()).toBeGreaterThan(0);
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 

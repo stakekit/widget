@@ -1,12 +1,18 @@
-import type { Connector } from "@wagmi/core";
-import { Effect, Struct } from "effect";
-import type { Address } from "viem";
+import { Effect } from "effect";
 
-import { WalletDecodeError } from "../../../wallet-errors.ts";
+import { isWalletRejection } from "../../../wallet-cancellation.ts";
+import {
+  type WalletBroadcastError,
+  WalletDecodeError,
+  WalletRequestCancelledError,
+  type WalletSigningError,
+} from "../../../wallet-errors.ts";
 import type { WalletEvmTransactionInput } from "../../../wallet-transactions.ts";
 import type { WagmiActions } from "../../runtime/wagmi-actions.ts";
+import type { WalletSigner } from "../wallet-signer.ts";
 import {
   decodeUnsignedEvmTransactionJson,
+  requireEvmAccount,
   type unsignedEVMTransactionCodec,
 } from "./transaction.ts";
 
@@ -59,29 +65,48 @@ export const decodeBorrowEvmTransaction = (tx: string) =>
     Effect.map(({ gas: _quotedGas, ...input }) => input)
   );
 
-export const makeEvmWalletDriver = ({
-  sendTransaction,
-}: {
-  readonly sendTransaction: WagmiActions["sendEvmTransaction"];
-}) => ({
-  signTransaction: (request: {
-    readonly account?: Address;
-    readonly connector?: Connector;
-    readonly family: "borrow" | "yield";
-    readonly tx: string;
-  }) => {
-    const decode =
-      request.family === "borrow"
-        ? decodeBorrowEvmTransaction
-        : decodeEvmTransaction;
+const declined =
+  (operation: WalletRequestCancelledError["operation"]) =>
+  <Failure extends WalletBroadcastError | WalletSigningError>(
+    error: Failure
+  ): Failure | WalletRequestCancelledError =>
+    isWalletRejection(error.cause)
+      ? new WalletRequestCancelledError({ operation })
+      : error;
 
-    return decode(request.tx).pipe(
-      Effect.flatMap((input) =>
-        sendTransaction({
-          ...input,
-          ...Struct.pick(request, ["account", "connector"]),
-        })
-      )
-    );
-  },
-});
+/** Signs through wagmi's current connection, for any EVM connector. */
+export const makeWagmiSigner = (
+  actions: Pick<
+    WagmiActions,
+    "sendEvmTransaction" | "signMessage" | "signTypedData"
+  >
+): WalletSigner => {
+  const signTypedData: NonNullable<
+    WalletSigner["signPermit"] & WalletSigner["signTypedData"]
+  > = ({ typedData }) =>
+    actions
+      .signTypedData(typedData)
+      .pipe(Effect.mapError(declined("typed-data")));
+
+  return {
+    signTransaction: Effect.fn("signEvmTransaction")(function* ({
+      family,
+      owner,
+      tx,
+    }) {
+      const account = yield* requireEvmAccount(owner.address);
+      const input = yield* family === "borrow"
+        ? decodeBorrowEvmTransaction(tx)
+        : decodeEvmTransaction(tx);
+      return yield* actions
+        .sendEvmTransaction({ ...input, account })
+        .pipe(Effect.mapError(declined("transaction")));
+    }),
+    signMessage: ({ message }) =>
+      actions
+        .signMessage({ message })
+        .pipe(Effect.mapError(declined("message"))),
+    signTypedData,
+    signPermit: signTypedData,
+  };
+};

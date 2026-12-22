@@ -1,0 +1,221 @@
+import { Effect, Result, Schema } from "effect";
+
+import type { Network } from "../../../../../domain/network/network.ts";
+import type {
+  BittensorTx,
+  SKBorrowTx,
+  SKTx,
+  TronTx,
+} from "../../../../../domain/wallet/contract.ts";
+import { isEvmWalletNetwork } from "../../../../../domain/wallet/network.ts";
+import type {
+  ExternalProvider,
+  ExternalProviderCancelled,
+  ExternalProviderError,
+} from "../../../external-provider.ts";
+import {
+  WalletBroadcastError,
+  WalletDecodeError,
+  WalletRequestCancelledError,
+  WalletSigningError,
+} from "../../../wallet-errors.ts";
+import { decodeWalletPayload } from "../decode-wallet-payload.ts";
+import {
+  decodeAndPrepareBorrowEvmTransaction,
+  decodeAndPrepareEvmTransaction,
+  requireEvmAccount,
+} from "../evm/transaction.ts";
+import {
+  normalizeSolanaTransactionToHex,
+  unsignedSolanaTransactionCodec,
+} from "../solana/transaction.ts";
+import { substratePayloadCodec } from "../substrate/transaction.ts";
+import {
+  normalizeTonTransactionToRaw,
+  unsignedTonTransactionCodec,
+} from "../ton/transaction.ts";
+import { unsignedTronTransactionCodec } from "../tron/transaction.ts";
+import type { WalletSigner } from "../wallet-signer.ts";
+
+type HostFailure = ExternalProviderCancelled | ExternalProviderError;
+
+const toSendError = (cause: HostFailure) =>
+  cause._tag === "ExternalProviderCancelled"
+    ? new WalletRequestCancelledError({ operation: "transaction" })
+    : new WalletBroadcastError({
+        cause,
+        customMessage: cause.customMessage,
+      });
+
+const toSigningError =
+  (operation: "message" | "typed-data") => (cause: HostFailure) =>
+    cause._tag === "ExternalProviderCancelled"
+      ? new WalletRequestCancelledError({ operation })
+      : new WalletSigningError({ cause, operation });
+
+const decodeExternalProviderTransaction = ({
+  address,
+  network,
+  tx,
+}: {
+  readonly address: string;
+  readonly network: Network;
+  readonly tx: string;
+}): Effect.Effect<SKTx, WalletDecodeError> => {
+  if (isEvmWalletNetwork(network)) {
+    return requireEvmAccount(address).pipe(
+      Effect.flatMap((account) =>
+        decodeAndPrepareEvmTransaction({ address: account, tx }).pipe(
+          Effect.mapError((cause) => new WalletDecodeError({ cause }))
+        )
+      ),
+      Effect.map((decodedTx): SKTx => ({ type: "evm", tx: decodedTx }))
+    );
+  }
+
+  if (network === "ton") {
+    return Effect.fromResult(
+      decodeWalletPayload(
+        Schema.fromJsonString(unsignedTonTransactionCodec),
+        tx
+      )
+    ).pipe(
+      Effect.flatMap((decodedTx) =>
+        normalizeTonTransactionToRaw(decodedTx).pipe(
+          Effect.mapError(() => "Failed to normalize TON tx")
+        )
+      ),
+      Effect.mapBoth({
+        onSuccess: (decodedTx): SKTx => ({ type: "ton", tx: decodedTx }),
+        onFailure: (cause) => new WalletDecodeError({ cause }),
+      })
+    );
+  }
+
+  const result: Result.Result<SKTx, string> = (() => {
+    if (network === "solana") {
+      return decodeWalletPayload(unsignedSolanaTransactionCodec, tx).pipe(
+        Result.map((decodedTx) => ({
+          type: "solana",
+          tx: normalizeSolanaTransactionToHex(decodedTx),
+        }))
+      );
+    }
+
+    if (network === "tron") {
+      return decodeWalletPayload(
+        Schema.fromJsonString(unsignedTronTransactionCodec),
+        tx
+      ).pipe(
+        Result.map((decodedTx): TronTx => ({ type: "tron", tx: decodedTx }))
+      );
+    }
+
+    if (network === "bittensor") {
+      return decodeWalletPayload(
+        Schema.fromJsonString(substratePayloadCodec),
+        tx
+      ).pipe(
+        Result.map((decodedTx): BittensorTx => ({
+          type: "bittensor",
+          tx: decodedTx,
+        }))
+      );
+    }
+
+    return Result.fail("Unsupported network");
+  })();
+
+  return Result.isFailure(result)
+    ? Effect.fail(new WalletDecodeError({ cause: result.failure }))
+    : Effect.succeed(result.success);
+};
+
+const decodeBorrowExternalProviderTransaction = ({
+  address,
+  network,
+  tx,
+}: {
+  readonly address: string;
+  readonly network: Network;
+  readonly tx: string;
+}): Effect.Effect<SKBorrowTx, WalletDecodeError> => {
+  if (!isEvmWalletNetwork(network)) {
+    return Effect.fail(
+      new WalletDecodeError({ cause: "Unsupported Borrow network" })
+    );
+  }
+
+  return requireEvmAccount(address).pipe(
+    Effect.flatMap((account) =>
+      decodeAndPrepareBorrowEvmTransaction({ address: account, tx }).pipe(
+        Effect.mapError((cause) => new WalletDecodeError({ cause }))
+      )
+    ),
+    Effect.map((decodedTx): SKBorrowTx => ({ type: "evm", tx: decodedTx }))
+  );
+};
+
+/** The host signs; it words its own cancellation as a `cancelled` result. */
+export const makeExternalProviderSigner = (
+  provider: Pick<
+    ExternalProvider,
+    | "canSignZamaPermit"
+    | "sendBorrowTransaction"
+    | "sendTransaction"
+    | "signMessage"
+    | "signTypedData"
+    | "signZamaPermit"
+  >
+): WalletSigner => {
+  const signPermit: NonNullable<WalletSigner["signPermit"]> = ({
+    meta,
+    typedData,
+  }) =>
+    provider
+      .signZamaPermit(typedData, meta)
+      .pipe(Effect.mapError(toSigningError("typed-data")));
+
+  return {
+    signMessage: ({ message }) =>
+      provider
+        .signMessage(message)
+        .pipe(Effect.mapError(toSigningError("message"))),
+    signTypedData: ({ txMeta, typedData }) =>
+      provider
+        .signTypedData(typedData, txMeta)
+        .pipe(Effect.mapError(toSigningError("typed-data"))),
+    // The host can add or drop its permit support while the Widget runs.
+    get signPermit() {
+      return provider.canSignZamaPermit() ? signPermit : undefined;
+    },
+    signTransaction: Effect.fn("signExternalProviderTransaction")(function* ({
+      owner,
+      ...input
+    }) {
+      const target = {
+        address: owner.address,
+        network: input.network,
+        tx: input.tx,
+      };
+      if (input.family === "borrow") {
+        const decodedTx =
+          yield* decodeBorrowExternalProviderTransaction(target);
+        const signedTx = yield* provider
+          .sendBorrowTransaction(decodedTx, input.txMeta)
+          .pipe(Effect.mapError(toSendError));
+        return { broadcasted: true, signedTx } as const;
+      }
+
+      const decodedTx = yield* decodeExternalProviderTransaction(target);
+      const sent = yield* provider
+        .sendTransaction(decodedTx, input.txMeta, {
+          externalRequest: input.externalRequest === true,
+        })
+        .pipe(Effect.mapError(toSendError));
+      return typeof sent === "string"
+        ? ({ broadcasted: true, signedTx: sent } as const)
+        : { externalId: sent.externalId };
+    }),
+  };
+};

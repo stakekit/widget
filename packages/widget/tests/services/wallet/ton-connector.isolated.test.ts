@@ -4,7 +4,9 @@ import { Effect } from "effect";
 import { vi } from "vitest";
 
 import { getTonConnectors } from "../../../src/services/wallet/internal/adapters/ton/ton-connector.ts";
+import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import { signWithConnector } from "../../support/connector-signer.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 
 type ModalState =
@@ -80,7 +82,6 @@ vi.mock("@tonconnect/ui", () => ({
 
 type TonConnector = Connector & {
   connect: () => Promise<{ accounts: ReadonlyArray<string> }>;
-  signTransaction: (tx: string) => Effect.Effect<string, Error>;
 };
 
 /** An internal transfer of 123 nanotons to the zero address, commented "Deposit". */
@@ -89,6 +90,13 @@ const tonInternalMessage =
 /** An inbound external message to the zero address. */
 const tonExternalMessage =
   "te6cckEBAQEAJQAARYgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEuN2rAw==";
+
+const sign = (connector: TonConnector, message: string) =>
+  signWithConnector(connector, {
+    address: "friendly:ton-address",
+    network: "ton",
+    tx: JSON.stringify({ seqno: 0, message }),
+  });
 
 const makeConnector = Effect.gen(function* () {
   tonConnect.reset();
@@ -170,7 +178,8 @@ describe("TonConnect connector", () => {
 
         const settled = connector.connect().then(
           () => "connected",
-          () => "cancelled"
+          (error: unknown) =>
+            isWalletRejection(error) ? "cancelled" : "failed"
         );
         yield* Effect.promise(() =>
           expect.poll(() => presentationOpen(walletModal)).toBe(true)
@@ -257,13 +266,13 @@ describe("TonConnect connector", () => {
         const { connector } = yield* makeConnector;
         tonConnect.emitStatus({ account: { address: "ton-address" } });
 
-        const hash = yield* connector.signTransaction(
-          JSON.stringify({ seqno: 0, message: tonInternalMessage })
-        );
+        const result = yield* sign(connector, tonInternalMessage);
 
-        expect(hash).toBe(
-          "96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7"
-        );
+        expect(result).toEqual({
+          broadcasted: true,
+          signedTx:
+            "96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7",
+        });
         expect(tonConnect.sendTransaction).toHaveBeenCalledOnce();
         expect(tonConnect.sendTransaction.mock.calls[0]?.[0]).toMatchObject({
           messages: [
@@ -284,15 +293,11 @@ describe("TonConnect connector", () => {
         const { connector } = yield* makeConnector;
         tonConnect.emitStatus({ account: { address: "ton-address" } });
 
-        const failure = yield* Effect.flip(
-          connector.signTransaction(
-            JSON.stringify({ seqno: 0, message: tonExternalMessage })
-          )
-        );
+        const failure = yield* Effect.flip(sign(connector, tonExternalMessage));
 
         expect(failure).toMatchObject({
-          _tag: "WalletIntegrationError",
-          operation: "ton-decode-message",
+          _tag: "WalletBroadcastError",
+          cause: { operation: "ton-decode-message" },
         });
         expect(tonConnect.sendTransaction).not.toHaveBeenCalled();
       }).pipe(Effect.provide(WalletModal.layer))

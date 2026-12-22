@@ -44,7 +44,9 @@
           "it.effect.each",
           "it.effect.fails",
           "it.effect.skipIf",
-          "it.live"
+          "it.live",
+          "it.live.each",
+          "it.live.skipIf"
         ]
       }
     ],

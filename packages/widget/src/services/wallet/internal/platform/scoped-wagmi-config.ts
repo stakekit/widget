@@ -1,10 +1,11 @@
 import { createConfig, type CreateConfigParameters, http } from "@wagmi/core";
 import { getConnectors } from "@wagmi/core/actions";
-import { Effect, Predicate } from "effect";
+import { Effect } from "effect";
 import { createClient } from "viem";
 
 import type { Chain } from "../../wallet-descriptors.ts";
 import { WalletIntegrationError } from "../../wallet-errors.ts";
+import { widgetConnectorParts } from "../adapters/wallet-signer.ts";
 
 export const omitEnsUniversalResolver = (chain: Chain): Chain => {
   if (!chain.contracts?.ensUniversalResolver) return chain;
@@ -43,15 +44,10 @@ export const acquireWagmiConfig = ({
     }),
     (config) =>
       Effect.sync(() => {
-        // The page's WalletConnect provider outlives every instance. Release
-        // only our listeners, never its sessions or another instance's listeners.
+        // Wallets and the page's WalletConnect provider outlive every instance.
+        // Release only our listeners, never sessions or another instance's.
         for (const connector of config.connectors) {
-          if (
-            Predicate.hasProperty(connector, "releaseListeners") &&
-            Predicate.isFunction(connector.releaseListeners)
-          ) {
-            connector.releaseListeners();
-          }
+          widgetConnectorParts(connector)?.releaseListeners();
         }
         // Wagmi retains the connectors getConnectors returned last (issue 34).
         getConnectors({ ...config, connectors: [] });

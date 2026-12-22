@@ -1,15 +1,7 @@
 import type { CreateConnectorFn } from "@wagmi/core";
 import { createConnector } from "@wagmi/core";
-import { SignDoc, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
-import {
-  Array as EArray,
-  Effect,
-  Option,
-  Result,
-  Schema,
-  Stream,
-} from "effect";
-import { Base64, Hex } from "effect/encoding";
+import { Array as EArray, Option, Schema, Stream } from "effect";
+import { Base64 } from "effect/encoding";
 import type { Chain } from "viem";
 
 import {
@@ -20,7 +12,6 @@ import type {
   WalletAvailability,
   WalletDescriptor,
 } from "../../../wallet-descriptors.ts";
-import { WalletIntegrationError } from "../../../wallet-errors.ts";
 import { WalletConnectTopic } from "../../platform/wallet-connect-protocol.ts";
 import { getWalletNetworkLogo } from "../../runtime/assets.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
@@ -32,14 +23,15 @@ import {
 import { makeCurrentValueStream } from "../current-value-stream.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
+import { asWidgetConnector } from "../wallet-signer.ts";
 import type { CosmosChain, CosmosChainsMap } from "./chains.ts";
-import type { CosmosChainWallet, ExtraProps } from "./cosmos-connector-meta.ts";
+import type {
+  CosmosChainWallet,
+  CosmosWalletConnection,
+  ExtraProps,
+} from "./cosmos-connector-meta.ts";
 import { configMeta } from "./cosmos-connector-meta.ts";
-
-export type CosmosWalletConnection = Readonly<{
-  address: string;
-  wallet: CosmosChainWallet;
-}>;
+import { makeCosmosSigner } from "./signer.ts";
 
 export const cosmosWalletConnectStorageKey = "cosmos.walletConnect" as const;
 
@@ -78,6 +70,8 @@ export type CosmosWalletSession = Readonly<{
   restore: () => Promise<CosmosWalletConnection>;
   isAuthorized: () => Promise<boolean>;
   disconnect: (chain: CosmosChain) => Promise<void>;
+  /** Stops listening to the wallet for good and leaves it connected. */
+  release: () => void;
 }>;
 
 export type CosmosWallet = Readonly<{
@@ -244,53 +238,19 @@ export const createCosmosConnector = ({
         return wagmiChain;
       };
 
-      const signTransaction = ({
-        cw,
-        tx,
-      }: {
-        cw: CosmosChainWallet;
-        tx: string;
-      }) =>
-        Effect.try({
-          try: () => SignDoc.decode(Result.getOrThrow(Hex.decode(tx))),
-          catch: (cause) =>
-            new WalletIntegrationError({
-              cause,
-              message: "Invalid Cosmos sign document",
-              operation: "cosmos-sign-direct",
-            }),
-        }).pipe(
-          Effect.flatMap(cw.signDirect),
-          Effect.flatMap((response) =>
-            Effect.try({
-              // The wallet may modify the document; encode what it signed.
-              try: () =>
-                Hex.encode(
-                  TxRaw.encode({
-                    authInfoBytes: response.signed.authInfoBytes,
-                    bodyBytes: response.signed.bodyBytes,
-                    signatures: [
-                      Result.getOrThrow(
-                        Base64.decode(response.signature.signature)
-                      ),
-                    ],
-                  }).finish()
-                ),
-              catch: (cause) =>
-                new WalletIntegrationError({
-                  cause,
-                  message: "Invalid Cosmos signature",
-                  operation: "cosmos-sign-direct",
-                }),
-            })
-          )
-        );
-
       return {
         ...walletDetailsParams,
         id: wallet.id,
         name: wallet.id,
         type: configMeta.type,
+        ...asWidgetConnector({
+          signer: makeCosmosSigner({
+            connectorId: wallet.id,
+            cosmosChainsMap,
+            currentConnection: () => connection,
+          }),
+          releaseListeners: session.release,
+        }),
         $filteredChains: Stream.succeed(cosmosWagmiChains),
         $chainWallet: chainWallet.changes,
         connect,
@@ -313,7 +273,6 @@ export const createCosmosConnector = ({
           setConnection(null);
           await session.disconnect(currentChain);
         },
-        signTransaction,
       };
     }),
 });

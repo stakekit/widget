@@ -1,12 +1,9 @@
 import {
   WalletNotReadyError,
+  WalletPublicKeyError,
   WalletReadyState,
 } from "@solana/wallet-adapter-base";
-import {
-  type Connection,
-  Transaction,
-  VersionedTransaction,
-} from "@solana/web3.js";
+import type { Connection, PublicKey } from "@solana/web3.js";
 import { createConnector } from "@wagmi/core";
 import { Effect, Stream } from "effect";
 
@@ -25,40 +22,17 @@ import { WalletConnectSolanaAdapter } from "../../runtime/solana-wallet-connect-
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { solana } from "../configured-chains.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
+import {
+  followAccounts,
+  makeWagmiConnectorEvents,
+} from "../wagmi-connector-events.ts";
+import { asWidgetConnector } from "../wallet-signer.ts";
+import { asSolanaRejection, makeSolanaSigner } from "./signer.ts";
 import {
   type ExtraProps,
   extensionInstallUrls,
   type StorageItem,
 } from "./solana-connector-meta.ts";
-import { decodeSolanaTransactionToBuffer } from "./transaction.ts";
-
-export const deserializeSolanaTransaction = (
-  tx: string
-): Transaction | VersionedTransaction => {
-  const decodedTx = decodeSolanaTransactionToBuffer(tx);
-  let versionedError: unknown;
-
-  try {
-    return VersionedTransaction.deserialize(decodedTx.buffer);
-  } catch (error) {
-    versionedError = error;
-  }
-
-  try {
-    return Transaction.from(decodedTx.buffer);
-  } catch (legacyError) {
-    throw new Error(
-      `Failed to deserialize Solana transaction. encoding=${decodedTx.encoding} bufferLength=${decodedTx.buffer.length} VersionedTransaction error: ${
-        versionedError instanceof Error
-          ? versionedError.message
-          : String(versionedError)
-      }. Legacy Transaction error: ${
-        legacyError instanceof Error ? legacyError.message : String(legacyError)
-      }`
-    );
-  }
-};
 
 const createSolanaConnector = ({
   solanaWallet,
@@ -70,12 +44,23 @@ const createSolanaConnector = ({
   connection: Connection;
 }) =>
   createConnector<unknown, ExtraProps, StorageItem>((config) => {
-    // A wallet-side WalletConnect session end has no wagmi caller; report it.
-    if (solanaWallet.adapter instanceof WalletConnectSolanaAdapter) {
-      solanaWallet.adapter.subscribeEnded(() =>
-        config.emitter.emit("disconnect")
-      );
-    }
+    const { adapter } = solanaWallet;
+    const events = makeWagmiConnectorEvents(config.emitter);
+    const accounts = followAccounts(events);
+    // Adapters announce another account as a new connect.
+    const onConnect = (publicKey: PublicKey) =>
+      accounts.reported([publicKey.toBase58()]);
+    const onDisconnect = () => accounts.reported([]);
+    const onError = (error: unknown) => {
+      // Phantom reports a switch to an account the site may not see only as
+      // this error, and its adapter keeps the previous account.
+      if (!(error instanceof WalletPublicKeyError)) return;
+      onDisconnect();
+      void adapter.disconnect().catch(() => undefined);
+    };
+    adapter.on("connect", onConnect);
+    adapter.on("disconnect", onDisconnect);
+    adapter.on("error", onError);
     return {
       ...walletDetailsParams,
       isSolanaConnector: true,
@@ -85,15 +70,14 @@ const createSolanaConnector = ({
       name: solanaWallet.adapter.name,
       type: solanaWallet.adapter.name,
       showQrModal: false,
-      sendTransaction: async (tx) => {
-        const solanaTx = deserializeSolanaTransaction(tx);
-
-        const signed = await solanaWallet.adapter.sendTransaction(
-          solanaTx,
-          connection
-        );
-        return signed;
-      },
+      ...asWidgetConnector({
+        signer: makeSolanaSigner({ adapter, connection }),
+        releaseListeners: () => {
+          adapter.off("connect", onConnect);
+          adapter.off("disconnect", onDisconnect);
+          adapter.off("error", onError);
+        },
+      }),
       connect: async (args) => {
         config.emitter.emit("message", { type: "connecting" });
 
@@ -111,17 +95,19 @@ const createSolanaConnector = ({
           if (error instanceof WalletNotReadyError) {
             throw new WalletNotAvailableError({ walletId });
           }
-          throw error;
+          throw asSolanaRejection(error);
         });
 
         const address = solanaWallet.adapter.publicKey?.toBase58();
         if (!address) throw new Error("No account found");
 
+        accounts.connected([address]);
         return wagmiConnectResult(args?.withCapabilities, [address], solana.id);
       },
       disconnect: async () => {
         await config.storage?.setItem("solana.disconnected", true);
-        await solanaWallet.adapter.disconnect();
+        accounts.disconnected();
+        await adapter.disconnect();
       },
       getAccounts: async () => {
         const address = solanaWallet.adapter.publicKey?.toBase58();
@@ -153,7 +139,7 @@ const createSolanaConnector = ({
         );
       },
 
-      ...makeWagmiConnectorEvents(config.emitter),
+      ...events,
       getProvider: async () => ({}),
       $filteredChains: Stream.succeed<Chain[]>([solana]),
     };
