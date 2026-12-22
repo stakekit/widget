@@ -107,13 +107,13 @@ describe("what the total leaves out", () => {
   it.each([
     [
       { unpriced: 1 },
-      "Excludes 1 position missing a price.",
-      "Hors 1 position dont un prix manque.",
+      "Excludes 1 balance without a price.",
+      "Hors 1 solde sans prix.",
     ],
     [
       { unpriced: 2 },
-      "Excludes 2 positions missing a price.",
-      "Hors 2 positions dont un prix manque.",
+      "Excludes 2 balances without a price.",
+      "Hors 2 soldes sans prix.",
     ],
     [
       { unchecked: 1 },
@@ -137,13 +137,13 @@ describe("what the total leaves out", () => {
     ],
     [
       { unpriced: 1, unchecked: 2 },
-      "Excludes 1 position missing a price and 2 yields we couldn't check.",
-      "Hors 1 position dont un prix manque et 2 rendements que nous n'avons pas pu vérifier.",
+      "Excludes 1 balance without a price and 2 yields we couldn't check.",
+      "Hors 1 solde sans prix et 2 rendements que nous n'avons pas pu vérifier.",
     ],
     [
       { unpriced: 2, hidden: 1 },
-      "Excludes 2 positions missing a price and 1 hidden confidential balance.",
-      "Hors 2 positions dont un prix manque et 1 solde confidentiel masqué.",
+      "Excludes 2 balances without a price and 1 hidden confidential balance.",
+      "Hors 2 soldes sans prix et 1 solde confidentiel masqué.",
     ],
     [
       { unchecked: 1, hidden: 2 },
@@ -152,15 +152,15 @@ describe("what the total leaves out", () => {
     ],
     [
       { unpriced: 1, unchecked: 1, hidden: 1 },
-      "Excludes 1 position missing a price, 1 yield we couldn't check, and 1 hidden confidential balance.",
-      "Hors 1 position dont un prix manque, 1 rendement que nous n'avons pas pu vérifier et 1 solde confidentiel masqué.",
+      "Excludes 1 balance without a price, 1 yield we couldn't check, and 1 hidden confidential balance.",
+      "Hors 1 solde sans prix, 1 rendement que nous n'avons pas pu vérifier et 1 solde confidentiel masqué.",
     ],
   ])("says so in one line for %j", (leftOut, inEnglish, inFrench) => {
     expect(line(leftOut)).toBe(inEnglish);
     expect(line(leftOut, french)).toBe(inFrench);
   });
 
-  it("counts a position with a token without a price, not points or dust", () => {
+  it("counts the balances without a price and totals the rest, points and dust aside", () => {
     const { token, id } = yieldApiYieldFixture({ id: "mixed-yield" });
     const itemsOf = (
       ...balances: ReadonlyArray<Parameters<typeof yieldBalanceFixture>[0]>
@@ -184,11 +184,13 @@ describe("what the total leaves out", () => {
       symbol: "XYZ",
     };
 
-    expect(
-      leftOutOf(
-        itemsOf(priced, { amount: "5000", amountUsd: null, token: other })
-      )
-    ).toEqual({ ...nothingLeftOut, unpriced: 1 });
+    const partlyPriced = itemsOf(
+      priced,
+      { amount: "5000", amountUsd: null, token: other },
+      { amount: "20", amountUsd: null, token: other, type: "claimable" }
+    );
+    expect(getPositionsTotal(partlyPriced).toFixed()).toBe("100");
+    expect(leftOutOf(partlyPriced)).toEqual({ ...nothingLeftOut, unpriced: 2 });
     expect(
       leftOutOf(itemsOf({ amount: "5000", amountUsd: "0.000000" }))
     ).toEqual({ ...nothingLeftOut, unpriced: 1 });

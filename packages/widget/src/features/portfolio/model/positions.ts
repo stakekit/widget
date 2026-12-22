@@ -24,10 +24,10 @@ import {
   getHeldValidators,
   getPositionValueTotal,
   getTokenSumsUsd,
-  hasUnpricedBalance,
   type PositionData,
   type PositionTokenSum,
   type PositionValidators,
+  unpricedBalances,
 } from "../../../domain/portfolio/positions.ts";
 
 /**
@@ -223,7 +223,9 @@ export const toPositionTotalDisplay = ({
   const amountUsd = getTokenSumsUsd(total);
   return {
     amounts:
-      total.length === 1 || hasUnpricedBalance(balancesWithAmount) ? total : [],
+      total.length === 1 || unpricedBalances(balancesWithAmount).length > 0
+        ? total
+        : [],
     amountUsd: amountUsd.isGreaterThan(0) ? amountUsd : null,
   };
 };

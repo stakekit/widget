@@ -14,7 +14,7 @@ import {
   getEarningPositionBalances,
   getPositionValueTotal,
   getTokenSumsUsd,
-  hasUnpricedBalance,
+  unpricedBalances,
 } from "../../../domain/portfolio/positions.ts";
 import {
   type Presentable,
@@ -41,7 +41,7 @@ export const getPositionsTotal = (positions: ReadonlyArray<PositionItem>) =>
 
 /** How much the Earn part of the total value leaves out, by why. */
 export type LeftOut = Readonly<{
-  /** Positions holding a token without a price. */
+  /** Balances without a price; a position's others still count. */
   unpriced: number;
   /** Unchecked Yields with no earlier position to count. */
   unchecked: number;
@@ -55,10 +55,10 @@ const leftOutOf = (
   positions: ReadonlyArray<PositionItem>,
   uncheckedYields: number
 ): LeftOut => ({
-  unpriced: positions.filter(
-    (position) =>
-      !isHiddenPosition(position) &&
-      hasUnpricedBalance(position.balancesWithAmount)
+  unpriced: positions.flatMap((position) =>
+    isHiddenPosition(position)
+      ? []
+      : unpricedBalances(position.balancesWithAmount)
   ).length,
   unchecked: uncheckedYields,
   hidden: positions
