@@ -137,8 +137,8 @@ disconnects, and replacing a wallet with another, leave a marker
 until the user connects the wallet again. The user's Disconnect also sets
 `loggedOut`: until they connect a wallet, no page load restores or connects
 one by itself, whatever the extensions approved. Ledger Live, a Safe and the
-host's External Provider, which the user cannot disconnect here, still
-connect. Restoring never shows a QR.
+host's External Provider, which the user cannot disconnect here, are never
+marked and still connect. Restoring never shows a QR.
 
 A start loads the enabled families' SDKs together. WalletConnect's and
 Coinbase's wait until a wallet needs them: `isAuthorized` answers from storage

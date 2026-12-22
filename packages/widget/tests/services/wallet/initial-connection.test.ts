@@ -667,6 +667,45 @@ describe("Disconnecting", () => {
     }).pipe(Effect.scoped)
   );
 
+  /** The same site opened as a Safe app: one wallet, always authorized. */
+  const loadInSafe = (page: ReturnType<typeof makePage>) => {
+    const safe = makeFakeExtension({ accounts: [secondAddress] });
+    const config = load({ safe }, page);
+    Object.assign(connector(config, "safe"), {
+      type: "safe",
+      isAuthorized: async () => true,
+    });
+    return config;
+  };
+
+  it.effect("spares a Safe the page was opened in before", () =>
+    Effect.gen(function* () {
+      const page = makePage();
+      yield* start(loadInSafe(page));
+      const onItsOwn = load(extensions(), page);
+      yield* settle;
+      yield* start(onItsOwn);
+      expect(getConnection(onItsOwn).address).toBe(firstAddress);
+      expect(page.entries.has("wagmi.safe.disconnected")).toBe(false);
+
+      const inSafe = loadInSafe(page);
+      yield* start(inSafe);
+      expect(getConnection(inSafe).address).toBe(secondAddress);
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("ignores a Safe marked by an earlier version", () =>
+    Effect.gen(function* () {
+      const page = makePage();
+      page.entries.set("wagmi.safe.disconnected", "true");
+      const inSafe = loadInSafe(page);
+
+      yield* start(inSafe);
+
+      expect(getConnection(inSafe).address).toBe(secondAddress);
+    }).pipe(Effect.scoped)
+  );
+
   it.effect("ends the connection when the wallet cannot be told", () =>
     Effect.gen(function* () {
       const page = makePage();
