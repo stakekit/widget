@@ -28,8 +28,10 @@ import {
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
+import { pricesOf, scanOf } from "../../../support/earn-reads.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
-import { walletShare } from "../../../support/wallet.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 /** The Dashboard Layout's arrangement: the form beside the details. */
 const split = { arrangement: "split", category: null } as const;
@@ -536,5 +538,76 @@ describe("Split Earn page provider options", () => {
           .expect(Locator.testId("select-provider-option-unlisted-operator"))
           .toHaveText(/unlisted-operator/);
       })
+  );
+});
+
+describe("Split Earn page token choice", () => {
+  it.effect("holds the button until the chosen token's yields answer", () =>
+    Effect.gen(function* () {
+      const token = yieldApiYieldFixture().token;
+      const own = yieldApiYieldFixture({
+        id: "ethereum-usdc-own-staking",
+        token: { ...token, address: "0xusdc", symbol: "USDC" },
+      });
+      const shared = yieldApiYieldFixture({
+        id: "ethereum-eth-shared-staking",
+        inputTokens: [token, own.token],
+      });
+      const s = yield* HtmlScene.make(Page, split);
+      const busy = Locator.and(
+        HtmlLocator.role("button"),
+        Locator.attr("aria-busy", "true")
+      );
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(connectedWallet()))
+        .shared(EarnEntryKey, null)
+        .shared(MountAnimationKey, { finished: true, revealReady: true })
+        .loaded("providers", new Map())
+        .loaded("campaigns", [])
+        .loaded("positions", walletPositions([]))
+        .loaded(
+          "balances",
+          scanOf([
+            { token, amount: "5" },
+            { token: own.token, amount: "5" },
+          ])
+        )
+        .loaded("tokenOffers", [])
+        .loaded("tokenCatalog", [
+          { token, availableYields: [shared.id] },
+          { token: own.token, availableYields: [own.id, shared.id] },
+        ])
+        .loaded("balancePrices", pricesOf({}, [token, own.token]))
+        .emitted(EarnPageEvents.TokensReady())
+        .loaded("tokenYields", { items: [shared], missingYieldIds: [] })
+        .keepPending("entryPrices")
+        .keepPending("reserveSimulation")
+        .expect(busy)
+        .toBeAbsent()
+        .click(
+          Locator.inside(
+            Locator.testId("stake-token-section"),
+            HtmlLocator.role("button", { name: "ETH" })
+          )
+        )
+        .resolve(TrackEvent, Component.noop)
+        .click(HtmlLocator.role("option", { name: /USDC/ }));
+      const entry = sentEntry(s);
+      s.resolve(TrackEvent, Component.noop)
+        .shared(EarnEntryKey, entry)
+        .keepPending("tokenYields")
+        .keepPending("entryPrices")
+        .expect(busy)
+        .toExist()
+        // Whatever else settles meanwhile says nothing about them.
+        .shared(WidgetInstanceKey, yield* instanceShare())
+        .expect(busy)
+        .toExist()
+        .loaded("tokenYields", { items: [own, shared], missingYieldIds: [] })
+        .keepPending("entryPrices")
+        .keepPending("reserveSimulation")
+        .expect(busy)
+        .toBeAbsent();
+    })
   );
 });

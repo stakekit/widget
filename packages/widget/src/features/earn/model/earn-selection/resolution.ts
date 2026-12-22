@@ -774,9 +774,20 @@ export const evaluateSelection = (
       ? source.resolveNext(inputs)
       : source.view;
     const selected = view.selection.yield;
-    const awaited = moved
-      ? observed.awaitedYieldIds("movedTokenYields", moved.yieldIds)
-      : observed.awaitedYieldIds("tokenYields", source.directory.yieldIds);
+    const { chosen, entered } = source.remaining.values;
+    const read = moved ?? source.directory;
+    // Another yield listed later never replaces one the user chose, nor holds
+    // up one this token's own list has already shown.
+    const settled =
+      (selected !== null && chosen?.yieldId === selected.id) ||
+      (shownDirectory?.network === read.network &&
+        shownDirectory.token === read.token);
+    const awaited = settled
+      ? []
+      : observed.awaitedYieldIds(
+          moved ? "movedTokenYields" : "tokenYields",
+          read.yieldIds
+        );
     const validators =
       selected && isYieldValidatorSelectionRequired(selected)
         ? policyFor(observed.validatorsConfig, selected)
@@ -787,7 +798,7 @@ export const evaluateSelection = (
       // A display-only yield still loading never replaces the one shown.
       provisional: awaited.some((id) => !isDisplayOnlyYield(id)),
       validators,
-      entered: source.remaining.values.entered,
+      entered,
       resolveNext: source.resolveNext,
     };
   });
