@@ -99,7 +99,12 @@ export const NoYields = <M>(
       props: { title: t("details.no_yields.title"), testId },
     });
   }
-  if (pickerBeside) {
+  const recovery = walletNetworkRecovery(
+    connection,
+    (chainId) => chainId !== connection.chain.id,
+    initialChain
+  );
+  if (pickerBeside && recovery._tag === "SwitchChain") {
     return EmptyState(h, {
       fill: true,
       icon: "LayersIcon",
@@ -110,13 +115,6 @@ export const NoYields = <M>(
   }
   return OtherNetworks(h, {
     key: "no-yields",
-    props: {
-      recovery: walletNetworkRecovery(
-        connection,
-        (chainId) => chainId !== connection.chain.id,
-        initialChain
-      ),
-      canDisconnect: choices.canDisconnect,
-    },
+    props: { recovery, canDisconnect: choices.canDisconnect },
   });
 };

@@ -351,6 +351,22 @@ it.effect("An empty catalog leaves the network to a host's own picker", () =>
   )
 );
 
+it.effect(
+  "An empty catalog offers another wallet beside a host's picker with nowhere to go",
+  () =>
+    earnPlay(
+      { ...loaded(), catalog: Effect.succeed([]) },
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play
+            .expect(Locator.testId("earn-no-yields"))
+            .toHaveText(/Connect a different wallet/);
+          yield* play.expect(button("Disconnect")).toExist();
+        }),
+      { host: { variant: "zerion" } }
+    )
+);
+
 describe("A validator search under a Validator Policy", () => {
   const validator = (address: string, preferred = false) =>
     decodeValidator({ address, name: address, preferred });
