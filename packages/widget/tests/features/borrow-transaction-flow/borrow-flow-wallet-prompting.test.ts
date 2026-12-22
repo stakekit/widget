@@ -18,7 +18,6 @@ import {
   cancelled,
   collateralAmount,
   confirm,
-  enterAmounts,
   reviewBorrow,
   scenario,
   steps,
@@ -112,7 +111,7 @@ describe("Borrow flow: prompting while the wallet signs", () => {
 
         yield* play.click(cancel);
         yield* play.click(leave);
-        yield* play.expect(enterAmounts).toHaveCount(1);
+        yield* play.expect(confirm).toHaveCount(1);
       })
     )
   );
@@ -169,7 +168,7 @@ describe("Borrow flow: prompting while the wallet signs", () => {
 
           yield* play.click(cancel);
           yield* play.click(leave);
-          yield* play.expect(enterAmounts).toHaveCount(1);
+          yield* play.expect(confirm).toHaveCount(1);
           yield* TestHost.settle;
           assert.isFalse(asksBeforeUnload(window));
         }),
@@ -201,7 +200,7 @@ describe("Borrow flow: prompting while the wallet signs", () => {
           yield* TestHost.settle;
           assert.strictEqual(yield* logouts, 1);
         }),
-      { account: true }
+      { accountPill: true }
     )
   );
 });

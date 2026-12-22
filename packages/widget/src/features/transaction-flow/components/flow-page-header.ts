@@ -23,8 +23,8 @@ const pageTitleKeys = {
 } as const;
 
 /**
- * A flow page's back button and breadcrumb, where the page around the flow
- * gives it a trail: the tab it started from, then the page.
+ * A flow page's back button and breadcrumb: the tab it started from, then the
+ * page.
  */
 export const TransactionFlowPageHeader = <M>(
   h: Html.H<M>,

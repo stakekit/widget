@@ -441,7 +441,7 @@ describe("Borrow with an external provider", () => {
     await app.unmount();
   });
 
-  it("leaves a position's flow from Steps' back, after asking, not to Review", async ({
+  it("cancels a position's flow to its Review from Steps' back, after asking", async ({
     worker,
   }) => {
     const api = makeBorrowApi();
@@ -454,7 +454,7 @@ describe("Borrow with an external provider", () => {
     await confirmWithdraw(app);
     await expect.poll(() => sendBorrowTransaction).toHaveBeenCalledOnce();
 
-    // One header heads Steps, and its back leaves as Leave does.
+    // One header heads Steps, and its back leaves as Cancel does.
     await expect
       .element(app.getByTestId("position-page-back"))
       .not.toBeInTheDocument();
@@ -465,8 +465,9 @@ describe("Borrow with an external provider", () => {
       .click();
 
     await expect.poll(() => stepsPageShown(app)).toBe(false);
-    await expect.element(app.getByTestId("position-page-back")).toBeVisible();
-    expect(app.getByRole("button", { name: "Confirm" }).query()).toBeNull();
+    await expect
+      .element(app.getByRole("button", { name: "Confirm" }))
+      .toBeEnabled();
 
     await app.unmount();
   });
