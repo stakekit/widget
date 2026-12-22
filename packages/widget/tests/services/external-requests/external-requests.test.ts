@@ -420,6 +420,38 @@ describe("ExternalRequests", () => {
   );
 
   it.effect(
+    "wakes every wait when the page shows again, in a wallet that tracks none",
+    () =>
+      Effect.gen(function* () {
+        let recorded = false;
+        const { layer, setVisible } = yield* externalRequestsKit({
+          actions: () => [],
+          getTransactionStatus: null,
+          yieldOperations: {
+            getTransactionStatus: () =>
+              Effect.suspend(() =>
+                recorded
+                  ? Effect.succeed(broadcastReceipt)
+                  : Effect.fail(unreachable("get-transaction-status"))
+              ),
+          },
+        });
+        yield* Effect.gen(function* () {
+          const waits = [yield* awaitHeld, yield* awaitHeld];
+          yield* flush;
+          setVisible(false);
+          yield* advance("30 seconds");
+          recorded = true;
+          setVisible(true);
+          yield* flush;
+
+          for (const { outcome } of waits)
+            expect(yield* Fiber.join(outcome)).toEqual(broadcastReceipt);
+        }).pipe(Effect.scoped, Effect.provide(layer));
+      })
+  );
+
+  it.effect(
     "starts from nothing for a new provider, and drops the old one's late answer",
     () =>
       Effect.gen(function* () {
