@@ -89,7 +89,7 @@ import {
   type WidgetInstanceShare,
 } from "../../widget-instance/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
-import { MetaInfo } from "../../yield-summary/views.ts";
+import { MetaInfoNotes } from "../../yield-summary/views.ts";
 import type { ExecutionSubject } from "../model/execution-view.ts";
 import {
   confidentialPreparationOf,
@@ -579,6 +579,8 @@ const checkedReviewView = (
     kyc: reviewKyc.resolve(current, yieldDto),
     ...gasCheck(queries.gasBalances),
     now,
+    showsAdditionalInfo:
+      current.reads.instance.configuration.hostProfile.earnPresentation.zerion,
     campaign:
       flow._tag === "Enter"
         ? yieldCampaignView(
@@ -943,7 +945,6 @@ export const ReviewPage = Html.component({
   view: (h, model) => {
     const { configuration, translator } = h.reads.instance;
     const { t } = translator;
-    const { flow } = h.props;
     const opportunity = h.queries.opportunity ?? AsyncResult.initial();
     const yieldDto = shownYield(h, model.now);
     const checked = checkedReviewView(h, model);
@@ -1043,21 +1044,12 @@ export const ReviewPage = Html.component({
             body: view.feeWarning.message,
           }),
         reviewKyc.Notice(h, view.kyc),
-        !pending &&
-          flow._tag === "Enter" &&
-          yieldDto !== null &&
-          configuration.hostProfile.earnPresentation.zerion &&
+        view.additionalInfo &&
           Stack(h, { gap: 12 }).children(
             Text(h, { variant: "heading", as: "h2" }).children(
               t("review.additional_info")
             ),
-            MetaInfo(h, {
-              now: model.now,
-              selectedStake: yieldDto,
-              selectedToken: flow.intake.selectedToken,
-              selectedValidators: loadedValidators(h),
-              translator,
-            })
+            MetaInfoNotes(h, { info: view.additionalInfo, translator })
           )
       ),
       PageCtaButton(h, {

@@ -18,6 +18,7 @@ import {
 import {
   emptyYieldMetaInfo,
   getYieldMetaInfo,
+  type YieldMetaInfo,
   type YieldMetaLinkedCopy,
 } from "../model/yield-meta-info.ts";
 
@@ -44,6 +45,54 @@ const linkedCopy = <M>(
         }),
     },
   });
+
+/** Meta info already projected, as a list of notes after the caller's own. */
+export const MetaInfoNotes = <M>(
+  h: Html.H<M>,
+  {
+    info,
+    notes = [],
+    textSize,
+    translator,
+  }: Readonly<{
+    info: YieldMetaInfo;
+    notes?: ReadonlyArray<MetaInfoNote<M>>;
+    /** `small` sets the notes in the caption role. */
+    textSize?: "small" | "medium" | undefined;
+    translator: Translator;
+  }>
+) => {
+  const items = [
+    ...notes,
+    ...([
+      { text: info.description, icon: "ArrowsLeftRightIcon" },
+      { text: info.earnPeriod, icon: "HistoryIcon" },
+      { text: info.earnRewards, icon: "GiftIcon" },
+      { text: info.lockupPeriod, icon: "InfoIcon" },
+      { text: info.withdrawal, icon: "InfoIcon" },
+      { text: info.extra, icon: "InfoIcon" },
+      {
+        text:
+          info.confidentialIncentives &&
+          linkedCopy(h, translator, info.confidentialIncentives),
+        icon: "InfoIcon",
+      },
+    ] satisfies ReadonlyArray<MetaInfoNote<M>>),
+  ].filter((item) => !!item.text);
+  return Stack(h, { as: "footer", gap: 12 }).children(
+    ...items.map((item, index) =>
+      Stack(h, { direction: "row", align: "center", gap: 16 })
+        .key(`note-${index}`)
+        .children(
+          Icon(h, { name: item.icon, size: "sm", tone: "muted" }),
+          Text(h, {
+            variant: textSize === "small" ? "caption" : "body",
+            tone: "muted",
+          }).children(item.text)
+        )
+    )
+  );
+};
 
 /**
  * What entering the yield means for its holder, as a list of notes: how it
@@ -93,34 +142,5 @@ export const MetaInfo = <M>(
           yieldDto: selectedStake,
         })
       : emptyYieldMetaInfo;
-  const items = [
-    ...notes,
-    ...([
-      { text: info.description, icon: "ArrowsLeftRightIcon" },
-      { text: info.earnPeriod, icon: "HistoryIcon" },
-      { text: info.earnRewards, icon: "GiftIcon" },
-      { text: info.lockupPeriod, icon: "InfoIcon" },
-      { text: info.withdrawal, icon: "InfoIcon" },
-      { text: info.extra, icon: "InfoIcon" },
-      {
-        text:
-          info.confidentialIncentives &&
-          linkedCopy(h, translator, info.confidentialIncentives),
-        icon: "InfoIcon",
-      },
-    ] satisfies ReadonlyArray<MetaInfoNote<M>>),
-  ].filter((item) => !!item.text);
-  return Stack(h, { as: "footer", gap: 12 }).children(
-    ...items.map((item, index) =>
-      Stack(h, { direction: "row", align: "center", gap: 16 })
-        .key(`note-${index}`)
-        .children(
-          Icon(h, { name: item.icon, size: "sm", tone: "muted" }),
-          Text(h, {
-            variant: textSize === "small" ? "caption" : "body",
-            tone: "muted",
-          }).children(item.text)
-        )
-    )
-  );
+  return MetaInfoNotes(h, { info, notes, textSize, translator });
 };

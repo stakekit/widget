@@ -61,7 +61,11 @@ import {
   getYieldEstimatedRewards,
   getYieldTypeLabels,
 } from "../../yield-presentation/index.ts";
-import { resolveYieldSummaryView } from "../../yield-summary/index.ts";
+import {
+  getYieldMetaInfo,
+  resolveYieldSummaryView,
+  type YieldMetaInfo,
+} from "../../yield-summary/index.ts";
 import {
   type FeeWarning,
   formatFeeWithUsd,
@@ -449,6 +453,8 @@ export type ReviewView = Readonly<{
    * sits beside Confirm, which then reads "Confirm anyway".
    */
   gasWarning: boolean;
+  /** What entering the yield means, where the host shows it on Review. */
+  additionalInfo: YieldMetaInfo | null;
   /** The KYC card, when KYC needs attention or is being checked. */
   kyc: YieldKycGate["notice"];
   cta: ReviewCta;
@@ -474,6 +480,8 @@ export type ReviewInput = Readonly<{
   /** The yield's campaign now, for an entry's estimated rewards. */
   campaign: YieldCampaignView | null;
   hideGasFee: boolean;
+  /** Whether the host shows an entry's additional info. */
+  showsAdditionalInfo: boolean;
   locale: string;
   t: TFunction;
   /** A token's logo, for the facts that name one. */
@@ -813,6 +821,7 @@ export const pendingReviewView = (
         : { loading: false, rows: [pendingGasFee(t)] },
     feeWarning: null,
     gasWarning: false,
+    additionalInfo: null,
     kyc: null,
     status: failed
       ? { text: t("review.details_failed"), tone: "danger", retry: "yield" }
@@ -1030,6 +1039,16 @@ export const reviewView = (input: ReviewInput): ReviewView => {
     fees: showFees ? { loading: hideGasFee && loading, rows } : null,
     feeWarning,
     gasWarning,
+    additionalInfo:
+      flow._tag === "Enter" && input.showsAdditionalInfo
+        ? getYieldMetaInfo({
+            now: input.now,
+            t,
+            token: flow.intake.selectedToken,
+            validators: input.validators,
+            yieldDto,
+          })
+        : null,
     kyc: kyc.notice,
     cta: {
       label: gasWarning ? t("review.confirm_anyway") : t("shared.confirm"),

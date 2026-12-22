@@ -62,6 +62,7 @@ const input = (overrides: Partial<ReviewInput> = {}): ReviewInput => ({
   prices: new Prices(new Map()),
   campaign: null,
   hideGasFee: false,
+  showsAdditionalInfo: false,
   locale: "en",
   t,
   tokenLogo: (token) => ({ name: token.name }),
