@@ -1,4 +1,4 @@
-import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
+import { DateTime, Effect, Schedule, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -123,13 +123,15 @@ export const CompletePage = Html.component({
     const { configuration, translator } = instance;
     const { t } = translator;
     const { flow, subject } = h.props;
-    const positionData = Option.getOrNull(
-      Option.map(
-        AsyncResult.value(h.queries.positions ?? AsyncResult.initial()),
-        ({ items }) =>
-          getPositionData(toPositionsData(items), subject.yieldDto.id)
-      )
-    );
+    // Only a position read now is the transaction's result: not one an
+    // Unchecked Yield keeps, nor one a failed refresh left.
+    const { positions } = h.queries;
+    const positionData = AsyncResult.isSuccess(positions)
+      ? getPositionData(
+          toPositionsData(positions.value.items),
+          subject.yieldDto.id
+        )
+      : null;
     const balanceId =
       positionData === null
         ? null

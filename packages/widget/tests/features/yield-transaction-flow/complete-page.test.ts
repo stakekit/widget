@@ -4,10 +4,12 @@
  * transaction is recorded.
  */
 import { describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { Component } from "effect/ui";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
 
+import { EarnPosition } from "../../../src/domain/earn/balance.ts";
 import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../src/features/wallet/views.ts";
@@ -18,7 +20,9 @@ import {
 } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
 import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import { yieldBalanceFixture } from "../../fixtures/index.ts";
 import { instanceShare } from "../../support/instance-share.ts";
+import { unreachable } from "../../support/queries.ts";
 import { executionFixture } from "../../support/transaction-workflow.ts";
 import { walletPositions } from "../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../support/wallet.ts";
@@ -97,4 +101,50 @@ describe("Complete", () => {
         .resolve(TrackEvent, Component.noop);
     })
   );
+
+  describe("the position it leaves", () => {
+    const viewPosition = HtmlLocator.role("button", { name: "View position" });
+    const position = Schema.decodeSync(EarnPosition)({
+      balances: [yieldBalanceFixture({ token: subject.yieldDto.token })],
+      yieldId: subject.yieldDto.id,
+    });
+    const settled = Effect.gen(function* () {
+      const s = yield* HtmlScene.make(CompletePage, {
+        flow,
+        subject,
+        state: completed,
+        completedAt: null,
+        position: null,
+        owner,
+      });
+      return s
+        .shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(connectedWallet()));
+    });
+
+    it.effect("leads to it once a read has it", () =>
+      Effect.gen(function* () {
+        const s = yield* settled;
+        s.loaded("positions", walletPositions([position]))
+          .expect(viewPosition)
+          .toExist();
+      })
+    );
+
+    it.effect(
+      "never takes a position last read before for the transaction's result",
+      () =>
+        Effect.gen(function* () {
+          const s = yield* settled;
+          s.loaded("positions", walletPositions([], { kept: [position] }))
+            .expect(viewPosition)
+            .toBeAbsent()
+            // Nor one a failed refresh left behind.
+            .loaded("positions", walletPositions([position]))
+            .loadFailed("positions", unreachable("yield-positions"))
+            .expect(viewPosition)
+            .toBeAbsent();
+        })
+    );
+  });
 });
