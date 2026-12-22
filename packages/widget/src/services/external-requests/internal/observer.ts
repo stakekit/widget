@@ -6,6 +6,7 @@ import {
 } from "../../../domain/wallet/wallet-scope.ts";
 import type { ExternalProviderSnapshot } from "../../config/external-provider-snapshot.ts";
 import { canTrackExternalRequests } from "../../wallet/external-provider.ts";
+import { isConnectorWithHostChain } from "../../wallet/wallet-connectors.ts";
 import type { WalletState } from "../../wallet/wallet-state.ts";
 
 /** Whose requests are followed, and the host wallet that answers for them. */
@@ -29,10 +30,13 @@ export const observerOf = (
   const address = isEvmWalletNetwork(owner.network)
     ? host.currentAddress.toLowerCase()
     : host.currentAddress;
+  const { chain, connector } = connection;
+  const hostChain = isConnectorWithHostChain(connector)
+    ? connector.hostChainFor(host.currentChain)
+    : host.currentChain;
   if (
     owner.address !== address ||
-    (host.currentChain !== undefined &&
-      host.currentChain !== connection.chain.id)
+    (hostChain !== undefined && hostChain !== chain.id)
   )
     return null;
   return { owner, host };
