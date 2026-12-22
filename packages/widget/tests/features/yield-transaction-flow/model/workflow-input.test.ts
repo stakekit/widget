@@ -1,10 +1,16 @@
 import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
+import {
+  addressOnlyValidator,
+  EarnValidator,
+} from "../../../../src/domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../../src/domain/earn/yield-schema.ts";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
-import { ProviderId } from "../../../../src/domain/identity/identifiers.ts";
+import {
+  ProviderId,
+  ValidatorAddress,
+} from "../../../../src/domain/identity/identifiers.ts";
 import { workflowInputOf } from "../../../../src/features/yield-transaction-flow/model/workflow-input.ts";
 import { makeDirectTransactionLedger } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
@@ -62,6 +68,14 @@ describe("providersDetails", () => {
         website: "https://morpho.test",
         logo: "https://logos.test/morpho.svg",
       },
+    ]);
+  });
+
+  it("names a validator that couldn't be read by its address, not the yield's provider", () => {
+    const address = ValidatorAddress.make("unread-validator");
+
+    expect(providersDetails([addressOnlyValidator(address)])).toMatchObject([
+      { name: address, address, rewardRate: undefined },
     ]);
   });
 

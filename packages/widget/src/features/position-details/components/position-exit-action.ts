@@ -2,6 +2,7 @@ import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts
 import { getExtendedYieldType } from "../../../domain/earn/yield.ts";
 import { amountSeparators } from "../../../shared/lib/amount-value.ts";
 import {
+  formatNumber,
   formatTokenAmount,
   formatUsd,
 } from "../../../shared/lib/number-format.ts";
@@ -43,6 +44,7 @@ import type { PositionActionFacts } from "./position-details-source.ts";
 import type { ExitControls, exitOf } from "./position-exit-state.ts";
 
 type Exit = ReturnType<typeof exitOf>;
+type ExitSources = NonNullable<Exit>["sources"];
 export type ExitFee = Parameters<typeof exitNetworkFeeNotes>[0]["result"];
 type ExitView = AmountView &
   Readonly<{
@@ -54,6 +56,58 @@ type ExitView = AmountView &
     revealFailed: boolean;
     controls: typeof ExitControls.Type;
   }>;
+
+/** The staked token the exit takes, chosen when the position holds several. */
+const exitSourceView = (
+  h: H,
+  { controls, translator, configuration }: ExitView,
+  source: ExitSources[number],
+  sources: ExitSources
+) => {
+  const { t, language: locale } = translator;
+  const { name: _, ...logo } = tokenLogo(configuration, source.token);
+  const trigger = {
+    label: source.token.symbol,
+    logo,
+    testId: "position-details-exit-source",
+  };
+  if (sources.length === 1) {
+    return PickerTrigger(h, { ...trigger, readOnly: true });
+  }
+  return Stack(h).children(
+    PickerTrigger(h, {
+      ...trigger,
+      pickerKey: "exit-source-sheet",
+      onPress: Msg.OpenedExitSources(),
+    }),
+    SelectSheet(h, {
+      key: "exit-source-sheet",
+      title: t("select_token.title"),
+      closeLabel: t("shared.close"),
+      listLabel: t("select_token.title"),
+      open: controls.exitSourcesOpen,
+      onClose: Msg.ClosedExitSources(),
+      options: sources.map(({ amount, inputToken, token }) => ({
+        id: inputToken,
+        title: token.symbol,
+        subtitle: token.name,
+        logo: tokenLogo(configuration, token),
+        value: formatTokenAmount(amount, locale, "down"),
+      })),
+      selectedId: source.inputToken,
+      onSelect: (id) => {
+        const chosen = sources.find(({ inputToken }) => inputToken === id);
+        return chosen === undefined
+          ? Msg.ClosedExitSources()
+          : Msg.SelectedExitSource({ inputToken: chosen.inputToken });
+      },
+      testIds: {
+        container: "select-modal__container",
+        title: "select-modal__title",
+      },
+    })
+  );
+};
 
 /** The token an exit pays out in, chosen when the yield offers several. */
 const receiveTokenView = (
@@ -230,9 +284,9 @@ export const exitView = (h: H, input: ExitView) => {
         Stack(h, { gap: 4 }).children(
           Text(h).children(t("shared.confidential.decrypt_to_withdraw")),
           input.revealFailed &&
-            Text(h, { tone: "danger" }).children(
-              t("shared.confidential.reveal_failed")
-            )
+            Text(h, { tone: "danger" })
+              .attr("role", "alert")
+              .children(t("shared.confidential.reveal_failed"))
         ),
         Button(h, {
           size: "sm",
@@ -261,9 +315,25 @@ export const exitView = (h: H, input: ExitView) => {
     onIntent: exit.submission._tag === "Start" ? reviewIntent : undefined,
     onPress: Msg.PressedExit(),
   };
-  // A confidential exit is typed in its Exit Unit, Shares, so it chooses
-  // its Exit Receive Token apart from the amount.
+  // A confidential exit is typed in its Exit Unit, Shares, and an exit of one
+  // of several staked tokens in that token, so they choose their Exit Receive
+  // Token apart from the amount.
   const confidentialExit = !!exit.receiveTokenSelection?.confidentialExit;
+  const receiveApart =
+    confidentialExit ||
+    (exit.source !== null && exit.receiveTokenSelection !== null);
+  const amountToken = () => {
+    if (confidentialExit) {
+      return PickerTrigger(h, {
+        label: symbol,
+        logo: exitLogo,
+        readOnly: true,
+      });
+    }
+    return exit.source === null
+      ? receiveTokenView(h, input, exit, integration)
+      : exitSourceView(h, input, exit.source, exit.sources);
+  };
   const limitError = (() => {
     if (!exit.limitError) return null;
     if (exit.maximum && exit.amount.isGreaterThan(exit.maximum)) {
@@ -282,8 +352,13 @@ export const exitView = (h: H, input: ExitView) => {
   const error = exit.greaterThanAvailable
     ? t("shared.insufficient_balance")
     : limitError;
+  const valued = exit.amountValueToken ?? {
+    amount: exit.amount,
+    token: exit.token,
+  };
   const fiatValue = (() => {
-    if (exit.amountValueToken) {
+    // A staked token's value reads in USD, as other exits' do, when priced.
+    if (exit.amountValueToken && !(exit.source && exit.amountUsd)) {
       const { amount, token } = exit.amountValueToken;
       return t("position_details.underlying_amount", {
         amount: formatTokenAmount(amount, locale, "down"),
@@ -305,19 +380,21 @@ export const exitView = (h: H, input: ExitView) => {
         pasteError: t("shared.amount_paste_error"),
         disabled: !exit.canChangeAmount,
         invalid: exit.amountError,
-        token: confidentialExit
-          ? PickerTrigger(h, {
-              label: symbol,
-              logo: exitLogo,
-              readOnly: true,
-            })
-          : receiveTokenView(h, input, exit, integration),
+        token: amountToken(),
         fiatValue,
         balance: {
           short: t("position_details.available", {
             amount: formatTokenAmount(exit.balance.amount, locale, "down"),
             symbol,
           }),
+          full: {
+            text: t("position_details.available", {
+              amount: formatNumber(exit.balance.amount, locale),
+              symbol,
+            }),
+            expanded: input.controls.exitBalanceExpanded,
+            onToggle: Msg.ToggledExitBalancePrecision(),
+          },
         },
         minimum:
           exit.minimum === null
@@ -347,7 +424,7 @@ export const exitView = (h: H, input: ExitView) => {
           translator
         ),
       }),
-    confidentialExit &&
+    receiveApart &&
       Stack(h, {
         direction: "row",
         align: "center",
@@ -364,8 +441,8 @@ export const exitView = (h: H, input: ExitView) => {
     exit.canExit &&
       positionImpact(h, input, {
         action: { kind: "exit", campaign: position.campaign !== null, rate },
-        amount: exit.disabled ? null : exit.amount,
-        token: exit.token,
+        amount: exit.disabled ? null : valued.amount,
+        token: valued.token,
         yieldDto: integration,
       }),
     exitNotesView(h, input, exit, integration),

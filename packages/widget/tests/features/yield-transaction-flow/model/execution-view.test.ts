@@ -11,6 +11,7 @@ import { TokenAddress } from "../../../../src/domain/identity/identifiers.ts";
 import type { FlowIntake } from "../../../../src/features/yield-transaction-flow/model/continuation.ts";
 import {
   completeView,
+  stepsDetails,
   stepsSummary,
 } from "../../../../src/features/yield-transaction-flow/model/execution-view.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
@@ -19,7 +20,15 @@ import {
   yieldApiValidatorFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
-import { enterFlow, exitFlow, owner, stake, subject } from "../fixtures.ts";
+import {
+  enterFlow,
+  exitFlow,
+  owner,
+  previewedAction,
+  receiptStake,
+  stake,
+  subject,
+} from "../fixtures.ts";
 
 const { t } = standaloneTranslator();
 
@@ -58,6 +67,81 @@ describe("Yield Steps summary", () => {
       shape: "square",
       src: "https://example.com/figment.png",
     });
+  });
+});
+
+describe("A pending action's title, on Complete", () => {
+  it.each([
+    ["REVOKE", "revoked", "révoqué"],
+    ["VOTE_LOCKED", "voted locked", "bloqués votés"],
+    ["REVOTE", "revoted", "revoté"],
+    ["REBOND", "rebonded", "re-staké"],
+    ["MIGRATE", "migrated", "migré"],
+    ["WITHDRAW_ALL", "withdrawn", "retiré"],
+  ] as const)("says what %s did", (type, english, french) => {
+    const title = (language: "en" | "fr") =>
+      completeView({
+        flow: {
+          _tag: "Continue",
+          intake: {
+            action: yieldApiActionFixture({
+              amount: "5",
+              intent: "manage",
+              type,
+              rawArguments: { amount: "5" },
+              yieldId: stake.id,
+            }),
+            yieldDto: stake,
+            validators: [],
+            owner,
+          },
+        },
+        subject,
+        transactions: [],
+        completedAt: null,
+        now: null,
+        timeZone: DateTime.zoneMakeNamedUnsafe("UTC"),
+        position: null,
+        t: standaloneTranslator(language).t,
+        locale: language,
+        tokenLogo: (token) => ({ name: token.name }),
+      }).title;
+
+    expect(title("en")).toMatch(new RegExp(`^Successfully ${english} 5 `));
+    expect(title("fr")).toMatch(new RegExp(` ${french} avec succès$`));
+  });
+});
+
+describe("What an entry receives, on Steps and Complete", () => {
+  const received = (yieldDto: typeof stake) => {
+    const flow = enterFlow("6");
+    const presentation = {
+      flow,
+      subject: { ...subject, yieldDto },
+      t,
+      locale: "en",
+    };
+    const action = previewedAction();
+    return [
+      ...stepsDetails({
+        ...presentation,
+        source: { _tag: "Action", action, previewedAt: null },
+      }).filter(({ testId }) => testId === "steps-details-receive"),
+      ...completeView({
+        ...presentation,
+        transactions: [],
+        completedAt: null,
+        now: null,
+        timeZone: DateTime.zoneMakeNamedUnsafe("UTC"),
+        position: null,
+        tokenLogo: (token) => ({ name: token.name }),
+      }).rows,
+    ].map(({ value }) => value);
+  };
+
+  it("is its amount at the price of a share, and nothing without one", () => {
+    expect(received(receiptStake(1.2))).toEqual(["5 sETH", "5 sETH"]);
+    expect(received(receiptStake())).toEqual([]);
   });
 });
 

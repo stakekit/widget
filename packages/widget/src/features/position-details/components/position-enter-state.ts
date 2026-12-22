@@ -7,7 +7,9 @@ import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
+import { heldInYield } from "../../../queries/earn-positions/earn-positions.ts";
 import { TokenBalances } from "../../../queries/token-balances/token-balances.ts";
+import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import { identityMemo } from "../../../shared/identity-memo.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
 import type { WalletShare } from "../../wallet/index.ts";
@@ -17,6 +19,7 @@ import {
 } from "../../yield-entry/index.ts";
 import { EntryAmountPanel } from "../../yield-entry/views.ts";
 import {
+  canEnterPosition,
   emptyPositionEnterForm,
   positionEnter,
   type PositionEnterInput,
@@ -69,6 +72,27 @@ export type EntryQueries = Omit<
     tokenBalances?: NonNullable<PositionEnterInput["tokenBalances"]>;
   }>;
 
+/**
+ * Whether the position can be entered further: "WalletUnsupported" when only
+ * the wallet stands in the way.
+ */
+export const enterSupport = (
+  { integration, balances, entryReads }: EnterCurrent["props"]["position"],
+  { connection }: Pick<WalletShare, "connection">
+): "Closed" | "Open" | "WalletUnsupported" => {
+  if (integration === null || !canEnterPosition(integration, balances)) {
+    return "Closed";
+  }
+  const support = yieldActionSupport(connection).entry(
+    integration,
+    heldInYield(entryReads.positions, integration.id)
+  );
+  // An entry whose support is unknown says so in its own form.
+  return support === "Supported" || support === "Unknown"
+    ? "Open"
+    : "WalletUnsupported";
+};
+
 /** Query arguments, view and submission use the same top-up projection. */
 const entryFor = identityMemo(
   (
@@ -81,7 +105,9 @@ const entryFor = identityMemo(
     loading: boolean
   ) => {
     const { integration, balances, campaign, entryReads } = position;
-    if (!integration?.status.enter) return null;
+    if (integration === null || enterSupport(position, wallet) !== "Open") {
+      return null;
+    }
     return positionEnter({
       integration,
       balances,
@@ -158,7 +184,8 @@ export const enterQueries = {
     dropPrevious: true,
     args: ({ props, reads }: EnterCurrent) => {
       const scope = walletScope(reads.wallet);
-      return scope !== null && props.position.integration?.status.enter === true
+      return scope !== null &&
+        enterSupport(props.position, reads.wallet) === "Open"
         ? walletScopeOwnerArgs(scope)
         : undefined;
     },

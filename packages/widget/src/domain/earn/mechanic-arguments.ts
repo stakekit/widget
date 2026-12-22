@@ -54,6 +54,7 @@ const SupportedActionArguments: Record<
   },
   exit: {
     amount: true,
+    inputToken: true,
     outputToken: true,
     useMaxAmount: true,
     tronResource: true,
@@ -202,6 +203,25 @@ const OutputTokenArgument = decodeApiArgument(
   }))
 );
 
+const InputTokenArgumentDomain = Schema.Struct({
+  required: Schema.Boolean,
+  options: Schema.Array(TokenAddress),
+});
+
+// An entry can require it without options: the yield's input tokens name them.
+const InputTokenArgument = decodeApiArgument(
+  "inputToken",
+  "string",
+  InputTokenArgumentDomain,
+  SchemaGetter.transform<
+    typeof InputTokenArgumentDomain.Encoded,
+    ApiArgumentField
+  >((field) => ({
+    options: field.options ?? [],
+    required: field.required ?? false,
+  }))
+);
+
 const TronResourceOptions = Schema.Array(TronResource);
 
 const TronResourceArgumentDomain = Schema.Struct({
@@ -302,6 +322,7 @@ const EarnYieldArgumentFieldsDomain = Schema.Struct({
   amountRaw: Schema.optionalKey(AmountRawArgument),
   encryptedAmount: Schema.optionalKey(EncryptedAmountArgument),
   encryptedLegAmounts: Schema.optionalKey(EncryptedLegAmountsArgument),
+  inputToken: Schema.optionalKey(InputTokenArgument),
   outputToken: Schema.optionalKey(OutputTokenArgument),
   providerId: Schema.optionalKey(ProviderIdArgument),
   subnetId: Schema.optionalKey(SubnetIdArgument),

@@ -1,6 +1,7 @@
 import type BigNumber from "bignumber.js";
 
 import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
 import {
   getExitUnit,
   getSharesExitBalance,
@@ -17,9 +18,10 @@ import {
   exactZero,
   truncateToTokenDecimals,
 } from "../../../domain/finance/exact.ts";
-import type {
-  TokenAddress,
-  WalletAddress,
+import {
+  addressIdentity,
+  type TokenAddress,
+  type WalletAddress,
 } from "../../../domain/identity/identifiers.ts";
 import {
   getSingleExitTokenSum,
@@ -32,12 +34,17 @@ import { getYieldAmountConstraints } from "../../yield-entry/index.ts";
 import { resolvePositionDetailsExitReceiveTokenSelection } from "./exit-receive-token.ts";
 import { resolvePositionDetailsExitSubmission } from "./flow-actions.ts";
 
-/** What the exit form holds: the typed amount, Max, the receive token. */
+/** What the exit form holds: the typed amount, Max, the tokens chosen. */
 export type PositionExitForm = Readonly<{
   /** The amount as typed, a decimal string; `""` for none. */
   amount: string;
   /** Max was pressed: the amount follows the most the position allows. */
   useMax: boolean;
+  /**
+   * The Exit Source chosen, which the amount is in; null until one is chosen
+   * or an amount entered, or for a yield without any.
+   */
+  inputToken: TokenAddress | null;
   /** The Exit Receive Token chosen; null for the yield's default. */
   receiveToken: TokenAddress | null;
   /** The exit was submitted with an amount it could not use. */
@@ -47,6 +54,7 @@ export type PositionExitForm = Readonly<{
 export const emptyPositionExitForm: PositionExitForm = {
   amount: "",
   useMax: false,
+  inputToken: null,
   receiveToken: null,
   submitted: false,
 };
@@ -67,9 +75,32 @@ type PositionExitBlocker =
 /** An exit in Shares also carries its value in the Value Token. */
 type ExitBalance = PositionTokenSum & Partial<Pick<SharesExitBalance, "value">>;
 
+/**
+ * The Exit Sources held, worth most first: a yield whose exit takes one of
+ * several staked tokens, such as Lido's stETH or wstETH, exits one at a time,
+ * in that token.
+ */
+const getExitSources = (
+  integration: EarnYieldWithProvider,
+  activeBalances: ReadonlyArray<EarnBalance>
+) =>
+  (getYieldActionArg(integration, "exit", "inputToken")?.options ?? [])
+    .flatMap((inputToken) => {
+      const balances = activeBalances.filter(
+        ({ shareToken }) =>
+          shareToken?.address !== undefined &&
+          addressIdentity(shareToken.address) === addressIdentity(inputToken)
+      );
+      const held = getSharesExitBalance(balances);
+      return held ? [{ ...held, balances, inputToken }] : [];
+    })
+    .toSorted(
+      (first, second) => second.value.amount.comparedTo(first.value.amount) ?? 0
+    );
+
 const getExitBalance = (
   integration: EarnYieldWithProvider,
-  activeBalances: ReadonlyArray<EarnBalance & { tokenPriceInUsd: BigNumber }>
+  activeBalances: ReadonlyArray<EarnBalance>
 ): ExitBalance | null =>
   getExitUnit(integration, activeBalances) === "shares"
     ? getSharesExitBalance(activeBalances)
@@ -109,7 +140,8 @@ const prorate = ({
   readonly value: BigNumber;
   readonly whole: BigNumber;
 }) =>
-  whole.isZero() ? exactDecimal(0) : value.dividedBy(whole).multipliedBy(part);
+  // Multiplied first, so the whole prorates to exactly its value.
+  whole.isZero() ? exactDecimal(0) : value.multipliedBy(part).dividedBy(whole);
 
 const getExitBlocker = ({
   awaitingBalance,
@@ -150,7 +182,7 @@ type ExitWallet = Readonly<{
  */
 export const positionExit = ({
   balancesByType,
-  form,
+  form: entered,
   integration,
   kycBlocking,
   upToDate,
@@ -166,8 +198,20 @@ export const positionExit = ({
 }) => {
   const active = balancesByType?.get("active") ?? null;
   if (integration === null || active === null) return null;
-  const exitBalance = getExitBalance(integration, active);
+  const sources = getExitSources(integration, active);
+  const source =
+    sources.find(({ inputToken }) => inputToken === entered.inputToken) ??
+    sources[0] ??
+    null;
+  const exitBalance: ExitBalance | null =
+    source ?? getExitBalance(integration, active);
   if (exitBalance === null) return null;
+  const inputToken = source?.inputToken ?? null;
+  // An amount in one token means nothing in another.
+  const form =
+    entered.inputToken === null || entered.inputToken === inputToken
+      ? entered
+      : { ...entered, amount: "", useMax: false };
   const constraints = getYieldAmountConstraints({
     availableAmount: exitBalance.amount,
     pricePerShare: null,
@@ -228,9 +272,10 @@ export const positionExit = ({
             additionalAddresses: wallet.additionalAddresses,
             address: wallet.address,
             amount,
+            inputToken,
             integration,
             receiveToken,
-            stakedOrLiquidBalances: active,
+            stakedOrLiquidBalances: source?.balances ?? active,
             token: exitBalance.token,
             useMaxAmount: form.useMax || constraints.forceMax,
           },
@@ -244,6 +289,9 @@ export const positionExit = ({
     amountValue: amount.toFixed(),
     balance: exitBalance,
     token: exitBalance.token,
+    /** The Exit Sources to choose from, and the one the exit takes. */
+    sources,
+    source,
     canChangeAmount,
     canExit,
     blocker,
@@ -273,7 +321,7 @@ export const positionExit = ({
         value: exitBalance.amountUsd,
         whole: exitBalance.amount,
       }),
-    /** An exit in Shares, restated in the Value Token it redeems to. */
+    /** An exit in Shares or an Exit Source, restated in its Value Token. */
     amountValueToken: exitBalance.value
       ? {
           amount: prorate({
@@ -288,9 +336,14 @@ export const positionExit = ({
     receiveToken,
     /** The exit submission would start, or why not. */
     submission,
-    /** The exit to estimate the network fee of, once its amount is usable. */
+    /**
+     * The exit to estimate the network fee of, once its amount is usable.
+     * A confidential exit has none: an estimate would send its amount plain.
+     */
     simulation:
-      amountValid && submission._tag === "Start"
+      amountValid &&
+      submission._tag === "Start" &&
+      !isConfidentialYield(integration)
         ? submission.prepared.request
         : null,
   } as const;

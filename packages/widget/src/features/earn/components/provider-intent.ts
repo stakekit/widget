@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { isYieldActionArgRequired } from "../../../domain/earn/yield.ts";
+import { YieldId } from "../../../domain/identity/identifiers.ts";
 import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
 import {
   selectValidator,
@@ -11,10 +12,13 @@ import type { validatorSheetOf } from "./earn-reconciliation.ts";
 
 export const ProviderState = Schema.Struct({
   validatorSearch: Schema.String,
+  /** The yield whose matches the validator search last read. */
+  validatorSearchYieldId: Schema.NullOr(YieldId),
   validatorsViewMore: Schema.Boolean,
 });
 export const initialProviders: typeof ProviderState.Type = {
   validatorSearch: "",
+  validatorSearchYieldId: null,
   validatorsViewMore: false,
 };
 export const providerMessages = {

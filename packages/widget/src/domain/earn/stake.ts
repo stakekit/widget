@@ -1,8 +1,6 @@
 import BigNumber from "bignumber.js";
-import { Schema } from "effect";
 
 import { exactDecimal, exactZero } from "../finance/exact.ts";
-import { YieldId } from "../identity/identifiers.ts";
 import { equalTokens, type Token } from "../token/token.ts";
 import { isConfidentialYield } from "./confidential.ts";
 import type { EarnYieldWithProvider } from "./yield-schema.ts";
@@ -82,21 +80,6 @@ export const getEnterAmountConstraint = (
   };
 };
 
-const yieldsWithEnterMinBasedOnPosition = new Map<
-  Token["network"],
-  ReadonlySet<YieldId>
->([
-  [
-    "polkadot",
-    new Set([Schema.decodeSync(YieldId)("polkadot-dot-validator-staking")]),
-  ],
-]);
-
-const isYieldWithEnterMinBasedOnPosition = (yieldDto: EarnYieldWithProvider) =>
-  yieldsWithEnterMinBasedOnPosition
-    .get(yieldDto.mechanics.gasFeeToken.network)
-    ?.has(yieldDto.id) ?? false;
-
 /**
  * The amount argument minimum is the backend's `subsequentMinimum ?? minimum`,
  * so first entries read `entryLimits.minimum` and holders read
@@ -112,19 +95,9 @@ export const getMinStakeAmount = (
     getYieldActionArg(yieldDto, "enter", "amount")?.minimum ??
     exactZero();
 
-  if (!selectedYieldHasActivePosition) {
-    return firstEntryMin;
-  }
-
-  if (entryLimits?.subsequentMinimum != null) {
-    return entryLimits.subsequentMinimum;
-  }
-
-  if (isYieldWithEnterMinBasedOnPosition(yieldDto)) {
-    return exactZero();
-  }
-
-  return firstEntryMin;
+  return selectedYieldHasActivePosition
+    ? (entryLimits?.subsequentMinimum ?? firstEntryMin)
+    : firstEntryMin;
 };
 
 export const getMinUnstakeAmount = (

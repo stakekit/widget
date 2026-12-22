@@ -3,6 +3,7 @@ import { isHex } from "viem";
 
 import type { ConfidentialEncryptPreparation } from "../../../domain/earn/confidential-vault.ts";
 import {
+  getConfidentialChainId,
   planConfidentialEncryption,
   toConfidentialArguments,
 } from "../../../domain/earn/confidential.ts";
@@ -17,7 +18,10 @@ import {
   readWrappedAmount,
 } from "./confidential-contracts.ts";
 import type { ZamaSdkAdapter } from "./sdk.ts";
-import { toEvmAddress, type ZamaError } from "./zama-error.ts";
+import { toEvmAddress, tryZama, type ZamaError } from "./zama-error.ts";
+
+/** What an EIP-7702 delegated account's code starts with. */
+const delegationPrefix = "0xef0100";
 
 const retryableFailure = (error: ZamaError) =>
   new ConfidentialPreparationError({
@@ -44,7 +48,25 @@ export const makeConfidentialPreparation = Effect.fn(
 }) {
   const wallet = yield* WalletService;
 
-  /** A deposit the wallet could never reveal again is not prepared. */
+  const isContractAccount = Effect.fn("ZamaService.isContractAccount")(
+    function* ({ command, yieldDto }: ConfidentialEncryptPreparation) {
+      const chainId = getConfidentialChainId(yieldDto);
+      if (chainId === null) return false;
+      const client = yield* sdk.getPublicClient(chainId);
+      const address = yield* toEvmAddress(command.address, "read-code");
+      const code = yield* tryZama("read-code", () =>
+        client.getCode({ address })
+      );
+      return code !== undefined && !code.startsWith(delegationPrefix);
+    },
+    Effect.mapError(retryableFailure)
+  );
+
+  /**
+   * A deposit the wallet could never reveal again is not prepared: Zama takes
+   * a permit only by the owner's own key, which a contract account has none
+   * of. An EIP-7702 delegated account keeps its key.
+   */
   const requirePermitSigner = Effect.fn("ZamaService.requirePermitSigner")(
     function* (preparation: ConfidentialEncryptPreparation) {
       if (!preparation.requiresPermitSigner) return;
@@ -58,7 +80,7 @@ export const makeConfidentialPreparation = Effect.fn(
             })
         )
       );
-      if (!canSignPermit) {
+      if (!canSignPermit || (yield* isContractAccount(preparation))) {
         return yield* unpreparable(
           "This wallet cannot reveal confidential balances."
         );
@@ -97,6 +119,14 @@ export const makeConfidentialPreparation = Effect.fn(
             conversion: preparation.conversion,
           }).pipe(Effect.mapError(retryableFailure))
         : amount;
+      // Below one unit of the wrapper, the approve, wrap and deposit would
+      // cost gas and move nothing.
+      if (preparation.conversion && value === 0n) {
+        return yield* unpreparable(
+          "Amount is below the smallest confidential amount.",
+          { amount }
+        );
+      }
       const plan = planConfidentialEncryption({
         instant: preparation.instant,
         intent: preparation.intent,

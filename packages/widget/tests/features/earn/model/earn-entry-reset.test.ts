@@ -20,6 +20,7 @@ const owner = {
 
 const settledEntry: EarnEntryState = {
   categoryGrouping: false,
+  sort: "recommended",
   initialized: true,
   seed: null,
   chosen: null,

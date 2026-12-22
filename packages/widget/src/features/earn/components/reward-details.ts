@@ -6,9 +6,7 @@ import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts
 import {
   getYieldOutputAmount,
   getYieldOutputToken,
-  hasYieldBearingOutputToken,
 } from "../../../domain/earn/yield.ts";
-import { equalTokens } from "../../../domain/token/token.ts";
 import {
   Avatar,
   Divider,
@@ -90,16 +88,13 @@ export const rewardDetails = (
     entry.amountEntered &&
     !entry.validation.hasErrors &&
     entry.amount.isGreaterThan(0);
-  // A receipt token is not the principal. Without a conversion rate or
-  // with a different input, name the token but never assume a 1:1 trade.
+  // An amount that can't be computed leaves the token named alone.
   const output =
-    outputToken &&
-    hasAmount &&
-    entry.token &&
-    equalTokens(entry.token, selected.token) &&
-    hasYieldBearingOutputToken(selected) &&
-    !selected.mechanics.fee?.deposit?.isGreaterThan(0)
-      ? getYieldOutputAmount(selected, entry.amount)
+    hasAmount && entry.token
+      ? getYieldOutputAmount(selected, {
+          amount: entry.amount,
+          token: entry.token,
+        })
       : null;
   const outputFigure = output
     ? `≈ ${formatEntryFigure({

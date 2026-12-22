@@ -13,5 +13,9 @@ export const CompactEarnPage = <M>(
   EarnPage(h, {
     key: "earn",
     props: { arrangement: "stacked", category: null },
-    onEmit: { TokensReady: () => onTokensReady },
+    onEmit: {
+      TokensReady: () => onTokensReady,
+      // Only the Dashboard's category tabs ask for one.
+      TookCategory: () => undefined,
+    },
   });

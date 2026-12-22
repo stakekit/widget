@@ -17,12 +17,15 @@ import {
 } from "../../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../../src/domain/wallet/wallet-scope.ts";
 import { getYieldTransactionStepsView } from "../../../../src/features/yield-transaction-flow/model/execution.ts";
+import { TransactionDto } from "../../../../src/generated/api/yield-schema.ts";
 import type { TransactionExecution } from "../../../../src/services/transaction-workflow/transaction-execution.ts";
 import {
   ConfidentialTransactionWorkflowInput,
   makeDirectTransactionLedger,
   makeYieldTransactionWorkflowInput,
 } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import translationEN from "../../../../src/services/translation/English/translations.json" with { type: "json" };
+import translationFR from "../../../../src/services/translation/French/translations.json" with { type: "json" };
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
@@ -134,6 +137,17 @@ const recorded = new Map([
     },
   ],
 ]);
+
+describe("Transaction type labels", () => {
+  it.each([
+    ["English", translationEN],
+    ["French", translationFR],
+  ])("name every type the API sends in %s", (_language, translations) => {
+    expect(Object.keys(translations.steps.tx_type)).toEqual(
+      expect.arrayContaining([...TransactionDto.fields.type.literals])
+    );
+  });
+});
 
 describe("Yield Steps view", () => {
   it("lists the reset, approval, wrap and an idle deposit as soon as Steps opens", () => {

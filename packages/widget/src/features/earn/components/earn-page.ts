@@ -117,6 +117,7 @@ import { EarnPageMessage as Msg, Sheet } from "./earn-message.ts";
 import { EarnPaneDetails } from "./earn-pane-details.ts";
 import type { EarnQueryResults } from "./earn-reads.ts";
 import {
+  answeredSearchYieldId,
   entryState,
   ownerArgs,
   resolve,
@@ -154,8 +155,10 @@ const EarnPageModel = Schema.Struct({
   tokensReady: Schema.Boolean,
   ...ProviderState.fields,
   tronOpen: Schema.Boolean,
-  /** Where revealing a confidential entry token's balance stands. */
+  /** Where revealing `revealKey`'s confidential balance stands. */
   reveal: EntryBalanceReveal,
+  /** The owner and token of the last reveal asked for. */
+  revealKey: Schema.NullOr(Schema.String),
 });
 type EarnPageModel = typeof EarnPageModel.Type;
 
@@ -163,6 +166,8 @@ type EarnPageModel = typeof EarnPageModel.Type;
 export const EarnPageEvents = UiSchema.TaggedEnum({
   /** The Earn token catalog settled: the other tabs may warm. */
   TokensReady: {},
+  /** The `category` asked for is the user's choice now, and asked for no more. */
+  TookCategory: { category: YieldCategorySchema },
 });
 
 /** Where submitting the entry goes: its Review, with the intake. */
@@ -248,6 +253,11 @@ const offers = campaignOffers((current: Current) => ({
   now: current.model.now,
 }));
 
+/** Tells one confidential balance from another: its owner's, of its token. */
+const revealKeyOf = (
+  target: ReturnType<typeof entryProjection>["form"]["revealTarget"]
+) => target && compositeKey([target.owner, tokenString(target.token)]);
+
 const providerOptionsOf = perContext((current) =>
   providerOptions(
     resolve(current).selection.yield,
@@ -271,7 +281,7 @@ export const EarnPageNoDeps = Html.component({
   name: "EarnPage",
   props: Schema.Struct({
     arrangement: Schema.Literals(["stacked", "split"]),
-    /** A Yield Category the user chose to open Earn on, selected on mount. */
+    /** A Yield Category the user asks for, until the page takes it. */
     category: Schema.NullOr(YieldCategorySchema),
     /** The submitted selection through the flow; a reload can lack the intake. */
     review: Schema.optional(
@@ -331,6 +341,7 @@ export const EarnPageNoDeps = Html.component({
     ...initialProviders,
     tronOpen: false,
     reveal: "idle",
+    revealKey: null,
   }),
   update: ($, message) => {
     const current = $ as Current;
@@ -351,7 +362,11 @@ export const EarnPageNoDeps = Html.component({
       case "Settled": {
         const previous = settle(current);
         const ready = $.model.tokensReady || tokensReady(current);
-        const settled = $.evolve({ previous, tokensReady: ready });
+        const settled = $.evolve({
+          previous,
+          tokensReady: ready,
+          validatorSearchYieldId: answeredSearchYieldId(current),
+        });
         const reported =
           ready === $.model.tokensReady
             ? settled
@@ -392,8 +407,7 @@ export const EarnPageNoDeps = Html.component({
         return event === null ? opened : opened.run(trackEvent(event));
       }
       case "ClosedSheet": {
-        // The validator search stays for the next time the sheet opens, as the
-        // old widget's page-wide search did; "view all" is forgotten.
+        // The sheet clears its own search as it closes.
         const closed = $.evolve({
           sheet: null,
           sortOpen: false,
@@ -475,8 +489,12 @@ export const EarnPageNoDeps = Html.component({
       case "SearchedToken":
       case "SearchedYield":
       case "ChangedSortOpen":
-      case "ChangedSort":
         return $.evolve(changeCatalog(message));
+      case "ChangedSort":
+        return $.evolve({ sortOpen: false }).send(
+          EarnEntryKey,
+          changedEarnEntry({ ...shownEntryState(current), sort: message.sort })
+        );
       case "SelectedToken": {
         const option = resolve(current).resources.tokenOptions.items.find(
           (item) => tokenString(item.token) === message.id
@@ -550,13 +568,17 @@ export const EarnPageNoDeps = Html.component({
       }
       case "PressedRevealBalance":
       case "PressedHideBalance": {
+        const { revealTarget } = entryProjection(current).form;
         const change = EntryAmountPanel.changeBalance(
-          entryProjection(current).form.revealTarget,
+          revealTarget,
           message._tag === "PressedHideBalance",
           (reveal) => Msg.EndedReveal({ reveal })
         );
         return change
-          ? $.evolve({ reveal: change.reveal }).run(change.command)
+          ? $.evolve({
+              reveal: change.reveal,
+              revealKey: revealKeyOf(revealTarget),
+            }).run(change.command)
           : $.model;
       }
       case "EndedReveal":
@@ -573,7 +595,7 @@ export const EarnPageNoDeps = Html.component({
         const { category } = message;
         return changeEntry((entry, shown) =>
           selectCategory(entry, shown, category)
-        );
+        ).emit(EarnPageEvents.TookCategory({ category }));
       }
     }
   },
@@ -634,6 +656,7 @@ export const EarnPageNoDeps = Html.component({
     const campaignsByYield = campaignsByYieldOf(current);
     const campaignOf = (yieldId: YieldId) =>
       yieldCampaignView(campaignsByYield, yieldId, model.now);
+    const { owner, chosen, sort } = shownEntryState(current);
     const {
       tokenSelection,
       yieldSelection,
@@ -647,6 +670,7 @@ export const EarnPageNoDeps = Html.component({
       entry.token,
       h.reads.instance,
       campaignsByYield,
+      sort,
       model
     );
     const { providerSummary, validatorSection, detailsProviders } =
@@ -657,7 +681,6 @@ export const EarnPageNoDeps = Html.component({
         optionsOf: () => providerOptionsOf(current),
         choices: () => validatorSheetOf(current),
       });
-    const { owner, chosen } = shownEntryState(current);
     /**
      * The form waits as one region until its amount, yield and action can
      * all show, so the first load never draws one skeleton after another.
@@ -770,7 +793,7 @@ export const EarnPageNoDeps = Html.component({
         labelPlacement: earnPresentation.zerion ? "inside" : "above",
         // The yield type names the amount; while a yield resolves a
         // placeholder holds the title.
-        labelPending: entry.selectedStake === null,
+        labelPending: entry.selectedStake === null && yieldSelection.isLoading,
         label: entry.selectedStake
           ? getYieldTypeLabels(entry.selectedStake, t).title
           : t("shared.amount"),
@@ -779,7 +802,10 @@ export const EarnPageNoDeps = Html.component({
         fiatValue: entry.priceUsd ? formatUsd(entry.priceUsd, locale) : "",
         entry,
         translator,
-        reveal: model.reveal,
+        reveal:
+          model.revealKey === revealKeyOf(entry.revealTarget)
+            ? model.reveal
+            : "idle",
         expanded: model.balanceExpanded,
         fillFromBalance: earnPresentation.zerion,
         warnBeforeTyping: true,

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import { AsyncResult } from "effect/reactivity";
 
+import { addressOnlyValidator } from "../../../../src/domain/earn/validator.ts";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import { Prices } from "../../../../src/domain/finance/prices.ts";
+import { ValidatorAddress } from "../../../../src/domain/identity/identifiers.ts";
 import { yieldKycGate } from "../../../../src/features/kyc/model/kyc-gate.ts";
 import {
   reviewReadiness,
@@ -17,8 +19,10 @@ import {
   address,
   claimFlow,
   enterFlow,
+  enterIntake,
   exitFlow,
   previewedAction,
+  receiptStake,
   stake,
   vault,
   vaultAction,
@@ -53,6 +57,7 @@ const input = (overrides: Partial<ReviewInput> = {}): ReviewInput => ({
   flow: enterFlow(),
   yieldDto: stake,
   validators: [],
+  redelegatesTo: [],
   provider: null,
   preview: { _tag: "Loaded", action: previewedAction() },
   conversion: null,
@@ -315,6 +320,76 @@ describe("Yield review header", () => {
 
     expect(view.amount).toBe(`1.5 ${stake.token.symbol}`);
     expect(view.token).toEqual(stake.token);
+  });
+});
+
+describe("What an entry's Review says it receives", () => {
+  const received = (overrides: Partial<ReviewInput>) =>
+    reviewView(input({ flow: enterFlow("6"), ...overrides })).facts.find(
+      ({ testId }) => testId === "review-receive"
+    )?.value;
+  const priced = receiptStake(1.2);
+  const cbEthEntry = {
+    _tag: "Enter",
+    intake: {
+      ...enterIntake("6"),
+      selectedToken: {
+        ...stake.token,
+        address: vault.token.address!,
+        symbol: "cbETH",
+      },
+    },
+  } as const;
+
+  it("divides the amount by the price of a share, one for a 1:1 receipt", () => {
+    expect(received({ yieldDto: priced })).toBe("5 sETH");
+    expect(received({ yieldDto: receiptStake(1) })).toBe("6 sETH");
+  });
+
+  it.each<[string, Partial<ReviewInput>]>([
+    ["the API prices no share", { yieldDto: receiptStake() }],
+    ["another token is entered", { yieldDto: priced, flow: cbEthEntry }],
+    [
+      "the price is of another share",
+      { yieldDto: { ...priced, outputToken: vault.token } },
+    ],
+    [
+      "a fee is taken from the deposit",
+      {
+        yieldDto: {
+          ...priced,
+          mechanics: withFees({ deposit: exactDecimal("0.5") }).mechanics,
+        },
+      },
+    ],
+  ])("names no amount when %s", (_, overrides) => {
+    expect(received(overrides)).toBeUndefined();
+  });
+});
+
+describe("Who runs the reviewed action", () => {
+  it("is named by address without a name, never as the yield's provider", () => {
+    const view = reviewView(
+      input({
+        validators: [
+          addressOnlyValidator(ValidatorAddress.make("5Hotkey-long-address")),
+        ],
+      })
+    );
+
+    expect(view.attribution?.name).toBe("5Hot…ress");
+    expect(view.destination).toMatch(/5Hot…ress/);
+  });
+
+  it("is awaited with what the entry earns, by Confirm too", () => {
+    const view = reviewView(input({ validators: null }));
+
+    expect(view.attribution).toBeNull();
+    expect(view.destination).toBeUndefined();
+    expect(
+      view.facts.filter(({ loading }) => loading).map(({ label }) => label)
+    ).toEqual(["Estimated yearly rewards", "Estimated monthly rewards"]);
+    expect(view.cta).toMatchObject({ disabled: true, loading: true });
   });
 });
 

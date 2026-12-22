@@ -10,6 +10,7 @@ import {
   confidentialYieldFixture,
   yieldApiActionFixture,
   yieldApiTransactionFixture,
+  yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
 } from "../../fixtures/index.ts";
 
@@ -22,6 +23,26 @@ export const owner = new WalletScopeKey({ address, network: "ethereum" });
 
 /** The default Ethereum staking yield, paying gas in ETH. */
 export const stake = yieldApiYieldFixture();
+
+/** `stake` paying its deposits out in sETH, its share priced at `price` ETH. */
+export const receiptStake = (price?: number) => {
+  const { token } = yieldApiYieldDtoFixture();
+  const shareToken = {
+    ...token,
+    address: "0x00000000000000000000000000000000000000e1",
+    symbol: "sETH",
+  };
+  return yieldApiYieldFixture({
+    outputToken: shareToken,
+    ...(price === undefined
+      ? {}
+      : {
+          state: {
+            pricePerShareState: { price, quoteToken: token, shareToken },
+          },
+        }),
+  });
+};
 
 /** An entry of `amount` ETH into `stake`, as Earn submits it. */
 export const enterIntake = (amount = "1"): EnterReviewIntake =>
@@ -48,6 +69,7 @@ export const exitFlow = (
     request: { address, yieldId: stake.id, arguments: { amount } },
     unstakeToken: stake.token,
     receiveToken: null,
+    validatorAddresses: [],
     network: "ethereum",
   }),
 });
@@ -148,6 +170,7 @@ export const vaultExitFlow = (outputToken?: string): YieldFlowIntake => ({
     },
     unstakeToken: vault.token,
     receiveToken: null,
+    validatorAddresses: [],
     network: "ethereum",
   }),
 });

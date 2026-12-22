@@ -6,6 +6,7 @@ import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
 import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
 import { getPendingActionReturn } from "../../../domain/earn/denomination.ts";
 import type { EligibleValidator } from "../../../domain/earn/validator-policy.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
@@ -279,6 +280,7 @@ export const validatorSelectionView = (
       loadingMore: boolean;
       failed: object | null;
       items: ReadonlyArray<EligibleValidator>;
+      kept: ReadonlyArray<EarnValidator>;
     }>;
     controls: Pick<
       typeof PendingControls.Type,
@@ -301,6 +303,7 @@ export const validatorSelectionView = (
     hasMore: listed.hasMore,
     loadingMore: listed.loadingMore,
     validators: listed.items,
+    kept: listed.kept,
     selectedStake: integration,
     multiSelect: selection.multiSelect,
     confirm: selection.multiSelect

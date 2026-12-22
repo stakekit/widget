@@ -1,6 +1,8 @@
 import { Schema } from "effect";
 
 import { PendingActionStateKey } from "../../../domain/action/action-command.ts";
+import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
+import type { WalletShare } from "../../wallet/index.ts";
 import {
   positionPendingActions,
   type PositionPendingAction,
@@ -49,23 +51,27 @@ export const initialPending = {
   starting: false,
 } as const;
 
+/** The Pending Actions the position offers and the wallet can sign. */
 export const offersFor = (
   position: Pick<
     PositionActionFacts,
     "integration" | "balancesByType" | "prices" | "pricesStatus"
   >,
-  amounts: typeof PositionForms.Type.pendingAmounts
+  amounts: typeof PositionForms.Type.pendingAmounts,
+  { connection }: WalletShare
 ): ReadonlyArray<PositionPendingAction> => {
   const { integration, balancesByType, prices, pricesStatus } = position;
-  return integration === null || balancesByType === null
-    ? []
-    : positionPendingActions({
-        amounts,
-        balancesByType,
-        integration,
-        prices,
-        pricesStatus,
-      });
+  if (integration === null || balancesByType === null) return [];
+  const support = yieldActionSupport(connection);
+  return positionPendingActions({
+    amounts,
+    balancesByType,
+    integration,
+    prices,
+    pricesStatus,
+  }).filter(({ pendingAction }) =>
+    support.pendingAction(integration, pendingAction.type)
+  );
 };
 
 /** A reopened offer restores only validators its current rules still allow. */

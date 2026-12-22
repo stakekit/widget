@@ -12,6 +12,7 @@ import { Command, Component, Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { Decimal } from "../../../domain/finance/scalars.ts";
 import { CampaignId } from "../../../domain/identity/identifiers.ts";
 import {
   CampaignPayouts,
@@ -101,6 +102,8 @@ const CampaignRewardsSectionNoDeps = Html.component({
       Schema.toType(EarnYieldWithProvider)
     ),
     owner: WalletScopeOwnerArgs,
+    /** What the wallet holds in the yield now, as its campaign would count it. */
+    liveBalance: Decimal,
   }),
   model: Schema.Struct({
     now: Schema.NullOr(Schema.DateTimeUtc),
@@ -224,6 +227,7 @@ const CampaignRewardsSectionNoDeps = Html.component({
       const view: ReadyCampaignRewardsView = {
         _tag: "Ready",
         ...rewarded,
+        liveBalance: h.props.liveBalance,
         // The latest reload failed; the rewards are the last that loaded.
         stale: AsyncResult.isFailure(rewards),
         timeZone: DateTime.zoneMakeLocal(),

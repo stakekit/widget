@@ -75,7 +75,6 @@ const translate = (key: string, options?: Record<string, unknown>): string => {
     "earn_details.asset": `Asset (${text(options?.symbol)})`,
     "earn_details.auto_compound": "Auto-compound",
     "earn_details.cooldown": "Redemption time",
-    "earn_details.cooldown_days": `${text(options?.count)} days`,
     "earn_details.daily_batch": `Daily batch · ${text(options?.time)} ${text(options?.timezone)}`,
     "earn_details.warmup": "Warmup",
     "earn_details.min_stake": "Min stake",

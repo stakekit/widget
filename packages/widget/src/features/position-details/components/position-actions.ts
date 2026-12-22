@@ -22,6 +22,7 @@ import { YieldId } from "../../../domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
+import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import { opaque } from "../../../shared/effect/held-schema.ts";
 import { Stack, Tabs, Text } from "../../../ui/index.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
@@ -81,6 +82,7 @@ import {
   initialEnter,
   enterOf,
   enterQueries,
+  enterSupport,
   RetryTokenBalances,
   selectEnterToken,
   type EntryQueries,
@@ -155,8 +157,29 @@ type Current = Readonly<{
     Readonly<{ kycStatus?: KycStatusResult; exitFee?: ExitFee }>;
 }>;
 
-const offersOf = ({ props, model }: Current) =>
-  offersFor(props.position, model.pendingAmounts);
+const offersOf = ({ props, model, reads }: Current) =>
+  offersFor(props.position, model.pendingAmounts, reads.wallet);
+
+/** Whether the wallet can't sign something the position would offer. */
+const isLimitedByWallet = (
+  { position }: Props,
+  wallet: WalletShare
+): boolean => {
+  const { balances, integration } = position;
+  if (integration === null) return false;
+  const support = yieldActionSupport(wallet.connection);
+  return (
+    enterSupport(position, wallet) === "WalletUnsupported" ||
+    (integration.status.exit &&
+      !support.exit(integration) &&
+      balances.some(({ type }) => type === "active")) ||
+    balances.some(({ pendingActions }) =>
+      pendingActions.some(
+        ({ type }) => !support.pendingAction(integration, type)
+      )
+    )
+  );
+};
 
 /** The selection showing: the user's, else a deep-linked one. */
 const selectionOf = (
@@ -170,6 +193,10 @@ const selectionOf = (
     : deepLinkedValidatorSelection(offers ?? offersOf(current), type);
 };
 
+/** The Exit Source the exit form shows, which an amount entered is in. */
+const shownExitSource = (current: Current) =>
+  exitOf(current)?.source?.inputToken ?? null;
+
 const picker = positionValidatorPicker(
   (current: Current) => {
     const { integration } = current.props.position;
@@ -182,6 +209,7 @@ const picker = positionValidatorPicker(
           validatorsConfig:
             current.reads.instance.configuration.validatorsConfig,
           excluded: selection.excluded,
+          kept: [...selection.stakedWith, ...selection.chosen],
         }
       : null;
   },
@@ -299,7 +327,6 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     const tracked = $.run(track);
     if (integration === null) return tracked;
     const decision = pendingActionDecision({
-      amounts: $.model.pendingAmounts,
       integration,
       offer,
       validators: selection?.chosen.map(({ address }) => address) ?? null,
@@ -373,14 +400,43 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       return $.send(PageIntentKey, message);
     case "ChangedExitAmount":
       return changeForm({
-        exit: { ...$.model.exit, amount: message.value, useMax: false },
+        exit: {
+          ...$.model.exit,
+          amount: message.value,
+          useMax: false,
+          inputToken: shownExitSource(current),
+        },
       });
     case "PressedExitMax":
-      return changeForm({ exit: { ...$.model.exit, useMax: true } }).run(
+      return changeForm({
+        exit: {
+          ...$.model.exit,
+          useMax: true,
+          inputToken: shownExitSource(current),
+        },
+      }).run(
         trackEvent("Position details page max clicked", {
           yieldId: $.props.integrationId,
         })
       );
+    case "ToggledExitBalancePrecision":
+      return $.evolve({ exitBalanceExpanded: !$.model.exitBalanceExpanded });
+    case "OpenedExitSources":
+      return $.evolve({ exitSourcesOpen: true });
+    case "ClosedExitSources":
+      return $.evolve({ exitSourcesOpen: false });
+    case "SelectedExitSource":
+      return message.inputToken === shownExitSource(current)
+        ? $.evolve({ exitSourcesOpen: false })
+        : changeForm({
+            exit: {
+              ...$.model.exit,
+              // An amount in one token means nothing in another.
+              amount: "",
+              useMax: false,
+              inputToken: message.inputToken,
+            },
+          }).evolve({ exitSourcesOpen: false });
     case "PressedExit": {
       const exit = exitOf(current);
       const wallet = connectedWallet(current.reads.wallet);
@@ -392,6 +448,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         return $.evolve({ exit: { ...$.model.exit, submitted: true } });
       }
       const intake = exitReviewIntake({
+        balances: $.props.position.balancesByType?.get("active") ?? [],
         network: wallet.network,
         receiveToken: exit.receiveToken,
         request: exit.submission.prepared.request,
@@ -521,9 +578,10 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       const selection = selectionOf(current);
       // A start under way: Review replaces the page next.
       if (selection === null || $.model.starting) return $.model;
-      const validator = picker
-        .resolve(current)
-        .items.find((candidate) => candidate.key === message.key);
+      const { items, kept } = picker.resolve(current);
+      const validator = [...kept, ...items].find(
+        (candidate) => candidate.key === message.key
+      );
       const offer = offersOf(current).find(
         (candidate) => candidate.id === selection.offerId
       );
@@ -596,14 +654,20 @@ const positionActionsView = (h: H, current: Current) => {
   const gate = positionKyc.resolve(current);
   const exit = exitOf(current, gate);
   const actions = resolvePositionDetailsAmountActions({
-    canEnter: integration.status.enter,
-    canExit:
-      integration.status.exit &&
-      (exit !== null || position.revealState === "hidden"),
+    canEnter: enterSupport(position, current.reads.wallet) === "Open",
+    canExit: integration.status.exit && exit !== null,
   });
+  const walletLimit =
+    isLimitedByWallet(current.props, current.reads.wallet) &&
+    Text(h, { variant: "caption", tone: "muted", icon: "InfoIcon" }).children(
+      t("position_details.wallet_limited", {
+        wallet: current.reads.wallet.connection.connector?.name,
+      })
+    );
   if (actions.length === 0 && offers.length === 0) {
-    return Text(h, { tone: "muted" }).children(
-      t("position_details.no_actions")
+    return (
+      walletLimit ||
+      Text(h, { tone: "muted" }).children(t("position_details.no_actions"))
     );
   }
   const action =
@@ -663,6 +727,7 @@ const positionActionsView = (h: H, current: Current) => {
       translator,
       shrink: !configuration.disableResizingInputFontSize,
     }),
+    walletLimit,
     offers.length > 0 && actions.length > 0
       ? Stack(h, { gap: 8, grow: true }).children(
           Text(h, { variant: "label", tone: "muted" }).children(

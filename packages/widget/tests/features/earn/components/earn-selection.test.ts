@@ -1726,6 +1726,50 @@ describe("Earn selection", () => {
       });
     });
 
+    describe("when an earlier category lists other yields", () => {
+      const ethLending = yieldApiYieldFixture({ id: "ethereum-eth-lending" });
+      const opened = (earn: EarnResolver, defi: ReadonlyArray<EarnYield>) =>
+        earn.resolve({
+          categoryCatalogs: { ...catalogs, defi: catalogOf(defi) },
+          yields: [firstYield, secondYield, rwaYield, ethLending],
+        }).view.selection;
+
+      it.each([
+        { preference: firstYield.id, category: "stake" },
+        // Any yield of the token will do.
+        { preference: "*", category: "defi" },
+      ] as const)(
+        "opens $category for the host's preference of $preference",
+        ({ preference, category }) => {
+          const earn = earnReads({
+            host: {
+              layout: "dashboard",
+              yieldCategoryOrder: ["defi", "stake", "rwa"],
+              preferredTokenYieldsPerNetwork: {
+                ethereum: { [hostTokenKey(eth)]: preference },
+              },
+            },
+          });
+          const selection = opened(earn, [ethLending]);
+
+          expect(selection.category).toBe(category);
+          expect(selection.yield?.id).toBe(
+            category === "stake" ? firstYield.id : ethLending.id
+          );
+        }
+      );
+
+      it("opens the category that lists the linked token", () => {
+        const selection = opened(
+          grouped(deepLink(`token=${hostTokenKey(eth)}`)),
+          [secondYield]
+        );
+
+        expect(selection.category).toBe("stake");
+        expect(selection.token?.token.symbol).toBe("ETH");
+      });
+    });
+
     it("skips a failed DeFi catalog for Stake while RWA loads", () => {
       expect(
         categoryView(grouped(), { defi: offline, stake: catalogs.stake })

@@ -43,13 +43,11 @@ import { EarnPageMessage as Msg, type Sheet } from "./earn-message.ts";
 export const CatalogState = Schema.Struct({
   tokenSearch: Schema.String,
   yieldSearch: Schema.String,
-  sort: Schema.Literals(yieldSorts),
   sortOpen: Schema.Boolean,
 });
 export const initialCatalog: typeof CatalogState.Type = {
   tokenSearch: "",
   yieldSearch: "",
-  sort: "recommended",
   sortOpen: false,
 };
 
@@ -57,11 +55,7 @@ export const changeCatalog = (
   message: Extract<
     typeof Msg.Type,
     {
-      readonly _tag:
-        | "SearchedToken"
-        | "SearchedYield"
-        | "ChangedSortOpen"
-        | "ChangedSort";
+      readonly _tag: "SearchedToken" | "SearchedYield" | "ChangedSortOpen";
     }
   >
 ) => {
@@ -72,8 +66,6 @@ export const changeCatalog = (
       return { yieldSearch: message.value };
     case "ChangedSortOpen":
       return { sortOpen: message.open };
-    case "ChangedSort":
-      return { sort: message.sort, sortOpen: false };
   }
 };
 /**
@@ -329,6 +321,7 @@ const yieldSheetView = (
       action: Select(h, {
         key: "yield-sort",
         label: t("details.yield_sort.label"),
+        closeLabel: t("shared.close"),
         iconTrigger: {
           icon: "SortIcon",
           marked: sort !== "recommended",
@@ -342,6 +335,7 @@ const yieldSheetView = (
         onOpenChange: (open) => Msg.ChangedSortOpen({ open }),
         onValueChange: (sort) => Msg.ChangedSort({ sort }),
       }),
+      order: sort,
     },
     empty: { title: t("details.opportunities_no_results") },
     ...list,
@@ -361,6 +355,7 @@ export const catalogPickers = (
     translator,
   }: Pick<WidgetInstanceShare, "configuration" | "translator">,
   campaignsByYield: ReturnType<typeof loadedCampaignsByYield>,
+  sort: YieldSort,
   model: typeof CatalogState.Type &
     Readonly<{
       sheet: typeof Sheet.Type | null;
@@ -377,7 +372,7 @@ export const catalogPickers = (
     campaignYieldIds,
     categoryGrouping: configuration.earnCategoryGrouping,
     search: model.yieldSearch,
-    sort: model.sort,
+    sort,
     view,
   });
   /** The entry token beside the amount: it opens the token sheet. */
@@ -427,11 +422,11 @@ export const catalogPickers = (
       "yield-sheet",
       model.sheet === "yield",
       model.yieldSearch,
-      model.sort,
+      sort,
       model.sortOpen,
       yieldSheetOptions(
         yieldSelection.filtered,
-        model.sort,
+        sort,
         campaignsByYield,
         model.now,
         configuration,

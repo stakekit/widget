@@ -42,6 +42,26 @@ const factOf = (yieldDto: EarnYieldWithProvider, id: string) =>
   getYieldFacts({ locale: "en", t, yieldDto }).find((fact) => fact.id === id);
 
 describe("getYieldFacts", () => {
+  it.each([
+    ["en", "Week"],
+    ["fr", "Semaine"],
+  ] as const)("names the reward schedule in %s", (language, value) => {
+    const yieldDto = makeYield({
+      mechanics: {
+        ...yieldApiYieldFixture().mechanics,
+        rewardSchedule: "week",
+      },
+    });
+
+    expect(
+      getYieldFacts({
+        locale: language,
+        t: standaloneTranslator(language).t,
+        yieldDto,
+      }).find(({ id }) => id === "reward-schedule")?.value
+    ).toBe(value);
+  });
+
   it("lists price per share when yield state provides it", () => {
     const yieldDto = makeYield({
       state: {
@@ -260,6 +280,30 @@ describe("getYieldFacts", () => {
     expect(
       factOf({ ...timed, status: { ...timed.status, exit: false } }, "cooldown")
     ).toBeUndefined();
+  });
+
+  it.each([
+    [1_234_567, "15 days"],
+    [48 * 3600, "2 days"],
+    [48 * 3600 - 1, "48 hours"],
+    [25 * 3600, "25 hours"],
+    [3601, "2 hours"],
+    [3600, "1 hour"],
+    [3599, "60 minutes"],
+    [30, "1 minute"],
+  ])("reads a wait of %i seconds as %s, never understated", (seconds, wait) => {
+    const { mechanics } = yieldApiYieldFixture();
+    const yieldDto = makeYield({
+      mechanics: {
+        ...mechanics,
+        cooldownPeriod: { seconds },
+        lockupPeriod: { seconds },
+        warmupPeriod: { seconds },
+      },
+    });
+    for (const id of ["cooldown", "lockup", "warmup"]) {
+      expect(factOf(yieldDto, id)?.value).toBe(wait);
+    }
   });
 
   it("states no static cooldown or warmup for a confidential vault", () => {

@@ -145,7 +145,11 @@ export const getSharesExitBalance = (
       (balance) =>
         !balance.shareToken ||
         !sameTokenContract(balance.shareToken, shareToken) ||
-        !sameTokenContract(balance.token, first.token)
+        // A native Value Token has no contract to compare.
+        !(
+          equalTokens(balance.token, first.token) ||
+          sameTokenContract(balance.token, first.token)
+        )
     )
   ) {
     return null;

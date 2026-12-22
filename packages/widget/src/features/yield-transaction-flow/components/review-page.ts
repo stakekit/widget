@@ -32,6 +32,7 @@ import type { Prices } from "../../../domain/finance/prices.ts";
 import { ProviderId } from "../../../domain/identity/identifiers.ts";
 import { equalTokens, type Token } from "../../../domain/token/token.ts";
 import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
+import { resolveActionValidators } from "../../../domain/yield-flow/action-validators.ts";
 import {
   earnTokenCatalog,
   EarnTokenCatalog,
@@ -95,7 +96,7 @@ import {
   confidentialPreparationOf,
   conversionGasOf,
   executablePreview,
-  intakeValidatorAddresses,
+  intakeValidators,
   optionProvider,
   pendingReviewView,
   type PreviewFailure,
@@ -452,7 +453,7 @@ const trackedPages = {
 
 /**
  * What Review read about the action it hands off, which Steps and Complete
- * show again: the loaded validators, the entry's provider option, the
+ * show again: the validators that run it, the entry's provider option, the
  * prices and the yield's campaign now.
  */
 const executionSubjectOf = ({
@@ -506,17 +507,42 @@ type Prepared = Pick<ReviewState, "preview" | "conversion">;
 const isConfirming = ({ _tag }: ReviewState["confirmation"]) =>
   _tag === "Checking" || _tag === "Preparing";
 
-const loadedValidators = ({ queries }: ReviewReads) =>
-  (queries.validators ?? []).flatMap(({ result }) =>
+/** The validators a Redelegation moves to; none for any other action. */
+const redelegationTargets = (flow: YieldFlowIntake) =>
+  flow._tag === "Manage" ? flow.intake.redelegatesTo : [];
+
+/**
+ * The validators that run the action, and those a Redelegation moves to.
+ * Who runs it is unknown until they are first read; a failed read leaves them
+ * known by address.
+ */
+const reviewValidators = ({ props: { flow }, queries }: ReviewReads) => {
+  const results = queries.validators ?? [];
+  if (results.some(({ result }) => AsyncResult.isInitial(result)))
+    return { validators: null, redelegatesTo: [] };
+  const listed = results.flatMap(({ result }) =>
     Option.getOrElse(AsyncResult.value(result), () => [])
   );
+  return {
+    validators: resolveActionValidators(intakeValidators(flow), listed),
+    redelegatesTo: resolveActionValidators(
+      { addresses: redelegationTargets(flow) },
+      listed
+    ),
+  };
+};
 
 /** What a Review shows whether or not its yield has loaded. */
-const commonInput = ({ props: { flow }, reads, queries }: ReviewReads) => {
+const commonInput = (current: ReviewReads) => {
+  const {
+    props: { flow },
+    reads,
+    queries,
+  } = current;
   const { configuration, translator } = reads.instance;
   return {
     flow,
-    validators: loadedValidators({ props: { flow }, reads, queries }),
+    ...reviewValidators(current),
     provider: optionProvider(
       flow._tag === "Enter" ? flow.intake.selectedProviderOption : null,
       Option.getOrNull(
@@ -629,7 +655,10 @@ export const ReviewPage = Html.component({
     validators: {
       queryMany: ValidatorsAtAddresses,
       args: ({ props }) => {
-        const addresses = intakeValidatorAddresses(props.flow);
+        const addresses = [
+          ...intakeValidators(props.flow).addresses,
+          ...redelegationTargets(props.flow),
+        ];
         return addresses.length === 0
           ? []
           : validatorsAtAddressesArgs({
@@ -714,13 +743,15 @@ export const ReviewPage = Html.component({
       const reviewed = shownYield($, $.model.now);
       if (gate === null || reviewed === null) return null;
       const preparation = confidentialPreparationOf($.props.flow, reviewed);
+      const { validators } = reviewValidators($);
       const { decision } = reviewReadiness({
+        validators,
         kyc: gate,
         preview: shown.preview,
         conversion: reviewConversion(preparation, shown.conversion),
         ...gasCheck($.queries.gasBalances),
       });
-      return { decision, preparation, yieldDto: reviewed };
+      return { decision, preparation, validators, yieldDto: reviewed };
     };
     /** Hands the confirmed preview to the flow, if it can still be. */
     const handOff = (shown: Prepared) => {
@@ -730,7 +761,8 @@ export const ReviewPage = Html.component({
         confirmation: { _tag: "Idle" },
       });
       const ready = readiness(shown);
-      if (ready?.decision._tag !== "HandOff") return next;
+      if (ready?.decision._tag !== "HandOff" || ready.validators === null)
+        return next;
       const { flow } = $.props;
       const confirmed = next.emit(
         ReviewEvents.Confirmed({
@@ -744,7 +776,7 @@ export const ReviewPage = Html.component({
             providers: Option.getOrNull(
               AsyncResult.value($.queries.providers ?? AsyncResult.initial())
             ),
-            validators: loadedValidators($),
+            validators: ready.validators,
             prices: Option.getOrNull(
               AsyncResult.value($.queries.prices ?? AsyncResult.initial())
             ),
@@ -753,7 +785,11 @@ export const ReviewPage = Html.component({
           }),
         })
       );
-      const amount = flow.intake.request.arguments?.amount;
+      // A confidential exit's amount stays between the wallet and its vault.
+      const amount =
+        ready.preparation === null
+          ? flow.intake.request.arguments?.amount
+          : undefined;
       return flow._tag === "Exit"
         ? confirmed.run(
             trackEvent("Unstake clicked", {
@@ -952,7 +988,6 @@ export const ReviewPage = Html.component({
     const opportunity = h.queries.opportunity ?? AsyncResult.initial();
     const yieldDto = shownYield(h, model.now);
     const checked = checkedReviewView(h, model);
-    const pending = checked === null;
     const pendingView = () => {
       const common = commonInput(h);
       const providers = Option.getOrNull(
@@ -974,33 +1009,31 @@ export const ReviewPage = Html.component({
       model.confirmation._tag === "Preparing"
         ? { text: t("review.preparing_preview"), tone: "muted" }
         : view.status;
-    const notice = () => {
+    const statusNotice = () => {
       if (view.gasWarning)
         return Notice(h, { tone: "warning", body: t("review.gas_warning") });
       if (!status) return null;
-      const region = Stack(h).attr("role", "status");
       if (status.tone === "muted") {
-        return region.children(
-          Text(h, { tone: "muted", align: "center" }).children(status.text)
+        return Text(h, { tone: "muted", align: "center" }).children(
+          status.text
         );
       }
-      return region.children(
-        Notice(h, {
-          tone: status.tone,
-          body: status.text,
-          actions: status.retry
-            ? [
-                Button(h, {
-                  size: "sm",
-                  variant: "secondary",
-                  label: t("shared.retry"),
-                  onPress: ReviewMessage.PressedRetry({ target: status.retry }),
-                }),
-              ]
-            : [],
-        })
-      );
+      return Notice(h, {
+        tone: status.tone,
+        body: status.text,
+        actions: status.retry
+          ? [
+              Button(h, {
+                size: "sm",
+                variant: "secondary",
+                label: t("shared.retry"),
+                onPress: ReviewMessage.PressedRetry({ target: status.retry }),
+              }),
+            ]
+          : [],
+      });
     };
+    const notice = statusNotice();
     return PageContainer(h, { testId: "yield-review" }).children(
       Stack(h, { gap: 24 }).children(
         ReviewSummary(h, {
@@ -1009,7 +1042,7 @@ export const ReviewPage = Html.component({
           amount: view.amount,
           amountFiat: view.amountFiat ?? undefined,
           destination: view.destination,
-          destinationLoading: pending && view.cta.loading,
+          destinationLoading: view.cta.loading,
           provider: view.attribution
             ? {
                 name: view.attribution.name,
@@ -1067,16 +1100,14 @@ export const ReviewPage = Html.component({
         notice: [
           // Beside any other notice: Confirm needs the user's word again.
           model.confirmation._tag === "Changed" &&
-            Stack(h)
-              .attr("role", "status")
-              .children(
-                Notice(h, {
-                  tone: "warning",
-                  body: t("review.preview_changed"),
-                  testId: "review-preview-changed",
-                })
-              ),
-          notice(),
+            Notice(h, {
+              tone: "warning",
+              role: "status",
+              body: t("review.preview_changed"),
+              testId: "review-preview-changed",
+            }),
+          // One region through them all, so each change in it is announced.
+          notice && Stack(h).attr("role", "status").children(notice),
           TransactionTerms(h, {
             action: view.cta.label,
             onTermsPress: ReviewMessage.PressedTerms(),

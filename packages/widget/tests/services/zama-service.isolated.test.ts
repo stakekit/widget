@@ -64,6 +64,8 @@ const clientConfigs = vi.hoisted(
   () => [] as Array<{ readonly chain?: { readonly id: number } }>
 );
 const client = vi.hoisted(() => ({
+  /** The owner's code; none for an account of its own. */
+  getCode: vi.fn(async (): Promise<string | undefined> => undefined),
   readContract: vi.fn(),
 }));
 
@@ -376,6 +378,26 @@ describe("ZamaService", () => {
     })
   );
 
+  it.effect("refuses an underlying deposit that would wrap to nothing", () =>
+    Effect.gen(function* () {
+      client.readContract.mockResolvedValueOnce(100n);
+      sdk.encrypt.mockReset();
+      sdk.encrypt.mockImplementation(() => encryptAs([amountHandle], "0xp"));
+      const { layer } = yield* makeLayer({});
+
+      const error = yield* ZamaService.use((zama) =>
+        zama.encryptCommand({
+          ...depositPreparation("underlying"),
+          amount: 50n,
+        })
+      ).pipe(Effect.provide(layer), Effect.flip);
+
+      expect(error).toMatchObject({ retryable: false });
+      expect(sdk.encrypt).not.toHaveBeenCalled();
+      sdk.encrypt.mockReset();
+    })
+  );
+
   it.effect("rejects a cUSDC deposit above the hidden balance", () =>
     Effect.gen(function* () {
       sdk.balanceOf.mockResolvedValueOnce(4_999_999n);
@@ -448,6 +470,54 @@ describe("ZamaService", () => {
         message: "This wallet cannot reveal confidential balances.",
         retryable: false,
       });
+    })
+  );
+
+  it.effect("rejects a contract account's deposit before encrypting it", () =>
+    Effect.gen(function* () {
+      client.getCode.mockResolvedValueOnce("0x6080604052");
+      sdk.encrypt.mockClear();
+      const { layer } = yield* makeLayer({});
+
+      const error = yield* ZamaService.use((zama) =>
+        zama.encryptCommand(depositPreparation("underlying"))
+      ).pipe(Effect.provide(layer), Effect.flip);
+
+      expect(error).toMatchObject({
+        message: "This wallet cannot reveal confidential balances.",
+        retryable: false,
+      });
+      expect(client.getCode).toHaveBeenLastCalledWith({ address: owner });
+      expect(sdk.encrypt).not.toHaveBeenCalled();
+    })
+  );
+
+  it.effect("encrypts the deposit of an EIP-7702 delegated account", () =>
+    Effect.gen(function* () {
+      client.getCode.mockResolvedValueOnce(`0xef0100${"12".repeat(20)}`);
+      client.readContract.mockResolvedValueOnce(2n);
+      sdk.encrypt.mockImplementation(() => encryptAs([amountHandle], "0xp"));
+      const { layer } = yield* makeLayer({});
+
+      yield* ZamaService.use((zama) =>
+        zama.encryptCommand(depositPreparation("underlying"))
+      ).pipe(Effect.provide(layer));
+
+      expect(sdk.encrypt).toHaveBeenCalled();
+      sdk.encrypt.mockReset();
+    })
+  );
+
+  it.effect("lets a deposit be retried when the owner's code is unread", () =>
+    Effect.gen(function* () {
+      client.getCode.mockRejectedValueOnce(new Error("rpc down"));
+      const { layer } = yield* makeLayer({});
+
+      const error = yield* ZamaService.use((zama) =>
+        zama.encryptCommand(depositPreparation("underlying"))
+      ).pipe(Effect.provide(layer), Effect.flip);
+
+      expect(error).toMatchObject({ retryable: true });
     })
   );
 

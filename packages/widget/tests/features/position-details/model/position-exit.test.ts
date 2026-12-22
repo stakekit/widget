@@ -142,6 +142,7 @@ const started = (exit: ReturnType<typeof exitOf>) => {
   return {
     arguments: exit.submission.prepared.request.arguments,
     intake: exitReviewIntake({
+      balances: [],
       network: "ethereum",
       receiveToken: exit.receiveToken,
       request: exit.submission.prepared.request,
@@ -575,6 +576,166 @@ describe("Position exit form", () => {
     expect(exit?.balance.value?.amount.toFixed()).toBe("0.151");
     expect(exit?.balance.value?.token.symbol).toBe(cUsdc.symbol);
   });
+
+  it.each([
+    { name: "a typed", form: { amount: "0.1" } },
+    { name: "the Max", form: { useMax: true } },
+  ])("never estimates the fee of $name confidential amount", ({ form }) => {
+    const { cShare, cUsdc } = confidentialFixture;
+    const integration = confidentialYieldFixture();
+    const exit = exitOf({
+      balances: [
+        balanceOf(
+          {
+            amount: "0.151",
+            amountRaw: "151000",
+            shareAmount: "0.146787",
+            shareAmountRaw: "146787",
+            shareToken: cShare,
+            token: cUsdc,
+            type: "active",
+          },
+          integration
+        ),
+      ],
+      form,
+      integration,
+    });
+
+    // Review encrypts the amount; an estimate would send it as is.
+    expect(exit?.submission._tag).toBe("Start");
+    expect(exit?.simulation).toBeNull();
+  });
+});
+
+describe("Exit of one of several staked tokens", () => {
+  const wstethAddress = "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0";
+  const stethAddress = "0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84";
+  const eth = baseDto.token;
+  const steth = { ...eth, address: stethAddress, symbol: "stETH" };
+  const wsteth = { ...eth, address: wstethAddress, symbol: "wstETH" };
+  /** Lido: both tokens are valued in ETH, and an exit names the one it takes. */
+  const lido = yieldApiYieldFixture({
+    ...skySavingsRateFields,
+    id: "ethereum-eth-lido-staking",
+    inputTokens: [eth],
+    mechanics: {
+      ...baseDto.mechanics,
+      arguments: {
+        enter: { fields: [] },
+        exit: {
+          fields: [
+            amountField(),
+            {
+              label: "Input Token",
+              name: "inputToken",
+              options: [
+                stethAddress.toLowerCase(),
+                wstethAddress.toLowerCase(),
+              ],
+              required: false,
+              type: "string",
+            },
+          ],
+        },
+      },
+    },
+    outputToken: steth,
+    providerId: "lido",
+    token: steth,
+    tokens: [steth, wsteth],
+  });
+  const held = (token: typeof steth, amount: string, value: string) =>
+    balanceOf(
+      {
+        amount: value,
+        amountUsd: String(Number(value) * 1000),
+        shareAmount: amount,
+        shareToken: token,
+        token: eth,
+        type: "active",
+      },
+      lido
+    );
+  const twoSteth = held(steth, "2", "2");
+  const oneWsteth = held(wsteth, "1", "1.2");
+  const wstethOption = Schema.decodeSync(TokenAddress)(
+    wstethAddress.toLowerCase()
+  );
+
+  it("exits wstETH alone in wstETH, naming it", () => {
+    const exit = exitOf({
+      balances: [oneWsteth],
+      form: { inputToken: wstethOption, useMax: true },
+      integration: lido,
+    });
+
+    expect(exit).toMatchObject({
+      amountValue: "1",
+      sources: [{ token: { symbol: "wstETH" } }],
+    });
+    expect(exit?.amountUsd?.toFixed()).toBe("1200");
+    expect(started(exit)).toMatchObject({
+      arguments: {
+        amount: "1",
+        inputToken: wstethOption,
+        useMaxAmount: true,
+      },
+      intake: { unstakeToken: { symbol: "wstETH" } },
+    });
+  });
+
+  it("exits one of two held tokens, never more than its own balance", () => {
+    const balances = [twoSteth, oneWsteth];
+    const untouched = exitOf({ balances, integration: lido });
+    expect(untouched?.source?.token.symbol).toBe("stETH");
+    expect(untouched?.maxAmount.toFixed()).toBe("2");
+    expect(untouched?.sources.map(({ token }) => token.symbol)).toEqual([
+      "stETH",
+      "wstETH",
+    ]);
+
+    const wstethMax = exitOf({
+      balances,
+      form: { inputToken: wstethOption, useMax: true },
+      integration: lido,
+    });
+    expect(started(wstethMax).arguments).toMatchObject({
+      amount: "1",
+      inputToken: wstethOption,
+    });
+    expect(
+      exitOf({
+        balances,
+        form: { amount: "1.5", inputToken: wstethOption },
+        integration: lido,
+      })
+    ).toMatchObject({ blocker: "InsufficientBalance" });
+  });
+
+  it("opens on the token worth most, not on dust another left behind", () => {
+    const dust = held(steth, "0.000000000000000001", "0.000000000000000001");
+
+    expect(
+      exitOf({ balances: [dust, oneWsteth], integration: lido })?.source?.token
+        .symbol
+    ).toBe("wstETH");
+  });
+
+  it("never carries an amount over to another token", () => {
+    // The wstETH typed for is gone: the form shows the stETH left, unfilled.
+    expect(
+      exitOf({
+        balances: [twoSteth],
+        form: { amount: "1", inputToken: wstethOption },
+        integration: lido,
+      })
+    ).toMatchObject({
+      amountValue: "0",
+      blocker: "EnterAmount",
+      token: { symbol: "stETH" },
+    });
+  });
 });
 
 describe("Exit receive token selection", () => {
@@ -665,6 +826,7 @@ describe("Position exit submission", () => {
           additionalAddresses: null,
           address,
           amount: new BigNumber("0.4"),
+          inputToken: null,
           integration,
           receiveToken: null,
           stakedOrLiquidBalances: [],
@@ -695,6 +857,7 @@ describe("Position exit submission", () => {
         additionalAddresses: null,
         address,
         amount: new BigNumber(amount),
+        inputToken: null,
         integration,
         receiveToken: null,
         stakedOrLiquidBalances: [

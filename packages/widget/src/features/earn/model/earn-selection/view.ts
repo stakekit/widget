@@ -14,7 +14,11 @@ import {
 } from "../../../../shared/effect/async-result.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
 import { confidentialEntryUnderlying } from "../../../yield-entry/index.ts";
-import { findReachableDefaultToken, resolveToken } from "./token.ts";
+import {
+  findInitToken,
+  findReachableDefaultToken,
+  resolveToken,
+} from "./token.ts";
 import {
   type EarnCatalogError,
   type EarnChoice,
@@ -133,6 +137,7 @@ const resolveCategorySelection = ({
   }
 
   const catalogs = observations.category.catalogs;
+  const { initParams } = entry;
   const initYieldId = decodeInitYieldId(entry);
   const preferred = entry.preferredTokenYieldsPerNetwork ?? null;
   const available = catalogs
@@ -153,12 +158,23 @@ const resolveCategorySelection = ({
           option.availableYields.includes(initYieldId)
         )
       : null,
-    preferred
+    initParams?.token
       ? findCategory(
           catalogs,
-          (option) =>
-            !!preferred[option.token.network]?.[hostTokenKey(option.token)]
+          (option) => !!findInitToken(initParams, [option], "ranked")
         )
+      : null,
+    preferred
+      ? findCategory(catalogs, ({ availableYields, token }) => {
+          const yieldId = preferred[token.network]?.[hostTokenKey(token)];
+          return (
+            yieldId === "*" ||
+            (yieldId !== undefined &&
+              availableYields.some(
+                (id) => id.toLowerCase() === yieldId.toLowerCase()
+              ))
+          );
+        })
       : null,
     ...entry.categoryOrder,
   ]);
@@ -452,9 +468,7 @@ export const resolveEarnView = ({
     empty: { ...validatorFacts.empty, validators: validatorsEmpty },
     loading: {
       ...validatorFacts.loading,
-      validators:
-        requestedLookup?._tag === "Loading" ||
-        (requestedLookup?._tag === "Ready" && requestedLookup.refreshing),
+      validators: requestedLookup?._tag === "Loading",
     },
     selection: {
       category: category.category,

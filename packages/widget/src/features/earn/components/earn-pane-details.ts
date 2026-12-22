@@ -3,12 +3,12 @@ import { AsyncResult } from "effect/reactivity";
 import { Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import {
-  type EarnValidator,
-  validatorAddressIdentity,
-} from "../../../domain/earn/validator.ts";
 import { isYieldValidatorSelectionRequired } from "../../../domain/earn/yield.ts";
 import { ProviderId } from "../../../domain/identity/identifiers.ts";
+import {
+  commandValidators,
+  resolveActionValidators,
+} from "../../../domain/yield-flow/action-validators.ts";
 import { EnterReviewIntake } from "../../../domain/yield-flow/enter-review-intake.ts";
 import {
   earningCampaigns,
@@ -38,15 +38,6 @@ const Msg = UiSchema.TaggedEnum({
   Ticked: { now: Schema.DateTimeUtc },
   ChangedIntake: { preview: Schema.NullOr(EarnDetailsProps) },
 });
-
-/** The validators an entry's request names. */
-const requestValidators = (intake: EnterReviewIntake) => {
-  const args = intake.request.arguments;
-  return [
-    ...(args?.validatorAddress ? [args.validatorAddress] : []),
-    ...(args?.validatorAddresses ?? []),
-  ];
-};
 
 /**
  * One details pane for the entry and its flow. Capture the matching selection
@@ -81,7 +72,7 @@ export const EarnPaneDetails = Html.component({
       queryMany: ValidatorsAtAddresses,
       args: ({ props }) => {
         if (props.intake === null) return [];
-        const addresses = requestValidators(props.intake);
+        const { addresses } = commandValidators(props.intake.request);
         return addresses.length === 0
           ? []
           : validatorsAtAddressesArgs({
@@ -146,26 +137,20 @@ export const EarnPaneDetails = Html.component({
             )
           );
     const yieldDto = refreshed ?? model.preview?.yieldDto ?? null;
-    const loaded: ReadonlyArray<EarnValidator> = (
-      h.queries.validators ?? []
-    ).flatMap(({ result }) =>
-      Option.getOrElse(
-        AsyncResult.value(result),
-        (): ReadonlyArray<EarnValidator> => []
-      )
-    );
+    const lookups = h.queries.validators ?? [];
+    // Opened on a link, there is nothing to show of them until they are read.
+    const unread =
+      model.preview === null &&
+      lookups.some(({ result }) => AsyncResult.isInitial(result));
     const validators =
-      intake === null
+      intake === null || unread
         ? []
-        : requestValidators(intake).flatMap((address) => {
-            const matches = (validator: EarnValidator) =>
-              validatorAddressIdentity(validator.address) ===
-              validatorAddressIdentity(address);
-            const validator =
-              loaded.find(matches) ??
-              model.preview?.selectedValidators.find(matches);
-            return validator ? [validator] : [];
-          });
+        : resolveActionValidators(commandValidators(intake.request), [
+            ...lookups.flatMap(({ result }) =>
+              Option.getOrElse(AsyncResult.value(result), () => [])
+            ),
+            ...(model.preview?.selectedValidators ?? []),
+          ]);
     const option = intake?.selectedProviderOption ?? null;
     const optionProvider =
       option === null

@@ -7,9 +7,8 @@ import { EarnPage } from "../earn-page.ts";
 
 /**
  * The Dashboard Layout's Earn tab: the form beside the details of its
- * selection. `category` is the Yield Category tab that opened it, which it
- * selects; `key` tells each opening apart, so a category tab replays the
- * page's entrance.
+ * selection. `category` is the Yield Category a tab asks for, until the page
+ * takes it (`onTookCategory`).
  */
 export const DashboardEarnPage = <M, R>(
   h: Html.H<M>,
@@ -19,17 +18,22 @@ export const DashboardEarnPage = <M, R>(
     flow,
     review,
     onTokensReady,
+    onTookCategory,
   }: Readonly<{
     key: string;
     category: YieldCategory | null;
     flow: View.Input<M, R>;
     review: Readonly<{ intake: EnterReviewIntake | null }> | undefined;
     onTokensReady: M;
+    onTookCategory: (category: YieldCategory) => M;
   }>
 ) =>
   EarnPage(h, {
     key,
     props: { arrangement: "split", category, review },
     slots: { flow },
-    onEmit: { TokensReady: () => onTokensReady },
+    onEmit: {
+      TokensReady: () => onTokensReady,
+      TookCategory: ({ category }) => onTookCategory(category),
+    },
   });
