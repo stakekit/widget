@@ -79,7 +79,7 @@ const settleSubmission = (
  * may have ended the transaction. Returns the workflow with its current
  * transaction confirmed next if it was sent, awaited if a host holds it,
  * submitted if the API never got it, or signed again if the API `refused` its
- * payload and can take another.
+ * payload and can take another; and how the host `ended` its request, if so.
  */
 export const makeReconcileSubmission = Effect.gen(function* () {
   const [acceptSubmission, borrowOperations, yieldOperations] =
@@ -199,19 +199,27 @@ export const makeReconcileSubmission = Effect.gen(function* () {
         update: ({ source }) => ({ source, state }),
       });
     const { external } = recorded;
-    // A host holds it: Yield takes no payload for it, only its broadcast's
-    // hash, and says how the request ended.
+    // A host holds it, or did: Yield takes no payload for it, only its
+    // broadcast's hash, and says how a request without one ended.
     if (
       state._tag !== "Broadcast" &&
-      (external?._tag === "Pending" || external?._tag === "Ended")
+      (external?._tag === "Pending" ||
+        (external?._tag === "Ended" && recorded.hash === null))
     ) {
-      return holding({
-        _tag: "HostHeld",
-        id: external.id,
-        progress: null,
-        registered: true,
-      });
+      return {
+        context: holding({
+          _tag: "HostHeld",
+          id: external.id,
+          progress: null,
+          registered: true,
+        }),
+        ended: external._tag === "Ended" ? external.outcome : null,
+      };
     }
+    const resume = (context: TransactionWorkflowContext) => ({
+      context,
+      ended: null,
+    });
     switch (settleSubmission(recorded, state, refused)) {
       case "Sent":
         return yield* acceptSubmission(context, {
@@ -220,14 +228,16 @@ export const makeReconcileSubmission = Effect.gen(function* () {
           link: recorded.link,
           signedPayload: state._tag === "Signed" ? state.payload : null,
           source: current.transaction.source,
-        });
+        }).pipe(Effect.map(resume));
       case "Submit":
         // Signing refuses an expired step, whose payload no node takes now.
-        return state._tag === "Signed" && isCurrentStepExpired(context, now)
-          ? holding({ _tag: "Unsigned" })
-          : context;
+        return resume(
+          state._tag === "Signed" && isCurrentStepExpired(context, now)
+            ? holding({ _tag: "Unsigned" })
+            : context
+        );
       case "Sign":
-        return holding({ _tag: "Unsigned" });
+        return resume(holding({ _tag: "Unsigned" }));
       case "Ended":
         return yield* fail("Ended", "The API ended the transaction.", {
           reason: recorded.reason,
