@@ -1,5 +1,5 @@
 import type { Connector } from "@wagmi/core";
-import { Stream } from "effect";
+import { Effect, Option, Stream } from "effect";
 import type { Chain } from "viem";
 
 export type ConnectorWithFilteredChains = {
@@ -10,6 +10,17 @@ export const isConnectorWithFilteredChains = (
   connector: Connector
 ): connector is Connector & ConnectorWithFilteredChains =>
   "$filteredChains" in connector && Stream.isStream(connector.$filteredChains);
+
+/** The chains `connector` can use now: its own choice, or the EVM ones. */
+export const connectorChains = (
+  connector: Connector,
+  evmChains: ReadonlyArray<Chain>
+): Effect.Effect<ReadonlyArray<Chain>> =>
+  isConnectorWithFilteredChains(connector)
+    ? Stream.runHead(connector.$filteredChains).pipe(
+        Effect.map(Option.getOrElse(() => []))
+      )
+    : Effect.succeed(evmChains);
 
 /** The External Provider's connector, which switches the host's wallet. */
 export type ConnectorWithHostChain = {

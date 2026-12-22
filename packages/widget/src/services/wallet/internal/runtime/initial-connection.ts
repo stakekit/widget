@@ -1,6 +1,8 @@
 import type { createConfig } from "@wagmi/core";
 import { Effect, Schema } from "effect";
+import type { Chain } from "viem";
 
+import { connectorChains } from "../../wallet-connectors.ts";
 import { configMeta as safeConfigMeta } from "../adapters/safe/safe-connector-meta.ts";
 import { WagmiOperations } from "../platform/wagmi-operations.ts";
 
@@ -13,6 +15,7 @@ class WalletInitialConnectionError extends Schema.TaggedError<
 }) {}
 
 export type WalletInitialConnectionInput = {
+  readonly evmChains: ReadonlyArray<Chain>;
   readonly hasExternalProvider: boolean;
   readonly isLedgerDappBrowser: boolean;
   readonly isMobileWallet: boolean;
@@ -39,6 +42,7 @@ export const makeInitializeWallet = Effect.gen(function* () {
    * unanswered, and nothing waits for them.
    */
   return Effect.fn("initializeWallet")(function* ({
+    evmChains,
     hasExternalProvider,
     isLedgerDappBrowser,
     isMobileWallet,
@@ -58,6 +62,10 @@ export const makeInitializeWallet = Effect.gen(function* () {
         (connection?.chainId ?? chainId) === queryParamsInitChainId
       )
         return;
+      if (connection) {
+        const chains = yield* connectorChains(connection.connector, evmChains);
+        if (!chains.some(({ id }) => id === queryParamsInitChainId)) return;
+      }
       yield* operations
         .switchChain(wagmiConfig, { chainId: queryParamsInitChainId })
         .pipe(

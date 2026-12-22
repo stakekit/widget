@@ -209,6 +209,7 @@ export const bootstrapWallet = Effect.gen(function* () {
     });
   }
   const prompts = yield* wagmi.initialize({
+    evmChains: controller.evmConfig.evmChains,
     hasExternalProvider: walletConfig.hasExternalProvider,
     isLedgerDappBrowser: browser.isLedgerDappBrowser,
     isMobileWallet: browser.isMobileWallet,

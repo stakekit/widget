@@ -11,7 +11,7 @@ import {
   injected,
 } from "@wagmi/core";
 import { getConnection } from "@wagmi/core/actions";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { mainnet, optimism } from "viem/chains";
 import { afterAll, beforeAll, vi } from "vitest";
@@ -72,6 +72,7 @@ const initialize = (
   makeInitializeWallet.pipe(
     Effect.flatMap((run) =>
       run({
+        evmChains: config.chains,
         hasExternalProvider: false,
         isLedgerDappBrowser: false,
         isMobileWallet: options.isMobileWallet ?? false,
@@ -320,6 +321,24 @@ describe("The prompts a start leads to", () => {
       yield* prompts;
 
       expect(getConnection(config).chainId).toBe(mainnet.id);
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("leave out a network the wallet does not offer", () =>
+    Effect.gen(function* () {
+      const wallet = makeFakeExtension({
+        accounts: [firstAddress],
+        chainId: 324,
+      });
+      const config = load({ wallet });
+      Object.assign(connector(config, "wallet"), {
+        $filteredChains: Stream.succeed([optimism]),
+      });
+
+      yield* Effect.flatten(initialize(config, { initialChainId: mainnet.id }));
+
+      expect(getConnection(config).chainId).toBe(324);
+      expect(wallet.requests).not.toContain("wallet_switchEthereumChain");
     }).pipe(Effect.scoped)
   );
 
