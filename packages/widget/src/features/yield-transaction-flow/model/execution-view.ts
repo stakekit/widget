@@ -438,14 +438,14 @@ const receivedRow = (
     /** The payout is still to come. */
     pending: boolean;
     symbol: string;
-    /** Null when the yield does not list it. */
+    /** Null when the yield does not list it: its symbol's initials show. */
     token: Token | null;
   }>
 ) => ({
   label: pending ? t("complete.you_will_receive") : t("complete.you_received"),
   testId: "complete-received",
   value: symbol,
-  ...(token === null ? {} : { logo: tokenLogo(token) }),
+  logo: token === null ? { name: symbol } : tokenLogo(token),
 });
 
 /**

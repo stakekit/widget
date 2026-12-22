@@ -139,4 +139,34 @@ describe("An exit into another token, on Complete", () => {
       expect(view.title).toMatch(/10 rsETH/);
     }
   );
+
+  it("shows the symbol's initials for a token the yield does not list", () => {
+    const view = completeView({
+      flow: {
+        ...exit,
+        intake: {
+          ...exit.intake,
+          receiveToken: {
+            address: TokenAddress.make(
+              "0x00000000000000000000000000000000000000ff"
+            ),
+            symbol: "stETH",
+          },
+        },
+      },
+      subject: { ...subject, yieldDto },
+      transactions: [],
+      completedAt: null,
+      now: null,
+      timeZone: DateTime.zoneMakeNamedUnsafe("UTC"),
+      position: null,
+      t,
+      locale: "en",
+      tokenLogo: (token) => ({ name: token.name }),
+    });
+
+    expect(view.rows).toEqual([
+      expect.objectContaining({ value: "stETH", logo: { name: "stETH" } }),
+    ]);
+  });
 });
