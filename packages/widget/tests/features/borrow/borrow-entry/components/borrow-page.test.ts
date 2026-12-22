@@ -352,6 +352,49 @@ describe("BorrowEntryPage view", () => {
     })
   );
 
+  it.effect("keeps the typed amounts through a refetch of every read", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+      const borrowed = Locator.inside(
+        Locator.testId("borrow-amount-section"),
+        Locator.testId("number-input")
+      );
+      const drained = makeBorrowMarket({
+        availableLiquidity: "9000",
+        availableLiquidityRaw: "9000000000",
+      });
+      s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+        .shared(WalletKey, connected)
+        .shared(BorrowEntryKey, {
+          form: formWith({
+            selectedMarketId: market.id,
+            selectedCollateralTokenId: weth,
+            borrowAmount: "25",
+            collateralAmount: "1",
+          }),
+        })
+        .loaded("integrations", [integration])
+        .loaded("positionData", [])
+        .loaded("positionMarkets", [market])
+        .loaded("tokenBalances", balances)
+        .loaded("markets", [market])
+        .emitted(BorrowPageEvents.MarketsReady())
+        .loaded("markets", [market], { waiting: true })
+        .loaded("positionData", [], { waiting: true })
+        .expect(borrowed)
+        .toHaveValue("25")
+        // The market falls under the liquidity new borrows are offered at.
+        .loaded("positionMarkets", [drained])
+        .loaded("markets", [drained])
+        .emitted(BorrowPageEvents.MarketsReady())
+        .expectNone()
+        .expect(borrowed)
+        .toHaveValue("25")
+        .expect(HtmlLocator.role("button", { name: "Review borrow" }))
+        .toBeDisabled(false);
+    })
+  );
+
   it.effect("shows the form and market before protocol metadata arrives", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });

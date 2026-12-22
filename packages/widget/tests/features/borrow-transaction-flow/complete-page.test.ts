@@ -111,6 +111,21 @@ describe("Borrow Complete", () => {
     })
   );
 
+  it.effect("keeps the settled position through a scheduled refetch", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf(newBorrow);
+      const settled = [{ integration, position: account }];
+      s.loaded("positionData", settled)
+        .resolve(RefreshSettledPosition, Component.noop)
+        .loaded("positionData", settled, { waiting: true })
+        .loaded("positionMarkets", [market], { waiting: true })
+        .expect(Locator.text("Updated position"))
+        .toExist()
+        .expect(button("View position"))
+        .toExist();
+    })
+  );
+
   it.effect("leads back to the positions once the action closed it", () =>
     Effect.gen(function* () {
       const s = yield* completeOf(withdrawal);

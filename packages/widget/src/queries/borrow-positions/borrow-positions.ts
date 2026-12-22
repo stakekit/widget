@@ -53,8 +53,8 @@ const IntegrationPosition = Schema.Struct({
 
 /**
  * A Wallet Scope Owner's account in each Borrow integration on its network,
- * read again whenever its Borrow positions are invalidated. None on a
- * network without Borrow, or when Borrow is off.
+ * read again every minute while shown and whenever its Borrow positions are
+ * invalidated. None on a network without Borrow, or when Borrow is off.
  */
 export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
   "@stakekit/widget/queries/BorrowPositionData",
@@ -63,6 +63,7 @@ export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
     success: Schema.Array(IntegrationPosition),
     error: BorrowReadError,
     staleTime: "1 minute",
+    refetchInterval: "1 minute",
     reactivityKeys: (owner) =>
       resourceInvalidationKeys.borrowPositions(new WalletScopeOwnerKey(owner)),
   }

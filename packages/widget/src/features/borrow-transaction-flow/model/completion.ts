@@ -1,4 +1,5 @@
 import type BigNumber from "bignumber.js";
+import { Schema } from "effect";
 
 import type { ActionMetadata } from "../../../domain/borrow/action.ts";
 import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
@@ -30,15 +31,16 @@ export type BorrowPositionChange = {
 };
 
 /** The position as the Borrow API reports it after the action. */
-export type BorrowSettledPosition = {
-  readonly collateralUsd: string | null;
-  readonly debtUsd: string | null;
-  readonly healthFactor: string | null;
-  readonly ltv: string | null;
-  readonly maxLtv: string | null;
+export const BorrowSettledPosition = Schema.Struct({
+  collateralUsd: Schema.NullOr(Schema.String),
+  debtUsd: Schema.NullOr(Schema.String),
+  healthFactor: Schema.NullOr(Schema.String),
+  ltv: Schema.NullOr(Schema.String),
+  maxLtv: Schema.NullOr(Schema.String),
   /** Whether the position the flow returns to still has balances. */
-  readonly positionOpen: boolean;
-};
+  positionOpen: Schema.Boolean,
+});
+export type BorrowSettledPosition = typeof BorrowSettledPosition.Type;
 
 /**
  * Settles figures in the scope Review projected them: the market's risk

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
+import { TestQuery } from "effect/ui/testing";
 
 import type { Market } from "../../../src/domain/borrow/market.ts";
 import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
@@ -23,6 +24,7 @@ import {
   makeBorrowMarket,
 } from "../../fixtures/borrow.ts";
 import {
+  advance,
   borrowResourceSourceLayer,
   flush,
   queryTestLayer,
@@ -206,6 +208,44 @@ describe("Borrow queries", () => {
           { limit: 100, network: "base", offset: 0, scope: "all" },
         ]);
       }).pipe(provideBorrow(borrowResourceSourceLayer({ getMarkets })));
+    }
+  );
+
+  it.effect(
+    "reads the account and its markets every minute while shown, not while hidden",
+    () => {
+      const integration = makeBorrowIntegration();
+      const market = makeBorrowMarket();
+      const position = makeBorrowAccountSnapshot();
+      const getMarkets = vi.fn((request: MarketsRequest) =>
+        Effect.succeed(marketsPage(request, [market]))
+      );
+      const getPositionData = vi.fn(() =>
+        Effect.succeed([{ integration, position }])
+      );
+      const reads = () => [
+        getPositionData.mock.calls.length,
+        getMarkets.mock.calls.length,
+      ];
+      return Effect.gen(function* () {
+        yield* positionsOf;
+        expect(reads()).toEqual([1, 1]);
+
+        yield* advance("1 minute");
+        expect(reads()).toEqual([2, 2]);
+
+        yield* TestQuery.setVisible(false);
+        yield* advance("3 minutes");
+        expect(reads()).toEqual([2, 2]);
+      }).pipe(
+        provideBorrow(
+          borrowResourceSourceLayer({
+            getIntegrations: Effect.succeed([integration]),
+            getMarkets,
+            getPositionData,
+          })
+        )
+      );
     }
   );
 
