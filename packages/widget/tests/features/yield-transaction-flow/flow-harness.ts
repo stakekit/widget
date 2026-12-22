@@ -24,6 +24,10 @@ import {
   SignedTransactionPayload,
 } from "../../../src/domain/identity/identifiers.ts";
 import type { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import {
+  CheckKycStatus,
+  KycVerifications,
+} from "../../../src/features/kyc/pages.ts";
 import { PositionPageHeader } from "../../../src/features/portfolio/components/position-page-header.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import type { TransactionFlowTrail } from "../../../src/features/transaction-flow/views.ts";
@@ -148,9 +152,11 @@ export const routedApp = <R>(
     Component.provide(App, [
       { provider: WidgetInstanceState, props: () => ({ seed, translator }) },
       TestWallet,
+      KycVerifications,
     ]),
     Layer.mergeAll(
       Layer.succeed(WidgetConfigService, seed.service),
+      CheckKycStatus.layer,
       Layer.succeed(
         WidgetTranslation,
         WidgetTranslation.of({ translators: Stream.make(translator) })

@@ -21,6 +21,10 @@ import { EarnEntry } from "../../../../src/features/earn/components/earn-entry.t
 import { EarnPageNoDeps } from "../../../../src/features/earn/components/earn-page.ts";
 import { RetryEarn } from "../../../../src/features/earn/components/earn-reconciliation.ts";
 import {
+  CheckKycStatus,
+  KycVerifications,
+} from "../../../../src/features/kyc/pages.ts";
+import {
   CompletedMountAnimationStep,
   MountAnimationKey,
   MountAnimationShare,
@@ -137,6 +141,7 @@ const Shares = (wallet: WalletShare) =>
         receives: ["ApproachedPage"],
       },
     }).make({ init: () => null, update: ($) => $.model }),
+    KycVerifications,
   ] as const;
 
 const Page = Component.provide(EarnPageNoDeps, [
@@ -294,6 +299,7 @@ const openPage = Effect.fn("openPage")(function* (
       ]),
       Layer.mergeAll(
         Layer.succeed(WidgetConfigService, seed.service),
+        CheckKycStatus.layer,
         Layer.succeed(
           WidgetTranslation,
           WidgetTranslation.of({ translators: Stream.make(translator) })

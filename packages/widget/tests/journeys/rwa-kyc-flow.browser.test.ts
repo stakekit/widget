@@ -2,6 +2,7 @@ import { createConfig, createConnector, http as wagmiHttp } from "@wagmi/core";
 import { connect, reconnect } from "@wagmi/core/actions";
 import { HttpResponse, http } from "msw";
 import { mainnet } from "viem/chains";
+import { onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { formatAddress } from "../../src/shared/lib/general.ts";
@@ -403,6 +404,39 @@ describe("RWA KYC flow", () => {
     await expect
       .poll(() => app.getByTestId(/^kyc-gate-card/).elements().length)
       .toBe(0);
+    await app.unmount();
+  });
+
+  it("remembers an opened verification while the user is on another page of the Widget", async ({
+    worker,
+  }) => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    onTestFinished(() => openSpy.mockRestore());
+    const kycStatus = mockKycStatus({ status: "not_started" });
+    worker.use(...mockKycRequiredDefaultYield(), kycStatus.handler);
+    const app = await mountWidget(config);
+    await userEvent.click(app.getByTestId("kyc-gate-verify"));
+
+    const card = app.getByTestId(/^kyc-gate-card/);
+    const manage = app.getByRole("tab", { name: "Manage", exact: true });
+    const earn = app.getByRole("tab", { name: "Earn", exact: true });
+    await manage.click();
+    await expect.element(card).not.toBeInTheDocument();
+    await earn.click();
+    await expect
+      .element(app.getByTestId("kyc-gate-check-status"))
+      .toBeVisible();
+
+    // Verified, and back in the tab while the Widget shows another page.
+    await manage.click();
+    await expect.element(card).not.toBeInTheDocument();
+    kycStatus.setStatus("approved");
+    const readsBefore = kycStatus.getCalls();
+    returnToPage();
+    await expect.poll(kycStatus.getCalls).toBe(readsBefore + 1);
+    await earn.click();
+    await expect.element(app.getByTestId("select-opportunity")).toBeVisible();
+    await expect.element(card).not.toBeInTheDocument();
     await app.unmount();
   });
 
