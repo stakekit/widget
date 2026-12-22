@@ -154,11 +154,11 @@ const GateCard = Html.component({
         );
     }
   },
-  subscriptions: ({ props, model }) => [
-    // Verification in another tab reports nothing back. The embedded one is
-    // read as it closes.
+  subscriptions: ({ model }) => [
+    // Verification that ends elsewhere, in another tab or from an email,
+    // reports nothing back. The dialog's own is read as it closes.
     model.opened &&
-      !props.embedded &&
+      !model.open &&
       HtmlSubscription.onVisibility((visible) =>
         Msg.ChangedVisibility({ visible })
       ),
