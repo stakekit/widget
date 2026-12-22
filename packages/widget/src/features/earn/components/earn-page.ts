@@ -285,7 +285,8 @@ export const EarnPageNoDeps = Html.component({
   message: Msg,
   events: EarnPageEvents,
   reads: {
-    instance: WidgetInstanceKey,
+    // A live configuration can leave nothing of what the sheet lists.
+    instance: { provider: WidgetInstanceKey, onChange: () => Msg.Settled() },
     wallet: WalletKey,
     earnEntry: EarnEntryKey,
     mountAnimation: MountAnimationKey,
@@ -402,8 +403,16 @@ export const EarnPageNoDeps = Html.component({
           ? closed.run(trackEvent("Select validator modal closed"))
           : closed;
       }
-      case "SearchedValidator":
-        return $.evolve({ validatorSearch: message.value });
+      case "SearchedValidator": {
+        const searched = $.evolve({ validatorSearch: message.value });
+        // What a search read so far is an earlier one's: its own answer settles.
+        if (message.value.trim()) return searched;
+        const { missingPage } = validatorSheetOf({
+          ...current,
+          model: searched.model,
+        });
+        return missingPage ? searched.loadMore(missingPage) : searched;
+      }
       case "PressedViewAllValidators": {
         const viewed = $.evolve({ validatorsViewMore: true }).run(
           trackEvent("Select validator view more clicked")
