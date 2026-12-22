@@ -1172,14 +1172,14 @@ describe("transaction workflow runtime", () => {
   );
 
   it.effect(
-    "reports a yield transaction whose status cannot be read as unconfirmed",
+    "reports a yield transaction whose status the API refuses to give as unconfirmed at once",
     () =>
       Effect.gen(function* () {
         const error = yield* yieldConfirmationFailure(() =>
           Effect.fail(
             new ApiRequestError({
               cause: new Error("status failed"),
-              failure: { _tag: "Unreachable" },
+              failure: { _tag: "ErrorStatus", body: null, status: 404 },
               operation: "get-transaction-status",
             })
           )
@@ -1613,6 +1613,115 @@ describe("transaction workflow runtime", () => {
           "borrow-step-1",
           "borrow-step-2",
         ]);
+      })
+  );
+});
+
+describe("confirmation while the API can't be read", () => {
+  /** Reads fail as `unavailable` says, then report the transaction confirmed. */
+  const confirmThrough = Effect.fn("test.confirmThrough")(function* (
+    kind: "Borrow" | "Yield",
+    unavailable: number
+  ) {
+    const foreground: Array<number> = [];
+    let reads = 0;
+    const read = <A>(
+      confirmed: A,
+      options?: { readonly background: boolean }
+    ) =>
+      Effect.suspend(() => {
+        reads += 1;
+        if (options?.background !== true) foreground.push(reads);
+        return reads > unavailable
+          ? Effect.succeed(confirmed)
+          : Effect.fail(
+              new ApiRequestError({
+                cause: new Error("offline"),
+                failure:
+                  reads % 2 === 1
+                    ? { _tag: "Unreachable" }
+                    : { _tag: "ErrorStatus", body: null, status: 503 },
+                operation: "status",
+              })
+            );
+      });
+    const machine = yield* makeWorkflowFromService({
+      capabilities: makeCapabilities({
+        borrow: {
+          getAction: (_, options) =>
+            read(
+              borrowAction({
+                status: "SUCCESS",
+                transactions: [
+                  borrowTransaction("borrow-1", { status: "CONFIRMED" }),
+                ],
+              }),
+              options
+            ),
+        },
+        initialWalletState: makeConnectedWalletState(
+          kind === "Borrow" ? borrowWalletScope : yieldWalletScope
+        ),
+        yieldOperations: {
+          getTransactionStatus: (_, options) =>
+            read(
+              {
+                explorerUrl: null,
+                external: null,
+                hash: transactionHash,
+                status: "CONFIRMED" as const,
+              },
+              options
+            ),
+        },
+      }),
+      key:
+        kind === "Borrow"
+          ? new BorrowTransactionWorkflowInput({
+              action: borrowAction(),
+              walletScope: borrowWalletScope,
+            })
+          : new YieldTransactionWorkflowInput({
+              actionMeta,
+              transactions: [yieldTransaction("unread")],
+              walletScope: yieldWalletScope,
+              yieldId,
+            }),
+    });
+    const seen: Array<string> = [];
+    yield* machine.states.pipe(
+      Stream.runForEach(({ _tag }) => Effect.sync(() => seen.push(_tag))),
+      Effect.forkScoped
+    );
+    yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+    return { foreground, seen } as const;
+  });
+
+  it.effect.each(["Yield", "Borrow"] as const)(
+    "keeps checking a %s transaction, showing no error",
+    (kind) =>
+      Effect.gen(function* () {
+        const { foreground, seen } = yield* confirmThrough(kind, 2);
+        expect(seen.at(-1)).toBe("Confirming");
+        yield* TestClock.adjust("8 seconds");
+
+        expect(seen.at(-1)).toBe("Completed");
+        expect(seen).not.toContain("ConfirmationFailed");
+        expect(foreground).toEqual([]);
+      })
+  );
+
+  it.effect.each(["Yield", "Borrow"] as const)(
+    "gives up on a %s transaction only when the window ends",
+    (kind) =>
+      Effect.gen(function* () {
+        const { foreground, seen } = yield* confirmThrough(kind, Infinity);
+        yield* TestClock.adjust("295 seconds");
+        expect(seen.at(-1)).toBe("Confirming");
+        yield* TestClock.adjust("1 second");
+
+        expect(seen.at(-1)).toBe("ConfirmationFailed");
+        expect(foreground).toEqual([]);
       })
   );
 });
