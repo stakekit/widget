@@ -4,7 +4,7 @@ import { StandardWalletAdapter } from "@solana/wallet-standard-wallet-adapter-ba
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import type { CreateConnectorFn } from "@wagmi/core";
 import bs58 from "bs58";
-import { Effect, type Scope } from "effect";
+import { Effect, Queue, type Scope } from "effect";
 import { mainnet } from "viem/chains";
 import { vi } from "vitest";
 
@@ -159,7 +159,7 @@ const onlyConnector = (list: WalletList[number], id?: string) => {
   return factory;
 };
 
-/** A live session of `namespace`, reused by connecting instead of a QR. */
+/** A wallet of `namespace` that approves what a connect proposes to it. */
 const walletConnect = Effect.fn("signerWalletConnect")(function* ({
   accounts,
   methods,
@@ -174,10 +174,28 @@ const walletConnect = Effect.fn("signerWalletConnect")(function* ({
   const answer = makeAnswer();
   const topic = `${namespace}-topic`;
   const fixture = yield* makeTestWalletConnect(
-    makeFakeSignClient({
-      sessions: [walletConnectSession({ topic, namespace, accounts, methods })],
-      request: () => answer.give(respond()),
-    })
+    makeFakeSignClient({ request: () => answer.give(respond()) })
+  );
+  yield* Queue.take(fixture.modal.opened).pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        const { optionalNamespaces, requiredNamespaces } =
+          fixture.signClient.state.proposals.at(-1)!;
+        fixture.signClient.approve(
+          walletConnectSession({
+            topic,
+            namespace,
+            accounts,
+            methods,
+            events: [
+              ...(requiredNamespaces?.[namespace]?.events ?? []),
+              ...(optionalNamespaces[namespace]?.events ?? []),
+            ],
+          })
+        );
+      })
+    ),
+    Effect.forkScoped
   );
   return {
     ...fixture,
@@ -1220,7 +1238,6 @@ export const stellarExtension = (
   });
 
 export const stellarWalletConnect: MakeSignerWallet = Effect.gen(function* () {
-  // A connect without a saved connection proposes, so this one restores.
   const fixture = yield* walletConnect({
     namespace: "stellar",
     accounts: [`stellar:pubnet:${stellarAddress}`],
@@ -1230,10 +1247,7 @@ export const stellarWalletConnect: MakeSignerWallet = Effect.gen(function* () {
   const client = yield* makeWalletConnectStellarWalletClient(fixture.protocol);
   return {
     ...stellarWallet,
-    connector: stellarConnector({
-      ...client,
-      connect: client.reconnect(stellarAddress),
-    }),
+    connector: stellarConnector(client),
     decline: fixture.decline,
     requests: fixture.requests,
     switchAccount: () => {
