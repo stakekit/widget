@@ -14,6 +14,7 @@ import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts
 import { getYieldActionArg } from "../../../domain/earn/yield.ts";
 import {
   exactDecimal,
+  exactZero,
   truncateToTokenDecimals,
 } from "../../../domain/finance/exact.ts";
 import type {
@@ -57,6 +58,7 @@ export const emptyPositionExitForm: PositionExitForm = {
  */
 type PositionExitBlocker =
   | "AboveMaximum"
+  | "AwaitingBalance"
   | "BelowMinimum"
   | "EnterAmount"
   | "InsufficientBalance"
@@ -110,12 +112,14 @@ const prorate = ({
   whole.isZero() ? exactDecimal(0) : value.dividedBy(whole).multipliedBy(part);
 
 const getExitBlocker = ({
+  awaitingBalance,
   amount,
   amountError,
   amountGreaterThanAvailable,
   kycBlocking,
   minimum,
 }: {
+  readonly awaitingBalance: boolean;
   readonly amount: BigNumber;
   readonly amountError: boolean;
   readonly amountGreaterThanAvailable: boolean;
@@ -123,6 +127,7 @@ const getExitBlocker = ({
   readonly minimum: BigNumber;
 }): PositionExitBlocker | null => {
   if (kycBlocking) return "VerifyIdentity";
+  if (awaitingBalance) return "AwaitingBalance";
   if (amount.isZero()) return "EnterAmount";
   if (amountGreaterThanAvailable) return "InsufficientBalance";
   if (amount.isLessThan(minimum)) return "BelowMinimum";
@@ -140,19 +145,23 @@ type ExitWallet = Readonly<{
  * yield's limits and the position's balance, its value, what it pays out
  * in, why it cannot run yet, and the exit it submits once it can. Null
  * while the yield or the position is missing, or the position holds
- * several active tokens (no scalar amount to exit).
+ * several active tokens (no scalar amount to exit). An amount that follows
+ * the balance, such as Max, waits for a current one.
  */
 export const positionExit = ({
   balancesByType,
   form,
   integration,
   kycBlocking,
+  upToDate,
   wallet,
 }: {
   readonly balancesByType: PositionBalancesByType | null;
   readonly form: PositionExitForm;
   readonly integration: EarnYieldWithProvider | null;
   readonly kycBlocking: boolean;
+  /** False when the position's balances are as last read. */
+  readonly upToDate: boolean;
   readonly wallet: ExitWallet | null;
 }) => {
   const active = balancesByType?.get("active") ?? null;
@@ -166,17 +175,21 @@ export const positionExit = ({
     yield: integration,
   });
   const canChangeAmount = isYieldActionAmountEditable(integration, "exit");
-  const amount = truncateToTokenDecimals(
-    resolveExitAmount({
-      canChangeAmount,
-      forceMax: constraints.forceMax,
-      liveBalance: exitBalance.amount,
-      maximum: constraints.allowedMaximum,
-      typed: fromAmountValue(form.amount),
-      useMax: form.useMax,
-    }),
-    exitBalance.token.decimals
-  );
+  const awaitingBalance =
+    !upToDate && (form.useMax || constraints.forceMax || !canChangeAmount);
+  const amount = awaitingBalance
+    ? exactZero()
+    : truncateToTokenDecimals(
+        resolveExitAmount({
+          canChangeAmount,
+          forceMax: constraints.forceMax,
+          liveBalance: exitBalance.amount,
+          maximum: constraints.allowedMaximum,
+          typed: fromAmountValue(form.amount),
+          useMax: form.useMax,
+        }),
+        exitBalance.token.decimals
+      );
   const minimum = constraints.allowedMinimum;
   const greaterThanMax = amount.isGreaterThan(constraints.allowedMaximum);
   const belowMinimumShown = !amount.isZero() && amount.isLessThan(minimum);
@@ -188,6 +201,7 @@ export const positionExit = ({
   const greaterThanAvailable = amount.isGreaterThan(exitBalance.amount);
   const submittedInvalid = form.submitted && !amountValid;
   const blocker = getExitBlocker({
+    awaitingBalance,
     amount,
     amountError: belowMinimumShown || greaterThanMax,
     amountGreaterThanAvailable: greaterThanAvailable,
@@ -250,6 +264,8 @@ export const positionExit = ({
       amountArgument && !forceMax && minimum.isGreaterThan(0) ? minimum : null,
     /** What Max fills in. */
     maxAmount: constraints.allowedMaximum,
+    /** Whether Max has a current balance to fill in. */
+    canFillMax: upToDate && !exitBalance.amount.isZero(),
     amountUsd: prorate({
       part: amount,
       value: exitBalance.amountUsd,

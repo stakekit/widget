@@ -13,6 +13,7 @@ import {
   PositionActionsSkeleton,
   PositionDetailsLoadFailed,
   PositionHeaderSkeleton,
+  PositionNotUpToDate,
   PositionSummaryCard,
   PositionSummarySkeleton,
   positionOverview,
@@ -140,10 +141,16 @@ export const PositionDetailsPageNoDeps = positionDetailsPage.make({
             pane().children(
               sources.page._tag === "Failed"
                 ? PositionDetailsLoadFailed(h, {
+                    upToDate: sources.upToDate,
                     t,
                     onRetry: PositionDetailsMessage.PressedRetry(),
                   })
                 : [
+                    PositionNotUpToDate(h, {
+                      t,
+                      upToDate: sources.upToDate,
+                      onRetry: PositionDetailsMessage.PressedRetry(),
+                    }),
                     PositionSummaryCard(h, {
                       t,
                       overview,

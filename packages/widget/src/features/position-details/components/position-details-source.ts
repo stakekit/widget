@@ -1,7 +1,7 @@
 /**
  * What a position's page reads, in both Layouts: its Yield with its provider
  * and live campaign rate, the wallet's balances in it (revealed balances in
- * place, through `withRevealedBalances`), their prices, the wallet's
+ * place), their prices, the wallet's
  * earnings in the Yield, the confidential balances being cancelled and,
  * while the Yield shows a campaign, the wallet's standing in it. A page
  * declares `positionDetailsQueries` and derives its view with
@@ -41,6 +41,12 @@ import { type TokenString, tokenString } from "../../../domain/token/token.ts";
 import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import { WalletCampaignRewards } from "../../../queries/campaign-rewards/campaign-rewards.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
+import {
+  earnPositionOf,
+  earnPositionQueries,
+  type EarnPositionResults,
+  heldEarnPositions,
+} from "../../../queries/earn-positions/earn-positions.ts";
 import { InFlightCancels } from "../../../queries/in-flight-cancels/in-flight-cancels.ts";
 import {
   earningCampaigns,
@@ -49,20 +55,9 @@ import {
   ProjectCampaigns,
 } from "../../../queries/project-campaigns/project-campaigns.ts";
 import {
-  RevealedHandles,
-  revealedValuations,
-  withRevealedBalances,
-} from "../../../queries/revealed-balances/revealed-balances.ts";
-import {
   TokenPrices,
   tokenPricesArgs,
 } from "../../../queries/token-prices/token-prices.ts";
-import {
-  enrichedYieldOpportunity,
-  YieldOpportunity,
-} from "../../../queries/yield-opportunity/yield-opportunity.ts";
-import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
-import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
 import { YieldRewardsSummary } from "../../../queries/yield-rewards-summary/yield-rewards-summary.ts";
 import { walletScopeFromState } from "../../../services/wallet/wallet-scope-adapter.ts";
 import {
@@ -94,26 +89,19 @@ export type PositionParams = Readonly<{
 export const walletScope = (wallet: WalletShare): WalletScopeKey | null =>
   wallet.ready ? walletScopeFromState(wallet.connection) : null;
 
-/** A query's result as a component reads it. */
-type ResultOf<Q> = AsyncResult.AsyncResult<Query.Success<Q>, Query.Error<Q>>;
-
 type Current = Readonly<{
   props: PositionParams;
   model: Readonly<{ now: DateTime.Utc | null }>;
   reads: Readonly<{ wallet: WalletShare }>;
 }>;
 
-type QueryResults = Readonly<{
-  opportunity: ResultOf<typeof YieldOpportunity>;
-  providers: ResultOf<typeof YieldProviders>;
-  campaigns: ResultOf<typeof ProjectCampaigns>;
-  positions: ResultOf<typeof YieldPositions>;
-  handles: ResultOf<typeof RevealedHandles>;
-  prices: ResultOf<typeof TokenPrices>;
-  cancels: ResultOf<typeof InFlightCancels>;
-  rewardsSummary: ResultOf<typeof YieldRewardsSummary>;
-  campaignRewards: ResultOf<typeof WalletCampaignRewards>;
-}>;
+type QueryResults = EarnPositionResults &
+  Readonly<{
+    campaigns: Query.Result<typeof ProjectCampaigns>;
+    cancels: Query.Result<typeof InFlightCancels>;
+    rewardsSummary: Query.Result<typeof YieldRewardsSummary>;
+    campaignRewards: Query.Result<typeof WalletCampaignRewards>;
+  }>;
 
 /** The Campaign the Yield shows now; none until the clock ticked. */
 const shownCampaign = (
@@ -135,14 +123,18 @@ const loadedBalances = (
   positions: QueryResults["positions"],
   { integrationId, balanceId }: PositionParams
 ) =>
-  Option.getOrNull(
-    Option.map(AsyncResult.value(positions), ({ items }) =>
-      getPositionBalances(
-        getPositionData(toPositionsData(items), integrationId),
-        balanceId
-      )
-    )
+  getPositionBalances(
+    getPositionData(
+      toPositionsData(heldEarnPositions(positions)),
+      integrationId
+    ),
+    balanceId
   );
+
+const ownerArgs = ({ reads }: Current) => {
+  const scope = walletScope(reads.wallet);
+  return scope === null ? undefined : walletScopeOwnerArgs(scope);
+};
 
 /**
  * The queries a position's page declares. Prices wait for the Yield and the
@@ -150,21 +142,11 @@ const loadedBalances = (
  * wallet's campaign rewards for a campaign the Yield shows.
  */
 export const positionDetailsQueries = {
-  opportunity: {
-    query: YieldOpportunity,
-    args: ({ props }: Current) => ({ yieldId: props.integrationId }),
-  },
-  providers: { query: YieldProviders, args: () => ({}) },
+  ...earnPositionQueries(
+    ownerArgs,
+    ({ props }: Current) => props.integrationId
+  ),
   campaigns: { query: ProjectCampaigns, args: () => ({}) },
-  positions: {
-    query: YieldPositions,
-    dropPrevious: true,
-    args: ({ reads }: Current) => {
-      const scope = walletScope(reads.wallet);
-      return scope === null ? undefined : walletScopeOwnerArgs(scope);
-    },
-  },
-  handles: { query: RevealedHandles, args: () => ({}) },
   prices: {
     query: TokenPrices,
     args: ({
@@ -259,6 +241,8 @@ export type PositionActionFacts = Readonly<{
   campaign: YieldCampaignView | null;
   entryReads: Pick<QueryResults, "positions" | "campaignRewards">;
   impact: "unavailable" | "refreshing" | "ready";
+  /** False when the position is as last read, its yield unchecked since. */
+  upToDate: boolean;
   page: PositionDetailsPageState;
   integration: EarnYieldWithProvider | null;
   balancesByType: PositionBalancesByType | null;
@@ -281,8 +265,11 @@ export type PositionDetailsSources = PositionActionFacts &
   }>;
 
 /** Never project an action against a stale balance after a failed refresh. */
-const impactStatus = (positions: QueryResults["positions"]) => {
-  if (!AsyncResult.isSuccess(positions)) return "unavailable";
+const impactStatus = (
+  positions: QueryResults["positions"],
+  upToDate: boolean
+) => {
+  if (!AsyncResult.isSuccess(positions) || !upToDate) return "unavailable";
   return positions.waiting ? "refreshing" : "ready";
 };
 
@@ -316,41 +303,32 @@ export const positionDetailsSources = ({
   queries: QueryResults;
   now: DateTime.Utc | null;
 }>): PositionDetailsSources => {
-  // The Yield with its provider and, once the clock ticked, campaign rate.
-  const yieldResult = toPresentable(
-    enrichedYieldOpportunity(
-      queries.opportunity,
-      queries.providers,
-      now === null
-        ? undefined
-        : liveCampaignRate(earningCampaigns(queries.campaigns, now))
-    )
+  // The Yield has its provider and, once the clock ticked, campaign rate.
+  const earn = earnPositionOf(
+    queries,
+    props.integrationId,
+    now === null
+      ? undefined
+      : liveCampaignRate(earningCampaigns(queries.campaigns, now))
   );
+  const yieldResult = toPresentable(earn.yield);
   const integration = presentedValue(yieldResult);
-  const handles = Option.getOrElse(
-    AsyncResult.value(queries.handles),
-    (): Query.Success<typeof RevealedHandles> => new Map()
-  );
   const prices = Option.getOrNull(AsyncResult.value(queries.prices));
-  const valuations = revealedValuations(
-    integration === null ? [] : [integration],
-    prices
+  const checked = AsyncResult.getOrElse(
+    AsyncResult.map(earn.held, (held) => held.checked),
+    () => true
   );
   const position = toPresentable(
-    AsyncResult.map(queries.positions, ({ items }) =>
-      getPositionBalances(
-        getPositionData(
-          toPositionsData(
-            withRevealedBalances(
-              items.filter((item) => item.yieldId === props.integrationId),
-              handles,
-              valuations
-            )
-          ),
-          props.integrationId
-        ),
-        props.balanceId
-      )
+    AsyncResult.map(earn.held, (held) =>
+      held.position === null
+        ? null
+        : getPositionBalances(
+            getPositionData(
+              toPositionsData([held.position]),
+              props.integrationId
+            ),
+            props.balanceId
+          )
     )
   );
   const balances = presentedValue(position);
@@ -394,10 +372,16 @@ export const positionDetailsSources = ({
     campaign,
     entryReads: {
       positions: queries.positions,
-      campaignRewards: queries.campaignRewards,
+      // What the wallet holds in an Unchecked Yield is unknown, and so is
+      // where a deposit would leave it in a campaign.
+      campaignRewards: checked
+        ? queries.campaignRewards
+        : AsyncResult.initial(),
     },
-    impact: impactStatus(queries.positions),
+    impact: impactStatus(queries.positions, checked),
+    upToDate: checked,
     page: resolvePositionDetailsPageState({
+      checked,
       position,
       // The exit's validators (23) are not read by the overview.
       validatorsLoading: false,

@@ -8,14 +8,7 @@
  */
 import { DateTime, Effect, Option, Schedule, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import {
-  Command,
-  Query,
-  Route,
-  Router,
-  Subscription,
-  UiSchema,
-} from "effect/ui";
+import { Command, Route, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
@@ -26,6 +19,7 @@ import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
+import { retryEarnPositions } from "../../../queries/earn-positions/earn-positions.ts";
 import {
   onRichError,
   presentRichError,
@@ -65,23 +59,11 @@ import { PositionDraftKey } from "./position-draft-key.ts";
 export class RetryPositionDetails extends Command.Service<RetryPositionDetails>()(
   "@stakekit/widget/features/position-details/RetryPositionDetails",
   {
-    args: { yieldId: YieldId, owner: Schema.NullOr(WalletScopeOwnerArgs) },
+    args: { owner: Schema.NullOr(WalletScopeOwnerArgs) },
+    invalidates: ({ owner }) => retryEarnPositions(owner),
   }
 ) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      // The Widget Instance's query cache, where the entries refresh.
-      const cache = yield* Effect.context<Query.Cache>();
-      return ({ yieldId, owner }) =>
-        Effect.all(
-          [
-            YieldOpportunity.invalidate({ yieldId }),
-            ...(owner === null ? [] : [YieldPositions.invalidate(owner)]),
-          ],
-          { discard: true }
-        ).pipe(Effect.provide(cache));
-    })
-  );
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
 }
 
 /** Presents the Yield's failed load in the rich-error modal. */
@@ -212,7 +194,6 @@ export const positionDetailsPageUpdate = positionDetailsPage.update({
     const scope = walletScope($.reads.wallet);
     return $.run(
       RetryPositionDetails.make({
-        yieldId: $.props.integrationId,
         owner: scope === null ? null : walletScopeOwnerArgs(scope),
       }).pipe(Command.asNoop)
     );
