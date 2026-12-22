@@ -43,11 +43,20 @@ Stable releases publish without an alternate dist-tag and therefore update
 
 ## Release notes
 
-Release Please writes `packages/widget/CHANGELOG.md` from the Conventional
-Commit subjects merged to `main`; do not edit it by hand. A change hosts must
-act on or will notice (a deprecation, a precedence change, a visual change, a
-removed property, event or slot) also documents it in the README's
-[Upgrading](../README.md#upgrading) section, in the same change, with the
-migration. Its commit subject names the change so the changelog entry points
-hosts to that section. The move from `0.0.x` to `1.0` is documented in
-`packages/widget/MIGRATION.md`, which ships in the package.
+Release Please writes `packages/widget/CHANGELOG.md` from Conventional Commits.
+Describe the user-visible change in the commit subject. Leave the generated
+changelog alone; routine fixes and visual changes need no README entry.
+
+When the integration contract changes, update the affected guide in the same
+change:
+
+- [README](../README.md) for installation, quick start and browser support.
+- [Configuration](configuration.md) for properties, events, methods, slots,
+  styling and framework setup.
+- [External providers](external-providers.md) for host wallet behavior.
+
+Document breaking changes and actions hosts must take in
+[the migration guide](../packages/widget/MIGRATION.md), grouped by version.
+Give the old behavior, its replacement and what the host needs to change.
+The guide ships inside the npm package: use fragment links within it and
+absolute public repository links for anything outside it.
