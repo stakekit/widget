@@ -78,7 +78,12 @@ takes, rendered as `data-testid`. Neither is a host contract: hosts style only
   tokens"). With a coarse pointer the field does not take focus on open, so no
   on-screen keyboard covers the options.
 - **Sorting** goes at the end of the search field's row (`search.action`), as a
-  `Select` with an `iconTrigger`, never as a second field under the search.
+  `Select` with an `iconTrigger`, never as a second field under the search. Name
+  the current sort in `search.order`.
+- **Scroll position.** A `SelectSheet` opens on the current choice, and a new
+  query or order shows its results from the top. After that only the keys scroll
+  the list: a pointer toggling a choice, or a page adding options, leaves the
+  rows where they are.
 
 ### Overlays and links
 
@@ -253,7 +258,8 @@ too.
 - **Disabled**: a control keeps its variant and state at the `disabled`
   opacity, so a disabled switch still reads as on or off. A primary or soft
   button instead takes a neutral fill under a readable label, because the label
-  often says why it is disabled. A busy button keeps its full look.
+  often says why it is disabled. A busy button keeps its full look and its
+  focus, so the keyboard user can act again once it is done.
 - **Hit areas**: small controls apply `hitAreaStyles.coarse`, which grows the
   hit area under a coarse pointer without changing the drawn size.
 - **Motion**: styles use the `motion` tokens, which stop under
@@ -321,6 +327,8 @@ around it in the Feature.
 3. Build interactive behavior on the matching Effect UI kit part, except the
    ones that look nodes up on the document and so fail in the shadow root: Menu,
    Combobox with its input in the popup, and NumberField's wheel scrubbing.
+   `Tabs` and `Modal` work around their parts' smaller gaps
+   (`tests/ui/kit-shadow-root.browser.test.ts`).
 4. Register a popup in the overlay stack, so Escape closes only the topmost one,
    and render it inside the Widget's shadow root.
 5. Style only with StyleX and tokens. Values computed at runtime (a marker
@@ -335,6 +343,17 @@ rules and the token rules; their messages say what to use instead. Do not
 suppress a rule to ship a screen. A suppression is a deliberate exception that
 names the rule and states its reason after `--`:
 `// oxlint-disable-next-line design-system/no-raw-design-value -- <why no token fits>`.
+
+## Announcing and focus
+
+- A `Notice` that answers what the user did takes a `role`: `alert` for a
+  failure, `status` for news that can wait. One that is there from the start
+  takes none.
+- A Transaction Flow has one status region, above its pages. A page returns
+  what the region says as `status`; it adds no region of its own for it.
+- `PageTransition` and `PaneTransition` hand focus to the new page's heading
+  after a keyboard or screen reader activation, and when the page moves on
+  while a keyboard user is in it; never after a pointer press.
 
 ## Icons and artwork
 

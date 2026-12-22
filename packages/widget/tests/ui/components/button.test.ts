@@ -37,7 +37,9 @@ layer(TestHost.layer(), { buildPerTest: true })("Button", (it) => {
     Effect.gen(function* () {
       const play = yield* HtmlPlay.fromCase(ButtonCases.loading);
 
-      yield* play.expect(button("Stake")).toBeDisabled();
+      yield* play
+        .expect(button("Stake"))
+        .toHaveAttribute("aria-disabled", "true");
       yield* play.expect(button("Stake")).toHaveAttribute("aria-busy", "true");
     })
   );

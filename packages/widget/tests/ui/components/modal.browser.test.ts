@@ -213,6 +213,47 @@ describe("Modal", () => {
     })
   );
 
+  it.live("fades its scrim as a sheet is dragged down, and back", () =>
+    Effect.gen(function* () {
+      yield* step(() => page.viewport(400, 800));
+      const { shadow } = yield* mountOverlayCase(ModalCases.open);
+      yield* step(() => expect.poll(() => shows(shadow)).toBe(true));
+      const title = byTestId(shadow, "modal-title");
+      const scrim = () => {
+        const element = shadow.querySelector("[data-drawer-backdrop]");
+        if (element === null) throw new Error("No scrim");
+        return Number(getComputedStyle(element).opacity);
+      };
+      yield* step(() => expect.poll(scrim).toBe(1));
+      const { left, top } = title.getBoundingClientRect();
+      const drag = (type: string, y: number) =>
+        title.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            composed: true,
+            button: 0,
+            buttons: 1,
+            cancelable: true,
+            clientX: left + 4,
+            clientY: top + 4 + y,
+            isPrimary: true,
+            pointerId: 1,
+            pointerType: "mouse",
+          })
+        );
+
+      drag("pointerdown", 0);
+      drag("pointermove", 20);
+      drag("pointermove", 80);
+      yield* step(() => expect.poll(scrim).toBeLessThan(0.9));
+
+      drag("pointermove", 1);
+      drag("pointerup", 1);
+      yield* step(() => expect.poll(scrim).toBe(1));
+      expect(shows(shadow)).toBe(true);
+    })
+  );
+
   it.live(
     "steps aside for another surface and returns focus to its first opener",
     () =>

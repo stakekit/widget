@@ -4,7 +4,13 @@ import { onTestFinished } from "vitest";
 
 import { Box, Grid, Stack, Text } from "../../src/ui/index.ts";
 import type { TypeRole } from "../../src/ui/index.ts";
-import { byTestId, mountView } from "../support/mount-view.ts";
+import { IconCases } from "../../src/ui/primitives/icon.cases.ts";
+import {
+  byRole,
+  byTestId,
+  mountCase,
+  mountView,
+} from "../support/mount-view.ts";
 
 type H = Parameters<Parameters<typeof mountView>[0]>[0];
 
@@ -19,6 +25,22 @@ const cells = (h: H, count: number) =>
   Array.from({ length: count }, (_, index) =>
     h.span.children(`Cell ${index + 1}`)
   );
+
+describe("Icon", () => {
+  it.effect("draws the maintenance wrench with no cross over it", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(IconCases.set);
+      const pathsOf = (name: string) =>
+        Array.from(byRole(root, "img", name).querySelectorAll("path"), (path) =>
+          path.getAttribute("d")
+        );
+      const cross = pathsOf("XIcon");
+
+      expect(cross).toHaveLength(1);
+      expect(pathsOf("WrenchIcon")).not.toContain(cross[0]);
+    })
+  );
+});
 
 describe("Grid", () => {
   // `split` follows a splitting WidgetFrame, not a container query.

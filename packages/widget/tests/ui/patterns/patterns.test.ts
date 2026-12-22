@@ -59,7 +59,9 @@ layer(TestHost.layer(), { buildPerTest: true })("Patterns", (it) => {
     Effect.gen(function* () {
       const play = yield* HtmlPlay.fromCase(ErrorStateCases.retrying);
 
-      yield* play.expect(button("Try again")).toBeDisabled();
+      yield* play
+        .expect(button("Try again"))
+        .toHaveAttribute("aria-disabled", "true");
       yield* play
         .expect(button("Try again"))
         .toHaveAttribute("aria-busy", "true");

@@ -150,6 +150,7 @@ const GateCard = Html.component({
     const copy = copyKeys[state];
     return Notice(h, {
       tone: cardTones[state],
+      role: "status",
       title: t(copy.title),
       busy: state === "checking",
       testId: `kyc-gate-card-${state}`,

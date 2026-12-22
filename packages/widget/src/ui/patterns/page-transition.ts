@@ -4,6 +4,7 @@ import { Mount, UiSchema } from "effect/ui";
 import type { View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { skSelector } from "../sk-attributes.ts";
 import { sx } from "../sx.ts";
 import { DisplayPreferences } from "../theme/display-preferences.ts";
 import { motion, motionTravel } from "../tokens/motion.stylex.ts";
@@ -110,9 +111,12 @@ const paneReservation = (
 };
 
 /**
- * Follow a keyboard activation across the swap, not a data refresh or a
- * press in another pane. The stable wrapper outlives the old page even when
- * reduced motion removes it immediately. During a wait, another focus or
+ * Hand focus to the new page when the swap removes where a keyboard or screen
+ * reader user was: the control they activated, or the one that held focus as
+ * the page moved on by itself. Never after a pointer press, a data refresh or
+ * a press in another pane. A whole page also follows the frame's header, whose
+ * Back leaves with the page. The stable wrapper outlives the old page even
+ * when reduced motion removes it immediately. During a wait, another focus or
  * pointer action cancels the hand-off before the destination arrives.
  */
 const PageFocus = Mount.makeStream(
@@ -138,21 +142,37 @@ const PageFocus = Mount.makeStream(
       const cancel = () => {
         source = null;
       };
-      root.addEventListener(
-        "keydown",
-        (event) => {
+      const scope = initial.pane
+        ? root
+        : (root.closest<HTMLElement>(skSelector("data-sk-frame")) ?? root);
+      scope.addEventListener(
+        "focusin",
+        ({ target }) => {
           source =
-            !event.isComposing &&
-            (event.key === "Enter" || event.key === " ") &&
-            event.target instanceof Element &&
-            event.target.matches(":focus")
-              ? event.target
+            target instanceof Element && target.matches(":focus-visible")
+              ? target
               : null;
         },
         options
       );
-      root.addEventListener("focusin", cancel, options);
-      root.addEventListener(
+      // A key or assistive technology clicks without a pointer, the latter
+      // often without focusing first. Read on the document: the renderer
+      // handles the click before the scope sees it, and can swap at once.
+      root.ownerDocument.addEventListener(
+        "click",
+        (event) => {
+          const [target] = event.composedPath();
+          if (
+            event.detail === 0 &&
+            target instanceof Element &&
+            scope.contains(target)
+          ) {
+            source = target;
+          }
+        },
+        options
+      );
+      scope.addEventListener(
         "focusout",
         (event) => {
           if (event.relatedTarget !== null) cancel();
@@ -168,10 +188,10 @@ const PageFocus = Mount.makeStream(
           previous = next;
           if (!changed || next.entered === null || source === null) return;
           const from = source;
+          if (from.isConnected && !from.closest("[data-leaving]")) return;
           cancel();
           if (
             refresh ||
-            (from.isConnected && !from.closest("[data-leaving]")) ||
             (root.ownerDocument.activeElement !== root.ownerDocument.body &&
               !from.matches(":focus"))
           )

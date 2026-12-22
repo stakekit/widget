@@ -15,7 +15,7 @@ import {
   YieldId,
 } from "../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
-import { TransactionFlowStepsPage } from "../../../src/features/transaction-flow/views.ts";
+import { transactionFlowStepsPage } from "../../../src/features/transaction-flow/views.ts";
 import { stepsRows } from "../../../src/features/yield-transaction-flow/model/execution-view.ts";
 import {
   getYieldTransactionStepsView,
@@ -51,13 +51,15 @@ type StepsMock = Readonly<{
   wallet?: Readonly<{ name: string }> | null;
 }>;
 
+const StepsMessage = Schema.Literals(["Retry", "Exit", "Leave", "Stay"]);
+
 /** A Yield flow's Steps page of `mock`, counting what the user pressed. */
 const stepsScene = (mock: StepsMock) =>
   HtmlScene.make(
     Html.component({
       name: "YieldSteps",
       model: Schema.Struct({ retried: Schema.Number, exited: Schema.Number }),
-      message: Schema.Literals(["Retry", "Exit", "Leave", "Stay"]),
+      message: StepsMessage,
     }).make({
       init: () => ({ retried: 0, exited: 0 }),
       update: ($, message) => {
@@ -70,36 +72,41 @@ const stepsScene = (mock: StepsMock) =>
             return $.model;
         }
       },
-      view: (h, { retried, exited }) =>
-        h.div.children(
+      view: (h, { retried, exited }) => {
+        const { content, status } = transactionFlowStepsPage<
+          typeof StepsMessage.Type
+        >(h, {
+          translator,
+          title: "Confirm in wallet",
+          rows: stepsRows(translator.t, {
+            txStates: mock.txStates,
+            yieldId: YieldId.make("zama-vault"),
+          }),
+          numbered: mock.numbered,
+          execution: {
+            failure: mock.failure ?? null,
+            retryable: mock.retryable === true,
+            sent: mock.sent === true,
+          },
+          slowStepId: null,
+          onRetry: "Retry",
+          onExit: "Exit",
+          ...(mock.summary ? { summary: mock.summary } : {}),
+          details: mock.details ?? [],
+          wallet: mock.wallet ?? null,
+          leave: {
+            open: false,
+            resumable: false,
+            onLeave: "Leave",
+            onStay: "Stay",
+          },
+        });
+        return h.div.children(
           h.p.children(`Pressed Retry ${retried}, Exit ${exited}`),
-          TransactionFlowStepsPage(h, {
-            translator,
-            title: "Confirm in wallet",
-            rows: stepsRows(translator.t, {
-              txStates: mock.txStates,
-              yieldId: YieldId.make("zama-vault"),
-            }),
-            numbered: mock.numbered,
-            execution: {
-              failure: mock.failure ?? null,
-              retryable: mock.retryable === true,
-              sent: mock.sent === true,
-            },
-            slowStepId: null,
-            onRetry: "Retry",
-            onExit: "Exit",
-            ...(mock.summary ? { summary: mock.summary } : {}),
-            details: mock.details ?? [],
-            wallet: mock.wallet ?? null,
-            leave: {
-              open: false,
-              resumable: false,
-              onLeave: "Leave",
-              onStay: "Stay",
-            },
-          })
-        ),
+          h.p.attr("data-testid", "announced").children(status),
+          content
+        );
+      },
     }),
     {}
   );
@@ -218,6 +225,63 @@ describe("Yield Steps page headers", () => {
       assert.match(labels[0] ?? "", /^Encrypt amount/);
       assert.match(labels[1] ?? "", /^Deposit/);
       assert.notInclude(labels.join(" "), "Step ");
+    })
+  );
+});
+
+describe("What Steps announces", () => {
+  const sending = {
+    broadcast: "active",
+    confirm: "idle",
+    sign: "done",
+  } as const;
+  const signing = { ...idle, sign: "active" } as const;
+  it.effect.each([
+    ["nothing before the first step starts", [row("STAKE")], ""],
+    [
+      "the wallet's prompt",
+      [
+        { ...row("APPROVAL"), done: true },
+        { ...row("STAKE"), phases: signing },
+      ],
+      "Step 2 of 2 · Stake. Waiting for signature. Check your wallet. Approve the Stake transaction in MetaMask",
+    ],
+    [
+      "what the network does",
+      [{ ...row("APPROVAL"), phases: sending }, row("STAKE")],
+      "Step 1 of 2 · Approval. Broadcasting",
+    ],
+    [
+      "the last confirmation, between two steps",
+      [{ ...row("APPROVAL"), done: true }, row("STAKE")],
+      "Step 1 of 2 · Approval. Confirmed",
+    ],
+  ] as const)("%s", ([, txStates, text]) =>
+    Effect.gen(function* () {
+      const s = yield* stepsScene({
+        numbered: true,
+        txStates,
+        wallet: { name: "MetaMask" },
+      });
+      s.expect(Locator.testId("announced")).toHaveText(text);
+    })
+  );
+
+  it.effect("a failure, with what to do about it", () =>
+    Effect.gen(function* () {
+      const s = yield* stepsScene({
+        failure: { _tag: "ExternalRequestEnded", outcome: "REJECTED" },
+        numbered: true,
+        txStates: [
+          {
+            ...row("STAKE"),
+            phases: { broadcast: "failed", confirm: "idle", sign: "done" },
+          },
+        ],
+      });
+      s.expect(Locator.testId("announced")).toHaveText(
+        "Stake. Failed. The request was rejected in your wallet. Nothing was sent."
+      );
     })
   );
 });

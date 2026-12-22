@@ -230,6 +230,35 @@ const ObserveBodyScroll = Mount.makeStream(
 );
 
 /**
+ * Writes on the backdrop how far its sheet is swiped down, from the offset
+ * the kit moves the sheet by. The kit writes the same itself, but finds the
+ * backdrop through the document, which can't see into the Widget's shadow
+ * root (`tests/ui/kit-shadow-root.browser.test.ts`).
+ */
+const FadeScrim = Mount.make("FadeModalScrim", {}, (sheet: HTMLElement) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const backdrop = sheet.parentElement?.querySelector<HTMLElement>(
+        ":scope > [data-drawer-backdrop]"
+      );
+      const moves = new MutationObserver(() => {
+        const offset = Number.parseFloat(
+          sheet.style.getPropertyValue("--drawer-swipe-movement-y")
+        );
+        backdrop?.style.setProperty(
+          "--drawer-swipe-progress",
+          String(Math.min(1, Math.max(0, offset / sheet.offsetHeight || 0)))
+        );
+      });
+      moves.observe(sheet, { attributeFilter: ["style"] });
+      return moves;
+    }),
+    () => Effect.never,
+    (moves) => Effect.sync(() => moves.disconnect())
+  )
+);
+
+/**
  * A dialog (spec §6): a bottom sheet below a 520px viewport and a centered
  * dialog from there up. Both are one kit `Drawer`, so an open one keeps its
  * content, scroll and opener as a phone turns. Its height is capped, so a
@@ -420,6 +449,7 @@ const popupOf = (h: H, props: ModalProps, wide: boolean) =>
       // The kit starts no swipe from a part that carries it.
       "data-swipe-ignore": wide ? "" : undefined,
     })
+    .onMount(FadeScrim())
     .pipe(
       sx([
         styles.popup,

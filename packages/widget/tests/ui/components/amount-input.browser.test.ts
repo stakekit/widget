@@ -375,6 +375,37 @@ describe("AmountInput", () => {
       })
   );
 
+  it.effect("shows the owner's amount after an IME commits on leaving", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(AmountPanelCases.maxChip);
+      const input = byTestId(root, "amount") as HTMLInputElement;
+      yield* user(() => userEvent.click(input));
+      input.dispatchEvent(
+        new CompositionEvent("compositionstart", { bubbles: true })
+      );
+      input.setRangeText("5", 0, 0, "end");
+      input.dispatchEvent(
+        new InputEvent("input", {
+          bubbles: true,
+          data: "5",
+          inputType: "insertCompositionText",
+          isComposing: true,
+        })
+      );
+      // As the browser does when a press elsewhere takes the focus: both in
+      // one task.
+      input.dispatchEvent(
+        new CompositionEvent("compositionend", { bubbles: true, data: "5" })
+      );
+      input.blur();
+      yield* poll(() => root.textContent?.includes("$5"), true);
+
+      yield* user(() => userEvent.click(byTestId(root, "max")));
+      yield* poll(() => root.textContent?.includes("$12.5"), true);
+      expect(input.value).toBe("12.5");
+    })
+  );
+
   it.effect("reads and shows the language's separators", () =>
     Effect.gen(function* () {
       const { input, sent } = yield* mountAmount("german");

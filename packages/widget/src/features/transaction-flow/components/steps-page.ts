@@ -15,6 +15,7 @@ import {
   type TransactionStep,
   TransactionSteps,
   type TransactionStepsDetail,
+  transactionStepsStatus,
   type TransactionStepsWallet,
 } from "../../transaction-steps/views.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
@@ -46,13 +47,20 @@ type LeaveQuestion<M> = Readonly<{
   onStay: M;
 }>;
 
+/** A page of a flow, and what the flow's status region says while it shows. */
+export type FlowPageView<M, R = never> = Readonly<{
+  content: View.Content<M, R>;
+  status: string;
+}>;
+
 /**
  * A flow's Steps page, worded the same in every flow: the transactions with
  * what failed on its step only, a retry, and Cancel, or Leave once anything
  * was sent. Leaving while the Execution is leave-guarded asks first: the
- * flow blocks the navigation and opens `leave`.
+ * flow blocks the navigation and opens `leave`. Its status is where the
+ * transactions stand.
  */
-export const TransactionFlowStepsPage = <M, R = never>(
+export const transactionFlowStepsPage = <M, R = never>(
   h: Html.H<M>,
   {
     translator,
@@ -104,7 +112,7 @@ export const TransactionFlowStepsPage = <M, R = never>(
     wallet: TransactionStepsWallet | null;
     leave: LeaveQuestion<M>;
   }>
-) => {
+): FlowPageView<M, R> => {
   const { t } = translator;
   // One surface for what failed: its step, with the wallet's or API's own
   // words after the plain message.
@@ -152,7 +160,7 @@ export const TransactionFlowStepsPage = <M, R = never>(
             : "steps.external.recording_note"
         );
 
-  return PageContainer(h, { testId }).children(
+  const content = PageContainer(h, { testId }).children(
     Stack(h, { gap: 16 }).children(
       header,
       caption === undefined
@@ -213,4 +221,5 @@ export const TransactionFlowStepsPage = <M, R = never>(
     ),
     LeaveConfirmationDialog(h, { translator, ...leave })
   );
+  return { content, status: transactionStepsStatus(translator, steps, wallet) };
 };

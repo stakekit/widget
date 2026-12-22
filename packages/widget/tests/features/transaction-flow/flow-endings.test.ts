@@ -478,6 +478,36 @@ describe("Leaving a Transaction Flow", () => {
   });
 });
 
+describe("What a Transaction Flow announces", () => {
+  it.effect.each([
+    [
+      "Earn's flow",
+      "signing",
+      "Step 1 of 2 · Approval. Waiting for signature. Check your wallet. Approve the Approval transaction",
+    ],
+    [
+      "Earn's flow",
+      "nothing sent",
+      "Cancelled in wallet. Nothing was sent. Try again",
+    ],
+    ["Earn's flow", "complete", "Successfully staked"],
+    [
+      "the Borrow entry's flow",
+      "signing",
+      "Waiting for signature. Check your wallet.",
+    ],
+    ["the Borrow entry's flow", "complete", "Borrow complete"],
+  ] as const)("%s, %s", ([name, phase, text]) => {
+    const flow = flows[name];
+    if (flow === undefined) throw new Error(`No flow ${name}`);
+    return flow.run(phase, ({ play }) =>
+      play
+        .expect(Locator.and(HtmlLocator.role("status"), Locator.text(text)))
+        .toHaveCount(1)
+    ) as Effect.Effect<void>;
+  });
+});
+
 describe("A flow's page while it leaves", () => {
   it.effect.each([
     ["Steps", "sent and confirming", earn.steps, "Leave"],

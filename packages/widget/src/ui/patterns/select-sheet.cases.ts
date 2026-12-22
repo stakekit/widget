@@ -229,6 +229,62 @@ const tokenSheet =
       })
     );
 
+/** Several tokens chosen, a row apart by many. */
+const severalTokens = (h: H, state: SheetCaseState) =>
+  SelectSheet(h, {
+    ...shared(state),
+    title: "Select tokens",
+    listLabel: "Tokens",
+    options: matching(tokens, state.query),
+    multiple: { selectedIds: state.selected },
+    onSelect: toggled,
+    search: search(state, "Search tokens"),
+  });
+
+/** Two titled runs, each longer than the sheet. */
+const groupedTokens = (h: H, state: SheetCaseState) =>
+  SelectSheet(h, {
+    ...shared(state),
+    title: "Select a token",
+    listLabel: "Tokens",
+    onSelect: chose,
+    search: search(state, "Search tokens"),
+    groups: [
+      { key: "yours", label: "Your tokens", options: tokens.slice(0, 20) },
+      { key: "all", label: "All tokens", options: tokens.slice(20) },
+    ].map((group) => ({
+      ...group,
+      options: matching(group.options, state.query),
+    })),
+  });
+
+/** Its next page adds options over the ones it has, such as preferred ones. */
+const pageAbove = (h: H, state: SheetCaseState) =>
+  SelectSheet(h, {
+    ...shared(state),
+    title: "Select a token",
+    listLabel: "Tokens",
+    options: state.log.includes("load")
+      ? [
+          ...Array.from({ length: 10 }, (_, index) => ({
+            id: `new-${index}`,
+            title: `New ${index}`,
+            subtitle: "Ethereum",
+          })),
+          ...tokens,
+        ]
+      : tokens,
+    selectedId: state.selected[0],
+    onSelect: chose,
+    search: search(state, "Search tokens"),
+    footer: [
+      {
+        label: "Load",
+        onPress: SheetCaseMessage.Pressed({ action: "load" }),
+      },
+    ],
+  });
+
 const yieldOptions = [
   {
     id: "usdc",
@@ -538,6 +594,26 @@ const aaveYield = {
   value: "4.20%",
 };
 
+/** The search field with a sort beside it. */
+const sortedSearch = (h: H, state: SheetCaseState, label: string) => ({
+  ...search(state, label),
+  order: state.sort,
+  action: Select(h, {
+    label: "Sort yields",
+    closeLabel: "Close",
+    iconTrigger: { icon: "SortIcon", marked: state.sort !== "recommended" },
+    options: [
+      { value: "recommended", label: "Recommended" },
+      { value: "rate", label: "Highest rate" },
+    ],
+    value: state.sort,
+    open: state.sortOpen,
+    onOpenChange: (open) => SheetCaseMessage.ChangedSortOpen({ open }),
+    onValueChange: (sort) => SheetCaseMessage.ChangedSort({ sort }),
+    testId: "sort",
+  }),
+});
+
 /** A yield sheet with a sort beside its search field. */
 const sortedYields = (h: H, state: SheetCaseState) =>
   SelectSheet(h, {
@@ -545,26 +621,22 @@ const sortedYields = (h: H, state: SheetCaseState) =>
     title: "Select a yield",
     listLabel: "Yields",
     onSelect: chose,
-    search: {
-      ...search(state, "Search yields"),
-      action: Select(h, {
-        label: "Sort yields",
-        iconTrigger: { icon: "SortIcon", marked: state.sort !== "recommended" },
-        options: [
-          { value: "recommended", label: "Recommended" },
-          { value: "rate", label: "Highest rate" },
-        ],
-        value: state.sort,
-        open: state.sortOpen,
-        onOpenChange: (open) => SheetCaseMessage.ChangedSortOpen({ open }),
-        onValueChange: (sort) => SheetCaseMessage.ChangedSort({ sort }),
-        testId: "sort",
-      }),
-    },
+    search: sortedSearch(h, state, "Search yields"),
     options:
       state.sort === "rate"
         ? [morphoYield, aaveYield]
         : [aaveYield, morphoYield],
+  });
+
+/** More options than the sheet shows; the other sort reverses them. */
+const sortedTokens = (h: H, state: SheetCaseState) =>
+  SelectSheet(h, {
+    ...shared(state),
+    title: "Select a token",
+    listLabel: "Tokens",
+    onSelect: chose,
+    search: sortedSearch(h, state, "Search tokens"),
+    options: state.sort === "rate" ? tokens.toReversed() : tokens,
   });
 
 /** A footer button asks over the sheet; it hides until resumed. */
@@ -741,4 +813,12 @@ export const SelectSheetCases = sheetCases({
       }),
   },
   sortedYields: { open: true, view: sortedYields },
+  sortedTokens: { open: true, view: sortedTokens },
+  groupedTokens: { open: true, view: groupedTokens },
+  severalTokens: {
+    open: true,
+    selected: ["USDC", "SOL-3"],
+    view: severalTokens,
+  },
+  pageAbove: { open: true, selected: ["SOL-3"], view: pageAbove },
 });

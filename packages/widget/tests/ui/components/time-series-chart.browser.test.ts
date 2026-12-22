@@ -13,7 +13,7 @@ describe("TimeSeriesChart", () => {
   it.live("draws the line across its width, inside its fixed height", () =>
     Effect.gen(function* () {
       const root = yield* mountCase(TimeSeriesChartCases.history);
-      const chart = root.querySelector<HTMLElement>('[role="img"]');
+      const chart = root.querySelector<HTMLElement>('[role="group"]');
       expect(chart?.getAttribute("aria-label")).toBe("Reward rate history");
       // Shown only once its value labels are measured and placed.
       yield* step(() =>
@@ -57,13 +57,38 @@ describe("TimeSeriesChart", () => {
     })
   );
 
+  it.live("reads its points by keyboard, from the latest", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(TimeSeriesChartCases.history);
+      yield* step(() => expect.poll(() => plot(root)).not.toBeNull());
+      const slider = root.querySelector('[role="slider"]');
+      const hint = () =>
+        root.querySelector("[data-testid=time-series-hint]")?.textContent;
+      const value = () => slider?.getAttribute("aria-valuetext");
+      expect(slider?.getAttribute("aria-label")).toBe("Reward rate history");
+      expect(value()).toBe("1.74%, Day 91 of 90");
+
+      yield* step(() => userEvent.tab());
+      expect(slider?.matches(":focus")).toBe(true);
+      yield* step(() => expect.poll(hint).toBe("1.74%Day 91 of 90"));
+      yield* step(() => userEvent.keyboard("{ArrowLeft}"));
+      yield* step(() => expect.poll(value).toMatch(/, Day 88 of 90$/u));
+      yield* step(() => userEvent.keyboard("{Home}"));
+      yield* step(() => expect.poll(value).toBe("1.60%, Day 1 of 90"));
+      yield* step(() => expect.poll(hint).toBe("1.60%Day 1 of 90"));
+
+      yield* step(() => userEvent.tab());
+      yield* step(() => expect.poll(hint).toBeUndefined());
+    })
+  );
+
   it.live(
     "leaves the metric without a plot-sized gap for a single sample",
     () =>
       Effect.gen(function* () {
         const root = yield* mountCase(TimeSeriesChartCases.empty);
         expect(root.textContent).toContain("1.72%");
-        expect(root.querySelector('[role="img"]')).toBeNull();
+        expect(root.querySelector('[role="group"]')).toBeNull();
         expect(
           root.firstElementChild?.getBoundingClientRect().height
         ).toBeLessThan(160);

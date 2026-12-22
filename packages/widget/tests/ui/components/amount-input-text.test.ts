@@ -139,6 +139,32 @@ describe("typeAmount", () => {
     ).toEqual({ value: "5", text: "5", caret: 0 });
   });
 
+  it("reads the whole text an undo or redo restores", () => {
+    // The browser selects what it restores, so the caret can start the text.
+    expect(
+      typeAmount(
+        "",
+        { value: "50", inputType: "historyUndo", caret: 0 },
+        english
+      )?.value
+    ).toBe("50");
+    // The restored group is formatting, not a decimal key.
+    expect(
+      typeAmount(
+        "1",
+        { value: "1,234", inputType: "historyUndo", caret: 5 },
+        english
+      )
+    ).toEqual({ value: "1234", text: "1,234", caret: 5 });
+    expect(
+      typeAmount(
+        "1.234,5",
+        { value: "", inputType: "historyRedo", caret: 0 },
+        german
+      )?.value
+    ).toBe("");
+  });
+
   it("refuses text that is no amount", () => {
     expect(type("12a")).toBeNull();
     expect(type("1.2.3")).toBeNull();

@@ -47,7 +47,10 @@ export type ButtonOptions<M> = ButtonLookOptions &
     /** The key of the SelectSheet this button opens. */
     pickerKey?: string | undefined;
     disabled?: boolean;
-    /** Disables immediately. A longer wait shows a spinner over the label. */
+    /**
+     * Ignores presses at once but keeps focus, so a keyboard user can act
+     * again once it is done. A longer wait shows a spinner over the label.
+     */
     loading?: boolean;
     type?: "button" | "submit";
     /** Rendered as `data-testid`. */
@@ -55,7 +58,7 @@ export type ButtonOptions<M> = ButtonLookOptions &
   }>;
 
 /**
- * A button. Its disabled look follows the native `disabled` state, and it
+ * A button. Its disabled look follows the kit's `data-disabled`, and it
  * shows a focus ring when reached by keyboard. The `cta` size reads the
  * call-to-action height Presentation Setting. Returns the button's builder:
  * the caller may add attributes, such as `aria-describedby`.
@@ -63,7 +66,11 @@ export type ButtonOptions<M> = ButtonLookOptions &
 export const Button = <M>(h: Html.H<M>, options: ButtonOptions<M>) => {
   const { loading = false, disabled = false, onIntent } = options;
   const button = KitButton(h, {
-    props: { disabled: disabled || loading, type: options.type ?? "button" },
+    props: {
+      disabled: disabled || loading,
+      focusableWhenDisabled: loading,
+      type: options.type ?? "button",
+    },
     onPress: options.onPress,
   })
     .attrs({
