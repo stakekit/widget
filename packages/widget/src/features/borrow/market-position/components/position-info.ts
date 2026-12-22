@@ -185,7 +185,8 @@ export const borrowPositionRiskAlert = <M>(
 /**
  * A collateral's row; with a switch where the position offers one. Toggling
  * starts the action's Review instead of applying at once; a toggle the Risk
- * Gate blocks cannot start Review, so it renders disabled with why.
+ * Gate blocks cannot start Review, so it renders disabled with why. A supply
+ * that can't be withdrawn here says so.
  */
 const collateralRow = <M>(
   h: Html.H<M>,
@@ -193,8 +194,21 @@ const collateralRow = <M>(
   item: CollateralItem,
   toggle: CollateralToggle | null,
   onToggle: (action: BorrowPositionAction) => M
-) =>
-  ListRow(h, {
+) => {
+  const note = () => {
+    if (item.withdrawUnavailable !== null) {
+      return { text: item.withdrawUnavailable, tone: "warning" } as const;
+    }
+    return toggle?.riskBlock == null
+      ? undefined
+      : ({
+          text: t(
+            `borrow.position_details.validation.collateral_toggle_risk.${toggle.riskBlock}`
+          ),
+          tone: "danger",
+        } as const);
+  };
+  return ListRow(h, {
     title: item.label,
     subtitle: item.supplyRate,
     value: item.balance,
@@ -209,16 +223,9 @@ const collateralRow = <M>(
         disabled: !toggle.canSubmit,
         testId: `borrow-collateral-toggle__${toggle.action.type}`,
       }),
-    note:
-      toggle?.riskBlock == null
-        ? undefined
-        : {
-            text: t(
-              `borrow.position_details.validation.collateral_toggle_risk.${toggle.riskBlock}`
-            ),
-            tone: "danger",
-          },
+    note: note(),
   }).key(item.id);
+};
 
 /**
  * Everything past the summary, open at first: the collateral with its

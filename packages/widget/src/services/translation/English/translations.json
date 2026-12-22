@@ -1188,6 +1188,7 @@
       "select_withdraw_token": "Select collateral to withdraw",
       "outstanding_debt": "{{amount}} {{symbol}} outstanding",
       "withdrawable": "{{amount}} {{symbol}} withdrawable",
+      "withdraw_unavailable": "{{symbol}} can't be withdrawn here right now.",
       "repay_full": "Repay full amount",
       "repay_full_description": "The protocol calculates the full amount at repayment, including accrued interest.",
       "validation": {

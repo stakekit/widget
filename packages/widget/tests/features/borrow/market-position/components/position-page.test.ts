@@ -519,6 +519,48 @@ describe("BorrowPositionPage view", () => {
     })
   );
 
+  it.effect(
+    "says a supply can't be withdrawn here when the market no longer takes it",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* scene;
+        const reason = Locator.text("WETH can't be withdrawn here right now.");
+        // As a frozen reserve reads: held, with a withdrawal the API refuses.
+        const closed = { ...market, collateralTokens: [] };
+        s.loaded("positionMarkets", borrowMarkets(closed))
+          .loaded("positionData", [
+            readBorrowAccount({
+              ...account,
+              currentLtv: exactZero(),
+              debtBalances: [],
+              healthFactor: null,
+              supplyBalances: [
+                {
+                  ...supply!,
+                  pendingActions: supply!.pendingActions.slice(0, 1),
+                },
+              ],
+              totalBorrowedUsd: exactZero(),
+            }),
+          ])
+          // In place of its actions, and with the supply itself.
+          .expect(reason)
+          .toHaveCount(2)
+          .expect(Locator.text("No actions available"))
+          .toBeAbsent()
+          .expect(HtmlLocator.role("button", { name: "Review withdrawal" }))
+          .toBeAbsent()
+          // Beside a debt, Repay stays and the supply still says so.
+          .loaded("positionData", [readBorrowAccount(account)])
+          .expect(HtmlLocator.role("button", { name: "Review repayment" }))
+          .toExist()
+          .expect(HtmlLocator.role("tab", { name: "Withdraw" }))
+          .toBeAbsent()
+          .expect(reason)
+          .toHaveCount(1);
+      })
+  );
+
   it.effect("offers Retry, once, over both columns when it fails", () =>
     Effect.gen(function* () {
       const s = yield* scene;
