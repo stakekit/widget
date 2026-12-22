@@ -117,6 +117,7 @@ const deposit = yieldApiTransactionFixture({
 
 const preparedAction = (transactions = [deposit]) =>
   makeYieldTransactionWorkflowInput({
+    previewedAt: null,
     action: yieldApiActionFixture({ address, transactions, yieldId }),
     inputToken: undefined,
     providersDetails: [],

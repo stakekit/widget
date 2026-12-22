@@ -53,6 +53,9 @@ const intake = enterFlow();
 const action = previewedAction();
 
 /** Ending Earn's flow on Earn. */
+/** When Review previewed `action`. */
+const previewedAt = DateTime.makeUnsafe("2026-12-10T00:00:00.000Z");
+
 const endOnEarn = EndFlow.make({
   to: YieldFlowRoute.Earn(),
   own: ["EarnReview", "EarnSteps", "EarnComplete"],
@@ -65,17 +68,31 @@ describe("Flow Session", () => {
       const s = yield* Story.make(YieldFlowNoDeps, { route: review, owner });
 
       s.send(
-        YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+        YieldFlowMessage.ConfirmedReview({
+          action,
+          preparation: null,
+          previewedAt,
+          subject,
+        })
       ).expectExact(Router.Push);
       assert.deepStrictEqual(s.model.handoff, {
         _tag: "Waiting",
         id: 0,
       });
-      assert.deepStrictEqual(s.model.source, { _tag: "Action", action });
+      assert.deepStrictEqual(s.model.source, {
+        _tag: "Action",
+        action,
+        previewedAt,
+      });
       s.resolve(Router.Push, "navigated");
 
       s.send(
-        YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+        YieldFlowMessage.ConfirmedReview({
+          action,
+          preparation: null,
+          previewedAt,
+          subject,
+        })
       ).expectNone();
       assert.strictEqual(s.model.handoff?.id, 0);
       assert.strictEqual(s.model.nextHandoff, 1);
@@ -87,13 +104,23 @@ describe("Flow Session", () => {
       const s = yield* Story.make(YieldFlowNoDeps, { route: review, owner });
 
       s.send(
-        YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+        YieldFlowMessage.ConfirmedReview({
+          action,
+          preparation: null,
+          previewedAt,
+          subject,
+        })
       );
       s.resolve(Router.Push, "blocked");
 
       assert.deepStrictEqual(s.model.handoff, null);
       s.send(
-        YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+        YieldFlowMessage.ConfirmedReview({
+          action,
+          preparation: null,
+          previewedAt,
+          subject,
+        })
       ).expectExact(Router.Push);
       assert.deepStrictEqual(s.model.handoff, {
         _tag: "Waiting",
@@ -108,7 +135,12 @@ describe("Flow Session", () => {
       const s = yield* Story.make(YieldFlowNoDeps, { route: review, owner });
 
       s.send(
-        YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+        YieldFlowMessage.ConfirmedReview({
+          action,
+          preparation: null,
+          previewedAt,
+          subject,
+        })
       );
       s.resolve(Router.Push, "navigated");
       s.send(
@@ -169,7 +201,12 @@ describe("Flow Session", () => {
 const onSteps = Effect.gen(function* () {
   const s = yield* Story.make(YieldFlowNoDeps, { route: review, owner });
   s.send(
-    YieldFlowMessage.ConfirmedReview({ action, preparation: null, subject })
+    YieldFlowMessage.ConfirmedReview({
+      action,
+      preparation: null,
+      previewedAt,
+      subject,
+    })
   ).resolve(Router.Push, "navigated");
   s.send(YieldFlowMessage.ChangedRoute({ route: YieldFlowRoute.EarnSteps() }));
   return s;
@@ -182,7 +219,7 @@ const workflowState = (
   executionFixture(
     workflowInputOf({
       flow: intake,
-      source: { _tag: "Action", action: executed },
+      source: { _tag: "Action", action: executed, previewedAt },
       subject,
       ledger: makeDirectTransactionLedger(),
       owner,

@@ -35,7 +35,7 @@ const flow = enterFlow();
 const completed = executionFixture(
   workflowInputOf({
     flow,
-    source: { _tag: "Action", action: previewedAction() },
+    source: { _tag: "Action", action: previewedAction(), previewedAt: null },
     subject,
     ledger: makeDirectTransactionLedger(),
     owner,

@@ -2,6 +2,7 @@ import { DateTime, Effect, Equal, Option } from "effect";
 
 import {
   isPayloadExpired,
+  isPreviewExpired,
   nextYieldStep,
   otherReceiver,
 } from "../../../domain/activity/action-capabilities.ts";
@@ -128,6 +129,23 @@ export const makeAwaitExternalOutcome = Effect.gen(function* () {
 });
 
 /**
+ * Whether the current step's payload expired by `now`, by the same rule that
+ * makes Review prepare its preview again: nothing but a fresh one replaces it.
+ */
+export const isCurrentStepExpired = (
+  context: TransactionWorkflowContext,
+  now: DateTime.Utc
+): boolean => {
+  const step = getCurrentTransactionWorkflowTransactionFor(context, "Yield");
+  if (!step || context.domain._tag !== "Yield") return false;
+  const { transaction } = step.source;
+  const { previewedAt } = context.domain;
+  return previewedAt === null
+    ? isPayloadExpired(transaction, now)
+    : isPreviewExpired({ transactions: [transaction] }, previewedAt, now);
+};
+
+/**
  * Reads the action again before a continued or later step: another tab or
  * device may have sent it, or handed it to a host, since it was last read.
  * Only the first step of an action Review just created is signed unread,
@@ -153,9 +171,10 @@ export const makeCheckNextStep = Effect.gen(function* () {
       context,
       "Yield"
     );
-    const actionMeta =
-      context.domain._tag === "Yield" ? context.domain.actionMeta : null;
-    if (!current || !actionMeta) return { _tag: "Sign" } as const;
+    const domain = context.domain._tag === "Yield" ? context.domain : null;
+    const actionMeta = domain?.actionMeta;
+    if (!current || !domain || !actionMeta)
+      return { _tag: "Sign", context } as const;
     const transaction = current.source.transaction;
     const batch = getCurrentTransactionWorkflowBatch(context);
     // Neither Direct conversion nor the preceding action of an instant exit
@@ -180,9 +199,9 @@ export const makeCheckNextStep = Effect.gen(function* () {
       });
     const now = yield* DateTime.now;
     if (!continuation && !later && transaction.external === null) {
-      return isPayloadExpired(transaction, now)
+      return isCurrentStepExpired(context, now)
         ? yield* fail({ _tag: "NextStepExpired" })
-        : ({ _tag: "Sign" } as const);
+        : ({ _tag: "Sign", context } as const);
     }
 
     const read = yield* resources
@@ -225,7 +244,14 @@ export const makeCheckNextStep = Effect.gen(function* () {
         next.transaction.unsignedTransaction,
         transaction.unsignedTransaction
       )
-        ? ({ _tag: "Sign" } as const)
+        ? ({
+            _tag: "Sign",
+            // Yield just offered it: the read is its preview.
+            context: {
+              ...context,
+              domain: { ...domain, previewedAt: now },
+            },
+          } as const)
         : yield* invalid;
     }
 

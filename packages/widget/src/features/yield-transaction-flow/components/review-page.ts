@@ -402,6 +402,8 @@ export const ReviewEvents = UiSchema.TaggedEnum({
    */
   Confirmed: {
     action: Schema.NullOr(Action),
+    /** When it was previewed; null without an action. */
+    previewedAt: Schema.NullOr(Schema.DateTimeUtc),
     preparation: Schema.NullOr(ConfidentialPreparationSchema),
     subject: ExecutionSubjectSchema,
   },
@@ -733,6 +735,7 @@ export const ReviewPage = Html.component({
       const confirmed = next.emit(
         ReviewEvents.Confirmed({
           action: ready.decision.action,
+          previewedAt: shown._tag === "Loaded" ? shown.previewedAt : null,
           preparation: ready.preparation,
           subject: executionSubjectOf({
             flow,

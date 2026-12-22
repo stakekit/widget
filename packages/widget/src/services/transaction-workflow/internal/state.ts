@@ -1,3 +1,5 @@
+import type { DateTime } from "effect";
+
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { Transaction as BorrowTransaction } from "../../../domain/borrow/transaction.ts";
@@ -147,6 +149,8 @@ export type TransactionWorkflowDomainContext =
       readonly _tag: "Yield";
       /** Null only while a confidential workflow prepares its action. */
       readonly actionMeta: YieldActionMeta | null;
+      /** When its payloads were last known fresh; null when nobody can tell. */
+      readonly previewedAt: DateTime.Utc | null;
       readonly yieldId: YieldAction["yieldId"];
     }
   | {

@@ -108,7 +108,7 @@ const completed = (intake: YieldFlowIntake) =>
   executionFixture(
     workflowInputOf({
       flow: intake,
-      source: { _tag: "Action", action },
+      source: { _tag: "Action", action, previewedAt: null },
       subject,
       ledger: makeDirectTransactionLedger(),
       owner,
@@ -139,6 +139,7 @@ describe("Yield flow destinations", () => {
           YieldFlowMessage.ConfirmedReview({
             action,
             preparation: null,
+            previewedAt: null,
             subject,
           })
         ).expectExact(Router.Push);

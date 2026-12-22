@@ -1,7 +1,6 @@
 import { DateTime, Effect, Match, Option, Ref, Schema } from "effect";
 import { isAddress } from "viem";
 
-import { isPayloadExpired } from "../../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import { getBorrowNetworkForChainId } from "../../../domain/borrow/network.ts";
 import {
@@ -32,6 +31,7 @@ import {
   getCurrentWorkflowTrackingYieldId,
   requireCurrentWorkflow,
 } from "./current.ts";
+import { isCurrentStepExpired } from "./external-request.ts";
 import { recordDirectTransaction } from "./ledger.ts";
 import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
 import type {
@@ -270,8 +270,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
               walletSignFailureReason(
                 cause,
                 operation,
-                source._tag === "Yield" &&
-                  isPayloadExpired(source.transaction, now)
+                isCurrentStepExpired(context, now)
               )
             )
           )
@@ -295,10 +294,9 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     const { source } = current.transaction;
     const now = yield* DateTime.now;
     if (
-      source._tag === "Yield" &&
       !("externalId" in answer) &&
       !answer.broadcasted &&
-      isPayloadExpired(source.transaction, now)
+      isCurrentStepExpired(context, now)
     ) {
       return yield* fail({ _tag: "NextStepExpired" });
     }

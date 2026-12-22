@@ -199,11 +199,14 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         expectedOwner: input.walletScope,
       });
       if (next._tag === "Await") return next;
-      const check = yield* checkApproval(context);
+      const check = yield* checkApproval(next.context);
       if (check._tag === "Continue") return check;
       return {
         _tag: "Signed",
-        signed: yield* prepareAndSign(signing),
+        signed: yield* prepareAndSign({
+          ...signing,
+          context: next.context,
+        }),
       } as const;
     });
 

@@ -137,7 +137,7 @@ const solanaPreviewLifetime = Duration.seconds(60);
  * on, which the payload itself does not date.
  */
 export const isPreviewExpired = (
-  action: YieldAction,
+  action: Pick<YieldAction, "transactions">,
   previewedAt: DateTime.Utc,
   now: DateTime.Utc
 ): boolean => {

@@ -174,9 +174,14 @@ const toTransactionWorkflowDomain = (
   Match.value(input).pipe(
     Match.tag(
       "Yield",
-      ({ actionMeta, yieldId }): TransactionWorkflowDomainContext => ({
+      ({
+        actionMeta,
+        previewedAt = null,
+        yieldId,
+      }): TransactionWorkflowDomainContext => ({
         _tag: "Yield",
         actionMeta,
+        previewedAt,
         yieldId,
       })
     ),
@@ -185,6 +190,7 @@ const toTransactionWorkflowDomain = (
       ({ yieldId }): TransactionWorkflowDomainContext => ({
         _tag: "Yield",
         actionMeta: null,
+        previewedAt: null,
         yieldId,
       })
     ),
@@ -465,6 +471,7 @@ export const attachPreparedYieldAction = ({
     domain: {
       _tag: "Yield",
       actionMeta: prepared.actionMeta,
+      previewedAt: prepared.previewedAt ?? null,
       yieldId: prepared.yieldId,
     },
     finalize: finalizing ? { ...finalize, done: true } : finalize,
