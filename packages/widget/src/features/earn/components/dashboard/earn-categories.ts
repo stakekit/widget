@@ -1,11 +1,10 @@
-import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { YieldCategorySchema } from "../../../../services/navigation/routes.ts";
 import { Box } from "../../../../ui/index.ts";
 import { WalletKey } from "../../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
+import { EarnCategoriesState } from "../../model/categories.ts";
 import { EarnEntryKey } from "../earn-entry-key.ts";
 import {
   categoryCatalogQueries,
@@ -13,15 +12,6 @@ import {
 } from "../earn-reconciliation.ts";
 
 const EarnCategoriesMessage = UiSchema.TaggedEnum({ Changed: {} });
-
-export const EarnCategoriesState = Schema.Struct({
-  /** The categories with something to earn. */
-  available: Schema.Array(YieldCategorySchema),
-  /** The one Earn selects. */
-  selected: Schema.NullOr(YieldCategorySchema),
-  /** The settled catalogs list nothing to earn in any category. */
-  empty: Schema.Boolean,
-});
 
 const EarnCategoriesEvents = UiSchema.TaggedEnum({
   Resolved: { categories: EarnCategoriesState },

@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
 import { EnterReviewIntake } from "../../domain/yield-flow/enter-review-intake.ts";
-import { EarnCategoriesState } from "../../features/earn/pages.ts";
+import { EarnCategoriesState } from "../../features/earn/index.ts";
 import { YieldCategorySchema } from "../../services/navigation/routes.ts";
 import { layoutMessages } from "../layout-frame.ts";
 import { PageRetries } from "../lazy-pages.ts";
