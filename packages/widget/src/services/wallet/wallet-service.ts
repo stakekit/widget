@@ -10,10 +10,7 @@ import {
 import type { Client, Transport } from "viem";
 
 import type { EvmChainIds } from "../../domain/wallet/chain-ids.ts";
-import {
-  sameWalletScopeOwner,
-  type WalletScopeOwner,
-} from "../../domain/wallet/wallet-scope.ts";
+import { type WalletScopeOwner } from "../../domain/wallet/wallet-scope.ts";
 import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations.ts";
 import { WidgetConfigService } from "../config/widget-config.ts";
 import { WidgetPersistence } from "../persistence/widget-persistence.ts";
@@ -59,10 +56,11 @@ import {
 import {
   WalletIntegrationError,
   WalletNotAvailableError,
-  WalletOwnerMismatchError,
+  type WalletOwnerMismatchError,
   WalletTestnetError,
 } from "./wallet-errors.ts";
 import { WalletModal, type WalletModalOpening } from "./wallet-modal.ts";
+import { requireWalletOwner } from "./wallet-owner-check.ts";
 import type { WalletSignTransactionInput } from "./wallet-transactions.ts";
 
 type ConnectRequest = Readonly<{
@@ -189,27 +187,12 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
     ) => Effect.Effect<A, E>
   ) {
     const { routing } = yield* state.context;
-    const captured = routing.state;
-    if (captured.status !== "connected") {
-      return yield* new WalletOwnerMismatchError({
-        operation,
-        reason: "disconnected",
-      });
-    }
-    if (captured.network !== expectedOwner.network) {
-      return yield* new WalletOwnerMismatchError({
-        operation,
-        reason: "network-changed",
-      });
-    }
-    if (!sameWalletScopeOwner(captured, expectedOwner)) {
-      return yield* new WalletOwnerMismatchError({
-        operation,
-        reason: "account-changed",
-      });
-    }
-    const { address, network } = captured;
-    return yield* use(routing, { address, network });
+    const owner = yield* requireWalletOwner(
+      operation,
+      routing.state,
+      expectedOwner
+    );
+    return yield* use(routing, owner);
   });
   const { wagmiConfig } = bootstrap.controller;
   const clearAfterLogout = storageCleanup.clearOwnedStorage.pipe(
