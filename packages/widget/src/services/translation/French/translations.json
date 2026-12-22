@@ -306,6 +306,7 @@
     "all_ecosystems": "Tous",
     "connection_error": "Impossible de connecter le portefeuille. Réessayez.",
     "wallet_not_available": "Ce portefeuille n'est plus disponible. Activez ou installez son extension, puis réessayez.",
+    "testnet_wallet": "Ce portefeuille est sur un réseau de test. Passez-le sur le réseau principal, puis réessayez.",
     "disconnect": "Déconnecter",
     "connected_to": "Connecté à {{network}}",
     "other_accounts": "Autres comptes",

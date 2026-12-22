@@ -48,6 +48,7 @@ import {
   WalletBroadcastError,
   WalletConnectionError,
   WalletSigningError,
+  WalletTestnetError,
 } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../src/services/wallet/wallet-service.ts";
@@ -878,6 +879,29 @@ describe("WalletService acquisition", () => {
           expect(connect).toHaveBeenCalledTimes(2);
         }).pipe(Effect.provide(layer));
       })
+  );
+
+  it.effect("reports a wallet on a test network apart from a failure", () =>
+    Effect.gen(function* () {
+      const layer = makeConnectingLayer(() =>
+        Effect.fail(
+          new WalletConnectionError({
+            operation: "connect",
+            cause: new WalletTestnetError({ walletId: "tonconnect" }),
+          })
+        )
+      );
+      yield* Effect.gen(function* () {
+        const wallet = yield* WalletService;
+        const modal = yield* WalletModal;
+        yield* modal.openConnect;
+        yield* wallet.connect({ connector: anyConnector("tonconnect") });
+        expect(yield* wallet.connectionAttempt).toEqual({
+          _tag: "TestnetWallet",
+        });
+        expect(yield* modal.connectOpen.current).toBe(true);
+      }).pipe(Effect.provide(layer));
+    })
   );
 
   it.effect.each([

@@ -75,6 +75,11 @@ export type WalletSignFailure =
   | WalletRequestCancelledError
   | WalletSigningError;
 
+/** The wallet connected with an account on a test network; it was refused. */
+export class WalletTestnetError extends Data.TaggedError("WalletTestnetError")<{
+  readonly walletId: string;
+}> {}
+
 export class WalletRuntimeInvariantError extends Data.TaggedError(
   "WalletRuntimeInvariantError"
 )<{

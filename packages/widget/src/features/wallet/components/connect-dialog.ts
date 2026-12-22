@@ -49,6 +49,7 @@ const ConnectionAttempt = Schema.Literals([
   "Pending",
   "Failed",
   "WalletNotAvailable",
+  "TestnetWallet",
 ]);
 
 export const ConnectDialogMessage = UiSchema.TaggedEnum({
@@ -261,6 +262,8 @@ const ConnectDialogNoDeps = Html.component({
             alert(t("wallet_modal.connection_error")),
           model.attempt === "WalletNotAvailable" &&
             alert(t("wallet_modal.wallet_not_available")),
+          model.attempt === "TestnetWallet" &&
+            alert(t("wallet_modal.testnet_wallet")),
           walletSections(h, translator, sections)
         ),
       },
