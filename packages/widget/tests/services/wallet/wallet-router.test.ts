@@ -34,6 +34,7 @@ const walletAddress = Schema.decodeSync(WalletAddress)(zeroAddress);
 const owner = { address: walletAddress, network: "ethereum" as const };
 
 const transactionInput = {
+  execution: Symbol("Execution"),
   owner,
   family: "yield" as const,
   ledgerHwAppId: null,

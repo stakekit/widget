@@ -164,6 +164,7 @@ const connected = Effect.fn("connectedSignerWallet")(function* (
     unmount: Scope.close(instance, Exit.void),
     sign: (owner: WalletScopeOwner = { address, network: wallet.network }) =>
       service.signTransaction({
+        execution: Symbol("Execution"),
         expectedOwner: owner,
         family: "yield",
         ledgerHwAppId: null,

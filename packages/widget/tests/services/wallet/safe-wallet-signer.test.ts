@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { TransactionStatus } from "@safe-global/safe-apps-sdk";
-import { Effect, Schedule } from "effect";
+import { Effect, Fiber, Schedule } from "effect";
 import { zeroAddress } from "viem";
 
 import {
   makeSafeSigner,
   type SafeTransactions,
 } from "../../../src/services/wallet/internal/adapters/safe/signer.ts";
+import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
 import { ownedTransaction } from "../../support/connector-signer.ts";
 
 const tx = JSON.stringify({
@@ -20,53 +21,240 @@ const tx = JSON.stringify({
   type: 0,
 });
 
-const input = ownedTransaction({
-  address: zeroAddress,
-  network: "ethereum",
-  tx,
-});
+const execution = Symbol("first Execution");
+const input = {
+  ...ownedTransaction({ address: zeroAddress, network: "ethereum", tx }),
+  execution,
+  externalRequest: true,
+  txMeta: { txId: "transaction" } as unknown as YieldTransactionMeta,
+};
+/** The user confirms the same transaction again. */
+const confirmedAgain = { ...input, execution: Symbol("second Execution") };
 
-const makeSigner = (getBySafeTxHash: SafeTransactions["getBySafeTxHash"]) =>
-  makeSafeSigner({
-    confirmationRetries: 2,
+const executed = {
+  txHash: "0xsafe-hash",
+  txStatus: TransactionStatus.SUCCESS,
+} as const;
+const pending = { txStatus: TransactionStatus.AWAITING_CONFIRMATIONS } as const;
+const failed = { txStatus: TransactionStatus.FAILED } as const;
+const broadcast = { broadcasted: true, signedTx: "0xsafe-hash" };
+
+/** A Safe that answers each status read with the next of `statuses`. */
+const makeSafe = (
+  ...statuses: ReadonlyArray<
+    Awaited<ReturnType<SafeTransactions["getBySafeTxHash"]>> | Error
+  >
+) => {
+  const remaining = [...statuses];
+  let proposed = 0;
+  const send = vi.fn<SafeTransactions["send"]>(async () => {
+    proposed += 1;
+    return { safeTxHash: `safe-${proposed}` };
+  });
+  const getBySafeTxHash = vi.fn<SafeTransactions["getBySafeTxHash"]>(
+    async () => {
+      const next = remaining.length > 1 ? remaining.shift() : remaining[0];
+      if (next === undefined) throw new Error("No status");
+      if (next instanceof Error) throw next;
+      return next;
+    }
+  );
+  const signer = makeSafeSigner({
+    confirmationRetries: 3,
     confirmationSchedule: Schedule.spaced("1 millis"),
     getProvider: () => Promise.reject(new Error("unused")),
-    transactions: {
-      getBySafeTxHash,
-      send: async () => ({ safeTxHash: "safe-hash" }),
-    },
+    transactions: { getBySafeTxHash, send },
   });
+  return { getBySafeTxHash, send, signer };
+};
 
 describe("Safe wallet signer", () => {
   it.live("submits and polls until the Safe transaction succeeds", () =>
     Effect.gen(function* () {
-      let attempts = 0;
-      const signer = makeSigner(async () => {
-        attempts += 1;
-        return attempts === 1
-          ? { txStatus: TransactionStatus.AWAITING_CONFIRMATIONS }
-          : { txHash: "0xsafe-hash", txStatus: TransactionStatus.SUCCESS };
-      });
+      const { getBySafeTxHash, signer } = makeSafe(pending, executed);
 
-      expect(yield* signer.signTransaction(input)).toEqual({
-        broadcasted: true,
-        signedTx: "0xsafe-hash",
-      });
-      expect(attempts).toBe(2);
+      expect(yield* signer.signTransaction(input)).toEqual(broadcast);
+      expect(getBySafeTxHash).toHaveBeenCalledTimes(2);
     })
   );
 
-  it.effect("does not retry a terminal Safe failure", () =>
+  it.live("keeps waiting when a status read fails", () =>
     Effect.gen(function* () {
-      const getBySafeTxHash = vi.fn(async () => ({
-        txStatus: TransactionStatus.FAILED,
-      }));
-      const failure = yield* Effect.flip(
-        makeSigner(getBySafeTxHash).signTransaction(input)
-      );
+      const { signer } = makeSafe(new Error("Gateway timeout"), executed);
+
+      expect(yield* signer.signTransaction(input)).toEqual(broadcast);
+    })
+  );
+
+  it.effect("does not poll past a terminal Safe failure", () =>
+    Effect.gen(function* () {
+      const { getBySafeTxHash, signer } = makeSafe(failed);
+
+      const failure = yield* Effect.flip(signer.signTransaction(input));
 
       expect(failure._tag).toBe("WalletBroadcastError");
       expect(getBySafeTxHash).toHaveBeenCalledTimes(1);
+    })
+  );
+
+  it.live("resumes a proposal still pending after polling ended", () =>
+    Effect.gen(function* () {
+      const safe = makeSafe(pending, pending, pending, pending, executed);
+
+      yield* Effect.flip(safe.signer.signTransaction(input));
+
+      expect(yield* safe.signer.signTransaction(input)).toEqual(broadcast);
+      expect(safe.send).toHaveBeenCalledOnce();
+    })
+  );
+
+  it.live("resumes a pending proposal the user left and confirms again", () =>
+    Effect.gen(function* () {
+      const safe = makeSafe(pending, pending, executed);
+      const left = yield* safe.signer
+        .signTransaction(input)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Effect.promise(() =>
+        vi.waitFor(() => {
+          expect(safe.getBySafeTxHash).toHaveBeenCalled();
+        })
+      );
+      yield* Fiber.interrupt(left);
+
+      expect(yield* safe.signer.signTransaction(confirmedAgain)).toEqual(
+        broadcast
+      );
+      expect(safe.send).toHaveBeenCalledOnce();
+    })
+  );
+
+  it.live("adopts a proposal the Safe makes after the user left", () =>
+    Effect.gen(function* () {
+      const safe = makeSafe(executed);
+      const proposal = Promise.withResolvers<{ safeTxHash: string }>();
+      safe.send.mockReturnValueOnce(proposal.promise);
+      const left = yield* safe.signer
+        .signTransaction(input)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Effect.promise(() =>
+        vi.waitFor(() => {
+          expect(safe.send).toHaveBeenCalled();
+        })
+      );
+      yield* Fiber.interrupt(left);
+      proposal.resolve({ safeTxHash: "late" });
+
+      expect(yield* safe.signer.signTransaction(confirmedAgain)).toEqual(
+        broadcast
+      );
+      expect(safe.send).toHaveBeenCalledOnce();
+      expect(safe.getBySafeTxHash).toHaveBeenCalledWith("late");
+    })
+  );
+
+  it.live("reports a final failure again to its Execution's Retry", () =>
+    Effect.gen(function* () {
+      const safe = makeSafe(failed);
+
+      yield* Effect.flip(safe.signer.signTransaction(input));
+
+      expect(
+        (yield* Effect.flip(safe.signer.signTransaction(input)))._tag
+      ).toBe("WalletBroadcastError");
+      expect(safe.send).toHaveBeenCalledOnce();
+    })
+  );
+
+  it.live.each([TransactionStatus.FAILED, TransactionStatus.CANCELLED])(
+    "proposes again when the user confirms again after %s",
+    (txStatus) =>
+      Effect.gen(function* () {
+        const safe = makeSafe({ txStatus }, { txStatus }, executed);
+
+        yield* Effect.flip(safe.signer.signTransaction(input));
+
+        expect(yield* safe.signer.signTransaction(confirmedAgain)).toEqual(
+          broadcast
+        );
+        expect(safe.send).toHaveBeenCalledTimes(2);
+        expect(safe.getBySafeTxHash).toHaveBeenLastCalledWith("safe-2");
+      })
+  );
+
+  it.live("proposes again after the user declined in the Safe", () =>
+    Effect.gen(function* () {
+      const safe = makeSafe(executed);
+      safe.send.mockRejectedValueOnce(new Error("Transaction was rejected"));
+
+      expect(
+        (yield* Effect.flip(safe.signer.signTransaction(input)))._tag
+      ).toBe("WalletRequestCancelledError");
+      expect(yield* safe.signer.signTransaction(input)).toEqual(broadcast);
+      expect(safe.send).toHaveBeenCalledTimes(2);
+    })
+  );
+
+  it.live("never proposes an executed transaction again", () =>
+    Effect.gen(function* () {
+      const safe = makeSafe(executed);
+
+      yield* safe.signer.signTransaction(input);
+
+      expect(yield* safe.signer.signTransaction(confirmedAgain)).toEqual(
+        broadcast
+      );
+      expect(safe.send).toHaveBeenCalledOnce();
+    })
+  );
+
+  // Every confidential flow names its approval alike, so its id alone would
+  // hand one approval's proposal to another.
+  it.live("keeps Direct Transactions that share an id apart", () =>
+    Effect.gen(function* () {
+      const { externalRequest: _, ...direct } = input;
+      const other = JSON.stringify({ ...JSON.parse(tx), data: "0x5678" });
+
+      const waiting = makeSafe(pending);
+      yield* Effect.flip(waiting.signer.signTransaction(direct));
+      yield* Effect.flip(
+        waiting.signer.signTransaction({ ...direct, tx: other })
+      );
+      expect(waiting.send).toHaveBeenCalledTimes(2);
+
+      // The same approval is needed again once its allowance is spent.
+      const done = makeSafe(executed);
+      yield* done.signer.signTransaction(direct);
+      yield* done.signer.signTransaction({
+        ...direct,
+        execution: confirmedAgain.execution,
+      });
+      expect(done.send).toHaveBeenCalledTimes(2);
+    })
+  );
+
+  it.effect("signs a message as the Safe and reads its decline", () =>
+    Effect.gen(function* () {
+      const request = vi.fn<(input: unknown) => Promise<string>>(
+        async () => "0xsafe"
+      );
+      const { signMessage } = makeSafeSigner({
+        getProvider: async () => ({ request }),
+        transactions: { getBySafeTxHash: vi.fn(), send: vi.fn() },
+      });
+      if (!signMessage) return yield* Effect.die("The Safe signs no message");
+      const message = { message: "hello", owner: input.owner };
+
+      expect(yield* signMessage(message)).toBe("0xsafe");
+      expect(request.mock.calls[0]?.[0]).toMatchObject({
+        method: "personal_sign",
+        params: ["0x68656c6c6f", zeroAddress],
+      });
+
+      request.mockRejectedValueOnce(new Error("Transaction was rejected"));
+      expect(yield* Effect.flip(signMessage(message))).toMatchObject({
+        _tag: "WalletRequestCancelledError",
+        operation: "message",
+      });
     })
   );
 });

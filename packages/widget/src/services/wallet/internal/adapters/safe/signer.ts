@@ -32,6 +32,21 @@ const asSafeRejection = asWalletRejection(
   ({ message }) => message === "Transaction was rejected"
 );
 
+type SafeTransaction = Readonly<{ data: string; to: string; value: string }>;
+
+/** What the widget proposed to the Safe for one transaction. */
+type Proposal = Readonly<{
+  /** The Execution last waiting for the proposal. */
+  execution: symbol;
+  safeTxHash: Promise<string>;
+}>;
+
+const hasFailed = ({
+  txStatus,
+}: Pick<GatewayTransactionDetails, "txStatus">): boolean =>
+  txStatus === TransactionStatus.FAILED ||
+  txStatus === TransactionStatus.CANCELLED;
+
 class SafeConfirmationPendingError extends Data.TaggedError(
   "SafeConfirmationPendingError"
 )<{
@@ -44,7 +59,7 @@ export type SafeTransactions = {
     safeTxHash: string
   ) => Promise<Pick<GatewayTransactionDetails, "txHash" | "txStatus">>;
   readonly send: (input: {
-    txs: Array<{ data: string; to: string; value: string }>;
+    txs: Array<SafeTransaction>;
   }) => Promise<SendTransactionsResponse>;
 };
 
@@ -60,23 +75,26 @@ export const makeSafeSigner = ({
   readonly getProvider: () => Promise<Parameters<typeof custom>[0]>;
   readonly transactions: SafeTransactions;
 }): WalletSigner => {
+  const proposals = new Map<string, Proposal>();
+
+  /** The proposal's status; unknown while the Safe cannot be read. */
+  const readStatus = (safeTxHash: string) =>
+    requestWallet(
+      "safe-transaction-status",
+      () => transactions.getBySafeTxHash(safeTxHash),
+      identity
+    ).pipe(Effect.orElseSucceed(() => null));
+
   /** Waits until the Safe's owners approve and execute the proposal. */
   const confirmed = (safeTxHash: string) =>
     Effect.gen(function* () {
-      const status = yield* requestWallet(
-        "safe-transaction-status",
-        () => transactions.getBySafeTxHash(safeTxHash),
-        identity
-      );
+      const status = yield* readStatus(safeTxHash);
 
-      if (status.txHash && status.txStatus === TransactionStatus.SUCCESS) {
+      if (status?.txHash && status.txStatus === TransactionStatus.SUCCESS) {
         return status.txHash;
       }
 
-      if (
-        status.txStatus === TransactionStatus.FAILED ||
-        status.txStatus === TransactionStatus.CANCELLED
-      ) {
+      if (status && hasFailed(status)) {
         return yield* new WalletBroadcastError({
           cause: status,
           customMessage: null,
@@ -91,6 +109,50 @@ export const makeSafeSigner = ({
         while: (error) => error instanceof SafeConfirmationPendingError,
       })
     );
+
+  const awaitHash = ({ safeTxHash }: Proposal) =>
+    requestWallet("safe-send-transactions", () => safeTxHash, asSafeRejection);
+
+  const propose = (
+    key: string,
+    execution: symbol,
+    transaction: SafeTransaction
+  ): Proposal => {
+    // Kept from the request on: the Safe may answer after the user left.
+    const safeTxHash = transactions.send({ txs: [transaction] }).then(
+      (sent) => sent.safeTxHash,
+      (cause: unknown) => {
+        proposals.delete(key);
+        throw cause;
+      }
+    );
+    const proposal = { execution, safeTxHash };
+    proposals.set(key, proposal);
+    return proposal;
+  };
+
+  /**
+   * The transaction's one proposal, made if there is none. Only another
+   * Execution, so a new confirmation by the user, replaces one that failed.
+   */
+  const proposalFor = Effect.fn("safeProposalFor")(function* (
+    key: string,
+    execution: symbol,
+    transaction: SafeTransaction
+  ) {
+    const existing = proposals.get(key);
+    if (!existing) return propose(key, execution, transaction);
+    if (existing.execution === execution) return existing;
+
+    const safeTxHash = yield* awaitHash(existing);
+    const status = yield* readStatus(safeTxHash);
+    if (status && hasFailed(status)) {
+      return propose(key, execution, transaction);
+    }
+    const resumed = { ...existing, execution };
+    proposals.set(key, resumed);
+    return resumed;
+  });
 
   const sign = (
     operation: "message" | "typed-data",
@@ -132,9 +194,9 @@ export const makeSafeSigner = ({
 
   return {
     signTransaction: Effect.fn("signSafeTransaction")(function* ({
-      family,
+      execution,
       owner,
-      tx,
+      ...input
     }) {
       const address = yield* requireEvmAccount(owner.address);
       const decode: Effect.Effect<
@@ -145,19 +207,36 @@ export const makeSafeSigner = ({
         },
         Schema.SchemaError
       > =
-        family === "borrow"
-          ? decodeAndPrepareBorrowEvmTransaction({ address, tx })
-          : decodeAndPrepareEvmTransaction({ address, tx });
-      const { data, to, value } = yield* decode.pipe(
+        input.family === "borrow"
+          ? decodeAndPrepareBorrowEvmTransaction({ address, tx: input.tx })
+          : decodeAndPrepareEvmTransaction({ address, tx: input.tx });
+      const {
+        data,
+        to,
+        value = "0",
+      } = yield* decode.pipe(
         Effect.mapError((cause) => new WalletDecodeError({ cause }))
       );
+      const transaction = { data, to, value };
+      // Flows reuse a Direct Transaction's id, so what it does tells it apart.
+      const isDirect = input.family === "yield" && !input.externalRequest;
+      const key = [
+        input.family,
+        input.txMeta.txId,
+        ...(isDirect ? [to, data, value] : []),
+      ].join(":");
 
       return yield* broadcastResult(
-        requestWallet(
-          "safe-send-transactions",
-          () => transactions.send({ txs: [{ data, to, value: value ?? "0" }] }),
-          asSafeRejection
-        ).pipe(Effect.flatMap(({ safeTxHash }) => confirmed(safeTxHash)))
+        proposalFor(key, execution, transaction).pipe(
+          Effect.flatMap(awaitHash),
+          Effect.flatMap(confirmed),
+          // The same Direct Transaction may be needed again later.
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (isDirect) proposals.delete(key);
+            })
+          )
+        )
       );
     }),
     signMessage: ({ message, owner }) =>
