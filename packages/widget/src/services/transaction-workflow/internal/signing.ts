@@ -280,13 +280,29 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     } as const;
   });
 
-  /** `context` once the wallet answered for its current transaction. */
+  type Described = Effect.Success<ReturnType<typeof describe>>;
+
+  /**
+   * `context` once the wallet answered for its current transaction. A payload
+   * only signed after its step expired is not worth sending, but one the
+   * wallet broadcast, or a host accepted, is always kept.
+   */
   const signedBy = Effect.fnUntraced(function* (
     context: TransactionWorkflowContext,
-    answer: WalletAnswer
+    answer: WalletAnswer,
+    { current, fail }: Described
   ) {
-    const current = yield* requireCurrentWorkflow(context);
-    const { id, network } = current.transaction.source.transaction;
+    const { source } = current.transaction;
+    const now = yield* DateTime.now;
+    if (
+      source._tag === "Yield" &&
+      !("externalId" in answer) &&
+      !answer.broadcasted &&
+      isPayloadExpired(source.transaction, now)
+    ) {
+      return yield* fail({ _tag: "NextStepExpired" });
+    }
+    const { id, network } = source.transaction;
     yield* tracking.trackEvent(
       trackEventDetail("Transaction signed", {
         network,
@@ -303,7 +319,8 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
    */
   const joinWalletRequest = Effect.fn("TransactionWorkflow.joinWalletRequest")(
     function* (input: SigningInput) {
-      const { failWallet, requester } = yield* describe(input);
+      const described = yield* describe(input);
+      const { failWallet, requester } = described;
       const answer = yield* resumeDirectTransaction(requester).pipe(
         Effect.flatMap((resumed) =>
           Option.isSome(resumed)
@@ -313,7 +330,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
         Effect.catch(failWallet)
       );
       if (Option.isNone(answer)) return Option.none();
-      const signed = yield* signedBy(input.context, answer.value);
+      const signed = yield* signedBy(input.context, answer.value, described);
       return Option.some(signed);
     }
   );
@@ -321,7 +338,8 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
   const prepareAndSign = Effect.fn("TransactionWorkflow.prepareAndSign")(
     function* (input: SigningInput) {
       const { context, expectedOwner, ledger } = input;
-      const { current, fail, failWallet, requester } = yield* describe(input);
+      const described = yield* describe(input);
+      const { current, fail, failWallet, requester } = described;
       const { workflowId } = current;
 
       const send = yield* Match.value(current).pipe(
@@ -507,7 +525,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
       const answer = yield* requests
         .ask(requester, send)
         .pipe(Effect.catch(failWallet));
-      return yield* signedBy(context, answer);
+      return yield* signedBy(context, answer, described);
     }
   );
 

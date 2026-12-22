@@ -2738,6 +2738,54 @@ describe("a first step that expires during Steps", () => {
       })
   );
 
+  it.effect("is not submitted when the wallet signs it too late", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      const submit = vi.fn(() => Effect.die("submitted an expired payload"));
+      const flow = yield* startExpiring({
+        wallet: {
+          signTransaction: () =>
+            Deferred.await(answer).pipe(Effect.andThen(signedAnswer)),
+        },
+        yieldOperations: { submitSignedTransaction: submit },
+      });
+      yield* TestClock.adjust("5 minutes");
+      yield* Deferred.succeed(answer, undefined);
+
+      const expired = yield* flow.failed("SignFailed", "NextStepExpired");
+      expect(expired).toMatchObject({ retryable: false, sent: false });
+      expect(submit).not.toHaveBeenCalled();
+    })
+  );
+
+  it.effect("keeps the hash of a broadcast that answers too late", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      const submitted = yield* Deferred.make<string>();
+      yield* startExpiring({
+        wallet: {
+          signTransaction: () =>
+            Deferred.await(answer).pipe(
+              Effect.as({
+                broadcasted: true as const,
+                signedTx: transactionHash,
+              })
+            ),
+        },
+        yieldOperations: {
+          submitTransactionHash: ({ payload }) =>
+            Deferred.succeed(submitted, payload.hash).pipe(
+              Effect.andThen(Effect.never)
+            ),
+        },
+      });
+      yield* TestClock.adjust("5 minutes");
+      yield* Deferred.succeed(answer, undefined);
+
+      expect(yield* Deferred.await(submitted)).toBe(transactionHash);
+    })
+  );
+
   it.effect("is not submitted again once the API never got it", () =>
     Effect.gen(function* () {
       const submit = vi.fn(() =>
