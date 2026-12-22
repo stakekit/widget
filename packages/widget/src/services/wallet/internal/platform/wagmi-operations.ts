@@ -33,6 +33,7 @@ import type {
   WalletSwitchChainInput,
 } from "../../wallet-commands.ts";
 import type { WalletEvmTransactionInput } from "../../wallet-transactions.ts";
+import { sharedProvider } from "../adapters/evm/injected-connector.ts";
 import { canDisconnect } from "../runtime/capabilities.ts";
 
 export class WagmiOperationsError extends Schema.TaggedError<
@@ -409,7 +410,9 @@ export const wagmiOperations = {
         return yield* notRestored;
       if (!(yield* answer(() => connector.isAuthorized())))
         return yield* notRestored;
-      const provider = yield* answer(() => connector.getProvider());
+      const provider = yield* answer(() => connector.getProvider()).pipe(
+        Effect.map(sharedProvider)
+      );
       if (!provider) return yield* notRestored;
       return yield* Effect.gen(function* () {
         if (taken.has(provider)) return yield* notRestored;

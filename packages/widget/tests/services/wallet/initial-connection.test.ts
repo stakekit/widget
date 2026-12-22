@@ -8,7 +8,6 @@ import {
   createConfig,
   type CreateConnectorFn,
   http,
-  injected,
 } from "@wagmi/core";
 import { getConnection } from "@wagmi/core/actions";
 import { Effect, Fiber, Stream } from "effect";
@@ -16,6 +15,7 @@ import { TestClock } from "effect/testing";
 import { mainnet, optimism } from "viem/chains";
 import { afterAll, beforeAll, vi } from "vitest";
 
+import { injectedConnector } from "../../../src/services/wallet/internal/adapters/evm/injected-connector.ts";
 import {
   WagmiOperations,
   wagmiOperations,
@@ -52,7 +52,7 @@ const load = (
     connectors: Object.entries(extensions).map(
       ([id, { provider }]): CreateConnectorFn =>
         (config) => ({
-          ...injected({ target: { id, name: id, provider } })(config),
+          ...injectedConnector({ target: { id, name: id, provider } })(config),
           ...(disconnect === undefined ? {} : { disconnect }),
         })
     ),
@@ -245,6 +245,22 @@ describe("Restoring a wallet", () => {
           connector: { id: "announced" },
         });
       }).pipe(Effect.scoped)
+  );
+
+  it.effect("connects an extension with two names once", () =>
+    Effect.gen(function* () {
+      const extension = makeFakeExtension({ accounts: [firstAddress] });
+      const config = load({ named: extension, announced: extension });
+
+      yield* start(config);
+      yield* settle;
+
+      expect(getConnection(config).address).toBe(firstAddress);
+      // Only a connect asks for the chain.
+      expect(
+        extension.requests.filter((method) => method === "eth_chainId")
+      ).toHaveLength(1);
+    }).pipe(Effect.scoped)
   );
 
   it.effect("keeps to the wallet it restored first on the next start", () =>

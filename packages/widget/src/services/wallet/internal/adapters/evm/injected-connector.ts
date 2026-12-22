@@ -6,6 +6,17 @@ import {
 
 import { asWidgetConnector } from "../wallet-signer.ts";
 
+const extensions = new WeakMap<object, object>();
+
+/**
+ * The extension behind a provider that `injectedConnector` made, else the
+ * provider itself. Connectors reach one extension through objects of their own.
+ */
+export const sharedProvider = (provider: unknown) =>
+  (typeof provider === "object" && provider !== null
+    ? extensions.get(provider)
+    : undefined) ?? provider;
+
 /**
  * wagmi's connector for an extension, able to stop listening to it. wagmi
  * adds listeners as the connector is set up and connects and never removes
@@ -46,6 +57,7 @@ export const injectedConnector =
         removeListener: (_event, listener) => detachers.get(listener)?.(),
       };
       tracked.set(provider, tracking);
+      extensions.set(tracking, provider);
       return tracking;
     };
 
