@@ -18,6 +18,8 @@ import {
   type PositionCallout,
   toInactiveValidatorStatus,
 } from "../../../domain/portfolio/position-callout.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import type { PositionYield } from "../../../queries/earn-positions/earn-positions.ts";
 import {
   formatPercent,
   formatRewardRatePercent,
@@ -48,16 +50,16 @@ type PositionRowProvider = Readonly<{
 
 /**
  * Who a position earns through: its validators, else the Yield's provider;
- * none until its Yield loads.
+ * nobody known without either.
  */
 const positionRowProviders = (
   item: PositionItem,
   integrationData: EarnYieldWithProvider | null
-): ReadonlyArray<PositionRowProvider> | null => {
-  if (integrationData === null) return null;
+): ReadonlyArray<PositionRowProvider> => {
   const validators = item.type === "validators" ? item.validators : [];
   const values = [...validators.values()];
   if (values.length === 0) {
+    if (integrationData === null) return [];
     return [
       {
         name: integrationData.provider?.name ?? integrationData.metadata.name,
@@ -69,6 +71,10 @@ const positionRowProviders = (
     status: validator.status,
   }));
 };
+
+/** The primary Value Token, else the first held, for one paid in points. */
+export const positionToken = (item: PositionItem): Token | undefined =>
+  item.total[0]?.token ?? item.balancesWithAmount[0]?.token;
 
 /** The row's one status, the most pressing first. */
 type PositionRowStatus = Readonly<{
@@ -106,7 +112,7 @@ export type PositionRowPresentation = Readonly<{
   showsRewardRate: boolean;
 }>;
 
-/** An Earn position's row as it shows, once its Yield loaded. */
+/** An Earn position's row as it shows, once its Yield settled. */
 export type EarnPositionRow = Readonly<{
   title: string;
   subtitle: string | undefined;
@@ -118,17 +124,21 @@ export type EarnPositionRow = Readonly<{
   details: ReadonlyArray<Readonly<{ label: string; value: string }>>;
   /** The yield runs a Campaign, or the wallet earned in one: its badge. */
   campaignBadge: Readonly<{ label: string; tone: CampaignRowBadgeTone }> | null;
+  /** Says the figures are as last read; none for a position read now. */
+  notUpToDate: string | undefined;
 }>;
 
 /**
- * An Earn position's row from its Yield: null until the Yield loads.
+ * An Earn position's row from its Yield: null until the Yield loads. When the
+ * Yield can't be read, the row goes by the position's token.
  * `rateTypeLabel` names a rate type ("APY"); `shownCampaign` is the
  * Campaign the Yield shows, asked only of a balance rate with a campaign
  * part; `campaignRow` the Yield's Campaign as its row shows it.
  */
 export const earnPositionRow = ({
   item,
-  integrationData,
+  positionYield,
+  upToDate,
   shownCampaign,
   campaignRow,
   presentation,
@@ -137,7 +147,9 @@ export const earnPositionRow = ({
   locale,
 }: Readonly<{
   item: PositionItem;
-  integrationData: EarnYieldWithProvider | null;
+  positionYield: PositionYield;
+  /** False when the position is as last read. */
+  upToDate: boolean;
   shownCampaign: YieldCampaign | null;
   campaignRow: PositionCampaignRow | null;
   presentation: PositionRowPresentation;
@@ -145,21 +157,28 @@ export const earnPositionRow = ({
   t: TFunction;
   locale: string;
 }>): EarnPositionRow | null => {
-  if (integrationData === null) return null;
+  if (positionYield._tag === "Loading") return null;
+  const integrationData =
+    positionYield._tag === "Known" ? positionYield.yieldDto : null;
   const providers = positionRowProviders(item, integrationData);
   const inactiveValidator: InactiveValidatorStatus | null =
     toInactiveValidatorStatus(providers);
   const callout = getPositionCallout({ attention: item, inactiveValidator });
-  const provider = providers?.[0];
-  const campaign = campaignRow
-    ? getCampaignRowModel(campaignRow, integrationData.token, t, locale)
-    : null;
+  const provider = providers[0];
+  const campaign =
+    campaignRow && integrationData
+      ? getCampaignRowModel(campaignRow, integrationData.token, t, locale)
+      : null;
 
   // Only a positive rate reads in the success tone, not zero or an unknown
   // rate; a row with nothing earning shows no rate. It is the rate the
   // position's page leads with.
   const rewardRate = (() => {
-    if (!presentation.showsRewardRate || !item.hasEarningBalances) {
+    if (
+      integrationData === null ||
+      !presentation.showsRewardRate ||
+      !item.hasEarningBalances
+    ) {
       return undefined;
     }
     const { rate, rateType } = getPositionItemRate(
@@ -183,14 +202,22 @@ export const earnPositionRow = ({
     locale,
   });
 
-  return {
-    title: integrationData.metadata.name,
-    subtitle: provider
+  const subtitle = (() => {
+    if (integrationData === null) return t("positions.details_unavailable");
+    return provider
       ? t("positions.via", {
           providerName: provider.name,
-          count: Math.max((providers?.length ?? 1) - 1, 1),
+          count: Math.max(providers.length - 1, 1),
         })
-      : undefined,
+      : undefined;
+  })();
+
+  return {
+    title:
+      integrationData?.metadata.name ??
+      positionToken(item)?.symbol ??
+      item.integrationId,
+    subtitle,
     status:
       callout === null
         ? undefined
@@ -209,6 +236,7 @@ export const earnPositionRow = ({
     campaignBadge: campaign
       ? { label: t("campaign.label"), tone: campaign.badgeTone }
       : null,
+    notUpToDate: upToDate ? undefined : t("positions.not_up_to_date"),
   };
 };
 
@@ -216,7 +244,7 @@ export const earnPositionRow = ({
  * The row's figures: the total and its USD estimate, or a placeholder. A
  * row is narrow: from 1,000,000 the amount shows compactly, as its USD value
  * does; Position Details shows it in full. Several tokens show their USD
- * total as the amount itself.
+ * total as the amount itself, while all of them have a price.
  */
 const earnPositionValues = ({
   item,
@@ -233,9 +261,11 @@ const earnPositionValues = ({
     return { value: t("shared.confidential.hidden"), subvalue: undefined };
   }
   const total = toPositionTotalDisplay(item.total);
-  if (total.amount) {
+  if (total.amounts.length > 0) {
     return {
-      value: formatTokenAmountWithSymbol(total.amount, locale),
+      value: total.amounts
+        .map((amount) => formatTokenAmountWithSymbol(amount, locale))
+        .join(" · "),
       subvalue: total.amountUsd
         ? `≈ ${formatUsd(total.amountUsd, locale)}`
         : undefined,

@@ -13,6 +13,10 @@ export const formatCountryCode = ({
   countryCode: string;
 }) => new Intl.DisplayNames([language], { type: "region" }).of(countryCode);
 
+/** Several names in one sentence, such as "A, B, and C". */
+export const formatList = (items: ReadonlyArray<string>, locale: string) =>
+  new Intl.ListFormat(locale, { type: "conjunction" }).format(items);
+
 export const getRewardTypeFormatted = (rewardType: string | undefined) => {
   switch (rewardType?.toLowerCase()) {
     case "apr":

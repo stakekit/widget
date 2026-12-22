@@ -1216,7 +1216,15 @@
     "active_one": "{{count}} active",
     "active_other": "{{count}} actives",
     "connect_wallet_prompt": "Connectez un portefeuille pour voir vos positions",
-    "partial_error": "Certaines positions n'ont pas pu être chargées."
+    "partial_error": "Certaines positions n'ont pas pu être chargées.",
+    "details_error": "Nous n'avons pas pu charger les détails de vos positions.",
+    "details_unavailable": "Détails indisponibles",
+    "not_up_to_date": "Pas à jour",
+    "unchecked_title_one": "Nous n'avons pas pu vérifier {{count}} rendement",
+    "unchecked_title_other": "Nous n'avons pas pu vérifier {{count}} rendements",
+    "unchecked_body": "Si vous y avez une position, elle n'est pas affichée.",
+    "unchecked_more_one": "{{count}} autre",
+    "unchecked_more_other": "{{count}} autres"
   },
   "yield_types": {
     "native_staking": {
@@ -1775,7 +1783,13 @@
       "claimable_rewards": "Récompenses à réclamer",
       "partial": "Partiel",
       "net_worth": "Valeur nette",
-      "excludes_confidential": "Les totaux excluent les positions confidentielles masquées. Affichez leurs soldes pour les inclure."
+      "left_out": "Hors {{items}}.",
+      "left_out_unpriced_one": "{{count}} position dont un prix manque",
+      "left_out_unpriced_other": "{{count}} positions dont un prix manque",
+      "left_out_unchecked_one": "{{count}} rendement que nous n'avons pas pu vérifier",
+      "left_out_unchecked_other": "{{count}} rendements que nous n'avons pas pu vérifier",
+      "left_out_hidden_one": "{{count}} solde confidentiel masqué",
+      "left_out_hidden_other": "{{count}} soldes confidentiels masqués"
     }
   },
   "tos_modal": {

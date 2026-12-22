@@ -1,5 +1,4 @@
 import { Layer } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 
 import { toPresentable } from "../../../../shared/effect/async-result.ts";
@@ -25,6 +24,7 @@ import {
 } from "../positions-page.ts";
 import { positionsSources } from "../positions-source.ts";
 import {
+  EarnPositionsNotices,
   managePageLoading,
   managePageRegionKey,
   PositionsConnectWallet,
@@ -38,7 +38,7 @@ import { RevealBalancesHeader } from "../reveal-balances.ts";
  * Compact's Manage tab: the summary over the Earn positions, the
  * `chain-picker` slot and the list, which load together in one Loading
  * Region per wallet owner. It keeps the last loaded positions over a failed
- * refetch without reporting it.
+ * refetch without reporting it, and says which yields it couldn't check.
  */
 export const PositionsPageNoDeps = positionsPage.make({
   init: positionsPageInit,
@@ -55,11 +55,11 @@ export const PositionsPageNoDeps = positionsPage.make({
     const earn = toPresentable(sources.earn);
     const page = derivePositionsPageState({
       connection: sources.connection,
+      earnComplete: sources.completeness?.complete ?? false,
       reportsPartialFailure: false,
       rows: earn._tag === "Ready" ? earn.value : [],
       sources: { borrow: null, earn },
     });
-    const yields = AsyncResult.getOrElse(sources.yields, () => new Map());
     const copy = { t, locale };
     // The summary row, its figures or their stand-ins.
     const summaryRow = () => Box(h, { paddingBlock: 8 });
@@ -87,6 +87,12 @@ export const PositionsPageNoDeps = positionsPage.make({
               onReveal: PositionsPageMessage.PressedReveal(),
               onHide: PositionsPageMessage.PressedHide(),
             }),
+            EarnPositionsNotices(h, {
+              completeness: sources.completeness,
+              t,
+              locale,
+              onRetry: PositionsPageMessage.PressedRetry(),
+            }),
             page._tag === "Empty" &&
               PositionsEmpty(h, {
                 t,
@@ -107,7 +113,6 @@ export const PositionsPageNoDeps = positionsPage.make({
                 positionRowView(h, {
                   item,
                   visit,
-                  yields,
                   sources,
                   configuration,
                   t,
@@ -149,6 +154,7 @@ export const PositionsPageNoDeps = positionsPage.make({
                   borrow: sources.borrow,
                   positions: sources.earn,
                   shownCampaignOf: sources.shownCampaignOf,
+                  uncheckedYields: sources.completeness?.unchecked.count ?? 0,
                   yields: sources.yields,
                 })
               )

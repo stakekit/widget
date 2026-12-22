@@ -352,6 +352,26 @@ export const sortBalancesByPriority = <
 export const getTokenSumsUsd = (sums: ReadonlyArray<PositionTokenSum>) =>
   sums.reduce((total, sum) => total.plus(sum.amountUsd), exactZero());
 
+/** Whether a sum holds an amount its USD value leaves out. */
+export const isUnpricedSum = ({ amount, amountUsd }: PositionTokenSum) =>
+  amount.isGreaterThan(0) && amountUsd.isZero();
+
+/**
+ * Whether the USD value of these balances leaves some of them out for want of
+ * a price. The API sends no USD value or zero for a token it has no price of;
+ * zero beside a priced balance of the token is only too little to count.
+ * Points have no price to miss.
+ */
+export const hasUnpricedBalance = (balances: ReadonlyArray<EarnBalance>) => {
+  const valued = balances.filter(
+    (balance) => !balance.token.isPoints && balance.amount.isGreaterThan(0)
+  );
+  return (
+    valued.some((balance) => balance.amountUsd == null) ||
+    sumBalancesByToken(valued).some(isUnpricedSum)
+  );
+};
+
 /**
  * A position's total, the one Manage and its details show: every non-points
  * balance counted in the primary Value Token, the highest-priority balance's,

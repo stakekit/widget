@@ -30,6 +30,19 @@ describe("PendingActionsCount", () => {
     })
   );
 
+  it.effect("still counts a position it couldn't check again", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(PendingActionsCount, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(connectedWallet()))
+        .loaded(
+          "positions",
+          walletPositions([], { kept: [earnPosition({ type: "locked" })] })
+        )
+        .emitted(PendingActionsCountEvents.Counted({ count: 1 }));
+    })
+  );
+
   it.effect("reads nothing without a wallet", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(PendingActionsCount, {});
