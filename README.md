@@ -501,6 +501,14 @@ the public Solana RPC, broadcasts for Solana wallets that only sign. A Safe
 transaction is proposed once: retrying resumes the proposal still waiting for
 the Safe's owners.
 
+A wallet connected on a network your project doesn't enable now stays visible.
+The header shows its account and an "Unsupported network" control that opens
+the network picker, with Disconnect where the user can disconnect from the
+widget. Earn's main button reads **Switch network**, and Manage and Activity
+offer the same. With `externalProviders`, Earn shows this button too, and it
+calls your `switchChain`. The options that hide the header's wallet controls
+still hide them. No host changes are needed.
+
 Borrow always shows the health factor, LTV and max LTV the API reports,
 including for Aave accounts in e-mode, and refreshes them every minute while
 they are on screen. Expect one more request a minute for each Borrow
