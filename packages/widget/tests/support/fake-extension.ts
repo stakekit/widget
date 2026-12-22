@@ -74,6 +74,9 @@ export const makeFakeExtension = ({
     /** Every method asked for, in order. */
     requests,
     emit,
+    /** How many listeners are attached now. */
+    listeners: () =>
+      Array.from(listeners.values()).reduce((sum, { size }) => sum + size, 0),
     silence: (method: string) => {
       const answer = Promise.withResolvers<void>();
       silenced.set(method, answer.promise);

@@ -1,4 +1,3 @@
-import { injected } from "@wagmi/core";
 import { createStore } from "mipd";
 
 import { evmChainGroup } from "../../../../../../services/wallet/evm-chain-group.ts";
@@ -8,6 +7,7 @@ import {
   announcedWalletAvailability,
   failWhenProviderMissing,
 } from "../injected-availability.ts";
+import { injectedConnector } from "../injected-connector.ts";
 import { passCorrectChainsToWallet } from "../utils.ts";
 import { coinbaseWallet, type EvmWallets, injectedWallet } from "../wallets.ts";
 import bitGoIcon from "./custom-wallet-icons/bitgo.svg";
@@ -124,7 +124,7 @@ export const createFineryWallets = (
         ...walletDetails,
         ...failWhenProviderMissing(
           id,
-          injected({
+          injectedConnector({
             target: {
               id,
               name,

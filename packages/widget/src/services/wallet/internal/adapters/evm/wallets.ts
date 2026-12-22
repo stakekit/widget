@@ -1,7 +1,4 @@
-import {
-  coinbaseWallet as createCoinbaseConnector,
-  injected,
-} from "@wagmi/connectors";
+import { coinbaseWallet as createCoinbaseConnector } from "@wagmi/connectors";
 import type { Connector, CreateConnectorFn } from "@wagmi/core";
 import { Effect, Exit, Option, Schema } from "effect";
 import type { Address } from "viem";
@@ -29,6 +26,7 @@ import ledgerWalletIcon from "./icons/ledger-wallet.svg";
 import metaMaskWalletIcon from "./icons/meta-mask.svg";
 import walletConnectIcon from "./icons/wallet-connect.svg";
 import { failWhenProviderMissing } from "./injected-availability.ts";
+import { injectedConnector } from "./injected-connector.ts";
 import {
   type ReleasableListeners,
   type WalletConnectConnectorFn,
@@ -258,7 +256,10 @@ export const injectedWallet: CreateWalletDescriptor = () => ({
   chainGroup: evmChainGroup,
   createConnector: (details) =>
     withWalletDetails(
-      failWhenProviderMissing("injected", injected({ shimDisconnect: true })),
+      failWhenProviderMissing(
+        "injected",
+        injectedConnector({ shimDisconnect: true })
+      ),
       details
     ),
   iconBackground: "transparent",
@@ -340,7 +341,7 @@ const createMetaMaskWallet =
   (options) => ({
     chainGroup: evmChainGroup,
     createConnector: (details) => (config) => {
-      const injectedConnector = injected({
+      const extensionConnector = injectedConnector({
         shimDisconnect: true,
         target: {
           id: "metaMask",
@@ -366,19 +367,19 @@ const createMetaMaskWallet =
         presentation,
         getFactory
       )(config);
-      let activeConnector: ReturnType<CreateConnectorFn> = injectedConnector;
+      let activeConnector: ReturnType<CreateConnectorFn> = extensionConnector;
       const selectConnector = async () => {
-        activeConnector = (await injectedConnector.getProvider())
-          ? injectedConnector
+        activeConnector = (await extensionConnector.getProvider())
+          ? extensionConnector
           : remoteConnector;
         return activeConnector;
       };
 
       return {
-        ...injectedConnector,
+        ...extensionConnector,
         rdns: "io.metamask",
         walletDetails: details.walletDetails,
-        setup: async () => injectedConnector.setup?.(),
+        setup: async () => extensionConnector.setup?.(),
         async connect(parameters) {
           return connectEvmWallet(await selectConnector(), parameters);
         },
@@ -406,7 +407,10 @@ const createMetaMaskWallet =
         onDisconnect: (error) => activeConnector.onDisconnect(error),
         ...asWidgetConnector({
           signer: null,
-          releaseListeners: remoteConnector.releaseListeners,
+          releaseListeners() {
+            extensionConnector.releaseListeners();
+            remoteConnector.releaseListeners();
+          },
         }),
       };
     },

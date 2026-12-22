@@ -71,7 +71,7 @@ const isWidgetConnector = (
   connector: Connector
 ): connector is Connector & WidgetConnector => widgetConnector in connector;
 
-/** The connector's signer and release; none on wagmi's own connectors. */
+/** The connector's signer and release; none on a connector wagmi made. */
 export const widgetConnectorParts = (
   connector: Connector
 ): WidgetConnectorParts | undefined =>
