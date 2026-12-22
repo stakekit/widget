@@ -2,6 +2,7 @@ import type { Html } from "effect/ui/html";
 
 import {
   Button,
+  EmbeddedPage,
   Modal,
   Select,
   type SelectOption,
@@ -99,11 +100,26 @@ const longBody: PopupSample = (h, { open }) =>
   });
 
 const pageSized: PopupSample = (h, { open }) =>
-  Modal(h, {
-    props: { open, title: "Position", closeLabel: "Close", size: "page" },
-    onEmit,
-    slots: { body: Text(h, { as: "p" }).children("An embedded page") },
-  });
+  Stack(h, { gap: 8 }).children(
+    opener(h),
+    Modal(h, {
+      props: {
+        open,
+        title: "Verification",
+        closeLabel: "Close",
+        size: "page",
+        testId: "modal",
+      },
+      onEmit,
+      slots: {
+        body: EmbeddedPage(h, {
+          src: "about:blank",
+          title: "Verification page",
+          testId: "embedded-page",
+        }),
+      },
+    })
+  );
 
 /** A wallet's own modal over it: the Modal steps aside and comes back. */
 const steppingAside: PopupSample = (h, { open, aside }) =>
@@ -159,6 +175,7 @@ export const ModalCases = popupCases("Modal", {
   back: { open: true, view: withBack },
   scrolls: { open: true, view: longBody },
   page: { open: true, view: pageSized },
+  pageClosed: { view: pageSized },
   steppedAside: { view: steppingAside },
   withSelect: { open: true, value: "ethereum", view: withSelect },
 });

@@ -2,12 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Component, Mount, UiSchema, View } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
-import {
-  type ButtonElement,
-  Dialog,
-  DialogDismissReason,
-  Drawer,
-} from "effect/ui/kit";
+import { type ButtonElement, Drawer, DrawerDismissReason } from "effect/ui/kit";
 
 import { overlayEntry } from "../overlays/overlay-stack.ts";
 import { scrollStyles } from "../primitives/scroll.ts";
@@ -133,15 +128,9 @@ const ModalProps = Schema.Struct({
 
 type ModalProps = typeof ModalProps.Type;
 
-/** Why a Modal asks to close: a dialog's reasons, and a sheet's swipe. */
-const ModalCloseReason = Schema.Literals([
-  ...DialogDismissReason.literals,
-  "swipe",
-]);
-
 const ModalEvents = UiSchema.TaggedEnum({
   /** Escape, a press outside, the close button or a swipe asks to close. */
-  RequestedClose: { reason: ModalCloseReason },
+  RequestedClose: { reason: DrawerDismissReason },
   /** The back button was pressed. */
   PressedBack: {},
 });
@@ -160,7 +149,7 @@ type BodyScroll = typeof BodyScroll.Type;
 
 const ModalMessage = UiSchema.TaggedEnum({
   ChangedViewport: { wide: Schema.Boolean },
-  RequestedCloseModal: { reason: ModalCloseReason },
+  RequestedCloseModal: { reason: DrawerDismissReason },
   PressedEscapeOverlay: {},
   PressedBackButton: {},
   MeasuredBody: { scroll: BodyScroll },
@@ -241,10 +230,11 @@ const ObserveBodyScroll = Mount.makeStream(
 );
 
 /**
- * A dialog (spec §6): a bottom sheet (kit `Drawer`) below a 520px viewport
- * and a centered dialog (kit `Dialog`) from there up. Its height is capped,
- * so a long list scrolls in its body under the title. It traps focus,
- * closes on Escape and returns focus to its opener, also after being
+ * A dialog (spec §6): a bottom sheet below a 520px viewport and a centered
+ * dialog from there up. Both are one kit `Drawer`, so an open one keeps its
+ * content, scroll and opener as a phone turns. Its height is capped, so a
+ * long list scrolls in its body under the title. It traps focus, closes on
+ * Escape and returns focus to its opener, also after being
  * `suspended` in between or stepping aside for a wallet's own modal. A sheet
  * shows a grab handle: swiped down past half its height, or flicked down, it
  * closes; let go sooner, it settles back.
@@ -298,125 +288,78 @@ const ModalComponent = Html.component({
         Changed: ({ open }) => ModalMessage.ChangedWalletModal({ open }),
       },
     });
-    if (model.wide === null)
-      return h.span.pipe(sx(styles.contents)).children(watch);
+    const { wide } = model;
+    if (wide === null) return h.span.pipe(sx(styles.contents)).children(watch);
     const aside = steppedAside(h.props, model);
-    // Stepped aside, the dialog stays open, so it keeps its opener, but
-    // draws nothing and is not modal, so the surface over it takes focus and
-    // presses, as the old Modal's `suspended` did. Clearing `initialFocus`
-    // as it shows again moves focus back in.
-    const props = {
-      id: h.props.id,
-      // The kit retains the opener at activation too: a conditional
-      // picker can unmount its portal before the final-focus lookup.
-      triggerId: h.props.id === undefined ? undefined : `${h.props.id}-trigger`,
-      open: h.props.open,
-      modal: !aside,
-      initialFocus: !aside,
-      disablePointerDismissal: aside,
-    };
-    const onEmit = {
-      RequestedOpen: () => undefined,
-      RequestedClose: ({ reason }: { reason: typeof ModalCloseReason.Type }) =>
-        ModalMessage.RequestedCloseModal({ reason }),
-      Settled: () => undefined,
-    };
     const size = h.props.size ?? "default";
-    return model.wide
-      ? Dialog(h, {
-          props,
-          onEmit,
-          view: (dialog) =>
-            h.span
-              .pipe(sx(styles.contents))
-              .children(
-                watch,
-                dialog
-                  .portal(h.div)
-                  ?.children(
-                    aside
-                      ? null
-                      : dialog.backdrop(h.div.pipe(sx(dialogStyles.backdrop))),
-                    aside
-                      ? null
-                      : focusOf(
-                          h.props,
-                          dialog.initialFocus,
-                          dialog.popup(popupOf(h, h.props, false))
-                        ).children(
-                          headerOf(
-                            h,
-                            h.props,
-                            h.slots.titleStatus,
-                            dialog.title(h.h2.pipe(sx(styles.heading))),
-                            dialog.close(h.button)
-                          ),
-                          bodyOf(h, h.props, model.body, size).children(
-                            h.props.description === undefined
-                              ? null
-                              : dialog
-                                  .description(h.p.pipe(sx(styles.description)))
-                                  .children(
-                                    descriptionText(h, h.props.description)
-                                  ),
-                            h.slots.body
-                          ),
-                          footerOf(h, model.body, h.slots.footer)
-                        )
-                  )
-              ),
-        })
-      : Drawer(h, {
-          props: { ...props, swipeDirection: "down" },
-          onEmit: { ...onEmit, Snapped: () => undefined },
-          view: (drawer) =>
-            h.span.pipe(sx(styles.contents)).children(
-              watch,
-              drawer.portal(h.div)?.children(
-                aside
-                  ? null
-                  : drawer.backdrop(
-                      h.div.pipe(
-                        sx([dialogStyles.backdrop, styles.sheetBackdrop])
-                      )
+    return Drawer(h, {
+      // Stepped aside, the dialog stays open, so it keeps its opener, but
+      // draws nothing and is not modal, so the surface over it takes focus and
+      // presses, as the old Modal's `suspended` did. Clearing `initialFocus`
+      // as it shows again moves focus back in.
+      props: {
+        id: h.props.id,
+        // The kit retains the opener at activation too: a conditional
+        // picker can unmount its portal before the final-focus lookup.
+        triggerId:
+          h.props.id === undefined ? undefined : `${h.props.id}-trigger`,
+        open: h.props.open,
+        modal: !aside,
+        initialFocus: !aside,
+        disablePointerDismissal: aside,
+        swipeDirection: "down",
+      },
+      onEmit: {
+        RequestedOpen: () => undefined,
+        RequestedClose: ({ reason }) =>
+          ModalMessage.RequestedCloseModal({ reason }),
+        Settled: () => undefined,
+        Snapped: () => undefined,
+      },
+      view: (drawer) =>
+        h.span.pipe(sx(styles.contents)).children(
+          watch,
+          drawer.portal(h.div)?.children(
+            aside
+              ? null
+              : drawer.backdrop(
+                  h.div.pipe(sx([dialogStyles.backdrop, styles.backdrop]))
+                ),
+            aside
+              ? null
+              : focusOf(
+                  h.props,
+                  drawer.initialFocus,
+                  drawer.popup(popupOf(h, h.props, wide))
+                ).children(
+                  // The handle is a pointer's affordance; the close button
+                  // is the keyboard's and a screen reader's way to close.
+                  h.div
+                    .attr("aria-hidden", "true")
+                    .pipe(sx([styles.handleArea, wide && styles.noHandle]))
+                    .children(h.span.pipe(sx(styles.handle))),
+                  headerOf(
+                    h,
+                    h.props,
+                    h.slots.titleStatus,
+                    drawer.title(h.h2.pipe(sx(styles.heading))),
+                    drawer.close(h.button)
+                  ),
+                  drawer
+                    .content(bodyOf(h, h.props, model.body, size))
+                    .children(
+                      h.props.description === undefined
+                        ? null
+                        : drawer
+                            .description(h.p.pipe(sx(styles.description)))
+                            .children(descriptionText(h, h.props.description)),
+                      h.slots.body
                     ),
-                aside
-                  ? null
-                  : focusOf(
-                      h.props,
-                      drawer.initialFocus,
-                      drawer.popup(popupOf(h, h.props, true))
-                    ).children(
-                      // The handle is a pointer's affordance; the close button
-                      // is the keyboard's and a screen reader's way to close.
-                      h.div
-                        .attr("aria-hidden", "true")
-                        .pipe(sx(styles.handleArea))
-                        .children(h.span.pipe(sx(styles.handle))),
-                      headerOf(
-                        h,
-                        h.props,
-                        h.slots.titleStatus,
-                        drawer.title(h.h2.pipe(sx(styles.heading))),
-                        drawer.close(h.button)
-                      ),
-                      drawer
-                        .content(bodyOf(h, h.props, model.body, size))
-                        .children(
-                          h.props.description === undefined
-                            ? null
-                            : drawer
-                                .description(h.p.pipe(sx(styles.description)))
-                                .children(
-                                  descriptionText(h, h.props.description)
-                                ),
-                          h.slots.body
-                        ),
-                      footerOf(h, model.body, h.slots.footer)
-                    )
-              )
-            ),
-        });
+                  footerOf(h, model.body, h.slots.footer)
+                )
+          )
+        ),
+    });
   },
 });
 
@@ -471,13 +414,17 @@ type HeadingBuilder = Html.Element<
   "h2"
 >;
 
-const popupOf = (h: H, props: ModalProps, sheet: boolean) =>
+const popupOf = (h: H, props: ModalProps, wide: boolean) =>
   h.div
-    .attr("data-testid", props.testId)
+    .attrs({
+      "data-testid": props.testId,
+      // The kit starts no swipe from a part that carries it.
+      "data-swipe-ignore": wide ? "" : undefined,
+    })
     .pipe(
       sx([
         styles.popup,
-        sheet ? styles.sheet : styles.dialog,
+        wide ? styles.dialog : styles.sheet,
         props.fixedHeight === true && styles.fixedHeightPopup,
         props.size === "picker" && styles.pickerPopup,
         props.size === "page" && styles.pagePopup,
@@ -577,6 +524,7 @@ const viewportFit = `calc(100vw - 2 * ${overlaySize.dialogInset})`;
 const styles = stylex.create({
   contents: { display: "contents" },
   popup: {
+    marginInline: "auto",
     backgroundColor: color.background,
     boxShadow: elevation.overlay,
     boxSizing: "border-box",
@@ -590,36 +538,35 @@ const styles = stylex.create({
     transitionDuration: motion.base,
     transitionProperty: "opacity, translate",
     transitionTimingFunction: motion.easing,
-    zIndex: layer.modal,
-  },
-  // A sheet along the bottom edge, following the swipe.
-  sheet: {
-    transform: "translateY(var(--drawer-swipe-movement-y, 0px))",
     translate: {
       default: "0 0",
       [enteringOrLeaving]: `0 ${overlaySize.enterOffset}`,
     },
-    borderTopLeftRadius: radius.overlay,
-    borderTopRightRadius: radius.overlay,
+    zIndex: layer.modal,
     bottom: 0,
     left: 0,
+    right: 0,
+  },
+  // A sheet along the bottom edge, following the swipe.
+  sheet: {
+    transform: "translateY(var(--drawer-swipe-movement-y, 0px))",
+    borderTopLeftRadius: radius.overlay,
+    borderTopRightRadius: radius.overlay,
     maxHeight: overlaySize.sheetMaxHeight,
     width: "100%",
   },
-  // A centered dialog.
+  // A centered dialog. Its margins center it: a `translate` that did would
+  // slide an open sheet into place as the viewport turns.
   dialog: {
     borderRadius: radius.overlay,
-    translate: {
-      default: "-50% -50%",
-      [enteringOrLeaving]: `-50% calc(-50% + ${overlaySize.enterOffset})`,
-    },
-    left: "50%",
+    marginBlock: "auto",
+    height: "fit-content",
     maxHeight: overlaySize.dialogMaxHeight,
-    top: "50%",
+    top: 0,
     width: `min(${overlaySize.dialogWidth}, ${viewportFit})`,
   },
-  // A sheet's backdrop fades as it is swiped away.
-  sheetBackdrop: {
+  // Fades as a sheet is swiped away.
+  backdrop: {
     opacity: {
       default: "calc(1 - var(--drawer-swipe-progress, 0))",
       [enteringOrLeaving]: 0,
@@ -635,6 +582,7 @@ const styles = stylex.create({
     touchAction: "none",
     paddingTop: space[8],
   },
+  noHandle: { display: "none" },
   handle: {
     borderRadius: radius.pill,
     backgroundColor: color.borderStrong,
