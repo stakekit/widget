@@ -165,7 +165,16 @@ export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
               ),
               readAccount,
               { concurrency: 5 }
-            ).pipe(Effect.map((accounts) => withMissing(accounts, rejected)))
+            ).pipe(
+              Effect.map((accounts) =>
+                withMissing(
+                  accounts,
+                  rejected.flatMap(({ id, networks }) =>
+                    networks == null || networks.includes(network) ? [id] : []
+                  )
+                )
+              )
+            )
           ),
           // Without the list, the integrations known so far are unchecked.
           Effect.catch((error) =>

@@ -76,7 +76,9 @@ describe("Borrow API boundary policies", () => {
 
       expect(result.items.map((item) => item.id)).toEqual([integration.id]);
       // The API still lists it, so a loan there isn't gone.
-      expect(result.rejected).toEqual(["invalid-integration"]);
+      expect(result.rejected).toEqual([
+        { id: "invalid-integration", networks: integration.networks },
+      ]);
     })
   );
 

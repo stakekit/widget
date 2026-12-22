@@ -31,7 +31,7 @@ const actionIdentifier = Schema.Struct({ id: ActionId }).pipe(
 );
 
 const IntegrationIdentifier = Schema.Struct({ id: IntegrationId }).pipe(
-  Schema.decodeTo(Schema.toType(IntegrationId), {
+  Schema.decodeTo(Schema.String, {
     decode: SchemaGetter.transform(({ id }) => id),
     encode: SchemaGetter.forbidden(
       () => "Integration identifier is decode-only"
@@ -39,10 +39,23 @@ const IntegrationIdentifier = Schema.Struct({ id: IntegrationId }).pipe(
   })
 );
 
-/** Integrations, and the ids of those listed that the widget can't read. */
+/** A listed integration the widget can't read, as far as it can. */
+export const RejectedIntegration = Schema.Struct({
+  id: IntegrationId,
+  /** Null or missing when unreadable: it can then be on any network. */
+  networks: Schema.optionalKey(
+    TolerantNullOr(Schema.Array(Schema.String), {
+      operation: "borrow-integrations",
+      field: "networks",
+    })
+  ),
+});
+
+/** Integrations, and those listed that the widget can't read. */
 export const BorrowIntegrationsResponse = PartitionedArray(Integration, {
   operation: "borrow-integrations",
   identifier: IntegrationIdentifier,
+  rejected: RejectedIntegration,
 });
 
 const MarketIdentifier = Schema.Struct({ id: MarketId }).pipe(
@@ -56,6 +69,7 @@ const MarketIdentifier = Schema.Struct({ id: MarketId }).pipe(
 const BorrowMarketItems = PartitionedArray(Market, {
   operation: "borrow-markets",
   identifier: MarketIdentifier,
+  rejected: MarketIdentifier,
 });
 
 export const BorrowMarketsResponse = Schema.Struct({
