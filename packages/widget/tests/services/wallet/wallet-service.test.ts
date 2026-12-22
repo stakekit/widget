@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import type { Config, Connector } from "@wagmi/core";
+import {
+  type Config,
+  type Connector,
+  ConnectorAlreadyConnectedError,
+} from "@wagmi/core";
 import { getConnection, getConnectors } from "@wagmi/core/actions";
 import {
   Deferred,
@@ -118,13 +122,14 @@ const connection = ({
   connector: connected = connector,
 }: {
   readonly address?: `0x${string}`;
-  readonly chain?: typeof mainnet | typeof optimism;
+  /** Null for a chain the Widget does not configure. */
+  readonly chain?: typeof mainnet | typeof optimism | null;
   readonly connector?: Connector;
 } = {}): WalletCoreState["connection"] => ({
   address,
   addresses: [address],
-  chain,
-  chainId: chain.id,
+  chain: chain ?? undefined,
+  chainId: chain?.id ?? 324,
   connector: connected,
   isConnected: true,
   isConnecting: false,
@@ -871,6 +876,50 @@ describe("WalletService acquisition", () => {
           expect(yield* modal.connectOpen.current).toBe(true);
           yield* wallet.connect({ connector: walletConnect });
           expect(connect).toHaveBeenCalledTimes(2);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect.each([
+    { network: "a supported", current: connection(), offersSwitch: false },
+    {
+      network: "an unsupported",
+      current: connection({ chain: null }),
+      offersSwitch: true,
+    },
+  ])(
+    "takes the wallet already connected on $network network as connected",
+    ({ current, offersSwitch }) =>
+      Effect.gen(function* () {
+        const core = yield* SubscriptionRef.make<WalletCoreState>({
+          connection: current,
+          connectors: [connector],
+        });
+        const layer = makeWalletServiceLayer({
+          wagmi: servingWagmi(
+            makeEvmController({
+              connect: () =>
+                Effect.fail(
+                  new WalletConnectionError({
+                    operation: "connect",
+                    cause: new ConnectorAlreadyConnectedError(),
+                  })
+                ),
+            }),
+            {
+              current: SubscriptionRef.get(core),
+              states: SubscriptionRef.changes(core),
+            }
+          ),
+        });
+        yield* Effect.gen(function* () {
+          const wallet = yield* WalletService;
+          const modal = yield* WalletModal;
+          yield* modal.openConnect;
+          yield* wallet.connect({ connector });
+          expect(yield* wallet.connectionAttempt).toEqual({ _tag: "Idle" });
+          expect(yield* modal.connectOpen.current).toBe(false);
+          expect(yield* modal.chainOpen.current).toBe(offersSwitch);
         }).pipe(Effect.provide(layer));
       })
   );
