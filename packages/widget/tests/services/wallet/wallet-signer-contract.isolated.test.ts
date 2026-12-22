@@ -299,6 +299,10 @@ const rows: Readonly<Record<string, ContractRow>> = {
       ),
     },
   },
+  "Substrate WalletConnect": {
+    wallet: wallets.substrateWalletConnect,
+    declines: walletConnectDeclines,
+  },
   TonConnect: {
     wallet: wallets.tonWallet,
     declines: { "TonConnect's UserRejectsError": new UserRejectsError() },
