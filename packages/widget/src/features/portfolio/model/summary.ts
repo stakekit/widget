@@ -2,6 +2,7 @@ import type BigNumber from "bignumber.js";
 import { AsyncResult } from "effect/reactivity";
 import type { TFunction } from "i18next";
 
+import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
 import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
 import {
   hasEncryptedBalance,
@@ -39,21 +40,29 @@ export const getPositionsTotal = (positions: ReadonlyArray<PositionItem>) =>
     exactZero()
   );
 
-/** How much the Earn part of the total value leaves out, by why. */
+/** How much the total value leaves out, by why. */
 export type LeftOut = Readonly<{
   /** Balances without a price; a position's others still count. */
   unpriced: number;
   /** Unchecked Yields with no earlier position to count. */
   unchecked: number;
+  /** Borrow integrations never read, so no last account to count. */
+  uncheckedBorrow: number;
   /** Confidential balances not revealed. */
   hidden: number;
 }>;
 
-const nothingLeftOut: LeftOut = { unpriced: 0, unchecked: 0, hidden: 0 };
+const nothingLeftOut: LeftOut = {
+  unpriced: 0,
+  unchecked: 0,
+  uncheckedBorrow: 0,
+  hidden: 0,
+};
 
 const leftOutOf = (
   positions: ReadonlyArray<PositionItem>,
-  uncheckedYields: number
+  uncheckedYields: number,
+  uncheckedBorrow: number
 ): LeftOut => ({
   unpriced: positions.flatMap((position) =>
     isHiddenPosition(position)
@@ -61,6 +70,7 @@ const leftOutOf = (
       : unpricedBalances(position.balancesWithAmount)
   ).length,
   unchecked: uncheckedYields,
+  uncheckedBorrow,
   hidden: positions
     .flatMap((position) => position.balancesWithAmount)
     .filter(isEncryptedBalance).length,
@@ -68,7 +78,7 @@ const leftOutOf = (
 
 /** The line under the total saying what it leaves out; null for nothing. */
 export const describeLeftOut = (
-  { unpriced, unchecked, hidden }: LeftOut,
+  { unpriced, unchecked, uncheckedBorrow, hidden }: LeftOut,
   t: TFunction,
   locale: string
 ): string | null => {
@@ -78,6 +88,13 @@ export const describeLeftOut = (
       : []),
     ...(unchecked > 0
       ? [t("portfolio.summary.left_out_unchecked", { count: unchecked })]
+      : []),
+    ...(uncheckedBorrow > 0
+      ? [
+          t("portfolio.summary.left_out_unchecked_borrow", {
+            count: uncheckedBorrow,
+          }),
+        ]
       : []),
     ...(hidden > 0
       ? [t("portfolio.summary.left_out_hidden", { count: hidden })]
@@ -329,7 +346,9 @@ export const manageSummary = <PositionsError, YieldsError>({
   uncheckedYields,
   yields,
 }: {
-  readonly borrow: BorrowSummarySource | null;
+  readonly borrow:
+    | (BorrowSummarySource & Pick<BorrowPositions, "unchecked">)
+    | null;
   readonly positions: AsyncResult.AsyncResult<
     ReadonlyArray<PositionItem>,
     PositionsError
@@ -360,7 +379,11 @@ export const manageSummary = <PositionsError, YieldsError>({
     earnValue: toPresentable(
       AsyncResult.map(positions, (loaded) => ({
         allPositionsSum: getPositionsTotal(loaded),
-        leftOut: leftOutOf(loaded, uncheckedYields),
+        leftOut: leftOutOf(
+          loaded,
+          uncheckedYields,
+          borrow?.unchecked.filter(({ kept }) => !kept).length ?? 0
+        ),
       }))
     ),
   });

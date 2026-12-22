@@ -803,7 +803,7 @@ describe("borrow position items", () => {
         markets: [usdcMarket, ghoMarket],
       });
 
-      const proposal = positions.riskFor(ghoMarket).propose([
+      const proposal = positions.riskFor(ghoMarket)!.propose([
         { amount: new BigNumber("10"), marketId: ghoMarket.id, type: "borrow" },
         {
           amount: new BigNumber("20"),

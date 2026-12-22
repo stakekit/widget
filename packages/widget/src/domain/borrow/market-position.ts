@@ -30,6 +30,8 @@ export type MarketPosition = {
     readonly totalSuppliedUsd: BigNumber;
   };
   readonly risk: RiskPosition;
+  /** False when the position is as last read: its integration's read failed. */
+  readonly upToDate: boolean;
 };
 
 export const deriveMarketPositionOverview = (position: MarketPosition) => {
@@ -114,6 +116,7 @@ export const makeMarketPosition = ({
   risk,
   supplyBalances,
   supplyPendingActions,
+  upToDate,
 }: {
   readonly debtBalance: DebtBalance | null;
   readonly debtPendingActions: ReadonlyArray<PendingAction>;
@@ -128,6 +131,7 @@ export const makeMarketPosition = ({
   readonly risk: RiskPosition;
   readonly supplyBalances: ReadonlyArray<SupplyBalance>;
   readonly supplyPendingActions: ReadonlyArray<PendingAction>;
+  readonly upToDate: boolean;
 }): MarketPosition => {
   const totalSuppliedUsd = sumSupplyUsd(supplyBalances);
   const totalBorrowedUsd = debtBalance?.balanceUsd ?? exactZero();
@@ -161,5 +165,6 @@ export const makeMarketPosition = ({
       totalSuppliedUsd,
     },
     risk,
+    upToDate,
   };
 };

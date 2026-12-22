@@ -37,6 +37,7 @@ import {
   makeBorrowSupplyBalanceDto,
   usdcTokenAddress,
   wethTokenAddress,
+  emptyBorrowAccount,
 } from "../../../../fixtures/borrow.ts";
 
 const wbtcTokenAddress = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599";
@@ -846,7 +847,12 @@ describe("isolated headroom priced at more places than the market shows", () => 
 describe("a first borrow on an isolated market", () => {
   const market = isolatedMarket();
   const nothing = deriveBorrowPositions({
-    integrationAccountSnapshots: [],
+    integrationAccountSnapshots: [
+      {
+        accountSnapshot: emptyBorrowAccount(),
+        integration: makeBorrowIntegration(),
+      },
+    ],
     markets: [market],
   });
 
@@ -976,7 +982,7 @@ describe("any position with debt", () => {
         totalSuppliedUsd: cut(collateral, 2),
       },
       market
-    ).riskFor(market);
+    ).riskFor(market)!;
     return {
       collateral,
       debt,

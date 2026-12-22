@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Option, Schema } from "effect";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import { TestQuery } from "effect/ui/testing";
 
@@ -20,8 +22,12 @@ import { resourceInvalidationKeys } from "../../../src/services/resource-invalid
 import {
   borrowWalletAddress,
   makeBorrowAccountSnapshot,
+  makeBorrowAccountSnapshotDto,
+  makeBorrowDebtBalanceDto,
   makeBorrowIntegration,
+  makeBorrowIntegrationDto,
   makeBorrowMarket,
+  makeBorrowMarketDto,
 } from "../../fixtures/borrow.ts";
 import {
   advance,
@@ -78,7 +84,7 @@ describe("Borrow queries", () => {
               Effect.succeed(
                 marketsPage(request, request.scope === "all" ? [market] : [])
               ),
-            getPositionData: () => Effect.succeed([{ integration, position }]),
+            getPositionData: () => Effect.succeed(position),
           })
         )
       );
@@ -129,9 +135,7 @@ describe("Borrow queries", () => {
       const integration = makeBorrowIntegration();
       const position = makeBorrowAccountSnapshot();
       const getIntegrations = vi.fn(() => Effect.succeed([integration]));
-      const getPositionData = vi.fn(() =>
-        Effect.succeed([{ integration, position }])
-      );
+      const getPositionData = vi.fn(() => Effect.succeed(position));
       return Effect.gen(function* () {
         yield* BorrowPositionData.get(owner);
         yield* BorrowPositionData.get(
@@ -157,7 +161,7 @@ describe("Borrow queries", () => {
         expect(getIntegrations).toHaveBeenCalledOnce();
         expect(getPositionData).toHaveBeenCalledExactlyOnceWith({
           address,
-          integrations: [integration],
+          integrationId: integration.id,
           network: "ethereum",
         });
       }).pipe(
@@ -220,9 +224,7 @@ describe("Borrow queries", () => {
       const getMarkets = vi.fn((request: MarketsRequest) =>
         Effect.succeed(marketsPage(request, [market]))
       );
-      const getPositionData = vi.fn(() =>
-        Effect.succeed([{ integration, position }])
-      );
+      const getPositionData = vi.fn(() => Effect.succeed(position));
       const reads = () => [
         getPositionData.mock.calls.length,
         getMarkets.mock.calls.length,
@@ -250,22 +252,18 @@ describe("Borrow queries", () => {
   );
 
   it.effect(
-    "fails with the request's error, and keeps the last positions when a refetch fails",
+    "fails with the request's error, and keeps the last positions when their markets fail",
     () => {
       const integration = makeBorrowIntegration();
       const market = makeBorrowMarket();
-      const position = makeBorrowAccountSnapshot();
-      const requestError = unreachable("borrow-positions");
+      const requestError = unreachable("borrow-markets");
       let offline = false;
       return Effect.gen(function* () {
         const positions = yield* positionsOf;
         expect(AsyncResult.getOrThrow(positions()).items).toHaveLength(1);
 
         offline = true;
-        yield* Reactivity.invalidate(
-          resourceInvalidationKeys.borrowPositions(scope)
-        );
-        yield* flush;
+        yield* advance("1 minute");
 
         const refetched = positions();
         expect(Option.getOrThrow(AsyncResult.error(refetched))).toBe(
@@ -279,13 +277,181 @@ describe("Borrow queries", () => {
           borrowResourceSourceLayer({
             getIntegrations: Effect.succeed([integration]),
             getMarkets: (request) =>
-              Effect.succeed(marketsPage(request, [market])),
-            getPositionData: () =>
               offline
                 ? Effect.fail(requestError)
-                : Effect.succeed([{ integration, position }]),
+                : Effect.succeed(marketsPage(request, [market])),
+            getPositionData: () => Effect.succeed(makeBorrowAccountSnapshot()),
           })
         )
+      );
+    }
+  );
+});
+
+describe("Borrow positions of several integrations", () => {
+  const aave = makeBorrowMarketDto();
+  const morpho = makeBorrowMarketDto({
+    id: "morpho-blue-ethereum-weth-usdc",
+    integrationId: "morpho-blue",
+    type: "isolated",
+  });
+  const morphoAccount = makeBorrowAccountSnapshotDto({
+    debtBalances: [makeBorrowDebtBalanceDto({ marketId: morpho.id })],
+    integrationId: "morpho-blue",
+  });
+  const request = HttpClientRequest.get("https://borrow.test/v1/positions");
+  const noAnswer = new HttpClientError.HttpClientError({
+    reason: new HttpClientError.TransportError({ request }),
+  });
+
+  /** The Borrow API with Aave up; the test answers for the rest. */
+  const api = (answers: {
+    morpho: () => Effect.Effect<unknown, HttpClientError.HttpClientError>;
+    integrations?: () => Effect.Effect<
+      unknown,
+      HttpClientError.HttpClientError
+    >;
+  }) =>
+    provideBorrow(
+      Layer.succeed(
+        BorrowResourceSource,
+        makeBorrowResourceSource(
+          {
+            IntegrationsControllerGetIntegrationsV1: () =>
+              answers.integrations?.() ??
+              Effect.succeed([
+                makeBorrowIntegrationDto(),
+                makeBorrowIntegrationDto({
+                  id: "morpho-blue",
+                  name: "Morpho Blue",
+                }),
+              ]),
+            MarketsControllerGetMarketsV1: () =>
+              Effect.succeed({
+                items: [aave, morpho],
+                limit: 100,
+                offset: 0,
+                total: 2,
+              }),
+            PositionsControllerGetPositionsV1: ({
+              params,
+            }: {
+              readonly params: { readonly integrationId: string };
+            }) =>
+              params.integrationId === "morpho-blue"
+                ? answers.morpho()
+                : Effect.succeed(makeBorrowAccountSnapshotDto()),
+          } as never,
+          true
+        )
+      )
+    );
+
+  const readAgain = Reactivity.invalidate(
+    resourceInvalidationKeys.borrowPositions(scope)
+  ).pipe(Effect.andThen(flush));
+
+  const summaryOf = (positions: Effect.Success<typeof positionsOf>) => {
+    const { items, riskFor, unchecked } = AsyncResult.getOrThrow(positions());
+    return {
+      positions: items.map(({ id, upToDate }) => [id, upToDate]),
+      unchecked: unchecked.map(({ integration, kept }) => [
+        integration.name,
+        kept,
+      ]),
+      morphoRisk: riskFor(makeBorrowMarket(morpho)) !== null,
+    };
+  };
+
+  it.effect(
+    "keeps the positions that loaded when an integration fails, until it answers",
+    () => {
+      let up = false;
+      return Effect.gen(function* () {
+        const positions = yield* positionsOf;
+        expect(summaryOf(positions)).toEqual({
+          positions: [[aave.id, true]],
+          unchecked: [["Morpho Blue", false]],
+          // Unknown, not a wallet without debt there.
+          morphoRisk: false,
+        });
+
+        up = true;
+        yield* readAgain;
+        expect(summaryOf(positions)).toEqual({
+          positions: [
+            [aave.id, true],
+            [morpho.id, true],
+          ],
+          unchecked: [],
+          morphoRisk: true,
+        });
+      }).pipe(
+        api({
+          morpho: () =>
+            up ? Effect.succeed(morphoAccount) : Effect.fail(noAnswer),
+        })
+      );
+    }
+  );
+
+  it.effect(
+    "keeps an integration's account as last read while it fails",
+    () => {
+      let up = true;
+      return Effect.gen(function* () {
+        const positions = yield* positionsOf;
+
+        up = false;
+        yield* readAgain;
+        expect(summaryOf(positions)).toEqual({
+          positions: [
+            [aave.id, true],
+            [morpho.id, false],
+          ],
+          unchecked: [["Morpho Blue", true]],
+          morphoRisk: true,
+        });
+      }).pipe(
+        api({
+          morpho: () =>
+            up ? Effect.succeed(morphoAccount) : Effect.fail(noAnswer),
+        })
+      );
+    }
+  );
+
+  it.effect(
+    "keeps every account as last read once the integrations can't be listed",
+    () => {
+      let offline = false;
+      const integrations = [
+        makeBorrowIntegrationDto(),
+        makeBorrowIntegrationDto({ id: "morpho-blue", name: "Morpho Blue" }),
+      ];
+      return Effect.gen(function* () {
+        const positions = yield* positionsOf;
+
+        offline = true;
+        // Past the integrations' own minute, so they are listed again.
+        yield* advance("2 minutes");
+        expect(summaryOf(positions)).toEqual({
+          positions: [
+            [aave.id, false],
+            [morpho.id, false],
+          ],
+          unchecked: [
+            ["Aave V3", true],
+            ["Morpho Blue", true],
+          ],
+          morphoRisk: true,
+        });
+      }).pipe(
+        api({
+          integrations: () =>
+            offline ? Effect.fail(noAnswer) : Effect.succeed(integrations),
+          morpho: () => Effect.succeed(morphoAccount),
+        })
       );
     }
   );

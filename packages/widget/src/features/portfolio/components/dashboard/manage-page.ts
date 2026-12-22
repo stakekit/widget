@@ -33,6 +33,7 @@ import {
 } from "../positions-page.ts";
 import { positionsSources } from "../positions-source.ts";
 import {
+  BorrowPositionsNotice,
   EarnPositionsNotices,
   managePageLoading,
   managePageRegionKey,
@@ -67,7 +68,9 @@ export const ManagePageNoDeps = positionsPage.make({
     const borrowPositions = sources.borrow?.positions;
     const page = derivePositionsPageState({
       connection: sources.connection,
-      earnComplete: sources.completeness?.complete ?? false,
+      complete:
+        (sources.completeness?.complete ?? false) &&
+        (sources.borrow === null || sources.borrow.unchecked.length === 0),
       reportsPartialFailure: true,
       rows: positionsListRows({
         earn: AsyncResult.getOrElse(sources.earn, () => []),
@@ -124,6 +127,12 @@ export const ManagePageNoDeps = positionsPage.make({
                 }),
               EarnPositionsNotices(h, {
                 completeness: sources.completeness,
+                t,
+                locale,
+                onRetry: PositionsPageMessage.PressedRetry(),
+              }),
+              BorrowPositionsNotice(h, {
+                borrow: sources.borrow,
                 t,
                 locale,
                 onRetry: PositionsPageMessage.PressedRetry(),

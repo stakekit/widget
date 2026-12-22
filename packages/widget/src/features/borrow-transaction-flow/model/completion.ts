@@ -45,7 +45,8 @@ export type BorrowSettledPosition = {
  * position, which for a pooled market is the whole account, so a collateral
  * reserve settles even though its supply shows under the debt it backs.
  * Repayment is the exception: Review projects the repaid reserve's own debt.
- * A market the API no longer has leaves no position and no figures.
+ * A market the API no longer has leaves no position and no figures; an
+ * integration that wasn't read settles nothing.
  */
 export const settleBorrowPosition = ({
   action,
@@ -60,7 +61,7 @@ export const settleBorrowPosition = ({
   /** The position page's market; a pool collateral action targets another. */
   readonly positionMarketId: MarketId;
   readonly positions: BorrowPositions;
-}): BorrowSettledPosition => {
+}): BorrowSettledPosition | null => {
   const market = markets.find((candidate) => candidate.id === marketId);
   if (!market) {
     return {
@@ -73,7 +74,9 @@ export const settleBorrowPosition = ({
     };
   }
 
-  const { current, totals } = positions.riskFor(market);
+  const risk = positions.riskFor(market);
+  if (risk === null) return null;
+  const { current, totals } = risk;
   const reserveDebtUsd =
     positions.items.find((position) => position.id === marketId)?.balances.debt
       ?.balanceUsd ?? exactZero();

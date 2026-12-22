@@ -464,13 +464,21 @@ Catalog lacks an identity.
 ### Portfolio
 
 **Portfolio Completeness**: Whether every position source active for the current
-Wallet Scope, and every yield those sources cover, has usable data. An
-incomplete portfolio may retain positions but is neither empty nor fully known.
+Wallet Scope, and every yield and Borrow integration those sources cover, has
+usable data. An incomplete portfolio may retain positions but is neither empty
+nor fully known.
 
 **Unchecked Yield**: A yield whose balance the API could not read, so whether
 the **Wallet Scope Owner** holds it now is unknown. It leaves **Portfolio
 Completeness** unmet; it is never a zero balance.
 _Avoid_: failed position, missing position
+
+**Unchecked Integration**: A Borrow integration whose account the last read
+could not give. Its **Borrow Account Snapshot** as last read stands in for it,
+if there is one; without one, what the **Wallet Scope Owner** holds and owes
+there is unknown. It leaves **Portfolio Completeness** unmet; it is never an
+account without debt.
+_Avoid_: empty account, failed integration
 
 **Pending Action**: An action a position balance currently offers, such as
 claiming rewards, withdrawing, or cancelling a pending deposit.

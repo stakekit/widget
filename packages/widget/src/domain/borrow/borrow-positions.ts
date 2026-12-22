@@ -18,6 +18,7 @@ import {
   type RiskPosition,
 } from "./risk-position.ts";
 
+/** An owner's account in one integration: as read now, or as last read. */
 type IntegrationAccountSnapshot = {
   readonly accountSnapshot: BorrowAccountSnapshot;
   readonly integration: Integration;
@@ -51,17 +52,33 @@ export type UnmanagedBalance = {
   readonly market: "closed" | "unreadable";
   readonly integration: Integration;
   readonly network: BorrowNetwork;
+  /** False when the balance is as last read. */
+  readonly upToDate: boolean;
 } & (
   | { readonly balance: DebtBalance; readonly side: "debt" }
   | { readonly balance: SupplyBalance; readonly side: "supply" }
 );
 
+/** An integration whose last read failed (Portfolio Completeness). */
+export type UncheckedIntegration = {
+  readonly integration: Integration;
+  /**
+   * Whether the account as last read stands in for it. Without one, what the
+   * owner holds there is unknown, and `totals` leave it out.
+   */
+  readonly kept: boolean;
+};
+
 export type BorrowPositions = {
   /** Balances no position in `items` holds. `totals` count them already. */
   readonly unmanagedBalances: ReadonlyArray<UnmanagedBalance>;
   readonly items: ReadonlyArray<MarketPosition>;
-  readonly riskFor: (market: Market) => RiskPosition;
+  /** Null while the market's integration was never read: unknown, not empty. */
+  readonly riskFor: (market: Market) => RiskPosition | null;
   readonly totals: BorrowAccountTotals;
+  readonly unchecked: ReadonlyArray<UncheckedIntegration>;
+  /** The markets `riskFor` knows nothing of. */
+  readonly unknownMarketIds: ReadonlySet<MarketId>;
 };
 
 const deriveBorrowAccountTotals = (
@@ -84,10 +101,13 @@ const getPoolRiskId = ({
 export const deriveBorrowPositions = ({
   integrationAccountSnapshots,
   markets,
+  uncheckedIntegrations = [],
   unreadableMarketIds = [],
 }: {
   readonly integrationAccountSnapshots: ReadonlyArray<IntegrationAccountSnapshot>;
   readonly markets: ReadonlyArray<Market>;
+  /** Integrations whose last read failed; a snapshot of one is as last read. */
+  readonly uncheckedIntegrations?: ReadonlyArray<Integration>;
   /** Markets the API lists but the widget can't read. */
   readonly unreadableMarketIds?: ReadonlyArray<MarketId>;
 }): BorrowPositions => {
@@ -103,6 +123,8 @@ export const deriveBorrowPositions = ({
       accountSnapshot,
     ])
   );
+  const accountSnapshotOf = (market: Market) =>
+    accountSnapshotsByPoolRiskId.get(getPoolRiskId(market));
   const poolMarketsByRiskId = new Map<PoolRiskId, Market[]>();
   for (const market of markets) {
     if (market.type !== "pool") {
@@ -117,7 +139,11 @@ export const deriveBorrowPositions = ({
   }
   const poolRiskById = new Map<PoolRiskId, RiskPosition>();
   const isolatedRiskByMarketId = new Map<MarketId, RiskPosition>();
-  const riskFor = (market: Market): RiskPosition => {
+  const uncheckedIds = new Set(uncheckedIntegrations.map(({ id }) => id));
+  const riskIn = (
+    snapshot: BorrowAccountSnapshot,
+    market: Market
+  ): RiskPosition => {
     if (market.type === "pool") {
       const poolRiskId = getPoolRiskId(market);
       const existing = poolRiskById.get(poolRiskId);
@@ -127,7 +153,7 @@ export const deriveBorrowPositions = ({
 
       const risk = makeAccountRiskPosition({
         markets: poolMarketsByRiskId.get(poolRiskId) ?? [market],
-        snapshot: accountSnapshotsByPoolRiskId.get(poolRiskId) ?? null,
+        snapshot,
       });
       poolRiskById.set(poolRiskId, risk);
       return risk;
@@ -138,17 +164,15 @@ export const deriveBorrowPositions = ({
       return existing;
     }
 
-    const snapshot = accountSnapshotsByPoolRiskId.get(getPoolRiskId(market));
     const risk = makeMarketRiskPosition({
       debtBalance:
-        snapshot?.debtBalances.find(
+        snapshot.debtBalances.find(
           (balance) => balance.marketId === market.id
         ) ?? null,
       market,
-      supplyBalances:
-        snapshot?.supplyBalances.filter(
-          (balance) => balance.marketId === market.id
-        ) ?? [],
+      supplyBalances: snapshot.supplyBalances.filter(
+        (balance) => balance.marketId === market.id
+      ),
     });
     isolatedRiskByMarketId.set(market.id, risk);
     return risk;
@@ -158,8 +182,10 @@ export const deriveBorrowPositions = ({
 
   for (const { accountSnapshot, integration } of integrationAccountSnapshots) {
     const debtBalances = accountSnapshot.debtBalances;
+    const upToDate = !uncheckedIds.has(integration.id);
     const unmanaged = {
       _tag: "UnmanagedBalance",
+      upToDate,
       integration,
       network: accountSnapshot.network,
     } as const;
@@ -230,11 +256,12 @@ export const deriveBorrowPositions = ({
           integration,
           market,
           poolAccountMetrics: poolAccountMetricsFor(market),
-          risk: riskFor(market),
+          risk: riskIn(accountSnapshot, market),
           supplyBalances: positionSupplyBalances,
           supplyPendingActions: positionSupplyBalances.flatMap(
             (balance) => balance.pendingActions
           ),
+          upToDate,
         })
       );
     }
@@ -274,6 +301,7 @@ export const deriveBorrowPositions = ({
               ...existingPosition.actions.supply,
               ...supplyBalance.pendingActions,
             ],
+            upToDate,
           })
         );
         continue;
@@ -287,9 +315,10 @@ export const deriveBorrowPositions = ({
           integration,
           market,
           poolAccountMetrics: poolAccountMetricsFor(market),
-          risk: riskFor(market),
+          risk: riskIn(accountSnapshot, market),
           supplyBalances: [supplyBalance],
           supplyPendingActions: supplyBalance.pendingActions,
+          upToDate,
         })
       );
     }
@@ -298,13 +327,28 @@ export const deriveBorrowPositions = ({
   return {
     unmanagedBalances,
     items: [...positionsByMarketId.values()],
-    riskFor,
+    riskFor: (market) => {
+      const snapshot = accountSnapshotOf(market);
+      return snapshot === undefined ? null : riskIn(snapshot, market);
+    },
     totals: deriveBorrowAccountTotals(
       integrationAccountSnapshots.map(({ accountSnapshot }) => accountSnapshot)
+    ),
+    unchecked: uncheckedIntegrations.map((unchecked) => ({
+      integration: unchecked,
+      kept: integrationAccountSnapshots.some(
+        ({ integration }) => integration.id === unchecked.id
+      ),
+    })),
+    unknownMarketIds: new Set(
+      markets.flatMap((market) =>
+        accountSnapshotOf(market) === undefined ? [market.id] : []
+      )
     ),
   };
 };
 
+/** The positions of an owner known to hold nothing. */
 export const emptyBorrowPositions: BorrowPositions = {
   unmanagedBalances: [],
   items: [],
@@ -317,4 +361,6 @@ export const emptyBorrowPositions: BorrowPositions = {
           supplyBalances: [],
         }),
   totals: deriveBorrowAccountTotals([]),
+  unchecked: [],
+  unknownMarketIds: new Set(),
 };

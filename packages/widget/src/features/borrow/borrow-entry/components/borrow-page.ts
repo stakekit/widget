@@ -810,7 +810,8 @@ const borrowForm = (
           ? BorrowPageMessage.PressedRetryRead()
           : null;
       case "position":
-        return borrowPositionsFailed(queries)
+        return selectedMarket !== null &&
+          borrowPositionsFailed(queries, selectedMarket.integrationId)
           ? BorrowPageMessage.PressedRetryRead()
           : null;
       case "catalog":

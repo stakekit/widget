@@ -889,6 +889,8 @@
     "unchecked_body": "If you have a position there, it isn't shown.",
     "unchecked_more_one": "{{count}} more",
     "unchecked_more_other": "{{count}} more",
+    "borrow_unchecked_title": "We couldn't check {{names}}",
+    "borrow_unchecked_body": "Your positions there may be missing or out of date.",
     "market_closed": "This market is closed",
     "market_unreadable": "Market details unavailable",
     "title": "My positions",
@@ -1390,6 +1392,8 @@
       "left_out_unpriced_other": "{{count}} balances without a price",
       "left_out_unchecked_one": "{{count}} yield we couldn't check",
       "left_out_unchecked_other": "{{count}} yields we couldn't check",
+      "left_out_unchecked_borrow_one": "{{count}} borrow provider we couldn't check",
+      "left_out_unchecked_borrow_other": "{{count}} borrow providers we couldn't check",
       "left_out_hidden_one": "{{count}} hidden confidential balance",
       "left_out_hidden_other": "{{count}} hidden confidential balances"
     }

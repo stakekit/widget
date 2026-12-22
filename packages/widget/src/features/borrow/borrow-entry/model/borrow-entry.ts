@@ -362,8 +362,12 @@ export const resolveBorrowEntryView = ({
     walletBalances?.selectedCollateralToken ?? null;
   const borrowAmount = exactDecimal(intent.borrowAmount || 0);
   const collateralAmount = exactDecimal(intent.collateralAmount || 0);
+  // Only the chosen market's integration has to be read, not every one.
+  const positionKnown =
+    positions !== null &&
+    (selectedMarket === null || positions.riskFor(selectedMarket) !== null);
   const requiredRead = () => {
-    if (borrowAmount.gt(0) && positions === null) return "position";
+    if (borrowAmount.gt(0) && !positionKnown) return "position";
     if (collateralAmount.gt(0) && !tokenBalancesAvailable) return "balance";
     return null;
   };

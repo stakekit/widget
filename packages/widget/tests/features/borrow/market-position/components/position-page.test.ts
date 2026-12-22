@@ -25,11 +25,13 @@ import {
   borrowMarkets,
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,
-  makeBorrowIntegration,
   makeBorrowMarket,
   makeBorrowSupplyBalanceDto,
   usdcTokenAddress,
   wethTokenAddress,
+  readBorrowAccount,
+  emptyBorrowAccount,
+  makeBorrowIntegration,
 } from "../../../../fixtures/borrow.ts";
 import { instanceShare } from "../../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../../support/wallet.ts";
@@ -40,7 +42,6 @@ const owner = {
   ),
   network: "ethereum" as const,
 };
-const integration = makeBorrowIntegration();
 const market = makeBorrowMarket();
 const actionKey = Schema.decodeSync(BorrowPositionActionKey);
 const repayId = actionKey(`repay-${usdcTokenAddress.toLowerCase()}`);
@@ -119,7 +120,7 @@ const page = (
       .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
       .shared(WalletKey, walletShare(connectedWallet()))
       .shared(BorrowPositionEntryKey, { intent })
-      .loaded("positionData", [{ integration, position: account }])
+      .loaded("positionData", [readBorrowAccount(account)])
       .loaded("positionMarkets", borrowMarkets(market))
       .loaded("tokenBalances", balances);
   });
@@ -138,7 +139,7 @@ const flowPage = () =>
       .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
       .shared(WalletKey, walletShare(connectedWallet()))
       .shared(BorrowPositionEntryKey, { intent: null })
-      .loaded("positionData", [{ integration, position: account }])
+      .loaded("positionData", [readBorrowAccount(account)])
       .loaded("positionMarkets", borrowMarkets(market))
       .loaded("tokenBalances", balances);
   });
@@ -323,16 +324,13 @@ describe("BorrowPositionPage", () => {
       const s = yield* page();
       // Without debt, the collateral backs nothing.
       s.loaded("positionData", [
-        {
-          integration,
-          position: {
-            ...account,
-            currentLtv: exactZero(),
-            debtBalances: [],
-            healthFactor: null,
-            totalBorrowedUsd: exactZero(),
-          },
-        },
+        readBorrowAccount({
+          ...account,
+          currentLtv: exactZero(),
+          debtBalances: [],
+          healthFactor: null,
+          totalBorrowedUsd: exactZero(),
+        }),
       ])
         .send(
           BorrowPositionPageMessage.PressedCollateralToggle({
@@ -377,7 +375,9 @@ describe("BorrowPositionPage", () => {
   it.effect("keeps a flow's Complete on a position the action closed", () =>
     Effect.gen(function* () {
       const s = yield* flowPage();
-      s.loaded("positionData", []).expectNone();
+      s.loaded("positionData", [
+        readBorrowAccount(emptyBorrowAccount()),
+      ]).expectNone();
     })
   );
 
@@ -398,7 +398,7 @@ describe("BorrowPositionPage", () => {
   it.effect("leaves a closed position for the positions list", () =>
     Effect.gen(function* () {
       const s = yield* page();
-      s.loaded("positionData", [])
+      s.loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .expectExact(Router.Replace)
         .resolve(Router.Replace, "navigated");
     })
@@ -416,7 +416,7 @@ describe("BorrowPositionPage", () => {
         .shared(BorrowPositionEntryKey, { intent: null })
         .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
-        .loaded("positionData", [{ integration, position: account }])
+        .loaded("positionData", [readBorrowAccount(account)])
         .expectExact(Router.Replace)
         .resolve(Router.Replace, "navigated");
     })
@@ -479,7 +479,7 @@ describe("BorrowPositionPage view", () => {
   it.effect("shows Repay beside the position's summary and details", () =>
     Effect.gen(function* () {
       const s = yield* scene;
-      s.loaded("positionData", [{ integration, position: repayOnly }])
+      s.loaded("positionData", [readBorrowAccount(repayOnly)])
         .expect(Locator.testId("borrow-position-summary"))
         .toExist()
         .expect(HtmlLocator.role("button", { name: "Review repayment" }))
@@ -506,7 +506,7 @@ describe("BorrowPositionPage view", () => {
   it.effect("shows the withdrawable balance and its Max", () =>
     Effect.gen(function* () {
       const s = yield* scene;
-      s.loaded("positionData", [{ integration, position: withdrawOnly }])
+      s.loaded("positionData", [readBorrowAccount(withdrawOnly)])
         .expect(HtmlLocator.role("button", { name: "Review withdrawal" }))
         .toExist()
         .expect(Locator.text("Enter an amount to withdraw."))
@@ -530,11 +530,32 @@ describe("BorrowPositionPage view", () => {
     })
   );
 
+  it.effect(
+    "stays, offering Retry, when the position's integration couldn't be read",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* scene;
+        s.loaded("positionData", [
+          { _tag: "Unread", integration: makeBorrowIntegration() },
+        ])
+          // Unknown isn't closed: it doesn't leave for the positions list.
+          .expectNone()
+          .expect(Locator.testId("borrow-position-load-failed"))
+          .toExist()
+          .click(HtmlLocator.role("button", { name: "Try again" }))
+          .expectExact(RetryBorrowPosition)
+          .resolve(RetryBorrowPosition, Component.noop)
+          .loaded("positionData", [readBorrowAccount(repayOnly)])
+          .expect(HtmlLocator.role("button", { name: "Review repayment" }))
+          .toExist();
+      })
+  );
+
   it.effect("keeps the position and its form through a refetch", () =>
     Effect.gen(function* () {
       const s = yield* scene;
-      s.loaded("positionData", [{ integration, position: repayOnly }])
-        .loaded("positionData", [{ integration, position: repayOnly }], {
+      s.loaded("positionData", [readBorrowAccount(repayOnly)])
+        .loaded("positionData", [readBorrowAccount(repayOnly)], {
           waiting: true,
         })
         .expect(Locator.testId("borrow-position-summary"))

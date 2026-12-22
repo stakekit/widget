@@ -1,3 +1,4 @@
+import { Data } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import {
@@ -19,18 +20,35 @@ export const currentBorrowPositions = (
 ): AsyncResult.AsyncResult<BorrowPositions, BorrowReadError> =>
   owner === undefined ? AsyncResult.success(emptyBorrowPositions) : positions;
 
+/** The market's integration was never read, so its position is unknown. */
+export class BorrowPositionUnknown extends Data.TaggedError(
+  "BorrowPositionUnknown"
+) {}
+
 /**
  * One market's position from the owner's positions, keeping their refetch
  * state and last value. A market with no balances has no position: after a
- * full withdrawal or repayment that is an outcome, not a failure.
+ * full withdrawal or repayment that is an outcome, not a failure. One whose
+ * integration couldn't be read is a failure, not a missing position.
  */
 export const borrowPositionOf = (
   positions: AsyncResult.AsyncResult<BorrowPositions, BorrowReadError>,
-  marketId: MarketId | null
-): AsyncResult.AsyncResult<MarketPosition | null, BorrowReadError> => {
-  const position = AsyncResult.map(
+  marketId: MarketId
+): AsyncResult.AsyncResult<
+  MarketPosition | null,
+  BorrowReadError | BorrowPositionUnknown
+> => {
+  const position = AsyncResult.flatMap(
     positions,
-    ({ items }) => items.find((candidate) => candidate.id === marketId) ?? null
+    ({
+      items,
+      unknownMarketIds,
+    }): AsyncResult.AsyncResult<MarketPosition | null, BorrowPositionUnknown> =>
+      unknownMarketIds.has(marketId)
+        ? AsyncResult.fail(new BorrowPositionUnknown())
+        : AsyncResult.success(
+            items.find((candidate) => candidate.id === marketId) ?? null
+          )
   );
   return positions.waiting ? AsyncResult.waiting(position) : position;
 };

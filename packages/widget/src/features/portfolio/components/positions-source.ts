@@ -114,6 +114,8 @@ type BorrowSource = Readonly<{
   /** Its positions, then its balances in closed markets. */
   positions: Presentable<ReadonlyArray<BorrowListItem>, unknown>;
   totals: Presentable<BorrowPositions["totals"], unknown>;
+  /** The integrations it couldn't check: none until the positions load. */
+  unchecked: BorrowPositions["unchecked"];
 }>;
 
 /** What a positions view shows, derived from its queries. */
@@ -236,6 +238,10 @@ export const positionsSources = ({
             totals: toPresentable(
               AsyncResult.map(borrowPositions, ({ totals }) => totals)
             ),
+            unchecked: Option.match(AsyncResult.value(borrowPositions), {
+              onNone: () => [],
+              onSome: ({ unchecked }) => unchecked,
+            }),
           },
   };
 };

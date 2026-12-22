@@ -3,17 +3,16 @@ import { Context, Data, type Effect, type Option, Schema } from "effect";
 import type { ActivityActionsPage } from "../../domain/activity/models.ts";
 import type { ActivityActionsQuery } from "../../domain/activity/query.ts";
 import type { BorrowFeatureDisabled } from "../../domain/borrow/availability.ts";
+import type { BorrowAccountSnapshot } from "../../domain/borrow/borrow-account-snapshot.ts";
 import type {
   ActionId as BorrowActionId,
   IntegrationId as BorrowIntegrationId,
 } from "../../domain/borrow/ids.ts";
-import type { Integration } from "../../domain/borrow/integration.ts";
 import type { BorrowMarketsScope } from "../../domain/borrow/market.ts";
 import type { BorrowNetwork } from "../../domain/borrow/network.ts";
 import type {
   BorrowActionsPage,
   BorrowActivityAction,
-  BorrowIntegrationPositionsResponse,
   BorrowIntegrationsResponse,
   BorrowMarketsResponse,
 } from "../../domain/borrow/responses.ts";
@@ -224,12 +223,9 @@ type BorrowResourceSourceService = {
   }) => Effect.Effect<typeof BorrowMarketsResponse.Type, BorrowReadFailure>;
   readonly getPositionData: (request: {
     readonly address: WalletAddress;
-    readonly integrations: ReadonlyArray<Integration>;
+    readonly integrationId: BorrowIntegrationId;
     readonly network: BorrowNetwork;
-  }) => Effect.Effect<
-    typeof BorrowIntegrationPositionsResponse.Type,
-    BorrowReadFailure
-  >;
+  }) => Effect.Effect<BorrowAccountSnapshot, BorrowReadFailure>;
   readonly getAction: (
     actionId: BorrowActionId
   ) => Effect.Effect<Option.Option<BorrowActivityAction>, BorrowReadFailure>;

@@ -16,6 +16,7 @@ import {
   Notice,
   Stack,
 } from "../../../ui/index.ts";
+import { formatBorrowProviderName } from "../../borrow-presentation/index.ts";
 import { ConnectWalletState } from "../../wallet/views.ts";
 import type { PositionsPageState } from "../model/positions-page.ts";
 import type { PositionsSources } from "./positions-source.ts";
@@ -131,6 +132,43 @@ export const EarnPositionsNotices = <M>(
       })
   );
 };
+
+/**
+ * The borrow integrations the API couldn't read, by name: positions there are
+ * as last read, or unknown. Null when every one was read.
+ */
+export const BorrowPositionsNotice = <M>(
+  h: Html.H<M>,
+  {
+    borrow,
+    t,
+    locale,
+    onRetry,
+  }: Readonly<{
+    borrow: PositionsSources["borrow"];
+    t: TFunction;
+    locale: string;
+    onRetry: M;
+  }>
+) =>
+  borrow === null || borrow.unchecked.length === 0
+    ? null
+    : Notice(h, {
+        tone: "warning",
+        testId: "borrow-positions-unchecked",
+        title: t("positions.borrow_unchecked_title", {
+          names: formatList(
+            borrow.unchecked.map(({ integration }) =>
+              formatBorrowProviderName(integration.name)
+            ),
+            locale
+          ),
+        }),
+        body: t("positions.borrow_unchecked_body"),
+        actions: [
+          Button(h, { size: "sm", label: t("shared.retry"), onPress: onRetry }),
+        ],
+      });
 
 const uncheckedNames = (
   names: ReadonlyArray<string>,

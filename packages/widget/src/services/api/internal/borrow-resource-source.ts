@@ -1,24 +1,22 @@
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
-import type { ActionId } from "../../../domain/borrow/ids.ts";
-import type { Integration } from "../../../domain/borrow/integration.ts";
+import { BorrowAccountSnapshot } from "../../../domain/borrow/borrow-account-snapshot.ts";
+import type { ActionId, IntegrationId } from "../../../domain/borrow/ids.ts";
 import type { BorrowMarketsScope } from "../../../domain/borrow/market.ts";
 import type { BorrowNetwork } from "../../../domain/borrow/network.ts";
 import {
   BorrowActionsPage,
   BorrowActivityAction,
-  BorrowIntegrationPositionsResponse,
   BorrowIntegrationsResponse,
   BorrowMarketsResponse,
 } from "../../../domain/borrow/responses.ts";
+import { logDecodeRejection } from "../../../domain/decoding/decode-diagnostics.ts";
 import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
 import type * as BorrowApi from "../../../generated/api/borrow-client.ts";
 import type { BorrowActionsRequest } from "../resource-sources.ts";
 import {
   decodeApiResponse,
   decodeOptionalApiResponse,
-  withApiRequestError,
-  withResponseDecodeError,
 } from "./api-operation.ts";
 import { requireBorrowTransport } from "./borrow-transport.ts";
 
@@ -58,31 +56,22 @@ export const makeBorrowResourceSource = (
   const getPositionData = Effect.fn("BorrowResourceSource.getPositionData")(
     function* (request: {
       readonly address: WalletAddress;
-      readonly integrations: ReadonlyArray<Integration>;
+      readonly integrationId: IntegrationId;
       readonly network: BorrowNetwork;
     }) {
       const client = yield* requireTransport();
-      const responses = yield* Effect.forEach(
-        request.integrations,
-        (integration) =>
-          client
-            .PositionsControllerGetPositionsV1({
-              params: {
-                address: request.address,
-                integrationId: integration.id,
-                network: request.network,
-              },
+      return yield* client
+        .PositionsControllerGetPositionsV1({ params: request })
+        .pipe(
+          decodeApiResponse("borrow-positions", BorrowAccountSnapshot),
+          Effect.tapErrorTag("ResponseDecodeError", ({ issue, operation }) =>
+            logDecodeRejection({
+              operation,
+              location: request.integrationId,
+              issue,
             })
-            .pipe(
-              withApiRequestError("borrow-positions"),
-              Effect.map((position) => ({ integration, position }))
-            ),
-        { concurrency: 5 }
-      );
-
-      return yield* Schema.decodeEffect(BorrowIntegrationPositionsResponse)(
-        responses
-      ).pipe(withResponseDecodeError("borrow-positions"));
+          )
+        );
     }
   );
 
