@@ -77,6 +77,7 @@ import {
   makeEvents,
   safeApp,
   tonConnect,
+  tronLedger,
 } from "./wallet-sdk-fakes.ts";
 
 /** A connector over a fake of its wallet, as the Wallet Signer contract drives it. */
@@ -1016,6 +1017,23 @@ export const tronBitget: MakeSignerWallet = Effect.gen(function* () {
     connector: tronConnector("tronBg"),
     decline: answer.decline,
     requests: answer.requests,
+    switchAccount: undefined,
+    disconnect: undefined,
+    listeners: noListeners,
+  };
+});
+
+/** Ledger's Tron app, over the SDK's own adapter. */
+export const tronLedgerWallet: MakeSignerWallet = Effect.sync(() => {
+  vi.stubGlobal("navigator", { hid: {} });
+  tronLedger.reset(tronAddress);
+  return {
+    ...tronWallet,
+    connector: tronConnector("tronLedger"),
+    decline: tronLedger.answer.decline,
+    requests: tronLedger.answer.requests,
+    declineConnect: tronLedger.access.decline,
+    holdConnect: tronLedger.access.hold,
     switchAccount: undefined,
     disconnect: undefined,
     listeners: noListeners,

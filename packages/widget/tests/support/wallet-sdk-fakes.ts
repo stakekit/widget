@@ -80,6 +80,31 @@ export class FakeSafeAppsSdk {
   };
 }
 
+/** The Tron app on a Ledger; the contract gives it to the real adapter. */
+export const tronLedger = {
+  access: makeAnswer(),
+  answer: makeAnswer(),
+  account: "",
+  reset: (account: string) => {
+    tronLedger.access = makeAnswer();
+    tronLedger.answer = makeAnswer();
+    tronLedger.account = account;
+  },
+};
+
+/** Stands in for the adapter's own `LedgerWallet`, over WebHID. */
+export class FakeTronLedgerWallet {
+  address = "";
+  readonly connect = async () => {
+    this.address = await tronLedger.access.give(tronLedger.account);
+  };
+  readonly disconnect = () => {
+    this.address = "";
+  };
+  readonly signTransaction = (transaction: object) =>
+    tronLedger.answer.give({ ...transaction, signature: ["07".repeat(65)] });
+}
+
 /** What TonConnect's UI SDK does; the contract mocks the SDK with it. */
 export const tonConnect = {
   answer: makeAnswer(),
