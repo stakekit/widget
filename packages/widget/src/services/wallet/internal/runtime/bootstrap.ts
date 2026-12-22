@@ -1,4 +1,4 @@
-import { Duration, Effect, Schedule, Schema } from "effect";
+import { Duration, Effect, Fiber, Schedule, Schema } from "effect";
 
 import type { EarnYield } from "../../../../domain/earn/yield-schema.ts";
 import { hostTokenKey } from "../../../../domain/token/token.ts";
@@ -165,18 +165,11 @@ export const bootstrapWallet = Effect.gen(function* () {
     !walletConfig.isLedgerLive &&
     !walletConfig.isSafe &&
     !connectorSource.walletListFactory;
-  const solanaRuntime = includeSolanaWalletAdapters
+  // Loads beside the families `buildConfig` loads.
+  const solanaLoading = includeSolanaWalletAdapters
     ? yield* solana.makeRuntime.pipe(
-        Effect.mapError((cause) =>
-          WalletBootstrapError.make({ cause, stage: "solana" })
-        )
+        Effect.forkScoped({ startImmediately: true })
       )
-    : null;
-  const solanaWallets = solanaRuntime
-    ? {
-        connection: solanaRuntime.connection,
-        wallets: (yield* solanaRuntime.current).wallets,
-      }
     : null;
   const controller = yield* wagmi
     .buildConfig({
@@ -185,7 +178,12 @@ export const bootstrapWallet = Effect.gen(function* () {
       externalProviders: snapshot.externalProviders,
       persistPublicKey: persistence.upsertStoredPublicKey,
       queryParams: snapshot.initParams,
-      solana: solanaWallets,
+      solana:
+        solanaLoading &&
+        Effect.gen(function* () {
+          const { connection, current } = yield* Fiber.join(solanaLoading);
+          return { connection, wallets: (yield* current).wallets };
+        }),
       walletListFactory: connectorSource.walletListFactory,
     })
     .pipe(
@@ -193,6 +191,13 @@ export const bootstrapWallet = Effect.gen(function* () {
         WalletBootstrapError.make({ cause, stage: "wagmi-config" })
       )
     );
+  const solanaRuntime =
+    solanaLoading &&
+    (yield* Fiber.join(solanaLoading).pipe(
+      Effect.mapError((cause) =>
+        WalletBootstrapError.make({ cause, stage: "solana" })
+      )
+    ));
   const core = yield* wagmi
     .observeCore(controller)
     .pipe(

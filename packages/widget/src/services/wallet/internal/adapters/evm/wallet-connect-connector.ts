@@ -118,7 +118,7 @@ const userRejected = (cause: unknown) =>
     cause instanceof Error ? cause : new Error(messageOf(cause))
   );
 
-/** Remove this instance's provider listeners and prevent setup adding more. */
+/** Remove this instance's provider listeners and prevent adding more. */
 export type ReleasableListeners = {
   readonly releaseListeners: () => void;
 };
@@ -150,7 +150,7 @@ type StorageItem = Record<Properties["requestedChainsStorageKey"], number[]>;
 /**
  * wagmi's `walletConnect` connector (`@wagmi/connectors` 8.2.5) over a given
  * provider rather than one it initializes, so Widget Instances share the
- * page's. Every connector this factory creates shares its listeners, as
+ * page's. It has no `setup`, which would load the SDK for every visitor. Every connector this factory creates shares its listeners, as
  * wagmi's do; `releaseListeners` removes only those.
  */
 export type WalletConnectConnectorFn = CreateConnectorFn<
@@ -173,7 +173,7 @@ export const walletConnectConnector = (
   let sessionDelete: Properties["onSessionDelete"] | undefined;
   let disconnect: Connector["onDisconnect"] | undefined;
 
-  // A released instance's connectors must not listen again: an init still
+  // A released instance's connectors must not listen again: a connect still
   // in flight would otherwise attach them to the shared provider.
   const listen: ProviderListener = (event, listener) =>
     released ? undefined : provider_?.on(event, listener);
@@ -203,18 +203,6 @@ export const walletConnectConnector = (
       name: "WalletConnect",
       type: "walletConnect",
       releaseListeners,
-      async setup() {
-        const provider = await this.getProvider().catch(() => null);
-        if (!provider) return;
-        if (!connect) {
-          connect = this.onConnect.bind(this);
-          listen("connect", connect);
-        }
-        if (!sessionDelete) {
-          sessionDelete = this.onSessionDelete.bind(this);
-          listen("session_delete", sessionDelete);
-        }
-      },
       async connect({
         chainId,
         withCapabilities,
@@ -376,19 +364,20 @@ export const walletConnectConnector = (
       },
       async isAuthorized() {
         try {
+          // A session's chains are recorded as the widget opens it. Without
+          // any there is none to restore, and the SDK stays unloaded.
+          if ((await this.getRequestedChainsIds()).length === 0) return false;
           const [accounts, provider] = await Promise.all([
             this.getAccounts(),
             this.getProvider(),
           ]);
           // Without an account on the session, the connector is unauthorized.
           if (!accounts.length) return false;
-          // So it is with stale chains on the session.
-          const isChainsStale = await this.isChainsStale();
-          if (isChainsStale && provider.session) {
-            await provider.disconnect().catch(() => {});
-            return false;
-          }
-          return true;
+          if (!(await this.isChainsStale())) return true;
+          // So it is with stale chains on the session. The connectors asked
+          // beside this one share it: each has to answer the same.
+          await provider.disconnect().catch(() => {});
+          return false;
         } catch {
           return false;
         }

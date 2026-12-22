@@ -1,4 +1,20 @@
+import { createStorage } from "@wagmi/core";
 import type { Address, EIP1193Provider } from "viem";
+
+/** wagmi's storage on one page, which outlives a config as a reload does. */
+export const makePage = () => {
+  const entries = new Map<string, string>();
+  return {
+    entries,
+    storage: createStorage({
+      storage: {
+        getItem: (key) => entries.get(key) ?? null,
+        removeItem: (key) => void entries.delete(key),
+        setItem: (key, value) => void entries.set(key, value),
+      },
+    }),
+  };
+};
 
 /**
  * An injected EVM extension that approved this site. `silence` leaves a
