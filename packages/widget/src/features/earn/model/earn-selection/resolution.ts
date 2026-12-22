@@ -3,13 +3,16 @@ import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import {
+  policyFor,
+  type ValidatorPolicy,
+  type ValidatorsConfig,
+} from "../../../../domain/earn/validator-policy.ts";
 import type { EarnValidator } from "../../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import {
-  filterValidators,
   isDisplayOnlyYield,
   isYieldValidatorSelectionRequired,
-  type ValidatorsConfig,
 } from "../../../../domain/earn/yield.ts";
 import { exactZero } from "../../../../domain/finance/exact.ts";
 import { isFundedBalance } from "../../../../domain/finance/funded-balance.ts";
@@ -23,11 +26,7 @@ import type {
 } from "../../../../services/api/resource-sources.ts";
 import type { InitParams } from "../../../../services/config/init-params.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
-import {
-  listedValidators,
-  validatorListing,
-  type ValidatorListing,
-} from "../../../validator-selection/index.ts";
+import { listedValidators } from "../../../validator-selection/index.ts";
 import {
   defaultTokenCandidates,
   findInitToken,
@@ -356,15 +355,11 @@ const initialTokenYieldsRead = (
 
 /** List once, before deciding whether the requested validator needs its own query. */
 const validatorList = (
-  read: ValidatorListing,
+  policy: ValidatorPolicy,
   observed: EarnObserved,
   entered: EarnEntered
 ) => {
-  const listed = listedValidators(
-    read,
-    observed.validatorsConfig,
-    observed.validators
-  );
+  const listed = listedValidators(policy, observed.validators);
   const value = AsyncResult.value(listed).pipe(Option.getOrNull);
   const options = value?.items ?? [];
   const requested =
@@ -388,18 +383,15 @@ const validatorList = (
           ? AsyncResult.map(
               observed.validators.requested,
               (items) =>
-                filterValidators({
-                  network: read.network,
-                  validators: items,
-                  validatorsConfig: observed.validatorsConfig,
-                  yieldId: read.yieldId,
-                }).find((validator) =>
-                  matchesRequestedValidator(validator, lookup)
-                ) ?? null
+                policy
+                  .eligible(items, "preferredFirst")
+                  .find((validator) =>
+                    matchesRequestedValidator(validator, lookup)
+                  ) ?? null
             )
           : null,
         result: AsyncResult.map(listed, ({ items }) => items),
-        validatorsConfig: observed.validatorsConfig,
+        policy,
       };
     },
   };
@@ -485,9 +477,9 @@ const lazy = <A extends object | null>(evaluate: () => A) => {
 
 const bindValidatorsKey = (
   view: EarnSelectionView,
-  read: ValidatorListing | undefined
+  policy: ValidatorPolicy | undefined
 ): EarnSelectionView =>
-  view.resources.validators.enabled && read
+  view.resources.validators.enabled && policy
     ? view
     : {
         ...view,
@@ -765,7 +757,7 @@ export const evaluateSelection = (
     const selected = view.selection.yield;
     const validators =
       selected && isYieldValidatorSelectionRequired(selected)
-        ? validatorListing(selected, observed.validatorsConfig)
+        ? policyFor(observed.validatorsConfig, selected)
         : undefined;
     return {
       view,

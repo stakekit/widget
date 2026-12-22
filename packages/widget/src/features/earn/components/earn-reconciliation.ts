@@ -221,8 +221,7 @@ export const validatorSheetOf = (current: ValidatorCurrent) => {
   const { view, evaluation } = reconciliation(current);
   const { configuration } = current.reads.instance;
   return earnValidatorChoices({
-    read: evaluation?.validators,
-    validatorsConfig: configuration.validatorsConfig,
+    policy: evaluation?.validators,
     condensed: configuration.hostProfile.earnPresentation.condensed,
     search: current.model.validatorSearch,
     directory: current.queries.directoryValidators,
