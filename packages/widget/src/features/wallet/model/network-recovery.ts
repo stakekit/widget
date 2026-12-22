@@ -3,6 +3,7 @@ import {
   type WalletNetworkRecovery,
   walletNetworkRecovery,
 } from "../../../services/wallet/wallet-choices.ts";
+import type { Chain } from "../../../services/wallet/wallet-descriptors.ts";
 import type { WalletShare } from "./wallet-share.ts";
 
 /**
@@ -19,6 +20,10 @@ export const unsupportedNetworkRecovery = (
   return recovery._tag === "Connect" ? null : recovery;
 };
 
+/** The networks to choose in a wallet, as copy names them. */
+export const networkNames = (chains: ReadonlyArray<Chain>) =>
+  chains.map((chain) => chain.name).join(", ");
+
 /** What a wallet on an unsupported network is told, by its way back. */
 export const unsupportedNetworkBody = (
   { t }: Translator,
@@ -30,7 +35,7 @@ export const unsupportedNetworkBody = (
       return t("wallet_modal.unsupported_network.description");
     case "SwitchManually":
       return t("wallet_modal.unsupported_network.switch_manually", {
-        networks: recovery.chains.map((chain) => chain.name).join(", "),
+        networks: networkNames(recovery.chains),
       });
     case "Unavailable":
       return t("wallet_modal.unsupported_network.unavailable");
