@@ -58,6 +58,13 @@ export type CatalogYieldTarget = {
   readonly yieldId: YieldId;
 };
 
+/** What the wallet holds, as far as the API could check. */
+export type WalletHoldings = Readonly<{
+  positions: PositionsData;
+  /** Unchecked Yields never seen before: the wallet may hold them or not. */
+  unseenYieldIds: ReadonlyArray<YieldId>;
+}>;
+
 export type EarnCatalogOperation =
   | "earn-token-catalog"
   | "earn-yield-catalog"
@@ -146,7 +153,7 @@ export type EarnSelectionView = {
   };
   readonly resources: {
     readonly positions: {
-      readonly data: PositionsData;
+      readonly data: WalletHoldings;
       readonly waiting: boolean;
     };
     readonly tokenOptions: {

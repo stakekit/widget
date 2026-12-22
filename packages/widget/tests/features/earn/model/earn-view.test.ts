@@ -12,6 +12,7 @@ import type {
   EarnResourceResult,
   EarnViewObservations,
 } from "../../../../src/features/earn/model/earn-selection/view-inputs.ts";
+import { makeEmptyHoldings } from "../../../../src/features/earn/model/earn-selection/view-model.ts";
 import { resolveEarnView } from "../../../../src/features/earn/model/earn-selection/view.ts";
 
 const entry: EarnEntry = {
@@ -42,7 +43,10 @@ const observeTokenOptions = (
 ): EarnViewObservations => ({
   category: { _tag: "disabled" },
   choice: null,
-  initial: { network: null, positions: AsyncResult.success(new Map()) },
+  initial: {
+    network: null,
+    positions: AsyncResult.success(makeEmptyHoldings()),
+  },
   reachableDefaultYields: null,
   tokenOptions,
   validators: { _tag: "disabled" },
