@@ -53,6 +53,7 @@ const details: PopupSample = (h, { open }) =>
         description: "How rewards are paid out.",
         closeLabel: "Close",
         testId: "modal",
+        titleTestId: "modal-title",
         closeTestId: "modal-close",
       },
       onEmit,
