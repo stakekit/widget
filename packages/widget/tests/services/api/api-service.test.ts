@@ -129,7 +129,8 @@ describe("application API services", () => {
             },
           } as never,
           { present } as never,
-          { translators: Stream.empty }
+          { translators: Stream.empty },
+          { observeResponse: () => Effect.void, states: Stream.empty }
         );
         const command = {
           payload: { hash: TransactionHash.make("0xhash") },

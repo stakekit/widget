@@ -301,6 +301,45 @@ describe("Effect API client", () => {
   );
 
   it.live(
+    "leaves the first region block to its notice, and explains later ones",
+    ({ worker }) =>
+      Effect.gen(function* () {
+        worker.use(
+          http.post("https://yield.example.com/v1/actions/enter", () =>
+            HttpResponse.json(
+              {
+                countryCode: "US",
+                message: "Access denied",
+                regionCode: "US-CA",
+                tags: [],
+                type: "GEO_LOCATION",
+              },
+              { status: 403 }
+            )
+          )
+        );
+        const { client, richErrors } = yield* createTestClient();
+        const refused = Effect.flip(
+          client.yieldOperations.previewAction({
+            intent: "enter",
+            command: {
+              address: WalletAddress.make("0xWallet"),
+              yieldId: YieldId.make("ethereum-eth-native-staking"),
+            },
+          })
+        );
+
+        expect(isActionRefused(yield* refused)).toBe(true);
+        expect(yield* SubscriptionRef.get(richErrors.current)).toBeNull();
+
+        expect(isActionRefused(yield* refused)).toBe(true);
+        expect(yield* SubscriptionRef.get(richErrors.current)).toEqual({
+          message: "ActionRefusedError",
+        });
+      })
+  );
+
+  it.live(
     "keeps the own rich error of an action it refuses for good",
     ({ worker }) =>
       Effect.gen(function* () {
