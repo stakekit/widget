@@ -3185,6 +3185,38 @@ describe("a Solana step, whose payload does not date itself", () => {
     })
   );
 
+  it.effect("is not signed when reading it took longer than it lasts", () =>
+    Effect.gen(function* () {
+      const signTransaction = vi.fn(decline);
+      const flow = yield* start({
+        status: "WAITING_FOR_NEXT",
+        wallet: { signTransaction },
+        yieldResources: {
+          getActivityAction: () =>
+            Effect.succeed(
+              Option.some(
+                yieldApiActionFixture({
+                  address,
+                  id: "yield-action-1",
+                  status: "WAITING_FOR_NEXT",
+                  transactions: [step()],
+                  yieldId,
+                })
+              )
+            ).pipe(Effect.delay("61 seconds")),
+        },
+      });
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      yield* TestClock.adjust("61 seconds");
+
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "NextStepExpired" },
+        retryable: false,
+      });
+      expect(signTransaction).not.toHaveBeenCalled();
+    })
+  );
+
   it.effect("is as fresh as its last read when it continues", () =>
     Effect.gen(function* () {
       const answer = yield* Deferred.make<void>();
