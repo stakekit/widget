@@ -116,8 +116,11 @@ sequenceDiagram
 
 ### After a page reload
 
-Wallet bootstrap asks every connector at once (`WagmiOperations.restore`) and
-keeps the first to connect. It waits five seconds at most: a wallet that
+The Widget holds one connection at a time: connecting another wallet replaces
+it, and only the wallet used last (`recentConnectorId`) is restored. When none
+is known, or the widget no longer offers it, wallet bootstrap asks every
+connector at once (`WagmiOperations.restore`) and keeps the first to connect,
+which is then the wallet used last. It waits five seconds at most: a wallet that
 answers later still connects, unless the user connected or disconnected a
 wallet meanwhile. Each connector answers `isAuthorized` from its own state: extensions from the injected provider, WalletConnect
 families from `WalletConnectProtocol.sessions(namespace)` (a live, unexpired
