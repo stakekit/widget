@@ -552,6 +552,46 @@ describe("External Request execution", () => {
   );
 });
 
+describe("a submission another session's External Request overtook", () => {
+  it.effect(
+    "awaits the request on Retry instead of submitting its payload again",
+    () =>
+      Effect.gen(function* () {
+        const requests = yield* makeExternalRequests();
+        const submitSigned = vi.fn(() =>
+          Effect.fail(
+            new ApiRequestError({
+              cause: new Error("externally executed"),
+              failure: { _tag: "ErrorStatus", body: null, status: 412 },
+              operation: "submit-signed-transaction",
+            })
+          )
+        );
+        const { machine } = yield* startWorkflow({
+          externalRequests: requests.service,
+          key: input([transaction("tx-1", 0)]),
+          signTransaction: scriptedWallet([
+            { broadcasted: false, signedTx: signedPayload },
+          ]),
+          yieldOperations: {
+            getTransactionStatus: () =>
+              Effect.succeed(receipt({ external: pending, status: "CREATED" })),
+            submitSignedTransaction: submitSigned,
+          },
+        });
+        yield* reach(machine, tagged("SubmissionFailed"));
+        yield* machine.dispatch({ _tag: "Retry" });
+        yield* reach(machine, tagged("AwaitingExternal"));
+
+        expect(yield* Deferred.await(requests.awaited)).toMatchObject({
+          externalId,
+          txId: "tx-1",
+        });
+        expect(submitSigned).toHaveBeenCalledOnce();
+      })
+  );
+});
+
 describe("External Request registration after leaving", () => {
   it.effect(
     "registers a request the wallet accepts after the user left, then refreshes reconciliation",
