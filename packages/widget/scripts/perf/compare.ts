@@ -1,5 +1,5 @@
 /**
- * `mise run perf:compare` (spec §8): the widget on the journeys' MSW fixtures
+ * `mise run perf:compare`: the widget on the journeys' MSW fixtures
  * (`scenario.ts`), in Chromium with 4× CPU throttling, each measure over 10
  * runs, in two passes on the same build; checks the gates against their
  * absolute budgets (`budgets` in `report.ts`) and writes the run to
@@ -679,8 +679,10 @@ const gitOutput = (...args: ReadonlyArray<string>) =>
 
 const intro = `# Performance
 
-\`mise run perf:compare -- --label "<run>"\` writes this file (spec §8,
-\`scripts/perf/compare.ts\`); edit only the sign-offs. It builds the package,
+\`mise run perf:compare -- --label "<run>"\` writes this report. Reuse a label
+to replace its run; use \`--dry-run\` for local experiments. Keep the runs
+that explain [current budgets](scripts/perf/report.ts) and sign-offs.
+The [runner](scripts/perf/compare.ts) builds the package,
 serves the widget with the journeys' MSW fixtures and a 500-token wallet
 (\`scripts/perf/scenario.ts\`), and drives Chromium with ${cpuThrottling}× CPU
 throttling over the DevTools Protocol.
@@ -726,13 +728,8 @@ ${(Object.keys(budgets) as ReadonlyArray<keyof typeof budgets>)
   )
   .join("\n")}
 
-Runs up to "page WalletConnect client" compared with the old widget
-(\`0.0.x\`), measured on the same fixtures and settings while both packages
-lived side by side; their tables are kept as history. The old widget's
-figures the gates read then (the slower pass of the last run that measured
-each): Earn ready 1199 ms, amount typing 18 ms, picker open 81 ms, picker
-filter 35 ms, 5 stake flows' heap growth 7.89 MB, each ≤ old × 1.10; and
-mount/remove heap ≤ first mount × 1.10.
+Runs through "page WalletConnect client" compared with \`0.0.x\` on the same
+fixtures. Each table shows the limits in force when it was recorded.
 `;
 
 const main = async () => {
