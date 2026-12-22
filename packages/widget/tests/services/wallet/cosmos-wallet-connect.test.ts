@@ -4,6 +4,7 @@ import { Effect, Fiber, Option, Queue, Result, Schema, Stream } from "effect";
 import { Base64, Hex } from "effect/encoding";
 import { vi } from "vitest";
 
+import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence.ts";
 import type { CosmosChainsMap } from "../../../src/services/wallet/internal/adapters/cosmos/chains.ts";
 import type { KeplrChainInfo } from "../../../src/services/wallet/internal/adapters/cosmos/chains/keplr-chain-info.ts";
 import type { CosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector-meta.ts";
@@ -666,6 +667,7 @@ describe("Cosmos extension wallets", () => {
       readonly chainsMap?: Partial<CosmosChainsMap>;
       /** Runs before each public-key save, which waits for it. */
       readonly beforePersist?: () => Promise<void>;
+      readonly persistence?: WidgetPersistence["Service"];
     } = {}
   ) => {
     const persisted: Array<{ address: string; publicKey: string }> = [];
@@ -683,6 +685,11 @@ describe("Cosmos extension wallets", () => {
       cosmosWagmiChains: wagmiChains,
       persistPublicKey: async (input) => {
         await options.beforePersist?.();
+        if (options.persistence) {
+          await runWalletEffect(
+            options.persistence.upsertStoredPublicKey(input)
+          );
+        }
         persisted.push(input);
       },
       runWalletEffect,
@@ -721,6 +728,33 @@ describe("Cosmos extension wallets", () => {
       expect(persisted).toEqual([
         { address: osmosisAddress, publicKey: Base64.encode(pubkey) },
       ]);
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect.each([
+    { storage: "corrupt JSON", stored: "{oops" },
+    { storage: "a value of another shape", stored: "[1]" },
+    { storage: "a full quota", stored: null, full: true },
+  ])("connects over a storage holding $storage", ({ stored, full }) =>
+    Effect.gen(function* () {
+      yield* makeKeplr();
+      vi.stubGlobal("localStorage", {
+        getItem: () => stored,
+        setItem: () => {
+          if (full) throw new DOMException("", "QuotaExceededError");
+        },
+      });
+      const persistence = yield* WidgetPersistence.pipe(
+        Effect.provide(WidgetPersistence.layer)
+      );
+      const { connector } = makeExtensionConnector(makeStorage(), {
+        persistence,
+      });
+
+      expect(yield* Effect.promise(() => connector.connect())).toEqual({
+        accounts: [address],
+        chainId,
+      });
     }).pipe(Effect.scoped)
   );
 
