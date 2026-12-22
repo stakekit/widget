@@ -14,8 +14,9 @@ own.
 
 The package config in `release-please-config.json` sets `release-as: 1.0.0`
 for the first release of the element: `0.0.302` was the last `0.0.x`
-(`SKApp`, `renderSKWidget`). Remove `release-as` once `1.0.0` is released;
-until then every release pull request proposes `1.0.0`.
+(`SKApp`, `renderSKWidget`). Remove `release-as` once the `1.0.0` tag exists,
+even if publishing it to npm failed; until then every release pull request
+proposes `1.0.0`.
 
 ## Publishing authority
 
@@ -44,7 +45,10 @@ The workflow publishes only when all of these conditions hold:
 
 If a check fails, the GitHub release stays without an npm version. Rerun the
 failed jobs if the failure was transient (the next push to `main` also tries
-again); otherwise merge the fix and release a new version.
+again); otherwise merge the fix and release a new version. If `1.0.0` itself
+failed, remove `release-as` first: its tag already exists, so the next version
+is `1.0.1` or later. Until a new version is released, every push to `main`
+checks the failed tag again.
 
 Stable releases publish without an alternate dist-tag and therefore update
 `latest`.

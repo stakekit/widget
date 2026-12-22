@@ -10,8 +10,9 @@ describe the current integration contract.
 
 1. Install `@stakekit/widget@^1`. Remove imports of `/bundle` and `/style.css`.
    Import `@stakekit/widget/define` on the client before rendering. For a CDN
-   or self-hosted build, load `dist/yield-widget.js` as a module and deploy
-   **all matching chunks** beside it. Supported browsers are Safari 17,
+   or self-hosted build, load `dist/yield-widget.js` as a module. When
+   self-hosting, deploy it with the `chunks/` and `assets/` folders from the
+   same `dist`, **keeping their layout**. Supported browsers are Safari 17,
    Chrome 114, Firefox 125 and later.
 2. [Replace the old API](#what-was-removed-or-changed) and check the
    [setup for your framework](#hosts). Mount one widget per document.
@@ -151,25 +152,37 @@ adjusts its soft tint. A font your theme named must be loaded by the page (an
 ## Renamed translation keys
 
 `customTranslations` keeps its shape and its rich-text tags. The keys under
-`dashboard.*` moved to the namespace of the part that shows them, and 1.0 no
-longer reads the old ones:
+`dashboard.*` moved to the namespace of the part that shows them, and a few
+others were renamed. 1.0 no longer reads the old ones:
 
-| 0.0.x key                                               | 1.0 key                               |
-| ------------------------------------------------------- | ------------------------------------- |
-| `dashboard.details.tabs.*`                              | `tabs.*`                              |
-| `dashboard.details.positions_sections.*`                | `positions.sections.*`                |
-| `dashboard.details.my_positions`                        | `positions.my_positions`              |
-| `dashboard.details.positions_active` (`_one`, `_other`) | `positions.active` (`_one`, `_other`) |
-| `dashboard.details.positions_connect_wallet`            | `positions.connect_wallet_prompt`     |
-| `dashboard.details.positions_partial_error`             | `positions.partial_error`             |
-| `dashboard.details.activity_connect_wallet`             | `activity.connect_wallet`             |
-| `dashboard.borrow.*`                                    | `borrow.*`                            |
-| `dashboard.earn_details.*`                              | `earn_details.*`                      |
-| `dashboard.overview.*`                                  | `portfolio.*`                         |
-| `dashboard.position_details.*`                          | `position_details.*`                  |
-| `dashboard.split_view.*`                                | `split_view.*`                        |
+| 0.0.x key                                               | 1.0 key                                 |
+| ------------------------------------------------------- | --------------------------------------- |
+| `dashboard.details.tabs.*`                              | `tabs.*`                                |
+| `dashboard.details.positions_sections.*`                | `positions.sections.*`                  |
+| `dashboard.details.my_positions`                        | `positions.my_positions`                |
+| `dashboard.details.positions_active` (`_one`, `_other`) | `positions.active` (`_one`, `_other`)   |
+| `dashboard.details.positions_connect_wallet`            | `positions.connect_wallet_prompt`       |
+| `dashboard.details.positions_partial_error`             | `positions.partial_error`               |
+| `dashboard.details.activity_connect_wallet`             | `activity.connect_wallet`               |
+| `dashboard.borrow.*`                                    | `borrow.*`                              |
+| `dashboard.earn_details.*`                              | `earn_details.*`                        |
+| `dashboard.overview.*`                                  | `portfolio.*`                           |
+| `dashboard.position_details.*`                          | `position_details.*`                    |
+| `dashboard.split_view.*`                                | `split_view.*`                          |
+| `positions.via_one`                                     | `positions.via`                         |
+| `positions.via_other`                                   | `positions.via_more` (`_one`, `_other`) |
 
 Plural and context forms (`_one`, `_other`, …) move with their key.
+
+`earn_after_warmup_one` and `_other` under `details.native_staking`,
+`details.vault`, `details.lend` and `details.restake` are now one key,
+`earn_after_warmup`, with `{{duration}}` (such as "3 days") in place of
+`{{count}}`.
+
+Under `complete.pending_action`, `revoke`, `vote_locked`, `revote`, `rebond`,
+`migrate` and `withdraw_all` keep their names but now hold a past participle,
+like the other keys there: "revoked" instead of "Revoke". Update overrides
+that read as a button label.
 
 `dashboard.overview.summary.excludes_confidential` is replaced by
 `portfolio.summary.left_out` and the `portfolio.summary.left_out_*` keys. These
@@ -177,6 +190,7 @@ keys are gone, and nothing reads them:
 
 - `dashboard.details.tabs.overview` and `dashboard.details.tabs.rewards`
 - `dashboard.earn_details.instant`
+- `earn_details.cooldown_days_one` and `_other`
 - `details.rewards.usd_per_year`
 - `details.lockup_period_one` and `_other`
 - `details.native_staking.unstake_time_*` and `details.restake.unstake_time_*`
@@ -242,7 +256,10 @@ sign it again.
 - The widget has one open request per transaction at a time. While
   `sendTransaction` is unanswered, a user who leaves and comes back waits for
   that call. It is called again only when they retry a transaction that was
-  declined, refused or dropped.
+  declined, refused or dropped, or a Zama approval or conversion that reverted
+  or approved too little. `txMeta.txId` stays the same for a declined one. For
+  a Zama approval or conversion sent before it is new, so a wallet that
+  deduplicates by it sends another.
 - `getTransactionStatus(externalId)` is new and optional on `SKWallet`. With
   it, `sendTransaction` may resolve to `{ type: "pending", externalId }` when
   `txMeta.externalRequest` is `true`. Handle `pending` in exhaustive switches
@@ -326,6 +343,10 @@ can't store the answer, it counts until the page reloads.
   yields: 0.0.x sent Ledger Live wrong votes for a top-up, and the rest always
   failed. The widget says so, and links to a hidden action lead nowhere. Users
   can do these with the same account in another wallet app that supports Ledger.
+- **You receive.** Review, the transaction steps and the result show "You
+  receive" only when the Yield API sends the yield's share price. Deposits
+  without one, such as Aave v3 without an allocator vault, no longer show the
+  row, even when the receipt token is worth the same as the deposit.
 - **Activity.** Only actions paid to the connected wallet can be continued.
   Exits created through the API for another receiver cannot be signed here.
 - **Positions and Borrow.** Positions remain manageable when a yield is
