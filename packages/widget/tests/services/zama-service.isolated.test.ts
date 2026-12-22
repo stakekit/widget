@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   Effect,
+  Exit,
+  Fiber,
   HashMap,
   Layer,
   Schema,
@@ -46,11 +48,16 @@ const sdk = vi.hoisted(() => ({
       readonly relayerUrl?: string;
     }>;
     readonly signer: { signTypedData: (data: unknown) => Promise<string> };
+    readonly storage: {
+      get: (key: string) => Promise<unknown>;
+      set: (key: string, value: unknown) => Promise<void>;
+    };
   }>,
   decryptPublicValues: vi.fn(),
   decryptValues: vi.fn(),
   encrypt: vi.fn(),
   loadEncryptWorker: vi.fn(),
+  terminate: vi.fn(),
 }));
 
 const clientConfigs = vi.hoisted(
@@ -85,20 +92,29 @@ vi.mock("@zama-fhe/sdk/viem", () => ({
 vi.mock("@zama-fhe/sdk", () => ({
   BaseSigner: class {},
   createConfig: (config: unknown) => config,
-  memoryStorage: {},
+  MemoryStorage: class {
+    #items = new Map<string, unknown>();
+    async get(key: string) {
+      return this.#items.get(key) ?? null;
+    }
+    async set(key: string, value: unknown) {
+      this.#items.set(key, value);
+    }
+  },
   ZamaSDK: class {
-    decryption = {
-      decryptPublicValues: sdk.decryptPublicValues,
-      decryptValues: sdk.decryptValues,
-    };
+    decryption;
     encrypt = sdk.encrypt;
     constructor(config: (typeof sdk.configs)[number]) {
       sdk.configs.push(config);
+      this.decryption = {
+        decryptPublicValues: sdk.decryptPublicValues,
+        decryptValues: (inputs: unknown) => sdk.decryptValues(inputs, config),
+      };
     }
     createToken() {
       return { balanceOf: sdk.balanceOf };
     }
-    terminate() {}
+    terminate = sdk.terminate;
   },
 }));
 
@@ -134,6 +150,15 @@ const otherScope = new WalletScopeKey({
   ),
   network: "ethereum-sepolia",
 });
+
+const permit = {
+  domain: { chainId: 11155111n, name: "Decryption", version: "1" },
+  message: { publicKey: "0x00" },
+  primaryType: "UserDecryptRequestVerification",
+  types: {
+    UserDecryptRequestVerification: [{ name: "publicKey", type: "bytes" }],
+  },
+};
 
 const makeLayer = Effect.fn("makeZamaTestLayer")(function* (options: {
   readonly apiKey?: string;
@@ -445,16 +470,6 @@ describe("ZamaService", () => {
             }),
         });
 
-        const permit = {
-          domain: { chainId: 11155111n, name: "Decryption", version: "1" },
-          message: { publicKey: "0x00" },
-          primaryType: "UserDecryptRequestVerification",
-          types: {
-            UserDecryptRequestVerification: [
-              { name: "publicKey", type: "bytes" },
-            ],
-          },
-        };
         const { signature, values } = yield* Effect.gen(function* () {
           const zama = yield* ZamaService;
           yield* zama.revealHandles({
@@ -574,6 +589,142 @@ describe("ZamaService", () => {
 
       expect(before.handles.get(revealedHandle)).toBe(1n);
       expect(after._tag).toBe("Some");
+    })
+  );
+
+  it.effect(
+    "asks for one permit per account, and for another once the user comes back to it",
+    () =>
+      Effect.gen(function* () {
+        // As the SDK does: a permit in its storage is used again.
+        sdk.decryptValues.mockImplementation(
+          async (_inputs: unknown, { signer, storage }) => {
+            if (!(await storage.get("permit"))) {
+              await storage.set("permit", await signer.signTypedData(permit));
+            }
+            return { [permitHandle]: 42n };
+          }
+        );
+        const signPermit = vi.fn(() =>
+          Effect.succeed(WalletSignature.make("0x5167"))
+        );
+        const state = yield* SubscriptionRef.make<WalletState>(
+          makeConnectedWalletState(scope)
+        );
+        const { layer } = yield* makeLayer({ signPermit, state });
+
+        yield* Effect.gen(function* () {
+          const zama = yield* ZamaService;
+          const values = yield* RevealedBalances;
+          const reveal = zama.revealHandles({
+            chainId: 11155111,
+            handles: [{ contract: cUsdc.address, handle: permitHandle }],
+            owner,
+          });
+          const switchTo = (next: WalletScopeKey) =>
+            SubscriptionRef.set(state, makeConnectedWalletState(next));
+
+          yield* reveal;
+          yield* values.forgetHandles;
+          yield* reveal;
+          expect(signPermit).toHaveBeenCalledTimes(1);
+
+          sdk.terminate.mockClear();
+          yield* switchTo(otherScope);
+          yield* values.changes.pipe(
+            Stream.filter(({ handles }) => handles.size === 0),
+            Stream.runHead
+          );
+          expect(sdk.terminate).toHaveBeenCalledTimes(1);
+
+          yield* switchTo(scope);
+          yield* Effect.yieldNow;
+          yield* reveal;
+          expect(signPermit).toHaveBeenCalledTimes(2);
+          expect((yield* values.current).handles.get(permitHandle)).toBe(42n);
+        }).pipe(Effect.provide(layer));
+        sdk.decryptValues.mockReset();
+      })
+  );
+
+  it.effect(
+    "leaves nothing revealed when the account changes while balances are being revealed",
+    () =>
+      Effect.gen(function* () {
+        const decrypted = Promise.withResolvers<Record<string, bigint>>();
+        const balance = Promise.withResolvers<bigint>();
+        sdk.decryptValues.mockReturnValueOnce(decrypted.promise);
+        sdk.balanceOf.mockReturnValueOnce(balance.promise);
+        const state = yield* SubscriptionRef.make<WalletState>(
+          makeConnectedWalletState(scope)
+        );
+        const { layer } = yield* makeLayer({ state });
+
+        const revealed = yield* Effect.gen(function* () {
+          const zama = yield* ZamaService;
+          const revealing = yield* Effect.all(
+            [
+              zama.revealHandles({
+                chainId: 11155111,
+                handles: [{ contract: cUsdc.address, handle: permitHandle }],
+                owner,
+              }),
+              zama.revealTokenBalance({
+                chainId: 11155111,
+                owner,
+                token: confidentialYieldFixture().inputTokens[0]!,
+              }),
+            ].map(Effect.exit),
+            { concurrency: "unbounded" }
+          ).pipe(Effect.forkScoped);
+          yield* Effect.promise(() =>
+            vi.waitFor(() => {
+              expect(sdk.decryptValues).toHaveBeenCalled();
+              expect(sdk.balanceOf).toHaveBeenCalled();
+            })
+          );
+
+          yield* SubscriptionRef.set(
+            state,
+            makeConnectedWalletState(otherScope)
+          );
+          yield* Effect.yieldNow;
+          // The reader comes back to the account before its answers do.
+          yield* SubscriptionRef.set(state, makeConnectedWalletState(scope));
+          yield* Effect.yieldNow;
+          decrypted.resolve({ [permitHandle]: 42n });
+          balance.resolve(7n);
+
+          const exits = yield* Fiber.join(revealing);
+          expect(exits.every(Exit.isFailure)).toBe(true);
+          return yield* (yield* RevealedBalances).current;
+        }).pipe(Effect.scoped, Effect.provide(layer));
+
+        expect(revealed.handles.size).toBe(0);
+        expect(HashMap.size(revealed.tokenBalances)).toBe(0);
+        sdk.balanceOf.mockReset();
+        sdk.decryptValues.mockReset();
+      })
+  );
+
+  it.effect("forgets the account's revealed values when it is removed", () =>
+    Effect.gen(function* () {
+      sdk.decryptValues.mockResolvedValueOnce({ [permitHandle]: 42n });
+      sdk.terminate.mockClear();
+      const { layer } = yield* makeLayer({});
+
+      const values = yield* Effect.gen(function* () {
+        const zama = yield* ZamaService;
+        yield* zama.revealHandles({
+          chainId: 11155111,
+          handles: [{ contract: cUsdc.address, handle: permitHandle }],
+          owner,
+        });
+        return yield* RevealedBalances;
+      }).pipe(Effect.provide(layer));
+
+      expect(sdk.terminate).toHaveBeenCalledTimes(1);
+      expect((yield* values.current).handles.size).toBe(0);
     })
   );
 

@@ -56,7 +56,8 @@ type DecryptInput = {
 /**
  * The Zama SDK adapter: loads the SDK lazily, keeps one SDK per owner and
  * relayer, signs its permits through the wallet, and encrypts and decrypts.
- * It stores no cleartext; the service does.
+ * Each SDK caches its owner's keys, permits and cleartexts in a storage of its
+ * own, in memory, until `forget` drops them.
  */
 export type ZamaSdkAdapter = Readonly<{
   /** The amounts `handles` hide from everyone but `owner`; may ask for a permit. */
@@ -75,6 +76,11 @@ export type ZamaSdkAdapter = Readonly<{
     readonly owner: WalletAddress;
     readonly plan: ConfidentialEncryptionPlan;
   }) => Effect.Effect<ConfidentialEncryption, ZamaError>;
+  /**
+   * Ends every SDK, and drops the keys, permits and cleartexts each one
+   * cached. An operation still running on one may never settle.
+   */
+  readonly forget: Effect.Effect<void>;
   /** The chain's widget RPC when it is configured, else Zama's preset RPC. */
   readonly getPublicClient: (
     chainId: ConfidentialChainId
@@ -128,11 +134,10 @@ export const makeZamaSdk = Effect.gen(function* () {
   );
 
   const sdks = new Map<string, ZamaSDK>();
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
-      for (const sdk of sdks.values()) sdk.terminate();
-    })
-  );
+  const forget = Effect.sync(() => {
+    for (const sdk of sdks.values()) sdk.terminate();
+    sdks.clear();
+  });
 
   // Read-only, so wallet events never fire.
   const widgetRpcProvider = (chainId: ConfidentialChainId) =>
@@ -209,7 +214,7 @@ export const makeZamaSdk = Effect.gen(function* () {
         },
         signer: makeSigner(zama.core.BaseSigner, owner, signerAddress, chainId),
         // The default IndexedDB would keep keys and cleartexts for 30 days.
-        storage: zama.core.memoryStorage,
+        storage: new zama.core.MemoryStorage(),
       })
     );
     sdks.set(key, sdk);
@@ -337,6 +342,7 @@ export const makeZamaSdk = Effect.gen(function* () {
     decryptHandles,
     decryptTokenBalance,
     encrypt,
+    forget,
     getPublicClient,
     publicDecrypt,
   } satisfies ZamaSdkAdapter;
