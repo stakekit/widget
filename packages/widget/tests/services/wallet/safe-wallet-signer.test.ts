@@ -40,11 +40,7 @@ const failed = { txStatus: TransactionStatus.FAILED } as const;
 const broadcast = { broadcasted: true, signedTx: "0xsafe-hash" };
 
 /** A Safe that answers each status read with the next of `statuses`. */
-const makeSafe = (
-  ...statuses: ReadonlyArray<
-    Awaited<ReturnType<SafeTransactions["getBySafeTxHash"]>> | Error
-  >
-) => {
+const makeSafe = (...statuses: ReadonlyArray<object>) => {
   const remaining = [...statuses];
   let proposed = 0;
   const send = vi.fn<SafeTransactions["send"]>(async () => {
@@ -191,6 +187,36 @@ describe("Safe wallet signer", () => {
       ).toBe("WalletRequestCancelledError");
       expect(yield* safe.signer.signTransaction(input)).toEqual(broadcast);
       expect(safe.send).toHaveBeenCalledTimes(2);
+    })
+  );
+
+  it.live.each([{}, { safeTxHash: "" }, { safeTxHash: 1 }, null])(
+    "forgets a proposal the Safe answered without a hash: %j",
+    (answer) =>
+      Effect.gen(function* () {
+        const safe = makeSafe(executed);
+        safe.send.mockResolvedValueOnce(answer as never);
+
+        expect(
+          (yield* Effect.flip(safe.signer.signTransaction(input)))._tag
+        ).toBe("WalletBroadcastError");
+        expect(safe.getBySafeTxHash).not.toHaveBeenCalled();
+        expect(yield* safe.signer.signTransaction(input)).toEqual(broadcast);
+        expect(safe.send).toHaveBeenCalledTimes(2);
+      })
+  );
+
+  it.live.each([
+    {},
+    { txStatus: "ARCHIVED", txHash: "0xsafe-hash" },
+    { txStatus: TransactionStatus.SUCCESS, txHash: 7 },
+    { txStatus: TransactionStatus.SUCCESS, txHash: null },
+  ])("keeps waiting on a status it cannot read: %j", (status) =>
+    Effect.gen(function* () {
+      const { getBySafeTxHash, signer } = makeSafe(status, executed);
+
+      expect(yield* signer.signTransaction(input)).toEqual(broadcast);
+      expect(getBySafeTxHash).toHaveBeenCalledTimes(2);
     })
   );
 

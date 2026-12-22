@@ -1,9 +1,5 @@
-import {
-  type GatewayTransactionDetails,
-  type SendTransactionsResponse,
-  TransactionStatus,
-} from "@safe-global/safe-apps-sdk";
-import { Data, Effect, identity, Schedule, type Schema } from "effect";
+import { TransactionStatus } from "@safe-global/safe-apps-sdk";
+import { Data, Effect, identity, Schedule, Schema } from "effect";
 import type { Address, Hex } from "viem";
 import { createWalletClient, custom } from "viem";
 
@@ -41,9 +37,18 @@ type Proposal = Readonly<{
   safeTxHash: Promise<string>;
 }>;
 
-const hasFailed = ({
-  txStatus,
-}: Pick<GatewayTransactionDetails, "txStatus">): boolean =>
+/** The Safe's answer to a proposal; without a hash nothing can follow it. */
+const decodeProposal = Schema.decodeUnknownPromise(
+  Schema.Struct({ safeTxHash: Schema.NonEmptyString })
+);
+
+const SafeStatus = Schema.Struct({
+  txStatus: Schema.Enum(TransactionStatus),
+  // Absent until the Safe's owners execute the transaction.
+  txHash: Schema.optional(Schema.NullOr(Schema.NonEmptyString)),
+});
+
+const hasFailed = ({ txStatus }: typeof SafeStatus.Type): boolean =>
   txStatus === TransactionStatus.FAILED ||
   txStatus === TransactionStatus.CANCELLED;
 
@@ -55,12 +60,8 @@ class SafeConfirmationPendingError extends Data.TaggedError(
 
 /** What the signer calls on the Safe Apps SDK's `txs`. */
 export type SafeTransactions = {
-  readonly getBySafeTxHash: (
-    safeTxHash: string
-  ) => Promise<Pick<GatewayTransactionDetails, "txHash" | "txStatus">>;
-  readonly send: (input: {
-    txs: Array<SafeTransaction>;
-  }) => Promise<SendTransactionsResponse>;
+  readonly getBySafeTxHash: (safeTxHash: string) => Promise<unknown>;
+  readonly send: (input: { txs: Array<SafeTransaction> }) => Promise<unknown>;
 };
 
 export const makeSafeSigner = ({
@@ -77,13 +78,16 @@ export const makeSafeSigner = ({
 }): WalletSigner => {
   const proposals = new Map<string, Proposal>();
 
-  /** The proposal's status; unknown while the Safe cannot be read. */
+  /** The proposal's status; null while the Safe answers none we can read. */
   const readStatus = (safeTxHash: string) =>
     requestWallet(
       "safe-transaction-status",
       () => transactions.getBySafeTxHash(safeTxHash),
       identity
-    ).pipe(Effect.orElseSucceed(() => null));
+    ).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(SafeStatus)),
+      Effect.orElseSucceed(() => null)
+    );
 
   /** Waits until the Safe's owners approve and execute the proposal. */
   const confirmed = (safeTxHash: string) =>
@@ -119,13 +123,16 @@ export const makeSafeSigner = ({
     transaction: SafeTransaction
   ): Proposal => {
     // Kept from the request on: the Safe may answer after the user left.
-    const safeTxHash = transactions.send({ txs: [transaction] }).then(
-      (sent) => sent.safeTxHash,
-      (cause: unknown) => {
-        proposals.delete(key);
-        throw cause;
-      }
-    );
+    const safeTxHash = transactions
+      .send({ txs: [transaction] })
+      .then((sent) => decodeProposal(sent))
+      .then(
+        (decoded) => decoded.safeTxHash,
+        (cause: unknown) => {
+          proposals.delete(key);
+          throw cause;
+        }
+      );
     const proposal = { execution, safeTxHash };
     proposals.set(key, proposal);
     return proposal;
