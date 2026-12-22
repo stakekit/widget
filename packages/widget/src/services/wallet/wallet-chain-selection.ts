@@ -12,7 +12,10 @@ import {
 } from "effect";
 
 import { addressIdentity } from "../../domain/identity/identifiers.ts";
-import { WalletRoutingId } from "../../domain/wallet/network.ts";
+import {
+  isEvmWalletNetwork,
+  WalletRoutingId,
+} from "../../domain/wallet/network.ts";
 import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations.ts";
 import {
   type WalletCommandIdentity,
@@ -55,6 +58,19 @@ type Attempt = Readonly<{
 /** `Arrived`: on the chosen network; `Stale`: another wallet or account. */
 type Settlement = "Waiting" | "Arrived" | "Stale";
 
+/**
+ * Whether the two identities can be one account on two networks: outside EVM,
+ * a wallet's address belongs to its network and changes with it.
+ */
+const addressFollowsNetwork = (
+  owner: WalletCommandIdentity,
+  now: WalletCommandIdentity
+) =>
+  owner.network !== null &&
+  now.network !== null &&
+  owner.network !== now.network &&
+  !(isEvmWalletNetwork(owner.network) && isEvmWalletNetwork(now.network));
+
 const settlementOf = (
   { owner, chainId, addsAccount }: Attempt,
   connection: NormalizedWalletState
@@ -64,17 +80,19 @@ const settlementOf = (
   const now = walletCommandIdentity(connection);
   if (
     now.status === "disconnected" ||
-    now.connectorUid !== owner.connectorUid ||
-    (!addsAccount &&
-      (owner.address === null ||
-        now.address === null ||
-        addressIdentity(owner.address) !== addressIdentity(now.address)))
+    now.connectorUid !== owner.connectorUid
   ) {
     return "Stale";
   }
-  return now.status === "connected" && now.chainId === chainId
-    ? "Arrived"
-    : "Waiting";
+  const arrived = now.status === "connected" && now.chainId === chainId;
+  const sameAccount =
+    addsAccount ||
+    (owner.address !== null &&
+      now.address !== null &&
+      addressIdentity(owner.address) === addressIdentity(now.address)) ||
+    (arrived && addressFollowsNetwork(owner, now));
+  if (!sameAccount) return "Stale";
+  return arrived ? "Arrived" : "Waiting";
 };
 
 const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(

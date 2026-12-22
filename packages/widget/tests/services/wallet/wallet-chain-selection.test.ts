@@ -3,6 +3,12 @@ import { Deferred, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { avalanche, mainnet } from "viem/chains";
 
+import {
+  getWalletRoutingId,
+  type WalletNetwork,
+  type WalletRoutingId,
+} from "../../../src/domain/wallet/network.ts";
+import { toWagmiChainId } from "../../../src/services/wallet/internal/wagmi-seam.ts";
 import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-selection.ts";
 import { WalletSwitchError } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
@@ -204,7 +210,8 @@ const failedSelection = Effect.flatMap(WalletChainSelection, (selection) =>
 );
 
 /** An answer from the connector alone must never close the dialog. */
-const switchToAvalanche = (options: {
+const settleSwitch = (options: {
+  readonly chosen?: WalletRoutingId;
   readonly from?: WalletState;
   readonly to: WalletState;
   readonly closes: boolean;
@@ -212,6 +219,7 @@ const switchToAvalanche = (options: {
   readonly recovery?: boolean;
 }) =>
   Effect.gen(function* () {
+    const chosen = options.chosen ?? avalanche.id;
     const started = yield* Deferred.make<void>();
     yield* withHeaderDialog(
       {
@@ -229,15 +237,15 @@ const switchToAvalanche = (options: {
             options.recovery
               ? selection.selectScoped({
                   intent: "Recovery",
-                  chainId: avalanche.id,
+                  chainId: chosen,
                 })
-              : selection.select(avalanche.id)
+              : selection.select(chosen)
           );
           yield* Deferred.await(started);
           yield* TestClock.adjust("100 millis");
           expect(yield* modal.chainOpen.current).toBe(true);
           expect(yield* Stream.runHead(selection.selection)).toEqual(
-            Option.some({ pendingChainId: avalanche.id })
+            Option.some({ pendingChainId: chosen })
           );
           yield* wallet.setState(options.to);
           yield* Fiber.join(pending);
@@ -251,12 +259,11 @@ const switchToAvalanche = (options: {
 
 it.effect(
   "closes on the requested network even if the connector never answers",
-  () =>
-    switchToAvalanche({ answer: Effect.never, to: onAvalanche, closes: true })
+  () => settleSwitch({ answer: Effect.never, to: onAvalanche, closes: true })
 );
 
 it.effect("waits for the network after the connector answers", () =>
-  switchToAvalanche({
+  settleSwitch({
     answer: Effect.succeed(true),
     to: onAvalanche,
     closes: true,
@@ -264,7 +271,7 @@ it.effect("waits for the network after the connector answers", () =>
 );
 
 it.effect("closes when a reconnect finishes after the switch request", () =>
-  switchToAvalanche({
+  settleSwitch({
     answer: Effect.succeed(false),
     to: onAvalanche,
     closes: true,
@@ -281,11 +288,78 @@ const anotherAccount = {
 };
 
 it.effect("does not close another account's network dialog", () =>
-  switchToAvalanche({ answer: Effect.never, to: anotherAccount, closes: false })
+  settleSwitch({ answer: Effect.never, to: anotherAccount, closes: false })
+);
+
+/** A wallet of another protocol on `network`, one of `networks`. */
+const onNetwork = (
+  network: WalletNetwork,
+  address: string,
+  networks: ReadonlyArray<WalletNetwork>
+): WalletState => {
+  const chainOf = (each: WalletNetwork) => ({
+    ...mainnet,
+    id: toWagmiChainId(getWalletRoutingId(each)),
+    name: each,
+  });
+  return {
+    ...initialState,
+    connection: {
+      ...connectedWallet({
+        address,
+        chain: chainOf(network),
+        connectorChains: networks.map(chainOf),
+      }),
+      network,
+    },
+  };
+};
+
+const cosmosNetworks = ["cosmos", "osmosis", "juno"] as const;
+const cosmosHub = onNetwork("cosmos", "cosmos1account", cosmosNetworks);
+
+for (const { family, from, chosen, to } of [
+  {
+    family: "Cosmos",
+    from: cosmosHub,
+    chosen: "osmosis-1",
+    to: onNetwork("osmosis", "osmo1account", cosmosNetworks),
+  },
+  {
+    family: "Substrate",
+    from: onNetwork("polkadot", "1account", ["polkadot", "bittensor"]),
+    chosen: getWalletRoutingId("bittensor"),
+    to: onNetwork("bittensor", "5account", ["polkadot", "bittensor"]),
+  },
+]) {
+  it.effect(
+    `closes when a ${family} wallet arrives with its address on the chosen network`,
+    () => settleSwitch({ from, chosen, to, answer: Effect.never, closes: true })
+  );
+}
+
+it.effect("does not close when a Cosmos wallet changes only its account", () =>
+  settleSwitch({
+    from: cosmosHub,
+    chosen: "osmosis-1",
+    to: onNetwork("cosmos", "cosmos1other", cosmosNetworks),
+    answer: Effect.never,
+    closes: false,
+  })
+);
+
+it.effect("does not close when a Cosmos wallet lands on another network", () =>
+  settleSwitch({
+    from: cosmosHub,
+    chosen: "osmosis-1",
+    to: onNetwork("juno", "juno1account", cosmosNetworks),
+    answer: Effect.never,
+    closes: false,
+  })
 );
 
 it.effect("adding a Ledger account may also change the address", () =>
-  switchToAvalanche({
+  settleSwitch({
     from: {
       ...initialState,
       ledger: {
@@ -307,7 +381,7 @@ it.effect(
       chain: avalanche,
       connectorChains: [mainnet, avalanche],
     });
-    return switchToAvalanche({
+    return settleSwitch({
       from: {
         ...initialState,
         connection: {
