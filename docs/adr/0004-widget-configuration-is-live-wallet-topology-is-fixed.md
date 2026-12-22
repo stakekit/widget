@@ -6,6 +6,8 @@ Normalized Widget Configuration remains live for a Widget Instance, while
 Wallet Bootstrap captures connector mode, provider presence, and
 connector-construction policy as fixed Wallet Topology. This supports normal
 host updates without rebuilding wallet infrastructure from mixed-era inputs.
+A Wallet Bootstrap that failed established no topology, so it may run again
+with a new snapshot. Once one succeeds, its topology is fixed.
 
 The Application API Identity (API key, base, Yields and Borrow API URLs) and
 Borrow enablement are also fixed, at mount: API transports, Borrow sources and
