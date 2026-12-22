@@ -112,6 +112,14 @@ describe("HostConfigurationStore", () => {
     });
     expect(store.snapshot()).toEqual(configuration);
 
+    // NaN, which equals nothing, goes with its patch too.
+    store.writeFields("update", { initialChain: Number.NaN });
+    expect(store.flush()).toMatchObject({
+      _tag: "Rejected",
+      issues: [{ path: "initialChain" }],
+    });
+    expect(store.snapshot()).toEqual(configuration);
+
     store.writeFields("update", { hideGasFee: true, apiKey: "other" });
     expect(store.flush()).toMatchObject({
       _tag: "Rejected",
