@@ -4,6 +4,7 @@ import { isPayloadExpired } from "../../../domain/activity/action-capabilities.t
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
 import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
+import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import {
   type BorrowOperationFailure,
   BorrowOperations,
@@ -14,7 +15,10 @@ import {
   TransactionWorkflowInvariantError,
 } from "../transaction-workflow-model.ts";
 import { requireCurrentWorkflow } from "./current.ts";
-import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
+import {
+  describeBorrowActionMismatch,
+  updateCurrentTransactionWorkflowTransaction,
+} from "./model.ts";
 import type {
   TransactionWorkflowContext,
   TransactionWorkflowTransactionState,
@@ -82,9 +86,11 @@ export const makeReconcileSubmission = Effect.gen(function* () {
 
   return Effect.fn("TransactionWorkflow.reconcileSubmission")(function* ({
     context,
+    expectedOwner,
     refused,
   }: {
     readonly context: TransactionWorkflowContext;
+    readonly expectedOwner: WalletScopeOwner;
     readonly refused: boolean;
   }) {
     const current = yield* requireCurrentWorkflow(context);
@@ -133,7 +139,13 @@ export const makeReconcileSubmission = Effect.gen(function* () {
       const transaction = read?.transactions.find(
         (candidate) => candidate.id === id
       );
-      if (!read || !transaction) return null;
+      if (
+        !read ||
+        !transaction ||
+        describeBorrowActionMismatch(read, expectedOwner) !== null
+      ) {
+        return null;
+      }
       const recorded = { hash: null, link: null, reason: null };
       // A stale action resumes once its transaction is submitted.
       switch (read.status) {
