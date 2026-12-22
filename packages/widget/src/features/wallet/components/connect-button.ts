@@ -90,6 +90,24 @@ const connectAction = (wallet: WalletShare, { t }: Translator) => {
 /** What pressing the action came to: a Ledger account it could not add. */
 const ConnectActionModel = Schema.Struct({ addFailed: Schema.Boolean });
 
+/** What a message leads to, wherever the action is offered. */
+const afterConnectMessage = (
+  {
+    wallet,
+    instance,
+  }: {
+    readonly wallet: WalletShare;
+    readonly instance: { readonly translator: Translator };
+  },
+  { _tag }: typeof ConnectActionMessage.Type
+) => ({
+  model: { addFailed: _tag === "FailedAddAccount" },
+  commands:
+    _tag === "Pressed"
+      ? [connectAction(wallet, instance.translator).command]
+      : [],
+});
+
 /** Says that no account was added, while there is still one to add. */
 const addAccountAlert = <M>(
   h: Html.H<M>,
@@ -117,13 +135,9 @@ const ConnectButtonNoDeps = Html.component({
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
 }).make({
   init: () => ({ addFailed: false }),
-  update: ($, { _tag }) => {
-    const next = $.evolve({ addFailed: _tag === "FailedAddAccount" });
-    return _tag === "Pressed"
-      ? next.run(
-          connectAction($.reads.wallet, $.reads.instance.translator).command
-        )
-      : next;
+  update: ($, message) => {
+    const { model, commands } = afterConnectMessage($.reads, message);
+    return $.set(model).run(...commands);
   },
   view: (h, model) => {
     const { wallet, instance } = h.reads;
@@ -170,13 +184,9 @@ const ConnectWalletStateNoDeps = Html.component({
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
 }).make({
   init: () => ({ addFailed: false }),
-  update: ($, { _tag }) => {
-    const next = $.evolve({ addFailed: _tag === "FailedAddAccount" });
-    return _tag === "Pressed"
-      ? next.run(
-          connectAction($.reads.wallet, $.reads.instance.translator).command
-        )
-      : next;
+  update: ($, message) => {
+    const { model, commands } = afterConnectMessage($.reads, message);
+    return $.set(model).run(...commands);
   },
   view: (h, model) => {
     const { configuration, translator } = h.reads.instance;
