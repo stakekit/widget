@@ -107,9 +107,6 @@ depends = ["lint:format", "lint:widget", "lint:workflows"]
 [tasks.format]
 run = "pnpm exec oxfmt ."
 
-[tasks.clean]
-run = "pnpm --recursive run clean"
-
 [tasks.build]
 description = "The package build and its checks (build:widget)"
 depends = ["build:widget"]

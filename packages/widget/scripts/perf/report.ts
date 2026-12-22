@@ -332,22 +332,27 @@ export const renderRun = (run: RunDetails): RunSection => {
           table(["Measure", ...passColumns], recordedRows),
           "",
         ]),
-    "### Pass to pass",
-    "",
-    unsteady.length === 0
-      ? "Every median measured in both passes moved by under 5%."
-      : `Moved by 5% or more: ${unsteady.map((row) => measures[row.measure].title).join("; ")}.`,
-    "",
-    table(
-      ["Measure", "Pass 1", "Pass 2", "Difference"],
-      differences.map((row) => [
-        measures[row.measure].title,
-        formatValue(row.measure, row.first),
-        formatValue(row.measure, row.second),
-        percent(row.difference),
-      ])
-    ),
-    "",
+    // A single pass, or passes without a common measure, have none.
+    ...(differences.length === 0
+      ? []
+      : [
+          "### Pass to pass",
+          "",
+          unsteady.length === 0
+            ? "Every median measured in both passes moved by under 5%."
+            : `Moved by 5% or more: ${unsteady.map((row) => measures[row.measure].title).join("; ")}.`,
+          "",
+          table(
+            ["Measure", "Pass 1", "Pass 2", "Difference"],
+            differences.map((row) => [
+              measures[row.measure].title,
+              formatValue(row.measure, row.first),
+              formatValue(row.measure, row.second),
+              percent(row.difference),
+            ])
+          ),
+          "",
+        ]),
   ].join("\n");
   return { label: run.label, markdown };
 };

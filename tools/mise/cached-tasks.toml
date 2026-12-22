@@ -10,7 +10,8 @@
 # results for one run.
 
 # The package build (`dist`) and its checks: StyleX CSS split, `/define`
-# bundle size, packed declarations, esbuild hosts, and the playground website.
+# bundle size, packed declarations, esbuild and Vite hosts, and the playground
+# website.
 ["build:widget"]
 run = "pnpm --filter @stakekit/widget build"
 sources = ["@group:widget-build"]

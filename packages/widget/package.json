@@ -17,7 +17,8 @@
     "registry": "https://registry.npmjs.org/"
   },
   "sideEffects": [
-    "./dist/yield-widget.js"
+    "./dist/yield-widget.js",
+    "./dist/chunks/*.js"
   ],
   "exports": {
     ".": {
@@ -56,7 +57,7 @@
     "check:stylex-css": "tsx scripts/styles/check-stylex-css.ts",
     "check:bundle-size": "tsx scripts/bundle-size/check-entry-size.ts",
     "check:package-types": "tsx scripts/declarations/check-package-types.ts",
-    "check:host-bundlers": "tsx scripts/host-bundlers/check-esbuild-consumption.ts",
+    "check:host-bundlers": "tsx scripts/host-bundlers/check-esbuild-consumption.ts && tsx scripts/host-bundlers/check-vite-consumption.ts",
     "check:generated-schemas": "tsx scripts/generated-api/check-generated-schemas.ts",
     "test:unit": "vitest -c vite/vitest.config.ts --project unit --project unit-isolated run",
     "test:unit:watch": "vitest -c vite/vitest.config.ts --project unit --project unit-isolated",
