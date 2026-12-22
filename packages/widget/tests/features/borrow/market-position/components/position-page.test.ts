@@ -27,6 +27,7 @@ import { ApiRequestError } from "../../../../../src/services/api/resource-source
 import {
   borrowMarkets,
   makeBorrowAccountSnapshot,
+  makeBorrowCollateralTokenDto,
   makeBorrowDebtBalanceDto,
   makeBorrowMarket,
   makeBorrowSupplyBalanceDto,
@@ -93,6 +94,49 @@ const account = makeBorrowAccountSnapshot({
   totalSuppliedUsd: "1000",
 });
 const balances = Schema.decodeSync(TokenBalancesResponse)([]);
+
+const wbtcTokenAddress = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599";
+const twoCollateralMarket = makeBorrowMarket({
+  collateralTokens: [
+    makeBorrowCollateralTokenDto(),
+    makeBorrowCollateralTokenDto({
+      token: {
+        address: wbtcTokenAddress,
+        decimals: 8,
+        name: "Wrapped BTC",
+        symbol: "WBTC",
+      },
+    }),
+  ],
+});
+/** The account with 1 WBTC supplied beside its WETH, both withdrawable. */
+const twoCollateralAccount = {
+  ...account,
+  supplyBalances: [
+    ...account.supplyBalances,
+    ...makeBorrowAccountSnapshot({
+      supplyBalances: [
+        makeBorrowSupplyBalanceDto({
+          balance: "1",
+          balanceRaw: "100000000",
+          pendingActions: [
+            {
+              args: {
+                amountRaw: "100000000",
+                marketId: market.id,
+                tokenAddress: wbtcTokenAddress,
+              },
+              label: "Withdraw",
+              type: "withdraw",
+            },
+          ],
+          tokenAddress: wbtcTokenAddress,
+          tokenSymbol: "WBTC",
+        }),
+      ],
+    }).supplyBalances,
+  ],
+};
 
 const borrowHost = {
   apiKey: "key",
@@ -211,11 +255,16 @@ describe("BorrowPositionPage", () => {
         intentOf(withdrawId, {
           _tag: "Withdraw",
           amount: "0.1",
-          selectedTokenAddress: null,
+          selectedTokenAddress:
+            Schema.decodeSync(TokenAddress)(wbtcTokenAddress),
         }),
         withdrawId
       );
       const weth = Schema.decodeSync(TokenAddress)(wethTokenAddress);
+      s.loaded("positionMarkets", borrowMarkets(twoCollateralMarket)).loaded(
+        "positionData",
+        [readBorrowAccount(twoCollateralAccount)]
+      );
       s.send(BorrowPositionPageMessage.OpenedWithdrawTokens());
       assert.isTrue(s.model.withdrawTokensOpen);
 
@@ -238,6 +287,33 @@ describe("BorrowPositionPage", () => {
       );
       assert.isFalse(s.model.withdrawTokensOpen);
     })
+  );
+
+  it.effect.each([
+    ["chosen", Schema.decodeSync(TokenAddress)(wethTokenAddress)],
+    ["default", null],
+  ] as const)(
+    "only closes the sheet when the %s withdrawal token is chosen again",
+    ([, selectedTokenAddress]) =>
+      Effect.gen(function* () {
+        const s = yield* page(
+          intentOf(withdrawId, {
+            _tag: "Withdraw",
+            amount: "0.1",
+            selectedTokenAddress,
+          }),
+          withdrawId
+        );
+        // The story fails on a change to the entry's owner it isn't told of.
+        s.send(BorrowPositionPageMessage.OpenedWithdrawTokens())
+          .send(
+            BorrowPositionPageMessage.ChoseWithdrawToken({
+              tokenAddress: Schema.decodeSync(TokenAddress)(wethTokenAddress),
+            })
+          )
+          .expectNone();
+        assert.isFalse(s.model.withdrawTokensOpen);
+      })
   );
 
   it.effect(
@@ -381,6 +457,33 @@ describe("BorrowPositionPage", () => {
       s.loaded("positionData", [
         readBorrowAccount(emptyBorrowAccount()),
       ]).expectNone();
+    })
+  );
+
+  it.effect.each([
+    ["", null],
+    [" on an action's link", repayId],
+  ] as const)(
+    "leaves for the positions list when the flow that closed the position ends%s",
+    ([, actionId]) =>
+      Effect.gen(function* () {
+        const s = yield* flowPage();
+        s.loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
+          .expectNone()
+          .props((props) => ({ ...props, actionId, flow: null }))
+          .expectExact(
+            Router.Replace.make({
+              route: { _tag: "Positions", params: {}, search: {} },
+            } as never)
+          )
+          .resolve(Router.Replace, "navigated");
+      })
+  );
+
+  it.effect("stays on a position still open when its flow ends", () =>
+    Effect.gen(function* () {
+      const s = yield* flowPage();
+      s.props((props) => ({ ...props, flow: null })).expectNone();
     })
   );
 
@@ -649,6 +752,28 @@ describe("BorrowPositionPage view", () => {
           .click(HtmlLocator.role("button", { name: "Try again" }))
           .expectExact(RetryBorrowPosition)
           .resolve(RetryBorrowPosition, Component.noop);
+      })
+  );
+
+  it.effect(
+    "keeps the wallet balance warning through a failed balance refresh",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* scene;
+        const warning = Locator.text("Amount exceeds wallet balance.");
+        s.loaded("positionData", [readBorrowAccount(repayOnly)])
+          .shared(BorrowPositionEntryKey, {
+            intent: intentOf(repayId, {
+              _tag: "Repay",
+              amount: "25",
+              repayAll: false,
+            }),
+          })
+          .expect(warning)
+          .toExist()
+          .loadFailed("tokenBalances", offline)
+          .expect(warning)
+          .toExist();
       })
   );
 

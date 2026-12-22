@@ -205,12 +205,13 @@ export const earnPositionRow = ({
 
   const subtitle = (() => {
     if (integrationData === null) return t("positions.details_unavailable");
-    return provider
-      ? t("positions.via", {
+    if (!provider) return undefined;
+    return providers.length === 1
+      ? t("positions.via", { providerName: provider.name })
+      : t("positions.via_more", {
           providerName: provider.name,
-          count: Math.max(providers.length - 1, 1),
-        })
-      : undefined;
+          count: providers.length - 1,
+        });
   })();
 
   return {
@@ -245,7 +246,8 @@ export const earnPositionRow = ({
  * The row's figures: the total and its USD estimate, or a placeholder. A
  * row is narrow: from 1,000,000 the amount shows compactly, as its USD value
  * does; Position Details shows it in full. Several tokens show their USD
- * total as the amount itself, while all of them have a price.
+ * total as the amount itself, while all of them have a price. A balance still
+ * hidden counts zero, so a position reads as hidden only when all of it is.
  */
 const earnPositionValues = ({
   item,
@@ -258,10 +260,14 @@ const earnPositionValues = ({
   t: TFunction;
   locale: string;
 }>): Readonly<{ value: string | undefined; subvalue: string | undefined }> => {
-  if (hasEncryptedBalance(item.balancesWithAmount)) {
+  const sums = item.total.filter((sum) => sum.amount.isGreaterThan(0));
+  if (sums.length === 0 && hasEncryptedBalance(item.balancesWithAmount)) {
     return { value: t("shared.confidential.hidden"), subvalue: undefined };
   }
-  const total = toPositionTotalDisplay(item);
+  const total = toPositionTotalDisplay({
+    balancesWithAmount: item.balancesWithAmount,
+    total: sums,
+  });
   if (total.amounts.length > 0) {
     return {
       value: total.amounts
@@ -339,7 +345,6 @@ export const borrowPositionRow = ({
     title: overview.title,
     subtitle: t("positions.via", {
       providerName: borrowProviderName(position.integration.name),
-      count: 1,
     }),
     headerToken: toBorrowNetworkToken({
       network: position.market.network,
@@ -375,7 +380,6 @@ export const unmanagedBalanceRow = ({
   title: balance.tokenSymbol,
   subtitle: t("positions.via", {
     providerName: borrowProviderName(integration.name),
-    count: 1,
   }),
   value: `${formatTokenAmount(balance.balance, locale, side === "debt" ? "up" : "down")} ${balance.tokenSymbol}`,
   subvalue: `${formatUsd(balance.balanceUsd.toString(), locale)} ${t(

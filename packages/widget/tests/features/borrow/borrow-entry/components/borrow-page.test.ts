@@ -24,6 +24,7 @@ import type { BorrowFormState } from "../../../../../src/features/borrow/borrow-
 import { TrackEvent } from "../../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
+import { ApiRequestError } from "../../../../../src/services/api/resource-sources.ts";
 import { disconnectedNormalizedWalletState } from "../../../../../src/services/wallet/wallet-state.ts";
 import {
   borrowMarkets,
@@ -140,6 +141,32 @@ describe("BorrowEntryPage", () => {
       assert.isNull(s.model.sheet);
       assert.strictEqual(s.model.query, "");
     })
+  );
+
+  it.effect.each([
+    [
+      "chosen",
+      { selectedCollateralTokenId: weth, selectedMarketId: market.id },
+    ],
+    ["default", {}],
+  ] as const)(
+    "only closes the sheet when the %s market or collateral is chosen again",
+    ([, selection]) =>
+      Effect.gen(function* () {
+        const s = yield* page(
+          formWith({ ...selection, borrowAmount: "25", collateralAmount: "1" })
+        );
+        // The story fails on a change to the entry's owner it isn't told of.
+        s.send(BorrowPageMessage.OpenedSheet({ sheet: "market" }))
+          .send(BorrowPageMessage.ChoseMarket({ marketId: market.id }))
+          .expectNone();
+        assert.isNull(s.model.sheet);
+
+        s.send(BorrowPageMessage.OpenedSheet({ sheet: "collateral" }))
+          .send(BorrowPageMessage.ChoseCollateral({ tokenId: weth }))
+          .expectNone();
+        assert.isNull(s.model.sheet);
+      })
   );
 
   it.effect("fills the collateral with the wallet's balance on Max", () =>
@@ -400,6 +427,43 @@ describe("BorrowEntryPage view", () => {
           .loaded("positionData", [read, otherRead])
           .expect(mark)
           .toBeAbsent();
+      })
+  );
+
+  it.effect(
+    "keeps the last balance, Max and Review through a failed balance refresh",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({
+              selectedMarketId: market.id,
+              borrowAmount: "25",
+              collateralAmount: "1",
+            }),
+          })
+          .loaded("integrations", borrowIntegrations(integration))
+          .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
+          .loaded("positionMarkets", borrowMarkets(market))
+          .loaded("tokenBalances", balances)
+          .loaded("markets", borrowMarkets(market))
+          .emitted(BorrowPageEvents.MarketsReady())
+          .loadFailed(
+            "tokenBalances",
+            new ApiRequestError({
+              cause: new Error("offline"),
+              failure: { _tag: "Unreachable" },
+              operation: "token-balances",
+            })
+          )
+          .expect(Locator.text("2 WETH in wallet"))
+          .toExist()
+          .expect(HtmlLocator.role("button", { name: "Max" }))
+          .toExist()
+          .expect(HtmlLocator.role("button", { name: "Review borrow" }))
+          .toBeDisabled(false);
       })
   );
 

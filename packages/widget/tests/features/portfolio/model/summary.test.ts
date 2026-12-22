@@ -1,15 +1,23 @@
 import BigNumber from "bignumber.js";
-import { Cause, Option, Schema } from "effect";
+import { Cause, Option, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
+import { deriveBorrowPositions } from "../../../../src/domain/borrow/borrow-positions.ts";
+import type { Market } from "../../../../src/domain/borrow/market.ts";
 import {
+  type EarnBalance,
   EarnPosition,
   getEncryptedHandle,
 } from "../../../../src/domain/earn/balance.ts";
 import { fillConfidentialPosition } from "../../../../src/domain/earn/confidential-balance.ts";
+import type {
+  EarnYield,
+  EarnYieldWithProvider,
+} from "../../../../src/domain/earn/yield-schema.ts";
 import { getYieldCategory } from "../../../../src/domain/earn/yield.ts";
-import type { exactDecimal } from "../../../../src/domain/finance/exact.ts";
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
+import type { YieldId } from "../../../../src/domain/identity/identifiers.ts";
 import { toPositionsData } from "../../../../src/domain/portfolio/positions.ts";
 import { positionsListRows } from "../../../../src/features/portfolio/model/positions-list.ts";
 import { toPositionItems } from "../../../../src/features/portfolio/model/positions.ts";
@@ -22,9 +30,25 @@ import {
   manageSummary,
 } from "../../../../src/features/portfolio/model/summary.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
-import type { Presentable } from "../../../../src/shared/effect/async-result.ts";
+import {
+  type Presentable,
+  toPresentable,
+} from "../../../../src/shared/effect/async-result.ts";
+import {
+  type BorrowDebtBalanceDto,
+  type BorrowSupplyBalanceDto,
+  makeBorrowAccountSnapshot,
+  makeBorrowCollateralTokenDto,
+  makeBorrowDebtBalanceDto,
+  makeBorrowIntegration,
+  makeBorrowMarket,
+  makeBorrowSupplyBalanceDto,
+  usdcTokenAddress,
+  wethTokenAddress,
+} from "../../../fixtures/borrow.ts";
 import {
   confidentialYieldFixture,
+  yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
   yieldBalanceFixture,
 } from "../../../fixtures/index.ts";
@@ -53,10 +77,17 @@ const makePosition = ({
   const decoded = Schema.decodeSync(EarnPosition)({
     balances: [
       yieldBalanceFixture({
-        amount,
-        ...(amountUsd === null ? { amountUsd: null } : { amountUsd }),
-        ...(handle ? { isEncrypted: true, shareAmountRaw: handle } : {}),
         token: yieldDto.token,
+        // The widget reads an encrypted balance's empty amount as zero.
+        ...(handle
+          ? {
+              amount: "0",
+              amountRaw: "0",
+              amountUsd: null,
+              isEncrypted: true,
+              shareAmountRaw: handle,
+            }
+          : { amount, amountUsd }),
       }),
     ],
     outputTokenBalance: null,
@@ -69,7 +100,8 @@ const makePosition = ({
     encryptedHandle && revealed !== undefined
       ? fillConfidentialPosition(
           decoded,
-          new Map([[encryptedHandle, revealed]])
+          new Map([[encryptedHandle, revealed]]),
+          { yieldDto, usdPrice: exactDecimal(amountUsd ?? 0) }
         )
       : decoded;
   const item = toPositionItems(toPositionsData([position]), false)[0]!;
@@ -357,6 +389,47 @@ describe("summary derivations", () => {
     });
   });
 
+  it("counts what is revealed of a position with a balance still hidden", () => {
+    const yieldDto = yieldApiYieldFixture({
+      id: "confidential-vault",
+      rewardRate: { components: [], rateType: "APY", total: 0.05 },
+    });
+    const { token } = yieldDto;
+    const positions = toPositionItems(
+      toPositionsData([
+        Schema.decodeSync(EarnPosition)({
+          balances: [
+            yieldBalanceFixture({ amount: "1000", amountUsd: "1000", token }),
+            // An Instant Exit left unfinished: only finishing it reveals it.
+            yieldBalanceFixture({
+              amount: "0",
+              amountRaw: "0",
+              amountUsd: null,
+              isEarning: false,
+              isEncrypted: true,
+              shareAmountRaw: `0x${"ab".repeat(32)}`,
+              token,
+              type: "withdrawable",
+            }),
+          ],
+          outputTokenBalance: null,
+          yieldId: yieldDto.id,
+        }),
+      ]),
+      false
+    );
+
+    expect(getPositionsTotal(positions).toFixed()).toBe("1000");
+    expect(
+      getPositionsAverageRate(
+        positions,
+        new Map([[yieldDto.id, yieldDto]]),
+        () => null
+      ).rate.toFixed()
+    ).toBe("5");
+    expect(leftOutOf(positions)).toEqual({ ...nothingLeftOut, hidden: 1 });
+  });
+
   it("keeps the total when the Yields fail, which only the average rate needs", () => {
     const position = makePosition({
       amountUsd: "5",
@@ -447,6 +520,240 @@ describe("summary derivations", () => {
   });
 });
 
+describe("a holding both Earn and Borrow list", () => {
+  const usdc = {
+    address: usdcTokenAddress,
+    decimals: 6,
+    name: "USD Coin",
+    network: "ethereum",
+    symbol: "USDC",
+  } as const;
+  const receipt = (address: string, symbol: string) => ({
+    ...usdc,
+    address,
+    name: symbol,
+    symbol,
+  });
+  const aUsdc = receipt("0x98C23E9d8f34FEFb1B7BD6a91B7FF122F4e16F5c", "aUSDC");
+  const allocatorVault = receipt(
+    "0x00000000000000000000000000000000000000f1",
+    "avUSDC"
+  );
+  const aaveLending = {
+    id: "ethereum-usdc-aave-v3-lending",
+    mechanics: { ...yieldApiYieldDtoFixture().mechanics, type: "lending" },
+    outputToken: aUsdc,
+    providerId: "aave",
+    token: usdc,
+  } as const;
+  const suppliedUsdc = makeBorrowSupplyBalanceDto({
+    balance: "1000",
+    balanceRaw: "1000000000",
+    balanceUsd: "1000",
+    tokenAddress: usdcTokenAddress,
+    tokenSymbol: "USDC",
+  });
+
+  type Holdings = {
+    readonly balance?: Partial<typeof EarnBalance.Encoded>;
+    readonly debts?: ReadonlyArray<BorrowDebtBalanceDto>;
+    readonly markets?: ReadonlyArray<Market>;
+    readonly supplied?: BorrowSupplyBalanceDto;
+    readonly yieldDto?: EarnYield;
+    readonly yields?: AsyncResult.AsyncResult<
+      ReadonlyMap<YieldId, EarnYieldWithProvider>,
+      Error
+    >;
+  };
+
+  /** The summary of $1,000 lent through Earn beside a Borrow account. */
+  const summaryOf = ({
+    balance = {},
+    debts = [makeBorrowDebtBalanceDto()],
+    markets = [makeBorrowMarket()],
+    supplied = suppliedUsdc,
+    yieldDto = yieldApiYieldFixture(aaveLending),
+    yields = AsyncResult.success(new Map([[yieldDto.id, yieldDto]])),
+  }: Holdings = {}) => {
+    const { items, totals, unchecked } = deriveBorrowPositions({
+      integrationAccountSnapshots: [
+        {
+          accountSnapshot: makeBorrowAccountSnapshot({
+            debtBalances: debts,
+            supplyBalances: [supplied],
+            totalBorrowedUsd: String(400 * debts.length),
+            totalSuppliedUsd: supplied.balanceUsd,
+          }),
+          integration: makeBorrowIntegration(),
+        },
+      ],
+      markets,
+    });
+    return manageSummary({
+      borrow: {
+        positions: toPresentable(AsyncResult.success(items)),
+        totals: toPresentable(AsyncResult.success(totals)),
+        unchecked,
+      },
+      positions: AsyncResult.success(
+        toPositionItems(
+          toPositionsData([
+            Schema.decodeSync(EarnPosition)({
+              balances: [
+                yieldBalanceFixture({
+                  amount: "1000",
+                  amountUsd: "1000",
+                  token: yieldDto.token,
+                  ...balance,
+                }),
+              ],
+              outputTokenBalance: null,
+              yieldId: yieldDto.id,
+            }),
+          ]),
+          false
+        )
+      ),
+      shownCampaignOf: () => null,
+      uncheckedYields: 0,
+      yields,
+    });
+  };
+  const ready = (value: BigNumber.Value) => ({
+    _tag: "Ready",
+    value: new BigNumber(value),
+  });
+
+  it("counts a pool deposit once, in the total and the net worth", () => {
+    expect(summaryOf()).toMatchObject({
+      borrow: { debt: ready(400), netWorth: ready(600) },
+      totalValue: ready(1000),
+    });
+  });
+
+  it("counts it once however many debts it backs", () => {
+    const dai = "aave-v3-ethereum-dai";
+    expect(
+      summaryOf({
+        debts: [
+          makeBorrowDebtBalanceDto(),
+          makeBorrowDebtBalanceDto({ marketId: dai }),
+        ],
+        markets: [makeBorrowMarket(), makeBorrowMarket({ id: dai })],
+      })
+    ).toMatchObject({
+      borrow: { debt: ready(800), netWorth: ready(200) },
+      totalValue: ready(1000),
+    });
+  });
+
+  it("counts the larger reading when the two were read apart", () => {
+    expect(
+      summaryOf({ supplied: { ...suppliedUsdc, balanceUsd: "1500" } })
+        .totalValue
+    ).toEqual(ready(1500));
+    expect(
+      summaryOf({ supplied: { ...suppliedUsdc, balanceUsd: "250" } }).totalValue
+    ).toEqual(ready(1000));
+  });
+
+  it("waits for the Yields that tell whether it is one holding", () => {
+    expect(summaryOf({ yields: AsyncResult.initial(true) })).toMatchObject({
+      borrow: { debt: ready(400), netWorth: { _tag: "Loading" } },
+      totalValue: { _tag: "Loading" },
+    });
+  });
+
+  it.each<[string, Holdings]>([
+    [
+      "another provider's yield",
+      {
+        yieldDto: yieldApiYieldFixture({ ...aaveLending, providerId: "spark" }),
+      },
+    ],
+    [
+      "a yield without a receipt token, such as Aave v4",
+      {
+        yieldDto: Struct.omit(yieldApiYieldFixture(aaveLending), [
+          "outputToken",
+        ]),
+      },
+    ],
+    [
+      "a vault that isn't lending into the pool",
+      {
+        yieldDto: yieldApiYieldFixture({
+          ...aaveLending,
+          mechanics: { ...aaveLending.mechanics, type: "vault" },
+        }),
+      },
+    ],
+    [
+      "a yield whose output token is an allocator vault's share",
+      {
+        yieldDto: yieldApiYieldFixture({
+          ...aaveLending,
+          outputToken: allocatorVault,
+          state: {
+            pricePerShareState: {
+              price: 1.02,
+              quoteToken: usdc,
+              shareToken: allocatorVault,
+            },
+          },
+        }),
+      },
+    ],
+    [
+      "shares of an allocator vault, which holds the receipt token itself",
+      { balance: { shareToken: allocatorVault } },
+    ],
+    [
+      "another token",
+      {
+        supplied: { ...suppliedUsdc, tokenAddress: wethTokenAddress },
+      },
+    ],
+    [
+      "the same token on another network",
+      {
+        yieldDto: yieldApiYieldFixture({
+          ...aaveLending,
+          network: "base",
+          token: { ...usdc, network: "base" },
+        }),
+      },
+    ],
+    [
+      "collateral of an isolated market",
+      {
+        markets: [
+          makeBorrowMarket({
+            type: "isolated",
+            collateralTokens: [
+              makeBorrowCollateralTokenDto({
+                token: {
+                  address: usdcTokenAddress,
+                  decimals: 6,
+                  name: "USD Coin",
+                  symbol: "USDC",
+                },
+              }),
+            ],
+          }),
+        ],
+      },
+    ],
+    ["a yield that didn't load", { yields: AsyncResult.success(new Map()) }],
+    [
+      "yields that failed to load",
+      { yields: AsyncResult.fail(new Error("unavailable")) },
+    ],
+  ])("counts both for %s", (_case, options) => {
+    expect(summaryOf(options).totalValue).toEqual(ready(2000));
+  });
+});
+
 describe("Manage summary", () => {
   const ready = <A>(value: A): Presentable<A, unknown> => ({
     _tag: "Ready",
@@ -470,6 +777,7 @@ describe("Manage summary", () => {
       allPositionsSum: new BigNumber(1_230_000),
       leftOut: nothingLeftOut,
     }),
+    heldTwiceUsd: ready(new BigNumber(0)),
   };
   const borrow = {
     positions: ready([{}, {}]),
@@ -533,6 +841,7 @@ describe("Manage summary", () => {
       claimableRewards: failed,
       earnPositions: failed,
       earnValue: failed,
+      heldTwiceUsd: failed,
     });
 
     expect(summary).toMatchObject({
@@ -567,6 +876,7 @@ describe("Manage summary", () => {
         claimableRewards: failed,
         earnPositions: failed,
         earnValue: failed,
+        heldTwiceUsd: failed,
       }).isPartial
     ).toBe(false);
     expect(

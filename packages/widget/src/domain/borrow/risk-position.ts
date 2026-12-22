@@ -23,19 +23,25 @@ import type { MarketId, TokenId } from "./ids.ts";
 import { deriveMarketRiskLimits } from "./market-risk.ts";
 import type { Market } from "./market.ts";
 import { classifyRiskBand } from "./risk-band.ts";
-import type { RiskGateVerdict } from "./risk-gate.ts";
+import type { RiskGateBlockReason, RiskGateVerdict } from "./risk-gate.ts";
 
-type DebtChange = {
+type ChangeAmount = {
   readonly amount: BigNumber;
+  /**
+   * What moves when no fee is charged, for an `amount` that includes one the
+   * API only estimates. The Risk Gate blocks on this alone.
+   */
+  readonly amountWithoutFee?: BigNumber;
+};
+type DebtChange = ChangeAmount & {
   readonly marketId: MarketId;
   readonly type: "borrow" | "repay";
 };
 type CollateralChange =
-  | {
-      readonly amount: BigNumber;
+  | (ChangeAmount & {
       readonly tokenId: TokenId;
       readonly type: "supply" | "withdraw";
-    }
+    })
   | {
       readonly tokenId: TokenId;
       readonly type: "disableCollateral" | "enableCollateral";
@@ -90,21 +96,22 @@ type Projection = {
   readonly after: Valuation;
   readonly before: Valuation;
   readonly isEstimate: boolean;
-  /**
-   * How many times a limit a debt must pass before the protocol surely
-   * rejects it (ADR 0012).
-   */
-  readonly margin: BigNumber;
   readonly pricing: "display" | "oracle";
   /** Whether everything behind the figures is known well enough to block on. */
   readonly sure: boolean;
   readonly totals: RiskProposal["totals"];
 };
 
-/** Display prices can differ from the protocol's oracle. */
-const DISPLAY_MARGIN = exactDecimal("1.05");
-/** An oracle-anchored figure is rounded and up to a minute old. */
-const ORACLE_MARGIN = exactDecimal("1.001");
+/**
+ * How many times a limit a debt must pass before the protocol surely rejects
+ * it (ADR 0012).
+ */
+const MARGINS = {
+  /** Display prices can differ from the protocol's oracle. */
+  display: exactDecimal("1.05"),
+  /** An oracle-anchored figure is rounded and up to a minute old. */
+  oracle: exactDecimal("1.001"),
+};
 
 const allow: RiskGateVerdict = { _tag: "Allow" };
 
@@ -127,39 +134,57 @@ const figuresOf = ({
 };
 
 /**
+ * The limit a change that adds risk surely crosses, null when none. The
+ * health factor bounds every such change. Max LTV bounds only debt added to a
+ * pooled account: its protocol doesn't check it on a withdrawal, and an
+ * isolated market's enforces only the liquidation threshold.
+ */
+const crossedLimit = ({
+  after: { borrowCapacity, collateral, debt, liquidationCapacity },
+  before,
+  pricing,
+  sure,
+}: Projection): RiskGateBlockReason | null => {
+  if (!sure) return null;
+  const isPast = (capacity: BigNumber) =>
+    capacity.multipliedBy(MARGINS[pricing]).lt(debt);
+  if (isPast(liquidationCapacity)) return "healthFactor";
+  return pricing === "display" &&
+    debt.gt(before.debt) &&
+    (isPast(borrowCapacity) || debt.gte(collateral))
+    ? "ltv"
+    : null;
+};
+
+/**
  * The Risk Gate: the single allow, warn, or block decision for a projected
  * change. It judges only changes that add risk, and blocks only those it is
- * sure the protocol rejects. The health factor bounds every such change; max
- * LTV bounds only added debt, as protocols don't check it on a withdrawal.
- * An account as last read can have changed since, so nothing about it is sure.
+ * sure the protocol rejects.
  */
 const judge = (
-  { after, before, margin, pricing, sure: known }: Projection,
-  upToDate: boolean
-) => {
-  const sure = known && upToDate;
-  const { borrowCapacity, collateral, debt, liquidationCapacity } = after;
-  const addsDebt = debt.gt(before.debt);
+  { after, before }: Projection,
+  /** The change without estimated fees; null when nothing about it is sure. */
+  certain: Projection | null
+): RiskGateVerdict => {
+  const { borrowCapacity, debt, liquidationCapacity } = after;
   const addsRisk =
-    addsDebt ||
+    debt.gt(before.debt) ||
     liquidationCapacity.lt(before.liquidationCapacity) ||
     borrowCapacity.lt(before.borrowCapacity);
   if (!addsRisk) return allow;
 
-  const surelyPast = (capacity: BigNumber) =>
-    sure && capacity.multipliedBy(margin).lt(debt);
-  if (surelyPast(liquidationCapacity)) {
-    return { _tag: "Block", reason: "healthFactor" } as const;
-  }
-  const uncovered = pricing === "display" && sure && debt.gte(collateral);
-  if (addsDebt && (surelyPast(borrowCapacity) || uncovered)) {
-    return { _tag: "Block", reason: "ltv" } as const;
-  }
+  const reason = certain && crossedLimit(certain);
+  if (reason) return { _tag: "Block", reason };
 
   return debt.gt(liquidationCapacity) || debt.gt(borrowCapacity)
     ? ({ _tag: "Warn", warnings: ["RiskCapacityExceeded"] } as const)
     : allow;
 };
+
+const withoutEstimatedFee = (change: RiskChange): RiskChange =>
+  "amount" in change && change.amountWithoutFee
+    ? { ...change, amount: change.amountWithoutFee }
+    : change;
 
 /** Without a projection, the kind of change alone says whether it adds risk. */
 const judgeUnavailable = (
@@ -198,19 +223,26 @@ const makeRiskPosition = ({
       return { figures: current, isEstimate: false, totals, verdict: allow };
     }
     const projection = project(changes);
-    return projection === null
-      ? {
-          figures: null,
-          isEstimate: false,
-          totals: { collateralUsd: null, debtUsd: null },
-          verdict: judgeUnavailable(current, changes),
-        }
-      : {
-          figures: figuresOf(projection.after),
-          isEstimate: projection.isEstimate,
-          totals: projection.totals,
-          verdict: judge(projection, upToDate),
-        };
+    if (projection === null) {
+      return {
+        figures: null,
+        isEstimate: false,
+        totals: { collateralUsd: null, debtUsd: null },
+        verdict: judgeUnavailable(current, changes),
+      };
+    }
+    const withoutFees = changes.some(
+      (change) => "amount" in change && change.amountWithoutFee
+    )
+      ? project(changes.map(withoutEstimatedFee))
+      : projection;
+    return {
+      figures: figuresOf(projection.after),
+      isEstimate: projection.isEstimate,
+      totals: projection.totals,
+      // An account as last read can have changed since.
+      verdict: judge(projection, upToDate ? withoutFees : null),
+    };
   },
   totals,
 });
@@ -518,16 +550,19 @@ const projectAtDisplayPrices = (
   if (!isExact && exceedsAnyLimit({ account, after, enabled, moves })) {
     return null;
   }
+  // The account's limits don't show how e-mode would value collateral that
+  // starts backing it, so a first borrow behind some is only an estimate.
+  const isEstimatedFirstBorrow =
+    debtUsd.isZero() && moves.some(({ holding }) => !holding?.enabled);
 
   return {
     after,
     before,
     isEstimate: isEstimate && debt.gt(0),
-    margin: DISPLAY_MARGIN,
     pricing: "display",
     // The API doesn't see collateral supplied to an isolated market outside
     // it, which could back an estimated borrow.
-    sure: !isEstimate && isExact,
+    sure: !isEstimate && isExact && !isEstimatedFirstBorrow,
     totals: {
       collateralUsd: after.collateral,
       debtUsd: totalDebtAfter(reportedDebtUsd, debt, debt.minus(debtUsd)),
@@ -614,8 +649,6 @@ type OracleAnchor = {
   readonly debt: BigNumber;
   readonly liquidationCapacity: BigNumber;
   readonly liquidationThreshold: BigNumber;
-  /** How many times the capacity a debt must pass to be surely rejected. */
-  readonly margin: BigNumber;
 };
 
 /** The API rounds loan prices and headroom to the cent. */
@@ -641,7 +674,6 @@ const getOracleAnchor = ({
         debt,
         liquidationCapacity: healthFactor.multipliedBy(debt),
         liquidationThreshold,
-        margin: ORACLE_MARGIN,
       }
     );
   }
@@ -659,15 +691,10 @@ const getOracleAnchor = ({
   ) {
     return null;
   }
-  const liquidationCapacity = availableToBorrowUsd.dividedBy(loanTokenPriceUsd);
   return {
     debt,
-    liquidationCapacity,
+    liquidationCapacity: availableToBorrowUsd.dividedBy(loanTokenPriceUsd),
     liquidationThreshold,
-    margin: highestHeadroomUsd
-      .dividedBy(lowestPriceUsd)
-      .dividedBy(liquidationCapacity)
-      .multipliedBy(ORACLE_MARGIN),
   };
 };
 
@@ -676,6 +703,7 @@ const projectFromAnchor = (
     anchor,
     holdings,
     market,
+    maxLtv,
     totals,
     definitions,
   }: {
@@ -683,6 +711,7 @@ const projectFromAnchor = (
     readonly definitions: CollateralDefinitions;
     readonly holdings: ReadonlyArray<Holding>;
     readonly market: Market;
+    readonly maxLtv: BigNumber;
     readonly totals: RiskPosition["totals"];
   },
   changes: ReadonlyArray<RiskChange>
@@ -712,8 +741,9 @@ const projectFromAnchor = (
   }, held);
 
   const valued = (liquidationCapacity: BigNumber, owed: BigNumber) => ({
-    // An isolated market lends up to its liquidation threshold.
-    borrowCapacity: liquidationCapacity,
+    borrowCapacity: liquidationCapacity
+      .multipliedBy(maxLtv)
+      .dividedBy(anchor.liquidationThreshold),
     collateral: liquidationCapacity.dividedBy(anchor.liquidationThreshold),
     debt: owed,
     liquidationCapacity,
@@ -738,9 +768,10 @@ const projectFromAnchor = (
     after: valued(share(anchor.liquidationCapacity), debt),
     before: valued(anchor.liquidationCapacity, anchor.debt),
     isEstimate: false,
-    margin: anchor.margin,
     pricing: "oracle",
-    sure: true,
+    // Without debt the anchor is headroom, priced and capped by a market read
+    // at another moment than this one.
+    sure: anchor.debt.gt(0),
     totals: {
       collateralUsd: amount.gt(held)
         ? suppliedUsd
@@ -767,16 +798,22 @@ export const makeMarketRiskPosition = ({
     supplyBalances.find((balance) => balance.positionState)?.positionState ??
     null;
   const marketLimits = deriveMarketRiskLimits(market);
-  const limits = positionState
-    ? {
-        liquidationThreshold: positionState.liquidationThreshold,
-        maxLtv: positionState.liquidationThreshold,
-      }
-    : null;
+  // A position carries only its liquidation threshold. Its market's max LTV
+  // can be lower, as Lista's is.
+  const liquidationThreshold =
+    positionState?.liquidationThreshold ?? marketLimits.liquidationThreshold;
+  const limits = {
+    liquidationThreshold,
+    maxLtv: marketLimits.maxLtv ?? liquidationThreshold,
+  };
   const definitions = new Map(
     [...getCollateralDefinitions([market])].map(([tokenId, definition]) => [
       tokenId,
-      { ...definition, ...limits },
+      {
+        ...definition,
+        liquidationThreshold:
+          liquidationThreshold ?? definition.liquidationThreshold,
+      },
     ])
   );
   const holdings = getHoldings({ definitions, supplyBalances });
@@ -797,7 +834,14 @@ export const makeMarketRiskPosition = ({
   const project = (changes: ReadonlyArray<RiskChange>) => {
     if (anchor) {
       return projectFromAnchor(
-        { anchor, definitions, holdings, market, totals },
+        {
+          anchor,
+          definitions,
+          holdings,
+          market,
+          maxLtv: limits.maxLtv ?? anchor.liquidationThreshold,
+          totals,
+        },
         changes
       );
     }
@@ -812,11 +856,8 @@ export const makeMarketRiskPosition = ({
           collateralUsd: totals.collateralUsd,
           debtUsd: exactZero(),
           healthFactor: null,
-          liquidationThreshold:
-            limits?.liquidationThreshold ??
-            marketLimits.liquidationThreshold ??
-            exactZero(),
-          maxLtv: limits?.maxLtv ?? marketLimits.maxLtv ?? exactZero(),
+          liquidationThreshold: limits.liquidationThreshold ?? exactZero(),
+          maxLtv: limits.maxLtv ?? exactZero(),
         },
         definitions,
         holdings,
@@ -833,19 +874,13 @@ export const makeMarketRiskPosition = ({
     if (positionState) {
       return {
         healthFactor: positionState.healthFactor,
-        liquidationThreshold: positionState.liquidationThreshold,
         ltv: positionState.currentLtv,
-        maxLtv: positionState.liquidationThreshold,
+        ...limits,
       };
     }
     return debt.gt(0)
       ? null
-      : {
-          healthFactor: null,
-          liquidationThreshold: marketLimits.liquidationThreshold,
-          ltv: exactZero(),
-          maxLtv: marketLimits.maxLtv,
-        };
+      : { healthFactor: null, ltv: exactZero(), ...limits };
   };
 
   return makeRiskPosition({ current: currentOf(), project, totals, upToDate });

@@ -4,13 +4,11 @@ import type { TFunction } from "i18next";
 
 import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
 import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
-import {
-  hasEncryptedBalance,
-  isEncryptedBalance,
-} from "../../../domain/earn/confidential-vault.ts";
+import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { exactZero } from "../../../domain/finance/exact.ts";
 import type { YieldId } from "../../../domain/identity/identifiers.ts";
+import { getHeldTwiceUsd } from "../../../domain/portfolio/held-twice.ts";
 import {
   getEarningPositionBalances,
   getPositionValueTotal,
@@ -22,21 +20,16 @@ import {
   toPresentable,
 } from "../../../shared/effect/async-result.ts";
 import { formatList } from "../../../shared/lib/formatters.ts";
+import {
+  type BorrowListItem,
+  managedBorrowPositions,
+} from "./positions-list.ts";
 import { getPositionItemRate, type PositionItem } from "./positions.ts";
 
-/**
- * A position still showing an encrypted balance, whose amount is unknown:
- * totals leave it out.
- */
-const isHiddenPosition = (position: PositionItem) =>
-  hasEncryptedBalance(position.balancesWithAmount);
-
+/** What the positions show is worth: a hidden balance counts zero. */
 export const getPositionsTotal = (positions: ReadonlyArray<PositionItem>) =>
   positions.reduce(
-    (sum, position) =>
-      isHiddenPosition(position)
-        ? sum
-        : sum.plus(getTokenSumsUsd(position.total)),
+    (sum, position) => sum.plus(getTokenSumsUsd(position.total)),
     exactZero()
   );
 
@@ -65,9 +58,7 @@ const leftOutOf = (
   uncheckedBorrow: number
 ): LeftOut => ({
   unpriced: positions.flatMap((position) =>
-    isHiddenPosition(position)
-      ? []
-      : unpricedBalances(position.balancesWithAmount)
+    unpricedBalances(position.balancesWithAmount)
   ).length,
   unchecked: uncheckedYields,
   uncheckedBorrow,
@@ -141,7 +132,7 @@ export const getPositionsAverageRate = (
 ): AverageRate => {
   const weighed = positions.flatMap((position) => {
     const yieldDto = yields.get(position.integrationId);
-    if (!yieldDto || isHiddenPosition(position)) return [];
+    if (!yieldDto) return [];
 
     const value = getTokenSumsUsd(
       getPositionValueTotal(
@@ -207,9 +198,9 @@ export type SummaryValue =
 
 /**
  * The Manage summary, one set of figures for every Layout and state. Total
- * value sums what the list shows: Earn positions and borrow collateral.
- * Average rate weighs the Earn positions' reward rates by their value, so a
- * borrowing cost never lowers it.
+ * value sums what the list shows, Earn positions and borrow collateral, and
+ * counts a holding both list once. Average rate weighs the Earn positions'
+ * reward rates by their value, so a borrowing cost never lowers it.
  */
 export type ManageSummary = {
   readonly totalValue: SummaryValue;
@@ -283,6 +274,7 @@ export const deriveManageSummary = ({
   claimableRewards,
   earnPositions,
   earnValue,
+  heldTwiceUsd,
 }: {
   readonly averageRate: Presentable<AverageRate, unknown>;
   readonly borrow: BorrowSummarySource | null;
@@ -292,18 +284,25 @@ export const deriveManageSummary = ({
     { readonly allPositionsSum: BigNumber; readonly leftOut: LeftOut },
     unknown
   >;
+  /** What both `earnValue` and the borrow collateral count. */
+  readonly heldTwiceUsd: Presentable<BigNumber, unknown>;
 }): ManageSummary => {
   const sources = borrow ? [earnPositions, borrow.positions] : [earnPositions];
   const isPartial =
     sources.some((source) => source._tag === "Failed") &&
     sources.some((source) => source._tag === "Ready");
-  const totalValue = combineSummaryValues(
-    toSummaryValue(earnValue, (value) => value.allPositionsSum),
-    borrow
-      ? toSummaryValue(borrow.totals, (totals) => totals.totalSuppliedUsd)
-      : readySummaryValue(exactZero()),
-    (earn, collateral) => earn.plus(collateral)
-  );
+  const earned = toSummaryValue(earnValue, (value) => value.allPositionsSum);
+  const totalValue = borrow
+    ? combineSummaryValues(
+        combineSummaryValues(
+          earned,
+          toSummaryValue(borrow.totals, (totals) => totals.totalSuppliedUsd),
+          (earn, collateral) => earn.plus(collateral)
+        ),
+        toSummaryValue(heldTwiceUsd, (value) => value),
+        (listed, heldTwice) => listed.minus(heldTwice)
+      )
+    : earned;
   const debt = borrow
     ? toSummaryValue(borrow.totals, (totals) => totals.totalBorrowedUsd)
     : unavailableSummaryValue;
@@ -335,6 +334,41 @@ export const deriveManageSummary = ({
 };
 
 /**
+ * What the Earn and Borrow positions both count. A Yield that can't be read
+ * can't tell, so its position counts in full.
+ */
+const heldTwiceUsdOf = <PositionsError, YieldsError>(
+  borrow: Presentable<ReadonlyArray<BorrowListItem>, unknown>,
+  positions: AsyncResult.AsyncResult<
+    ReadonlyArray<PositionItem>,
+    PositionsError
+  >,
+  yields: AsyncResult.AsyncResult<
+    ReadonlyMap<YieldId, EarnYieldWithProvider>,
+    YieldsError
+  >
+): Presentable<BigNumber, unknown> => {
+  const known = toPresentable(
+    AsyncResult.map(AsyncResult.all({ positions, yields }), (sources) =>
+      borrow._tag === "Ready"
+        ? getHeldTwiceUsd(
+            sources.positions.flatMap((position) => {
+              const yieldDto = sources.yields.get(position.integrationId);
+              return yieldDto
+                ? [{ balances: position.balancesWithAmount, yieldDto }]
+                : [];
+            }),
+            managedBorrowPositions(borrow.value)
+          )
+        : exactZero()
+    )
+  );
+  return known._tag === "Failed"
+    ? toPresentable(AsyncResult.success(exactZero()))
+    : known;
+};
+
+/**
  * The Manage summary every Layout shows, from the Earn positions, their
  * Yields by id and, while a borrow wallet is connected, its borrow positions.
  * `shownCampaignOf` gives the Campaign a Yield shows.
@@ -347,7 +381,13 @@ export const manageSummary = <PositionsError, YieldsError>({
   yields,
 }: {
   readonly borrow:
-    | (BorrowSummarySource & Pick<BorrowPositions, "unchecked">)
+    | (Pick<BorrowSummarySource, "totals"> &
+        Pick<BorrowPositions, "unchecked"> & {
+          readonly positions: Presentable<
+            ReadonlyArray<BorrowListItem>,
+            unknown
+          >;
+        })
     | null;
   readonly positions: AsyncResult.AsyncResult<
     ReadonlyArray<PositionItem>,
@@ -386,4 +426,7 @@ export const manageSummary = <PositionsError, YieldsError>({
         ),
       }))
     ),
+    heldTwiceUsd: borrow
+      ? heldTwiceUsdOf(borrow.positions, positions, yields)
+      : toPresentable(AsyncResult.success(exactZero())),
   });

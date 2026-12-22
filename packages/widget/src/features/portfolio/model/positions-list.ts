@@ -36,6 +36,12 @@ export type BorrowListItem = UnmanagedBalance | MarketPosition;
 const isUnmanagedBalance = (item: BorrowListItem): item is UnmanagedBalance =>
   "_tag" in item;
 
+/** The Borrow positions listed, without balances the widget has no market of. */
+export const managedBorrowPositions = (
+  items: ReadonlyArray<BorrowListItem>
+): ReadonlyArray<MarketPosition> =>
+  items.flatMap((item) => (isUnmanagedBalance(item) ? [] : [item]));
+
 /** Keep surviving positions in view order, then new ones in live Manage order.
  * Applied before grouping so a category change never restores stale sections. */
 export const inVisitOrder = <A>(
@@ -122,9 +128,7 @@ export const positionsListRows = ({
   const earnPositions = inVisitOrder(earn, order, earnPositionKey);
   const borrowRows = [
     ...inVisitOrder(
-      toBorrowManageOrder(
-        borrow.flatMap((item) => (isUnmanagedBalance(item) ? [] : [item]))
-      ),
+      toBorrowManageOrder(managedBorrowPositions(borrow)),
       order,
       borrowPositionKey
     ).map(borrowRow),

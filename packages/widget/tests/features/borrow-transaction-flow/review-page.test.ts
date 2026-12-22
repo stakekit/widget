@@ -302,19 +302,18 @@ describe("Borrow Review", () => {
         _tag: "Rejected",
         reason: "Insufficient WETH.",
       });
-      s.expect(Locator.text("Borrow failed"))
-        .toExist()
-        .expect(Locator.text("Insufficient WETH."))
-        .toExist();
+      s.expect(HtmlLocator.role("alert")).toHaveText(
+        /Borrow failed[\s\S]*Insufficient WETH\./
+      );
     })
   );
 
   it.effect("explains any other failure plainly", () =>
     Effect.gen(function* () {
       const s = yield* reviewScene(borrowReview, { _tag: "Failed" });
-      s.expect(
-        Locator.text("We couldn't prepare this transaction. Please try again.")
-      ).toExist();
+      s.expect(HtmlLocator.role("alert")).toHaveText(
+        /We couldn't prepare this transaction\. Please try again\./
+      );
     })
   );
 });

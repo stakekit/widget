@@ -38,7 +38,17 @@ export const earnPosition = ({
         amountUsd,
         token: integration.token,
         type,
-        ...(handle ? { isEncrypted: true, shareAmountRaw: handle } : {}),
+        ...(handle
+          ? {
+              amount: "0",
+              amountRaw: "0",
+              isEncrypted: true,
+              shareAmountRaw: handle,
+              ...(integration.outputToken
+                ? { shareToken: integration.outputToken }
+                : {}),
+            }
+          : {}),
       }),
     ],
     outputTokenBalance: null,

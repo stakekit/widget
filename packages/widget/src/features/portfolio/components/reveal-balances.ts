@@ -6,8 +6,8 @@ import type { TFunction } from "i18next";
 
 import {
   type ConfidentialRevealPosition,
+  getConfidentialRevealRequests,
   isRevealedConfidentialBalance,
-  isUserRevealableBalance,
 } from "../../../domain/earn/confidential-balance.ts";
 import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import {
@@ -82,16 +82,13 @@ export const revealPositions = (
   });
 };
 
-/** Which of Reveal and Hide the positions offer. */
-const revealControls = (sources: PositionsSources) => {
-  const balances = AsyncResult.getOrElse(sources.earn, () => []).flatMap(
-    (position) => position.balancesWithAmount
-  );
-  return {
-    canHide: balances.some(isRevealedConfidentialBalance),
-    canReveal: balances.some(isUserRevealableBalance),
-  };
-};
+/** Which of Reveal and Hide the positions offer: Reveal, if it finds any. */
+const revealControls = (sources: PositionsSources) => ({
+  canHide: AsyncResult.getOrElse(sources.earn, () => []).some((position) =>
+    position.balancesWithAmount.some(isRevealedConfidentialBalance)
+  ),
+  canReveal: getConfidentialRevealRequests(revealPositions(sources)).length > 0,
+});
 
 /**
  * A positions list header row that ends with the control revealing or hiding
@@ -154,9 +151,9 @@ export const RevealBalancesHeader = <M>(
       ),
       canReveal &&
         reveal === "failed" &&
-        Text(h, { tone: "danger", align: "end" }).children(
-          t("shared.confidential.reveal_all_failed")
-        )
+        Text(h, { tone: "danger", align: "end" })
+          .attr("role", "alert")
+          .children(t("shared.confidential.reveal_all_failed"))
     )
   );
 };

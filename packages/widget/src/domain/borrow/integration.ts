@@ -9,6 +9,8 @@ import { IntegrationId } from "./ids.ts";
 export const Integration = Schema.Struct({
   ...Struct.pick(BorrowApi.IntegrationDto.fields, ["name", "metadata"]),
   id: IntegrationId,
+  // Only matches its supplies with Earn deposits: one without it still works.
+  providerId: Schema.optionalKey(BorrowApi.IntegrationDto.fields.providerId),
   networks: TolerantArray(BorrowApi.IntegrationDto.fields.networks.value, {
     operation: "borrow-integration-networks",
   }),

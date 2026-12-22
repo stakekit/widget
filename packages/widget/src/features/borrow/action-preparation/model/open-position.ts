@@ -81,6 +81,11 @@ export const prepareOpenPositionAction = (
       ? [
           {
             amount: debtPrincipalAmount,
+            // The allocator's fee for this market can be lower than the
+            // default the API publishes.
+            ...(origination.route === "Allocator"
+              ? { amountWithoutFee: executableBorrowAmount }
+              : {}),
             marketId: market.id,
             type: "borrow" as const,
           },
@@ -90,6 +95,11 @@ export const prepareOpenPositionAction = (
       ? [
           {
             amount: effectiveCollateralAmount,
+            // A project can charge only the first deposit, which the API
+            // doesn't publish.
+            ...(collateralFeeAmount.gt(0)
+              ? { amountWithoutFee: executableCollateralAmount }
+              : {}),
             tokenId: decodeTokenId(collateralToken.token),
             type: "supply" as const,
           },

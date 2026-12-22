@@ -64,7 +64,7 @@ import {
 import { type PositionItem, toPositionItems } from "../model/positions.ts";
 
 /** The Wallet Scope whose positions show; none until the wallets started. */
-const walletScope = (wallet: WalletShare): WalletScopeKey | null =>
+export const walletScope = (wallet: WalletShare): WalletScopeKey | null =>
   wallet.ready ? walletScopeFromState(wallet.connection) : null;
 
 type Reads = Readonly<{

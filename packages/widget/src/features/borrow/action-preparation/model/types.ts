@@ -62,6 +62,7 @@ export type OpenPositionDraft = {
 export type RepayProjection = {
   readonly _tag: "Repay";
   readonly amount: BigNumber;
+  /** What leaves the wallet: never more than is owed. */
   readonly effectiveAmount: BigNumber;
   readonly financials: {
     readonly existingDebtUsd: BigNumber;
@@ -69,6 +70,7 @@ export type RepayProjection = {
   };
   readonly remainingDebt: BigNumber;
   readonly repayAll: boolean;
+  /** The value of the amount asked for, even above the debt. */
   readonly repayUsd: BigNumber;
   readonly risk: BorrowActionRisk;
 };
@@ -174,6 +176,7 @@ export type PreparedActionFacts = PreparedActionCommonFacts &
       })
     | {
         readonly _tag: "Repay";
+        /** What the repayment takes: never more than is owed. */
         readonly amount: BigNumber;
         readonly amountUsd: BigNumber;
         readonly debtBalance: BalanceChange;
@@ -182,6 +185,7 @@ export type PreparedActionFacts = PreparedActionCommonFacts &
         readonly loanTokenSymbol: string;
         readonly projectedDebtUsd: BigNumber | null;
         readonly repayAll: boolean;
+        readonly requestedAmount: BigNumber;
       }
     | {
         readonly _tag: "Withdraw";

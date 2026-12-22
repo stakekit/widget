@@ -39,6 +39,7 @@ export const makeBorrowIntegrationDto = (
   },
   name: "Aave V3",
   networks: ["ethereum"],
+  providerId: "aave",
   ...overrides,
 });
 

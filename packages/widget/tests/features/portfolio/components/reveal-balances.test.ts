@@ -9,18 +9,26 @@ import { ManagePageNoDeps } from "../../../../src/features/portfolio/components/
 import { ConfidentialBalances } from "../../../../src/features/portfolio/components/reveal-balances.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { confidentialYieldFixture } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { earnPosition, positionYield } from "./positions-fixtures.ts";
 
 const handle = `0x${"ab".repeat(32)}`;
-const confidential = earnPosition({ handle });
-const yields = { items: [positionYield], missingYieldIds: [] };
+const confidentialYield = confidentialYieldFixture();
+const confidential = earnPosition({ handle, integration: confidentialYield });
+const yields = {
+  items: [positionYield, confidentialYield],
+  missingYieldIds: [],
+};
 
 const reveal = HtmlLocator.role("button", { name: "Reveal balances" });
 const hide = HtmlLocator.role("button", { name: "Hide balances" });
-const failure = Locator.text("Could not reveal the balances. Try again.");
+const failure = Locator.and(
+  HtmlLocator.role("alert"),
+  Locator.text("Could not reveal the balances. Try again.")
+);
 
 /** A Manage page listing `positions`, with `handles` revealed. */
 const page = (
@@ -56,6 +64,19 @@ describe("Reveal balances header", () => {
         .expect(failure)
         .toBeAbsent();
     })
+  );
+
+  it.effect(
+    "offers no Reveal while a hidden position's yield is missing, as it could reveal nothing",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(ManagePageNoDeps, [earnPosition(), confidential]);
+        s.expect(reveal)
+          .toExist()
+          .loaded("yields", { items: [positionYield], missingYieldIds: [] })
+          .expect(reveal)
+          .toBeAbsent();
+      })
   );
 
   it.effect("shows the reveal's failure under the row", () =>
