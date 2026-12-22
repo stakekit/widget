@@ -706,15 +706,17 @@ export const ReviewPage = Html.component({
     /** What Confirm, or its retry, may do with `shown` now. */
     const readiness = (shown: Prepared) => {
       const gate = kyc();
-      if (gate === null || yieldDto === null) return null;
-      const preparation = confidentialPreparationOf($.props.flow, yieldDto);
+      // The yield as Review shows it: with its provider and campaign rate.
+      const reviewed = shownYield($, $.model.now);
+      if (gate === null || reviewed === null) return null;
+      const preparation = confidentialPreparationOf($.props.flow, reviewed);
       const { decision } = reviewReadiness({
         kyc: gate,
         preview: shown.preview,
         conversion: reviewConversion(preparation, shown.conversion),
         ...gasCheck($.queries.gasBalances),
       });
-      return { decision, preparation, yieldDto };
+      return { decision, preparation, yieldDto: reviewed };
     };
     /** Hands the confirmed preview to the flow, if it can still be. */
     const handOff = (shown: Prepared) => {
