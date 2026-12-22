@@ -171,6 +171,7 @@ describe("external-provider synchronization", () => {
         const supportedChanged = vi.fn();
         const notified = Promise.withResolvers<void>();
         const connector = {
+          hostChainFor: (reported: number | undefined) => reported,
           id: "externalProviderConnector",
           name: "External",
           onAccountsChanged: (accounts: readonly string[]) => {
@@ -234,6 +235,7 @@ describe("external-provider synchronization", () => {
           })
         );
         const connector = {
+          hostChainFor: (reported: number | undefined) => reported,
           id: "externalProviderConnector",
           name: "External",
           onAccountsChanged: () => undefined,
@@ -294,6 +296,7 @@ describe("external-provider synchronization", () => {
       Effect.gen(function* () {
         const notified = Promise.withResolvers<void>();
         const connector = {
+          hostChainFor: (reported: number | undefined) => reported,
           id: "externalProviderConnector",
           name: "External",
           onAccountsChanged: () => {

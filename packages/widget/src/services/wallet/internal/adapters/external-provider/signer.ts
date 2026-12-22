@@ -165,8 +165,9 @@ const decodeBorrowExternalProviderTransaction = ({
 
 type HostWalletNow = Pick<
   ExternalProviderSnapshot,
-  "currentAddress" | "currentChain" | "supportedChainIds"
->;
+  "currentAddress" | "supportedChainIds"
+> &
+  Readonly<{ currentChain?: number | undefined }>;
 
 /** Whether the host's wallet is on `network`, and still supports it. */
 const isOnNetwork = (

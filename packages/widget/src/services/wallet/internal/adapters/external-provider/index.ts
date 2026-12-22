@@ -13,7 +13,10 @@ import {
   type CurrentRef,
   ExternalProvider,
 } from "../../../external-provider.ts";
-import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
+import type {
+  ConnectorWithFilteredChains,
+  ConnectorWithHostChain,
+} from "../../../wallet-connectors.ts";
 import type { WalletList } from "../../../wallet-descriptors.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import {
@@ -33,7 +36,10 @@ const configMeta = {
 } as const;
 
 type ExtraProps = ConnectorWithFilteredChains &
+  ConnectorWithHostChain &
   WidgetConnector & {
+    /** The host's External Provider was replaced: it may report another chain. */
+    onHostReported: () => void;
     onSupportedChainsChanged: (args: {
       supportedChainIds: ReadonlyArray<number> | undefined;
       currentChainId: number;
@@ -119,6 +125,24 @@ export const externalProviderConnector = (
 
           const provider = new ExternalProvider(variant);
 
+          // The chain the host reports, how often it changed, and the chain
+          // the widget switched to since.
+          let reported = variant.current.currentChain;
+          let reports = 0;
+          let switchedTo: number | undefined;
+
+          const onHostReported: ExtraProps["onHostReported"] = () => {
+            if (variant.current.currentChain === reported) return;
+            reported = variant.current.currentChain;
+            reports += 1;
+            switchedTo = undefined;
+          };
+
+          const hostChainFor: ExtraProps["hostChainFor"] = (chain) =>
+            chain === reported ? (switchedTo ?? chain) : chain;
+
+          const hostChain = () => hostChainFor(variant.current.currentChain);
+
           // With no supported chain left, connect on a configured chain; the
           // wallet state reports it as unsupported until the host recovers.
           const getFallbackChain = () =>
@@ -136,7 +160,7 @@ export const externalProviderConnector = (
 
           // Preserve the host's identity even when the topology cannot route it.
           const getChainId: ReturnType<CreateConnectorFn>["getChainId"] =
-            async () => variant.current.currentChain ?? getFallbackChain().id;
+            async () => hostChain() ?? getFallbackChain().id;
 
           const connect: ReturnType<CreateConnectorFn>["connect"] = async (
             args
@@ -166,7 +190,12 @@ export const externalProviderConnector = (
 
               if (!chain) throw new Error("Chain not found");
 
+              const reportsBefore = reports;
               await runWalletEffect(provider.switchChain({ chainId }));
+              // A host that reports no chain leaves the connection's in place.
+              if (reported !== undefined && reports === reportsBefore) {
+                switchedTo = chainId;
+              }
               onChainChanged(chain.id.toString());
               return chain;
             };
@@ -240,14 +269,16 @@ export const externalProviderConnector = (
             onAccountsChanged,
             switchChain,
             ...asWidgetConnector({
-              signer: makeExternalProviderSigner(
-                provider,
-                () => variant.current
-              ),
+              signer: makeExternalProviderSigner(provider, () => ({
+                ...variant.current,
+                currentChain: hostChain(),
+              })),
               // External Provider synchronization follows the host.
               releaseListeners: () => {},
             }),
             $filteredChains: filteredChains.changes,
+            hostChainFor,
+            onHostReported,
             onSupportedChainsChanged,
           };
         }),

@@ -1,11 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Address,
-  beginCell,
-  type CommonMessageInfoRelaxedInternal,
-  internal,
-  storeMessageRelaxed,
-} from "@ton/core";
+import type { CommonMessageInfoRelaxedInternal } from "@ton/core";
 import { Effect, Fiber, Schema } from "effect";
 import { zeroAddress } from "viem";
 
@@ -36,6 +30,10 @@ import type {
   BorrowTransactionMeta,
   YieldTransactionMeta,
 } from "../../../src/services/wallet/wallet-transactions.ts";
+import {
+  tonMessage,
+  tonMessageTransaction,
+} from "../../support/ton-message.ts";
 
 const tx = JSON.stringify({
   chainId: 1,
@@ -321,22 +319,7 @@ describe("external-provider wallet signer", () => {
     })
   );
 
-  const tonMessage = internal({
-    to: Address.parseRaw(
-      "0:0000000000000000000000000000000000000000000000000000000000000000"
-    ),
-    value: 123n,
-    body: "Deposit",
-  });
   const tonMessageInfo = tonMessage.info as CommonMessageInfoRelaxedInternal;
-  const tonMessageTransaction = JSON.stringify({
-    seqno: 0,
-    message: beginCell()
-      .store(storeMessageRelaxed(tonMessage))
-      .endCell()
-      .toBoc()
-      .toString("base64"),
-  });
   const rawTonTransaction = [
     {
       address: "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",

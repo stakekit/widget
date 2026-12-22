@@ -104,6 +104,8 @@ type MountedWallet = Readonly<{
   }>;
   /** Applies the host's new External Provider, as the element does. */
   updateProvider: (next: SKExternalProviders) => Effect.Effect<void>;
+  /** Switches the wallet as the host's picker does. */
+  switchTo: (chainId: number) => Effect.Effect<unknown>;
   /** Asks `owner`'s wallet for a signature, as a flow it started does. */
   signFor: (owner: WalletScopeOwner) => Effect.Effect<string, unknown>;
   /** Ends this generation, as removing the Widget Instance does. */
@@ -199,6 +201,8 @@ const mountWallet = Effect.fn("mountWallet")(function* (
         };
         return seed.service.apply(check.configuration);
       }),
+    switchTo: (chainId) =>
+      service.selectNetwork({ intent: "Host", chainId }).pipe(Effect.orDie),
     signFor: (expectedOwner) =>
       service.signMessage({ message: "message", expectedOwner }),
     unmount: Scope.close(scope, Exit.void),
@@ -572,6 +576,75 @@ describe("external provider runtime generations", () => {
         expect(signMessage).not.toHaveBeenCalled();
       })
   );
+
+  describe("after a switch the widget asked for", () => {
+    const chains = [mainnet.id, optimism.id, avalanche.id];
+    const onOptimism = {
+      address: WalletAddress.make(firstAddress),
+      network: "optimism",
+    } as const;
+    /** On Optimism by the widget's switch; the host still reports Ethereum. */
+    const switched = Effect.gen(function* () {
+      const mounted = yield* mountWallet(
+        externalProvider(firstAddress, mainnet.id, chains)
+      );
+      yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+      mounted.connectedIdentities.length = 0;
+      yield* mounted.switchTo(optimism.id);
+      yield* waitForIdentity(mounted, firstAddress, optimism.id);
+      return mounted;
+    });
+
+    it.live("stays there and signs while the host never reports it", () =>
+      Effect.gen(function* () {
+        const mounted = yield* switched;
+        // The host renders again with the chain it reported before.
+        yield* mounted.updateProvider(
+          externalProvider(firstAddress, mainnet.id, chains)
+        );
+        yield* Effect.sleep("100 millis");
+
+        expect(yield* mounted.signFor(onOptimism)).toBe("signature");
+        expect(
+          mounted.connectedIdentities.every(
+            ({ chainId }) => chainId === optimism.id
+          )
+        ).toBe(true);
+      })
+    );
+
+    it.live("counts only what the host reports once it reports it late", () =>
+      Effect.gen(function* () {
+        const mounted = yield* switched;
+        yield* mounted.updateProvider(
+          externalProvider(firstAddress, optimism.id, chains)
+        );
+        expect(yield* mounted.signFor(onOptimism)).toBe("signature");
+
+        yield* mounted.updateProvider(
+          externalProvider(firstAddress, mainnet.id, chains)
+        );
+        yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+        yield* Effect.flip(mounted.signFor(onOptimism));
+      })
+    );
+
+    it.live("follows the host to another chain it reports", () =>
+      Effect.gen(function* () {
+        const mounted = yield* switched;
+        yield* mounted.updateProvider(
+          externalProvider(firstAddress, avalanche.id, chains)
+        );
+        yield* waitForIdentity(mounted, firstAddress, avalanche.id);
+
+        yield* mounted.updateProvider(
+          externalProvider(firstAddress, 324, chains)
+        );
+        yield* waitForUnsupported(mounted);
+        yield* Effect.flip(mounted.signFor(onOptimism));
+      })
+    );
+  });
 
   it.live("uses every configured chain when supportedChainIds is omitted", () =>
     Effect.gen(function* () {
