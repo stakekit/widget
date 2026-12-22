@@ -16,9 +16,7 @@ import {
 import type { Integration } from "../../../../domain/borrow/integration.ts";
 import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
 import {
-  getListedCollateralTokens,
   isListedBorrowMarket,
-  isOpenBorrowMarket,
   type Market,
 } from "../../../../domain/borrow/market.ts";
 import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
@@ -80,6 +78,8 @@ type BorrowFormValidation = {
   readonly borrowAmountGreaterThanAvailable: boolean;
   readonly collateralAmountGreaterThanBalance: boolean;
   readonly hasAmounts: boolean;
+  /** The chosen market doesn't lend now, though it is kept with its draft. */
+  readonly lendingPaused: boolean;
   readonly projectedDebtBelowMinimum: boolean;
   /** The limit the Risk Gate blocks on. */
   readonly riskBlock: RiskGateBlockReason | null;
@@ -114,7 +114,7 @@ export type BorrowEntryView = {
   readonly borrowAmount: BigNumber;
   readonly canSelectCollateralMaxAmount: boolean;
   readonly catalogResetNotice: boolean;
-  /** Listed collateral for the selected market, default first. */
+  /** Collateral for the selected market: listed, or chosen. Default first. */
   readonly collateralOptions: ReadonlyArray<BorrowCollateralOption>;
   readonly collateralAmount: BigNumber;
   readonly integrations: ReadonlyArray<Integration>;
@@ -276,7 +276,7 @@ export const shouldResetBorrowFormForCatalog = ({
     (market) => market.id === intent.selectedMarketId
   );
 
-  if (!selectedMarket || !isOpenBorrowMarket(selectedMarket)) {
+  if (!selectedMarket) {
     return true;
   }
 
@@ -284,7 +284,7 @@ export const shouldResetBorrowFormForCatalog = ({
     return false;
   }
 
-  return !getListedCollateralTokens(selectedMarket).some(
+  return !selectedMarket.collateralTokens.some(
     (collateralToken) =>
       decodeTokenId(collateralToken.token) === intent.selectedCollateralTokenId
   );
@@ -313,12 +313,12 @@ export const resolveBorrowEntryView = ({
   readonly tokenBalances: ReadonlyArray<TokenBalance>;
   readonly tokenBalancesAvailable?: boolean;
 }): BorrowEntryView => {
-  // Liquidity and rates move with every refetch. The market the user chose
-  // stays through that, so what they typed for it does too.
+  // Liquidity and rates move with every refetch, and a market lent out to the
+  // last token stops lending. The market the user chose stays through that, so
+  // what they typed for it does too.
   const markets = AsyncResult.getOrElse(marketsResult, () => []).filter(
     (market) =>
-      isListedBorrowMarket(market) ||
-      (market.id === intent.selectedMarketId && isOpenBorrowMarket(market))
+      isListedBorrowMarket(market) || market.id === intent.selectedMarketId
   );
   const integrations = AsyncResult.getOrElse(integrationsResult, () => []);
   const positions = positionsResult.pipe(AsyncResult.value, Option.getOrNull);
@@ -333,6 +333,7 @@ export const resolveBorrowEntryView = ({
   const collateralOptions = selectedMarket
     ? rankBorrowCollateralOptions({
         balances: tokenBalancesAvailable ? tokenBalances : null,
+        chosenTokenId: intent.selectedCollateralTokenId,
         market: selectedMarket,
       })
     : [];
@@ -410,8 +411,10 @@ export const resolveBorrowEntryView = ({
     }
     return projectedRisk === null ? "unavailable" : "available";
   };
+  const lendingPaused = selectedMarket?.isBorrowEnabled === false;
   const isActionReady =
     preparation?._tag === "Ready" &&
+    !(lendingPaused && borrowAmount.gt(0)) &&
     !AsyncResult.isFailure(marketsResult) &&
     riskBlock === null;
   const projection: BorrowFormProjection = {
@@ -458,6 +461,7 @@ export const resolveBorrowEntryView = ({
       borrowAmountGreaterThanAvailable,
       collateralAmountGreaterThanBalance,
       hasAmounts,
+      lendingPaused,
       projectedDebtBelowMinimum,
       riskBlock,
       riskWarning,

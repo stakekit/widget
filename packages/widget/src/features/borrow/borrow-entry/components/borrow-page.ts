@@ -676,6 +676,9 @@ const borrowForm = (
       ];
     }
     const borrowWarning = () => {
+      if (validation.lendingPaused) {
+        return t("borrow.form.validation.lending_paused");
+      }
       if (validation.borrowAmountGreaterThanAvailable) {
         return t("borrow.form.validation.available_liquidity");
       }

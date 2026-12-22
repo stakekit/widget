@@ -382,7 +382,7 @@ describe("Borrow Entry atoms", () => {
           }),
         ],
       })
-    ).toBe(true);
+    ).toBe(false);
     expect(
       shouldResetBorrowFormForCatalog({
         intent,

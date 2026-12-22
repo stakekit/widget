@@ -1611,6 +1611,7 @@
       "projection_estimate": "Estimation à partir des prix du marché. Le protocole peut évaluer cette position différemment.",
       "validation": {
         "available_liquidity": "Le montant dépasse la liquidité disponible.",
+        "lending_paused": "Vous ne pouvez pas emprunter sur ce marché pour le moment.",
         "minimum_loan": "La dette résultante est inférieure au minimum du marché.",
         "wallet_balance": "Le montant dépasse le solde du portefeuille.",
         "ltv": "La garantie est trop faible pour ce montant emprunté.",
