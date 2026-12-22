@@ -23,7 +23,9 @@ import {
   SignedTransactionPayload,
 } from "../../../src/domain/identity/identifiers.ts";
 import type { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import { PositionPageHeader } from "../../../src/features/portfolio/components/position-page-header.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
+import type { TransactionFlowTrail } from "../../../src/features/transaction-flow/views.ts";
 import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
 import { WalletKey } from "../../../src/features/wallet/views.ts";
 import { OpenLedgerLiveEarn } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
@@ -36,7 +38,6 @@ import {
   reviewPageLayers,
 } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import {
-  FinishFlow,
   YieldFlowNoDeps,
   YieldFlowRoute,
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
@@ -65,9 +66,11 @@ import type {
   WalletTransactionResult,
 } from "../../../src/services/wallet/wallet-transactions.ts";
 import { queryTestLayer } from "../../support/queries.ts";
+import { testRouterLayer } from "../../support/router.ts";
 import {
   makeTransactionWorkflowKit,
   ownerWalletState,
+  type TransactionWorkflowKitOptions,
 } from "../../support/transaction-workflow.ts";
 import { connectedWallet, walletShare } from "../../support/wallet.ts";
 import { enterIntake, owner, stake } from "./fixtures.ts";
@@ -152,34 +155,68 @@ export const routedApp = <R>(
   );
 };
 
+/** The Commands a confidential vault's Review and Confirm run. */
+type ConfidentialPlans = Layer.Layer<
+  PlanReviewConversion | PlanConfidentialHandoff
+>;
+
+const noConfidentialPlans: ConfidentialPlans = Layer.mergeAll(
+  PlanReviewConversion.toLayer(
+    Effect.succeed(() => Effect.die("no confidential conversion"))
+  ),
+  PlanConfidentialHandoff.toLayer(
+    Effect.succeed(() => Effect.die("no confidential handoff"))
+  )
+);
+
+export type AppOptions = Readonly<{
+  /** The Review the Stake button opens; Earn's by default. */
+  start?: YieldFlowRoute;
+  placement?: "page" | "pane";
+  /** The Dashboard trail over Earn's flow; none by default. */
+  trail?: TransactionFlowTrail | null;
+  plans?: ConfidentialPlans;
+  /** Keeps the flow drawn once it left, as a page's exit animation does. */
+  exiting?: boolean;
+}>;
+
 /**
  * Earn's Stake button, which opens `start`'s Review, and the flow under one
  * key on its routes, previewing with `preview`. A position's own page is the
- * same button.
+ * same button, and its flow runs under the position page's header, as in the
+ * Dashboard.
  */
 export const app = (
   preview: Layer.Layer<PreviewYieldAction>,
   seed: InstanceSeed,
-  start: YieldFlowRoute = review,
-  placement: "page" | "pane" = "page"
+  {
+    start = review,
+    placement = "page",
+    trail = null,
+    plans = noConfidentialPlans,
+    exiting = false,
+  }: AppOptions = {}
 ) => {
   const Flow = Component.provide(YieldFlowNoDeps, [
     preview,
     ...reviewPageLayers,
-    FinishFlow.layer,
     OpenLedgerLiveEarn.layer,
-    PlanReviewConversion.toLayer(
-      Effect.succeed(() => Effect.die("no confidential conversion"))
-    ),
-    PlanConfidentialHandoff.toLayer(
-      Effect.succeed(() => Effect.die("no confidential handoff"))
-    ),
+    plans,
   ]);
-  return routedApp(seed, (h, route) =>
-    route._tag === "Earn" || route._tag === "PositionDetails"
+  return routedApp(seed, (h, route) => {
+    const outside = route._tag === "Earn" || route._tag === "PositionDetails";
+    return outside && !exiting
       ? link(h, "Stake", start)
-      : Flow(h, { key: "flow", props: { route, owner, placement } })
-  );
+      : h.div.children(
+          outside && link(h, "Stake", start),
+          "integrationId" in route.params &&
+            PositionPageHeader(h, {
+              key: "position-page-header",
+              props: { back: "History", title: null },
+            }),
+          Flow(h, { key: "flow", props: { route, owner, placement, trail } })
+        );
+  });
 };
 
 /** Executions that never report: Steps stays on its first page. */
@@ -222,16 +259,22 @@ export type TestHistory = Router.History & {
  * services and the test host, with `pageQueries` answering the reads of the
  * pages a scenario draws besides the flow's (the query cache reads its
  * fetchers from here). Executions never report unless the body provides its
- * own `TransactionExecutions`.
+ * own `TransactionExecutions`. The body also reads the events tracked.
  */
 export const scenarioOver =
   <Q>(pageQueries: Layer.Layer<Q>) =>
-  <A, E, R>(body: (history: TestHistory) => Effect.Effect<A, E, R>) => {
+  <A, E, R>(
+    body: (
+      history: TestHistory,
+      tracked: () => ReadonlyArray<string>
+    ) => Effect.Effect<A, E, R>
+  ) => {
     const history = Router.memoryHistory("/");
-    return body(history).pipe(
+    const tracked: Array<string> = [];
+    return body(history, () => tracked).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Router.memory({ routes: YieldFlowRoute, history, restore: false }),
+          testRouterLayer({ routes: YieldFlowRoute, history }),
           queryTestLayer(Layer.merge(flowQueries, pageQueries)),
           pendingExecutions,
           RichErrorService.layer,
@@ -242,14 +285,18 @@ export const scenarioOver =
               openTab: () => Effect.void,
             })
           ),
-          Layer.succeed(
-            TrackingService,
-            TrackingService.of({
-              trackEvent: () => Effect.void,
-              trackPageView: () => Effect.void,
-            })
-          ),
-          TrackEvent.toLayer(Effect.succeed(() => Effect.void))
+          TrackEvent.layer.pipe(
+            Layer.provideMerge(
+              Layer.succeed(
+                TrackingService,
+                TrackingService.of({
+                  trackEvent: ({ event }) =>
+                    Effect.sync(() => tracked.push(event)),
+                  trackPageView: () => Effect.void,
+                })
+              )
+            )
+          )
         ).pipe(Layer.provideMerge(TestHost.layer()))
       ),
       Effect.scoped
@@ -265,7 +312,8 @@ export type WalletAnswer = Effect.Effect<
   WalletRequestCancelledError
 >;
 
-const signed: WalletAnswer = Effect.succeed({
+/** The wallet signs, for the API to broadcast. */
+export const signed: WalletAnswer = Effect.succeed({
   broadcasted: false,
   signedTx: SignedTransactionPayload.make("0xsigned"),
 });
@@ -293,13 +341,18 @@ export const cancelled: WalletAnswer = Effect.fail(
 export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
   answers: ReadonlyArray<WalletAnswer>,
   scope: WalletScopeKey = owner,
-  { confirms = true }: Readonly<{ confirms?: boolean }> = {}
+  {
+    confirms = true,
+    ...confidential
+  }: Readonly<{ confirms?: boolean }> &
+    Pick<TransactionWorkflowKitOptions, "evmRpc" | "zama"> = {}
 ) {
   const queued = yield* Ref.make(answers);
   const requests = yield* Ref.make<ReadonlyArray<string>>([]);
   const heldHashes = yield* Ref.make<ReadonlyArray<string>>([]);
   const previews = yield* Ref.make(0);
   const kit = yield* makeTransactionWorkflowKit({
+    ...confidential,
     wallet: ownerWalletState(scope),
     signing: {
       signTransaction: (input: WalletSignTransactionInput) =>

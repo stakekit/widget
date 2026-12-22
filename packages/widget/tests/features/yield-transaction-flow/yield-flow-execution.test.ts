@@ -5,7 +5,7 @@
  * and a wallet whose answers each scenario scripts.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Ref } from "effect";
+import { Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -13,23 +13,15 @@ import { Locator, TestHost } from "effect/ui/testing";
 
 import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import { TransactionHash } from "../../../src/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
 import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import { YieldFlowRoute } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
-import {
-  claimFlow,
-  exitFlow,
-  owner,
-  previewedAction,
-  stake,
-} from "./fixtures.ts";
+import { owner, previewedAction } from "./fixtures.ts";
 import {
   app,
   cancelled,
   complete,
   confirm,
-  heldByHost,
   review,
   scenario,
   scriptedWorkflows,
@@ -44,27 +36,15 @@ const broadcast = (hash: string): WalletAnswer =>
 
 /**
  * The flow over the real Transaction Workflow service, the wallet answering
- * with `answers` (`scriptedWorkflows`), started from `start`'s Review.
+ * with `answers` (`scriptedWorkflows`).
  */
 const withWorkflows = Effect.fn("withWorkflows")(function* (
   answers: ReadonlyArray<WalletAnswer>,
-  action: YieldAction = previewedAction(),
-  {
-    start = review,
-    placement = "page",
-    confirms = true,
-  }: Readonly<{
-    start?: YieldFlowRoute;
-    placement?: "page" | "pane";
-    confirms?: boolean;
-  }> = {}
+  action: YieldAction = previewedAction()
 ) {
-  const workflows = yield* scriptedWorkflows(answers, owner, { confirms });
-  const previewed = yield* Ref.make(0);
+  const workflows = yield* scriptedWorkflows(answers, owner);
   return {
     ...workflows,
-    /** How many times Review previewed the action. */
-    previewed: Ref.get(previewed),
     /**
      * The flow, previewing `action` at once: Earn → Stake → Review →
      * Confirm.
@@ -74,13 +54,9 @@ const withWorkflows = Effect.fn("withWorkflows")(function* (
       const play = yield* HtmlPlay.make(
         app(
           PreviewYieldAction.toLayer(() =>
-            Ref.update(previewed, (count) => count + 1).pipe(
-              Effect.as({ _tag: "Previewed" as const, action })
-            )
+            Effect.succeed({ _tag: "Previewed" as const, action })
           ),
-          seed,
-          start,
-          placement
+          seed
         ),
         Router.props(YieldFlowRoute)
       );
@@ -137,21 +113,6 @@ describe("Yield flow Execution", () => {
         history.go(2);
         yield* play.expect(stakeButton).toHaveCount(1);
         yield* play.expect(complete).toBeAbsent();
-        assert.strictEqual(yield* flow.started, 1);
-      })
-    )
-  );
-
-  it.effect("goes on to Earn on Back from Complete, never to a Review", () =>
-    scenario(() =>
-      Effect.gen(function* () {
-        const flow = yield* withWorkflows([]);
-        const play = yield* flow.stakeAndConfirm;
-        yield* play.expect(complete).toHaveCount(1);
-
-        yield* Router.Back.make().effect;
-        yield* play.expect(stakeButton).toHaveCount(1);
-        yield* play.expect(confirm).toBeAbsent();
         assert.strictEqual(yield* flow.started, 1);
       })
     )
@@ -319,111 +280,6 @@ describe("Yield flow Execution", () => {
           "transaction-1",
         ]);
         assert.strictEqual(yield* flow.started, 1);
-      })
-    )
-  );
-});
-
-const params = {
-  integrationId: stake.id,
-  balanceId: BalanceDataKey.make("default"),
-};
-const position = YieldFlowRoute.PositionDetails({ params });
-
-/** Each flow's Review, where it finishes, and where the flow is placed. */
-const backCases = (
-  [
-    ["Earn's", review, YieldFlowRoute.Earn()],
-    [
-      "a position's Exit",
-      YieldFlowRoute.PositionExitReview({
-        params,
-        search: { intake: exitFlow().intake },
-      }),
-      position,
-    ],
-    [
-      "a position's Manage",
-      YieldFlowRoute.PositionManageReview({
-        params,
-        search: { intake: claimFlow().intake },
-      }),
-      position,
-    ],
-  ] as const
-).flatMap(([name, start, finish]) =>
-  (["page", "pane"] as const).map(
-    (placement) => [name, placement, { start, finish }] as const
-  )
-);
-
-/** The page's or shell's own Back, which knows nothing of the flow. */
-const headerBack = Router.Back.make().effect;
-
-describe("Back from Steps, outside the flow's own controls", () => {
-  it.effect.each(backCases)(
-    "leaves %s request with the host unasked, never for a Review (%s)",
-    ([, placement, { start, finish }]) =>
-      scenario((history) =>
-        Effect.gen(function* () {
-          const flow = yield* withWorkflows([heldByHost], undefined, {
-            start,
-            placement,
-          });
-          const play = yield* flow.stakeAndConfirm;
-          yield* TestHost.settle;
-          yield* play
-            .expect(steps)
-            .toHaveText(/You can leave and continue from Activity/);
-
-          yield* headerBack;
-          yield* play.expect(stakeButton).toHaveCount(1);
-          yield* play.expect(leaveDialog).toBeAbsent();
-          yield* play.expect(confirm).toBeAbsent();
-          yield* TestHost.settle;
-
-          assert.strictEqual(history.index(), 0);
-          assert.strictEqual(
-            history.entries()[0],
-            YieldFlowRoute.print(finish)
-          );
-          assert.deepStrictEqual(yield* flow.requests, ["transaction-0"]);
-          assert.strictEqual(yield* flow.previewed, 1);
-          assert.strictEqual(yield* flow.ended, 1);
-        })
-      )
-  );
-
-  it.effect("returns to Review while the wallet has sent nothing", () =>
-    scenario((history) =>
-      Effect.gen(function* () {
-        const flow = yield* withWorkflows([Effect.never]);
-        const play = yield* flow.stakeAndConfirm;
-        yield* play.expect(steps).toHaveCount(1);
-        yield* TestHost.settle;
-
-        yield* headerBack;
-        yield* play.click(inDialog("Leave"));
-        yield* play.expect(confirm).toBeDisabled(false);
-        assert.strictEqual(history.index(), 1);
-      })
-    )
-  );
-
-  it.effect("returns to Review once nothing sent is with the host", () =>
-    scenario((history) =>
-      Effect.gen(function* () {
-        const flow = yield* withWorkflows([broadcast("0xsent")], undefined, {
-          confirms: false,
-        });
-        const play = yield* flow.stakeAndConfirm;
-        yield* play.expect(steps).toHaveCount(1);
-        yield* TestHost.settle;
-
-        yield* headerBack;
-        yield* play.click(inDialog("Leave"));
-        yield* play.expect(confirm).toBeDisabled(false);
-        assert.strictEqual(history.index(), 1);
       })
     )
   );

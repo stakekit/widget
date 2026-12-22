@@ -14,11 +14,11 @@ import {
   BorrowFlowNoDeps,
   BorrowFlowRoute,
   CreateBorrowAction,
-  LeaveBorrowFlow,
   ReviewConfirmation,
 } from "../../../src/features/borrow-transaction-flow/components/borrow-flow.ts";
 import { ActionCreation } from "../../../src/features/borrow-transaction-flow/model/confirmation.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
+import { EndFlow } from "../../../src/features/transaction-flow/components/end-flow.ts";
 import { RetryExecution } from "../../../src/features/transaction-flow/components/flow-session.ts";
 import {
   type BorrowOperationFailure,
@@ -54,6 +54,14 @@ const input = new BorrowTransactionWorkflowInput({
   action,
   walletScope: owner,
 });
+
+/** Ending the Borrow entry's flow. */
+const endOn = (to: BorrowFlowRoute) =>
+  EndFlow.make({
+    to,
+    own: ["BorrowReview", "BorrowSteps", "BorrowComplete"],
+    open: null,
+  });
 
 /** The flow on `route` for the intake's owner. */
 const flowAt = (route: BorrowFlowRoute) =>
@@ -92,8 +100,8 @@ describe("Borrow Flow Session", () => {
       assert.deepStrictEqual(s.model.handoff, {
         _tag: "Waiting",
         id: 0,
-        source: action,
       });
+      assert.deepStrictEqual(s.model.source, action);
       s.resolve(Router.Push, "navigated");
     })
   );
@@ -223,6 +231,7 @@ describe("Borrow Flow Session", () => {
       assert.strictEqual(s.model.handoff?._tag, "Running");
 
       s.send(BorrowFlowMessage.ChangedRoute({ route: review }));
+      s.resolve(TrackEvent, Component.noop);
       assert.isNull(s.model.handoff);
       assert.deepStrictEqual(s.model.intake?.entry, {
         _tag: "BorrowEntry",
@@ -259,8 +268,8 @@ describe("Borrow Flow Session", () => {
       s.send(BorrowFlowMessage.FailedExecution());
       assert.isTrue(s.model.failed);
       s.send(BorrowFlowMessage.PressedLeaveUnavailable())
-        .expectExact(Router.Replace.make({ route: BorrowFlowRoute.Borrow() }))
-        .resolve(Router.Replace, "navigated");
+        .expectExact(endOn(BorrowFlowRoute.Borrow()))
+        .resolve(EndFlow, "navigated");
     })
   );
 
@@ -285,17 +294,6 @@ describe("Borrow Flow Session", () => {
         RetryExecution.make({ id: "borrow-flow:0" })
       );
       s.resolve(RetryExecution, Component.noop);
-    })
-  );
-
-  it.effect("leaves Steps for where the flow began, past its Review", () =>
-    Effect.gen(function* () {
-      const s = yield* onSteps;
-
-      s.send(BorrowFlowMessage.PressedExit()).expectExact(
-        LeaveBorrowFlow.make({ base: BorrowFlowRoute.Borrow(), depth: 2 })
-      );
-      s.resolve(LeaveBorrowFlow, "navigated");
     })
   );
 
@@ -349,18 +347,13 @@ describe("Borrow Flow Session", () => {
     })
   );
 
-  it.effect("leaves Steps or Complete it arrives at without a Session", () =>
+  it.effect("leaves a Review without an intake", () =>
     Effect.gen(function* () {
-      for (const route of [
-        BorrowFlowRoute.BorrowSteps(),
-        BorrowFlowRoute.BorrowComplete(),
-        BorrowFlowRoute.BorrowReview({ search: {} }),
-      ]) {
-        const s = yield* flowAt(route);
-        s.expectExact(
-          Router.Replace.make({ route: BorrowFlowRoute.Borrow() })
-        ).resolve(Router.Replace, "navigated");
-      }
+      const s = yield* flowAt(BorrowFlowRoute.BorrowReview({ search: {} }));
+      s.expectExact(endOn(BorrowFlowRoute.Borrow())).resolve(
+        EndFlow,
+        "navigated"
+      );
     })
   );
 
@@ -374,22 +367,7 @@ describe("Borrow Flow Session", () => {
         }),
       });
 
-      s.expectExact(Router.Replace).resolve(Router.Replace, "navigated");
-    })
-  );
-
-  it.effect("finishes a position's flow on the position's page", () =>
-    Effect.gen(function* () {
-      const s = yield* flowAt(positionReview);
-
-      s.send(BorrowFlowMessage.FinishedFlow()).expectExact(
-        Router.Replace.make({
-          route: BorrowFlowRoute.BorrowPosition({
-            params: { marketId: positionMarketId },
-          }),
-        })
-      );
-      s.resolve(Router.Replace, "navigated");
+      s.expectExact(EndFlow).resolve(EndFlow, "navigated");
     })
   );
 

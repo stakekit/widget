@@ -12,13 +12,12 @@ import { Story, TestHost } from "effect/ui/testing";
 
 import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
+import { EndFlow } from "../../../src/features/transaction-flow/components/end-flow.ts";
 import { RetryExecution } from "../../../src/features/transaction-flow/components/flow-session.ts";
 import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import {
-  FinishFlow,
   YieldFlowMessage,
   YieldFlowNoDeps,
   YieldFlowRoute,
@@ -47,6 +46,13 @@ import {
 const intake = enterFlow();
 const action = previewedAction();
 
+/** Ending Earn's flow on Earn. */
+const endOnEarn = EndFlow.make({
+  to: YieldFlowRoute.Earn(),
+  own: ["EarnReview", "EarnSteps", "EarnComplete"],
+  open: null,
+});
+
 describe("Flow Session", () => {
   it.effect("refuses a second confirmation while a Handoff is held", () =>
     Effect.gen(function* () {
@@ -58,8 +64,8 @@ describe("Flow Session", () => {
       assert.deepStrictEqual(s.model.handoff, {
         _tag: "Waiting",
         id: 0,
-        source: { _tag: "Action", action },
       });
+      assert.deepStrictEqual(s.model.source, { _tag: "Action", action });
       s.resolve(Router.Push, "navigated");
 
       s.send(
@@ -86,7 +92,6 @@ describe("Flow Session", () => {
       assert.deepStrictEqual(s.model.handoff, {
         _tag: "Waiting",
         id: 1,
-        source: { _tag: "Action", action },
       });
       s.resolve(Router.Push, "navigated");
     })
@@ -106,6 +111,7 @@ describe("Flow Session", () => {
       assert.strictEqual(s.model.handoff?._tag, "Running");
 
       s.send(YieldFlowMessage.ChangedRoute({ route: review }));
+      s.resolve(TrackEvent, Component.noop);
       assert.isNull(s.model.handoff);
       assert.deepStrictEqual(s.model.intake, intake);
     })
@@ -125,21 +131,6 @@ describe("Flow Session", () => {
     })
   );
 
-  it.effect("leaves for Earn when mounted on Steps without a Session", () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(YieldFlowNoDeps, {
-        route: YieldFlowRoute.EarnSteps(),
-        owner,
-      });
-
-      s.expectExact(Router.Replace);
-      assert.deepStrictEqual(s.pending[0]?.command.args, {
-        route: YieldFlowRoute.Earn(),
-      });
-      s.resolve(Router.Replace, "navigated");
-    })
-  );
-
   it.effect("leaves for Earn when Review has no intake", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(YieldFlowNoDeps, {
@@ -147,7 +138,7 @@ describe("Flow Session", () => {
         owner,
       });
 
-      s.expectExact(Router.Replace).resolve(Router.Replace, "navigated");
+      s.expectExact(endOnEarn).resolve(EndFlow, "navigated");
     })
   );
 
@@ -163,7 +154,7 @@ describe("Flow Session", () => {
         }),
       });
 
-      s.expectExact(Router.Replace).resolve(Router.Replace, "navigated");
+      s.expectExact(endOnEarn).resolve(EndFlow, "navigated");
     })
   );
 });
@@ -233,51 +224,6 @@ describe("Steps", () => {
     })
   );
 
-  it.effect("cancels back to Review, reporting it once it left", () =>
-    Effect.gen(function* () {
-      const s = yield* onSteps;
-      s.send(
-        YieldFlowMessage.ChangedWorkflow({
-          state: workflowState("signing"),
-          at,
-        })
-      );
-
-      s.send(YieldFlowMessage.PressedExit()).expectExact(Router.Back);
-      s.resolve(Router.Back, "navigated");
-      s.expectExact(TrackEvent).resolve(TrackEvent, Component.noop);
-    })
-  );
-
-  it.effect(
-    "asks before Cancel leaves a guarded Execution, and reports leaving",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* onSteps;
-        s.send(
-          YieldFlowMessage.ChangedWorkflow({
-            state: workflowState("signing"),
-            at,
-          })
-        );
-        s.send(YieldFlowMessage.PressedExit());
-        s.resolve(Router.Back, "blocked");
-        s.send(YieldFlowMessage.RequestedLeave({ attempt: leaving }));
-        assert.deepStrictEqual(s.model.leaving, leaving);
-
-        s.send(YieldFlowMessage.ConfirmedLeave()).expectExact(
-          Router.Retry,
-          TrackEvent
-        );
-        assert.isNull(s.model.handoff);
-        assert.isNull(s.model.leaving);
-        s.resolve(Router.Retry, "navigated").resolve(
-          TrackEvent,
-          Component.noop
-        );
-      })
-  );
-
   it.effect("stays on Steps when the user chooses to", () =>
     Effect.gen(function* () {
       const s = yield* onSteps;
@@ -289,128 +235,15 @@ describe("Steps", () => {
     })
   );
 
-  // Its Ledger resumes a sent conversion; another flow would wrap again.
-  it.effect(
-    "returns to Review, not out of the flow, while only a conversion was sent",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* onSteps;
-        const { transactions, ...execution } = workflowState("signing");
-        s.send(
-          YieldFlowMessage.ChangedWorkflow({
-            state: {
-              ...execution,
-              sent: true,
-              transactions: [
-                {
-                  ...transactions[0]!,
-                  kind: "Direct",
-                  type: "WRAP",
-                  sent: true,
-                },
-              ],
-            },
-          })
-        );
-
-        s.send(YieldFlowMessage.ChangedRoute({ route: review })).expectNone();
-        assert.deepStrictEqual(s.model.intake, intake);
-        assert.isFalse(s.model.finishing);
-      })
-  );
-
-  it.effect(
-    "goes on past Review on Back once the host broadcast its request",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* onSteps;
-        const { transactions, ...execution } = workflowState("signing");
-        s.send(
-          YieldFlowMessage.ChangedWorkflow({
-            state: {
-              ...execution,
-              sent: true,
-              transactions: transactions.map((transaction, index) => ({
-                ...transaction,
-                external: null,
-                sent: index === 0,
-                sentByHost: index === 0,
-              })),
-            },
-          })
-        );
-
-        s.send(YieldFlowMessage.ChangedRoute({ route: review })).expectExact(
-          FinishFlow
-        );
-        assert.isTrue(s.model.finishing);
-        s.resolve(FinishFlow, "navigated");
-      })
-  );
-
-  it.effect("leaves a sent Execution running, out of the flow", () =>
-    Effect.gen(function* () {
-      const s = yield* onSteps;
-      const [first, second] = action.transactions;
-      s.send(
-        YieldFlowMessage.ChangedWorkflow({
-          state: workflowState("signing", {
-            ...action,
-            transactions: [{ ...first!, status: "CONFIRMED" }, second!],
-          }),
-          at,
-        })
-      );
-
-      s.send(YieldFlowMessage.PressedExit()).expectExact(FinishFlow);
-      assert.deepStrictEqual(s.pending[0]?.command.args, {
-        finish: YieldFlowRoute.Earn(),
-        depth: 2,
-      });
-      s.resolve(FinishFlow, "navigated");
-    })
-  );
-
-  it.effect(
-    "finishes where the flow started once the user confirms leaving a sent Execution",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* onSteps;
-        const [first, second] = action.transactions;
-        s.send(
-          YieldFlowMessage.ChangedWorkflow({
-            state: workflowState("signing", {
-              ...action,
-              transactions: [{ ...first!, status: "CONFIRMED" }, second!],
-            }),
-            at,
-          })
-        );
-        s.send(YieldFlowMessage.PressedExit());
-        s.resolve(FinishFlow, "blocked");
-        s.send(YieldFlowMessage.RequestedLeave({ attempt: leaving }));
-
-        // Retrying the stopped move back alone would skip the finish page.
-        s.send(YieldFlowMessage.ConfirmedLeave()).expectExact(FinishFlow);
-        assert.deepStrictEqual(s.pending[0]?.command.args, {
-          finish: YieldFlowRoute.Earn(),
-          depth: 2,
-        });
-        assert.isNull(s.model.handoff);
-        s.resolve(FinishFlow, "navigated");
-      })
-  );
-
   it.effect("leaves for Earn when the Execution could not start", () =>
     Effect.gen(function* () {
       const s = yield* onSteps;
       s.send(YieldFlowMessage.FailedExecution());
       assert.isTrue(s.model.failed);
 
-      s.send(YieldFlowMessage.PressedLeaveUnavailable()).expectExact(
-        Router.Replace
-      );
-      s.resolve(Router.Replace, "navigated");
+      s.send(YieldFlowMessage.PressedLeaveUnavailable())
+        .expectExact(endOnEarn)
+        .resolve(EndFlow, "navigated");
     })
   );
 
@@ -419,69 +252,6 @@ describe("Steps", () => {
       const s = yield* onSteps;
       s.send(YieldFlowMessage.WentSlow({ stepId: "transaction-0" }));
       assert.strictEqual(s.model.slowStep, "transaction-0");
-    })
-  );
-});
-
-describe("Complete", () => {
-  /** On Complete of a finished Execution. */
-  const onComplete = Effect.gen(function* () {
-    const s = yield* onSteps;
-    s.send(
-      YieldFlowMessage.ChangedWorkflow({
-        state: workflowState("completed"),
-        at,
-      })
-    ).resolve(Router.Replace, "navigated");
-    s.send(
-      YieldFlowMessage.ChangedRoute({ route: YieldFlowRoute.EarnComplete() })
-    );
-    return s;
-  });
-
-  it.effect("finishes on the page the flow started from", () =>
-    Effect.gen(function* () {
-      const s = yield* onComplete;
-
-      s.send(YieldFlowMessage.FinishedFlow()).expectExact(FinishFlow);
-      assert.deepStrictEqual(s.pending[0]?.command.args, {
-        finish: YieldFlowRoute.Earn(),
-        depth: 2,
-      });
-      s.resolve(FinishFlow, "navigated");
-    })
-  );
-
-  it.effect("opens the position the flow left", () =>
-    Effect.gen(function* () {
-      const s = yield* onComplete;
-      const balanceId = BalanceDataKey.make("default");
-
-      s.send(YieldFlowMessage.ViewedPosition({ balanceId })).expectExact(
-        Router.Push
-      );
-      assert.deepStrictEqual(s.pending[0]?.command.args, {
-        route: YieldFlowRoute.PositionDetails({
-          params: { integrationId: subject.yieldDto.id, balanceId },
-        }),
-      });
-      s.resolve(Router.Push, "navigated");
-    })
-  );
-
-  it.effect("goes on past Review on Back, never sending again", () =>
-    Effect.gen(function* () {
-      const s = yield* onComplete;
-
-      s.send(YieldFlowMessage.ChangedRoute({ route: review })).expectExact(
-        FinishFlow
-      );
-      assert.deepStrictEqual(s.pending[0]?.command.args, {
-        finish: YieldFlowRoute.Earn(),
-        depth: 1,
-      });
-      assert.isTrue(s.model.finishing);
-      s.resolve(FinishFlow, "navigated");
     })
   );
 });
@@ -590,7 +360,7 @@ describe("Yield flow", () => {
           // Forward into the ended Steps: nothing to run, so Earn.
           history.go(1);
           yield* play.expect(stakeButton).toHaveCount(1);
-          assert.strictEqual(history.entries().at(-1), "/");
+          assert.strictEqual(history.index(), 0);
         })
       )
   );

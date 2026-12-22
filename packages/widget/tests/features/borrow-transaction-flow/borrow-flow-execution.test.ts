@@ -322,24 +322,6 @@ describe("Borrow flow", () => {
   );
 
   it.effect(
-    "cancels an unguarded Execution back to the form, past Review",
-    () =>
-      scenario([cancelled], {}, ({ play }) =>
-        Effect.gen(function* () {
-          yield* fillForm(play);
-          yield* play.click(reviewBorrow);
-          yield* play.click(confirm);
-          yield* play.expect(retry).toHaveCount(1);
-
-          yield* play.click(cancel);
-          yield* play.expect(enterAmounts).toHaveCount(1);
-          yield* play.expect(confirm).toBeAbsent();
-          yield* play.expect(HtmlLocator.role("alertdialog")).toBeAbsent();
-        })
-      )
-  );
-
-  it.effect(
     "leaves a sent transaction after its submission failed, holding its hash",
     () =>
       scenario([], { failFirstSubmit: true }, ({ play, heldHashes }) =>
