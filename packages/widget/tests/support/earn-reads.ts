@@ -309,6 +309,55 @@ const answersTo = (
   };
 };
 
+/** The single queries whose args follow the selection; offers share the catalog's. */
+const followingQueries = {
+  tokenCatalog: "tokenCatalog",
+  tokenOffers: "tokenCatalog",
+  balancePrices: "balancePrices",
+  tokenYields: "tokenYields",
+  previousDirectory: "previousDirectory",
+  reachableYields: "reachableYields",
+  movedTokenYields: "movedTokenYields",
+  preferredValidators: "preferredValidators",
+  directoryValidators: "directoryValidators",
+  requestedValidators: "requestedValidators",
+} as const satisfies Partial<Record<keyof EarnQueryResults, keyof EarnReads>>;
+
+/**
+ * `answers` as Effect UI opens them: a query whose args have changed since it
+ * was answered keeps its last success, waiting, or loads.
+ */
+const openedFor = (
+  current: Omit<Parameters<typeof queries.namedValidators.args>[0], "queries">,
+  answers: Partial<EarnQueryResults>,
+  asked: EarnReads | null
+): Partial<EarnQueryResults> => {
+  const opened: Partial<EarnQueryResults> = { ...answers };
+  const context = { ...current, queries: opened };
+  for (const [name, read] of Object.entries(followingQueries)) {
+    const answer: Result<unknown> | undefined =
+      answers[name as keyof typeof followingQueries];
+    if (!answer) continue;
+    const kept =
+      AsyncResult.isSuccess(answer) && name !== "previousDirectory"
+        ? AsyncResult.success(answer.value, { waiting: true })
+        : loading();
+    Object.defineProperty(opened, name, {
+      enumerable: true,
+      get: () => {
+        const args =
+          read === "balancePrices"
+            ? queries.balancePrices.args(context)?.tokenList
+            : queries[read].args(context);
+        return JSON.stringify(args) === JSON.stringify(asked?.[read])
+          ? answer
+          : kept;
+      },
+    });
+  }
+  return opened;
+};
+
 /** Earn's selection resolved as the page resolves it, step by step. */
 export type EarnResolver = Readonly<{
   configuration: WidgetConfig;
@@ -318,6 +367,8 @@ export type EarnResolver = Readonly<{
    */
   resolve: (api: FakeEarnApi) => Readonly<{
     view: EarnSelectionView;
+    /** Every view on the way to `view`, itself included. */
+    views: ReadonlyArray<EarnSelectionView>;
     reads: EarnReads;
     /** The Dashboard's category tabs beside the page. */
     tabs: ReturnType<typeof resolveEarnCategories>;
@@ -386,11 +437,14 @@ export const earnReads = ({
   // What the page last read: its queries keep their results across a
   // change of intent and a remount, as the instance's cache does.
   let asked: EarnReads | null = null;
-  const resolveWith = (queries: Partial<EarnQueryResults>) => {
-    const current = {
+  const resolveWith = (answers: Partial<EarnQueryResults>) => {
+    const context = {
       reads: { instance, wallet: share, earnEntry: state },
       model: { previous, now: null, validatorSearch: "" },
-      queries,
+    };
+    const current = {
+      ...context,
+      queries: openedFor(context, answers, asked),
     };
     const resolution = {
       view: resolve(current),
@@ -410,14 +464,16 @@ export const earnReads = ({
         : null;
       const answers = (reads: EarnReads | null) =>
         reads === null ? {} : answersTo(api, reads, categories);
+      const views: Array<EarnSelectionView> = [];
       for (let pass = 0; pass < 10; pass++) {
         const entry = state;
         const resolution = resolveWith(answers(asked));
+        views.push(resolution.view);
         const settled =
           entry === state &&
           JSON.stringify(resolution.reads) === JSON.stringify(asked);
         asked = resolution.reads;
-        if (settled) return resolution;
+        if (settled) return { ...resolution, views };
       }
       throw new Error("Earn's reads never settled");
     },
