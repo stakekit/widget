@@ -195,6 +195,7 @@ describe("Yield Review", () => {
           s.emitted(
             ReviewEvents.Confirmed({
               action,
+              previewedAt,
               preparation: null,
               subject: { ...subject, yieldDto: slower, prices },
             })
@@ -520,6 +521,7 @@ describe("confidential vault Review", () => {
           .emitted(
             ReviewEvents.Confirmed({
               action: fresh,
+              previewedAt,
               preparation,
               subject: vaultSubject,
             })
