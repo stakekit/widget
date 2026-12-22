@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 
+import type { WalletRoutingId } from "../../../../domain/wallet/network.ts";
 import { makeScopedSerialOperations } from "../../../../shared/effect/scoped-serial-operations.ts";
 import { TrackingService } from "../../../tracking/tracking-service.ts";
 import { trackEventDetail } from "../../../tracking/types.ts";
@@ -8,6 +9,7 @@ import {
   type WalletCommandIdentity,
   walletCommandIdentity,
 } from "../../wallet-command-identity.ts";
+import { toWagmiChainId } from "../wagmi-seam.ts";
 import { canSwitchNetwork } from "./capabilities.ts";
 import { routeWalletLedgerAccountRequest } from "./router.ts";
 import type { WalletStateRuntime } from "./state.ts";
@@ -16,7 +18,7 @@ type NetworkRequest =
   | { readonly intent: "Host"; readonly chainId: number }
   | {
       readonly intent: "Picker" | "Recovery";
-      readonly chainId: number;
+      readonly chainId: WalletRoutingId;
       readonly expected: WalletCommandIdentity;
     };
 
@@ -29,7 +31,7 @@ export const makeNetworkSelection = Effect.fn("makeNetworkSelection")(
     // request one on another network. Neither owns the header dialog.
     const requestAccount = Effect.fn("requestAccount")(function* (
       expected: WalletCommandIdentity,
-      chainId?: number
+      chainId?: WalletRoutingId
     ) {
       yield* tracking.trackEvent(
         trackEventDetail("Add ledger account clicked")
@@ -111,7 +113,7 @@ export const makeNetworkSelection = Effect.fn("makeNetworkSelection")(
         )
           return false;
         yield* routing.actions.switchChain({
-          chainId: input.chainId,
+          chainId: toWagmiChainId(input.chainId),
           connector: connection.connector,
         });
         if (input.intent === "Host") return true;

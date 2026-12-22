@@ -3,13 +3,14 @@ import { Schema } from "effect";
 import {
   isEvmWalletNetwork,
   WalletNetwork,
+  WalletRoutingId,
 } from "../../domain/wallet/network.ts";
 import type { NormalizedWalletState } from "./wallet-state.ts";
 
 /** The wallet a wallet command was issued for, which it checks before acting. */
 export const WalletCommandIdentity = Schema.Struct({
   address: Schema.NullOr(Schema.String),
-  chainId: Schema.NullOr(Schema.Number),
+  chainId: Schema.NullOr(WalletRoutingId),
   connectorUid: Schema.NullOr(Schema.String),
   network: Schema.NullOr(WalletNetwork),
   status: Schema.Literals([

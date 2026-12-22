@@ -19,8 +19,23 @@ import {
 } from "../../../../src/features/wallet/components/chain-dialog.ts";
 import { WalletKey } from "../../../../src/features/wallet/components/wallet-key.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { toWagmiChainId } from "../../../../src/services/wallet/internal/wagmi-seam.ts";
+import type { Chain } from "../../../../src/services/wallet/wallet-descriptors.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+
+/** A Cosmos network as wagmi holds it: its string chain id in the numeric slot. */
+const cosmosChain = (id: string, name: string): Chain => ({
+  ...mainnet,
+  id: toWagmiChainId(id),
+  name,
+});
+const cosmosHub = cosmosChain("cosmoshub-4", "Cosmos Hub");
+const osmosis = cosmosChain("osmosis-1", "Osmosis");
+
+const onTwoCosmosChains = walletShare(
+  connectedWallet({ chain: cosmosHub, connectorChains: [cosmosHub, osmosis] })
+);
 
 const onTwoChains = walletShare(
   connectedWallet({ connectorChains: [mainnet, avalanche] })
@@ -164,6 +179,61 @@ describe("ChainModal view", () => {
           .toExist();
       })
   );
+});
+
+describe("Choosing a network in the rendered sheet", () => {
+  for (const { family, wallet, connected, other } of [
+    { family: "EVM", wallet: onTwoChains, connected: 1, other: 43114 },
+    {
+      family: "Cosmos",
+      wallet: onTwoCosmosChains,
+      connected: "cosmoshub-4",
+      other: "osmosis-1",
+    },
+  ]) {
+    it.effect(
+      `switches a ${family} wallet to another network and closes on the connected one`,
+      () =>
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(ChainModal, { size: "sm" });
+          s.shared(WidgetInstanceKey, yield* instanceShare())
+            .shared(WalletKey, wallet)
+            .given({
+              open: true,
+              following: true,
+              query: "",
+              selection: {},
+              chain: null,
+              icon: null,
+              guarded: false,
+              held: null,
+            })
+            .click(Locator.testId(`wallet-chain-${other}`))
+            .expectExact(SelectChain.make({ chainId: other }))
+            .resolve(SelectChain, Component.noop)
+            .click(Locator.testId(`wallet-chain-${connected}`))
+            .expectExact(CloseChainDialog)
+            .resolve(CloseChainDialog, Component.noop);
+        })
+    );
+
+    it.effect(`does the same in a ${family} wallet's own picker`, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(WalletChainPicker, {
+          chains: wallet.choices.chains,
+        });
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .shared(WalletKey, wallet)
+          .click(Locator.testId(`wallet-chain-${other}`))
+          .expectExact(
+            SelectChainHere.make({ chainId: other, intent: "Picker" })
+          )
+          .resolve(SelectChainHere, Component.noop)
+          .click(Locator.testId(`wallet-chain-${connected}`))
+          .emitted(WalletChainPickerEvents.Closed());
+      })
+    );
+  }
 });
 
 describe("WalletChainPicker", () => {

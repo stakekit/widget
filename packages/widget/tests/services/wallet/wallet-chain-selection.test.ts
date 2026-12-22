@@ -165,7 +165,7 @@ const onAvalanche = {
   }),
 };
 
-const switchFailure = (chainId: number) =>
+const switchFailure = (chainId: number | string) =>
   new WalletSwitchError({
     cause: "declined",
     operation: "chain",

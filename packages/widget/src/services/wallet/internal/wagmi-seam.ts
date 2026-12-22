@@ -1,13 +1,6 @@
 import type { Address } from "viem";
 
-/** A Cosmos chain id such as `cosmoshub-4`; Cosmos wallets route by it. */
-type CosmosChainReference = string;
-
-/**
- * The id a connection routes by. EVM, Substrate, and the misc chains use
- * numbers; Cosmos chains use their chain reference.
- */
-export type WalletRoutingId = number | CosmosChainReference;
+import type { WalletRoutingId } from "../../../domain/wallet/network.ts";
 
 /** Reads a connector-reported chain id: numeric strings are numbers, anything else is a Cosmos chain reference. */
 export const parseWalletRoutingId = (chainId: string): WalletRoutingId => {

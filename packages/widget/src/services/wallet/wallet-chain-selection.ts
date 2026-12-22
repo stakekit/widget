@@ -12,6 +12,7 @@ import {
 } from "effect";
 
 import { addressIdentity } from "../../domain/identity/identifiers.ts";
+import { WalletRoutingId } from "../../domain/wallet/network.ts";
 import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations.ts";
 import {
   type WalletCommandIdentity,
@@ -28,18 +29,21 @@ import type { NormalizedWalletState } from "./wallet-state.ts";
 
 /** The wallet's chain selection: a switch in flight or the last that failed. */
 export const WalletChainSelectionState = Schema.Struct({
-  pendingChainId: Schema.optional(Schema.Number),
-  failedChainId: Schema.optional(Schema.Number),
+  pendingChainId: Schema.optional(WalletRoutingId),
+  failedChainId: Schema.optional(WalletRoutingId),
 });
 
 type Selection = typeof WalletChainSelectionState.Type;
-type Request = Readonly<{ intent: "Picker" | "Recovery"; chainId: number }>;
+type Request = Readonly<{
+  intent: "Picker" | "Recovery";
+  chainId: WalletRoutingId;
+}>;
 
 /** One selection, from the wallet it was made for to its network. */
 type Attempt = Readonly<{
   opening: WalletModalOpening;
   owner: WalletCommandIdentity;
-  chainId: number;
+  chainId: WalletRoutingId;
   /**
    * A picker's choice of a Ledger network without an account adds one,
    * which can change the address as well as the network.
@@ -197,7 +201,7 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
       ).pipe(Stream.mapEffect(() => currentSelection)),
       /** Only a selection owned by the header opening may close it. */
       select: Effect.fn("WalletChainSelection.select")(function* (
-        chainId: number
+        chainId: WalletRoutingId
       ) {
         const opening = yield* modal.chainOpen.opening;
         yield* selectIn(

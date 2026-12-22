@@ -8,6 +8,7 @@ import {
 } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { WalletRoutingId } from "../../../domain/wallet/network.ts";
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
 import { trackEventDetail } from "../../../services/tracking/types.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
@@ -49,7 +50,7 @@ const confirmPromptDelay = Duration.millis(400);
 
 const ConfirmPromptMessage = UiSchema.TaggedEnum({
   ChangedPending: {},
-  OutlivedDelay: { chainId: Schema.Number },
+  OutlivedDelay: { chainId: WalletRoutingId },
 });
 
 /**
@@ -59,8 +60,10 @@ const ConfirmPromptMessage = UiSchema.TaggedEnum({
  */
 const ConfirmPrompt = Html.component({
   name: "ConfirmPrompt",
-  props: Schema.Struct({ pendingChainId: Schema.UndefinedOr(Schema.Number) }),
-  model: Schema.Struct({ promptedChainId: Schema.UndefinedOr(Schema.Number) }),
+  props: Schema.Struct({ pendingChainId: Schema.UndefinedOr(WalletRoutingId) }),
+  model: Schema.Struct({
+    promptedChainId: Schema.UndefinedOr(WalletRoutingId),
+  }),
   message: ConfirmPromptMessage,
 }).make({
   init: () => ({ promptedChainId: undefined }),
@@ -117,7 +120,7 @@ const chainSheet = <M>(
     footer?: Readonly<{ label: string; onPress: NoInfer<M> }> | undefined;
     onQuery: (query: string) => M;
     onClose: NoInfer<M>;
-    onSelect: (chainId: number) => M;
+    onSelect: (chainId: WalletRoutingId) => M;
     /** Hidden, without closing, while the Leave Confirmation asks over it. */
     suspended?: boolean;
   }>
@@ -205,7 +208,12 @@ const chainSheet = <M>(
         })),
         selectedId:
           currentChainId === null ? undefined : String(currentChainId),
-        onSelect: (id) => options.onSelect(Number(id)),
+        onSelect: (id) => {
+          const chain = options.chains.find((each) => String(each.id) === id);
+          return chain === undefined
+            ? options.onClose
+            : options.onSelect(chain.id);
+        },
         footer:
           options.footer === undefined
             ? undefined
@@ -246,7 +254,7 @@ export class CloseChainDialog extends Command.Service<CloseChainDialog>()(
 export class SelectChain extends Command.Service<SelectChain>()(
   "@stakekit/widget/features/wallet/SelectChain",
   // The chain switch permit decides whether a repeated selection switches.
-  { args: { chainId: Schema.Number }, mode: "concurrent" }
+  { args: { chainId: WalletRoutingId }, mode: "concurrent" }
 ) {
   static readonly layer = this.toLayer(
     Effect.map(
@@ -258,7 +266,7 @@ export class SelectChain extends Command.Service<SelectChain>()(
   );
 }
 
-const selectionOf = (wallet: WalletShare, chainId: number) =>
+const selectionOf = (wallet: WalletShare, chainId: WalletRoutingId) =>
   wallet.choices.chains.some(({ id }) => id === chainId)
     ? SelectChain.make({ chainId })
     : null;
@@ -287,13 +295,13 @@ export const ChainModalMessage = UiSchema.TaggedEnum({
   ChangedSelection: { selection: WalletChainSelectionState },
   ChangedWallet: { chain: Schema.NullOr(ChainSchema) },
   ResolvedIcon: {
-    chainId: Schema.Number,
+    chainId: WalletRoutingId,
     src: Schema.UndefinedOr(Schema.String),
   },
   PressedTrigger: {},
   RequestedClose: {},
   ChangedQuery: { query: Schema.String },
-  ChoseChain: { chainId: Schema.Number },
+  ChoseChain: { chainId: WalletRoutingId },
   PressedDisconnect: {},
   ChangedLeaveGuarded: { guarded: Schema.Boolean },
   ConfirmedLeave: {},
@@ -303,7 +311,7 @@ export const ChainModalMessage = UiSchema.TaggedEnum({
 /** What the network dialog does once the user answers its Leave Confirmation. */
 const HeldChainAction = Schema.Union([
   Schema.TaggedStruct("Disconnect", {}),
-  Schema.TaggedStruct("SelectChain", { chainId: Schema.Number }),
+  Schema.TaggedStruct("SelectChain", { chainId: WalletRoutingId }),
 ]);
 
 /**
@@ -331,7 +339,7 @@ const ChainModalNoDeps = Html.component({
     /** The connected network's icon, once resolved. */
     icon: Schema.NullOr(
       Schema.Struct({
-        chainId: Schema.Number,
+        chainId: WalletRoutingId,
         src: Schema.UndefinedOr(Schema.String),
       })
     ),
@@ -506,7 +514,7 @@ export class SelectChainHere extends Command.Service<SelectChainHere>()(
   "@stakekit/widget/features/wallet/SelectChainHere",
   {
     args: {
-      chainId: Schema.Number,
+      chainId: WalletRoutingId,
       intent: Schema.Literals(["Picker", "Recovery"]),
     },
     mode: "switch",
@@ -525,7 +533,7 @@ export const WalletChainPickerMessage = UiSchema.TaggedEnum({
   ChangedSelection: { selection: WalletChainSelectionState },
   ChangedQuery: { query: Schema.String },
   RequestedClose: {},
-  ChoseChain: { chainId: Schema.Number },
+  ChoseChain: { chainId: WalletRoutingId },
 });
 
 export const WalletChainPickerEvents = UiSchema.TaggedEnum({

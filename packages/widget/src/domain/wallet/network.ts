@@ -22,10 +22,17 @@ type ProtocolChainIdentity =
   | { readonly type: "stellar"; readonly networkPassphrase: string }
   | { readonly type: "unmodelled" };
 
+/**
+ * The id a wallet connection routes by. EVM, Substrate and the misc chains use
+ * numbers; Cosmos chains use their chain reference, such as `cosmoshub-4`.
+ */
+export const WalletRoutingId = Schema.Union([Schema.Number, Schema.String]);
+export type WalletRoutingId = typeof WalletRoutingId.Type;
+
 type WalletNetworkMetadata = Readonly<{
   protocolFamily: WalletProtocolFamily;
   protocolChainIdentity: ProtocolChainIdentity;
-  walletRoutingId: number | string;
+  walletRoutingId: WalletRoutingId;
 }>;
 
 const evm = <const ChainId extends EvmChainIds>(chainId: ChainId) =>
