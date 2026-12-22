@@ -64,7 +64,15 @@ describe("Risk Gate on an isolated market, at the protocol's prices", () => {
   // 1 WETH the oracle lets back 1,000 USDC, with 100 USDC owed.
   const onIsolated = (action: Action, amount: string) =>
     verdictOn(
-      { type: "isolated" },
+      {
+        collateralTokens: [
+          makeBorrowCollateralTokenDto({
+            liquidationThreshold: "0.86",
+            maxLtv: "0.86",
+          }),
+        ],
+        type: "isolated",
+      },
       {
         debtBalances: [
           makeBorrowDebtBalanceDto({ balance: "100", balanceUsd: "100" }),

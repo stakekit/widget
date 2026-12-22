@@ -171,6 +171,7 @@ export const BorrowReviewPage = <M, R = never>(
       failure !== null &&
         Notice(h, {
           tone: "danger",
+          role: "alert",
           title: t(`borrow.execution_page.error_titles.${summary.action}`),
           body:
             failure._tag === "Rejected"

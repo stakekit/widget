@@ -43,6 +43,7 @@ import { RichErrorService } from "../../../src/services/errors/rich-error-servic
 import { GeoBlockService } from "../../../src/services/geoblocking.ts";
 import {
   HostWindow,
+  WidgetHistory,
   widgetRouterLayer,
 } from "../../../src/services/navigation/router.ts";
 import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
@@ -392,10 +393,14 @@ export const scenario = <A, E, R>(
     const router =
       options.hostWindow === undefined
         ? testRouterLayer({ routes: BorrowFlowRoute, history })
-        : widgetRouterLayer({ routes: BorrowFlowRoute, url: "/borrow" }).pipe(
-            Layer.provide(
-              Layer.succeed(HostWindow, options.hostWindow as Window)
-            )
+        : widgetRouterLayer({
+            routes: BorrowFlowRoute,
+            urlOf: (url) => url,
+          }).pipe(
+            Layer.provide([
+              Layer.succeed(HostWindow, options.hostWindow as Window),
+              WidgetHistory.layer("/borrow"),
+            ])
           );
     const services = Layer.mergeAll(
       router,

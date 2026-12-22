@@ -690,6 +690,30 @@ describe("Borrow action preparation", () => {
     expect(result.projection.remainingDebt.toString(10)).toBe("300");
   });
 
+  it("reviews a repayment above the debt at the debt it clears", () => {
+    const result = prepareBorrowAction({
+      _tag: "RepayDraft",
+      address,
+      amount: new BigNumber(500),
+      context: { action: repayAction, debtBalance, position, type: "repay" },
+      repayAll: false,
+      tokenBalances: null,
+    });
+
+    expect(result).toMatchObject({
+      _tag: "Ready",
+      review: {
+        command: { args: { amount: "500" } },
+        summary: {
+          amountUsd: "400",
+          borrowAmount: "400",
+          debtBalance: { before: "400", after: "0" },
+        },
+      },
+      warnings: ["AmountExceedsPositionBalance"],
+    });
+  });
+
   it("keeps a pooled repayment Debt transition market-local", () => {
     const daiTokenAddress = Schema.decodeSync(TokenAddress)(
       "0x6B175474E89094C44Da98b954EedeAC495271d0F"

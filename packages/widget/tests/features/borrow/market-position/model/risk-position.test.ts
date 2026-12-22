@@ -14,6 +14,7 @@ import { getBorrowPositionDetailsModel } from "../../../../../src/features/borro
 import {
   type BorrowMarketDto,
   borrowWalletAddress,
+  makeBorrowCollateralTokenDto,
   makeBorrowIntegration,
   makeBorrowMarket,
   wethTokenAddress,
@@ -490,6 +491,12 @@ describe("BorrowPositions", () => {
 
   describe("isolated market valuation", () => {
     const usdcMarket = makeMarket({
+      collateralTokens: [
+        makeBorrowCollateralTokenDto({
+          liquidationThreshold: "0.86",
+          maxLtv: "0.86",
+        }),
+      ],
       id: "morpho-blue-ethereum-weth-usdc",
       integrationId: "morpho-blue-borrow",
       loanTokenAddress: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",

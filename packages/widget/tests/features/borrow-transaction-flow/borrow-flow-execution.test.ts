@@ -70,7 +70,7 @@ describe("Borrow flow", () => {
                   name: "Preparing your transactions",
                 })
               )
-              .toBeDisabled();
+              .toHaveAttribute("aria-disabled", "true");
             yield* play
               .expect(
                 HtmlLocator.role("heading", { name: "Estimated position" })
@@ -331,8 +331,11 @@ describe("Borrow flow", () => {
           yield* play.click(confirm);
           yield* play
             .expect(
-              Locator.text(
-                "We don't know yet whether the transaction went through. Try again to check."
+              Locator.inside(
+                steps,
+                Locator.text(
+                  "We don't know yet whether the transaction went through. Try again to check."
+                )
               )
             )
             .toHaveCount(1);

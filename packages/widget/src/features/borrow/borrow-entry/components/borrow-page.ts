@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -156,9 +156,9 @@ const entryView = (
   queries: Results
 ): BorrowEntryView => {
   const form = borrowFormOf(reads.entry.form, owner);
-  const tokenBalances = AsyncResult.isSuccess(queries.tokenBalances)
-    ? queries.tokenBalances.value
-    : null;
+  const tokenBalances = Option.getOrNull(
+    AsyncResult.value(queries.tokenBalances)
+  );
   return {
     ...resolveBorrowEntryView({
       integrationsResult: AsyncResult.map(
@@ -362,6 +362,10 @@ export const BorrowEntryPageNoDeps = Html.component({
       case "ChangedSheetQuery":
         return $.evolve({ query: message.query });
       case "ChoseMarket":
+        // Confirming the market shown keeps what was typed for it.
+        if (view()?.selectedMarketId === message.marketId) {
+          return $.evolve({ sheet: null, query: "" });
+        }
         return changeForm({ type: "market/select", marketId: message.marketId })
           .evolve({ sheet: null, query: "" })
           .run(
@@ -373,7 +377,11 @@ export const BorrowEntryPageNoDeps = Html.component({
           (option) =>
             decodeTokenId(option.collateralToken.token) === message.tokenId
         )?.collateralToken;
-        if (current === null || collateralToken === undefined) {
+        if (
+          current === null ||
+          collateralToken === undefined ||
+          current.selectedCollateralTokenId === message.tokenId
+        ) {
           return $.evolve({ sheet: null, query: "" });
         }
         return changeForm({

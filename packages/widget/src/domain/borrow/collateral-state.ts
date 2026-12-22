@@ -133,6 +133,7 @@ export const holdingsMakeTotal = (
  * Whether the account's limits are what its collateral's own limits add up
  * to, so a change to one collateral moves them by exactly its share. They
  * are not in e-mode, or when the API leaves a held collateral undescribed.
+ * Without collateral the API sends no limits, so e-mode wouldn't show.
  */
 export const limitsMatchHoldings = ({
   collateralUsd,
@@ -156,7 +157,7 @@ export const limitsMatchHoldings = ({
     return false;
   }
   const totalUsd = sumExact(known.map(({ valueUsd }) => valueUsd));
-  if (totalUsd.isZero()) return true;
+  if (totalUsd.isZero()) return false;
 
   const matches = (
     limit: BigNumber,

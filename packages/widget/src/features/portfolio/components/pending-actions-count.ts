@@ -4,6 +4,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { toPositionsData } from "../../../domain/portfolio/positions.ts";
+import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import {
   borrowPositionsOf,
   borrowPositionsQueries,
@@ -14,20 +15,25 @@ import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { pendingActionsCount } from "../model/positions-list.ts";
 import { toPositionItems } from "../model/positions.ts";
-import { portfolioBorrowOwner, positionsQueries } from "./positions-source.ts";
+import {
+  portfolioBorrowOwner,
+  positionsQueries,
+  walletScope,
+} from "./positions-source.ts";
 
 const PendingActionsCountMessage = UiSchema.TaggedEnum({ Changed: {} });
 
 export const PendingActionsCountEvents = UiSchema.TaggedEnum({
-  Counted: { count: Schema.Number },
+  Counted: { scope: WalletScopeKeySchema, count: Schema.Number },
 });
 
 /**
  * Counts the positions that ask for the user's attention, for the Manage
  * tab: Earn positions with an action or rewards to claim, and borrow
  * positions in the caution or danger risk band. It shows nothing; it tells
- * its parent the count (`Counted`) whenever a source changed, also as it
- * mounts over cached results, so a parent that outlives it keeps it true.
+ * its parent the count and whose positions it counted (`Counted`) whenever a
+ * source changed, also as it mounts over cached results. A wallet leaving
+ * changes no source, so a parent shows the count for that wallet only.
  */
 export const PendingActionsCount = Html.component({
   name: "PendingActionsCount",
@@ -48,6 +54,8 @@ export const PendingActionsCount = Html.component({
   init: () => null,
   update: {
     Changed: ($) => {
+      const scope = walletScope($.reads.wallet);
+      if (scope === null) return $.model;
       const earn = toPositionItems(
         toPositionsData(heldEarnPositions($.queries.positions)),
         $.reads.instance.configuration.hostProfile.earnPresentation.zerion
@@ -58,6 +66,7 @@ export const PendingActionsCount = Html.component({
       );
       return $.emit(
         PendingActionsCountEvents.Counted({
+          scope,
           count: pendingActionsCount(earn, borrow),
         })
       );

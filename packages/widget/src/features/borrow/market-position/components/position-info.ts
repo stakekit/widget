@@ -66,7 +66,7 @@ export const borrowPositionHeader = <M>(
     token: tokenLogo(configuration, model.headerToken),
     provider: {
       name: model.providerName,
-      label: t("positions.via", { providerName: model.providerName, count: 1 }),
+      label: t("positions.via", { providerName: model.providerName }),
       ...(providerLogo ? { src: providerLogo } : {}),
     },
     details: [model.networkName],
