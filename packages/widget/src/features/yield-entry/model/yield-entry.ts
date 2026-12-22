@@ -727,13 +727,14 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     availableAmount,
     constraints
   );
-  const amountEntered = forceMax || input.validateAmount;
+  // The whole balance is no amount to show until it is known.
+  const amountUnknown = forceMax && availableAmount === null;
   const validation = getYieldEntryValidation({
     amountValidation,
     selectedYield,
     submitted: input.submitted,
     tronResource: input.tronResource,
-    validateAmount: connected && amountEntered,
+    validateAmount: connected && (forceMax || input.validateAmount),
   });
   const balanceWarning = getYieldEntryBalanceWarning({
     availableAmount,
@@ -817,7 +818,8 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
   })();
   return {
     amount,
-    amountEntered,
+    amountEntered: !amountUnknown && (forceMax || input.validateAmount),
+    amountUnknown,
     balance,
     balanceWarning,
     constraints,
@@ -861,6 +863,7 @@ const formOf = <T extends Token | null>(
   } = input;
   const {
     amount,
+    amountUnknown,
     balance,
     balanceWarning,
     constraints,
@@ -886,13 +889,16 @@ const formOf = <T extends Token | null>(
     selectedYield && (hiddenTokenBalance || revealedTokenBalance)
       ? getConfidentialChainId(selectedYield)
       : null;
+  const amountValue = (() => {
+    if (amountUnknown) return "";
+    return constraints.forceMax || input.amount === null
+      ? amount.toFixed()
+      : input.amount;
+  })();
   return {
     ...summary,
     amount,
-    amountValue:
-      constraints.forceMax || input.amount === null
-        ? amount.toFixed()
-        : input.amount,
+    amountValue,
     amountEntered: resolved.amountEntered,
     appLoading: readiness === "Loading",
     availableAmount,
@@ -936,7 +942,7 @@ const formOf = <T extends Token | null>(
     }),
     pricesStatus: quote?._tag ?? "Loading",
     priceUsd:
-      prices && priceToken && selectedYield
+      prices && priceToken && selectedYield && !amountUnknown
         ? getTokenPriceInUSD({
             amount,
             prices,

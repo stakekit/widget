@@ -97,6 +97,32 @@ const yieldWithEnterLimits = ({
   });
 };
 
+describe("a yield that takes the whole balance", () => {
+  const formFor = (availableAmount: BigNumber | null) =>
+    projectYieldEntry({
+      ...entryInput({
+        amount: "",
+        availableAmount,
+        yieldDto: yieldWithEnterLimits({ maximum: "-1", minimum: "-1" }),
+      }),
+      queries: { entryPrices: AsyncResult.success(ethPrices) },
+    }).form;
+
+  it("stands for the balance and its value", () => {
+    const form = formFor(new BigNumber(2));
+    expect(form.amountValue).toBe("2");
+    expect(form.priceUsd?.toFixed()).toBe("4000");
+    expect(form.amountEntered).toBe(true);
+  });
+
+  it("states no amount or value while the balance is unknown", () => {
+    const form = formFor(null);
+    expect(form.amountValue).toBe("");
+    expect(form.priceUsd).toBeNull();
+    expect(form.amountEntered).toBe(false);
+  });
+});
+
 describe("network fee estimate", () => {
   const feeFor = (
     result: AsyncResult.AsyncResult<ActionSimulation, ApiInputReadError>,
