@@ -30,6 +30,7 @@ import {
   updateCurrentTransactionWorkflowTransaction,
 } from "./model.ts";
 import { makePrepareAction } from "./preparation.ts";
+import { makeReconcileSubmission } from "./reconciliation.ts";
 import { makeSignCurrent, withSignedTransaction } from "./signing.ts";
 import {
   findTransaction,
@@ -55,6 +56,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
   const { finalizeUnwrap, prepareAction } = yield* makePrepareAction;
   const { joinWalletRequest, prepareAndSign } =
     yield* makeSignCurrent(requests);
+  const reconcileSubmission = yield* makeReconcileSubmission;
   const submitCurrent = yield* makeSubmitCurrent;
 
   return ({
@@ -89,7 +91,8 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           readonly _tag:
             | "AdvanceFailed"
             | "ConfirmationFailed"
-            | "ExternalEnded";
+            | "ExternalEnded"
+            | "SubmissionFailed";
         }
       >
     ) =>
@@ -259,6 +262,18 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         onSuccess: continueFrom,
       });
 
+    const reconcile = (
+      context: TransactionWorkflowContext,
+      refused: boolean
+    ): Effect.Effect<void> =>
+      runStage({
+        active: { _tag: "Submitting", context },
+        operation: reconcileSubmission({ context, refused }),
+        onFailure: (error) =>
+          settleFailed({ _tag: "SubmissionFailed", context, error }),
+        onSuccess: continueFrom,
+      });
+
     /**
      * Awaits the host's answer to the registered External Request: its hash
      * is confirmed like any other; a request it ended ends the action.
@@ -384,6 +399,8 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           return sign(context);
         case "Submit":
           return submit(context);
+        case "Reconcile":
+          return reconcile(context, stage.refused);
         case "AwaitExternal":
           return awaitExternal(context);
         case "Confirm":

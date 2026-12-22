@@ -861,7 +861,13 @@ describe("confidential transaction workflow", () => {
         makeInput({ conversion: [wrap], ledger })
       );
 
-      yield* awaitState(workflow, (state) => state._tag === "SubmissionFailed");
+      const refused = yield* awaitState(
+        workflow,
+        (state) => state._tag === "SubmissionFailed"
+      );
+      expect(projectTransactionExecution(refused).failure).toEqual({
+        _tag: "NotSent",
+      });
       const afterRefusal = yield* Ref.get(ledger);
       yield* workflow.dispatch({ _tag: "Retry" });
       yield* awaitState(workflow, (state) => state._tag === "Completed");
@@ -959,10 +965,14 @@ describe("confidential transaction workflow", () => {
           makeInput({ conversion: [wrap], ledger })
         );
 
-        yield* awaitState(
+        const failed = yield* awaitState(
           workflow,
           (state) => state._tag === "SubmissionFailed"
         );
+        expect(projectTransactionExecution(failed)).toMatchObject({
+          failure: { _tag: "OutcomeUnknown" },
+          sent: true,
+        });
         const held = yield* Ref.get(ledger);
         yield* workflow.dispatch({ _tag: "Retry" });
         yield* awaitState(workflow, (state) => state._tag === "Completed");

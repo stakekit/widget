@@ -364,13 +364,28 @@ export const getTransactionSignCustomMessage = (
   return null;
 };
 
+/**
+ * What is known of a submission that failed. `NotSent`: nothing reached the
+ * network. `Unknown`: it may have, such as when the response was lost or the
+ * wallet broadcast it before the API recorded it. `Ended`: the API ended the
+ * transaction, so nothing can be submitted for it again. `NotRegistered`:
+ * Yield did not acknowledge an External Request the host accepted.
+ */
+export type TransactionSubmissionOutcome =
+  | "Ended"
+  | "NotRegistered"
+  | "NotSent"
+  | "Unknown";
+
 export class TransactionSubmissionError extends Data.TaggedError(
   "TransactionSubmissionError"
 )<
   WorkflowErrorFields & {
-    readonly broadcasted: boolean;
-    /** Yield did not acknowledge an External Request the host accepted. */
-    readonly external: boolean;
+    readonly outcome: TransactionSubmissionOutcome;
+    /** Why the API ended the transaction, when it says. */
+    readonly reason: string | null;
+    /** The API refused the signed payload itself: only a new one can pass. */
+    readonly refused: boolean;
   }
 > {}
 

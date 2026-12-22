@@ -733,6 +733,11 @@ export type TransactionWorkflowStage =
   | { readonly _tag: "Prepare" }
   | { readonly _tag: "Sign" }
   | { readonly _tag: "Submit" }
+  /**
+   * A retried submission first asks the API what became of the one that
+   * failed, whose payload the API may have `refused`.
+   */
+  | { readonly _tag: "Reconcile"; readonly refused: boolean }
   /** The host broadcasts or ends the registered External Request. */
   | { readonly _tag: "AwaitExternal" }
   | { readonly _tag: "Confirm" }
@@ -787,13 +792,18 @@ export const getNextTransactionWorkflowStage = (
         state.error.reason._tag !== "NextStepExpired"
         ? { _tag: "Sign" }
         : null;
-    case "SubmissionFailed":
-      if (!retry) return null;
+    case "SubmissionFailed": {
+      if (!retry || state.error.outcome === "Ended") return null;
+      const current = getCurrentTransactionWorkflowTransaction(state.context);
       // Nothing is left to submit once the node refused what was signed.
-      return getCurrentTransactionWorkflowTransaction(state.context)?.state
-        ._tag === "Unsigned"
-        ? { _tag: "Sign" }
-        : { _tag: "Submit" };
+      if (current?.state._tag === "Unsigned") return { _tag: "Sign" };
+      // The node knows a Direct transaction by its hash, and Yield an External
+      // Request by its ID, so either is simply sent again.
+      return current?.source._tag === "Direct" ||
+        current?.state._tag === "HostHeld"
+        ? { _tag: "Submit" }
+        : { _tag: "Reconcile", refused: state.error.refused };
+    }
     case "ConfirmationFailed": {
       if (!retry) return null;
       // A reverted or dropped Direct transaction left no hash to wait on.

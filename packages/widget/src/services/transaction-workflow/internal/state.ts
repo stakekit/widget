@@ -250,9 +250,11 @@ export const isTransactionWorkflowLeaveGuarded = (
     case "AwaitingExternal":
     case "ExternalEnded":
       return false;
+    // The API ended the transaction: nothing is left to wait for.
+    case "SubmissionFailed":
+      return state.error.outcome !== "Ended";
     case "Signing":
     case "Submitting":
-    case "SubmissionFailed":
     case "Confirming":
     case "ConfirmationFailed":
     case "Advancing":

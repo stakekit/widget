@@ -342,11 +342,12 @@ describe("transaction workflow model", () => {
           context: signed,
           error: new TransactionSubmissionError({
             ...common,
-            broadcasted: false,
-            external: false,
+            outcome: "Unknown",
+            reason: null,
+            refused: false,
           }),
         } as const,
-        stage: { _tag: "Submit" },
+        stage: { _tag: "Reconcile", refused: false },
       },
       {
         state: {
@@ -495,8 +496,9 @@ describe("transaction workflow model", () => {
           context,
           error: new TransactionSubmissionError({
             ...common,
-            broadcasted: false,
-            external: false,
+            outcome: "Unknown",
+            reason: null,
+            refused: false,
           }),
         },
         phases("done", "failed", "idle"),

@@ -46,6 +46,7 @@ import {
   TransactionPrepareError,
   type TransactionSignFailureReason,
   TransactionSubmissionError,
+  type TransactionSubmissionOutcome,
   type TransactionWorkflowInput,
   type YieldTransactionWorkflowInput,
 } from "../../src/services/transaction-workflow/transaction-workflow-model.ts";
@@ -298,12 +299,16 @@ export const executionFailures = {
         reason,
       })
     ),
-  submission: () =>
+  submission: (
+    outcome: TransactionSubmissionOutcome,
+    reason: string | null = null
+  ) =>
     projectTransactionFailure(
       new TransactionSubmissionError({
         ...failureFields,
-        broadcasted: false,
-        external: false,
+        outcome,
+        reason,
+        refused: false,
       })
     ),
   advance: () =>

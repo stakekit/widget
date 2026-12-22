@@ -55,8 +55,10 @@ type BorrowOperationsService = {
   readonly executeAction: (
     command: BorrowActionCommand
   ) => Effect.Effect<BorrowAction, BorrowOperationFailure>;
+  /** A `background` read never presents its failure as a Rich Error. */
   readonly getAction: (
-    actionId: BorrowActionId
+    actionId: BorrowActionId,
+    options?: { readonly background: boolean }
   ) => Effect.Effect<BorrowAction | null, BorrowOperationFailure>;
   readonly stepAction: (
     actionId: BorrowActionId

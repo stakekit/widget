@@ -80,6 +80,12 @@ export const describeTransactionFailure = (
     PreparationFailed: () => plain(t("steps.failure.prepare_failed")),
     PreparationRejected: () => plain(t("steps.prepare_rejected")),
     NotSent: () => plain(t("steps.failure.not_sent")),
+    OutcomeUnknown: () => plain(t("steps.failure.outcome_unknown")),
+    SubmissionEnded: ({ reason }) => ({
+      cancelled: false,
+      detail: reason,
+      message: t("steps.failure.submission_ended"),
+    }),
     NotRegistered: () => plain(t("steps.failure.external_not_registered")),
     // The host's outcome, not the chain's: nothing reached the network.
     ExternalRequestEnded: ({ outcome }) =>
