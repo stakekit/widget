@@ -138,6 +138,11 @@ const reset = makeErc20Approval({
   type: "RESET_APPROVAL",
 });
 
+/** The receipt of a transaction mined with the hash it was sent with. */
+const minedAs = (hash: `0x${string}`) => ({ _tag: "Confirmed", hash }) as const;
+const confirmOutcome = ({ hash }: { readonly hash: `0x${string}` }) =>
+  Effect.succeed(minedAs(hash));
+
 const makeInput = ({
   conversion = [],
   ledger = makeDirectTransactionLedger(),
@@ -432,7 +437,7 @@ describe("confidential transaction workflow", () => {
             evmRpc: {
               awaitOutcome: ({ hash }) =>
                 Effect.sync(() => awaited.push(hash)).pipe(
-                  Effect.as("Confirmed" as const)
+                  Effect.as(minedAs(hash))
                 ),
               broadcast: ({ hash }) =>
                 Effect.sync(() => {
@@ -475,11 +480,11 @@ describe("confidential transaction workflow", () => {
           capabilities({
             evmRpc: {
               // The first workflow ends while it waits for the receipt.
-              awaitOutcome: () =>
+              awaitOutcome: ({ hash }) =>
                 Deferred.isDone(waiting).pipe(
                   Effect.flatMap((resumed) =>
                     resumed
-                      ? Effect.succeed("Confirmed" as const)
+                      ? Effect.succeed(minedAs(hash))
                       : Deferred.succeed(waiting, undefined).pipe(
                           Effect.andThen(Effect.never)
                         )
@@ -570,9 +575,9 @@ describe("confidential transaction workflow", () => {
         const workflow = yield* startWorkflow(
           capabilities({
             evmRpc: {
-              awaitOutcome: () =>
+              awaitOutcome: ({ hash }) =>
                 Effect.succeed(
-                  ++receipts === 1 ? receiptOutcome : ("Confirmed" as const)
+                  ++receipts === 1 ? { _tag: receiptOutcome } : minedAs(hash)
                 ),
               broadcast: () => Effect.void,
               prepare: () => Effect.succeed("unsigned-wrap"),
@@ -618,7 +623,7 @@ describe("confidential transaction workflow", () => {
         const workflow = yield* startWorkflow(
           capabilities({
             evmRpc: {
-              awaitOutcome: () =>
+              awaitOutcome: ({ hash }) =>
                 ++receipts === 1
                   ? Effect.fail(
                       new EvmRpcError({
@@ -626,7 +631,7 @@ describe("confidential transaction workflow", () => {
                         operation: "wait-receipt",
                       })
                     )
-                  : Effect.succeed("Confirmed" as const),
+                  : Effect.succeed(minedAs(hash)),
               broadcast: () => Effect.void,
               prepare: () => Effect.succeed("unsigned-wrap"),
             },
@@ -665,7 +670,7 @@ describe("confidential transaction workflow", () => {
             evmRpc: {
               awaitOutcome: ({ hash }) =>
                 Effect.sync(() => awaited.push(hash)).pipe(
-                  Effect.as("Confirmed" as const)
+                  Effect.as(minedAs(hash))
                 ),
               broadcast: () => Effect.die("rebroadcast a wallet broadcast"),
               prepare: () => Effect.succeed("unsigned-wrap"),
@@ -751,7 +756,7 @@ describe("confidential transaction workflow", () => {
       const kit = yield* makeTransactionWorkflowTestKit(
         capabilities({
           evmRpc: {
-            awaitOutcome: () => Effect.succeed("Confirmed" as const),
+            awaitOutcome: confirmOutcome,
             prepare: () => Effect.succeed("unsigned-wrap"),
           },
           signTransaction: ({ txMeta }) =>
@@ -838,6 +843,43 @@ describe("confidential transaction workflow", () => {
     );
   });
 
+  it.effect(
+    "records and links a wrap sped up in the wallet by its final hash",
+    () =>
+      Effect.gen(function* () {
+        const final = `0x${"cd".repeat(32)}` as const;
+        const ledger = makeDirectTransactionLedger();
+        const workflow = yield* startWorkflow(
+          capabilities({
+            evmRpc: {
+              awaitOutcome: () =>
+                Effect.succeed({ _tag: "Confirmed", hash: final }),
+              broadcast: () => Effect.void,
+              explorerUrl: ({ hash }) => `https://explorer.test/${hash}`,
+              prepare: () => Effect.succeed("unsigned-wrap"),
+            },
+          }),
+          makeInput({ conversion: [wrap], ledger })
+        );
+        const completed = yield* awaitState(
+          workflow,
+          (state) => state._tag === "Completed"
+        );
+
+        expect((yield* Ref.get(ledger)).get(wrap.id)).toEqual({
+          _tag: "Confirmed",
+          hash: final,
+          transaction: wrap,
+        });
+        expect(
+          projectTransactionExecution(completed).transactions[0]
+        ).toMatchObject({
+          explorerUrl: `https://explorer.test/${final}`,
+          hash: final,
+        });
+      }).pipe(Effect.scoped)
+  );
+
   it.effect("signs a wrap the node refused again on Retry", () =>
     Effect.gen(function* () {
       const signed: Array<string> = [];
@@ -846,7 +888,7 @@ describe("confidential transaction workflow", () => {
       const workflow = yield* startWorkflow(
         capabilities({
           evmRpc: {
-            awaitOutcome: () => Effect.succeed("Confirmed" as const),
+            awaitOutcome: confirmOutcome,
             broadcast: () =>
               ++broadcasts === 1
                 ? Effect.fail(new EvmBroadcastRejectedError({ cause: null }))
@@ -887,7 +929,7 @@ describe("confidential transaction workflow", () => {
         const workflow = yield* startWorkflow(
           capabilities({
             evmRpc: {
-              awaitOutcome: () => Effect.succeed("Confirmed" as const),
+              awaitOutcome: confirmOutcome,
               broadcast: ({ signedTx }) =>
                 Effect.suspend(() => {
                   if (broadcast.push(signedTx) > 1) return Effect.void;
@@ -943,7 +985,7 @@ describe("confidential transaction workflow", () => {
         const workflow = yield* startWorkflow(
           capabilities({
             evmRpc: {
-              awaitOutcome: () => Effect.succeed("Confirmed" as const),
+              awaitOutcome: confirmOutcome,
               broadcast: ({ signedTx }) =>
                 Effect.suspend(() =>
                   broadcast.push(signedTx) === 1
@@ -989,7 +1031,7 @@ describe("confidential transaction workflow", () => {
       const workflow = yield* startWorkflow(
         capabilities({
           evmRpc: {
-            awaitOutcome: () => Effect.succeed("Confirmed" as const),
+            awaitOutcome: confirmOutcome,
             broadcast: () => Effect.void,
             prepare: () => Effect.succeed("unsigned-wrap"),
           },
@@ -1030,7 +1072,7 @@ describe("confidential transaction workflow", () => {
         const workflow = yield* startWorkflow(
           capabilities({
             evmRpc: {
-              awaitOutcome: () => Effect.succeed("Confirmed" as const),
+              awaitOutcome: confirmOutcome,
               broadcast: () => Effect.void,
               prepare: () => Effect.succeed("unsigned-wrap"),
             },
@@ -1073,7 +1115,7 @@ describe("confidential transaction workflow", () => {
       const workflow = yield* startWorkflow(
         capabilities({
           evmRpc: {
-            awaitOutcome: () => Effect.succeed("Confirmed" as const),
+            awaitOutcome: confirmOutcome,
             broadcast: () => Effect.void,
             prepare: () => Effect.succeed("unsigned-direct"),
             readAllowance: () => Effect.sync(() => allowance),
@@ -1183,7 +1225,7 @@ describe("confidential transaction workflow", () => {
                 Effect.sync(() => {
                   awaited.push(hash);
                   if (hash === "0x01") allowance = 0n;
-                  return "Confirmed" as const;
+                  return minedAs(hash);
                 }),
               broadcast: () => Effect.void,
               prepare: () => Effect.succeed("unsigned-direct"),
@@ -1249,7 +1291,7 @@ describe("confidential transaction workflow", () => {
         const workflow = yield* startWorkflow(
           capabilities({
             evmRpc: {
-              awaitOutcome: () => Effect.succeed("Confirmed" as const),
+              awaitOutcome: confirmOutcome,
               broadcast: () => Effect.void,
               prepare: () => Effect.succeed("unsigned-direct"),
               readAllowance: () =>

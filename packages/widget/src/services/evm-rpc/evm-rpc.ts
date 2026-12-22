@@ -6,6 +6,7 @@ import {
   type Hex,
   isAddress,
   numberToHex,
+  type ReplacementReason,
   RpcError,
   RpcRequestError,
   TransactionNotFoundError,
@@ -38,8 +39,16 @@ export class EvmBroadcastRejectedError extends Data.TaggedError(
   readonly cause: unknown;
 }> {}
 
-/** How a broadcast transaction ended; a dropped one was never mined. */
-type EvmTransactionOutcome = "Confirmed" | "Dropped" | "Reverted";
+/**
+ * How a broadcast transaction ended. A confirmed one gives the hash it was
+ * mined with, another than it was sent with if the user sped it up. A dropped
+ * one was never mined: the network lost it, or the user cancelled it or sent
+ * another transaction in its place.
+ */
+type EvmTransactionOutcome =
+  | { readonly _tag: "Confirmed"; readonly hash: Hex }
+  | { readonly _tag: "Dropped" }
+  | { readonly _tag: "Reverted" };
 
 /** A page on `chain`'s default block explorer; `null` when it names none. */
 const explorerPageUrl = (
@@ -150,15 +159,26 @@ export class EvmRpc extends Context.Service<EvmRpc, EvmRpcApi>()(
         awaitOutcome: ({ chainId, hash }) =>
           Effect.gen(function* () {
             const client = yield* clientFor(chainId);
+            // A replaced transaction resolves with its replacement's receipt;
+            // only a repriced one still does what was sent.
+            let replaced: ReplacementReason | null = null;
             return yield* tryRpc("wait-receipt", () =>
               waitForTransactionReceipt(client, {
                 hash,
+                onReplaced: ({ reason }) => {
+                  replaced = reason;
+                },
                 timeout: Duration.toMillis(receiptTimeout),
               })
             ).pipe(
-              Effect.map(({ status }): EvmTransactionOutcome =>
-                status === "success" ? "Confirmed" : "Reverted"
-              ),
+              Effect.map((receipt): EvmTransactionOutcome => {
+                if (replaced !== null && replaced !== "repriced") {
+                  return { _tag: "Dropped" };
+                }
+                return receipt.status === "success"
+                  ? { _tag: "Confirmed", hash: receipt.transactionHash }
+                  : { _tag: "Reverted" };
+              }),
               // Past the timeout, a hash the node no longer knows was dropped.
               Effect.catchIf(
                 (error) =>
@@ -170,7 +190,7 @@ export class EvmRpc extends Context.Service<EvmRpc, EvmRpcApi>()(
                     Effect.matchEffect({
                       onFailure: (probe) =>
                         probe.cause instanceof TransactionNotFoundError
-                          ? Effect.succeed("Dropped" as const)
+                          ? Effect.succeed({ _tag: "Dropped" } as const)
                           : Effect.fail(error),
                       onSuccess: () => Effect.fail(error),
                     })

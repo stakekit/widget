@@ -6,6 +6,7 @@ import {
   type Action as BorrowAction,
   isUnsuccessfulBorrowActionStatus,
 } from "../../../domain/borrow/action.ts";
+import { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import {
   type BorrowOperationFailure,
   BorrowOperations,
@@ -121,7 +122,7 @@ export const makeConfirmCurrent = Effect.gen(function* () {
           )
         );
 
-      if (outcome !== "Confirmed") {
+      if (outcome._tag !== "Confirmed") {
         // Nothing was spent, so Retry signs it again.
         yield* recordDirectTransaction(ledger, direct, null);
         yield* Ref.update(latestContextRef, (latest) =>
@@ -130,19 +131,32 @@ export const makeConfirmCurrent = Effect.gen(function* () {
             update: ({ source }) => ({ source, state: { _tag: "Unsigned" } }),
           })
         );
-        return yield* outcome === "Reverted"
+        return yield* outcome._tag === "Reverted"
           ? failed("The transaction reverted.", null)
           : makeError("Dropped", "The transaction was dropped.", {});
       }
 
+      // Sped up in the wallet, it was mined with another hash.
+      const finalHash = TransactionHash.make(outcome.hash);
       yield* recordDirectTransaction(ledger, direct, {
         _tag: "Confirmed",
-        hash,
+        hash: finalHash,
       });
       return {
         context: confirmCurrentTransactionWorkflowTransaction({
-          context,
-          explorerUrl: evmRpc.explorerUrl({ chainId, hash }),
+          context: updateCurrentTransactionWorkflowTransaction({
+            context,
+            update: ({ source }) => ({
+              source,
+              state: {
+                _tag: "Broadcast",
+                hash: finalHash,
+                link: null,
+                submitted: true,
+              },
+            }),
+          }),
+          explorerUrl: evmRpc.explorerUrl({ chainId, hash: outcome.hash }),
           terminal: false,
         }),
       };

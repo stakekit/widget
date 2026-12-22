@@ -127,7 +127,7 @@ describe("Transaction failure copy", () => {
     ],
     [
       executionFailures.confirmation("Dropped", null),
-      "The transaction was dropped by the network. Try again to send it.",
+      "The transaction was cancelled or dropped before it went through. Try again to send it.",
     ],
     [
       executionFailures.submission("NotSent"),

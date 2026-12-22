@@ -80,7 +80,7 @@ const zamaDefaults: Partial<ZamaService["Service"]> = {
 };
 
 const convertingRpc: Partial<EvmRpc["Service"]> = {
-  awaitOutcome: () => Effect.succeed("Confirmed"),
+  awaitOutcome: ({ hash }) => Effect.succeed({ _tag: "Confirmed", hash }),
   broadcast: () => Effect.void,
   prepare: () => Effect.succeed("unsigned-direct"),
 };
@@ -610,11 +610,11 @@ describe("confidential vault Execution", () => {
           evmRpc: {
             ...convertingRpc,
             // The first Steps is left while the wrap waits for its receipt.
-            awaitOutcome: () =>
+            awaitOutcome: ({ hash }) =>
               Deferred.isDone(waiting).pipe(
                 Effect.flatMap((resumed) =>
                   resumed
-                    ? Effect.succeed("Confirmed" as const)
+                    ? Effect.succeed({ _tag: "Confirmed" as const, hash })
                     : Deferred.succeed(waiting, undefined).pipe(
                         Effect.andThen(Effect.never)
                       )

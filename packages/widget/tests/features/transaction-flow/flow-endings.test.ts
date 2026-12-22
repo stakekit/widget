@@ -189,7 +189,8 @@ const yieldFlow =
           {
             confirms: phase !== "sent and confirming",
             evmRpc: {
-              awaitOutcome: () => Effect.succeed("Confirmed"),
+              awaitOutcome: ({ hash }) =>
+                Effect.succeed({ _tag: "Confirmed", hash }),
               broadcast: () => Effect.void,
               prepare: () => Effect.succeed("unsigned-direct"),
             },
