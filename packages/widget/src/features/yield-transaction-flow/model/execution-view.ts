@@ -427,6 +427,30 @@ const formatUnlock = (
       });
 
 /**
+ * What an exit pays out in, named without an amount as on Review: the exit's
+ * amount is in the Exit Unit (ADR 0014).
+ */
+const receivedRow = (
+  { t, tokenLogo }: Pick<CompleteInput, "t" | "tokenLogo">,
+  {
+    pending,
+    symbol,
+    token,
+  }: Readonly<{
+    /** The payout is still to come. */
+    pending: boolean;
+    symbol: string;
+    /** Null when the yield does not list it. */
+    token: Token | null;
+  }>
+) => ({
+  label: pending ? t("complete.you_will_receive") : t("complete.you_received"),
+  testId: "complete-received",
+  value: symbol,
+  ...(token === null ? {} : { logo: tokenLogo(token) }),
+});
+
+/**
  * What a continued action adds to Complete: its amount in the token it put
  * in or moved and, for an exit, its payout and when its funds unlock.
  */
@@ -450,26 +474,23 @@ const continuationVariant = (
       : null;
   const unlocksAt = unlockDate && formatUnlock(input, unlockDate);
   const symbol = completion.inputToken.symbol;
-  const receiveSymbol = completion.receiveToken?.symbol ?? null;
+  const { receiveToken } = completion;
   const ethena = isEthenaUsdeStaking(subject.yieldDto.id)
     ? { context: "ethena_usde" }
     : {};
   return {
     amount,
     symbol,
-    markToken: (completion.receiveToken ??
-      completion.inputToken) as Token | null,
+    markToken: (receiveToken ?? completion.inputToken) as Token | null,
     batchSide: completion.batchSide as string | null,
-    rows: receiveSymbol
+    rows: receiveToken
       ? [
-          {
-            label:
-              unlockDate || completion.batchSide === "redemption"
-                ? t("complete.you_will_receive")
-                : t("complete.you_received"),
-            testId: "complete-received",
-            value: `${amount} ${receiveSymbol}`,
-          },
+          receivedRow(input, {
+            pending:
+              unlockDate !== null || completion.batchSide === "redemption",
+            symbol: receiveToken.symbol,
+            token: receiveToken,
+          }),
         ]
       : [],
     note: unlocksAt
@@ -531,25 +552,23 @@ const completeVariant = (input: CompleteInput) => {
               yieldDto,
             });
       const unlocksAt = unlockDate && formatUnlock(input, unlockDate);
-      const receiveSymbol = completion.receiveToken?.symbol ?? null;
+      const { receiveToken } = completion;
+      const payoutToken = receiveToken
+        ? (findYieldToken(yieldDto, receiveToken.address) ?? null)
+        : null;
       return {
         amount,
         symbol: completion.token.symbol,
         // A payout in another token shows that token, when the yield lists it.
-        markToken: completion.receiveToken
-          ? (findYieldToken(yieldDto, completion.receiveToken.address) ?? null)
-          : completion.token,
+        markToken: receiveToken ? payoutToken : completion.token,
         batchSide: completion.batched ? "redemption" : null,
-        rows: receiveSymbol
+        rows: receiveToken
           ? [
-              {
-                label:
-                  unlockDate || completion.batched
-                    ? t("complete.you_will_receive")
-                    : t("complete.you_received"),
-                testId: "complete-received",
-                value: `${amount} ${receiveSymbol}`,
-              },
+              receivedRow(input, {
+                pending: unlockDate !== null || completion.batched,
+                symbol: receiveToken.symbol,
+                token: payoutToken,
+              }),
             ]
           : [],
         note: unlocksAt
