@@ -1,8 +1,9 @@
 /**
  * Earn's selection as the Earn page resolves it from its query results:
  * the default token, yield and category, init params, host preferences and
- * the form the user's intent leaves.
+ * the form the user's changes leave.
  */
+import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
@@ -17,11 +18,14 @@ import {
 } from "../../../../src/domain/token/token.ts";
 import { earnYieldSelection } from "../../../../src/features/earn/model/earn-page.ts";
 import {
+  selectCatalogYield,
+  selectCategory,
   selectProviderOption,
   selectToken,
   setAmount,
 } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import type { EarnSelectionView } from "../../../../src/features/earn/model/earn-selection/types.ts";
+import { clearEarnAmountsOnWorkflowStart } from "../../../../src/features/earn/model/entry-owner.ts";
 import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
 import {
   confidentialYieldFixture,
@@ -123,8 +127,8 @@ describe("Earn selection", () => {
     const unpriced = api({ prices: {} });
     expect(earn.resolve(unpriced).view.selection.yield?.id).toBe(firstYield.id);
 
-    earn.change((intent) => setAmount(intent, "1.25"));
-    earn.change((intent) => selectToken(intent, tokenString(usdc)));
+    earn.change((entry, shown) => setAmount(entry, shown, "1.25"));
+    earn.change((entry, shown) => selectToken(entry, shown, tokenString(usdc)));
     const { view } = earn.resolve(unpriced);
 
     expect(view.form).toMatchObject({ stakeAmount: "", useMaxAmount: false });
@@ -222,7 +226,7 @@ describe("Earn selection", () => {
     const balances = [{ token: usdc, amount: "5" }];
     const initial = catalogOf([secondYield]);
     earn.resolve({ balances, catalog: initial, yields: [secondYield] });
-    earn.change((intent) => setAmount(intent, "2"));
+    earn.change((entry, shown) => setAmount(entry, shown, "2"));
 
     const catalog = catalogOf([secondYield, displayOnly]);
     // The original query stays resolved while the wider key loads or fails.
@@ -393,7 +397,7 @@ describe("Earn selection", () => {
     });
   });
 
-  it("keeps the seed across remounts until the user's intent replaces it", () => {
+  it("keeps the seed across remounts until the user's choice replaces it", () => {
     const earn = earnReads({
       href: deepLink(`network=ethereum&yieldId=${secondYield.id}`),
     });
@@ -401,7 +405,7 @@ describe("Earn selection", () => {
     earn.remount();
     expect(earn.resolve(api()).view.selection.yield?.id).toBe(secondYield.id);
 
-    earn.change((intent) => selectToken(intent, tokenString(eth)));
+    earn.change((entry, shown) => selectToken(entry, shown, tokenString(eth)));
     expect(earn.resolve(api()).view.selection.yield?.id).toBe(firstYield.id);
     earn.remount();
     expect(earn.resolve(api()).view.selection.yield?.id).toBe(firstYield.id);
@@ -429,6 +433,561 @@ describe("Earn selection", () => {
     ).toBe(seededYield.id);
   });
 
+  describe("the user's own choice", () => {
+    const linkToUsdc = deepLink(`network=ethereum&yieldId=${secondYield.id}`);
+    /** ETH is worth far more than the USDC the link leads to. */
+    const rich = api({
+      eth: "500",
+      usdc: "1000",
+      prices: { ETH: 40, USDC: 1 },
+    });
+    const shown = (view: EarnSelectionView) => ({
+      ...selected(view),
+      amount: view.form.stakeAmount,
+    });
+    const typedUsdc = {
+      token: "USDC",
+      yieldId: secondYield.id,
+      amount: "100",
+    };
+    const startedOver = { token: "ETH", yieldId: firstYield.id, amount: "" };
+
+    it("keeps a deep link's token and yield under a typed amount when the page mounts again", () => {
+      const earn = earnReads({ href: linkToUsdc });
+      earn.resolve(rich);
+      earn.change((entry, shown) => setAmount(entry, shown, "100"));
+      expect(shown(earn.resolve(rich).view)).toEqual(typedUsdc);
+
+      earn.remount();
+
+      expect(shown(earn.resolve(rich).view)).toEqual(typedUsdc);
+    });
+
+    it("keeps the token and yield a provider was picked for when the page mounts again", () => {
+      const earn = earnReads({ href: linkToUsdc });
+      earn.resolve(rich);
+      earn.change((entry, shown) =>
+        selectProviderOption(entry, shown, ProviderOption.make("P2P"))
+      );
+      earn.remount();
+
+      const { view } = earn.resolve(rich);
+      expect(selected(view)).toEqual({
+        token: "USDC",
+        yieldId: secondYield.id,
+      });
+      expect(view.form.selectedProviderOption).toBe("P2P");
+    });
+
+    it("keeps a default's token once an amount is typed, whatever the balances do", () => {
+      const usdcLeads = api({ eth: "1", usdc: "1000", prices: rich.prices });
+      const earn = earnReads();
+      earn.resolve(usdcLeads);
+      earn.change((entry, shown) => setAmount(entry, shown, "100"));
+      earn.remount();
+
+      expect(shown(earn.resolve(rich).view)).toEqual(typedUsdc);
+    });
+
+    it("keeps the token and yield when the balance drops below the minimum after typing", () => {
+      const minimumYield = yieldApiYieldFixture({
+        id: "ethereum-usdc-minimum",
+        mechanics: {
+          ...yieldApiYieldDtoFixture().mechanics,
+          arguments: {
+            enter: {
+              fields: [
+                {
+                  label: "Amount",
+                  minimum: "50",
+                  name: "amount",
+                  type: "string",
+                },
+              ],
+            },
+            exit: { fields: [] },
+          },
+        },
+        token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+      });
+      const holding = (usdcAmount: string) => ({
+        catalog: catalogOf([firstYield, minimumYield]),
+        yields: [firstYield, minimumYield],
+        prices: { ETH: 1, USDC: 10 },
+        balances: [
+          { token: eth, amount: "90" },
+          { token: usdc, amount: usdcAmount },
+        ],
+      });
+      const earn = earnReads();
+      earn.resolve(holding("100"));
+      earn.change((entry, shown) => setAmount(entry, shown, "60"));
+
+      const { view } = earn.resolve(holding("40"));
+
+      expect(shown(view)).toEqual({
+        token: "USDC",
+        yieldId: minimumYield.id,
+        amount: "60",
+      });
+    });
+
+    describe("when the chosen yield leaves the Earn Catalog", () => {
+      const other = yieldApiYieldFixture({
+        id: "ethereum-usdc-other",
+        token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+      });
+      const without = {
+        ...rich,
+        catalog: catalogOf([firstYield, other]),
+        yields: [firstYield, other],
+      };
+      const typed = () => {
+        const earn = earnReads({ href: linkToUsdc });
+        earn.resolve(rich);
+        earn.change((entry, shown) => setAmount(entry, shown, "100"));
+        earn.resolve(rich);
+        return earn;
+      };
+
+      it("clears the choice and the amount together, for good", () => {
+        const earn = typed();
+        expect(shown(earn.resolve(without).view)).toEqual(startedOver);
+        // Listed again, it is an offer like any other.
+        expect(shown(earn.resolve(rich).view)).toEqual(startedOver);
+      });
+
+      it("clears them when the token's directory no longer returns the yield", () => {
+        const { view } = typed().resolve({
+          ...rich,
+          catalog: catalogOf([firstYield, secondYield, other]),
+          yields: [firstYield, other],
+        });
+        expect(shown(view)).toEqual(startedOver);
+      });
+
+      it.each([
+        {
+          name: "loads again",
+          read: AsyncResult.success(without.catalog, { waiting: true }),
+        },
+        {
+          name: "failed to load again",
+          read: AsyncResult.failWithPrevious(
+            unreachable("earn-token-catalog"),
+            { previous: Option.some(AsyncResult.success(without.catalog)) }
+          ),
+        },
+        {
+          name: "failed",
+          read: AsyncResult.fail(unreachable("earn-token-catalog")),
+        },
+      ])(
+        "keeps them, off every other token, while the catalog $name",
+        ({ read }) => {
+          const earn = typed();
+          const { view } = earn.resolve({ ...rich, catalog: read });
+          expect(view.selection.token).toBeNull();
+
+          expect(shown(earn.resolve(rich).view)).toEqual(typedUsdc);
+        }
+      );
+
+      it("keeps them while the token's directory fails", () => {
+        const earn = typed();
+        const { view } = earn.resolve({
+          ...rich,
+          yields: AsyncResult.fail(unreachable("earn-yield-catalog")),
+        });
+        expect(view.selection.yield).toBeNull();
+
+        expect(shown(earn.resolve(rich).view)).toEqual(typedUsdc);
+      });
+    });
+
+    describe("when a wallet connects", () => {
+      const other = connectedWallet({
+        address: "0x2222222222222222222222222222222222222222",
+      });
+      const connecting = {
+        ...disconnectedNormalizedWalletState,
+        status: "connecting",
+      } as const;
+      const visitor = (href: string) => {
+        const earn = earnReads({
+          href,
+          wallet: disconnectedNormalizedWalletState,
+        });
+        earn.resolve(rich);
+        return earn;
+      };
+
+      it("keeps the visitor's choice and amount when its Network offers them", () => {
+        const earn = visitor(linkToUsdc);
+        earn.change((entry, shown) => setAmount(entry, shown, "100"));
+        earn.connect(connecting);
+        earn.resolve(rich);
+        earn.connect(connectedWallet());
+
+        expect(shown(earn.resolve(rich).view)).toEqual(typedUsdc);
+      });
+
+      it.each([
+        { name: "token", catalog: catalogOf([firstYield]) },
+        {
+          name: "yield",
+          catalog: [
+            ...catalogOf([firstYield]),
+            { token: usdc, availableYields: [] },
+          ],
+        },
+      ])(
+        "starts the entry over when its Network doesn't offer the $name",
+        ({ catalog }) => {
+          const earn = visitor(linkToUsdc);
+          earn.change((entry, shown) => setAmount(entry, shown, "100"));
+          earn.connect(connectedWallet());
+
+          expect(shown(earn.resolve({ ...rich, catalog }).view)).toEqual(
+            startedOver
+          );
+        }
+      );
+
+      it("keeps a deep link nothing was entered for", () => {
+        const earn = visitor(linkToUsdc);
+        earn.connect(connecting);
+        earn.resolve(rich);
+        earn.connect(connectedWallet());
+
+        expect(shown(earn.resolve(rich).view)).toEqual({
+          ...typedUsdc,
+          amount: "",
+        });
+      });
+
+      it("starts over from one wallet to another", () => {
+        const earn = earnReads({ href: linkToUsdc });
+        earn.resolve(rich);
+        earn.change((entry, shown) => setAmount(entry, shown, "100"));
+        earn.connect(other);
+
+        expect(shown(earn.resolve(rich).view)).toEqual(startedOver);
+      });
+
+      it("never hands a disconnected wallet's values to the next one", () => {
+        const earn = earnReads({ href: linkToUsdc });
+        earn.resolve(rich);
+        earn.change((entry, shown) => setAmount(entry, shown, "100"));
+        earn.connect(disconnectedNormalizedWalletState);
+        earn.resolve(rich);
+        earn.connect(connecting);
+        earn.connect(other);
+
+        expect(shown(earn.resolve(rich).view)).toEqual(startedOver);
+      });
+    });
+
+    it("clears the amount a started workflow spends and keeps the choice", () => {
+      const earn = earnReads({ href: linkToUsdc });
+      earn.resolve(rich);
+      earn.change((entry, shown) => setAmount(entry, shown, "100"));
+      const { address, network } = connectedWallet();
+      earn.change((entry) =>
+        clearEarnAmountsOnWorkflowStart(entry, { address, network })
+      );
+      earn.remount();
+
+      expect(shown(earn.resolve(rich).view)).toEqual({
+        ...typedUsdc,
+        amount: "",
+      });
+    });
+
+    it("keeps the yield that shows once an amount was typed for a chosen token", () => {
+      const other = yieldApiYieldFixture({
+        id: "ethereum-usdc-other",
+        rewardRate: usdcRate,
+        token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+      });
+      const listing = (...yields: ReadonlyArray<EarnYield>) => ({
+        ...rich,
+        catalog: catalogOf([firstYield, secondYield, other]),
+        yields,
+      });
+      const both = listing(firstYield, secondYield, other);
+      const earn = earnReads();
+      earn.resolve(both);
+      earn.change((entry, onScreen) =>
+        selectToken(entry, onScreen, tokenString(usdc))
+      );
+      earn.resolve({ ...both, yields: loading() });
+      earn.change((entry, onScreen) => setAmount(entry, onScreen, "100"));
+      expect(shown(earn.resolve(both).view)).toEqual(typedUsdc);
+
+      // Another yield now leads the directory.
+      const { view } = earn.resolve(listing(firstYield, other, secondYield));
+      expect(shown(view)).toEqual(typedUsdc);
+    });
+
+    it("keeps the chosen yield while an amount is typed before it loads again", () => {
+      const other = yieldApiYieldFixture({
+        id: "ethereum-usdc-other",
+        rewardRate: usdcRate,
+        token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+      });
+      const yields = [firstYield, other, secondYield];
+      const both = { ...rich, catalog: catalogOf(yields), yields };
+      const earn = earnReads({ href: linkToUsdc });
+      earn.resolve(both);
+      earn.change((entry, onScreen) => setAmount(entry, onScreen, "1"));
+      earn.remount();
+      earn.resolve({ ...both, yields: loading() });
+      earn.change((entry, onScreen) => setAmount(entry, onScreen, "100"));
+
+      expect(shown(earn.resolve(both).view)).toEqual(typedUsdc);
+    });
+
+    it("keeps a display-only yield chosen before the wider directory listing it loads", () => {
+      const balances = [{ token: usdc, amount: "1000" }];
+      const earn = earnReads();
+      earn.resolve({
+        balances,
+        catalog: catalogOf([secondYield]),
+        yields: [secondYield],
+      });
+      const wider = {
+        balances,
+        catalog: catalogOf([secondYield, displayOnly]),
+        yields: (ids: ReadonlyArray<string>) =>
+          ids.includes(displayOnly.id)
+            ? loading<ReadonlyArray<EarnYield>>()
+            : [secondYield],
+      };
+      earn.resolve(wider);
+      earn.change((entry, onScreen) =>
+        selectCatalogYield(entry, onScreen, {
+          category: null,
+          tokenKey: tokenString(usdc),
+          yieldId: displayOnly.id,
+        })
+      );
+      const { view } = earn.resolve(wider);
+      expect(view.selection.yield).toBeNull();
+      expect(view.loading.yields).toBe(true);
+
+      expect(
+        earn.resolve({ ...wider, yields: [secondYield, displayOnly] }).view
+          .selection.yield?.id
+      ).toBe(displayOnly.id);
+    });
+
+    it("records the yield shown when the user acts while a wider directory loads", () => {
+      const leading = yieldApiYieldFixture({
+        id: "ethereum-usdc-leading",
+        rewardRate: usdcRate,
+        token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+      });
+      const balances = [{ token: usdc, amount: "1000" }];
+      const earn = earnReads();
+      earn.resolve({
+        balances,
+        catalog: catalogOf([secondYield]),
+        yields: [secondYield],
+      });
+      earn.resolve({
+        balances,
+        catalog: catalogOf([secondYield, displayOnly]),
+        yields: (ids) =>
+          ids.includes(displayOnly.id)
+            ? loading<ReadonlyArray<EarnYield>>()
+            : [secondYield],
+      });
+      earn.change((entry, onScreen) => setAmount(entry, onScreen, "100"));
+      earn.remount();
+
+      const wider = [leading, secondYield, displayOnly];
+      const { view } = earn.resolve({
+        balances,
+        catalog: catalogOf(wider),
+        yields: wider,
+      });
+      expect(shown(view)).toEqual(typedUsdc);
+    });
+
+    describe("a chosen display-only yield", () => {
+      const listed = {
+        ...rich,
+        offers: catalogOf([displayOnly]),
+        yields: [firstYield, secondYield, displayOnly],
+      };
+      const offline = AsyncResult.fail(unreachable("earn-token-catalog"));
+      const chosen = () => {
+        const earn = earnReads();
+        earn.resolve(listed);
+        earn.change((entry, onScreen) =>
+          selectCatalogYield(entry, onScreen, {
+            category: null,
+            tokenKey: tokenString(usdc),
+            yieldId: displayOnly.id,
+          })
+        );
+        expect(earn.resolve(listed).view.selection.yield?.id).toBe(
+          displayOnly.id
+        );
+        earn.remount();
+        return earn;
+      };
+
+      it.each([
+        { name: "load", offers: loading<never>(), blockingFailure: false },
+        { name: "failed", offers: offline, blockingFailure: true },
+      ])(
+        "stays chosen while the offers listing it $name",
+        ({ offers, blockingFailure }) => {
+          const earn = chosen();
+          const { view } = earn.resolve({ ...listed, offers });
+          expect(view.selection.token).toBeNull();
+          expect(view.blockingFailure).toBe(blockingFailure);
+
+          expect(earn.resolve(listed).view.selection.yield?.id).toBe(
+            displayOnly.id
+          );
+        }
+      );
+
+      it("lets an enterable yield leave whatever the offers do", () => {
+        const earn = earnReads({ href: linkToUsdc });
+        earn.resolve(rich);
+        earn.change((entry, onScreen) => setAmount(entry, onScreen, "100"));
+
+        const { view } = earn.resolve({
+          ...rich,
+          catalog: catalogOf([firstYield]),
+          offers: offline,
+        });
+        expect(shown(view)).toEqual(startedOver);
+      });
+    });
+
+    describe("in a Yield Category", () => {
+      const catalogs = {
+        defi: catalogOf([secondYield]),
+        stake: catalogOf([firstYield]),
+        rwa: [],
+      };
+      const typedStake = () => {
+        const earn = earnReads({
+          host: {
+            layout: "dashboard",
+            yieldCategoryOrder: ["defi", "stake", "rwa"],
+          },
+          href: deepLink(`yieldId=${firstYield.id}`),
+        });
+        earn.resolve({ ...rich, categoryCatalogs: catalogs });
+        earn.change((entry, onScreen) => setAmount(entry, onScreen, "1"));
+        return earn;
+      };
+
+      it("never moves the amount to another category while its own fails", () => {
+        const earn = typedStake();
+        const failed = earn.resolve({
+          ...rich,
+          categoryCatalogs: {
+            ...catalogs,
+            stake: AsyncResult.fail(unreachable("earn-token-catalog")),
+          },
+        });
+        expect(failed.view.blockingFailure).toBe(true);
+        expect(failed.view.selection.token).toBeNull();
+        expect(failed.tabs).toEqual({ available: ["defi"], selected: "stake" });
+
+        expect(
+          shown(earn.resolve({ ...rich, categoryCatalogs: catalogs }).view)
+        ).toEqual({ token: "ETH", yieldId: firstYield.id, amount: "1" });
+      });
+
+      it("starts over, tabs included, once its category no longer lists the yield", () => {
+        const { tabs, view } = typedStake().resolve({
+          ...rich,
+          categoryCatalogs: { ...catalogs, stake: [] },
+        });
+        expect(shown(view)).toEqual({
+          token: "USDC",
+          yieldId: secondYield.id,
+          amount: "",
+        });
+        expect(tabs).toEqual({ available: ["defi"], selected: "defi" });
+      });
+
+      it("keeps a deep link when the user opens the category it already shows", () => {
+        const secondStake = yieldApiYieldFixture({ id: "ethereum-eth-second" });
+        const grouped = {
+          ...rich,
+          categoryCatalogs: {
+            ...catalogs,
+            stake: catalogOf([firstYield, secondStake]),
+          },
+          yields: [firstYield, secondStake, secondYield],
+        };
+        const earn = earnReads({
+          host: {
+            layout: "dashboard",
+            yieldCategoryOrder: ["defi", "stake", "rwa"],
+          },
+          href: deepLink(`yieldId=${secondStake.id}`),
+        });
+        earn.resolve(grouped);
+        earn.change((entry, onScreen) =>
+          selectCategory(entry, onScreen, "stake")
+        );
+
+        expect(earn.resolve(grouped).view.selection.yield?.id).toBe(
+          secondStake.id
+        );
+      });
+
+      it("keeps the tabs while a wallet connects", () => {
+        const earn = typedStake();
+        const grouped = { ...rich, categoryCatalogs: catalogs };
+        earn.resolve(grouped);
+        earn.connect({
+          ...disconnectedNormalizedWalletState,
+          status: "connecting",
+        });
+        expect(earn.resolve(grouped).tabs).toEqual({
+          available: ["defi", "stake"],
+          selected: "stake",
+        });
+      });
+    });
+
+    it("keeps the category tab a deep link opened once an amount is typed", () => {
+      const grouped = {
+        ...rich,
+        categoryCatalogs: {
+          defi: catalogOf([secondYield]),
+          stake: catalogOf([firstYield]),
+          rwa: [],
+        },
+      };
+      const earn = earnReads({
+        host: {
+          layout: "dashboard",
+          yieldCategoryOrder: ["defi", "stake", "rwa"],
+        },
+        href: deepLink(`yieldId=${firstYield.id}`),
+      });
+      expect(earn.resolve(grouped).tabs.selected).toBe("stake");
+
+      earn.change((entry, shown) => setAmount(entry, shown, "1"));
+
+      const { tabs, view } = earn.resolve(grouped);
+      expect(tabs).toEqual({ available: ["defi", "stake"], selected: "stake" });
+      expect(view.selection.category).toBe("stake");
+    });
+  });
+
   it("submits and prices a confidential token whose balance the API cannot read", () => {
     const confidentialYield = confidentialYieldFixture();
     const cUsdc = confidentialYield.inputTokens[0]!;
@@ -445,7 +1004,7 @@ describe("Earn selection", () => {
       confidentialYield.id
     );
 
-    earn.change((intent) => setAmount(intent, "5"));
+    earn.change((entry, shown) => setAmount(entry, shown, "5"));
     const { view } = earn.resolve(confidential);
 
     const entry = shownEntry(view, {
@@ -525,7 +1084,10 @@ describe("Earn selection", () => {
   describe("the entry's available amount", () => {
     const availableOnEth = (balances: FakeEarnApi["balances"]) => {
       const earn = earnReads();
-      earn.change((intent) => selectToken(intent, tokenString(eth)));
+      earn.resolve(api({ balances }));
+      earn.change((entry, shown) =>
+        selectToken(entry, shown, tokenString(eth))
+      );
       const { view } = earn.resolve(api({ balances }));
       expect(view.selection.token?.token).toEqual(eth);
       return shownEntry(view);
@@ -603,8 +1165,12 @@ describe("Earn selection", () => {
         shownEntry(earn.resolve(options).view).selectedProviderOption
       ).toBeNull();
 
-      earn.change((intent) =>
-        selectProviderOption(intent, ProviderOption.make("unlisted-operator"))
+      earn.change((entry, shown) =>
+        selectProviderOption(
+          entry,
+          shown,
+          ProviderOption.make("unlisted-operator")
+        )
       );
 
       expect(
@@ -764,7 +1330,7 @@ describe("Earn selection", () => {
         });
 
         // Entering an amount ends initialization; the deep link still holds.
-        earn.change((intent) => setAmount(intent, "5"));
+        earn.change((entry, shown) => setAmount(entry, shown, "5"));
         const { view } = earn.resolve(linked);
 
         expect({
@@ -820,8 +1386,8 @@ describe("Earn selection", () => {
       const earn = earnReads();
       expect(earn.resolve(api()).view.form.amountTouched).toBe(false);
 
-      earn.change((intent) => setAmount(intent, "5"));
-      earn.change((intent) => setAmount(intent, ""));
+      earn.change((entry, shown) => setAmount(entry, shown, "5"));
+      earn.change((entry, shown) => setAmount(entry, shown, ""));
 
       expect(earn.resolve(api()).view.form).toMatchObject({
         amountTouched: true,

@@ -199,6 +199,7 @@ export const earnObserved = ({
             result: asCatalog("earn-token-catalog")(
               earnTokenCatalog(result, pending(offers?.result), needsOffers)
             ),
+            offers: asCatalog("earn-token-catalog")(pending(offers?.result)),
           },
         ];
       });
@@ -219,6 +220,9 @@ export const earnObserved = ({
       return asCatalog("earn-token-catalog")(
         earnTokenCatalog(tokens, offers, needsOffers || waitForRanking)
       );
+    },
+    get tokenOffers() {
+      return asCatalog("earn-token-catalog")(pending(queries.tokenOffers));
     },
     get balances() {
       return scoped

@@ -6,10 +6,11 @@ import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
 import { hostTokenKey, tokenString } from "../../../../domain/token/token.ts";
 import type { InitParams } from "../../../../services/config/init-params.ts";
 import type {
+  EarnChoice,
   EarnEntry,
-  EarnEntryIntent,
   EarnTokenKey,
   EarnTokenOption,
+  YieldCatalogRead,
 } from "./types.ts";
 import { isReachableDefaultYield, resolveYieldOptions } from "./yield.ts";
 
@@ -31,16 +32,14 @@ export const defaultTokenCandidates = (
  */
 export const isDefaultTokenChoice = (
   entry: EarnEntry,
-  intent: EarnEntryIntent
+  chosen: EarnChoice | null
 ) => {
   const network = entry.walletScope?.network ?? null;
   const hostPreferred = network
     ? entry.preferredTokenYieldsPerNetwork?.[network]
     : Object.values(entry.preferredTokenYieldsPerNetwork ?? {})[0];
   return (
-    intent.selectedTokenKey === null &&
-    intent.selectedYieldId === null &&
-    !intent.seededSelection &&
+    !chosen?.tokenKey &&
     !entry.initParams?.token &&
     !entry.initParams?.yieldId &&
     !hostPreferred
@@ -73,22 +72,43 @@ export const findReachableDefaultToken = ({
     )
   ) ?? null;
 
+/** The directory listing a token's yields. */
+export const tokenYieldsRead = (
+  selected: Pick<EarnTokenOption, "token" | "availableYields">
+): YieldCatalogRead => ({
+  network: selected.token.network,
+  token: selected.token.address || selected.token.symbol,
+  yieldIds: selected.availableYields,
+});
+
+/** Whether `directory` lists this token's yields of the same category. */
+const isDirectoryOf = (
+  directory: YieldCatalogRead,
+  option: EarnTokenOption
+) => {
+  const read = tokenYieldsRead(option);
+  return (
+    read.network === directory.network &&
+    read.token === directory.token &&
+    read.yieldIds.some((id) => directory.yieldIds.includes(id))
+  );
+};
+
 export const resolveToken = ({
+  chosenKey,
   entry,
-  previousTokenKey = null,
-  selectedTokenKey,
+  shownDirectory,
   tokenOptions,
 }: {
+  chosenKey: EarnTokenKey | null;
   entry: EarnEntry;
-  previousTokenKey?: EarnTokenKey | null;
-  selectedTokenKey: EarnTokenKey | null;
+  /** The directory on screen: its token stays while the balances rank anew. */
+  shownDirectory: YieldCatalogRead | null;
   tokenOptions: ReadonlyArray<EarnTokenOption>;
 }) => {
-  if (selectedTokenKey) {
-    const selected = findTokenByKey(tokenOptions, selectedTokenKey);
-    if (selected) {
-      return selected;
-    }
+  if (chosenKey) {
+    const chosen = findTokenByKey(tokenOptions, chosenKey);
+    if (chosen) return chosen;
   }
 
   if (entry.initParams) {
@@ -96,11 +116,11 @@ export const resolveToken = ({
     if (selected) return selected;
   }
 
-  if (previousTokenKey) {
-    const selected = findTokenByKey(tokenOptions, previousTokenKey);
-    if (selected) {
-      return selected;
-    }
+  if (shownDirectory) {
+    const shown = tokenOptions.find((option) =>
+      isDirectoryOf(shownDirectory, option)
+    );
+    if (shown) return shown;
   }
 
   const network = entry.walletScope?.network ?? null;

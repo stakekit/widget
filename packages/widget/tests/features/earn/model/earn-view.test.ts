@@ -6,7 +6,7 @@ import {
   EarnCatalogError,
   type EarnEntry,
   type EarnTokenOption,
-  makeDefaultEarnIntent,
+  nothingChosen,
 } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import type {
   EarnResourceResult,
@@ -40,15 +40,22 @@ const observeTokenOptions = (
   tokenOptions: EarnResourceResult<ReadonlyArray<EarnTokenOption>>
 ): EarnViewObservations => ({
   category: { _tag: "disabled" },
+  choice: null,
   initial: { network: null, positions: AsyncResult.success(new Map()) },
   reachableDefaultYields: null,
   tokenOptions,
   validators: { _tag: "disabled" },
+  widerYieldCatalog: null,
   yieldCatalog: AsyncResult.initial(),
 });
 
 const resolve = (observations: EarnViewObservations) =>
-  resolveEarnView({ entry, intent: makeDefaultEarnIntent(), observations });
+  resolveEarnView({
+    entry,
+    observations,
+    shownDirectory: null,
+    values: nothingChosen,
+  });
 
 describe("Earn view", () => {
   it("shows a failed resource that is retrying as loading, not as a blocking failure", () => {
@@ -74,7 +81,8 @@ describe("Earn view", () => {
   it("waits for a category catalog that is retrying before choosing a category", () => {
     const view = resolveEarnView({
       entry: { ...entry, categoryGrouping: true, categoryOrder: ["stake"] },
-      intent: makeDefaultEarnIntent(),
+      shownDirectory: null,
+      values: nothingChosen,
       observations: {
         ...observeTokenOptions(AsyncResult.initial()),
         category: {

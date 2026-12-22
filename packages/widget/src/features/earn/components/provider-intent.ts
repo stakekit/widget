@@ -1,14 +1,12 @@
 import { Schema } from "effect";
 
 import { isYieldActionArgRequired } from "../../../domain/earn/yield.ts";
+import type { EarnEntryState } from "../model/earn-selection/entry-state.ts";
 import {
   selectValidator,
   removeValidator,
 } from "../model/earn-selection/transitions.ts";
-import type {
-  EarnEntryIntent,
-  EarnSelectionView,
-} from "../model/earn-selection/types.ts";
+import type { EarnSelectionView } from "../model/earn-selection/types.ts";
 import type { validatorSheetOf } from "./earn-reconciliation.ts";
 
 export const ProviderState = Schema.Struct({
@@ -40,9 +38,8 @@ export const validatorChange = (
 ) => {
   const remove = message._tag === "RemovedValidator";
   const matches = ({ key }: { readonly key: string }) => key === message.id;
-  const fallbackSelection = selection.validators;
   const validator =
-    (remove ? fallbackSelection.find(matches) : undefined) ??
+    (remove ? selection.validators.find(matches) : undefined) ??
     choices().items.find(matches);
   if (!validator) return null;
   const details = {
@@ -53,12 +50,8 @@ export const validatorChange = (
     return {
       close: false,
       details,
-      apply: (intent: EarnEntryIntent) =>
-        removeValidator({
-          intent,
-          fallbackSelection,
-          validatorKey: validator.key,
-        }),
+      apply: (entry: EarnEntryState) =>
+        removeValidator(entry, selection, validator.key),
     };
   const selected = selection.yield;
   if (!selected) return null;
@@ -70,10 +63,8 @@ export const validatorChange = (
   return {
     close: !multiselect,
     details,
-    apply: (intent: EarnEntryIntent) =>
-      selectValidator({
-        intent,
-        fallbackSelection,
+    apply: (entry: EarnEntryState) =>
+      selectValidator(entry, selection, {
         validator,
         multiselect,
         network: selected.token.network,

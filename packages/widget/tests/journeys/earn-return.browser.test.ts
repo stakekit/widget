@@ -1,6 +1,12 @@
+import { http, HttpResponse } from "msw";
+import { onTestFinished } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { formatAddress } from "../../src/shared/lib/general.ts";
+import { yieldApiYieldDtoFixture } from "../fixtures/index.ts";
+import type { TokenDto } from "../generated/legacy-api-types.ts";
+import { legacyApiRoute, yieldApiRoute } from "../mocks/api-routes.ts";
+import { setUrl } from "./deep-links-flow/utils.ts";
 import { setup } from "./staking-flow/setup.ts";
 import { mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
@@ -130,6 +136,100 @@ describe("Returning to Earn", () => {
     recording.stop();
 
     expect(recording.first()).toEqual(row);
+  });
+
+  it("Compact: Back from Review keeps a deep link's token under the typed amount", async ({
+    worker,
+  }) => {
+    const { customConnectors, yieldOp } = await setup(worker);
+    // The wallet holds far more USDC than the AVAX the link leads to.
+    const usdc: TokenDto = {
+      name: "USD Coin",
+      symbol: "USDC",
+      decimals: 6,
+      network: "avalanche-c",
+      address: "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+    };
+    const avax: TokenDto = {
+      name: "Avalanche C Chain",
+      symbol: "AVAX",
+      decimals: 18,
+      network: "avalanche-c",
+      coinGeckoId: "avalanche-2",
+      logoURI: "https://assets.stakek.it/tokens/avax.svg",
+    };
+    const base = yieldApiYieldDtoFixture();
+    const usdcYield = yieldApiYieldDtoFixture({
+      id: "avalanche-usdc-lending",
+      network: "avalanche-c",
+      token: usdc,
+      tokens: [usdc],
+      inputTokens: [usdc],
+      mechanics: { ...base.mechanics, type: "lending", gasFeeToken: avax },
+    });
+    const avaxYield = yieldApiYieldDtoFixture({
+      id: yieldOp.id,
+      network: "avalanche-c",
+      token: avax,
+      tokens: [avax],
+      inputTokens: [avax],
+      mechanics: { ...base.mechanics, type: "staking", gasFeeToken: avax },
+    });
+    const holdings = [
+      { token: avax, amount: "6", availableYields: [avaxYield.id] },
+      { token: usdc, amount: "1000", availableYields: [usdcYield.id] },
+    ];
+    const items = [usdcYield, avaxYield];
+    worker.use(
+      http.get(legacyApiRoute("/v1/tokens"), () =>
+        HttpResponse.json(
+          holdings.map(({ token, availableYields }) => ({
+            token,
+            availableYields,
+          }))
+        )
+      ),
+      http.get(
+        legacyApiRoute("/v2/networks/:network/addresses/:address/tokens"),
+        () => HttpResponse.json(holdings)
+      ),
+      http.post(legacyApiRoute("/v1/tokens/prices"), () =>
+        HttpResponse.json({
+          "avalanche-c-undefined": { price: 40, price_24_h: 0 },
+          [`avalanche-c-${usdc.address}`]: { price: 1, price_24_h: 0 },
+        })
+      ),
+      http.get(yieldApiRoute("/v1/yields"), () =>
+        HttpResponse.json({
+          items,
+          total: items.length,
+          offset: 0,
+          limit: items.length,
+        })
+      )
+    );
+    const { href } = window.location;
+    onTestFinished(() => window.history.replaceState({}, "", href));
+    setUrl({ yieldId: avaxYield.id });
+    const app = await mountWidget({}, { wallets: customConnectors });
+    const token = app
+      .getByTestId("select-token")
+      .getByText("AVAX", { exact: true });
+    await expect.element(token).toBeInTheDocument();
+    await userEvent.click(app.getByTestId("number-input"));
+    await userEvent.keyboard("1.5");
+    await userEvent.click(app.getByRole("button", { name: "Stake" }).last());
+    await expect
+      .element(app.getByRole("button", { exact: true, name: "Confirm" }))
+      .toBeInTheDocument();
+
+    await userEvent.click(app.getByRole("button", { name: "Back" }));
+
+    await expect.element(app.getByTestId("number-input")).toHaveValue("1.5");
+    await expect.element(token).toBeInTheDocument();
+    await expect
+      .element(app.getByRole("button", { name: "Stake" }).last())
+      .toBeEnabled();
   });
 
   it("Compact: Earn → Activity → Earn shows the Max and network-fee row in its first frame", async ({
