@@ -918,6 +918,33 @@ describe("Activity action titles", () => {
     }
   );
 
+  it.each([
+    ["an unstake", "UNSTAKE", "Déstaking de ETH effectué", "Déstaking de ETH"],
+    [
+      "a Redelegation",
+      "RESTAKE",
+      "Redélégation de ETH effectuée",
+      "Redélégation de ETH",
+    ],
+  ] as const)(
+    "tell %s completed from one under way in French",
+    (_case, type, completed, otherwise) => {
+      const french = standaloneTranslator("fr").t;
+      const titleOf = (status: Status) =>
+        activityTitle(
+          french,
+          projectActivityActionListItem({
+            action: yieldAction(type, staking, { validatorAddress })(status),
+            locale: "fr",
+            presentationTime: null,
+          }).title
+        );
+
+      expect(titleOf("SUCCESS")).toBe(completed);
+      expect(titleOf("PROCESSING")).toBe(otherwise);
+    }
+  );
+
   it("shows a Redelegation's amount as neither added nor withdrawn", () => {
     const action = yieldApiActionFixture({
       amount: "1",
