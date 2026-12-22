@@ -282,12 +282,16 @@ export const exitView = (h: H, input: ExitView) => {
   const error = exit.greaterThanAvailable
     ? t("shared.insufficient_balance")
     : limitError;
-  const fiatValue = exit.amountValueToken
-    ? t("position_details.underlying_amount", {
-        amount: formatTokenAmount(exit.amountValueToken.amount, locale, "down"),
-        symbol: exit.amountValueToken.token.symbol,
-      })
-    : formatUsd(exit.amountUsd, locale);
+  const fiatValue = (() => {
+    if (exit.amountValueToken) {
+      const { amount, token } = exit.amountValueToken;
+      return t("position_details.underlying_amount", {
+        amount: formatTokenAmount(amount, locale, "down"),
+        symbol: token.symbol,
+      });
+    }
+    return exit.amountUsd ? formatUsd(exit.amountUsd, locale) : "";
+  })();
   return [
     positionKyc.Notice(h, input.notice),
     exit.canExit &&

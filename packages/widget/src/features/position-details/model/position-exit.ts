@@ -266,11 +266,13 @@ export const positionExit = ({
     maxAmount: constraints.allowedMaximum,
     /** Whether Max has a current balance to fill in. */
     canFillMax: upToDate && !exitBalance.amount.isZero(),
-    amountUsd: prorate({
-      part: amount,
-      value: exitBalance.amountUsd,
-      whole: exitBalance.amount,
-    }),
+    amountUsd:
+      exitBalance.amountUsd &&
+      prorate({
+        part: amount,
+        value: exitBalance.amountUsd,
+        whole: exitBalance.amount,
+      }),
     /** An exit in Shares, restated in the Value Token it redeems to. */
     amountValueToken: exitBalance.value
       ? {

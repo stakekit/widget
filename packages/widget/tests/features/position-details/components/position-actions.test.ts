@@ -736,6 +736,42 @@ describe("PositionActions view", () => {
       })
   );
 
+  for (const amountUsd of [null, "0"]) {
+    it.effect(`shows no value for an exit priced at ${amountUsd}`, () =>
+      Effect.gen(function* () {
+        const s = yield* view(
+          props,
+          {
+            ...stakingYield,
+            status: { ...stakingYield.status, enter: false },
+          },
+          Schema.decodeSync(EarnPosition)({
+            balances: [
+              yieldBalanceFixture({
+                amount: "2",
+                amountUsd,
+                token,
+                type: "active",
+              }),
+            ],
+            outputTokenBalance: null,
+            yieldId: stakingYield.id,
+          })
+        );
+        const usd = Locator.text("$");
+        s.expect(usd)
+          .toBeAbsent()
+          .click(button("Max"))
+          .pipe(savedDraft)
+          .keepPending("exitFee")
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop)
+          .expect(usd)
+          .toBeAbsent();
+      })
+    );
+  }
+
   it.effect("says the balance can't be read, and reads it again on Retry", () =>
     Effect.gen(function* () {
       const s = yield* view(
