@@ -60,7 +60,7 @@ export type UnmanagedBalance = {
 );
 
 /** An integration whose last read failed (Portfolio Completeness). */
-export type UncheckedIntegration = {
+type UncheckedIntegration = {
   readonly integration: Integration;
   /**
    * Whether the account as last read stands in for it. Without one, what the
