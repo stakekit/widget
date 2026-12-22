@@ -21,6 +21,7 @@ import {
 } from "../../platform/wallet-connect-presentation.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { asWidgetConnector, type WidgetConnector } from "../wallet-signer.ts";
 import coinbaseWalletIcon from "./icons/coinbase-wallet.svg";
 import injectedWalletIcon from "./icons/injected-wallet.svg";
 import ledgerWalletIcon from "./icons/ledger-wallet.svg";
@@ -173,7 +174,7 @@ const createWalletConnectConnector =
   ) =>
   (
     config: Parameters<CreateConnectorFn>[0]
-  ): ReturnType<CreateConnectorFn> & ReleasableListeners => {
+  ): ReturnType<CreateConnectorFn> & WidgetConnector & ReleasableListeners => {
     const { walletConnectPresentation, runWalletEffect } = presentation;
     const sharedFactory = getFactory(options);
     const connector = sharedFactory.factory(config);
@@ -187,6 +188,10 @@ const createWalletConnectConnector =
 
     return {
       ...connector,
+      ...asWidgetConnector({
+        signer: null,
+        releaseListeners: connector.releaseListeners,
+      }),
       connect: (parameters) => {
         const request = {
           connector,
@@ -410,7 +415,10 @@ const createMetaMaskWallet =
           activeConnector.onAccountsChanged(accounts),
         onChainChanged: (chainId) => activeConnector.onChainChanged(chainId),
         onDisconnect: (error) => activeConnector.onDisconnect(error),
-        releaseListeners: remoteConnector.releaseListeners,
+        ...asWidgetConnector({
+          signer: null,
+          releaseListeners: remoteConnector.releaseListeners,
+        }),
       };
     },
     iconBackground: "#fff",

@@ -2,6 +2,7 @@ import { Effect, Schema, SchemaTransformation } from "effect";
 import { type Address, type Hex, hexToBigInt, isHex, numberToHex } from "viem";
 
 import { ExactBaseUnitAmount } from "../../../../../domain/finance/scalars.ts";
+import { WalletDecodeError } from "../../../wallet-errors.ts";
 
 const HexString = Schema.String.pipe(
   Schema.refine((input): input is Hex => input.startsWith("0x"), {
@@ -9,13 +10,25 @@ const HexString = Schema.String.pipe(
   })
 );
 /** An EVM account as wallets and the API quote it: a 0x-prefixed string. */
-export const isEvmAddress = (input: unknown): input is Address =>
+const isEvmAddress = (input: unknown): input is Address =>
   typeof input === "string" && input.startsWith("0x");
 const EvmAddress = Schema.String.pipe(
   Schema.refine((input): input is Address => isEvmAddress(input), {
     expected: "a 0x-prefixed address",
   })
 );
+
+/** A connected account that must sign on an EVM chain. */
+export const requireEvmAccount = (
+  address: string
+): Effect.Effect<Address, WalletDecodeError> =>
+  isEvmAddress(address)
+    ? Effect.succeed(address)
+    : Effect.fail(
+        new WalletDecodeError({
+          cause: "Connected account is not an EVM address",
+        })
+      );
 
 /**
  * EVM nodes quote transaction quantities as hex, while the API quotes them as

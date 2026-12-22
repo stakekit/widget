@@ -11,7 +11,7 @@ import {
   makeWalletConnectPresentation,
   type WalletConnectModal,
 } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
-import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation.ts";
+import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import { connectorsForWallets } from "../../../src/services/wallet/wallet-descriptors.ts";
 import { WalletIntegrationError } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
@@ -366,9 +366,9 @@ describe("cross-ecosystem WalletConnect handoff", () => {
           ).pipe(Effect.forkScoped({ startImmediately: true }));
           expect(yield* Queue.take(opened)).toBe(firstNamespace);
           listeners.forEach((listener) => listener({ open: false }));
-          expect(
-            isWalletCancellation(yield* Effect.flip(Fiber.join(first)))
-          ).toBe(true);
+          expect(isWalletRejection(yield* Effect.flip(Fiber.join(first)))).toBe(
+            true
+          );
           expect(yield* walletModal.presentationOpen.current).toBe(false);
           expect(yield* walletModal.connectOpen.current).toBe(true);
           // Dismissing the QR dialog keeps the picker's opening alive.

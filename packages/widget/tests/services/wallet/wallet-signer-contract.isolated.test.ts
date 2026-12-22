@@ -1,0 +1,462 @@
+/**
+ * What every Wallet Signer promises, run against each connector over a fake of
+ * its wallet: it signs the Yield API's payload, reads its wallet's own decline
+ * as a Cancelled Wallet Request, reports the wallet's account change and
+ * disconnect to Wallet State, and releases its listeners with the Widget
+ * Instance.
+ */
+import { describe, expect, it } from "@effect/vitest";
+import { UserRejectsError } from "@tonconnect/ui";
+import {
+  type Config,
+  type Connector,
+  createStorage,
+  noopStorage,
+} from "@wagmi/core";
+import {
+  getConnection,
+  getConnectors,
+  watchConnection,
+} from "@wagmi/core/actions";
+import { Effect, Exit, Layer, Option, Queue, Scope, Stream } from "effect";
+import { vi } from "vitest";
+
+import type { WalletScopeOwner } from "../../../src/domain/wallet/wallet-scope.ts";
+import { acquireWagmiConfig } from "../../../src/services/wallet/internal/platform/scoped-wagmi-config.ts";
+import {
+  ownWagmiConnections,
+  WagmiOperations,
+} from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
+import type {
+  WagmiCoreObservation,
+  WagmiPlatformService,
+} from "../../../src/services/wallet/internal/platform/wagmi-platform.ts";
+import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import { WalletService } from "../../../src/services/wallet/wallet-service.ts";
+import type {
+  WalletCoreState,
+  WalletState,
+} from "../../../src/services/wallet/wallet-state.ts";
+import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
+import * as wallets from "../../support/signer-wallets.ts";
+import { makeWalletServiceLayer } from "../../support/wallet-service-layer.ts";
+import { makeWalletTestController } from "./wallet-test-controller.ts";
+
+vi.mock("@safe-global/safe-apps-sdk", async (original) => ({
+  ...(await original<object>()),
+  default: (await import("../../support/wallet-sdk-fakes.ts")).FakeSafeAppsSdk,
+}));
+
+vi.mock("@tonconnect/ui", async (original) => ({
+  ...(await original<object>()),
+  TonConnect: class {},
+  TonConnectUI: (await import("../../support/wallet-sdk-fakes.ts"))
+    .FakeTonConnectUi,
+}));
+
+/** Publishes the config's connection as the Wallet Runtime observes it. */
+const observeCore = (config: Config): WagmiCoreObservation => {
+  const current = Effect.sync((): WalletCoreState => ({
+    connection: getConnection(config),
+    connectors: getConnectors(config),
+  }));
+  return {
+    current,
+    states: Stream.callback<WalletCoreState>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() =>
+          watchConnection(config, {
+            onChange: (connection) => {
+              Queue.offerUnsafe(queue, {
+                connection,
+                connectors: getConnectors(config),
+              });
+            },
+          })
+        ),
+        (unsubscribe) => Effect.sync(unsubscribe)
+      )
+    ),
+  };
+};
+
+const wagmiPlatform = (
+  wallet: wallets.SignerWallet,
+  built: (config: Config) => void
+): WagmiPlatformService => ({
+  buildConfig: () =>
+    Effect.gen(function* () {
+      const wagmiConfig = yield* acquireWagmiConfig({
+        chains: [wallet.chain],
+        connectors: [wallet.connector],
+        storage: createStorage({ storage: noopStorage }),
+      }).pipe(Effect.orDie);
+      yield* Effect.acquireRelease(
+        Effect.sync(() => ownWagmiConnections(wagmiConfig)),
+        (release) => Effect.sync(release)
+      );
+      const actions = yield* makeWagmiActions.pipe(
+        Effect.provide(WagmiOperations.layer)
+      );
+      built(wagmiConfig);
+      return makeWalletTestController({
+        ...wallet.chainMaps,
+        actions: actions({ config: wagmiConfig }),
+        wagmiConfig,
+      });
+    }),
+  initialize: () => Effect.void,
+  observeCore: (controller) =>
+    Effect.succeed(observeCore(controller.wagmiConfig)),
+});
+
+/** The mounted Wallet Runtime with `make`'s wallet connected. */
+const connected = Effect.fn("connectedSignerWallet")(function* (
+  make: wallets.MakeSignerWallet
+) {
+  yield* wallets.stubPage;
+  const modal = yield* Layer.build(WalletModal.layer);
+  const wallet = yield* make.pipe(Effect.provide(modal));
+  const instance = yield* Scope.fork(yield* Effect.scope);
+  let config: Config | undefined;
+  const context = yield* Layer.buildWithScope(
+    makeWalletServiceLayer({
+      enabledNetworks: Effect.succeed(new Set([wallet.network])),
+      href: "https://widget.test/",
+      modal: Layer.succeedContext(modal),
+      wagmi: wagmiPlatform(wallet, (made) => {
+        config = made;
+      }),
+    }),
+    instance
+  );
+  const service = yield* WalletService.pipe(Effect.provide(context));
+  const connector = config?.connectors[0];
+  if (!config || !connector) return yield* Effect.die("No connector was built");
+
+  const connection = (
+    matches: (connection: WalletState["connection"]) => boolean
+  ) =>
+    service.states.pipe(
+      Stream.map((state) => state.connection),
+      Stream.filter(matches),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+      Effect.timeout("2 seconds")
+    );
+  const operations = yield* WagmiOperations.pipe(
+    Effect.provide(WagmiOperations.layer)
+  );
+  const connect = operations
+    .connect(config, { connector })
+    .pipe(Effect.andThen(connection(({ status }) => status === "connected")));
+  const { address } = yield* connect;
+  if (address === null) return yield* Effect.die("Connected with no address");
+
+  return {
+    ...wallet,
+    address,
+    connection,
+    connector: connector as Connector,
+    reconnect: connect,
+    /** Ends the Widget Instance. */
+    unmount: Scope.close(instance, Exit.void),
+    sign: (owner: WalletScopeOwner = { address, network: wallet.network }) =>
+      service.signTransaction({
+        expectedOwner: owner,
+        family: "yield",
+        ledgerHwAppId: null,
+        network: wallet.network,
+        tx: wallet.payload,
+        txMeta: { txId: "transaction" } as unknown as YieldTransactionMeta,
+      }),
+  };
+});
+
+type ContractRow = Readonly<{
+  wallet: Parameters<typeof connected>[0];
+  /** How the wallet itself words a decline, by where that was read. */
+  declines: Readonly<Record<string, unknown>>;
+  /** Why the wallet reports no account change. */
+  noAccountChange?: string;
+  /** Why the wallet reports no disconnect. */
+  noDisconnect?: string;
+  /** Why the widget releases nothing of the connector's. */
+  noRelease?: string;
+}>;
+
+const walletConnectDeclines = {
+  "WalletConnect's rejection": { code: 5000, message: "User rejected." },
+  "the EIP-1193 rejection": { code: 4001, message: "User rejected" },
+};
+
+const rows: Readonly<Record<string, ContractRow>> = {
+  "an EVM extension": {
+    wallet: wallets.evmExtension,
+    declines: {
+      "EIP-1193": { code: 4001, message: "User denied transaction signature." },
+    },
+    noRelease: "the connector and its listeners are wagmi's own",
+  },
+  "EVM WalletConnect": {
+    wallet: wallets.evmWalletConnect,
+    declines: walletConnectDeclines,
+  },
+  Safe: {
+    wallet: wallets.safeWallet,
+    declines: {
+      "safe-wallet-monorepo, useAppCommunicator": new Error(
+        "Transaction was rejected"
+      ),
+    },
+    noAccountChange: "changing the Safe reloads the app",
+    noDisconnect: "the Safe app's provider emits only `connect`",
+  },
+  "Ledger Live": {
+    wallet: wallets.ledgerLive,
+    declines: {
+      "refused on the device": Object.assign(new Error("UserRefusedOnDevice"), {
+        name: "UserRefusedOnDevice",
+      }),
+      "closed the signing dialog": new Error("Signature interrupted by user"),
+    },
+    noAccountChange: "the widget chooses the account itself",
+    noDisconnect: "Ledger Live is the page's own browser",
+  },
+  "the host's External Provider": {
+    wallet: wallets.hostWallet,
+    declines: { "a `cancelled` result": undefined },
+    noAccountChange: "External Provider synchronization reports it",
+    noDisconnect: "External Provider synchronization reports it",
+  },
+  "a Cardano extension": {
+    wallet: wallets.cardanoExtension,
+    declines: {
+      "CIP-30 TxSignError.UserDeclined": { code: 2, info: "user declined" },
+      "CIP-30 APIError.Refused": { code: -3, info: "refused" },
+    },
+    noAccountChange: "CIP-30 has no events",
+    noDisconnect: "CIP-30 has no events",
+  },
+  "a Cosmos extension": {
+    wallet: wallets.cosmosExtension,
+    declines: {
+      "@keplr-wallet/background": new Error("Request rejected"),
+    },
+    noDisconnect: "Keplr only announces that its key store changed",
+  },
+  "Cosmos WalletConnect": {
+    wallet: wallets.cosmosWalletConnect,
+    declines: walletConnectDeclines,
+  },
+  "a Solana Wallet Standard extension": {
+    wallet: wallets.solanaStandardWallet,
+    declines: {
+      "the EIP-1193 rejection": Object.assign(
+        new Error("User rejected the request."),
+        { code: 4001 }
+      ),
+    },
+  },
+  Phantom: {
+    wallet: wallets.phantomWallet,
+    declines: {
+      "Phantom's provider error": {
+        code: 4001,
+        message: "User rejected the request.",
+      },
+    },
+  },
+  TronLink: {
+    wallet: wallets.tronLink,
+    declines: {
+      "docs.tronlink.org, a bare string": "Confirmation declined by user",
+      "docs.tronlink.org, an error": new Error("Confirmation declined by user"),
+    },
+  },
+  "Bitget on Tron": {
+    wallet: wallets.tronBitget,
+    declines: {},
+    noAccountChange: "its adapter emits no account events",
+    noDisconnect: "its adapter emits no wallet-side disconnect",
+  },
+  "Tron WalletConnect": {
+    wallet: wallets.tronWalletConnect,
+    declines: walletConnectDeclines,
+  },
+  Talisman: {
+    wallet: wallets.talismanWallet,
+    declines: { "polkadot{.js}'s signingCancel": new Error("Cancelled") },
+  },
+  SubWallet: {
+    wallet: wallets.subWallet,
+    declines: {
+      "SubWallet-Extension, English": new Error("Rejected by user"),
+      "SubWallet-Extension, Japanese": new Error("ユーザーによる拒否された"),
+      "SubWallet-Extension, Russian": new Error(
+        "Пользователь отклонил запрос."
+      ),
+    },
+  },
+  TonConnect: {
+    wallet: wallets.tonWallet,
+    declines: { "TonConnect's UserRejectsError": new UserRejectsError() },
+    noAccountChange: "a TonConnect session holds one account",
+  },
+  Freighter: {
+    wallet: wallets.stellarExtension("freighter"),
+    declines: {
+      "freighter, FreighterApiDeclinedError": {
+        code: -4,
+        message: "The user rejected this request.",
+      },
+    },
+    noAccountChange: "its API has no events",
+    noDisconnect: "its API has no events",
+  },
+  Albedo: {
+    wallet: wallets.stellarExtension("albedo"),
+    declines: {
+      "@albedo-link/intent": {
+        code: -4,
+        message: "Action request was rejected by the user.",
+      },
+    },
+    noAccountChange: "its API has no events",
+    noDisconnect: "its API has no events",
+  },
+  xBull: {
+    wallet: wallets.stellarExtension("xbull"),
+    declines: {
+      "xbull-wallet-connect, declined": {
+        code: -1,
+        message: "Request rejected from the wallet",
+      },
+      "xbull-wallet-connect, closed": {
+        code: -1,
+        message: "no elements in sequence",
+      },
+    },
+    noAccountChange: "its API has no events",
+    noDisconnect: "its API has no events",
+  },
+  LOBSTR: {
+    wallet: wallets.stellarExtension("lobstr"),
+    declines: {
+      "signer-extension-api": { code: -1, message: "User declined access" },
+    },
+    noAccountChange: "its API has no events",
+    noDisconnect: "its API has no events",
+  },
+  "Stellar WalletConnect": {
+    wallet: wallets.stellarWalletConnect,
+    declines: walletConnectDeclines,
+  },
+};
+
+describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
+  it.live("signs the Yield API's payload", () =>
+    Effect.gen(function* () {
+      const wallet = yield* connected(row.wallet);
+
+      expect(yield* wallet.sign()).toEqual(wallet.signed);
+    }).pipe(Effect.scoped)
+  );
+
+  it.live.each(Object.entries(row.declines))(
+    "reports a request declined with %s as cancelled, and stays connected",
+    ([, cause]) =>
+      Effect.gen(function* () {
+        const wallet = yield* connected(row.wallet);
+        wallet.decline(cause);
+
+        expect(yield* Effect.flip(wallet.sign())).toMatchObject({
+          _tag: "WalletRequestCancelledError",
+          operation: "transaction",
+        });
+        expect(
+          yield* wallet.connection(({ status }) => status === "connected")
+        ).toMatchObject({ address: wallet.address });
+      }).pipe(Effect.scoped)
+  );
+
+  it.live("reports any other wallet error as a failure", () =>
+    Effect.gen(function* () {
+      const wallet = yield* connected(row.wallet);
+      if (Object.values(row.declines).includes(undefined)) return;
+      wallet.decline(new Error("The network rejected the fee"));
+
+      expect((yield* Effect.flip(wallet.sign()))._tag).toMatch(
+        /^Wallet(Broadcast|Signing)Error$/
+      );
+    }).pipe(Effect.scoped)
+  );
+
+  it.live.skipIf(row.noAccountChange !== undefined)(
+    `follows an account change (${row.noAccountChange ?? "reported"})`,
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* connected(row.wallet);
+        const next = wallet.switchAccount?.();
+
+        expect(
+          yield* wallet.connection(
+            ({ address, status }) => address === next && status === "connected"
+          )
+        ).toMatchObject({ network: wallet.network });
+        expect(yield* Effect.flip(wallet.sign())).toMatchObject({
+          _tag: "WalletOwnerMismatchError",
+          reason: "account-changed",
+        });
+      }).pipe(Effect.scoped)
+  );
+
+  it.live.skipIf(row.noDisconnect !== undefined)(
+    `follows a wallet-side disconnect (${row.noDisconnect ?? "reported"})`,
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* connected(row.wallet);
+        wallet.disconnect?.();
+
+        yield* wallet.connection(({ status }) => status === "disconnected");
+      }).pipe(Effect.scoped)
+  );
+
+  it.live.skipIf(row.noRelease !== undefined)(
+    `releases its listeners with the Widget Instance (${row.noRelease ?? "released"})`,
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* connected(row.wallet);
+        yield* wallet.unmount;
+        const reported = vi.fn();
+        wallet.connector.emitter.on("change", reported);
+        wallet.connector.emitter.on("disconnect", reported);
+
+        wallet.switchAccount?.();
+        wallet.disconnect?.();
+
+        expect(reported).not.toHaveBeenCalled();
+        expect(wallet.listeners()).toBe(0);
+      }).pipe(Effect.scoped)
+  );
+});
+
+it.live(
+  "disconnects when Phantom moves to an account the site may not see",
+  () =>
+    Effect.gen(function* () {
+      const wallet = yield* connected(
+        Effect.map(wallets.makePhantom, (phantom) => ({
+          ...phantom.wallet,
+          // Phantom announces such an account as none.
+          disconnect: () => phantom.events.emit("accountChanged", null),
+        }))
+      );
+      wallet.disconnect?.();
+
+      yield* wallet.connection(({ status }) => status === "disconnected");
+      const { address } = yield* wallet.reconnect;
+      expect(address).toBe(wallet.address);
+    }).pipe(Effect.scoped)
+);

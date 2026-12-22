@@ -15,33 +15,25 @@ import { TestClock } from "effect/testing";
 import { BaseError, UserRejectedRequestError, zeroAddress } from "viem";
 import { mainnet, optimism } from "viem/chains";
 
-import type { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import {
+  type WalletAddress,
+  WalletSignature,
+} from "../../../src/domain/identity/identifiers.ts";
 import type { WalletNetwork } from "../../../src/domain/wallet/network.ts";
 import { WalletScopeOwnerKey } from "../../../src/domain/wallet/wallet-scope.ts";
-import { HostEvents } from "../../../src/services/host-events/host-events.ts";
-import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence.ts";
-import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
 import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
-import {
-  SolanaPlatform,
-  type SolanaRuntime,
-} from "../../../src/services/wallet/internal/platform/solana-platform.ts";
+import { asWidgetConnector } from "../../../src/services/wallet/internal/adapters/wallet-signer.ts";
+import { SolanaPlatform } from "../../../src/services/wallet/internal/platform/solana-platform.ts";
 import {
   type WagmiCoreObservation,
-  WagmiPlatform,
   type WagmiPlatformService,
 } from "../../../src/services/wallet/internal/platform/wagmi-platform.ts";
-import { WalletEnvironment } from "../../../src/services/wallet/internal/platform/wallet-environment.ts";
 import { WalletBootstrapError } from "../../../src/services/wallet/internal/runtime/bootstrap.ts";
-import type { WalletController } from "../../../src/services/wallet/internal/runtime/wagmi-config.ts";
 import {
   WalletStorageCleanup,
   WalletStorageCleanupError,
 } from "../../../src/services/wallet/internal/runtime/wallet-storage-cleanup.ts";
-import {
-  WalletBootstrapSource,
-  WalletBootstrapSourceReadError,
-} from "../../../src/services/wallet/wallet-bootstrap-source.ts";
+import { WalletBootstrapSourceReadError } from "../../../src/services/wallet/wallet-bootstrap-source.ts";
 import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-selection.ts";
 import { walletChoices } from "../../../src/services/wallet/wallet-choices.ts";
 import type { WalletSwitchChainInput } from "../../../src/services/wallet/wallet-commands.ts";
@@ -52,7 +44,6 @@ import {
 import {
   WalletBroadcastError,
   WalletConnectionError,
-  WalletIntegrationError,
   WalletSigningError,
 } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
@@ -61,30 +52,15 @@ import type { WalletCoreState } from "../../../src/services/wallet/wallet-state.
 import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
 import { yieldApiYieldFixture } from "../../fixtures/index.ts";
 import { stubWalletModal } from "../../support/wallet-modal.ts";
-import { widgetConfigLayer } from "../../support/widget-config.ts";
+import {
+  emptySolanaPlatform,
+  makeWalletServiceLayer,
+  servingWagmi,
+} from "../../support/wallet-service-layer.ts";
 import {
   makeDefaultConfig,
   makeWalletTestController,
 } from "./wallet-test-controller.ts";
-
-// ---------------------------------------------------------------------------
-// WalletService harness: real WalletService.layer, narrow platform stubs.
-// ---------------------------------------------------------------------------
-
-const makeConfigLayer = () =>
-  widgetConfigLayer({
-    apiKey: "api-key",
-    disableInjectedProviderDiscovery: true,
-    variant: "default",
-  });
-
-const emptySolanaPlatform = SolanaPlatform.of({
-  makeRuntime: Effect.succeed({
-    connection: {} as SolanaRuntime["connection"],
-    current: Effect.succeed({ wallets: [] }),
-    states: Stream.concat(Stream.succeed({ wallets: [] }), Stream.never),
-  }),
-});
 
 /** A Solana platform that records each runtime it makes. */
 const countingSolanaPlatform = () => {
@@ -98,72 +74,6 @@ const countingSolanaPlatform = () => {
     }),
   };
 };
-
-const makeWalletServiceLayer = ({
-  configLayer = makeConfigLayer(),
-  connectorSource = WalletConnectorSource.defaultLayer,
-  enabledNetworks = Effect.succeed(new Set<WalletNetwork>(["ethereum"])),
-  getOpportunity = () => Effect.die("unused"),
-  events = new EventTarget(),
-  href = "https://widget.test/?network=ethereum",
-  modal = WalletModal.layer,
-  solana = emptySolanaPlatform,
-  storageCleanup = WalletStorageCleanup.layer,
-  wagmi,
-}: {
-  readonly configLayer?: ReturnType<typeof makeConfigLayer>;
-  readonly connectorSource?: Layer.Layer<WalletConnectorSource>;
-  readonly enabledNetworks?: WalletBootstrapSource["Service"]["getEnabledWalletNetworks"];
-  readonly getOpportunity?: WalletBootstrapSource["Service"]["getOpportunity"];
-  readonly events?: EventTarget;
-  readonly href?: string;
-  readonly modal?: Layer.Layer<WalletModal>;
-  readonly solana?: SolanaPlatform["Service"];
-  readonly storageCleanup?: Layer.Layer<WalletStorageCleanup>;
-  readonly wagmi: WagmiPlatformService;
-}) => {
-  const walletLayer = WalletService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        configLayer,
-        connectorSource,
-        Layer.succeed(
-          WalletBootstrapSource,
-          WalletBootstrapSource.of({
-            getEnabledWalletNetworks: enabledNetworks,
-            getOpportunity,
-          })
-        ),
-        Layer.succeed(
-          WalletEnvironment,
-          WalletEnvironment.of({
-            href: Effect.succeed(href),
-            isMobileWallet: Effect.succeed(false),
-          })
-        ),
-        Layer.succeed(SolanaPlatform, solana),
-        Layer.succeed(WagmiPlatform, WagmiPlatform.of(wagmi)),
-        TrackingService.layer.pipe(
-          Layer.provide([configLayer, HostEvents.layer(events)])
-        ),
-        modal,
-        storageCleanup,
-        WidgetPersistence.layer
-      )
-    )
-  );
-  return Layer.mergeAll(configLayer, walletLayer, modal);
-};
-
-/** A Wagmi platform that serves `controller` and publishes `core`. */
-const servingWagmi = (
-  controller: WalletController,
-  core: WagmiCoreObservation
-): WagmiPlatformService => ({
-  buildConfig: () => Effect.succeed(controller),
-  initialize: () => Effect.void,
-  observeCore: () => Effect.succeed(core),
-});
 
 /** A disconnected Wagmi config's snapshot, published once. */
 const observeConfig = (wagmiConfig: Config): WagmiCoreObservation => {
@@ -258,15 +168,12 @@ const transaction = JSON.stringify({
 const makeOwnerLayer = ({
   core,
   failure,
-  signMessage = () => Effect.succeed("0xmessage"),
+  signMessage = Effect.succeed("0xmessage"),
 }: {
   readonly core: SubscriptionRef.SubscriptionRef<WalletCoreState>;
   /** The wallet's own error, as its adapter reports it, for every signing action. */
   readonly failure?: Readonly<{ readonly cause: unknown }>;
-  readonly signMessage?: (input: {
-    readonly connector: Connector;
-    readonly message: string;
-  }) => Effect.Effect<string>;
+  readonly signMessage?: Effect.Effect<string>;
 }) =>
   makeWalletServiceLayer({
     enabledNetworks: Effect.succeed(
@@ -281,7 +188,7 @@ const makeOwnerLayer = ({
                   broadcasted: true,
                   signedTx: transactionHash,
                 }),
-              signMessage,
+              signMessage: () => signMessage,
               signTypedData: () => Effect.succeed("0xtyped"),
             }
           : {
@@ -457,11 +364,10 @@ describe("wallet service contract", () => {
       });
       const layer = makeOwnerLayer({
         core,
-        signMessage: () =>
-          Deferred.succeed(started, undefined).pipe(
-            Effect.andThen(Deferred.await(release)),
-            Effect.as("0xstarted")
-          ),
+        signMessage: Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.as("0xstarted")
+        ),
       });
 
       expect(
@@ -486,13 +392,32 @@ describe("wallet service contract", () => {
       const enrichmentStarted = yield* Deferred.make<void>();
       const enrichmentRelease =
         yield* Deferred.make<ReadonlyArray<typeof mainnet>>();
+      const routed: string[] = [];
+      const signsAs = (uid: string) =>
+        asWidgetConnector({
+          releaseListeners: () => {},
+          signer: {
+            signTransaction: () => Effect.die("unused"),
+            signMessage: ({ message }) =>
+              Effect.gen(function* () {
+                routed.push(uid);
+                if (message === "first") {
+                  yield* Deferred.succeed(firstStarted, undefined);
+                  yield* Deferred.await(firstRelease);
+                }
+                return WalletSignature.make(uid);
+              }),
+          },
+        });
       const firstConnector = {
+        ...signsAs("first-uid"),
         id: "first",
         name: "First",
         type: "injected",
         uid: "first-uid",
       } as unknown as Connector;
       const secondConnector = {
+        ...signsAs("second-uid"),
         $filteredChains: Stream.fromEffect(
           Effect.gen(function* () {
             yield* Deferred.succeed(enrichmentStarted, undefined);
@@ -504,23 +429,11 @@ describe("wallet service contract", () => {
         type: "injected",
         uid: "second-uid",
       } as unknown as Connector;
-      const routed: string[] = [];
       const core = yield* SubscriptionRef.make<WalletCoreState>({
         connection: connection({ connector: firstConnector }),
         connectors: [firstConnector, secondConnector],
       });
-      const layer = makeOwnerLayer({
-        core,
-        signMessage: ({ connector: signer, message }) =>
-          Effect.gen(function* () {
-            routed.push(signer.uid);
-            if (message === "first") {
-              yield* Deferred.succeed(firstStarted, undefined);
-              yield* Deferred.await(firstRelease);
-            }
-            return signer.uid;
-          }),
-      });
+      const layer = makeOwnerLayer({ core });
 
       const result = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -578,31 +491,18 @@ describe("wallet service contract", () => {
     })
   );
 
-  it.effect.each([
-    [
-      "an EVM wallet",
-      // Wagmi wraps the wallet's EIP-1193 rejection in its own error.
-      new BaseError("Transaction failed.", {
-        cause: new UserRejectedRequestError(
-          new Error("User denied transaction signature.")
-        ),
-      }),
-    ],
-    [
-      "TonConnect",
-      new WalletIntegrationError({
-        cause: new Error(
-          "[TON_CONNECT_SDK_ERROR] UserRejectsError: User rejects the action in the wallet."
-        ),
-        message: "User rejects the action in the wallet.",
-        operation: "ton-send-transaction",
-      }),
-    ],
-  ])("reports a request the user rejected in %s as cancelled", ([, cause]) =>
+  it.effect("reports a request the user rejected as cancelled", () =>
     Effect.gen(function* () {
       const core = yield* SubscriptionRef.make<WalletCoreState>({
         connection: connection(),
         connectors: [connector],
+      });
+
+      // Wagmi wraps the wallet's EIP-1193 rejection in its own error.
+      const cause = new BaseError("Transaction failed.", {
+        cause: new UserRejectedRequestError(
+          new Error("User denied transaction signature.")
+        ),
       });
 
       expect(

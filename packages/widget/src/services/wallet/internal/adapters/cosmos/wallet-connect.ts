@@ -13,11 +13,13 @@ import {
 } from "../../platform/wallet-connect-protocol.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import type { CosmosChain } from "./chains.ts";
-import type { CosmosChainWallet } from "./cosmos-connector-meta.ts";
+import type {
+  CosmosChainWallet,
+  CosmosWalletConnection,
+} from "./cosmos-connector-meta.ts";
 import {
   type CosmosConnectorStorage,
   type CosmosWallet,
-  type CosmosWalletConnection,
   CosmosWalletConnectRecord,
   type CosmosWalletSession,
   cosmosWalletConnectStorageKey,
@@ -119,13 +121,13 @@ const makeChainWallet = ({
 
 type OwnedSession = Readonly<{
   topic: WalletConnectTopic;
-  address: string;
   unsubscribe: () => void;
 }>;
 
 const makeSession = ({
   chains,
   connectorId,
+  onAccountChanged,
   onEnded,
   protocol,
   runWalletEffect,
@@ -134,6 +136,7 @@ const makeSession = ({
   /** The chains the widget offers; only their saved sessions restore. */
   readonly chains: ReadonlyArray<CosmosChain>;
   readonly connectorId: string;
+  readonly onAccountChanged: (next: CosmosWalletConnection) => void;
   readonly onEnded: () => void;
   readonly protocol: WalletConnectProtocol;
   readonly runWalletEffect: RunWalletEffect;
@@ -169,17 +172,45 @@ const makeSession = ({
     readonly topic: WalletConnectTopic;
   }) =>
     Effect.gen(function* () {
+      const record = (selected: string) => ({
+        connectorId,
+        topic,
+        chainId,
+        address: selected,
+      });
+      const connection = (selected: string): CosmosWalletConnection => ({
+        address: selected,
+        wallet: makeChainWallet({
+          address: selected,
+          chainId,
+          caipChain,
+          protocol,
+          topic,
+        }),
+      });
+      /** The wallet switched the active chain's account. */
+      const moveTo = (selected: string) => {
+        void storage?.setItem(cosmosWalletConnectStorageKey, record(selected));
+        onAccountChanged(connection(selected));
+      };
+      const ended = () => {
+        release(chainId);
+        if (activeChainId !== chainId) return;
+        activeChainId = undefined;
+        void storage?.removeItem(cosmosWalletConnectStorageKey);
+        onEnded();
+      };
       if (owned.get(chainId)?.topic !== topic) {
         release(chainId);
         owned.set(chainId, {
           topic,
-          address,
-          unsubscribe: protocol.subscribeEnded(topic, () => {
-            release(chainId);
-            if (activeChainId !== chainId) return;
-            activeChainId = undefined;
-            void storage?.removeItem(cosmosWalletConnectStorageKey);
-            onEnded();
+          unsubscribe: protocol.subscribe(topic, {
+            onAccounts: (accounts) => {
+              const selected = caipAddresses(accounts, caipChain)[0];
+              if (selected === undefined) ended();
+              else if (activeChainId === chainId) moveTo(selected);
+            },
+            onEnded: ended,
           }),
         });
       }
@@ -188,12 +219,7 @@ const makeSession = ({
       // persistence lands after it.
       yield* Effect.uninterruptible(
         Effect.promise(async () =>
-          storage?.setItem(cosmosWalletConnectStorageKey, {
-            connectorId,
-            topic,
-            chainId,
-            address,
-          })
+          storage?.setItem(cosmosWalletConnectStorageKey, record(address))
         )
       );
       // The wallet may have ended the session while it was being saved.
@@ -204,16 +230,7 @@ const makeSession = ({
           "Cosmos WalletConnect session ended while connecting"
         );
       }
-      return {
-        address,
-        wallet: makeChainWallet({
-          address,
-          chainId,
-          caipChain,
-          protocol,
-          topic,
-        }),
-      } satisfies CosmosWalletConnection;
+      return connection(address);
     });
 
   const liveSession = (
@@ -334,6 +351,9 @@ const makeSession = ({
           })
         )
       ),
+    release: () => {
+      for (const chainId of owned.keys()) release(chainId);
+    },
     isAuthorized: () =>
       runWalletEffect(restorable.pipe(Effect.map(Predicate.isNotUndefined))),
     disconnect: () =>
@@ -372,10 +392,11 @@ export const makeCosmosWalletConnectWallet = ({
   name: "WalletConnect",
   iconUrl,
   availability: { _tag: "Remote" },
-  makeSession: ({ chains, connectorId, onEnded, storage }) =>
+  makeSession: ({ chains, connectorId, onAccountChanged, onEnded, storage }) =>
     makeSession({
       chains,
       connectorId,
+      onAccountChanged,
       onEnded,
       protocol: walletConnectProtocol,
       runWalletEffect,

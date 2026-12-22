@@ -9,6 +9,7 @@ import {
 } from "../../../wallet-errors.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { InjectedMethod } from "../injected-method.ts";
+import { asWalletRejection } from "../wallet-decline.ts";
 // Wallet logos from LunoKit, which the widget used for these wallets before.
 import subwalletIcon from "./icons/subwallet.svg";
 import talismanIcon from "./icons/talisman.svg";
@@ -77,9 +78,24 @@ const SignerResult = Schema.Struct({
   ),
 });
 
+/**
+ * How the extensions word a decline: polkadot{.js}'s own messages, which
+ * Talisman is built on, and SubWallet's, translated in its interface.
+ */
+const declineMessages: ReadonlySet<unknown> = new Set([
+  "Cancelled",
+  "Rejected",
+  "Rejected by user",
+  "ユーザーによる拒否された",
+  "Пользователь отклонил запрос.",
+]);
+const asSubstrateRejection = asWalletRejection(({ message }) =>
+  declineMessages.has(message)
+);
+
 const extensionError = (operation: string, cause: unknown) =>
   new WalletIntegrationError({
-    cause,
+    cause: asSubstrateRejection(cause),
     message: "Substrate extension wallet request failed",
     operation,
   });
@@ -150,7 +166,14 @@ const enable = (extension: SubstrateExtension, appName: string) =>
  */
 export const makeExtensionWallet = (
   extension: SubstrateExtension,
-  { runWalletEffect }: { readonly runWalletEffect: RunWalletEffect }
+  {
+    onAccountsChanged,
+    runWalletEffect,
+  }: {
+    /** The user changed the accounts the extension shares. */
+    readonly onAccountsChanged: () => void;
+    readonly runWalletEffect: RunWalletEffect;
+  }
 ): SubstrateWallet => {
   const state: {
     connection:
@@ -177,6 +200,10 @@ export const makeExtensionWallet = (
             Schema.decodeUnknownOption(InjectedAccounts)(accounts);
           if (!connection || Option.isNone(decoded)) return;
           connection.accounts = decoded.value.map((account) => account.address);
+          // Without an account the site is no longer authorized: the next
+          // connect asks the extension again.
+          if (connection.accounts.length === 0) release();
+          onAccountsChanged();
         });
         return isMethod(unsubscribe) ? () => void unsubscribe() : () => {};
       },
@@ -208,17 +235,17 @@ export const makeExtensionWallet = (
               extension,
               extension.name
             );
-            state.connection = {
-              injected,
-              accounts,
-              unsubscribe: () => {},
-            };
-            state.connection.unsubscribe = yield* subscribe(injected);
+            const connection = { injected, accounts, unsubscribe: () => {} };
+            state.connection = connection;
+            connection.unsubscribe = yield* subscribe(injected);
+            // The first report may already have released the connection.
+            if (state.connection !== connection) connection.unsubscribe();
           })
         )
       ),
     disconnect: () => runWalletEffect(permit.withPermit(Effect.sync(release))),
-    getAccounts: async () => state.connection?.accounts ?? [],
+    getAccounts: () => state.connection?.accounts ?? [],
+    releaseListeners: release,
     canRestore: async () => true,
     signPayload: (payload: SignerPayloadJSON) => {
       const signer = state.connection?.injected.signer;
@@ -232,7 +259,7 @@ export const makeExtensionWallet = (
       }
       return Effect.tryPromise({
         try: async () => signer.signPayload?.(payload),
-        catch: substrateSigningError,
+        catch: (cause) => substrateSigningError(asSubstrateRejection(cause)),
       }).pipe(
         Effect.flatMap((result) =>
           Schema.decodeUnknownEffect(SignerResult)(result).pipe(

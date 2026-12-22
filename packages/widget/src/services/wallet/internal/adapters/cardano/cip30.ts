@@ -5,6 +5,7 @@ import {
   WalletNotAvailableError,
 } from "../../../wallet-errors.ts";
 import { InjectedMethod } from "../injected-method.ts";
+import { asWalletRejection } from "../wallet-decline.ts";
 import { toBech32Address } from "./address.ts";
 import { addVkeyWitnesses } from "./transaction-witnesses.ts";
 
@@ -84,9 +85,8 @@ export const isCardanoWalletInjected = (id: string) =>
   injectedProvider(id) !== undefined;
 
 /**
- * A CIP-30 error: a plain object, not an `Error`, in most wallets. Code -3
- * (`APIError.Refused`) and 2 (`TxSignError.UserDeclined`) mean the user
- * declined; `info` is free text that differs between wallets.
+ * A CIP-30 error: a plain object, not an `Error`, in most wallets; `info` is
+ * free text that differs between wallets.
  */
 const Cip30Error = Schema.Struct({
   code: Schema.Finite,
@@ -96,19 +96,18 @@ const Cip30Error = Schema.Struct({
 const isCip30Error = Schema.is(Cip30Error);
 
 const errorMessage = (cause: unknown) => {
-  if (isCip30Error(cause)) {
-    const info = cause.info ?? `CIP-30 error ${cause.code}`;
-    // Worded as a rejection so the widget reports the user's cancellation.
-    return cause.code === -3 || cause.code === 2
-      ? `User rejected the request: ${info}`
-      : info;
-  }
+  if (isCip30Error(cause)) return cause.info ?? `CIP-30 error ${cause.code}`;
   return cause instanceof Error ? cause.message : String(cause);
 };
 
+/** `APIError.Refused` (-3) and `TxSignError.UserDeclined` (2). */
+const asCardanoRejection = asWalletRejection(
+  ({ code }) => code === -3 || code === 2
+);
+
 const walletError = (operation: string) => (cause: unknown) =>
   new WalletIntegrationError({
-    cause,
+    cause: asCardanoRejection(cause),
     message: errorMessage(cause),
     operation,
   });

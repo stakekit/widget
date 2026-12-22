@@ -18,8 +18,6 @@ import { makeCosmosWalletConnectWallet } from "./wallet-connect.ts";
 
 export type CosmosConnectorsOptions = {
   cosmosChainsMap: Partial<CosmosChainsMap>;
-  /** Aborts when the Wallet Runtime closes. */
-  lifetime: AbortSignal;
   walletConnectProtocol: WalletConnectProtocol;
   runWalletEffect: RunWalletEffect;
   persistPublicKey: (input: {
@@ -34,7 +32,6 @@ export type CosmosConnectorsOptions = {
  */
 export const getCosmosConnectors = ({
   cosmosChainsMap,
-  lifetime,
   persistPublicKey,
   walletConnectProtocol,
   runWalletEffect,
@@ -44,7 +41,6 @@ export const getCosmosConnectors = ({
       (extension) => () =>
         makeExtensionWallet(extension, {
           chainInfos: keplrChainInfos,
-          lifetime,
           runWalletEffect,
         })
     ),

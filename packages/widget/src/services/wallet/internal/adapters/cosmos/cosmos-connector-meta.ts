@@ -4,6 +4,7 @@ import type { Effect, Stream } from "effect";
 
 import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
 import type { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { WidgetConnector } from "../wallet-signer.ts";
 
 export const configMeta = { type: "cosmosProvider" };
 
@@ -29,17 +30,16 @@ export type CosmosChainWallet = Readonly<{
   ) => Effect.Effect<CosmosDirectSignResponse, WalletIntegrationError>;
 }>;
 
-export type ExtraProps = ConnectorWithFilteredChains & {
-  /** The connected chain wallet; `null` while disconnected. */
-  $chainWallet: Stream.Stream<CosmosChainWallet | null>;
-  signTransaction: ({
-    cw,
-    tx,
-  }: {
-    cw: CosmosChainWallet;
-    tx: string;
-  }) => Effect.Effect<string, Error>;
-};
+export type CosmosWalletConnection = Readonly<{
+  address: string;
+  wallet: CosmosChainWallet;
+}>;
+
+export type ExtraProps = ConnectorWithFilteredChains &
+  WidgetConnector & {
+    /** The connected chain wallet; `null` while disconnected. */
+    $chainWallet: Stream.Stream<CosmosChainWallet | null>;
+  };
 
 export type CosmosConnector = Connector & ExtraProps;
 

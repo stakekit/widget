@@ -13,6 +13,7 @@ import {
   Semaphore,
   Stream,
   SubscriptionRef,
+  Struct,
 } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { UserRejectedRequestError } from "viem";
@@ -107,6 +108,13 @@ export type WalletConnectRequest<A> = Readonly<{
   response: Schema.Decoder<A>;
 }>;
 
+export type WalletConnectSessionListener = Readonly<{
+  /** The wallet deleted or expired the session. */
+  onEnded: () => void;
+  /** The session's accounts now, each chain's selected account first. */
+  onAccounts: (accounts: ReadonlyArray<CaipAccountId>) => void;
+}>;
+
 export type WalletConnectProtocol = Readonly<{
   /**
    * Proposes a session, or resumes the still-pending proposal for the same
@@ -138,13 +146,10 @@ export type WalletConnectProtocol = Readonly<{
   disconnect: (
     topic: WalletConnectTopic
   ) => Effect.Effect<void, WalletIntegrationError>;
-  /**
-   * Calls `listener` when the wallet deletes or expires `topic`. Returns the
-   * unsubscribe function.
-   */
-  subscribeEnded: (
+  /** Follows what the wallet does to `topic`. Returns the unsubscribe function. */
+  subscribe: (
     topic: WalletConnectTopic,
-    listener: () => void
+    listener: WalletConnectSessionListener
   ) => () => void;
 }>;
 
@@ -172,9 +177,26 @@ export type WalletConnectSignClient = Readonly<{
     }>
   ) => Promise<unknown>;
   disconnect: (topic: string) => Promise<void>;
-  /** `session_delete` and `session_expire`, by topic. */
-  subscribeEnded: (listener: (topic: WalletConnectTopic) => void) => () => void;
+  subscribe: (
+    listener: (event: WalletConnectSessionEvent) => void
+  ) => () => void;
 }>;
+
+/** What a wallet did to a session. */
+export type WalletConnectSessionEvent = Readonly<{
+  topic: WalletConnectTopic;
+}> &
+  (
+    | /** `session_delete` or `session_expire`. */ Readonly<{ _tag: "Ended" }>
+    /** `session_update`: the stored session has its new accounts. */
+    | Readonly<{ _tag: "Updated" }>
+    /** An `accountsChanged` event; the stored session keeps its accounts. */
+    | Readonly<{
+        _tag: "AccountsChanged";
+        chainId: string;
+        accounts: ReadonlyArray<string>;
+      }>
+  );
 
 const StoredSession = Schema.Struct({
   topic: WalletConnectTopic,
@@ -189,9 +211,22 @@ const SessionNamespace = Schema.Struct({
 const decodeCaipAccount = Schema.decodeUnknownOption(CaipAccountId);
 const decodeStoredSession = Schema.decodeUnknownOption(StoredSession);
 const decodeSessionNamespace = Schema.decodeUnknownOption(SessionNamespace);
-// Invalid SDK events are discarded: they name no session to end.
+// Invalid SDK events are discarded: they name no session.
 const decodeTopic = Schema.decodeUnknownOption(
   Schema.Struct({ topic: WalletConnectTopic })
+);
+// Wallets send the accounts of `chainId`, as bare or CAIP-10 addresses.
+const decodeAccountsChanged = Schema.decodeUnknownOption(
+  Schema.Struct({
+    topic: WalletConnectTopic,
+    params: Schema.Struct({
+      chainId: Schema.String,
+      event: Schema.Struct({
+        name: Schema.Literal("accountsChanged"),
+        data: Schema.Array(Schema.String),
+      }),
+    }),
+  })
 );
 const decodeSessionProperties = Schema.decodeUnknownOption(
   Schema.Record(Schema.String, Schema.String)
@@ -232,6 +267,25 @@ const protocolError = (operation: string, cause?: unknown) =>
         operation,
       }),
   });
+
+type AccountsChanged = Extract<
+  WalletConnectSessionEvent,
+  { readonly _tag: "AccountsChanged" }
+>;
+
+/** `accounts` with those on the event's chain replaced by the wallet's. */
+const withChangedAccounts = (
+  accounts: ReadonlyArray<CaipAccountId>,
+  { accounts: changed, chainId }: AccountsChanged
+): ReadonlyArray<CaipAccountId> => [
+  ...accounts.filter((account) => !account.startsWith(`${chainId}:`)),
+  ...changed
+    .map((account) =>
+      account.includes(":") ? account : `${chainId}:${account}`
+    )
+    .filter((account) => account.startsWith(`${chainId}:`))
+    .flatMap((account) => Option.toArray(decodeCaipAccount(account))),
+];
 
 /** Narrows a raw stored/approved session to `namespace`, if it has accounts. */
 const toSession = (
@@ -333,13 +387,22 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
     const owner = yield* Effect.scope;
     const clientPermit = yield* Semaphore.make(1);
     const proposalPermit = yield* Semaphore.make(1);
-    const endedListeners = new Map<WalletConnectTopic, Set<() => void>>();
+    const listeners = new Map<
+      WalletConnectTopic,
+      Set<WalletConnectSessionListener>
+    >();
+    // The accounts the wallet selected since the session was stored. A reload
+    // starts from the stored ones again.
+    const selectedAccounts = new Map<
+      WalletConnectTopic,
+      ReadonlyArray<CaipAccountId>
+    >();
     const pendingProposals = new Map<string, PendingProposal>();
     // Approved after their presentation was dismissed, by proposal key. The
     // next `connect` with that key adopts them; unclaimed ones stay owned.
     const unclaimedSessions = new Map<string, WalletConnectSession>();
     let client: WalletConnectSignClient | undefined;
-    let unsubscribeEnded: (() => void) | undefined;
+    let unsubscribe: (() => void) | undefined;
     const store = yield* KeyValueStore.KeyValueStore;
     const sessionHint = walletConnectSessionHint(store);
     const sessionOwners = walletConnectSessionOwners(store);
@@ -350,10 +413,11 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
         // The SignClient is shared by every runtime on the page (see
         // `sharedSignClients`); persisted sessions and its transport outlive
         // this runtime. Only our subscriptions and state end here.
-        unsubscribeEnded?.();
-        unsubscribeEnded = undefined;
+        unsubscribe?.();
+        unsubscribe = undefined;
         client = undefined;
-        endedListeners.clear();
+        listeners.clear();
+        selectedAccounts.clear();
         pendingProposals.clear();
         unclaimedSessions.clear();
       })
@@ -366,6 +430,46 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
         ? Effect.fail(protocolError("wallet-connect-disposed"))
         : Effect.void
     );
+    const sessionAccounts = (
+      signClient: WalletConnectSignClient,
+      topic: WalletConnectTopic
+    ): ReadonlyArray<CaipAccountId> =>
+      selectedAccounts.get(topic) ??
+      signClient
+        .sessions()
+        .flatMap((value) => Option.toArray(decodeStoredSession(value)))
+        .filter((stored) => stored.topic === topic)
+        .flatMap((stored) => Object.values(stored.namespaces))
+        .flatMap((entry) => Option.toArray(decodeSessionNamespace(entry)))
+        .flatMap(({ accounts }) =>
+          accounts.flatMap((account) =>
+            Option.toArray(decodeCaipAccount(account))
+          )
+        );
+    const onSessionEvent = (
+      signClient: WalletConnectSignClient,
+      event: WalletConnectSessionEvent
+    ) => {
+      const { topic } = event;
+      // Snapshot: a listener may unsubscribe or subscribe while this runs.
+      const following = Array.from(listeners.get(topic) ?? []);
+      if (event._tag === "Ended") {
+        selectedAccounts.delete(topic);
+        runFork(sessionOwners.remove(topic).pipe(Effect.ignore));
+        for (const { onEnded } of following) onEnded();
+        return;
+      }
+      if (event._tag === "AccountsChanged") {
+        selectedAccounts.set(
+          topic,
+          withChangedAccounts(sessionAccounts(signClient, topic), event)
+        );
+      } else {
+        selectedAccounts.delete(topic);
+      }
+      const accounts = sessionAccounts(signClient, topic);
+      for (const { onAccounts } of following) onAccounts(accounts);
+    };
     // Loads once; a failed load is retried by the next caller.
     const getClient = Effect.gen(function* () {
       yield* disposed;
@@ -373,12 +477,7 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
       const loaded = yield* loadClient;
       yield* disposed;
       client = loaded;
-      unsubscribeEnded = loaded.subscribeEnded((topic) => {
-        runFork(sessionOwners.remove(topic).pipe(Effect.ignore));
-        // Snapshot: a listener may unsubscribe or subscribe while this runs.
-        for (const listener of Array.from(endedListeners.get(topic) ?? []))
-          listener();
-      });
+      unsubscribe = loaded.subscribe((event) => onSessionEvent(loaded, event));
       return loaded;
     }).pipe(clientPermit.withPermits(1));
 
@@ -497,9 +596,18 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
         .set(Object.keys(owners).length > 0)
         .pipe(Effect.ignore);
       return stored.flatMap((value) =>
-        Option.toArray(toSession(namespace, value)).filter(
-          (session) => owners[session.topic] === namespace
-        )
+        Option.toArray(toSession(namespace, value))
+          .filter((session) => owners[session.topic] === namespace)
+          .map((session) => ({
+            ...session,
+            accounts:
+              selectedAccounts
+                .get(session.topic)
+                ?.filter((account) => account.startsWith(`${namespace}:`)) ??
+              session.accounts,
+          }))
+          // The wallet withdrew every account it had approved.
+          .filter(({ accounts }) => accounts.length > 0)
       );
     });
 
@@ -570,14 +678,14 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
           }).pipe(Effect.flatMap(sessionHint.set), Effect.ignore);
         }
       ),
-      subscribeEnded: (topic, listener) => {
-        const listeners = endedListeners.get(topic) ?? new Set();
-        listeners.add(listener);
-        endedListeners.set(topic, listeners);
+      subscribe: (topic, listener) => {
+        const following = listeners.get(topic) ?? new Set();
+        following.add(listener);
+        listeners.set(topic, following);
         return () => {
-          listeners.delete(listener);
-          if (listeners.size === 0 && endedListeners.get(topic) === listeners)
-            endedListeners.delete(topic);
+          following.delete(listener);
+          if (following.size === 0 && listeners.get(topic) === following)
+            listeners.delete(topic);
         };
       },
     };
@@ -600,6 +708,50 @@ export const sharedSignClients = (
       try: () => load(storagePrefix),
       catch: (cause) => protocolError("wallet-connect-load", cause),
     });
+};
+
+type SessionEventName =
+  | "session_delete"
+  | "session_event"
+  | "session_expire"
+  | "session_update";
+
+/** Reads the SDK's session events; returns the unsubscribe function. */
+export const subscribeSessionEvents = (
+  client: Readonly<
+    Record<
+      "off" | "on",
+      (name: SessionEventName, listener: (event: unknown) => void) => unknown
+    >
+  >,
+  listener: (event: WalletConnectSessionEvent) => void
+): (() => void) => {
+  const report = (_tag: "Ended" | "Updated") => (event: unknown) => {
+    Option.map(decodeTopic(event), ({ topic }) => listener({ _tag, topic }));
+  };
+  const onEnded = report("Ended");
+  const listeners: Readonly<
+    Record<SessionEventName, (event: unknown) => void>
+  > = {
+    session_delete: onEnded,
+    session_expire: onEnded,
+    session_update: report("Updated"),
+    session_event: (event) => {
+      Option.map(decodeAccountsChanged(event), ({ topic, params }) =>
+        listener({
+          _tag: "AccountsChanged",
+          topic,
+          chainId: params.chainId,
+          accounts: params.event.data,
+        })
+      );
+    },
+  };
+  const names = Struct.keys(listeners);
+  for (const name of names) client.on(name, listeners[name]);
+  return () => {
+    for (const name of names) client.off(name, listeners[name]);
+  };
 };
 
 const initSignClient = async (
@@ -645,17 +797,7 @@ const initSignClient = async (
         topic,
         reason: { code: 6000, message: "User disconnected" },
       }),
-    subscribeEnded: (listener) => {
-      const onEnded = (event: unknown) => {
-        Option.map(decodeTopic(event), ({ topic }) => listener(topic));
-      };
-      client.on("session_delete", onEnded);
-      client.on("session_expire", onEnded);
-      return () => {
-        client.off("session_delete", onEnded);
-        client.off("session_expire", onEnded);
-      };
-    },
+    subscribe: (listener) => subscribeSessionEvents(client, listener),
   };
 };
 
