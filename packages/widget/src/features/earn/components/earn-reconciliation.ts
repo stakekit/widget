@@ -263,6 +263,8 @@ const awaitingWiderDirectory = (
 /** Remember only the directory key, never the read results. */
 export const settle = (current: Current): ShownDirectory | null => {
   const { state, previous, view, evaluation } = reconciliation(current);
+  // The token's own list hasn't shown anything yet.
+  if (view.loading.ownYields) return previous;
   if (
     previous &&
     (view.loading.wallet ||

@@ -8,7 +8,10 @@ import { describe, expect, it } from "vitest";
 
 import { tokenString } from "../../../../src/domain/token/token.ts";
 import { earnYieldSelection } from "../../../../src/features/earn/model/earn-page.ts";
-import { selectToken } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
+import {
+  selectToken,
+  selectYield,
+} from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
 import {
   type BalanceInput,
@@ -101,6 +104,33 @@ describe("Earn background refetch", () => {
     expect(view.selection.yield?.id).toBe(own.id);
     expect(shownEntry(view).cta).toMatchObject({ loading: false });
   });
+
+  for (const chosen of [true, false]) {
+    it(`goes on with a ${chosen ? "chosen" : "default"} yield as the catalog adds another`, () => {
+      const added = yieldApiYieldFixture({ id: "ethereum-eth-added-staking" });
+      const earn = earnReads();
+      const { view: first } = earn.resolve({
+        catalog,
+        yields: [stake],
+        balances: fiveEth,
+      });
+      if (chosen) {
+        earn.change((entry) => selectYield(entry, first.selection, stake.id));
+        // The page mounts again, so only the choice tells the yield is settled.
+        earn.remount();
+      }
+      const { views } = earn.resolve({
+        catalog: catalogOf([stake, added]),
+        yields: [stake, added],
+        balances: fiveEth,
+      });
+
+      expect(views[0]?.selection.yield?.id).toBe(stake.id);
+      for (const view of views) {
+        expect(shownEntry(view).cta).toMatchObject({ loading: false });
+      }
+    });
+  }
 
   it("keeps the yield selection and its list loaded while the yields revalidate", () => {
     const { view } = earnReads().resolve({
