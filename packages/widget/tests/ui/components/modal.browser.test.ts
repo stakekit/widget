@@ -17,11 +17,6 @@ const byTestId = (shadow: ShadowRoot, testId: string) => {
   return element;
 };
 
-const found = <A>(value: A | null | undefined): A => {
-  if (value === null || value === undefined) throw new Error("Not drawn");
-  return value;
-};
-
 const dialog = (shadow: ShadowRoot) =>
   shadow.querySelector<HTMLElement>('[role="dialog"]');
 
@@ -169,7 +164,7 @@ describe("Modal", () => {
       const { shadow } = yield* mountOverlayCase(ModalCases.closed);
       /** Drags the header past half the dialog's height, and lets go. */
       const swipeDown = async () => {
-        const title = found(dialog(shadow)?.querySelector("h2"));
+        const title = byTestId(shadow, "modal-title");
         const { left, top } = title.getBoundingClientRect();
         const at = (type: string, y: number) =>
           new PointerEvent(type, {
