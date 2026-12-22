@@ -146,6 +146,39 @@ describe("yield-chain-state and switchChain", () => {
     });
   });
 
+  it("drops a supported chain it does not know with a warning", async () => {
+    const { externalProviders, setup } = hostWallet();
+    const widget = await mountYieldWidget(
+      {
+        ...base,
+        externalProviders: {
+          ...externalProviders,
+          supportedChainIds: [1, 10, 324],
+        },
+      },
+      { setup }
+    );
+    await onChain(widget, 1);
+
+    expect(chainStates(widget.events).at(-1)?.chainIds).toEqual([1, 10]);
+    expect(
+      widget.events.filter(({ type }) => type.startsWith("yield-config-"))
+    ).toEqual([
+      {
+        type: "yield-config-warning",
+        detail: {
+          path: "externalProviders.supportedChainIds",
+          message: "324 is not a chain the widget supports; entry dropped",
+        },
+      },
+    ]);
+    await widget.switchChain(324);
+    expect(widget.events.at(-1)).toMatchObject({
+      type: "yield-config-warning",
+      detail: { path: "switchChain" },
+    });
+  });
+
   it("keeps the root across a synchronous move", async () => {
     const widget = await mountWithHostWallet();
     await onChain(widget, 1);

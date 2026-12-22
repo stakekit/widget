@@ -3,7 +3,7 @@ import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { ConnectDialog, WalletState } from "../features/wallet/pages.ts";
-import { WalletChainPicker, WalletKey } from "../features/wallet/views.ts";
+import { WalletKey } from "../features/wallet/views.ts";
 import {
   WidgetInstanceKey,
   type WidgetInstanceShare,
@@ -99,8 +99,6 @@ export const WalletScopeMessage = UiSchema.TaggedEnum({
   FailedLayout: {},
   ChangedWallet: { chainState: Schema.NullOr(ChainStateSchema) },
   RequestedSwitchChain: { chainId: Schema.Number },
-  PressedSwitchNetwork: {},
-  ClosedNetworkPicker: {},
 });
 
 /**
@@ -131,9 +129,8 @@ export const unexpectedFailure = "The widget failed unexpectedly";
  * Builds the wallets and the Transaction Workflow for the pages below it,
  * owns the wallet's shared state (`WalletKey`), and shows the Layout with
  * the wallet picker beside it, or a notice in its place: while the API
- * enables no network the wallets can use, or while the host's External
- * Provider is on a chain the Widget does not enable, with the networks it
- * can switch to. It reports the wallet's chain state and runs the host's
+ * enables no network the wallets can use, or none the host's External
+ * Provider supports. It reports the wallet's chain state and runs the host's
  * `switchChain`. The wallets failing to start is a widget failure, as today:
  * the widget-unavailable notice in place of the Layout, and so is a defect in
  * the Layout. When the API refused the user's region, the wallet layer goes on
@@ -155,7 +152,6 @@ export const WalletScopeNoDeps = Html.component({
   model: Schema.Struct({
     failed: Schema.Boolean,
     chainState: Schema.NullOr(ChainStateSchema),
-    networkPickerOpen: Schema.Boolean,
   }),
   message: WalletScopeMessage,
   events: WalletScopeEvents,
@@ -168,7 +164,7 @@ export const WalletScopeNoDeps = Html.component({
     },
   },
 }).make({
-  init: () => ({ failed: false, chainState: null, networkPickerOpen: false }),
+  init: () => ({ failed: false, chainState: null }),
   onPropsChange: (props, previous) =>
     props.switchRequest !== null &&
     props.switchRequest.id !== previous.switchRequest?.id
@@ -215,10 +211,8 @@ export const WalletScopeNoDeps = Html.component({
           ),
     RequestedSwitchChain: ($, { chainId }) =>
       $.run(SwitchChainForHost.make({ chainId })),
-    PressedSwitchNetwork: ($) => $.evolve({ networkPickerOpen: true }),
-    ClosedNetworkPicker: ($) => $.evolve({ networkPickerOpen: false }),
   },
-  view: (h, { failed, networkPickerOpen }) => {
+  view: (h, { failed }) => {
     const { configuration, translator } = h.reads.instance;
     const wallet = h.reads.wallet;
     const { t } = translator;
@@ -246,32 +240,14 @@ export const WalletScopeNoDeps = Html.component({
       });
     }
     if (!wallet.externalProviderChainsEnabled) {
-      // "Switch network" opens the picker over the networks the wallet can
-      // switch to; once it lands on one, the Layout shows again.
-      const { chains } = wallet.choices;
-      return Box(h).children(
-        ShellNotice(h, {
-          translator,
-          layout,
-          testId: "network-not-supported",
-          icon: "ArrowsLeftRightIcon",
-          title: t("help_modals.network_not_supported.title"),
-          description: t("help_modals.network_not_supported.description"),
-          action:
-            chains.length > 0
-              ? {
-                  label: t("help_modals.network_not_supported.switch_network"),
-                  onPress: WalletScopeMessage.PressedSwitchNetwork(),
-                }
-              : undefined,
-        }),
-        networkPickerOpen &&
-          WalletChainPicker(h, {
-            key: "network-picker",
-            props: { chains },
-            onEmit: { Closed: () => WalletScopeMessage.ClosedNetworkPicker() },
-          })
-      );
+      return ShellNotice(h, {
+        translator,
+        layout,
+        testId: "network-not-supported",
+        icon: "ArrowsLeftRightIcon",
+        title: t("help_modals.network_not_supported.title"),
+        description: t("help_modals.network_not_supported.description"),
+      });
     }
     const layoutOptions = {
       props: {

@@ -89,10 +89,10 @@ logs a warning when the versions differ.
 | A second widget on the page was allowed at your own risk                            | Refused: it shows a notice and dispatches `yield-error`. See [One widget per page](#one-widget-per-page).                                                                                                                          |
 | React 19 peer dependency                                                            | None.                                                                                                                                                                                                                              |
 
-Unchanged: every other configuration field and its value type; the wallet,
-transaction, token and tracking payload types (`SKWallet`, `SKTx`,
-`SKTxMeta`, `SKExternalProviders`, `SKBorrowWallet`, `SKTrackEvent`,
-`SKTrackPage`, …); the chain ID, `YieldCategory` and `YieldProviderId`
+Unchanged: every other configuration field and its value type, except the
+wider [host wallet chain IDs](#configuration); the wallet, transaction, token
+and tracking payload types (`SKWallet`, `SKTx`, `SKTxMeta`,
+`SKExternalProviders`, `SKBorrowWallet`, `SKTrackEvent`, `SKTrackPage`, …); the chain ID, `YieldCategory` and `YieldProviderId`
 constants; the `customTranslations` rich-text tags (`<link0>`, `<bold>`);
 and the terms-of-use storage key (see
 [Skipping the terms dialog](#skipping-the-terms-dialog-tosaccepted)).
@@ -185,7 +185,14 @@ A boolean attribute is `true` when present and `false` when its value is
   what it applied before. Invalid values inside `appearance`, and invalid or
   unknown-network entries in `validatorsConfig`, `chainIconMapping`,
   `preferredTokenYieldsPerNetwork` and `yieldProviderOrder`, are dropped with
-  a `yield-config-warning`, and the rest applies.
+  a `yield-config-warning`, and the rest applies. So are the
+  `externalProviders.supportedChainIds` the widget doesn't support.
+- **Host wallet chains.** `externalProviders.currentChain` and
+  `supportedChainIds` accept any chain ID, typed `number`; 0.0.x rejected the
+  configuration for one it didn't know. Pass the chain your wallet is really
+  on. On an unsupported one, the widget shows the account and asks for no
+  signature until the wallet changes chain. A list that leaves no supported
+  chain is a `yield-config-error`.
 
 Some fields are read once, as before. Changing one later keeps the first value
 and dispatches `yield-config-warning`; replace the element to apply it:

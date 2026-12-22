@@ -562,7 +562,7 @@ export const WalletChainPickerEvents = UiSchema.TaggedEnum({
 
 /**
  * The network dialog limited to `chains`, for a surface that needs the
- * wallet on one of them, such as the network-not-supported notice. Mount it
+ * wallet on one of them, such as Earn on an unsupported network. Mount it
  * while it shows: it owns the selections made in it, and its unmount
  * interrupts a pending one.
  */

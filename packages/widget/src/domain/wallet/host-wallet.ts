@@ -1,5 +1,4 @@
 import type { Network } from "../network/contract.js";
-import type { SupportedSKChainIds } from "./chain-ids.js";
 
 /*
  * The host wallet contract: what the widget asks of a host-owned wallet
@@ -499,8 +498,12 @@ export type SKZamaPermitResult =
 
 /** Connects the widget to a host-owned wallet instead of its own wallet list. */
 export type SKExternalProviders = {
-  /** Chain the host wallet is on. Defaults to the first supported chain. */
-  currentChain?: SupportedSKChainIds;
+  /**
+   * Chain ID the host wallet is on, whichever it is: on one the widget does
+   * not support, it shows the account on an unsupported network and asks for
+   * no signature. Defaults to the first supported chain.
+   */
+  currentChain?: number;
   /** Connected account address. Pass `""` while disconnected; do not remove the provider. */
   currentAddress: string;
   /**
@@ -508,8 +511,12 @@ export type SKExternalProviders = {
    * `${network}-${address}` (`${network}-` for a native token). Read at mount.
    */
   initToken?: `${string}-${string}`;
-  /** Chains the host wallet supports. Omit to allow every configured chain; `[]` is invalid. */
-  supportedChainIds?: SupportedSKChainIds[];
+  /**
+   * Chain IDs the host wallet supports. Omit to allow every configured chain.
+   * One the widget does not support is dropped with a `yield-config-warning`;
+   * a list that leaves none is a `yield-config-error`.
+   */
+  supportedChainIds?: ReadonlyArray<number>;
   /** Provider kind. Only `"generic"` is supported. */
   type: "generic";
   /** Wallet adapter the widget calls. Its presence is fixed at mount; its callbacks may change. */
@@ -518,10 +525,8 @@ export type SKExternalProviders = {
 
 /** External provider for hosts that set `borrowEnabled`; the wallet must support Borrow. */
 export type SKBorrowExternalProviders = Readonly<
-  Omit<SKExternalProviders, "provider" | "supportedChainIds">
+  Omit<SKExternalProviders, "provider">
 > & {
-  /** Chains the host wallet supports. Omit to allow every configured chain; `[]` is invalid. */
-  readonly supportedChainIds?: ReadonlyArray<SupportedSKChainIds>;
   /** Wallet adapter the widget calls, including the Borrow callbacks. */
   readonly provider: SKBorrowWallet;
 };

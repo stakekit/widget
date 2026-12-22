@@ -154,17 +154,13 @@ provider or a wallet SDK client.
 
 ```ts
 import "@stakekit/widget/define";
-import {
-  EvmChainIds,
-  type SKWallet,
-  type SupportedSKChainIds,
-} from "@stakekit/widget";
+import { EvmChainIds, type SKWallet } from "@stakekit/widget";
 
 export const mountWithHostWallet = (
   container: Element,
   wallet: SKWallet,
   address: string,
-  chainId: SupportedSKChainIds
+  chainId: number
 ) => {
   const widget = document.createElement("yield-widget");
   widget.apiKey = "your-api-key";
@@ -282,23 +278,27 @@ has already started.
 ### Chain selection
 
 - `currentChain` is the host wallet's actual chain, including on initial
-  connection. If omitted, the widget uses the first supported configured chain.
-  Pass it explicitly rather than relying on chain ordering.
+  connection. Always pass the chain ID your wallet reports, even one the
+  widget doesn't support: the widget then shows the account on an unsupported
+  network and asks for no signature until the wallet changes chain. If
+  omitted, the widget uses the first supported configured chain. Pass it
+  explicitly rather than relying on chain ordering.
 - `supportedChainIds` filters the chains the adapter supports. Omitting it
   allows all chains in the widget's configured topology. It does not add chains
-  to that topology.
-- An explicit `[]`, or a list with no chains in the configured topology, is an
-  error, not "disconnected". It stops the widget's wallets, and the widget
-  shows its unavailable notice; replace the element with a valid
-  configuration to recover.
-- A `currentChain` outside the allowed chains is unsupported. The widget
-  preserves the host's chain identity but disables signing and transactions.
-  Update the host chain or the supported list to restore a usable connection.
+  to that topology. A chain ID the widget doesn't support is dropped with a
+  `yield-config-warning`, so you can pass your wallet's whole list.
+- A list that leaves no chain the widget supports, including `[]`, is a
+  `yield-config-error`, not "disconnected". The widget then shows its "Network
+  not supported" notice and asks for no signature. So does a list with no
+  chain enabled for your API key. Pass a list with an enabled chain to recover.
+- A `currentChain` outside the allowed chains is unsupported. The widget keeps
+  showing the host's account, but disables signing and transactions.
+  **Switch network** calls your `switchChain`; you can also update the host
+  chain or the supported list to restore a usable connection.
 
-Use the exported `EvmChainIds`, `MiscChainIds` and `SubstrateChainIds`
-constants. `SupportedSKChainIds` is a union of supported numeric IDs, not an
-arbitrary `number`. Validate IDs from your wallet SDK before passing them to
-the widget rather than casting unknown values to this type.
+`switchChain` only receives chains the widget supports. The exported
+`EvmChainIds`, `MiscChainIds` and `SubstrateChainIds` constants name them, and
+`SupportedSKChainIds` is the union of their values.
 
 ### Borrow support
 
@@ -502,6 +502,18 @@ more, as the widget now asks for Asset Hub, where staking runs. The API, not
 the public Solana RPC, broadcasts for Solana wallets that only sign. A Safe
 transaction is proposed once: retrying resumes the proposal still waiting for
 the Safe's owners.
+
+`externalProviders.currentChain` and `supportedChainIds` now accept any chain
+ID, typed `number`. Pass the chain your wallet is really on. Before, a chain
+the widget didn't know rejected the whole update, and the widget kept showing
+the previous account and chain. Now it shows the new account on an unsupported
+network and asks for no signature there. If you left `currentChain` out for
+such a chain, pass it. Unknown IDs in `supportedChainIds` are dropped with a
+`yield-config-warning`; a list that leaves no supported chain is a
+`yield-config-error`. When the wallet is on a chain your project doesn't enable
+but supports one it does, the widget shows its pages with **Switch network**
+instead of the full "Network not supported" notice. The translation key
+`help_modals.network_not_supported.switch_network` is gone.
 
 A wallet connected on a network your project doesn't enable now stays visible.
 The header shows its account and an "Unsupported network" control that opens

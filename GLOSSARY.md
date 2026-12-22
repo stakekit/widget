@@ -111,9 +111,9 @@ hash.
 **Wallet Routing ID**: The identifier wallet integrations use to select a
 Wallet Network. It may be protocol-native or assigned by the Widget.
 
-**External Provider Chain ID**: A numeric Wallet Routing ID accepted by an
-External Provider. It exists only for the External Provider's supported Wallet
-Networks.
+**External Provider Chain ID**: A numeric chain ID an External Provider reports
+or accepts. The Widget only asks for ones that are the Wallet Routing ID of a
+supported Wallet Network; a host wallet can report being on any other.
 
 **Wallet Runtime**: Wallet capabilities and state belonging to one Application
 Runtime Generation.

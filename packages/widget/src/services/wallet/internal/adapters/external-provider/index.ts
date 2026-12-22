@@ -62,21 +62,15 @@ const selectExternalProviderChains = (
 };
 
 /**
- * Whether the host's chains are enabled for the Widget: at least one supported
- * chain remains, and the host's current chain, when set, is configured. A
- * configured current chain the host left out of its own supported list is
- * still enabled; the wallet reports it as unsupported and can switch away.
+ * Whether the host's External Provider supports a chain enabled for the
+ * Widget. The host's current chain does not count: on any other one, the
+ * wallet reports it as unsupported and can switch away.
  */
 export const areExternalProviderChainsEnabled = (
   configured: ReadonlyArray<Chain>,
-  {
-    currentChain,
-    supportedChainIds,
-  }: Pick<ExternalProviderSnapshot, "currentChain" | "supportedChainIds">
+  { supportedChainIds }: Pick<ExternalProviderSnapshot, "supportedChainIds">
 ): boolean =>
-  selectExternalProviderChains(configured, supportedChainIds).length > 0 &&
-  (currentChain === undefined ||
-    configured.some((chain) => chain.id === currentChain));
+  selectExternalProviderChains(configured, supportedChainIds).length > 0;
 
 /**
  * Host chain IDs, current or supported, that are not configured, such as

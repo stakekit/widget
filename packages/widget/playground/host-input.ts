@@ -7,8 +7,8 @@
  * identity while it is unchanged.
  */
 import type {
+  SKBorrowExternalProviders,
   SKBorrowWallet,
-  SupportedSKChainIds,
 } from "../src/public-api/types.ts";
 import {
   type ConnectionSettings,
@@ -53,25 +53,17 @@ export const toHostInput = (
 /** A host wallet's account and chain, as the playground wallet reports them. */
 export type HostWalletConnection = Readonly<{
   address: string;
-  chainId: SupportedSKChainIds | undefined;
+  chainId: number;
 }>;
 
 /** The chains the playground host wallet offers the widget's `switchChain`. */
-const hostWalletChainIds: ReadonlyArray<SupportedSKChainIds> = [
+const hostWalletChainIds: ReadonlyArray<number> = [
   1, 10, 137, 8453, 42161, 43114,
 ];
 
-type ExternalProviders = Readonly<{
-  type: "generic";
-  provider: SKBorrowWallet;
-  currentAddress: string;
-  currentChain?: SupportedSKChainIds;
-  supportedChainIds: ReadonlyArray<SupportedSKChainIds>;
-}>;
-
 const lastExternalProviders = new WeakMap<
   SKBorrowWallet,
-  Readonly<{ key: string; value: ExternalProviders }>
+  Readonly<{ key: string; value: SKBorrowExternalProviders }>
 >();
 
 /**
@@ -81,15 +73,15 @@ const lastExternalProviders = new WeakMap<
 export const externalProvidersFor = (
   provider: SKBorrowWallet,
   { address, chainId }: HostWalletConnection
-): ExternalProviders => {
-  const key = `${address}:${String(chainId)}`;
+): SKBorrowExternalProviders => {
+  const key = `${address}:${chainId}`;
   const last = lastExternalProviders.get(provider);
   if (last?.key === key) return last.value;
-  const value: ExternalProviders = {
+  const value: SKBorrowExternalProviders = {
     type: "generic",
     provider,
     currentAddress: address,
-    ...(chainId !== undefined && { currentChain: chainId }),
+    currentChain: chainId,
     supportedChainIds: hostWalletChainIds,
   };
   lastExternalProviders.set(provider, { key, value });

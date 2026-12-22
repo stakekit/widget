@@ -1740,8 +1740,7 @@
     },
     "network_not_supported": {
       "title": "Network not supported",
-      "description": "The selected network isn't enabled for this widget. Switch to a supported network to continue.",
-      "switch_network": "Switch network"
+      "description": "The selected network isn't enabled for this widget. Switch to a supported network to continue."
     },
     "no_enabled_yields": {
       "title": "No yields enabled",

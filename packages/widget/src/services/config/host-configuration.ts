@@ -93,7 +93,11 @@ export type ConfigurationCheck =
       host: HostInput;
       /** Dropped values and ignored changes (`yield-config-warning`). */
       warnings: ReadonlyArray<ConfigurationIssue>;
-      /** Changes the widget cannot apply, kept out of `host` (`yield-config-error`). */
+      /**
+       * What the widget cannot apply (`yield-config-error`): adding or
+       * removing the host wallet, kept out of `host`, or a host wallet
+       * without a chain the widget supports.
+       */
       errors: ReadonlyArray<ConfigurationIssue>;
     }>
   | Readonly<{
@@ -114,6 +118,18 @@ const variantWalletsWarning: ConfigurationIssue = {
   path: "variant",
   message:
     "changes the wallets, which are read when the wallets start; replace the element to change them",
+};
+
+const supportedChainsPath = "externalProviders.supportedChainIds";
+
+/**
+ * The host wallet names no chain the widget supports. The wallet still
+ * applies, on an unsupported network: keeping the last one would show, and
+ * ask to sign with, an account the host may have left.
+ */
+const noSupportedChainError: ConfigurationIssue = {
+  path: supportedChainsPath,
+  message: "names no chain the widget supports",
 };
 
 const mountFixedMessage = "is read at mount; replace the element to change it";
@@ -184,6 +200,11 @@ const warningOf = (warning: HostConfigurationWarning): ConfigurationIssue => {
         path: `${warning.field}.${warning.path}`,
         message: "invalid value dropped",
       };
+    case "UnsupportedChain":
+      return {
+        path: supportedChainsPath,
+        message: `${warning.chainId} is not a chain the widget supports; entry dropped`,
+      };
   }
 };
 
@@ -196,6 +217,8 @@ const warningOf = (warning: HostConfigurationWarning): ConfigurationIssue => {
  *   a warning;
  * - adding or removing `externalProviders` is an error, and the last value
  *   stays;
+ * - an `externalProviders` without a chain the widget supports applies, with
+ *   an error;
  * - an invalid update is rejected whole; the caller keeps what it applied.
  *
  * The first accepted check reads `connect`: Ledger Live mode and the init
@@ -269,7 +292,10 @@ export const checkHostConfiguration = (
       ...(changesWallets ? [variantWalletsWarning] : []),
       ...decoded.success.warnings.map(warningOf),
     ],
-    errors,
+    errors:
+      configuration.externalProviders?.supportedChainIds?.length === 0
+        ? [...errors, noSupportedChainError]
+        : errors,
   };
 };
 
@@ -296,6 +322,8 @@ export class HostConfigurationStore {
   #connect: ConnectContext | undefined;
   #mounted: MountedConfiguration | undefined;
   readonly #reported = new Set<string>();
+  /** Whether the accepted host wallet has no chain the widget supports. */
+  #noSupportedChain = false;
   readonly #readConnect: () => ConnectContext;
 
   constructor(readConnect: () => ConnectContext) {
@@ -366,11 +394,16 @@ export class HostConfigurationStore {
       configuration: this.#mounted?.configuration ?? configuration,
       initParams,
     };
+    // Reported once while it lasts: no later write is at fault.
+    const reportedNoSupportedChain = this.#noSupportedChain;
+    this.#noSupportedChain = errors.includes(noSupportedChainError);
     return {
       _tag: "Accepted",
       configuration,
       initParams,
-      errors,
+      errors: reportedNoSupportedChain
+        ? errors.filter((error) => error !== noSupportedChainError)
+        : errors,
       warnings:
         warnings.length === 0
           ? warnings
@@ -389,5 +422,6 @@ export class HostConfigurationStore {
     this.#connect = undefined;
     this.#mounted = undefined;
     this.#reported.clear();
+    this.#noSupportedChain = false;
   }
 }
