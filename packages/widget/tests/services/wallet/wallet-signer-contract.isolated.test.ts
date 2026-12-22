@@ -56,6 +56,22 @@ vi.mock("@tonconnect/ui", async (original) => ({
     .FakeTonConnectUi,
 }));
 
+vi.mock("@tronweb3/tronwallet-adapter-ledger", async (original) => {
+  const sdk =
+    await original<typeof import("@tronweb3/tronwallet-adapter-ledger")>();
+  const { FakeTronLedgerWallet } =
+    await import("../../support/wallet-sdk-fakes.ts");
+  return {
+    ...sdk,
+    LedgerAdapter: class extends sdk.LedgerAdapter {
+      constructor() {
+        super();
+        Object.assign(this, { _wallet: new FakeTronLedgerWallet() });
+      }
+    },
+  };
+});
+
 /** Publishes the config's connection as the Wallet Runtime observes it. */
 const observeCore = (config: Config): WagmiCoreObservation => {
   const current = Effect.sync((): WalletCoreState => ({
@@ -237,6 +253,14 @@ const walletConnectDeclines = {
   "the EIP-1193 rejection": { code: 4001, message: "User rejected" },
 };
 
+/** `@ledgerhq/errors`' TransportStatusError for the device's refusal. */
+const ledgerRefusal = Object.assign(
+  new Error(
+    "Ledger device: Condition of use not satisfied (denied by the user?) (0x6985)"
+  ),
+  { name: "TransportStatusError", statusCode: 0x69_85 }
+);
+
 const rows: Readonly<Record<string, ContractRow>> = {
   "an EVM extension": {
     wallet: wallets.evmExtension,
@@ -366,6 +390,16 @@ const rows: Readonly<Record<string, ContractRow>> = {
       ),
     },
     noAccountChange: "its adapter emits no account events",
+    noDisconnect: "its adapter emits no wallet-side disconnect",
+  },
+  "Ledger on Tron": {
+    wallet: wallets.tronLedgerWallet,
+    declines: { "refused on the device": ledgerRefusal },
+    connectDeclines: {
+      "the closed account picker": new Error("Operation is canceled."),
+      "the address refused on the device": ledgerRefusal,
+    },
+    noAccountChange: "the account is picked while connecting",
     noDisconnect: "its adapter emits no wallet-side disconnect",
   },
   "Tron WalletConnect": {

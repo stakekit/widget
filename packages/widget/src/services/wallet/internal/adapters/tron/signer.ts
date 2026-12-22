@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 
 import { WalletDecodeError } from "../../../wallet-errors.ts";
 import {
@@ -13,20 +13,24 @@ import type { TronWallet } from "./tron-connector-meta.ts";
 
 /**
  * How the wallets word a decline beside the shared wording: TronLink signing and connecting,
- * Bitget connecting, and the Ledger adapter's closed account picker. A Ledger
- * device refuses with APDU status 0x6985.
+ * Bitget connecting, and the Ledger adapter's closed account picker. Written
+ * without the final period, which the Ledger adapter doubles on connect.
  */
-const declineMessages: ReadonlySet<unknown> = new Set([
+const declineMessages: ReadonlySet<string> = new Set([
   "Confirmation declined by user",
-  "The user rejected connection.",
-  "The connection request is canceled by user.",
-  "Operation is canceled.",
+  "The user rejected connection",
+  "The connection request is canceled by user",
+  "Operation is canceled",
 ]);
+/** A Ledger device refuses with this APDU status; connecting keeps its text only. */
+const refusedOnDevice = 0x69_85;
 export const asTronRejection = asWalletRejection(
   (error) =>
     isWordedDecline(error) ||
-    declineMessages.has(error.message) ||
-    error.statusCode === 0x69_85
+    error.statusCode === refusedOnDevice ||
+    (Predicate.isString(error.message) &&
+      (declineMessages.has(error.message.replace(/\.+$/, "")) ||
+        error.message.includes("(0x6985)")))
 );
 
 const encodeSigned = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
