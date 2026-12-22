@@ -33,7 +33,6 @@ class TosAcknowledgementPersistenceError extends Data.TaggedError(
   "TosAcknowledgementPersistenceError"
 )<{
   readonly cause: unknown;
-  readonly operation: "read" | "write";
 }> {}
 
 type TosAcknowledgementState =
@@ -90,10 +89,7 @@ export class WidgetPersistence extends Context.Service<WidgetPersistence>()(
             onFailure: (cause) =>
               SubscriptionRef.set(tosState, {
                 _tag: "Failed",
-                error: new TosAcknowledgementPersistenceError({
-                  cause,
-                  operation: "read",
-                }),
+                error: new TosAcknowledgementPersistenceError({ cause }),
               }),
             onSuccess: (acknowledged) =>
               SubscriptionRef.set(tosState, {
@@ -113,14 +109,14 @@ export class WidgetPersistence extends Context.Service<WidgetPersistence>()(
       );
 
       return {
+        // An answer that can't be stored still counts, or the terms would stay
+        // over the widget for good.
         acknowledgeTos: tosPermit.withPermits(1)(
           tosStore.set(widgetStorageKeys.tosAccepted, true).pipe(
-            Effect.mapError(
-              (cause) =>
-                new TosAcknowledgementPersistenceError({
-                  cause,
-                  operation: "write",
-                })
+            Effect.catch((cause) =>
+              Effect.logWarning(
+                "Could not store the terms acknowledgement"
+              ).pipe(Effect.annotateLogs({ cause }))
             ),
             Effect.andThen(
               SubscriptionRef.set(tosState, {

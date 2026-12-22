@@ -13,7 +13,7 @@ import { translatedCopy } from "./translated-copy.ts";
 /**
  * Records that the user acknowledged the terms of use, under the
  * `sk-widget@1//tosAccepted` storage key (spec §2): the dialog does not ask
- * again on this device. A failed write leaves the terms unacknowledged.
+ * again on this device, or on this page when the device cannot store it.
  */
 export class AcknowledgeTerms extends Command.Service<AcknowledgeTerms>()(
   "@stakekit/widget/features/preferences/AcknowledgeTerms"
@@ -21,15 +21,7 @@ export class AcknowledgeTerms extends Command.Service<AcknowledgeTerms>()(
   static readonly layer = this.toLayer(
     Effect.map(
       WidgetPersistence,
-      (persistence) => () =>
-        persistence.acknowledgeTos.pipe(
-          Effect.catchTag("TosAcknowledgementPersistenceError", (error) =>
-            Effect.logWarning(
-              "Could not store the terms acknowledgement",
-              error
-            )
-          )
-        )
+      (persistence) => () => persistence.acknowledgeTos
     )
   );
 }
