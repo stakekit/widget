@@ -98,12 +98,12 @@ const rows = (state: TransactionExecution) => {
   return {
     numbered,
     retryable,
-    rows: txStates.map(({ done, phases, rejected = false, type }) => [
+    rows: txStates.map(({ done, failure, phases, type }) => [
       type,
       phases.sign,
       phases.confirm,
       done,
-      rejected,
+      failure?._tag === "PreparationRejected",
     ]),
   };
 };

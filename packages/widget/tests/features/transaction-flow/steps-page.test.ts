@@ -11,16 +11,28 @@ import { Locator } from "effect/ui/testing";
 
 import {
   TransactionHash,
+  WalletAddress,
   YieldId,
 } from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { TransactionFlowStepsPage } from "../../../src/features/transaction-flow/views.ts";
 import { stepsRows } from "../../../src/features/yield-transaction-flow/model/execution-view.ts";
-import type { YieldStepRow } from "../../../src/features/yield-transaction-flow/model/execution.ts";
+import {
+  getYieldTransactionStepsView,
+  type YieldStepRow,
+} from "../../../src/features/yield-transaction-flow/model/execution.ts";
 import type { TransactionExecution } from "../../../src/services/transaction-workflow/transaction-execution.ts";
+import {
+  ConfidentialTransactionWorkflowInput,
+  makeDirectTransactionLedger,
+} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { standaloneTranslator } from "../../../src/services/translation/widget-translation.ts";
 import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
 import { WalletSigningError } from "../../../src/services/wallet/wallet-errors.ts";
-import { executionFailures } from "../../support/transaction-workflow.ts";
+import {
+  confidentialExecutionFixture,
+  executionFailures,
+} from "../../support/transaction-workflow.ts";
 
 const translator = standaloneTranslator();
 
@@ -100,9 +112,49 @@ const row = (type: YieldStepRow["type"]): YieldStepRow => ({
   hash: null,
   id: type,
   phases: idle,
-  rejected: false,
   type,
 });
+
+/** Steps as a refused or failed Action Preparation leaves a vault's flow. */
+const unprepared = (failure: TransactionExecution["failure"]) => {
+  const address = WalletAddress.make(
+    "0x0000000000000000000000000000000000000001"
+  );
+  const yieldId = YieldId.make("zama-vault");
+  const execution = {
+    ...confidentialExecutionFixture(
+      new ConfidentialTransactionWorkflowInput({
+        conversion: [],
+        inputToken: undefined,
+        ledger: makeDirectTransactionLedger(),
+        preparation: {
+          _tag: "Encrypt",
+          amount: 5n,
+          assetAddress: null,
+          balance: null,
+          command: { address, yieldId },
+          conversion: null,
+          instant: false,
+          intent: "enter",
+          requiresPermitSigner: true,
+          yieldDto: {} as never,
+        },
+        providersDetails: [],
+        walletScope: new WalletScopeKey({ address, network: "ethereum" }),
+        yieldId,
+      }),
+      { progress: "rejected" }
+    ),
+    failure,
+  };
+  return stepsScene({
+    ...getYieldTransactionStepsView(execution, {
+      plannedStepTypes: ["DEPOSIT"],
+      yieldId,
+    }),
+    failure,
+  });
+};
 
 const hash = TransactionHash.make(
   "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
@@ -115,6 +167,31 @@ const step = (text: string) =>
       Locator.textOf(node).includes(text)
     )
   );
+
+describe("a vault's action that Steps could not prepare", () => {
+  it.effect.each([
+    [
+      { _tag: "PreparationRefused", refusal: null },
+      "This isn't available. It may be restricted in your region.",
+    ],
+    // The error dialog shows this error's own copy.
+    [
+      { _tag: "PreparationRefused", refusal: "UnauthorizedError" },
+      "Unauthorized request",
+    ],
+    [
+      { _tag: "PreparationRejected" },
+      "This request can't be completed. Go back and change it.",
+    ],
+  ] as const)("says so on its step for %o", ([failure, message]) =>
+    Effect.gen(function* () {
+      const s = yield* unprepared(failure);
+      s.expect(step("Encrypt amount")).toHaveText(
+        new RegExp(RegExp.escape(message))
+      );
+    })
+  );
+});
 
 describe("Yield Steps page headers", () => {
   it.effect("counts the steps when numbered", () =>

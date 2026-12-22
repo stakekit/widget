@@ -57,8 +57,8 @@ export type YieldStepRow = Readonly<{
   readonly hash: TransactionHash | null;
   readonly id: string;
   readonly phases: TransactionPhaseProgress;
-  /** A preparation the API rejected: only going back can change it. */
-  readonly rejected?: boolean;
+  /** Why a preparation failed. */
+  readonly failure?: TransactionExecution["failure"];
   readonly type: TransactionType | "DECRYPT" | "ENCRYPT" | "RESET_APPROVAL";
 }>;
 
@@ -89,7 +89,7 @@ const toPreparationRow = (
     hash: null,
     id,
     phases: done ? preparationDone : pending,
-    rejected: active && failed && !execution.retryable,
+    failure: active ? execution.failure : null,
     type,
   };
 };
