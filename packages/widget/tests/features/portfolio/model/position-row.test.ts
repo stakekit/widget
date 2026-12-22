@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
 import { WalletCampaignRewards } from "../../../../src/domain/earn/campaign-rewards.ts";
 import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
@@ -15,6 +16,7 @@ import { standaloneTranslator } from "../../../../src/services/translation/widge
 import {
   yieldApiCampaignRewardsDtoFixture,
   yieldApiYieldFixture,
+  yieldBalanceFixture,
 } from "../../../fixtures/index.ts";
 
 const { t } = standaloneTranslator();
@@ -167,6 +169,15 @@ describe("Earn position row", () => {
             amountUsd: exactDecimal("0"),
             token: { ...token, symbol: "FOO" },
           },
+        ],
+        balancesWithAmount: [
+          Schema.decodeSync(EarnBalance)(
+            yieldBalanceFixture({
+              amount: "1000",
+              amountUsd: null,
+              token: { ...token, symbol: "FOO" },
+            })
+          ),
         ],
       }),
       compact

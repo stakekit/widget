@@ -261,7 +261,7 @@ const earnPositionValues = ({
   if (hasEncryptedBalance(item.balancesWithAmount)) {
     return { value: t("shared.confidential.hidden"), subvalue: undefined };
   }
-  const total = toPositionTotalDisplay(item.total);
+  const total = toPositionTotalDisplay(item);
   if (total.amounts.length > 0) {
     return {
       value: total.amounts

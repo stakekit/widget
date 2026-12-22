@@ -24,7 +24,7 @@ import {
   getHeldValidators,
   getPositionValueTotal,
   getTokenSumsUsd,
-  isUnpricedSum,
+  hasUnpricedBalance,
   type PositionData,
   type PositionTokenSum,
   type PositionValidators,
@@ -210,15 +210,20 @@ export type PositionTotalDisplay = Readonly<{
 
 /**
  * A single sum shows its amount beside its USD value; several sums in
- * different tokens show only their USD total, unless it leaves one of them
- * out for want of a price: then every amount shows, the USD value beside.
+ * different tokens show only their USD total, unless it leaves a balance out
+ * for want of a price: then every amount shows, the USD value beside.
  */
-export const toPositionTotalDisplay = (
-  total: ReadonlyArray<PositionTokenSum>
-): PositionTotalDisplay => {
+export const toPositionTotalDisplay = ({
+  balancesWithAmount,
+  total,
+}: Pick<
+  PositionItem,
+  "balancesWithAmount" | "total"
+>): PositionTotalDisplay => {
   const amountUsd = getTokenSumsUsd(total);
   return {
-    amounts: total.length === 1 || total.some(isUnpricedSum) ? total : [],
+    amounts:
+      total.length === 1 || hasUnpricedBalance(balancesWithAmount) ? total : [],
     amountUsd: amountUsd.isGreaterThan(0) ? amountUsd : null,
   };
 };
