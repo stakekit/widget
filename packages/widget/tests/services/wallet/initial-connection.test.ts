@@ -218,6 +218,34 @@ describe("Restoring a wallet", () => {
       }).pipe(Effect.scoped)
   );
 
+  it.effect.each([
+    {
+      outcome: "fails",
+      connect: async () => {
+        throw new Error("Wallet unavailable");
+      },
+    },
+    {
+      outcome: "shares no account",
+      connect: async () => ({ accounts: [], chainId: mainnet.id }),
+    },
+  ])(
+    "connects an extension by its second name when the first $outcome",
+    ({ connect }) =>
+      Effect.gen(function* () {
+        const extension = makeFakeExtension({ accounts: [firstAddress] });
+        const config = load({ named: extension, announced: extension });
+        Object.assign(connector(config, "named"), { connect });
+
+        yield* start(config);
+
+        expect(getConnection(config)).toMatchObject({
+          address: firstAddress,
+          connector: { id: "announced" },
+        });
+      }).pipe(Effect.scoped)
+  );
+
   it.effect("keeps to the wallet it restored first on the next start", () =>
     Effect.gen(function* () {
       const first = makeFakeExtension({ accounts: [firstAddress] });

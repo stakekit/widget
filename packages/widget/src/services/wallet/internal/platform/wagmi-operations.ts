@@ -21,6 +21,7 @@ import {
   Option,
   Schema,
   type Scope,
+  Semaphore,
 } from "effect";
 import type { Address, Hash, Hex } from "viem";
 
@@ -333,8 +334,15 @@ export const wagmiOperations = {
       status: "disconnected",
     }));
 
-    // Connectors can share one extension or WalletConnect provider.
-    const claimed = new Set<unknown>();
+    // Connectors can share one extension or WalletConnect provider: those
+    // take turns, and once one connected the others leave it alone.
+    const turns = new Map<unknown, Semaphore.Semaphore>();
+    const taken = new Set<unknown>();
+    const turnOf = (provider: unknown) => {
+      const turn = turns.get(provider) ?? Semaphore.makeUnsafe(1);
+      turns.set(provider, turn);
+      return turn;
+    };
     const answer = <A>(ask: () => Promise<A>) =>
       Effect.tryPromise({ try: ask, catch: () => notRestored });
     const restoreFrom = Effect.fnUntraced(function* (connector: Connector) {
@@ -345,14 +353,17 @@ export const wagmiOperations = {
       if (!(yield* answer(() => connector.isAuthorized())))
         return yield* notRestored;
       const provider = yield* answer(() => connector.getProvider());
-      if (!provider || claimed.has(provider)) return yield* notRestored;
-      claimed.add(provider);
-      const { accounts, chainId } = yield* answer(() =>
-        connector.connect({ isReconnecting: true })
-      );
-      return EArray.isReadonlyArrayNonEmpty(accounts)
-        ? { accounts, chainId, connector }
-        : yield* notRestored;
+      if (!provider) return yield* notRestored;
+      return yield* Effect.gen(function* () {
+        if (taken.has(provider)) return yield* notRestored;
+        const { accounts, chainId } = yield* answer(() =>
+          connector.connect({ isReconnecting: true })
+        );
+        if (!EArray.isReadonlyArrayNonEmpty(accounts))
+          return yield* notRestored;
+        taken.add(provider);
+        return { accounts, chainId, connector };
+      }).pipe(turnOf(provider).withPermits(1));
     });
 
     const lastId = yield* withStorage(config, (storage) =>
