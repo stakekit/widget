@@ -189,7 +189,7 @@ const ElementBase: typeof HTMLElement =
  * delegation.
  *
  * - One accessor per Host Configuration field and a kebab-case attribute per
- *   top-level scalar. Writes within one task are flushed in one microtask and
+ *   top-level scalar. Synchronous writes are flushed in one microtask and
  *   checked as one Widget Configuration; the first mount waits for that
  *   flush.
  * - The root survives a synchronous move; removal closes its Scope, and
@@ -312,7 +312,7 @@ export class YieldWidgetElement extends ElementBase {
     ) {
       this.#unmount();
     }
-    // The first mount waits for the writes of this task. A move writes
+    // The first mount waits for synchronous writes. A move writes
     // nothing, so there is nothing to check again.
     if (this.#state === undefined) this.#schedule();
   }

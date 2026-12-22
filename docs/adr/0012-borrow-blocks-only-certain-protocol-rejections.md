@@ -18,8 +18,10 @@ The Risk Gate is the only block based on risk:
 - **Margins** keep an imprecise projection from blocking. Oracle-anchored
   (isolated) projections block once past the limit by 0.1%, absorbing a
   snapshot up to a minute old and a health factor the API rounds to four
-  places. Without debt the anchor is headroom in USD, so the loan price's
-  rounding to the cent widens that margin. Display-priced (pooled) projections
+  places. An existing debt-free position can anchor even its first borrow
+  when positive USD headroom is demonstrably below the market liquidity cap.
+  The margin widens to account for rounding of headroom and the loan price.
+  Display-priced (pooled) projections
   block once past by 5%, absorbing display prices that differ from the protocol
   oracle. Overshoots inside the margin warn.
 - **Debt at or above collateral** is the exception to the pooled margin: added
@@ -32,11 +34,10 @@ Where a projection isn't sure, it warns at most:
 
 - **Collateral it can't value exactly.** When it can't project a change that
   adds risk at all, it warns only on a position already in caution or danger.
-- **A first borrow on an isolated market.** No position anchors an oracle
-  price, and headroom the market's liquidity may cap is no anchor either. The
-  projection is display-priced and labelled an estimate. The API doesn't see
-  Morpho or Lista collateral supplied outside it, so a rejection is never
-  certain, however far past the limit.
+- **An isolated borrow without an oracle anchor.** With no existing position
+  or with headroom that market liquidity may cap, a debt-free projection uses
+  display prices and is labelled an estimate. It cannot block: the API may
+  miss Morpho or Lista collateral supplied outside it.
 - **An account last read before its integration failed.** A debt repaid
   elsewhere since would make a block wrong for as long as the integration
   doesn't answer.

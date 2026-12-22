@@ -16,11 +16,12 @@ the wallet services anew and reads the enabled networks again, but the
 host's fixed fields still have their mount values. Once one succeeds, its
 topology is fixed.
 
-When an update changes a fixed value, the Widget Configuration keeps the
-original, applies the rest and reports the ignored fields as
-`yield-config-warning`; adding or removing `externalProviders` is a
-`yield-config-error`. Applying such a change means replacing the
-`<yield-widget>` element.
+For property writes and `config` replacements, a changed fixed field keeps
+its original value and triggers `yield-config-warning`. Adding or removing
+`externalProviders` instead triggers `yield-config-error` and preserves the
+previous provider. Other valid settings can still apply. By contrast,
+`update()` accepts only live fields: a patch containing a fixed field is
+discarded in full. Replace the element to change a fixed setting.
 
 **The Layout** is live but never changes under a running Execution, whose
 Transaction Flow is mounted in it: replacing the Layout would end the
@@ -30,8 +31,10 @@ together with everything derived from it. The rest of an update still applies
 at once, and the latest accepted `layout` applies when the Execution ends. A
 held change is not reported to the host, since it is delayed, not ignored.
 
-The element batches property and attribute writes within a task into one Host
-Configuration, so cross-field rules never judge half an update. Instance
-services are built once, at mount; the wallet and Transaction Workflow
+The element checks synchronous writes together in a microtask. A later
+Promise callback can run after that check, even within the same task.
+Write interdependent fields together.
+
+Instance services are built once, at mount; the wallet and Transaction Workflow
 services are built once per wallet start. Neither is rebuilt from a
 configuration change, and all are finalized when the element is removed.

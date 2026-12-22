@@ -241,8 +241,9 @@ requirements and current Validator Policy.
 preferred, or that the API marks preferred unless the Validator Policy excludes
 the API's choices.
 
-**Initial Validator**: The validator selected before the user picks one: the
-one a link requests, otherwise the first of the validator choices.
+**Initial Validator**: The validator selected before the user picks one.
+A link requesting a validator selects it if eligible, or none if unmatched.
+Without a request, the first validator choice is selected.
 
 **Yield Reward Rate**: The current rate advertised for a yield, independent of
 validator choice.
