@@ -265,13 +265,13 @@ export type TransactionSignFailureReason =
       readonly operation: "message" | "transaction" | "typed-data";
     }
   /**
-   * The action an External Request executed could not be read again before
-   * its next step is signed; retrying reads it again, never signs unread.
+   * The action could not be read again before its next step is signed;
+   * retrying reads it again, never signs unread.
    */
   | { readonly _tag: "NextStepUnavailable"; readonly cause: unknown }
   /**
-   * The action an External Request executed no longer offers this step to
-   * sign, or offers a changed payload: only a fresh Review can replace it.
+   * The action no longer offers this step to sign, or offers a changed
+   * payload: only a fresh Review can replace it.
    */
   | { readonly _tag: "NextStepInvalid" }
   /** The step's payload expired while it waited: a fresh Review rebuilds it. */

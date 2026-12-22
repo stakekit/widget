@@ -26,7 +26,6 @@ import {
   updateCurrentTransactionWorkflowTransaction,
 } from "./model.ts";
 import {
-  findTransaction,
   getCurrentTransactionWorkflowBatch,
   type TransactionWorkflowContext,
 } from "./state.ts";
@@ -125,17 +124,16 @@ export const makeAwaitExternalOutcome = Effect.gen(function* () {
 });
 
 /**
- * Read the action again before continuing or advancing in an opted-in
- * wallet. Even after an immediate result another session may have registered
- * the next step. A known External Request always requires this check.
- * It is signed only while Yield still offers it, with the same payload, to
+ * Reads the action again before a continued or later step: another tab or
+ * device may have sent it, or handed it to a host, since it was last read.
+ * Only the first step of an action Review just created is signed unread.
+ * The step is signed only while Yield still offers it, with the same payload, to
  * the same wallet; a request another session registered for it is awaited
  * instead.
  * A read that fails only stops this attempt: retrying reads again.
  */
 export const makeCheckNextStep = Effect.gen(function* () {
   const resources = yield* YieldResourceSource;
-  const requests = yield* ExternalRequests;
 
   return Effect.fn("TransactionWorkflow.checkNextStep")(function* ({
     context,
@@ -155,22 +153,19 @@ export const makeCheckNextStep = Effect.gen(function* () {
     if (!current || !actionMeta) return { _tag: "Sign" } as const;
     const transaction = current.source.transaction;
     const batch = getCurrentTransactionWorkflowBatch(context);
-    const index = context.currentTransactionIndex ?? 0;
     // Neither Direct conversion nor the preceding action of an instant exit
-    // makes the first transaction of a freshly prepared action a next step.
-    const advancing =
-      index !== context.finalize?.position &&
-      batch?.transactions[index - 1]?.source._tag === "Yield";
-    if (
-      !findTransaction(
-        context,
-        ({ source }) =>
-          source._tag === "Yield" && source.transaction.external !== null
-      ) &&
-      (transaction.isMessage ||
-        !(continuation || advancing) ||
-        !(yield* requests.enabled))
-    ) {
+    // makes the first transaction of a freshly prepared action a later step,
+    // nor does one nothing needed.
+    const later = batch?.transactions
+      .slice(
+        context.finalize?.position ?? 0,
+        context.currentTransactionIndex ?? 0
+      )
+      .some(
+        ({ source, state }) =>
+          source._tag === "Yield" && state._tag !== "Skipped"
+      );
+    if (!continuation && !later && transaction.external === null) {
       return { _tag: "Sign" } as const;
     }
     const fail = (reason: TransactionSignFailureReason) =>

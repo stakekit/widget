@@ -29,10 +29,7 @@ import { YieldOperations } from "../api/operations.ts";
 import { YieldResourceSource } from "../api/resource-sources.ts";
 import { WidgetConfigService } from "../config/widget-config.ts";
 import { WidgetDomainEvents } from "../events/widget-domain-events.ts";
-import {
-  canTrackExternalRequests,
-  ExternalProvider,
-} from "../wallet/external-provider.ts";
+import { ExternalProvider } from "../wallet/external-provider.ts";
 import { WalletService } from "../wallet/wallet-service.ts";
 import {
   type Observer,
@@ -59,8 +56,6 @@ export type ExternalRequestsSnapshot = {
 };
 
 type ExternalRequestsApi = {
-  /** Whether the host wallet, as configured now, tracks its requests. */
-  readonly enabled: Effect.Effect<boolean>;
   /** Reads the requests again at once, whatever the pace or backoff. */
   readonly refresh: Effect.Effect<void>;
   /**
@@ -337,9 +332,6 @@ const makeExternalRequests = Effect.gen(function* () {
   });
 
   return {
-    enabled: Effect.map(config.current, (settings) =>
-      canTrackExternalRequests(settings.externalProviders)
-    ),
     refresh,
     snapshots: (owner) =>
       SubscriptionRef.changes(readings).pipe(

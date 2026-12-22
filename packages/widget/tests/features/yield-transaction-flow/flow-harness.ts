@@ -5,7 +5,7 @@
  * at once, and Executions that never report unless a scenario provides its
  * own, such as `scriptedWorkflows`'.
  */
-import { Effect, Layer, Ref, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Ref, Schema, Stream } from "effect";
 import { Command, Component, Router, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator } from "effect/ui/html/testing";
@@ -15,6 +15,7 @@ import {
   type InstanceSeed,
   WidgetInstanceState,
 } from "../../../src/app/widget-instance.ts";
+import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import { ExternalRequest } from "../../../src/domain/earn/external-request.ts";
 import { exactDecimal } from "../../../src/domain/finance/exact.ts";
 import { Prices } from "../../../src/domain/finance/prices.ts";
@@ -77,7 +78,7 @@ import {
 } from "../../support/transaction-workflow.ts";
 import { walletPositions } from "../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../support/wallet.ts";
-import { enterIntake, owner, stake } from "./fixtures.ts";
+import { enterIntake, owner, previewedAction, stake } from "./fixtures.ts";
 
 /** Earn's Review of the default stake. */
 export const review = YieldFlowRoute.EarnReview({
@@ -355,17 +356,38 @@ export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
   scope: WalletScopeKey = owner,
   {
     confirms = true,
+    action = previewedAction(),
     ...confidential
-  }: Readonly<{ confirms?: boolean }> &
+  }: Readonly<{
+    confirms?: boolean;
+    /** The action signed, which the API reads back with what it confirmed. */
+    action?: YieldAction;
+  }> &
     Pick<TransactionWorkflowKitOptions, "evmRpc" | "zama"> = {}
 ) {
   const queued = yield* Ref.make(answers);
   const requests = yield* Ref.make<ReadonlyArray<string>>([]);
   const heldHashes = yield* Ref.make<ReadonlyArray<string>>([]);
   const previews = yield* Ref.make(0);
+  const confirmed = yield* Ref.make<ReadonlyArray<string>>([]);
   const kit = yield* makeTransactionWorkflowKit({
     ...confidential,
     wallet: ownerWalletState(scope),
+    yieldResources: {
+      getActivityAction: (id) =>
+        Effect.map(Ref.get(confirmed), (ids) =>
+          Option.some({
+            ...action,
+            id,
+            status: "WAITING_FOR_NEXT" as const,
+            transactions: action.transactions.map((transaction) =>
+              ids.includes(transaction.id)
+                ? { ...transaction, status: "CONFIRMED" as const }
+                : transaction
+            ),
+          })
+        ),
+    },
     signing: {
       signTransaction: (input: WalletSignTransactionInput) =>
         Ref.update(requests, (ids) => [...ids, input.txMeta.txId]).pipe(
@@ -376,7 +398,6 @@ export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
         ),
     },
     externalRequests: ExternalRequests.of({
-      enabled: Effect.succeed(false),
       awaitOutcome: () => Effect.never,
       refresh: Effect.void,
       snapshots: () => Stream.die("scriptedWorkflows: no snapshots"),
@@ -414,11 +435,15 @@ export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
             status: "BROADCASTED",
           } as never)
         ),
-      getTransactionStatus: () =>
-        Effect.succeed({
-          explorerUrl: null,
-          status: confirms ? "CONFIRMED" : "BROADCASTED",
-        } as never),
+      getTransactionStatus: ({ transactionId }) =>
+        Ref.update(confirmed, (ids) =>
+          confirms ? [...ids, transactionId] : ids
+        ).pipe(
+          Effect.as({
+            explorerUrl: null,
+            status: confirms ? "CONFIRMED" : "BROADCASTED",
+          } as never)
+        ),
     },
   });
   const workflows = (
