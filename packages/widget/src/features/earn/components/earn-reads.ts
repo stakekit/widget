@@ -1,5 +1,5 @@
 import type BigNumber from "bignumber.js";
-import type { DateTime } from "effect";
+import { type DateTime, Option } from "effect";
 import { memoize } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
 import type { Query } from "effect/ui";
@@ -9,6 +9,7 @@ import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { TokenBalance } from "../../../domain/finance/models.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import { toPositionsData } from "../../../domain/portfolio/positions.ts";
 import { tokenString } from "../../../domain/token/token.ts";
 import type {
@@ -86,6 +87,25 @@ export type EarnQueryResults = Readonly<{
 }>;
 
 type Directory = Parameters<typeof enrichedYieldDirectory>[0];
+
+/**
+ * The yields a directory's last answer leaves open: neither listed nor
+ * reported missing, as after an answer to another token. Null before any
+ * answer.
+ */
+export const unansweredYieldIds = (
+  directory: Directory | undefined,
+  yieldIds: ReadonlyArray<YieldId>
+) => {
+  const answer =
+    directory && AsyncResult.value(directory).pipe(Option.getOrNull);
+  if (!answer) return null;
+  const { items, missingYieldIds } = answer;
+  return yieldIds.filter(
+    (id) =>
+      !missingYieldIds.includes(id) && !items.some((item) => item.id === id)
+  );
+};
 
 /** Every Earn read as Earn's own error, which the page presents itself. */
 const asCatalog =
@@ -254,6 +274,12 @@ export const earnObserved = ({
     },
     get movedTokenYields() {
       return yields(queries.movedTokenYields);
+    },
+    awaitedYieldIds: (read, yieldIds) => {
+      const directory = queries[read];
+      return directory?.waiting
+        ? (unansweredYieldIds(directory, yieldIds) ?? [])
+        : [];
     },
     validators: {
       get preferred() {

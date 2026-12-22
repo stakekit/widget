@@ -50,6 +50,7 @@ export const makeEarnView = ({
     initialSelection: false,
     tokens: false,
     yields: false,
+    ownYields: false,
     positions: false,
     balance: false,
     validators: false,
