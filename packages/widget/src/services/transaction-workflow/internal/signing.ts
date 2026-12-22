@@ -1,4 +1,4 @@
-import { Effect, Match, Option, Schema } from "effect";
+import { Effect, Match, Option, Ref, Schema } from "effect";
 import { isAddress } from "viem";
 
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
@@ -113,6 +113,24 @@ export const withSignedTransaction = (
     context,
     update: ({ source }) => ({ source, state: signedState(signed) }),
   });
+
+/**
+ * The hash the Ledger holds for a Direct Transaction sent since the workflow
+ * read it. A confirmed approval proves nothing about the allowance now.
+ */
+const resumeDirectTransaction = Effect.fnUntraced(function* ({
+  ledger,
+  record,
+  source,
+}: WalletRequester) {
+  if (source._tag !== "Direct") return Option.none();
+  const { approval, id } = source.transaction;
+  const sent = (yield* Ref.get(ledger)).get(id);
+  if (!sent || (sent._tag === "Confirmed" && approval)) return Option.none();
+  const answer = { broadcasted: true, signedTx: sent.hash } as const;
+  yield* record(answer);
+  return Option.some(answer);
+});
 
 const operationOf = (
   source: TransactionWorkflowSource
@@ -255,15 +273,20 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
   });
 
   /**
-   * Waits for a request the wallet already has for the current transaction,
-   * which another Execution opened; `None` when it has none.
+   * The wallet's answer to a request another Execution made for the current
+   * transaction, once it is there; `None` when the wallet was not asked.
    */
   const joinWalletRequest = Effect.fn("TransactionWorkflow.joinWalletRequest")(
     function* (input: SigningInput) {
       const { failWallet, requester } = yield* describe(input);
-      const answer = yield* requests
-        .join(requester)
-        .pipe(Effect.mapError(failWallet));
+      const answer = yield* resumeDirectTransaction(requester).pipe(
+        Effect.flatMap((resumed) =>
+          Option.isSome(resumed)
+            ? Effect.succeed(resumed)
+            : requests.join(requester)
+        ),
+        Effect.mapError(failWallet)
+      );
       if (Option.isNone(answer)) return Option.none();
       const signed = yield* signedBy(input.context, answer.value);
       return Option.some(signed);

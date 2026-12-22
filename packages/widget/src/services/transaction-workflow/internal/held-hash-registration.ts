@@ -5,10 +5,15 @@ import type {
   TransactionHash,
 } from "../../../domain/identity/identifiers.ts";
 import {
+  type WalletScopeOwner,
+  walletScopeOwnerKey,
+} from "../../../domain/wallet/wallet-scope.ts";
+import {
   BorrowOperations,
   isTransientApiFailure,
   YieldOperations,
 } from "../../api/operations.ts";
+import { WidgetDomainEvents } from "../../events/widget-domain-events.ts";
 import { ExternalRequests } from "../../external-requests/external-requests.ts";
 import { HostEvents } from "../../host-events/host-events.ts";
 import {
@@ -82,18 +87,25 @@ export const registerPendingRequest = (
  * that leaves open whether Yield registered it is only logged.
  */
 export const makeHeldHashRegistration = Effect.gen(function* () {
-  const [borrowOperations, yieldOperations, externalRequests, hostEvents] =
-    yield* Effect.all([
-      BorrowOperations,
-      YieldOperations,
-      ExternalRequests,
-      HostEvents,
-    ]);
+  const [
+    borrowOperations,
+    yieldOperations,
+    externalRequests,
+    hostEvents,
+    events,
+  ] = yield* Effect.all([
+    BorrowOperations,
+    YieldOperations,
+    ExternalRequests,
+    HostEvents,
+    WidgetDomainEvents,
+  ]);
   const registrations = yield* FiberMap.make<string>();
 
   const registerHash = (
     source: ApiRecordedSource,
-    hash: TransactionHash
+    hash: TransactionHash,
+    owner: WalletScopeOwner
   ): Effect.Effect<void> => {
     const register = Match.value(source).pipe(
       Match.tag("Yield", (source) =>
@@ -125,7 +137,16 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
           ),
         onSuccess: () =>
           Effect.logInfo("Held broadcast hash registered").pipe(
-            Effect.annotateLogs(annotations)
+            Effect.annotateLogs(annotations),
+            // Activity was last refreshed when the workflow ended, before
+            // the API knew the transaction was sent.
+            Effect.andThen(
+              events.publish({
+                _tag: "TransactionWorkflowResourcesChanged",
+                owner: walletScopeOwnerKey(owner),
+                workflowKind: source._tag,
+              })
+            )
           ),
       }),
       FiberMap.run(registrations, hash, { onlyIfMissing: true }),
@@ -184,7 +205,8 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
    */
   const registerLateAnswer = (
     source: ApiRecordedSource,
-    answer: WalletAnswer
+    answer: WalletAnswer,
+    owner: WalletScopeOwner
   ): Effect.Effect<void> => {
     if ("externalId" in answer) {
       return source._tag === "Yield"
@@ -192,13 +214,14 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
         : Effect.void;
     }
     return answer.broadcasted
-      ? registerHash(source, answer.signedTx)
+      ? registerHash(source, answer.signedTx, owner)
       : Effect.void;
   };
 
   /** Registers the hash or External Request a closed workflow still held. */
   const registerHeldState = (
-    state: TransactionWorkflowState
+    state: TransactionWorkflowState,
+    owner: WalletScopeOwner
   ): Effect.Effect<void> => {
     const current = getCurrentTransactionWorkflowTransaction(state.context);
     if (!current) return Effect.void;
@@ -212,7 +235,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
         // No API records a Direct transaction; its Ledger holds the hash.
         return held.submitted || source._tag === "Direct"
           ? Effect.void
-          : registerHash(source, held.hash);
+          : registerHash(source, held.hash, owner);
       case "Unsigned":
       case "Signed":
       case "Confirmed":

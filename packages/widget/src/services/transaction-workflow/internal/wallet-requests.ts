@@ -58,9 +58,9 @@ type Restore = <A, E, R>(
 ) => Effect.Effect<A, E, R>;
 
 /**
- * The one way to ask the wallet. A transaction has at most one open request:
- * an Execution that needs one the wallet is already asking about joins it,
- * and a decline ends it for all of them.
+ * The one way to ask the wallet. A transaction has at most one request: an
+ * Execution that needs one the wallet is already asking about joins it, and a
+ * decline ends it for all of them.
  *
  * Requests run under the Application Runtime Generation, not the workflow: a
  * wallet can keep signing after the user leaves the Transaction Flow. An
@@ -93,13 +93,27 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     if (scoped?.size === 0) requests.delete(scope);
   };
 
+  /**
+   * Whether the wallet put a transaction an API records on its way. Its
+   * request is kept: until the API holds the hash or the External Request,
+   * only this answer says that asking again would send a second one. The
+   * Direct Transaction Ledger says so for a Direct Transaction.
+   */
+  const isSent = (
+    { source }: WalletRequester,
+    { answer }: WalletRequest
+  ): boolean =>
+    source._tag !== "Direct" &&
+    answer !== null &&
+    ("externalId" in answer || answer.broadcasted);
+
   /** Registers an answer no Execution is left to use. */
   const registerUnheld = (
-    { source }: WalletRequester,
+    { expectedOwner, source }: WalletRequester,
     { answer, holders }: WalletRequest
   ) =>
     answer !== null && holders === 0 && source._tag !== "Direct"
-      ? heldHashes.registerLateAnswer(source, answer)
+      ? heldHashes.registerLateAnswer(source, answer, expectedOwner)
       : Effect.void;
 
   /**
@@ -166,8 +180,8 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     return send(execution).pipe(
       Effect.onExit((exit) =>
         Effect.suspend(() => {
-          remove(requester);
           if (Exit.isSuccess(exit)) request.answer = exit.value;
+          if (!isSent(requester, request)) remove(requester);
           return registerUnheld(requester, request);
         }).pipe(Effect.andThen(Deferred.done(request.outcome, exit)))
       ),
@@ -181,7 +195,7 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
   // Each finds and holds a request in one step, so nothing opens a second one
   // in between, and an interruption never leaves one nobody was counted for.
   return {
-    /** Asks the wallet through `send`, unless a request is already open. */
+    /** Asks the wallet through `send`, unless it was already asked. */
     ask: (
       requester: WalletRequester,
       send: Send
@@ -192,7 +206,10 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
           ? awaitOpen(requester, request, restore)
           : open(requester, send, restore);
       }),
-    /** Joins the transaction's open request; `None` when it has none. */
+    /**
+     * Joins the transaction's request, open or answered by sending it;
+     * `None` when it has none.
+     */
     join: (
       requester: WalletRequester
     ): Effect.Effect<Option.Option<WalletAnswer>, WalletRequestFailure> =>

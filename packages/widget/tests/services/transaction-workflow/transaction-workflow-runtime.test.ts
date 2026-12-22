@@ -1913,6 +1913,50 @@ describe("two Executions of one action", () => {
       })
   );
 
+  it.effect(
+    "use a hash that is still being registered instead of asking again",
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* sharedWallet({
+          submitTransactionHashInBackground: () => Effect.never,
+        });
+        const first = yield* wallet.start;
+        yield* first.leave;
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        const second = yield* wallet.start;
+        yield* second.reach("Completed");
+
+        expect(wallet.executions).toHaveLength(1);
+        expect(wallet.submitted).toEqual(["flow"]);
+      })
+  );
+
+  it.effect("refresh Activity once a hash left behind is registered", () =>
+    Effect.gen(function* () {
+      const registering = yield* Deferred.make<void>();
+      const wallet = yield* sharedWallet({
+        submitTransactionHashInBackground: () =>
+          Deferred.await(registering).pipe(
+            Effect.as({ hash: transactionHash } as never)
+          ),
+      });
+      yield* (yield* wallet.start).leave;
+      yield* wallet.answer(Effect.succeed(hashAnswer));
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      const refreshed = {
+        _tag: "TransactionWorkflowResourcesChanged",
+        owner: walletScopeOwnerKey(yieldWalletScope),
+        workflowKind: "Yield",
+      };
+      expect(yield* wallet.events).not.toContainEqual(refreshed);
+
+      yield* Deferred.succeed(registering, undefined);
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      expect((yield* wallet.events).at(-1)).toEqual(refreshed);
+    })
+  );
+
   it.effect("refuse to join for a wallet that is no longer the owner's", () =>
     Effect.gen(function* () {
       const wallet = yield* sharedWallet();

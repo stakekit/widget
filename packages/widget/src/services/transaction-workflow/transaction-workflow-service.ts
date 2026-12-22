@@ -101,7 +101,9 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
         // is interrupted and reads the state the workflow was left in.
         yield* Effect.addFinalizer(() =>
           SubscriptionRef.get(stateRef).pipe(
-            Effect.flatMap(heldHashes.registerHeldState)
+            Effect.flatMap((state) =>
+              heldHashes.registerHeldState(state, owner)
+            )
           )
         );
 
