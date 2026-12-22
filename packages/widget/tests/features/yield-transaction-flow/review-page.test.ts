@@ -49,14 +49,17 @@ const kycYield: EarnYieldWithProvider = {
 };
 
 /** An entry's Review with its yield and the reads beside it loaded. */
-const reviewOf = (yieldDto: EarnYieldWithProvider) =>
+const reviewOf = (
+  yieldDto: EarnYieldWithProvider,
+  host: Parameters<typeof instanceShare>[0] = { apiKey: "key" }
+) =>
   Effect.gen(function* () {
     const s = yield* Story.make(ReviewPage, {
       flow: enterFlow(),
       owner,
       ledger,
     });
-    s.shared(WidgetInstanceKey, yield* instanceShare())
+    s.shared(WidgetInstanceKey, yield* instanceShare(host))
       .loaded("opportunity", yieldDto)
       .loaded("providers", new Map())
       .loaded("campaigns", [])
@@ -160,6 +163,41 @@ describe("Yield Review", () => {
             subject: { ...subject, prices },
           })
         );
+      })
+  );
+
+  it.effect.each(["zerion", "default"] as const)(
+    "compares the additional info only where it shows it (%s)",
+    (variant) =>
+      Effect.gen(function* () {
+        const s = yield* reviewOf(stake, { apiKey: "key", variant });
+        const previewed = { _tag: "Previewed", action, previewedAt } as const;
+        // Only the additional info says how long staking takes to earn.
+        const slower = {
+          ...stake,
+          mechanics: { ...stake.mechanics, warmupPeriod: { seconds: 864000 } },
+        };
+        s.send(ReviewMessage.AllowedPreview()).resolve(
+          PreviewYieldAction,
+          previewed
+        );
+        s.loaded("gasBalances", [])
+          .send(ReviewMessage.PressedConfirm())
+          .resolve(CheckPreviewExpiry, true)
+          .keepPending(PreviewYieldAction)
+          .loaded("opportunity", slower)
+          .resolve(PreviewYieldAction, previewed);
+        if (variant === "zerion") {
+          assert.strictEqual(s.model.confirmation._tag, "Changed");
+        } else {
+          s.emitted(
+            ReviewEvents.Confirmed({
+              action,
+              preparation: null,
+              subject: { ...subject, yieldDto: slower, prices },
+            })
+          );
+        }
       })
   );
 

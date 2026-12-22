@@ -1,6 +1,10 @@
 export { EstimatedRewardAmounts } from "./components/estimated-reward-amounts.ts";
 export { YieldImpact } from "./components/yield-impact.ts";
-export { MetaInfo, type MetaInfoNote } from "./components/meta-info.ts";
+export {
+  MetaInfo,
+  type MetaInfoNote,
+  MetaInfoNotes,
+} from "./components/meta-info.ts";
 export { RewardRateBreakdown } from "./components/reward-rate-breakdown.ts";
 export { YieldRiskRatingSummary } from "./components/yield-risk.ts";
 export {
