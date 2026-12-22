@@ -9,6 +9,7 @@ import {
 import {
   BorrowPositionData,
   borrowPositionsQueries,
+  type BorrowPositionsResults,
   freshBorrowPositionsOf,
 } from "../../../queries/borrow-positions/borrow-positions.ts";
 import {
@@ -33,6 +34,7 @@ import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
 import {
+  BorrowSettledPosition,
   getBorrowCompletionLogos,
   projectBorrowCompletion,
   settleBorrowPosition,
@@ -70,6 +72,7 @@ export class RefreshSettledPosition extends Command.Service<RefreshSettledPositi
 
 const CompleteMessage = UiSchema.TaggedEnum({
   Refreshed: {},
+  ChangedPositions: {},
   PressedDone: {},
   ApproachedPage: PageIntent,
   PressedViewPosition: {},
@@ -84,6 +87,25 @@ const CompleteEvents = UiSchema.TaggedEnum({
   ViewPosition: {},
 });
 
+/** The position read after the action; null while a read is under way. */
+const settledFrom = (
+  { review, entry }: BorrowFlowIntake,
+  queries: BorrowPositionsResults
+) => {
+  const fresh = freshBorrowPositionsOf(queries);
+  const { marketId } = review.command.args;
+  return (
+    fresh &&
+    settleBorrowPosition({
+      ...fresh,
+      action: review.summary.action,
+      marketId,
+      positionMarketId:
+        entry._tag === "MarketPosition" ? entry.marketId : marketId,
+    })
+  );
+};
+
 export const BorrowCompletePage = Html.component({
   name: "BorrowCompletePage",
   props: Schema.Struct({
@@ -94,6 +116,8 @@ export const BorrowCompletePage = Html.component({
   model: Schema.Struct({
     /** The positions were read after the action: they settle the position. */
     refreshed: Schema.Boolean,
+    /** The last position read since, which a later refetch replaces. */
+    settled: Schema.NullOr(BorrowSettledPosition),
   }),
   message: CompleteMessage,
   events: CompleteEvents,
@@ -103,17 +127,28 @@ export const BorrowCompletePage = Html.component({
   },
   queries: borrowPositionsQueries(
     ({ props }: Readonly<{ props: Readonly<{ owner: WalletScopeKey }> }>) =>
-      walletScopeOwnerArgs(props.owner)
+      walletScopeOwnerArgs(props.owner),
+    () => CompleteMessage.ChangedPositions()
   ),
 }).make({
   init: ($) =>
-    $.set({ refreshed: false }).run(
+    $.set({ refreshed: false, settled: null }).run(
       RefreshSettledPosition.make(walletScopeOwnerArgs($.props.owner)).pipe(
         Command.map(() => CompleteMessage.Refreshed())
       )
     ),
   update: {
-    Refreshed: ($) => $.evolve({ refreshed: true }),
+    Refreshed: ($) =>
+      $.evolve({
+        refreshed: true,
+        settled: settledFrom($.props.intake, $.queries),
+      }),
+    ChangedPositions: ($) => {
+      const settled = $.model.refreshed
+        ? settledFrom($.props.intake, $.queries)
+        : null;
+      return settled === null ? $.model : $.evolve({ settled });
+    },
     PressedDone: ($) => $.emit(CompleteEvents.Done()),
     ApproachedPage: ($, message) => $.send(PageIntentKey, message),
     PressedViewPosition: ($) => $.emit(CompleteEvents.ViewPosition()),
@@ -125,21 +160,9 @@ export const BorrowCompletePage = Html.component({
     const { t, language: locale } = translator;
     const { intake } = h.props;
     const { review, entry } = intake;
-    const { summary, command } = review;
+    const { summary } = review;
+    const { settled } = model;
     const result = h.props.state.borrowResult;
-    const fresh = model.refreshed ? freshBorrowPositionsOf(h.queries) : null;
-    const settled =
-      fresh === null
-        ? null
-        : settleBorrowPosition({
-            ...fresh,
-            action: summary.action,
-            marketId: command.args.marketId,
-            positionMarketId:
-              entry._tag === "MarketPosition"
-                ? entry.marketId
-                : command.args.marketId,
-          });
     const completion = projectBorrowCompletion({
       metadata: result?.metadata,
       settled,

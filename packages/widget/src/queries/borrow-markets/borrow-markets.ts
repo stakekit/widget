@@ -10,7 +10,8 @@ import { BorrowReadError, borrowRead } from "../borrow-resource-error.ts";
 
 /**
  * Every Borrow market of a network, read to the last page: `all` of them,
- * or the ones the project `enabled`. None when Borrow is off.
+ * or the ones the project `enabled`. Read again every minute while shown.
+ * None when Borrow is off.
  */
 export class BorrowMarkets extends Query.Service<BorrowMarkets>()(
   "@stakekit/widget/queries/BorrowMarkets",
@@ -22,6 +23,7 @@ export class BorrowMarkets extends Query.Service<BorrowMarkets>()(
     success: Schema.Array(Schema.toType(Market)),
     error: BorrowReadError,
     staleTime: "1 minute",
+    refetchInterval: "1 minute",
     reactivityKeys: ({ network }) =>
       resourceInvalidationKeys.borrowMarkets(network),
   }

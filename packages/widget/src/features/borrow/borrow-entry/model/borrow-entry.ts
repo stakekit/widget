@@ -18,6 +18,7 @@ import type { MarketPosition } from "../../../../domain/borrow/market-position.t
 import {
   getListedCollateralTokens,
   isListedBorrowMarket,
+  isOpenBorrowMarket,
   type Market,
 } from "../../../../domain/borrow/market.ts";
 import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
@@ -124,7 +125,7 @@ export type BorrowEntryView = {
   readonly isActionReady: boolean;
   /** The read Review still needs. A failure can be retried without losing the draft. */
   readonly missingRead: "position" | "balance" | "catalog" | null;
-  /** Listed markets of the catalog, empty until it has a value. */
+  /** The catalog's listed markets and the chosen one; empty until it loads. */
   readonly markets: ReadonlyArray<Market>;
   readonly marketsView: Presentable<ReadonlyArray<Market>, BorrowReadError>;
   readonly preparation: BorrowActionPreparation<OpenPositionProjection> | null;
@@ -275,7 +276,7 @@ export const shouldResetBorrowFormForCatalog = ({
     (market) => market.id === intent.selectedMarketId
   );
 
-  if (!selectedMarket || !isListedBorrowMarket(selectedMarket)) {
+  if (!selectedMarket || !isOpenBorrowMarket(selectedMarket)) {
     return true;
   }
 
@@ -312,8 +313,12 @@ export const resolveBorrowEntryView = ({
   readonly tokenBalances: ReadonlyArray<TokenBalance>;
   readonly tokenBalancesAvailable?: boolean;
 }): BorrowEntryView => {
+  // Liquidity and rates move with every refetch. The market the user chose
+  // stays through that, so what they typed for it does too.
   const markets = AsyncResult.getOrElse(marketsResult, () => []).filter(
-    isListedBorrowMarket
+    (market) =>
+      isListedBorrowMarket(market) ||
+      (market.id === intent.selectedMarketId && isOpenBorrowMarket(market))
   );
   const integrations = AsyncResult.getOrElse(integrationsResult, () => []);
   const positions = positionsResult.pipe(AsyncResult.value, Option.getOrNull);
