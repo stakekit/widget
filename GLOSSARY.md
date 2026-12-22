@@ -118,8 +118,9 @@ Networks.
 **Wallet Runtime**: Wallet capabilities and state belonging to one Application
 Runtime Generation.
 
-**Wallet Bootstrap**: The one-time establishment of Wallet Topology and initial
-Wallet State. The Wallet Runtime is unavailable until it completes.
+**Wallet Bootstrap**: The establishment of Wallet Topology and initial Wallet
+State. The Wallet Runtime is unavailable until it completes. It never waits for
+the user, and only one that failed can run again.
 
 **Wallet Bootstrap Snapshot**: The immutable inputs captured together when
 Wallet Bootstrap begins.
@@ -585,8 +586,9 @@ authoritative balances and positions after a Transaction Workflow ends.
 details.
 
 **Continuable Yield Action**: A **Yield Action** waiting for a valid next
-step. An action with a prior **External Transaction Request** can continue
-regardless of its age; other actions must still be recent enough.
+step, whose proceeds go to its **Wallet Scope Owner**. An action with a prior
+**External Transaction Request** can continue regardless of its age; other
+actions must still be recent enough.
 
 **Yield Action Continuation**: A Yield Transaction Flow confirmed from an
 Activity details Review for a Continuable Yield Action. It executes the existing
