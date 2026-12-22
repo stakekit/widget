@@ -392,8 +392,6 @@ const yearlyEarnings = (
     prices && symbol === token.symbol
       ? getTokenPriceInUSD({
           amount: yearly,
-          baseToken: null,
-          pricePerShare: null,
           prices,
           token,
         })
@@ -402,7 +400,7 @@ const yearlyEarnings = (
     label: t("complete.position.yearly_earnings"),
     testId: "complete-yearly-earnings",
     value: `+${formatTokenAmount(yearly, locale, "nearest")} ${symbol}`,
-    ...(usd?.isGreaterThan(0) ? { caption: formatUsd(usd, locale) } : {}),
+    ...(usd ? { caption: formatUsd(usd, locale) } : {}),
   };
 };
 

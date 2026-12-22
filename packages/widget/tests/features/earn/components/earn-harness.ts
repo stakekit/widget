@@ -1,0 +1,308 @@
+/**
+ * The Earn page for Plays: the real page under its entry's owner, reading
+ * what `reads` answers, which a scenario may change while the page is open.
+ */
+import { Effect, Layer, Schema, Stream } from "effect";
+import { Component, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import {
+  HtmlLocator,
+  HtmlPlay,
+  TestMediaQueries,
+} from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+
+import { WidgetInstanceState } from "../../../../src/app/widget-instance.ts";
+import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
+import type { Token } from "../../../../src/domain/token/token.ts";
+import type { WalletNetwork } from "../../../../src/domain/wallet/network.ts";
+import { CampaignDetailsRequest } from "../../../../src/features/campaigns/pages.ts";
+import { EarnEntry } from "../../../../src/features/earn/components/earn-entry.ts";
+import { EarnPageNoDeps } from "../../../../src/features/earn/components/earn-page.ts";
+import { RetryEarn } from "../../../../src/features/earn/components/earn-reconciliation.ts";
+import {
+  CompletedMountAnimationStep,
+  MountAnimationKey,
+  MountAnimationShare,
+} from "../../../../src/features/mount-animation/index.ts";
+import { TrackEvent } from "../../../../src/features/tracking/views.ts";
+import { WalletShareSchema } from "../../../../src/features/wallet/components/wallet-key.ts";
+import type { WalletShare } from "../../../../src/features/wallet/index.ts";
+import { WalletKey } from "../../../../src/features/wallet/views.ts";
+import {
+  ApproachedPage,
+  PageIntentKey,
+} from "../../../../src/features/widget-shell/index.ts";
+import { ConfidentialEntryBalance } from "../../../../src/features/yield-entry/components/confidential-entry-balance.ts";
+import { YieldFlowRoute } from "../../../../src/features/yield-transaction-flow/views.ts";
+import { ActionSimulation } from "../../../../src/queries/action-simulation/action-simulation.ts";
+import { WalletCampaignRewards } from "../../../../src/queries/campaign-rewards/campaign-rewards.ts";
+import type { ApiReadError } from "../../../../src/queries/conventions.ts";
+import {
+  EarnTokenCatalog,
+  EarnTokenOffers,
+} from "../../../../src/queries/earn-token-catalog/earn-token-catalog.ts";
+import { ProjectCampaigns } from "../../../../src/queries/project-campaigns/project-campaigns.ts";
+import { RevealedValues } from "../../../../src/queries/revealed-balances/revealed-balances.ts";
+import { TokenBalances } from "../../../../src/queries/token-balances/token-balances.ts";
+import { TokenPrices } from "../../../../src/queries/token-prices/token-prices.ts";
+import {
+  PreferredValidators,
+  Validators,
+  ValidatorsAtAddresses,
+} from "../../../../src/queries/validator-directory/validator-directory.ts";
+import { YieldDirectory } from "../../../../src/queries/yield-directory/yield-directory.ts";
+import {
+  YieldKycStatus,
+  YieldRewardRateHistory,
+  YieldTvlHistory,
+} from "../../../../src/queries/yield-insights/yield-insights.ts";
+import { YieldOpportunity } from "../../../../src/queries/yield-opportunity/yield-opportunity.ts";
+import { YieldPositions } from "../../../../src/queries/yield-positions/yield-positions.ts";
+import { YieldProviders } from "../../../../src/queries/yield-provider/yield-provider.ts";
+import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
+import { WidgetConfigService } from "../../../../src/services/config/widget-config.ts";
+import { WidgetDomainEvents } from "../../../../src/services/events/widget-domain-events.ts";
+import { GeoBlockService } from "../../../../src/services/geoblocking.ts";
+import { ExternalNavigation } from "../../../../src/services/navigation/external-navigation.ts";
+import { TrackingService } from "../../../../src/services/tracking/tracking-service.ts";
+import { TransactionWorkflowService } from "../../../../src/services/transaction-workflow/transaction-workflow-service.ts";
+import {
+  standaloneTranslator,
+  WidgetTranslation,
+} from "../../../../src/services/translation/widget-translation.ts";
+import { WalletChainSelection } from "../../../../src/services/wallet/wallet-chain-selection.ts";
+import { WalletModal } from "../../../../src/services/wallet/wallet-modal.ts";
+import { WalletService } from "../../../../src/services/wallet/wallet-service.ts";
+import { disconnectedLedgerConnectorState } from "../../../../src/services/wallet/wallet-state.ts";
+import { DisplayPreferences } from "../../../../src/ui/composition.ts";
+import {
+  catalogOf,
+  pricesOf,
+  scanOf,
+  type BalanceInput,
+} from "../../../support/earn-reads.ts";
+import { instanceSeed } from "../../../support/instance-seed.ts";
+import { queryTestLayer } from "../../../support/queries.ts";
+import { testRouterLayer } from "../../../support/router.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+
+type Read<A> = Effect.Effect<A, ApiReadError>;
+
+/** What the API answers now; a scenario reassigns a field to change it. */
+export type EarnReads = {
+  /** The yields of the Earn Catalog. */
+  catalog: Read<ReadonlyArray<EarnYield>>;
+  /** The wallet's token scan. */
+  balances: Read<ReadonlyArray<BalanceInput>>;
+  /** USD prices by token symbol. */
+  prices: Readonly<Record<string, number>>;
+};
+
+const Shares = (wallet: WalletShare) =>
+  [
+    Component.define({
+      name: "Wallet",
+      model: WalletShareSchema,
+      message: UiSchema.TaggedEnum({ Never: {} }),
+      shares: {
+        key: WalletKey,
+        value: ({ model }) => model,
+        schema: WalletShareSchema,
+      },
+    }).make({ init: () => wallet, update: ($) => $.model }),
+    Component.define({
+      name: "MountAnimation",
+      model: MountAnimationShare,
+      message: CompletedMountAnimationStep,
+      shares: {
+        key: MountAnimationKey,
+        value: ({ model }) => model,
+        schema: MountAnimationShare,
+        receives: ["CompletedMountAnimationStep"],
+      },
+    }).make({
+      init: () => ({ finished: true, revealReady: true }),
+      update: ($) => $.model,
+    }),
+    Component.define({
+      name: "PageIntents",
+      model: Schema.Null,
+      message: ApproachedPage,
+      shares: {
+        key: PageIntentKey,
+        value: () => null,
+        schema: Schema.Null,
+        receives: ["ApproachedPage"],
+      },
+    }).make({ init: () => null, update: ($) => $.model }),
+  ] as const;
+
+const Page = Component.provide(EarnPageNoDeps, [
+  RetryEarn.layer,
+  ConfidentialEntryBalance.toLayer(
+    Effect.succeed(() => Effect.die("no confidential balance"))
+  ),
+]);
+
+const App = (arrangement: "stacked" | "split") =>
+  Html.component({
+    name: "App",
+    model: Schema.Null,
+    message: UiSchema.TaggedEnum({ Never: {} }),
+  }).make({
+    init: () => null,
+    update: ($) => $.model,
+    view: (h) =>
+      EarnEntry(h, {
+        key: "earn-entry",
+        view: () =>
+          CampaignDetailsRequest(h, {
+            key: "campaign-details",
+            view: () =>
+              Page(h, { key: "earn", props: { arrangement, category: null } }),
+          }),
+      }),
+  });
+
+const answering = <A>(value: A) => Effect.succeed(() => Effect.succeed(value));
+
+const queriesOf = (reads: EarnReads) =>
+  Layer.mergeAll(
+    EarnTokenCatalog.toLayer(
+      Effect.succeed(() => Effect.map(reads.catalog, catalogOf))
+    ),
+    EarnTokenOffers.toLayer(answering([])),
+    YieldDirectory.toLayer(
+      Effect.succeed(({ yieldIds }) =>
+        Effect.map(reads.catalog, (yields) => ({
+          items: yields.filter(({ id }) => yieldIds.includes(id)),
+          missingYieldIds: [],
+        }))
+      )
+    ),
+    TokenBalances.toLayer(
+      Effect.succeed(() => Effect.map(reads.balances, scanOf))
+    ),
+    TokenPrices.toLayer(
+      Effect.succeed(({ tokenList }) =>
+        Effect.sync(() => pricesOf(reads.prices, tokenList as Array<Token>))
+      )
+    ),
+    YieldPositions.toLayer(answering(walletPositions([]))),
+    YieldProviders.toLayer(answering(new Map())),
+    ProjectCampaigns.toLayer(answering([])),
+    PreferredValidators.toLayer(answering([])),
+    Validators.toLayer(answering({ items: [], next: null })),
+    ValidatorsAtAddresses.toLayer(answering([])),
+    WalletCampaignRewards.toLayer(Effect.succeed(() => Effect.never)),
+    YieldKycStatus.toLayer(Effect.succeed(() => Effect.never)),
+    YieldOpportunity.toLayer(Effect.succeed(() => Effect.never)),
+    YieldRewardRateHistory.toLayer(Effect.succeed(() => Effect.never)),
+    YieldTvlHistory.toLayer(Effect.succeed(() => Effect.never)),
+    ActionSimulation.toLayer(Effect.succeed(() => Effect.never)),
+    RevealedValues.toLayer(Effect.succeed(() => Stream.never))
+  );
+
+/**
+ * Opens Earn for `host` and `wallet`, a connected one by default, over
+ * `reads`. `selected` lists the networks chosen in a picker, which the
+ * wallet never confirms.
+ */
+export const earnPlay = <A, E, R>(
+  reads: EarnReads,
+  body: (
+    world: Readonly<{
+      play: Effect.Success<ReturnType<typeof openPage>>;
+      selected: ReadonlyArray<string | number>;
+    }>
+  ) => Effect.Effect<A, E, R>,
+  {
+    arrangement = "stacked",
+    host = {},
+    wallet = walletShare(connectedWallet()),
+  }: Readonly<{
+    arrangement?: "stacked" | "split";
+    host?: Omit<HostInput, "apiKey">;
+    wallet?: WalletShare;
+  }> = {}
+) =>
+  Effect.gen(function* () {
+    const selected: Array<string | number> = [];
+    const state = {
+      connection: wallet.connection,
+      ledger: disconnectedLedgerConnectorState,
+    };
+    const wallets = Layer.mock(WalletService, {
+      enabledNetworks: new Set<WalletNetwork>(),
+      getEvmChain: () => undefined,
+      state: Effect.succeed(state),
+      states: Stream.concat(Stream.make(state), Stream.never),
+      selectNetwork: ({ chainId }) =>
+        Effect.sync(() => selected.push(chainId)).pipe(
+          Effect.andThen(Effect.never)
+        ),
+    });
+    const tracking = Layer.mock(TrackingService, {
+      trackEvent: () => Effect.void,
+      trackPageView: () => Effect.void,
+    });
+    // Earn only listens for workflows and links out; no scenario does either.
+    const unused = Layer.mergeAll(
+      Layer.mock(ExternalNavigation, {}),
+      Layer.mock(TransactionWorkflowService, {})
+    );
+    return yield* openPage(arrangement, host, wallet).pipe(
+      Effect.flatMap((play) => body({ play, selected })),
+      Effect.provide(
+        Layer.mergeAll(
+          testRouterLayer({
+            routes: YieldFlowRoute,
+            history: Router.memoryHistory("/"),
+          }),
+          queryTestLayer(queriesOf(reads)),
+          WidgetDomainEvents.layer,
+          TrackEvent.layer,
+          WalletChainSelection.layer.pipe(
+            Layer.provideMerge(WalletModal.layer)
+          ),
+          TestMediaQueries.layer
+        ).pipe(
+          Layer.provideMerge(Layer.mergeAll(wallets, tracking, unused)),
+          Layer.provideMerge(TestHost.layer())
+        )
+      )
+    );
+  }).pipe(Effect.scoped);
+
+const openPage = Effect.fn("openPage")(function* (
+  arrangement: "stacked" | "split",
+  host: Omit<HostInput, "apiKey">,
+  wallet: WalletShare
+) {
+  const seed = yield* instanceSeed({ apiKey: "key", ...host });
+  const translator = standaloneTranslator();
+  return yield* HtmlPlay.make(
+    Component.provide(
+      Component.provide(App(arrangement), [
+        { provider: WidgetInstanceState, props: () => ({ seed, translator }) },
+        ...Shares(wallet),
+        DisplayPreferences,
+      ]),
+      Layer.mergeAll(
+        Layer.succeed(WidgetConfigService, seed.service),
+        Layer.succeed(
+          WidgetTranslation,
+          WidgetTranslation.of({ translators: Stream.make(translator) })
+        ),
+        GeoBlockService.layer
+      )
+    ),
+    {}
+  );
+});
+
+export const amountInput = Locator.testId("number-input");
+export const amountSection = Locator.testId("stake-token-section");
+export const button = (name: string) => HtmlLocator.role("button", { name });

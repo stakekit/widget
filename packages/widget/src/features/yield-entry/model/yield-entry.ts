@@ -920,8 +920,6 @@ const formOf = <T extends Token | null>(
       prices && priceToken && selectedYield
         ? getTokenPriceInUSD({
             amount,
-            baseToken: selectedYield.token,
-            pricePerShare: null,
             prices,
             token: priceToken,
           })

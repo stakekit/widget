@@ -737,12 +737,6 @@ export const EarnPageNoDeps = Html.component({
       standIn: true,
     };
 
-    // An empty amount is worth nothing; one without a price shows none.
-    const fiatValue = () => {
-      if (entry.amountValue === "") return formatUsd(0, locale);
-      return entry.priceUsd ? formatUsd(entry.priceUsd, locale) : "";
-    };
-
     const amountSection = () =>
       EntryAmountPanel(h, {
         key: "amount",
@@ -757,7 +751,7 @@ export const EarnPageNoDeps = Html.component({
           : t("shared.amount"),
         onChange: (value) => Msg.ChangedAmount({ value }),
         token: tokenTrigger(),
-        fiatValue: fiatValue(),
+        fiatValue: entry.priceUsd ? formatUsd(entry.priceUsd, locale) : "",
         entry,
         translator,
         reveal: model.reveal,
