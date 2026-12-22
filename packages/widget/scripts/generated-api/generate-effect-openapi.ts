@@ -31,6 +31,7 @@ import {
   withExtraSchemaRoots,
 } from "./prune-openapi-document.ts";
 import { stripAnnotationDocs } from "./strip-annotation-docs.ts";
+import { addWrapActionTypes } from "./wrap-action-types.ts";
 
 type JsonPatchOperation = {
   op: "replace";
@@ -71,6 +72,7 @@ type SpecConfig = {
   networksOutputPath?: string;
   outputs: ReadonlyArray<SpecOutputConfig>;
   patches: JsonPatchOperation[];
+  prepareDocument?: (document: unknown) => void;
   prepareSpec?: (contents: string) => string;
   /** Operations used by `services/api`; everything else is pruned. */
   prune: OpenApiPruneConfig;
@@ -157,16 +159,10 @@ const specs: SpecConfig[] = [
     // NestJS URI versioning appends `_v1` to Swagger operationIds
     // (e.g. `YieldsController_getYields_v1`). Strip the suffix so openapigen
     // generates stable client method and DTO names without `V1` suffixes.
-    //
-    // A spec from a backend branch can predate the WRAP and UNWRAP action
-    // types; add them to every action type enum that ends without them.
     prepareSpec: (contents) =>
-      contents
-        .replace(/operationId:\s*(.+?)_v\d+\b/g, "operationId: $1")
-        .replace(
-          /^([ \t]*- )MERGE\n\1CANCEL_PENDING\n(?!\1WRAP\n)/gm,
-          "$&$1WRAP\n$1UNWRAP\n"
-        ),
+      contents.replace(/operationId:\s*(.+?)_v\d+\b/g, "operationId: $1"),
+    // Temporary: `wrap-action-types.ts` says for which branch and until when.
+    prepareDocument: addWrapActionTypes,
     prune: {
       operations: [
         "ActionsController_enterYield",
@@ -514,6 +510,7 @@ const closeOpenApiObjectSchemas = (document: unknown): void => {
 
 const prepareSpecDocument = (spec: SpecConfig, contents: string) => {
   const document = parse(spec.prepareSpec?.(contents) ?? contents) as unknown;
+  spec.prepareDocument?.(document);
   pruneOpenApiDocument(document, spec.prune);
   normalizeOpenApiUnionObjects(document);
   closeOpenApiObjectSchemas(document);
