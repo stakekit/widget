@@ -376,12 +376,23 @@ describe("Confirm", () => {
   });
 });
 
+/** The approve and wrap a deposit of the underlying token still signs. */
+const plannedConversion: ReviewInput["conversion"] = {
+  _tag: "Planned",
+  pending: ["APPROVAL", "WRAP"],
+  gas: exactDecimal("0.002"),
+};
+
 describe("a refused action", () => {
   it.each([
     ["any yield", {}],
     [
       "a confidential vault",
-      { flow: vaultEnterFlow("underlying"), yieldDto: vault },
+      {
+        flow: vaultEnterFlow("underlying"),
+        yieldDto: vault,
+        conversion: plannedConversion,
+      },
     ],
   ] as const)("says so, without a retry or a handoff, for %s", (_, flow) => {
     const refused = input({
@@ -421,11 +432,7 @@ describe("Confidential vault Review", () => {
       flow: vaultEnterFlow("underlying"),
       yieldDto: vault,
       preview: { _tag: "Loaded", action: vaultAction },
-      conversion: {
-        _tag: "Planned",
-        pending: ["APPROVAL", "WRAP"],
-        gas: exactDecimal("0.002"),
-      },
+      conversion: plannedConversion,
       ...overrides,
     });
   const signatures = (view: ReviewView) =>
