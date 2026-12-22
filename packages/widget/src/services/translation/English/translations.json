@@ -893,6 +893,8 @@
     "unchecked_more_one": "{{count}} more",
     "unchecked_more_other": "{{count}} more",
     "borrow_unchecked_title": "We couldn't check {{names}}",
+    "borrow_unchecked_count_one": "We couldn't check {{count}} borrow provider",
+    "borrow_unchecked_count_other": "We couldn't check {{count}} borrow providers",
     "borrow_unchecked_body": "Your positions there may be missing or out of date.",
     "market_closed": "This market is closed",
     "market_unreadable": "Market details unavailable",

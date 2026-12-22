@@ -74,7 +74,9 @@ describe("Borrow API boundary policies", () => {
         { ...integration, id: "invalid-integration", name: 1 },
       ]);
 
-      expect(result.map((item) => item.id)).toEqual([integration.id]);
+      expect(result.items.map((item) => item.id)).toEqual([integration.id]);
+      // The API still lists it, so a loan there isn't gone.
+      expect(result.rejected).toEqual(["invalid-integration"]);
     })
   );
 
@@ -90,7 +92,9 @@ describe("Borrow API boundary policies", () => {
           },
         ]);
 
-        expect(result.map((item) => item.networks)).toEqual([["ethereum"]]);
+        expect(result.items.map((item) => item.networks)).toEqual([
+          ["ethereum"],
+        ]);
       })
   );
 
@@ -245,8 +249,10 @@ describe("Borrow schemas decode only the fields the widget reads", () => {
           total: 1,
         });
 
-        expect(integrations.map((item) => item.id)).toEqual([integration.id]);
-        expect(integrations[0]).not.toHaveProperty("actions");
+        expect(integrations.items.map((item) => item.id)).toEqual([
+          integration.id,
+        ]);
+        expect(integrations.items[0]).not.toHaveProperty("actions");
         expect(markets.items?.items.map((item) => item.id)).toEqual([
           market.id,
         ]);

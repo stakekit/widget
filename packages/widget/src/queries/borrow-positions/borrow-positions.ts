@@ -7,7 +7,7 @@ import {
   type BorrowPositions,
   deriveBorrowPositions,
 } from "../../domain/borrow/borrow-positions.ts";
-import type { IntegrationId } from "../../domain/borrow/ids.ts";
+import { IntegrationId } from "../../domain/borrow/ids.ts";
 import { Integration } from "../../domain/borrow/integration.ts";
 import {
   type BorrowNetwork,
@@ -56,12 +56,17 @@ const IntegrationAccount = Schema.TaggedUnion({
   Read: { integration, position },
   /** Its read failed: as last read this session. */
   Kept: { integration, position },
-  /** Its read failed, and none succeeded before. */
-  Unread: { integration },
+  /** Not read, and never was; one listed unreadably has no name. */
+  Unread: {
+    integration: Schema.Struct({
+      id: Schema.toType(IntegrationId),
+      name: Schema.NullOr(Schema.String),
+    }),
+  },
 });
 type IntegrationAccount = typeof IntegrationAccount.Type;
 
-/** An account once a read of it failed, `last` being what was known before. */
+/** An account that couldn't be read again, `last` being what was known. */
 const afterFailedRead = (last: IntegrationAccount): IntegrationAccount =>
   last._tag === "Read" ? { ...last, _tag: "Kept" } : last;
 
@@ -71,7 +76,8 @@ const afterFailedRead = (last: IntegrationAccount): IntegrationAccount =>
  * invalidated. None on a network without Borrow, or when Borrow is off.
  *
  * Each integration is read apart: one that fails keeps the account last read
- * this session, or is `Unread`, and never reads as an empty account.
+ * this session, or is `Unread`, and never reads as an empty account. One that
+ * leaves the list, or is listed unreadably, counts as failed too.
  */
 export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
   "@stakekit/widget/queries/BorrowPositionData",
@@ -95,6 +101,29 @@ export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
         if (!isBorrowNetwork(network)) return Effect.succeed([]);
         const owner = `${network}:${address}`;
         const lastAccounts = () => lastRead.get(owner) ?? [];
+        /** The accounts read, and those known or listed that weren't. */
+        const withMissing = (
+          accounts: ReadonlyArray<IntegrationAccount>,
+          rejected: ReadonlyArray<IntegrationId>
+        ): ReadonlyArray<IntegrationAccount> => {
+          const read = new Set(
+            accounts.map((account) => account.integration.id)
+          );
+          const missing = lastAccounts().filter(
+            (last) => !read.has(last.integration.id)
+          );
+          const known = new Set(missing.map((last) => last.integration.id));
+          return [
+            ...accounts,
+            ...missing.map(afterFailedRead),
+            ...rejected
+              .filter((id) => !read.has(id) && !known.has(id))
+              .map((id): IntegrationAccount => ({
+                _tag: "Unread",
+                integration: { id, name: null },
+              })),
+          ];
+        };
         const readAccount = (integration: Integration) =>
           source
             .getPositionData({
@@ -109,24 +138,25 @@ export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
                 position,
               })),
               Effect.catch(() =>
-                Effect.sync(() =>
-                  afterFailedRead(
-                    lastAccounts().find(
-                      (last) => last.integration.id === integration.id
-                    ) ?? { _tag: "Unread", integration }
-                  )
-                )
+                Effect.sync((): IntegrationAccount => {
+                  const last = lastAccounts().find(
+                    (known) => known.integration.id === integration.id
+                  );
+                  return last === undefined || last._tag === "Unread"
+                    ? { _tag: "Unread", integration }
+                    : { _tag: "Kept", integration, position: last.position };
+                })
               )
             );
         return BorrowIntegrations.get({}).pipe(
-          Effect.flatMap((all) =>
+          Effect.flatMap(({ items, rejected }) =>
             Effect.forEach(
-              all.filter((integration) =>
+              items.filter((integration) =>
                 integration.networks.includes(network)
               ),
               readAccount,
               { concurrency: 5 }
-            )
+            ).pipe(Effect.map((accounts) => withMissing(accounts, rejected)))
           ),
           // Without the list, the integrations known so far are unchecked.
           Effect.catch((error) =>

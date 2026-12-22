@@ -154,6 +154,12 @@ export const makeBorrowMarket = (
   overrides: Partial<BorrowMarketDto> = {}
 ): Market => Schema.decodeSync(Market)(makeBorrowMarketDto(overrides));
 
+/** Integrations as their query answers, every one of them readable. */
+export const borrowIntegrations = (...items: ReadonlyArray<Integration>) => ({
+  items,
+  rejected: [],
+});
+
 /** Markets as their query answers, every one of them readable. */
 export const borrowMarkets = (...items: ReadonlyArray<Market>) => ({
   items,

@@ -59,9 +59,14 @@ export type UnmanagedBalance = {
   | { readonly balance: SupplyBalance; readonly side: "supply" }
 );
 
+type NamedIntegration = {
+  readonly id: IntegrationId;
+  /** Null for one the API lists but the widget can't read. */
+  readonly name: string | null;
+};
+
 /** An integration whose last read failed (Portfolio Completeness). */
-type UncheckedIntegration = {
-  readonly integration: Integration;
+type UncheckedIntegration = NamedIntegration & {
   /**
    * Whether the account as last read stands in for it. Without one, what the
    * owner holds there is unknown, and `totals` leave it out.
@@ -107,7 +112,7 @@ export const deriveBorrowPositions = ({
   readonly integrationAccountSnapshots: ReadonlyArray<IntegrationAccountSnapshot>;
   readonly markets: ReadonlyArray<Market>;
   /** Integrations whose last read failed; a snapshot of one is as last read. */
-  readonly uncheckedIntegrations?: ReadonlyArray<Integration>;
+  readonly uncheckedIntegrations?: ReadonlyArray<NamedIntegration>;
   /** Markets the API lists but the widget can't read. */
   readonly unreadableMarketIds?: ReadonlyArray<MarketId>;
 }): BorrowPositions => {
@@ -337,10 +342,11 @@ export const deriveBorrowPositions = ({
     totals: deriveBorrowAccountTotals(
       integrationAccountSnapshots.map(({ accountSnapshot }) => accountSnapshot)
     ),
-    unchecked: uncheckedIntegrations.map((unchecked) => ({
-      integration: unchecked,
+    unchecked: uncheckedIntegrations.map(({ id, name }) => ({
+      id,
+      name,
       kept: integrationAccountSnapshots.some(
-        ({ integration }) => integration.id === unchecked.id
+        ({ integration }) => integration.id === id
       ),
     })),
     unknownMarketIds: new Set(

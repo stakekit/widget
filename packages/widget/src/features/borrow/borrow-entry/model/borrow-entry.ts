@@ -455,8 +455,7 @@ export const resolveBorrowEntryView = ({
     markets,
     marketsView: toPresentable(marketsResult),
     positionUpToDate: !positions?.unchecked.some(
-      ({ integration, kept }) =>
-        kept && integration.id === selectedMarket?.integrationId
+      ({ id, kept }) => kept && id === selectedMarket?.integrationId
     ),
     preparation,
     projection,

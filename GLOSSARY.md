@@ -475,7 +475,7 @@ Completeness** unmet; it is never a zero balance.
 _Avoid_: failed position, missing position
 
 **Unchecked Integration**: A Borrow integration whose account the last read
-could not give. Its **Borrow Account Snapshot** as last read stands in for it,
+could not give, also because its listing was unreadable or it left the list. Its **Borrow Account Snapshot** as last read stands in for it,
 if there is one; without one, what the **Wallet Scope Owner** holds and owes
 there is unknown. It leaves **Portfolio Completeness** unmet; it is never an
 account without debt.
