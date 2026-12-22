@@ -203,7 +203,7 @@ describe("Dashboard Manage page", () => {
           layout: "dashboard",
           borrowEnabled: true,
         });
-        s.loaded("positions", { items: [] })
+        s.loaded("positions", walletPositions([]))
           .loaded("yields", { items: [], missingYieldIds: [] })
           .loaded("positionMarkets", [])
           .loaded("positionData", [
