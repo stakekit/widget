@@ -1,17 +1,8 @@
-import { Component } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { Notice, Stack } from "../../../../ui/index.ts";
-import {
-  ConnectButton,
-  networkRecovery,
-  networkRecoveryInit,
-  NetworkRecoveryMessage,
-  networkRecoveryPicker,
-  networkRecoverySubscriptions,
-  networkRecoveryUpdate,
-  SelectChainHere,
-} from "../../../wallet/views.ts";
+import { networkNames } from "../../../wallet/index.ts";
+import { ConnectButton, makeNetworkRecovery } from "../../../wallet/views.ts";
 import { PageCtaButton } from "../../../widget-shell/views.ts";
 
 /** The Connect button docked at the page's foot, like its other actions. */
@@ -25,13 +16,8 @@ export const borrowConnectCta = <M>(h: Html.H<M>) =>
  * one Borrow chain, a picker of several, a manual switch, a new connection,
  * or nothing.
  */
-export const BorrowNetworkRecoveryNoDeps = networkRecovery.make({
-  init: networkRecoveryInit,
-  update: networkRecoveryUpdate,
-  subscriptions: networkRecoverySubscriptions,
-  view: (h, model) => {
-    const { t } = h.reads.instance.translator;
-    const { recovery } = h.props;
+export const BorrowNetworkRecovery = makeNetworkRecovery(
+  (h, { translator: { t }, recovery, switching, failed, onSwitch, picker }) => {
     const unsupported = (body: string) =>
       Notice(h, {
         tone: "warning",
@@ -43,7 +29,7 @@ export const BorrowNetworkRecoveryNoDeps = networkRecovery.make({
       case "SwitchManually":
         return unsupported(
           t("borrow.switch_network_manually", {
-            networks: recovery.chains.map((chain) => chain.name).join(", "),
+            networks: networkNames(recovery.chains),
           })
         );
       case "Unavailable":
@@ -56,7 +42,7 @@ export const BorrowNetworkRecoveryNoDeps = networkRecovery.make({
       case "SwitchChain":
         return Stack(h, { gap: 8, grow: true }).children(
           unsupported(t("borrow.unsupported_network_description")),
-          model.selection.failedChainId !== undefined &&
+          failed &&
             Notice(h, {
               tone: "danger",
               title: t("wallet_modal.confirm_error"),
@@ -66,17 +52,12 @@ export const BorrowNetworkRecoveryNoDeps = networkRecovery.make({
             cta: {
               disabled: false,
               label: t("borrow.switch_network"),
-              loading: model.selection.pendingChainId !== undefined,
-              onPress: NetworkRecoveryMessage.PressedSwitch(),
+              loading: switching,
+              onPress: onSwitch,
             },
           }),
-          networkRecoveryPicker(h, recovery, model.pickerOpen)
+          picker
         );
     }
-  },
-});
-
-export const BorrowNetworkRecovery = Component.provide(
-  BorrowNetworkRecoveryNoDeps,
-  SelectChainHere.layer
+  }
 );

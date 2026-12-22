@@ -4,18 +4,16 @@ import { Component } from "effect/ui";
 import { Story } from "effect/ui/testing";
 import { arbitrum, base } from "viem/chains";
 
-import { BorrowNetworkRecoveryNoDeps } from "../../../../../src/features/borrow/borrow-entry/components/network-recovery.ts";
-import {
-  NetworkRecoveryMessage,
-  SelectChainHere,
-} from "../../../../../src/features/wallet/views.ts";
+import { BorrowNetworkRecovery } from "../../../../../src/features/borrow/borrow-entry/components/network-recovery.ts";
+import { SelectChainHere } from "../../../../../src/features/wallet/components/chain-dialog.ts";
+import { NetworkRecoveryMessage } from "../../../../../src/features/wallet/components/network-recovery.ts";
 import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
 import { instanceShare } from "../../../../support/instance-share.ts";
 
 describe("BorrowNetworkRecovery", () => {
   it.effect("switches to the one Borrow chain the wallet has", () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(BorrowNetworkRecoveryNoDeps, {
+      const s = yield* Story.make(BorrowNetworkRecovery, {
         recovery: { _tag: "SwitchChain", chains: [base] },
       });
       s.shared(WidgetInstanceKey, yield* instanceShare())
@@ -30,7 +28,7 @@ describe("BorrowNetworkRecovery", () => {
 
   it.effect("opens the picker for several, and follows the selection", () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(BorrowNetworkRecoveryNoDeps, {
+      const s = yield* Story.make(BorrowNetworkRecovery, {
         recovery: { _tag: "SwitchChain", chains: [base, arbitrum] },
       });
       s.shared(WidgetInstanceKey, yield* instanceShare())
