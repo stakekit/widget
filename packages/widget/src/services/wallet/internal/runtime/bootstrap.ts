@@ -64,6 +64,8 @@ export type WalletBootstrapResult = {
   readonly controller: WalletController;
   readonly core: WagmiCoreObservation;
   readonly externalProviders: MutableExternalProviderRef | undefined;
+  /** What the start asks the wallet for, once the wallet service is up. */
+  readonly prompts: Effect.Effect<void>;
   readonly snapshot: WalletBootstrapSnapshot;
 };
 
@@ -208,7 +210,7 @@ export const bootstrapWallet = Effect.gen(function* () {
       runtime: solanaRuntime,
     });
   }
-  yield* wagmi.initialize({
+  const prompts = yield* wagmi.initialize({
     hasExternalProvider: walletConfig.hasExternalProvider,
     isLedgerDappBrowser: browser.isLedgerDappBrowser,
     isMobileWallet: browser.isMobileWallet,
@@ -220,6 +222,7 @@ export const bootstrapWallet = Effect.gen(function* () {
     controller,
     core,
     externalProviders,
+    prompts,
     snapshot,
   };
 });

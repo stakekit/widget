@@ -215,4 +215,50 @@ describe("Deep links flow", () => {
 
     await app.unmount();
   });
+
+  it("Shows the page while the wallet asks to switch, and the linked yield once it has", async ({
+    worker,
+  }) => {
+    const {
+      account,
+      avaxLiquidStaking,
+      outputToken,
+      customConnectors,
+      holdSwitch,
+      requestFn,
+      setCurrentChainId,
+      setUrl,
+    } = await setup(worker);
+    setCurrentChainId(1);
+    const approveSwitch = holdSwitch();
+    setUrl({ accountId: account, yieldId: avaxLiquidStaking.id });
+
+    const app = await mountWidget({}, { wallets: customConnectors });
+
+    // Nobody answered the wallet yet: Earn works on the wallet's network.
+    await expect
+      .poll(() => requestFn, { timeout: 1000 * 5 })
+      .toHaveBeenCalledWith(
+        expect.objectContaining({ method: "wallet_switchEthereumChain" }),
+        undefined
+      );
+    await expect
+      .element(app.getByTestId("wallet-chain-trigger").getByText("Ethereum"))
+      .toBeInTheDocument();
+    await expect.element(app.getByTestId("number-input")).toBeInTheDocument();
+
+    approveSwitch();
+
+    // The balance on the link's network.
+    await expect
+      .element(app.getByText("6.3674 AVAX", { exact: false }))
+      .toBeInTheDocument();
+    await expect
+      .element(
+        app.getByTestId("select-opportunity").getByText(outputToken.symbol)
+      )
+      .toBeInTheDocument();
+
+    await app.unmount();
+  });
 });

@@ -17,6 +17,11 @@ export type EarnEntryState = EarnEntryValues &
     initialized: boolean;
     /** The init params the selection starts from, until the user makes it their own. */
     seed: InitParams | null;
+    /**
+     * The init params whole, once the wallet's Network did not offer all they
+     * name: a link asks the wallet to switch while Earn is already in use.
+     */
+    awaitedSeed?: InitParams | null;
   }>;
 
 export const sameOwner = (
@@ -53,6 +58,7 @@ export const startEarnEntryOver = (state: EarnEntryState): EarnEntryState => ({
   ...state,
   ...nothingChosen,
   seed: null,
+  awaitedSeed: null,
 });
 
 /** The entry with what the Earn Catalog offers of its unspent seed. */
@@ -62,6 +68,7 @@ export const withEarnSeed = (
 ): EarnEntryState => ({
   ...state,
   seed,
+  awaitedSeed: state.awaitedSeed ?? state.seed,
   entered: { ...state.entered, requestedValidator: seed?.validator ?? null },
 });
 
@@ -101,7 +108,11 @@ export const reconcileEarnEntryOwner = (
   if (sameOwner(previous.owner, owner)) return previous;
   // A seed and values entered with no wallet connected pass to the first owner;
   // the selection drops what its Network doesn't offer.
-  return previous.owner === null
-    ? { ...previous, owner }
-    : startEarnEntryOver({ ...previous, owner });
+  if (previous.owner === null) return { ...previous, owner };
+  const startedOver = startEarnEntryOver({ ...previous, owner });
+  // On another Network, what the init params name gets its chance until the
+  // user chose something.
+  return owner === null || owner.network === previous.owner.network
+    ? startedOver
+    : withEarnSeed(startedOver, previous.awaitedSeed ?? previous.seed);
 };

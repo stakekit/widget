@@ -11,8 +11,11 @@ the project's Enabled Wallet Networks, Connector Mode and rules for building
 connectors. A Wallet Bootstrap that failed captured none: the unavailable
 notice offers to run it again, and the end of maintenance runs it again by
 itself, each time in a new Scope. Wallet Policy can still change which wallets the picker shows and
-in what order. The runtime becomes available after initial connection work
-finishes. It derives Wallet State from wagmi and the family adapters.
+in what order. The runtime becomes available once restoring a wallet has
+finished or run out of time ([After a page reload](#after-a-page-reload)). What
+the start then asks the wallet for, connecting a wallet app's own wallet or
+switching to a link's network, runs in the runtime's Scope and holds up
+nothing: the pages work with the wallet as it is until it answers. It derives Wallet State from wagmi and the family adapters.
 
 Creating the wagmi configuration starts connector setup. The wallet module
 registers its release in the same Scope **at acquisition**, before provider

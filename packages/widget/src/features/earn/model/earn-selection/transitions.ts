@@ -32,6 +32,7 @@ const choose = (state: EarnEntryState, chosen: EarnChoice): EarnEntryState => ({
   ...state,
   initialized: true,
   seed: null,
+  awaitedSeed: null,
   chosen,
   entered: nothingEntered,
 });
@@ -52,6 +53,7 @@ const enterFor = (
     ...state,
     initialized: true,
     seed: null,
+    awaitedSeed: null,
     chosen:
       // A chosen yield that is loading again is still the one shown.
       chosen?.tokenKey === tokenKey && !shown.yield

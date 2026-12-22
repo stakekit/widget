@@ -67,22 +67,29 @@ const load = (
     transports: { [mainnet.id]: http(), [optimism.id]: http() },
   });
 
+/** Runs the start up to the wallet service; returns the prompts that follow. */
 const initialize = (
   config: Config,
-  options: { readonly initialChainId?: number } = {}
+  options: {
+    readonly initialChainId?: number;
+    readonly isMobileWallet?: boolean;
+  } = {}
 ) =>
   makeInitializeWallet.pipe(
     Effect.flatMap((run) =>
       run({
         hasExternalProvider: false,
         isLedgerDappBrowser: false,
-        isMobileWallet: false,
+        isMobileWallet: options.isMobileWallet ?? false,
         queryParamsInitChainId: options.initialChainId,
         wagmiConfig: config,
       })
     ),
     Effect.provideService(WagmiOperations, wagmiOperations)
   );
+
+/** A whole start: the restore, then what it asks the wallet for. */
+const start = (config: Config) => Effect.flatten(initialize(config));
 
 const connector = (config: Config, id: string) => {
   const found = config.connectors.find((candidate) => candidate.id === id);
@@ -101,7 +108,9 @@ const settle = Effect.promise(async () => {
  * A start past the time of the wallet used last, which stays silent. The user
  * disconnected the other wallet on an earlier visit.
  */
-const startPastSilentWallet = Effect.gen(function* () {
+const startPastSilentWallet = Effect.fnUntraced(function* (
+  options?: Parameters<typeof initialize>[1]
+) {
   const silent = makeFakeExtension({ accounts: [firstAddress] });
   const other = makeFakeExtension({ accounts: [secondAddress] });
   const answer = silent.silence("eth_accounts");
@@ -109,13 +118,13 @@ const startPastSilentWallet = Effect.gen(function* () {
   page.entries.set("wagmi.recentConnectorId", '"silent"');
   page.entries.set("wagmi.other.disconnected", "true");
   const config = load({ silent, other }, page);
-  const starting = yield* initialize(config).pipe(
+  const starting = yield* initialize(config, options).pipe(
     Effect.forkChild({ startImmediately: true })
   );
   yield* settle;
   yield* TestClock.adjust("5 seconds");
-  yield* Fiber.join(starting);
-  return { answer, config, silent };
+  const prompts = yield* Fiber.join(starting);
+  return { answer, config, prompts, silent };
 });
 
 describe("Restoring a wallet", () => {
@@ -138,7 +147,7 @@ describe("Restoring a wallet", () => {
         );
 
         // The test clock stands still: nothing waits for the silent wallet.
-        yield* initialize(config);
+        yield* start(config);
 
         expect(getConnection(config)).toMatchObject({
           address: secondAddress,
@@ -150,7 +159,7 @@ describe("Restoring a wallet", () => {
 
   it.effect("gives a silent wallet five seconds, then connects it late", () =>
     Effect.gen(function* () {
-      const { answer, config, silent } = yield* startPastSilentWallet;
+      const { answer, config, silent } = yield* startPastSilentWallet();
       expect(getConnection(config).status).toBe("disconnected");
 
       answer();
@@ -166,7 +175,7 @@ describe("Restoring a wallet", () => {
 
   it.effect("drops a late answer once the user connected another wallet", () =>
     Effect.gen(function* () {
-      const { answer, config, silent } = yield* startPastSilentWallet;
+      const { answer, config, silent } = yield* startPastSilentWallet();
       yield* wagmiOperations.connect(config, {
         connector: connector(config, "other"),
       });
@@ -182,7 +191,7 @@ describe("Restoring a wallet", () => {
 
   it.effect("drops a late answer once the user disconnected", () =>
     Effect.gen(function* () {
-      const { answer, config } = yield* startPastSilentWallet;
+      const { answer, config } = yield* startPastSilentWallet();
       yield* wagmiOperations.disconnect(config);
 
       answer();
@@ -202,14 +211,14 @@ describe("Restoring a wallet", () => {
         page.entries.set("wagmi.recentConnectorId", '"last"');
 
         const config = load({ approved, last }, page);
-        yield* initialize(config);
+        yield* start(config);
         expect(getConnection(config).address).toBe(secondAddress);
         expect(config.state.connections.size).toBe(1);
 
         // The wallet used last is locked: the other one does not take its place.
         const locked = makeFakeExtension({ accounts: [] });
         const reloaded = load({ approved, last: locked }, page);
-        yield* initialize(reloaded);
+        yield* start(reloaded);
         expect(getConnection(reloaded).status).toBe("disconnected");
         expect(approved.requests).not.toContain("eth_accounts");
       }).pipe(Effect.scoped)
@@ -222,11 +231,11 @@ describe("Restoring a wallet", () => {
       const page = makePage();
 
       const answer = first.silence("eth_accounts");
-      yield* initialize(load({ first, second }, page));
+      yield* start(load({ first, second }, page));
       answer();
 
       const reloaded = load({ first, second }, page);
-      yield* initialize(reloaded);
+      yield* start(reloaded);
       expect(getConnection(reloaded).address).toBe(secondAddress);
     }).pipe(Effect.scoped)
   );
@@ -240,9 +249,95 @@ describe("Restoring a wallet", () => {
         page.entries.set("wagmi.recentConnectorId", '"uninstalled"');
 
         const config = load({ offered }, page);
-        yield* initialize(config);
+        yield* start(config);
         expect(getConnection(config).address).toBe(firstAddress);
       }).pipe(Effect.scoped)
+  );
+});
+
+describe("The prompts a start leads to", () => {
+  it.effect("follow the start: a network switch nobody answers", () =>
+    Effect.gen(function* () {
+      const wallet = makeFakeExtension({ accounts: [firstAddress] });
+      const answer = wallet.silence("wallet_switchEthereumChain");
+      const config = load({ wallet });
+
+      const prompts = yield* initialize(config, {
+        initialChainId: optimism.id,
+      });
+      expect(wallet.requests).not.toContain("wallet_switchEthereumChain");
+
+      yield* prompts.pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* settle;
+      expect(wallet.requests).toContain("wallet_switchEthereumChain");
+      expect(getConnection(config)).toMatchObject({
+        address: firstAddress,
+        chainId: mainnet.id,
+        status: "connected",
+      });
+
+      answer();
+      yield* settle;
+      expect(getConnection(config).chainId).toBe(optimism.id);
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("ask a wallet that answered late for the link's network", () =>
+    Effect.gen(function* () {
+      const { answer, config, prompts } = yield* startPastSilentWallet({
+        initialChainId: optimism.id,
+      });
+      yield* prompts.pipe(Effect.forkScoped({ startImmediately: true }));
+
+      answer();
+      yield* settle;
+
+      expect(getConnection(config)).toMatchObject({
+        address: firstAddress,
+        chainId: optimism.id,
+      });
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("connect a wallet app's own wallet, without a wait for it", () =>
+    Effect.gen(function* () {
+      const app = makeFakeExtension({ accounts: [firstAddress] });
+      const page = makePage();
+      page.entries.set("wagmi.injected.disconnected", "true");
+      const answer = app.silence("wallet_requestPermissions");
+      const config = load({ injected: app }, page);
+
+      const prompts = yield* initialize(config, { isMobileWallet: true });
+      yield* prompts.pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* settle;
+      expect(app.requests).toContain("wallet_requestPermissions");
+      // The pages would wait for a connecting wallet.
+      expect(getConnection(config).status).toBe("disconnected");
+
+      answer();
+      yield* settle;
+      expect(getConnection(config)).toMatchObject({
+        address: firstAddress,
+        status: "connected",
+      });
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("end with a request the wallet declines", () =>
+    Effect.gen(function* () {
+      const app = makeFakeExtension({ accounts: [] });
+      const config = load({ injected: app });
+
+      const prompts = yield* initialize(config, {
+        initialChainId: optimism.id,
+        isMobileWallet: true,
+      });
+      yield* prompts;
+
+      expect(getConnection(config).status).toBe("disconnected");
+      // Without a wallet, the link's network is the one to connect on.
+      expect(config.state.chainId).toBe(optimism.id);
+    }).pipe(Effect.scoped)
   );
 });
 

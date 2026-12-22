@@ -100,6 +100,6 @@ export const servingWagmi = (
   core: WagmiCoreObservation
 ): WagmiPlatformService => ({
   buildConfig: () => Effect.succeed(controller),
-  initialize: () => Effect.void,
+  initialize: () => Effect.succeed(Effect.void),
   observeCore: () => Effect.succeed(core),
 });

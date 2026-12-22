@@ -1,26 +1,16 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import type { Connector, createConfig } from "@wagmi/core";
 import { Cause, Effect, Exit, Schema } from "effect";
 
 import { EnabledWalletNetworksResponse } from "../../../src/domain/wallet/models.ts";
 import { InitParams } from "../../../src/services/config/init-params.ts";
 import { getConfig as getEvmConfig } from "../../../src/services/wallet/internal/adapters/evm/config.ts";
 import { StellarWalletsKitPlatform } from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
-import {
-  WagmiOperations,
-  WagmiOperationsError,
-  type WagmiOperationsService,
-  wagmiOperations,
-} from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
+import { WagmiOperations } from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
 import {
   type WalletConnectPresentation,
   WalletConnectPresentationPlatform,
 } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
 import { WalletConnectProtocolPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
-import {
-  makeInitializeWallet,
-  type WalletInitialConnectionInput,
-} from "../../../src/services/wallet/internal/runtime/initial-connection.ts";
 import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
 import {
   buildWagmiConfig,
@@ -51,46 +41,6 @@ const unusedWalletConnectPresentation = {
   connect: () =>
     Effect.die(new Error("Wallet topology must not open a QR dialog")),
 } satisfies WalletConnectPresentation;
-
-type InitialConnectionOperations = Pick<
-  WagmiOperationsService,
-  "connect" | "restore" | "switchChain"
->;
-
-const operationFailure = (cause: unknown) =>
-  new WagmiOperationsError({ cause, operation: "connect" });
-
-const restored = (connected: boolean) => ({
-  connected,
-  settled: Effect.succeed(connected),
-});
-
-const makeInitializer = (operations: InitialConnectionOperations) =>
-  makeInitializeWallet.pipe(
-    Effect.provideService(
-      WagmiOperations,
-      WagmiOperations.of({ ...wagmiOperations, ...operations })
-    )
-  );
-
-const initialize = (
-  operations: InitialConnectionOperations,
-  input: Omit<
-    WalletInitialConnectionInput,
-    "isLedgerDappBrowser" | "isMobileWallet"
-  > & {
-    readonly isLedgerDappBrowser?: boolean;
-    readonly isMobileWallet?: boolean;
-  }
-) =>
-  Effect.gen(function* () {
-    const run = yield* makeInitializer(operations);
-    return yield* run({
-      ...input,
-      isLedgerDappBrowser: input.isLedgerDappBrowser ?? false,
-      isMobileWallet: input.isMobileWallet ?? false,
-    });
-  });
 
 describe("wallet Effect Atom boundaries", () => {
   it("reconciles cumulative MIPD snapshots without duplicating providers", () => {
@@ -226,120 +176,6 @@ describe("wallet Effect Atom boundaries", () => {
           "robinhood",
           "robinhood-testnet",
         ]);
-      })
-  );
-
-  it.effect(
-    "runs restore, mobile fallback, and requested chain switching in order",
-    () =>
-      Effect.gen(function* () {
-        const calls: string[] = [];
-        const injectedConnector = { id: "injected" } as Connector;
-        const wagmiConfig = {
-          connectors: [injectedConnector],
-          state: { chainId: 1 },
-        } as unknown as ReturnType<typeof createConfig>;
-        const operations: InitialConnectionOperations = {
-          restore: vi.fn(() =>
-            Effect.sync(() => {
-              calls.push("restore");
-              return restored(false);
-            })
-          ),
-          connect: vi.fn(() =>
-            Effect.sync(() => {
-              calls.push("connect");
-              return { accounts: [], chainId: 1 };
-            })
-          ),
-          switchChain: vi.fn(() =>
-            Effect.sync(() => {
-              calls.push("switch");
-              return { id: 2 };
-            })
-          ),
-        };
-
-        const initializeWallet = yield* makeInitializer(operations);
-        yield* initializeWallet({
-          hasExternalProvider: false,
-          isLedgerDappBrowser: false,
-          isMobileWallet: true,
-          queryParamsInitChainId: 2,
-          wagmiConfig,
-        });
-
-        expect(calls).toEqual(["restore", "connect", "switch"]);
-        expect(operations.restore).toHaveBeenCalledOnce();
-        expect(operations.connect).toHaveBeenCalledOnce();
-        expect(operations.switchChain).toHaveBeenCalledOnce();
-      })
-  );
-
-  it.effect(
-    "continues after fallback connect and initial switch failures",
-    () =>
-      Effect.gen(function* () {
-        const injectedConnector = { id: "injected" } as Connector;
-        const wagmiConfig = {
-          connectors: [injectedConnector],
-          state: { chainId: 1 },
-        } as unknown as ReturnType<typeof createConfig>;
-        const cause = new Error("initialization failed");
-        const baseOperations: InitialConnectionOperations = {
-          connect: vi.fn(() => Effect.succeed({ accounts: [], chainId: 1 })),
-          restore: vi.fn(() => Effect.succeed(restored(true))),
-          switchChain: vi.fn(() => Effect.succeed({ id: 2 })),
-        };
-        const run = (
-          operations: InitialConnectionOperations,
-          isMobileWallet = false
-        ) =>
-          initialize(operations, {
-            hasExternalProvider: false,
-            isMobileWallet,
-            queryParamsInitChainId: 2,
-            wagmiConfig,
-          });
-
-        const fallbackConnect = vi.fn(() =>
-          Effect.succeed({ accounts: [], chainId: 1 })
-        );
-        const fallbackSwitch = vi.fn(() => Effect.succeed({ id: 2 }));
-        yield* run(
-          {
-            ...baseOperations,
-            connect: fallbackConnect,
-            restore: vi.fn(() => Effect.succeed(restored(false))),
-            switchChain: fallbackSwitch,
-          },
-          true
-        );
-        const fallbackConnectFailure = vi.fn(() =>
-          Effect.fail(operationFailure(cause))
-        );
-        yield* run(
-          {
-            ...baseOperations,
-            connect: fallbackConnectFailure,
-            restore: vi.fn(() => Effect.succeed(restored(false))),
-          },
-          true
-        );
-        const switchFailure = vi.fn(() => Effect.fail(operationFailure(cause)));
-        yield* run({
-          ...baseOperations,
-          switchChain: switchFailure,
-        });
-
-        expect(fallbackSwitch).toHaveBeenCalledOnce();
-        expect(fallbackConnect).toHaveBeenCalledOnce();
-        expect(fallbackConnect).toHaveBeenCalledWith(wagmiConfig, {
-          chainId: 2,
-          connector: injectedConnector,
-        });
-        expect(fallbackConnectFailure).toHaveBeenCalledOnce();
-        expect(switchFailure).toHaveBeenCalledOnce();
       })
   );
 
