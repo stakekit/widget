@@ -1,14 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 import { Component } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
 import type { EarnYieldWithProvider } from "../../../src/domain/earn/yield-schema.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
 import { Prices } from "../../../src/domain/finance/prices.ts";
+import { ActionId } from "../../../src/domain/identity/identifiers.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
 import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
 import { PlanReviewConversion } from "../../../src/features/yield-transaction-flow/components/confidential-handoff.ts";
 import {
+  CheckPreviewExpiry,
   PreviewYieldAction,
   ReviewEvents,
   ReviewMessage,
@@ -33,6 +36,7 @@ import {
 
 const previewSubscription = 'preview:"allowed"';
 const action = previewedAction();
+const previewedAt = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
 const ledger = makeDirectTransactionLedger();
 const prices = new Prices(new Map());
 
@@ -102,7 +106,7 @@ describe("Yield Review", () => {
       assert.include(s.subscriptions, previewSubscription);
 
       s.send(ReviewMessage.AllowedPreview()).expectExact(PreviewYieldAction);
-      s.resolve(PreviewYieldAction, { _tag: "Previewed", action });
+      s.resolve(PreviewYieldAction, { _tag: "Previewed", action, previewedAt });
       assert.notInclude(s.subscriptions, previewSubscription);
       s.keepPending("gasBalances").send(ReviewMessage.PressedConfirm());
       s.loaded("gasBalances", [], { waiting: true });
@@ -110,6 +114,7 @@ describe("Yield Review", () => {
       s.loaded("gasBalances", []);
 
       s.send(ReviewMessage.PressedConfirm());
+      s.resolve(CheckPreviewExpiry, false);
       s.emitted(
         ReviewEvents.Confirmed({
           action,
@@ -120,15 +125,86 @@ describe("Yield Review", () => {
     })
   );
 
+  it.effect(
+    "prepares an expired preview again once, however often Confirm is pressed",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* reviewOf(stake);
+        s.send(ReviewMessage.AllowedPreview()).resolve(PreviewYieldAction, {
+          _tag: "Previewed",
+          action,
+          previewedAt,
+        });
+        s.loaded("gasBalances", []);
+
+        s.send(ReviewMessage.PressedConfirm())
+          .expectExact(CheckPreviewExpiry)
+          .keepPending(CheckPreviewExpiry)
+          .send(ReviewMessage.PressedConfirm())
+          .expectExact(CheckPreviewExpiry)
+          .resolve(CheckPreviewExpiry, true)
+          .expectExact(PreviewYieldAction)
+          .keepPending(PreviewYieldAction)
+          .send(ReviewMessage.PressedConfirm())
+          .expectExact(PreviewYieldAction);
+        const fresh = { ...action, id: ActionId.make("fresh") };
+        s.resolve(PreviewYieldAction, {
+          _tag: "Previewed",
+          action: fresh,
+          previewedAt,
+        });
+        s.emitted(
+          ReviewEvents.Confirmed({
+            action: fresh,
+            preparation: null,
+            subject: { ...subject, prices },
+          })
+        );
+      })
+  );
+
+  it.effect(
+    "asks again when the gas balance fell short while it prepared again",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* reviewOf(stake);
+        const gasOf = (amount: string) => [
+          {
+            token: stake.token,
+            amount: exactDecimal(amount),
+            availableYields: [],
+          },
+        ];
+        s.send(ReviewMessage.AllowedPreview()).resolve(PreviewYieldAction, {
+          _tag: "Previewed",
+          action,
+          previewedAt,
+        });
+        s.loaded("gasBalances", gasOf("10"))
+          .send(ReviewMessage.PressedConfirm())
+          .resolve(CheckPreviewExpiry, true)
+          .keepPending(PreviewYieldAction)
+          .loaded("gasBalances", gasOf("0"))
+          .resolve(PreviewYieldAction, {
+            _tag: "Previewed",
+            action,
+            previewedAt,
+          });
+        assert.strictEqual(s.model.confirmation._tag, "Changed");
+      })
+  );
+
   it.effect("a failed advisory gas check does not block handoff", () =>
     Effect.gen(function* () {
       const s = yield* reviewOf(stake);
       s.send(ReviewMessage.AllowedPreview()).resolve(PreviewYieldAction, {
         _tag: "Previewed",
         action,
+        previewedAt,
       });
       s.loadFailed("gasBalances", unreachable("gas-balance-check"));
       s.send(ReviewMessage.PressedConfirm());
+      s.resolve(CheckPreviewExpiry, false);
       s.emitted(
         ReviewEvents.Confirmed({
           action,
@@ -177,7 +253,7 @@ describe("Yield Review", () => {
 
       assert.include(s.subscriptions, previewSubscription);
       s.send(ReviewMessage.AllowedPreview()).expectExact(PreviewYieldAction);
-      s.resolve(PreviewYieldAction, { _tag: "Previewed", action });
+      s.resolve(PreviewYieldAction, { _tag: "Previewed", action, previewedAt });
       s.loaded("gasBalances", []);
     })
   );
@@ -194,7 +270,11 @@ describe("Yield Review", () => {
         const retry = ReviewMessage.PressedRetry({ target: "preview" });
         s.send(retry).expectExact(PreviewYieldAction);
         assert.strictEqual(s.model.preview._tag, "Loading");
-        s.resolve(PreviewYieldAction, { _tag: "Previewed", action });
+        s.resolve(PreviewYieldAction, {
+          _tag: "Previewed",
+          action,
+          previewedAt,
+        });
         s.loaded("gasBalances", []);
         s.send(retry).expectNone();
         s.loaded("opportunity", stake, { waiting: true });
@@ -219,10 +299,12 @@ describe("Yield Review", () => {
         s.send(ReviewMessage.AllowedPreview()).resolve(PreviewYieldAction, {
           _tag: "Previewed",
           action,
+          previewedAt,
         });
         s.loaded("gasBalances", []);
 
-        s.send(ReviewMessage.PressedConfirm()).expectExact(
+        s.send(ReviewMessage.PressedConfirm());
+        s.resolve(CheckPreviewExpiry, false).expectExact(
           TrackEvent.make({
             detail: {
               event: "Unstake clicked",
@@ -266,7 +348,11 @@ describe("confidential vault Review", () => {
         PlanReviewConversion
       );
       assert.deepStrictEqual(s.model.conversion, { _tag: "Loading" });
-      s.resolve(PreviewYieldAction, { _tag: "Previewed", action: vaultAction });
+      s.resolve(PreviewYieldAction, {
+        _tag: "Previewed",
+        action: vaultAction,
+        previewedAt,
+      });
       s.keepPending(PlanReviewConversion).send(ReviewMessage.PressedConfirm());
       s.resolve(PlanReviewConversion, {
         pending: ["APPROVAL", "WRAP"],
@@ -302,5 +388,71 @@ describe("confidential vault Review", () => {
         })
       );
     })
+  );
+
+  /** The deposit's Review with its action prepared and its conversion priced. */
+  const preparedReview = Effect.gen(function* () {
+    const s = yield* depositReview;
+    s.send(ReviewMessage.AllowedPreview())
+      .resolve(PreviewYieldAction, {
+        _tag: "Previewed",
+        action: vaultAction,
+        previewedAt,
+      })
+      .resolve(PlanReviewConversion, { pending: ["WRAP"], gas: "0.002" });
+    return s.loaded("gasBalances", []);
+  });
+  const preparation = confidentialPreparationOf(
+    vaultEnterFlow("underlying"),
+    vault
+  );
+  const vaultSubject = { ...subject, yieldDto: vault, prices };
+
+  it.effect("prepares an expired action again from its preparation", () =>
+    Effect.gen(function* () {
+      const s = yield* preparedReview;
+      s.send(ReviewMessage.PressedConfirm())
+        .resolve(CheckPreviewExpiry, true)
+        .expectExact(PreviewYieldAction);
+      assert.deepNestedInclude(s.pending[0]?.command.args, {
+        confidential: preparation,
+      });
+
+      const fresh = { ...vaultAction, id: ActionId.make("fresh") };
+      s.resolve(PreviewYieldAction, {
+        _tag: "Previewed",
+        action: fresh,
+        previewedAt,
+      });
+      s.emitted(
+        ReviewEvents.Confirmed({
+          action: fresh,
+          preparation,
+          subject: vaultSubject,
+        })
+      );
+    })
+  );
+
+  it.effect(
+    "asks again before Steps prepares an expired action Review couldn't",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* preparedReview;
+        s.send(ReviewMessage.PressedConfirm())
+          .resolve(CheckPreviewExpiry, true)
+          .resolve(PreviewYieldAction, { _tag: "Failed", failure: "Request" });
+        // Its gas is no longer known, which Review now shows.
+        assert.strictEqual(s.model.confirmation._tag, "Changed");
+
+        s.send(ReviewMessage.PressedConfirm());
+        s.emitted(
+          ReviewEvents.Confirmed({
+            action: null,
+            preparation,
+            subject: vaultSubject,
+          })
+        );
+      })
   );
 });

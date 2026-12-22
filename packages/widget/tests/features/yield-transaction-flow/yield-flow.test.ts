@@ -264,7 +264,12 @@ const previewFake = (counts: Ref.Ref<PreviewCounts>) =>
     Effect.succeed(() =>
       Ref.update(counts, (c) => ({ ...c, started: c.started + 1 })).pipe(
         Effect.andThen(Effect.sleep("1 second")),
-        Effect.as({ _tag: "Previewed" as const, action }),
+        Effect.andThen(DateTime.now),
+        Effect.map((previewedAt) => ({
+          _tag: "Previewed" as const,
+          action,
+          previewedAt,
+        })),
         Effect.onInterrupt(() =>
           Ref.update(counts, (c) => ({ ...c, interrupted: c.interrupted + 1 }))
         )

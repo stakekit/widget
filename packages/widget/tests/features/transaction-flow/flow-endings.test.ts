@@ -5,7 +5,7 @@
  * the host is told.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, Layer, Schema } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, type Play, TestHost } from "effect/ui/testing";
@@ -200,11 +200,12 @@ const yieldFlow =
         const play = yield* HtmlPlay.make(
           earn.app(
             PreviewYieldAction.toLayer(() =>
-              Effect.sync(() => {
+              Effect.map(DateTime.now, (previewedAt) => {
                 made += 1;
                 return {
                   _tag: "Previewed" as const,
                   action: direct ? vaultAction : previewedAction(),
+                  previewedAt,
                 };
               })
             ),

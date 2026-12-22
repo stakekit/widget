@@ -846,6 +846,7 @@
     "details_failed": "Impossible de charger les détails du rendement. Rien n’a été envoyé.",
     "preview_failed": "Impossible de préparer l’aperçu de la transaction. Rien n’a été envoyé.",
     "preview_invalid": "Cette transaction ne peut pas être confirmée. Revenez en arrière et vérifiez les détails.",
+    "preview_changed": "Les détails ont changé depuis l’ouverture de cette page. Vérifiez-les, puis confirmez à nouveau.",
     "gas_check_failed": "Impossible de vérifier si vous avez assez de fonds pour les frais de gas.",
     "gas_fee_unavailable": "Indisponible",
     "wallet_fee": "Frais de {{wallet}}",

@@ -123,6 +123,35 @@ const isPayloadExpired = (
       raw_data.expiration <= DateTime.toEpochMillis(now),
   });
 
+/** Whether a step still has something to sign, send or confirm. */
+const isUnfinished = ({ status }: ActionTransaction) =>
+  status !== TransactionStatus.CONFIRMED &&
+  status !== TransactionStatus.SKIPPED;
+
+/** How long a Solana preview's recent blockhash is counted on. */
+const solanaPreviewLifetime = Duration.seconds(60);
+
+/**
+ * Whether an action previewed at `previewedAt` expired by `now`: a step's
+ * payload did, or it is a Solana preview older than its blockhash is counted
+ * on, which the payload itself does not date.
+ */
+export const isPreviewExpired = (
+  action: YieldAction,
+  previewedAt: DateTime.Utc,
+  now: DateTime.Utc
+): boolean => {
+  const steps = action.transactions.filter(isUnfinished);
+  return (
+    steps.some((step) => isPayloadExpired(step, now)) ||
+    (steps.some(({ network }) => network === "solana") &&
+      Duration.isGreaterThan(
+        DateTime.distance(previewedAt, now),
+        solanaPreviewLifetime
+      ))
+  );
+};
+
 export const nextYieldStep = (
   action: YieldAction,
   now: DateTime.Utc
@@ -137,13 +166,7 @@ export const nextYieldStep = (
   ) {
     return unavailable;
   }
-  const next = action.transactions
-    .filter(
-      ({ status }) =>
-        status !== TransactionStatus.CONFIRMED &&
-        status !== TransactionStatus.SKIPPED
-    )
-    .toSorted(byStep)[0];
+  const next = action.transactions.filter(isUnfinished).toSorted(byStep)[0];
   if (next === undefined) return unavailable;
   if (next.external?._tag === "Pending") {
     return {
