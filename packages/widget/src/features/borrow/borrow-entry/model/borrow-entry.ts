@@ -21,7 +21,10 @@ import {
   type Market,
 } from "../../../../domain/borrow/market.ts";
 import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
-import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
+import type {
+  RiskGateBlockReason,
+  RiskGateWarning,
+} from "../../../../domain/borrow/risk-gate.ts";
 import { exactDecimal, exactZero } from "../../../../domain/finance/exact.ts";
 import type { TokenBalance } from "../../../../domain/finance/models.ts";
 import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
@@ -79,8 +82,8 @@ type BorrowFormValidation = {
   readonly projectedDebtBelowMinimum: boolean;
   /** The limit the Risk Gate blocks on. */
   readonly riskBlock: RiskGateBlockReason | null;
-  /** A risk overshoot the user can still submit; never set with a block. */
-  readonly riskWarning: boolean;
+  /** Added risk the user can still submit; never set with a block. */
+  readonly riskWarning: RiskGateWarning | null;
 };
 
 export type BorrowFormProjection = {
@@ -102,6 +105,8 @@ export type BorrowFormProjection = {
    * has them but the position's figures can't be projected.
    */
   readonly riskStatus: "available" | "unavailable" | "pending";
+  /** The projection rests on display prices, with no protocol figure behind it. */
+  readonly riskIsEstimate: boolean;
 };
 
 export type BorrowEntryView = {
@@ -373,11 +378,9 @@ export const resolveBorrowEntryView = ({
       : null;
   const preparedProjection = preparation?.projection ?? null;
   const financials = preparedProjection?.financials;
-  const risk = preparedProjection?.risk ?? {
-    currentLtv: null,
-    status: "unavailable" as const,
-  };
-  const availableRisk = risk.status === "available" ? risk : null;
+  const currentRisk = preparedProjection?.risk?.current ?? null;
+  const proposal = preparedProjection?.risk?.proposal ?? null;
+  const projectedRisk = proposal?.figures ?? null;
   const hasAmounts = borrowAmount.gt(0) || collateralAmount.gt(0);
   const warnings: ReadonlyArray<BorrowConstraintWarning> =
     preparation?._tag === "Ready" ? preparation.warnings : [];
@@ -388,10 +391,20 @@ export const resolveBorrowEntryView = ({
     "AmountExceedsWalletBalance"
   );
   const riskBlock = getBorrowActionRiskBlock(preparation);
-  const riskWarning = warnings.includes("RiskCapacityExceeded");
+  const verdict = proposal?.verdict;
+  const riskWarning =
+    preparation?._tag === "Ready" && verdict?._tag === "Warn"
+      ? (verdict.warnings[0] ?? null)
+      : null;
   const projectedDebtBelowMinimum = warnings.includes(
     "ProjectedDebtBelowMarketMinimum"
   );
+  const getRiskStatus = () => {
+    if (!preparedProjection || AsyncResult.isInitial(positionsResult)) {
+      return "pending";
+    }
+    return projectedRisk === null ? "unavailable" : "available";
+  };
   const isActionReady =
     preparation?._tag === "Ready" &&
     !AsyncResult.isFailure(marketsResult) &&
@@ -403,17 +416,15 @@ export const resolveBorrowEntryView = ({
     collateralUsd: preparedProjection?.collateralUsd ?? exactZero(),
     existingCollateralUsd: financials?.existingCollateralUsd ?? null,
     existingDebtUsd: financials?.existingDebtUsd ?? null,
-    currentLtv: risk.currentLtv,
-    currentHealthFactor: availableRisk?.currentHealthFactor ?? null,
-    maxLtv: availableRisk?.maxLtv ?? null,
+    currentLtv: currentRisk?.ltv ?? null,
+    currentHealthFactor: currentRisk?.healthFactor ?? null,
+    maxLtv: projectedRisk?.maxLtv ?? currentRisk?.maxLtv ?? null,
     projectedCollateralUsd: financials?.projectedCollateralUsd ?? null,
     projectedDebtUsd: financials?.projectedDebtUsd ?? null,
-    projectedHealthFactor: availableRisk?.projectedHealthFactor ?? null,
-    projectedLtv: availableRisk?.projectedLtv ?? null,
-    riskStatus:
-      preparedProjection && !AsyncResult.isInitial(positionsResult)
-        ? risk.status
-        : "pending",
+    projectedHealthFactor: projectedRisk?.healthFactor ?? null,
+    projectedLtv: projectedRisk?.ltv ?? null,
+    riskIsEstimate: proposal?.isEstimate ?? false,
+    riskStatus: getRiskStatus(),
   };
 
   return {

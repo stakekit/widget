@@ -14,8 +14,8 @@ The Risk Gate is the only widget-side block:
   only the health factor on withdraw and collateral disable; Morpho's LLTV and
   health factor are the same limit.
 - **Margins**: oracle-anchored (isolated) projections block once past the
-  limit by 0.1%, absorbing a snapshot up to a minute old and an LTV the API
-  rounds to four places. Display-priced (pooled) projections block once past
+  limit by 0.1%, absorbing a snapshot up to a minute old and a health factor
+  the API rounds to four places. Display-priced (pooled) projections block once past
   by 5%, absorbing display prices that differ from the protocol oracle.
   Overshoots inside the margin warn.
 

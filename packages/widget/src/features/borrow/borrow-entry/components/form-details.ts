@@ -2,7 +2,10 @@ import type { Html } from "effect/ui/html";
 
 import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
 import type { Market } from "../../../../domain/borrow/market.ts";
-import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
+import type {
+  RiskGateBlockReason,
+  RiskGateWarning,
+} from "../../../../domain/borrow/risk-gate.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import {
   Card,
@@ -14,6 +17,11 @@ import {
 } from "../../../../ui/index.ts";
 import type { BorrowFormProjection } from "../model/borrow-entry.ts";
 import { getBorrowDetailsModel } from "../model/details.ts";
+
+const riskWarningKeys = {
+  RiskCapacityExceeded: "borrow.form.validation.ltv",
+  RiskUnavailable: "borrow.form.validation.risk_unavailable",
+} as const satisfies Record<RiskGateWarning, string>;
 
 /**
  * The form's projection under its amounts, and what the Risk Gate says
@@ -29,7 +37,7 @@ export const borrowFormDetails = <M>(
     market: Market;
     projection: BorrowFormProjection;
     riskBlock: RiskGateBlockReason | null;
-    riskWarning: boolean;
+    riskWarning: RiskGateWarning | null;
   }>
 ) => {
   const { t, language } = options.translator;
@@ -49,10 +57,10 @@ export const borrowFormDetails = <M>(
         body: t(`borrow.risk_block.${options.riskBlock}`),
       });
     }
-    if (options.riskWarning) {
+    if (options.riskWarning !== null) {
       return Notice(h, {
         tone: "warning",
-        body: t("borrow.form.validation.ltv"),
+        body: t(riskWarningKeys[options.riskWarning]),
       });
     }
     return Notice(h, { tone: "neutral", body: t("borrow.form.ltv_note") });

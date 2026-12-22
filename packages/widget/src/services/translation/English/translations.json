@@ -992,11 +992,13 @@
       "health_factor": "Health factor",
       "ltv_note": "Liquidation can occur if LTV crosses the selected market threshold.",
       "projection_unavailable": "We couldn't compute the LTV and health factor from this position's data.",
+      "projection_estimate": "Estimated from market prices. The protocol may value this position differently.",
       "validation": {
         "available_liquidity": "Amount exceeds available liquidity.",
         "minimum_loan": "Resulting debt is below the market minimum.",
         "wallet_balance": "Amount exceeds wallet balance.",
-        "ltv": "Collateral is too low for this borrow amount."
+        "ltv": "Collateral is too low for this borrow amount.",
+        "risk_unavailable": "This position is close to liquidation and we couldn't compute how this action changes it."
       }
     },
     "details": {
@@ -1054,7 +1056,8 @@
         "AmountExceedsWalletBalance": "The amount exceeds the current wallet balance. The provider or blockchain may reject this action.",
         "ProjectedDebtBelowMarketMinimum": "The resulting debt is below the current market minimum. The provider or blockchain may reject this action.",
         "RemainingDebtBelowMarketMinimum": "The remaining debt is below the current market minimum. The provider or blockchain may reject this action.",
-        "RiskCapacityExceeded": "This action exceeds the currently known borrow capacity. The provider or blockchain may reject this action."
+        "RiskCapacityExceeded": "This action exceeds the currently known borrow capacity. The provider or blockchain may reject this action.",
+        "RiskUnavailable": "This position is close to liquidation and we couldn't compute how this action changes its LTV and health factor. It may increase the liquidation risk."
       },
       "risk_disclosures": {
         "borrow": "Borrowing increases debt and liquidation risk if collateral value falls.",
@@ -1160,7 +1163,8 @@
         "repay_minimum": "Repayment would leave debt below the market minimum. Repay all or reduce the repayment.",
         "wallet_balance": "Amount exceeds wallet balance.",
         "withdraw_balance": "Amount exceeds withdrawable balance.",
-        "withdraw_ltv": "Withdrawal would exceed the market LTV limit."
+        "withdraw_ltv": "Withdrawal would exceed the market LTV limit.",
+        "withdraw_risk": "This position is close to liquidation and we couldn't compute how this withdrawal changes it."
       },
       "actions": {
         "disableCollateral": "Disable collateral",

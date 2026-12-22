@@ -447,7 +447,7 @@ describe("Borrow Entry atoms", () => {
     expect(view.validation.riskBlock).toBe("healthFactor");
   });
 
-  it("validates borrow-only intent against the complete collateral composition", () => {
+  it("validates borrow-only intent against the account's limits, not the selected collateral's", () => {
     const strictToken = makeBorrowCollateralTokenDto({
       liquidationThreshold: "0.6",
       maxLtv: "0.5",
@@ -481,6 +481,9 @@ describe("Borrow Entry atoms", () => {
                 tokenSymbol: "WETH",
               }),
             ],
+            healthFactor: "1.5",
+            liquidationThreshold: "0.6",
+            maxLtv: "0.5",
             totalBorrowedUsd: "400",
             totalCollateralUsd: "1000",
             totalSuppliedUsd: "1000",

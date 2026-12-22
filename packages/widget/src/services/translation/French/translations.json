@@ -1599,11 +1599,13 @@
       "health_factor": "Facteur de santé",
       "ltv_note": "La liquidation peut survenir si le LTV dépasse le seuil du marché sélectionné.",
       "projection_unavailable": "Impossible de calculer le LTV et le facteur de santé à partir des données de cette position.",
+      "projection_estimate": "Estimation à partir des prix du marché. Le protocole peut évaluer cette position différemment.",
       "validation": {
         "available_liquidity": "Le montant dépasse la liquidité disponible.",
         "minimum_loan": "La dette résultante est inférieure au minimum du marché.",
         "wallet_balance": "Le montant dépasse le solde du portefeuille.",
-        "ltv": "La garantie est trop faible pour ce montant emprunté."
+        "ltv": "La garantie est trop faible pour ce montant emprunté.",
+        "risk_unavailable": "Cette position est proche de la liquidation et nous n'avons pas pu calculer l'effet de cette action."
       }
     },
     "details": {
@@ -1661,7 +1663,8 @@
         "AmountExceedsWalletBalance": "Le montant dépasse le solde actuel du portefeuille. Le fournisseur ou la blockchain peut rejeter cette action.",
         "ProjectedDebtBelowMarketMinimum": "La dette résultante est inférieure au minimum actuel du marché. Le fournisseur ou la blockchain peut rejeter cette action.",
         "RemainingDebtBelowMarketMinimum": "La dette restante est inférieure au minimum actuel du marché. Le fournisseur ou la blockchain peut rejeter cette action.",
-        "RiskCapacityExceeded": "Cette action dépasse la capacité d'emprunt actuellement connue. Le fournisseur ou la blockchain peut rejeter cette action."
+        "RiskCapacityExceeded": "Cette action dépasse la capacité d'emprunt actuellement connue. Le fournisseur ou la blockchain peut rejeter cette action.",
+        "RiskUnavailable": "Cette position est proche de la liquidation et nous n'avons pas pu calculer l'effet de cette action sur son LTV et son facteur de santé. Elle peut augmenter le risque de liquidation."
       },
       "risk_disclosures": {
         "borrow": "L'emprunt augmente la dette et le risque de liquidation si la valeur de la garantie baisse.",
@@ -1767,7 +1770,8 @@
         "repay_minimum": "Le remboursement laisserait une dette inférieure au minimum du marché. Remboursez tout ou réduisez le remboursement.",
         "wallet_balance": "Le montant dépasse le solde du portefeuille.",
         "withdraw_balance": "Le montant dépasse le solde retirable.",
-        "withdraw_ltv": "Le retrait dépasserait la limite LTV du marché."
+        "withdraw_ltv": "Le retrait dépasserait la limite LTV du marché.",
+        "withdraw_risk": "Cette position est proche de la liquidation et nous n'avons pas pu calculer l'effet de ce retrait."
       },
       "actions": {
         "disableCollateral": "Désactiver la garantie",

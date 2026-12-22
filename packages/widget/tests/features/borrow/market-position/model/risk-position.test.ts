@@ -4,10 +4,7 @@ import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 
 import { BorrowAccountSnapshot } from "../../../../../src/domain/borrow/borrow-account-snapshot.ts";
-import {
-  deriveBorrowPositions,
-  emptyBorrowPositions,
-} from "../../../../../src/domain/borrow/borrow-positions.ts";
+import { deriveBorrowPositions } from "../../../../../src/domain/borrow/borrow-positions.ts";
 import {
   decodeTokenId,
   TokenAddress,
@@ -23,6 +20,8 @@ import {
 } from "../../../../fixtures/borrow.ts";
 
 const t = ((key: string) => key) as TFunction;
+
+const capacityExceeded = { _tag: "Warn", warnings: ["RiskCapacityExceeded"] };
 
 const address = borrowWalletAddress;
 const makeMarket = ({
@@ -69,10 +68,9 @@ describe("BorrowPositions", () => {
       markets: [nativeMarket],
     });
 
-    expect(positions.riskFor(nativeMarket).current).toMatchObject({
-      status: "available",
-      totalCollateralUsd: new BigNumber(0),
-      totalDebtUsd: new BigNumber(0),
+    expect(positions.riskFor(nativeMarket).totals).toEqual({
+      collateralUsd: new BigNumber(0),
+      debtUsd: new BigNumber(0),
     });
     expect(decodeTokenId({ symbol: "ETH" })).not.toBe(
       decodeTokenId({
@@ -117,6 +115,8 @@ describe("BorrowPositions", () => {
         ],
         healthFactor: "0.7",
         integrationId: usdcMarket.integrationId,
+        liquidationThreshold: "0.85",
+        maxLtv: "0.8",
         netApy: "-0.06",
         netWorthUsd: "-200",
         network: "ethereum",
@@ -158,6 +158,8 @@ describe("BorrowPositions", () => {
       ],
       healthFactor: "2.125",
       integrationId: integration.id,
+      liquidationThreshold: "0.85",
+      maxLtv: "0.8",
       netApy: "-0.006",
       netWorthUsd: "600",
       network: "ethereum",
@@ -188,17 +190,19 @@ describe("BorrowPositions", () => {
     const newMarketRisk = positions.riskFor(daiMarket);
 
     expect(existing?.risk).toBe(newMarketRisk);
-    expect(newMarketRisk.scope).toBe("account");
-    expect(newMarketRisk.current).toMatchObject({
+    expect(newMarketRisk.current).toEqual({
       healthFactor: new BigNumber("2.125"),
+      liquidationThreshold: new BigNumber("0.85"),
       ltv: new BigNumber("0.4"),
-      status: "available",
-      totalCollateralUsd: new BigNumber(1000),
-      totalDebtUsd: new BigNumber(400),
+      maxLtv: new BigNumber("0.8"),
+    });
+    expect(newMarketRisk.totals).toEqual({
+      collateralUsd: new BigNumber(1000),
+      debtUsd: new BigNumber(400),
     });
 
     expect(
-      newMarketRisk.assess([
+      newMarketRisk.propose([
         {
           amount: new BigNumber(200),
           marketId: daiMarket.id,
@@ -206,41 +210,38 @@ describe("BorrowPositions", () => {
         },
       ])
     ).toMatchObject({
-      capacity: "withinCapacity",
-      projection: {
-        ltv: new BigNumber("0.6"),
-        status: "available",
-        totalCollateralUsd: new BigNumber(1000),
-        totalDebtUsd: new BigNumber(600),
+      figures: { ltv: new BigNumber("0.6") },
+      isEstimate: false,
+      totals: {
+        collateralUsd: new BigNumber(1000),
+        debtUsd: new BigNumber(600),
       },
+      verdict: { _tag: "Allow" },
     });
 
     const collateralTokenId = decodeTokenId(
       usdcMarket.collateralTokens[0]!.token
     );
     expect(
-      newMarketRisk.assess([
+      newMarketRisk.propose([
         {
           amount: new BigNumber(400),
           marketId: daiMarket.id,
           type: "borrow",
         },
-      ])
-    ).toMatchObject({ capacity: "withinCapacity", riskIncreasing: true });
+      ]).verdict
+    ).toEqual({ _tag: "Allow" });
     expect(
-      newMarketRisk.assess([
+      newMarketRisk.propose([
         {
           amount: new BigNumber("400.00000000000000001"),
           marketId: daiMarket.id,
           type: "borrow",
         },
-      ])
-    ).toMatchObject({
-      capacity: "exceedsCapacity",
-      riskIncreasing: true,
-    });
+      ]).verdict
+    ).toEqual(capacityExceeded);
     expect(
-      newMarketRisk.assess([
+      newMarketRisk.propose([
         {
           amount: new BigNumber("0.100000000000000001"),
           tokenId: collateralTokenId,
@@ -251,22 +252,19 @@ describe("BorrowPositions", () => {
           marketId: daiMarket.id,
           type: "borrow",
         },
-      ])
-    ).toMatchObject({ capacity: "withinCapacity", riskIncreasing: true });
+      ]).verdict
+    ).toEqual({ _tag: "Allow" });
     expect(
-      newMarketRisk.assess([
+      newMarketRisk.propose([
         {
           amount: new BigNumber("0.250000000000000001"),
           tokenId: collateralTokenId,
           type: "withdraw",
         },
-      ])
-    ).toMatchObject({
-      capacity: "exceedsCapacity",
-      riskIncreasing: true,
-    });
+      ]).verdict
+    ).toEqual(capacityExceeded);
     expect(
-      newMarketRisk.assess([
+      newMarketRisk.propose([
         {
           amount: new BigNumber("399.99999999999999999"),
           marketId: usdcMarket.id,
@@ -276,13 +274,10 @@ describe("BorrowPositions", () => {
           tokenId: collateralTokenId,
           type: "disableCollateral",
         },
-      ])
-    ).toMatchObject({
-      capacity: "exceedsCapacity",
-      riskIncreasing: true,
-    });
+      ]).verdict
+    ).toEqual({ _tag: "Block", reason: "healthFactor" });
 
-    const conflictingPositions = deriveBorrowPositions({
+    const conflictingRisk = deriveBorrowPositions({
       integrationAccountSnapshots: [
         {
           integration,
@@ -293,11 +288,19 @@ describe("BorrowPositions", () => {
         },
       ],
       markets: [usdcMarket, daiMarket],
-    });
-    expect(conflictingPositions.riskFor(usdcMarket).current).toMatchObject({
-      reason: "conflictingCollateralTotal",
-      status: "unavailable",
-    });
+    }).riskFor(usdcMarket);
+    expect(conflictingRisk.current).toEqual(newMarketRisk.current);
+    // The account holds $200 the balances don't show, so 0.45 of its 0.5 WETH
+    // leaving is past the limit but not surely rejected.
+    expect(
+      conflictingRisk.propose([
+        {
+          amount: new BigNumber("0.45"),
+          tokenId: collateralTokenId,
+          type: "withdraw",
+        },
+      ]).verdict
+    ).toEqual(capacityExceeded);
 
     const nonCollateralPositions = deriveBorrowPositions({
       integrationAccountSnapshots: [
@@ -306,8 +309,10 @@ describe("BorrowPositions", () => {
           accountSnapshot: {
             ...snapshot,
             availableToBorrowUsd: new BigNumber(0),
-            currentLtv: new BigNumber(1),
-            healthFactor: null,
+            currentLtv: new BigNumber(0),
+            healthFactor: new BigNumber(0),
+            liquidationThreshold: new BigNumber(0),
+            maxLtv: new BigNumber(0),
             supplyBalances: snapshot.supplyBalances.map((balance) => ({
               ...balance,
               isCollateral: false,
@@ -318,8 +323,9 @@ describe("BorrowPositions", () => {
       ],
       markets: [usdcMarket],
     });
+    // Already past capacity, but withdrawing non-collateral adds no risk.
     expect(
-      nonCollateralPositions.riskFor(usdcMarket).assess([
+      nonCollateralPositions.riskFor(usdcMarket).propose([
         {
           amount: new BigNumber(0.1),
           tokenId: decodeTokenId(usdcMarket.collateralTokens[0]!.token),
@@ -327,18 +333,12 @@ describe("BorrowPositions", () => {
         },
       ])
     ).toMatchObject({
-      // Already past capacity, but withdrawing non-collateral adds no risk.
-      capacity: "exceedsCapacity",
-      projection: {
-        borrowCapacityUsd: new BigNumber(0),
-        status: "available",
-        totalDebtUsd: new BigNumber(400),
-      },
-      riskIncreasing: false,
+      totals: { debtUsd: new BigNumber(400) },
+      verdict: { _tag: "Allow" },
     });
   });
 
-  it("assesses no changes as the current account totals, even when the aggregate differs from summed balances by a cent", () => {
+  it("answers no changes with the current figures, even when the aggregate differs from summed balances by a cent", () => {
     const usdcMarket = makeMarket({
       id: "aave-v3-ethereum-usdc",
       loanTokenAddress: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
@@ -352,6 +352,8 @@ describe("BorrowPositions", () => {
       debtBalances: [],
       healthFactor: null,
       integrationId: integration.id,
+      liquidationThreshold: "0.85",
+      maxLtv: "0.8",
       netApy: "0.02",
       netWorthUsd: "1.34",
       network: "ethereum",
@@ -377,17 +379,15 @@ describe("BorrowPositions", () => {
       markets: [usdcMarket],
     }).riskFor(usdcMarket);
 
-    expect(risk.current).toMatchObject({
-      status: "available",
-      totalCollateralUsd: new BigNumber("1.34"),
-      totalDebtUsd: new BigNumber(0),
+    expect(risk.totals).toEqual({
+      collateralUsd: new BigNumber("1.34"),
+      debtUsd: new BigNumber(0),
     });
-    expect(risk.assess([])).toEqual({
-      addsDebt: false,
-      capacity: "withinCapacity",
-      pricing: "display",
-      projection: risk.current,
-      riskIncreasing: false,
+    expect(risk.propose([])).toEqual({
+      figures: risk.current,
+      isEstimate: false,
+      totals: risk.totals,
+      verdict: { _tag: "Allow" },
     });
   });
 
@@ -428,6 +428,8 @@ describe("BorrowPositions", () => {
       ],
       healthFactor: null,
       integrationId: integration.id,
+      liquidationThreshold: "0.85",
+      maxLtv: "0.8",
       netApy: "-0.006",
       netWorthUsd: "1600",
       network: "ethereum",
@@ -462,51 +464,21 @@ describe("BorrowPositions", () => {
     const daiRisk = positions.riskFor(daiMarket);
 
     expect(usdcRisk).not.toBe(daiRisk);
-    expect(usdcRisk.scope).toBe("market");
     expect(usdcRisk.current).toMatchObject({
       healthFactor: new BigNumber("4.25"),
       ltv: new BigNumber("0.2"),
-      status: "available",
-      totalCollateralUsd: new BigNumber(2000),
-      totalDebtUsd: new BigNumber(400),
+    });
+    expect(usdcRisk.totals).toEqual({
+      collateralUsd: new BigNumber(2000),
+      debtUsd: new BigNumber(400),
     });
     expect(daiRisk.current).toMatchObject({
+      healthFactor: null,
       ltv: new BigNumber(0),
-      status: "available",
-      totalCollateralUsd: new BigNumber(0),
-      totalDebtUsd: new BigNumber(0),
     });
-
-    const conflictingPositions = deriveBorrowPositions({
-      integrationAccountSnapshots: [
-        {
-          integration,
-          accountSnapshot: {
-            ...snapshot,
-            supplyBalances: [
-              ...snapshot.supplyBalances,
-              {
-                ...snapshot.supplyBalances[0]!,
-                balance: new BigNumber(0),
-                balanceRaw: 0n,
-                balanceUsd: new BigNumber(0),
-                positionState: {
-                  availableToBorrowUsd: new BigNumber(1000),
-                  currentLtv: new BigNumber("0.3"),
-                  healthFactor: new BigNumber(3),
-                  liquidationThreshold: new BigNumber("0.85"),
-                },
-              },
-            ],
-          },
-        },
-      ],
-      markets: [usdcMarket],
-    });
-
-    expect(conflictingPositions.riskFor(usdcMarket).current).toMatchObject({
-      reason: "conflictingPositionState",
-      status: "unavailable",
+    expect(daiRisk.totals).toEqual({
+      collateralUsd: new BigNumber(0),
+      debtUsd: new BigNumber(0),
     });
   });
 
@@ -561,6 +533,8 @@ describe("BorrowPositions", () => {
             ],
         healthFactor: positionState.healthFactor,
         integrationId: integration.id,
+        liquidationThreshold: "0.85",
+        maxLtv: "0.8",
         netApy: "0",
         netWorthUsd: "0",
         network: "ethereum",
@@ -609,7 +583,7 @@ describe("BorrowPositions", () => {
       }).riskFor(usdcMarket);
 
       expect(
-        risk.assess([
+        risk.propose([
           {
             amount: new BigNumber(400),
             marketId: usdcMarket.id,
@@ -617,18 +591,17 @@ describe("BorrowPositions", () => {
           },
         ])
       ).toMatchObject({
-        capacity: "withinCapacity",
-        pricing: "oracle",
-        projection: {
+        figures: {
           healthFactor: new BigNumber("1.72"),
           ltv: new BigNumber("0.5"),
           maxLtv: new BigNumber("0.86"),
-          status: "available",
-          totalDebtUsd: new BigNumber(800),
         },
+        isEstimate: false,
+        totals: { debtUsd: new BigNumber(800) },
+        verdict: { _tag: "Allow" },
       });
       expect(
-        risk.assess([
+        risk.propose([
           {
             amount: new BigNumber("0.5"),
             tokenId: collateralTokenId,
@@ -636,17 +609,16 @@ describe("BorrowPositions", () => {
           },
         ])
       ).toMatchObject({
-        capacity: "withinCapacity",
-        projection: {
+        figures: {
           healthFactor: new BigNumber("1.72"),
           ltv: new BigNumber("0.5"),
-          status: "available",
-          totalCollateralUsd: new BigNumber(1000),
         },
+        totals: { collateralUsd: new BigNumber(1000) },
+        verdict: { _tag: "Allow" },
       });
     });
 
-    it("exceeds capacity past the oracle liquidation limit even when display prices allow it", () => {
+    it("blocks past the oracle liquidation limit even when display prices allow it", () => {
       const risk = derive({
         collateral: "1",
         debt: "400",
@@ -655,16 +627,16 @@ describe("BorrowPositions", () => {
 
       // Oracle limit: 1600 * 0.86 = 1376 USDC; display limit would be 1600.
       expect(
-        risk.assess([
+        risk.propose([
           {
             amount: new BigNumber(976),
             marketId: usdcMarket.id,
             type: "borrow",
           },
         ])
-      ).toMatchObject({ capacity: "withinCapacity", pricing: "oracle" });
+      ).toMatchObject({ verdict: { _tag: "Allow" } });
       expect(
-        risk.assess([
+        risk.propose([
           {
             amount: new BigNumber(1000),
             marketId: usdcMarket.id,
@@ -672,10 +644,8 @@ describe("BorrowPositions", () => {
           },
         ])
       ).toMatchObject({
-        capacity: "exceedsCapacity",
-        pricing: "oracle",
-        projection: { ltv: new BigNumber("0.875"), status: "available" },
-        riskIncreasing: true,
+        figures: { ltv: new BigNumber("0.875") },
+        verdict: { _tag: "Block", reason: "healthFactor" },
       });
     });
 
@@ -687,7 +657,7 @@ describe("BorrowPositions", () => {
       }).riskFor(usdcMarket);
 
       expect(
-        risk.assess([
+        risk.propose([
           {
             amount: new BigNumber(400),
             marketId: usdcMarket.id,
@@ -695,13 +665,8 @@ describe("BorrowPositions", () => {
           },
         ])
       ).toMatchObject({
-        capacity: "withinCapacity",
-        projection: {
-          healthFactor: null,
-          ltv: new BigNumber(0),
-          status: "available",
-          totalDebtUsd: new BigNumber(0),
-        },
+        figures: { healthFactor: null, ltv: new BigNumber(0) },
+        totals: { debtUsd: new BigNumber(0) },
       });
     });
 
@@ -719,7 +684,7 @@ describe("BorrowPositions", () => {
       }).riskFor(usdcMarket);
 
       expect(
-        risk.assess([
+        risk.propose([
           {
             amount: new BigNumber(400),
             marketId: usdcMarket.id,
@@ -727,82 +692,35 @@ describe("BorrowPositions", () => {
           },
         ])
       ).toMatchObject({
-        capacity: "withinCapacity",
-        projection: {
+        figures: {
           healthFactor: new BigNumber("3.44"),
           ltv: new BigNumber("0.25"),
-          status: "available",
         },
+        isEstimate: false,
       });
     });
 
-    it("leaves projected risk unavailable without an oracle anchor", () => {
-      const risk = emptyBorrowPositions.riskFor(usdcMarket);
-
-      expect(risk.current).toMatchObject({
-        maxLtv: new BigNumber("0.8"),
-        status: "available",
-      });
-      expect(
-        risk.assess([
-          {
-            amount: new BigNumber(1),
-            tokenId: collateralTokenId,
-            type: "supply",
-          },
-          {
-            amount: new BigNumber(400),
-            marketId: usdcMarket.id,
-            type: "borrow",
-          },
-        ])
-      ).toMatchObject({
-        capacity: "withinCapacity",
-        projection: {
-          reason: "missingRiskAnchor",
-          status: "unavailable",
-          totalCollateralUsd: new BigNumber(2000),
-          totalDebtUsd: new BigNumber(400),
-        },
-      });
-      expect(
-        risk.assess([
-          {
-            amount: new BigNumber(1),
-            tokenId: collateralTokenId,
-            type: "supply",
-          },
-          {
-            amount: new BigNumber(1601),
-            marketId: usdcMarket.id,
-            type: "borrow",
-          },
-        ])
-      ).toMatchObject({
-        capacity: "exceedsCapacity",
-        projection: { reason: "missingRiskAnchor", status: "unavailable" },
-        riskIncreasing: true,
-      });
-
-      const debtFreeWithoutHeadroom = derive({
+    it("leaves a debt without a health factor Risk Unavailable", () => {
+      const risk = derive({
         collateral: "1",
-        debt: "0",
-        positionState: {
-          availableToBorrowUsd: "0",
-          currentLtv: "0",
-          healthFactor: null,
-          liquidationThreshold: "0.86",
-        },
+        debt: "400",
+        positionState: { ...anchoredPositionState, healthFactor: null },
       }).riskFor(usdcMarket);
+
       expect(
-        debtFreeWithoutHeadroom.assess([
+        risk.propose([
           {
             amount: new BigNumber(100),
             marketId: usdcMarket.id,
             type: "borrow",
           },
-        ]).projection
-      ).toMatchObject({ reason: "missingRiskAnchor", status: "unavailable" });
+        ])
+      ).toEqual({
+        figures: null,
+        isEstimate: false,
+        totals: { collateralUsd: null, debtUsd: null },
+        verdict: { _tag: "Allow" },
+      });
     });
 
     it("shows the market LLTV as max LTV for an underwater position", () => {
@@ -827,7 +745,6 @@ describe("BorrowPositions", () => {
       expect(position.risk.current).toMatchObject({
         ltv: new BigNumber("0.9"),
         maxLtv: new BigNumber("0.86"),
-        status: "available",
       });
       expect(
         getBorrowPositionDetailsModel({
@@ -839,7 +756,7 @@ describe("BorrowPositions", () => {
     });
   });
 
-  it("keeps the collateral-weighted max LTV for an underwater pool account", () => {
+  it("keeps the account's max LTV for an underwater pool account", () => {
     const usdcMarket = makeMarket({
       id: "aave-v3-ethereum-usdc",
       loanTokenAddress: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
@@ -864,6 +781,8 @@ describe("BorrowPositions", () => {
       ],
       healthFactor: "0.9444",
       integrationId: integration.id,
+      liquidationThreshold: "0.85",
+      maxLtv: "0.8",
       netApy: "-0.06",
       netWorthUsd: "100",
       network: "ethereum",
@@ -895,7 +814,6 @@ describe("BorrowPositions", () => {
     ).toMatchObject({
       ltv: new BigNumber("0.9"),
       maxLtv: new BigNumber("0.8"),
-      status: "available",
     });
   });
 });
