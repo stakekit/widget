@@ -144,6 +144,7 @@ export const deriveBorrowPositions = ({
     snapshot: BorrowAccountSnapshot,
     market: Market
   ): RiskPosition => {
+    const upToDate = !uncheckedIds.has(market.integrationId);
     if (market.type === "pool") {
       const poolRiskId = getPoolRiskId(market);
       const existing = poolRiskById.get(poolRiskId);
@@ -154,6 +155,7 @@ export const deriveBorrowPositions = ({
       const risk = makeAccountRiskPosition({
         markets: poolMarketsByRiskId.get(poolRiskId) ?? [market],
         snapshot,
+        upToDate,
       });
       poolRiskById.set(poolRiskId, risk);
       return risk;
@@ -173,6 +175,7 @@ export const deriveBorrowPositions = ({
       supplyBalances: snapshot.supplyBalances.filter(
         (balance) => balance.marketId === market.id
       ),
+      upToDate,
     });
     isolatedRiskByMarketId.set(market.id, risk);
     return risk;
@@ -354,11 +357,16 @@ export const emptyBorrowPositions: BorrowPositions = {
   items: [],
   riskFor: (market) =>
     market.type === "pool"
-      ? makeAccountRiskPosition({ markets: [market], snapshot: null })
+      ? makeAccountRiskPosition({
+          markets: [market],
+          snapshot: null,
+          upToDate: true,
+        })
       : makeMarketRiskPosition({
           debtBalance: null,
           market,
           supplyBalances: [],
+          upToDate: true,
         }),
   totals: deriveBorrowAccountTotals([]),
   unchecked: [],
