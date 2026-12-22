@@ -276,6 +276,25 @@ describe("The prompts a start leads to", () => {
     }).pipe(Effect.scoped)
   );
 
+  it.effect("ask a wallet on a network the widget does not know", () =>
+    Effect.gen(function* () {
+      const wallet = makeFakeExtension({
+        accounts: [firstAddress],
+        chainId: 324,
+      });
+      const config = load({ wallet });
+
+      // The link names the network a disconnected widget starts on.
+      const prompts = yield* initialize(config, {
+        initialChainId: mainnet.id,
+      });
+      expect(getConnection(config).chainId).toBe(324);
+      yield* prompts;
+
+      expect(getConnection(config).chainId).toBe(mainnet.id);
+    }).pipe(Effect.scoped)
+  );
+
   it.effect("ask a wallet that answered late for the link's network", () =>
     Effect.gen(function* () {
       const { answer, config, prompts } = yield* startPastSilentWallet({
