@@ -83,29 +83,27 @@ export const makeInitializeWallet = Effect.gen(function* () {
             )
           : undefined;
       if (ownConnector) {
-        yield* operations
-          .connect(wagmiConfig, {
-            background: true,
-            connector: ownConnector,
-            ...(queryParamsInitChainId === undefined
-              ? {}
-              : { chainId: queryParamsInitChainId }),
-          })
-          .pipe(
-            Effect.mapError((error) =>
-              WalletInitialConnectionError.make({
-                cause: error.cause,
-                operation: "connect",
-              })
-            ),
-            Effect.catch(recover),
-            // The wallet used last can still answer first.
-            Effect.raceFirst(
-              settled.pipe(
-                Effect.flatMap((late) => (late ? Effect.void : Effect.never))
+        yield* (
+          operations
+            // The linked chain is asked for once the wallet is accepted: this
+            // one can still answer after another connected.
+            .connect(wagmiConfig, { background: true, connector: ownConnector })
+            .pipe(
+              Effect.mapError((error) =>
+                WalletInitialConnectionError.make({
+                  cause: error.cause,
+                  operation: "connect",
+                })
+              ),
+              Effect.catch(recover),
+              // The wallet used last can still answer first.
+              Effect.raceFirst(
+                settled.pipe(
+                  Effect.flatMap((late) => (late ? Effect.void : Effect.never))
+                )
               )
             )
-          );
+        );
       }
       const asked = wagmiConfig.state.current !== null;
       yield* requestLinkedChain;

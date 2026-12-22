@@ -404,6 +404,7 @@ describe("The prompts a start leads to", () => {
       answerApp();
       yield* settle;
       expect(getConnection(config).address).toBe(secondAddress);
+      expect(app.requests).not.toContain("wallet_switchEthereumChain");
     }).pipe(Effect.scoped)
   );
 
@@ -420,6 +421,7 @@ describe("The prompts a start leads to", () => {
 
       expect(getConnection(config)).toMatchObject({
         address: firstAddress,
+        chainId: optimism.id,
         status: "connected",
       });
     }).pipe(Effect.scoped)
