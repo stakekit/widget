@@ -134,7 +134,11 @@ extensions from the injected provider, WalletConnect families from
 widget approved for that namespace, holding the stored account). Explicit
 disconnects, and replacing a wallet with another, leave a marker
 (`<connector id>.disconnected`, and the families' own) that stops restoration
-until the user connects the wallet again. Restoring never shows a QR.
+until the user connects the wallet again. The user's Disconnect also sets
+`loggedOut`: until they connect a wallet, no page load restores or connects
+one by itself, whatever the extensions approved. Ledger Live, a Safe and the
+host's External Provider, which the user cannot disconnect here, still
+connect. Restoring never shows a QR.
 
 A start loads the enabled families' SDKs together. WalletConnect's and
 Coinbase's wait until a wallet needs them: `isAuthorized` answers from storage
@@ -298,7 +302,7 @@ desktop; a late result only changes the row's action.
 | `wc@2:*:stakekit-evm-walletconnect`              | EVM WalletConnect connector | EVM WalletConnect sessions                                                                                                                                                     |
 | `sk-widget@1//walletConnectSessions`             | WalletConnectProtocol       | Whether to load the SDK on the next page load                                                                                                                                  |
 | `sk-widget@1//walletConnectSessionOwner/<topic>` | WalletConnectProtocol       | Namespace the topic was proposed for (one key per topic, so tabs never overwrite each other); unowned sessions are never restored. Removed on disconnect, remote end or expiry |
-| `sk-widget@1//wagmi.*`                           | wagmi and family connectors | Recent connector, per-family connection and disconnect markers, and TonConnect's session (`tonconnect:*`)                                                                      |
+| `sk-widget@1//wagmi.*`                           | wagmi and family connectors | Recent connector, `loggedOut`, per-family connection and disconnect markers, and TonConnect's session (`tonconnect:*`)                                                         |
 
 The `wc@2:*:<prefix>` entries live in WalletConnect's IndexedDB database
 (`WALLET_CONNECT_V2_INDEXED_DB`), which every WalletConnect client on the

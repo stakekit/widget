@@ -470,6 +470,41 @@ describe("The prompts a start leads to", () => {
 });
 
 describe("Connecting another wallet", () => {
+  it.effect("retires the connections stored beside the last one", () =>
+    Effect.gen(function* () {
+      const page = makePage();
+      const pair = {
+        first: makeFakeExtension({ accounts: [firstAddress] }),
+        second: makeFakeExtension({ accounts: [secondAddress] }),
+      };
+      const earlier = load(pair, page);
+      earlier.setState((state) => ({
+        ...state,
+        connections: new Map(
+          earlier.connectors.map((stored) => [
+            stored.uid,
+            {
+              accounts: [firstAddress],
+              chainId: mainnet.id,
+              connector: stored,
+            },
+          ])
+        ),
+        current: connector(earlier, "second").uid,
+      }));
+      page.entries.set("wagmi.recentConnectorId", '"second"');
+      const upgraded = load(pair, page);
+      yield* settle;
+      yield* start(upgraded);
+
+      // The wallet used last is uninstalled.
+      const reloaded = load({ first: pair.first }, page);
+      yield* start(reloaded);
+
+      expect(getConnection(reloaded).status).toBe("disconnected");
+    }).pipe(Effect.scoped)
+  );
+
   it.effect("replaces the connected one", () =>
     Effect.gen(function* () {
       const first = makeFakeExtension({ accounts: [firstAddress] });
@@ -533,6 +568,100 @@ describe("Disconnecting", () => {
       }
 
       yield* wagmiOperations.disconnect(config);
+
+      expect(yield* reloadedStatus(page)).toBeUndefined();
+    }).pipe(Effect.scoped)
+  );
+
+  /** A page on which an earlier widget version left two wallets connected. */
+  const pageWithTwoConnections = () => {
+    const page = makePage();
+    const config = load(extensions(), page);
+    const connections = config.connectors.map(
+      (stored, index) =>
+        [
+          stored.uid,
+          {
+            accounts: [index === 0 ? firstAddress : secondAddress],
+            chainId: mainnet.id,
+            connector: stored,
+          },
+        ] as const
+    );
+    config.setState((state) => ({
+      ...state,
+      connections: new Map(connections),
+      current: connector(config, "second").uid,
+      status: "connected",
+    }));
+    page.entries.set("wagmi.recentConnectorId", '"second"');
+    return page;
+  };
+
+  it.effect("holds on every later page load, whatever was stored", () =>
+    Effect.gen(function* () {
+      const page = pageWithTwoConnections();
+      const config = load(extensions(), page);
+      // wagmi has read the stored connections by the time wallets start.
+      yield* settle;
+      yield* start(config);
+      expect(getConnection(config).address).toBe(secondAddress);
+
+      yield* wagmiOperations.disconnect(config);
+
+      expect(yield* reloadedStatus(page)).toBeUndefined();
+      expect(yield* reloadedStatus(page)).toBeUndefined();
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("covers an extension's other name", () =>
+    Effect.gen(function* () {
+      const page = makePage();
+      const extension = makeFakeExtension({ accounts: [firstAddress] });
+      const names = { named: extension, announced: extension };
+      const config = load(names, page);
+      yield* wagmiOperations.connect(config, {
+        connector: connector(config, "announced"),
+      });
+      yield* wagmiOperations.disconnect(config);
+
+      const reloaded = load(names, page);
+      yield* start(reloaded);
+
+      expect(getConnection(reloaded).status).toBe("disconnected");
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("stops a wallet app's wallet from connecting by itself", () =>
+    Effect.gen(function* () {
+      const page = makePage();
+      const app = makeFakeExtension({ accounts: [firstAddress] });
+      const config = load({ injected: app }, page);
+      yield* start(config);
+      yield* wagmiOperations.disconnect(config);
+      const asked = app.requests.length;
+
+      const reloaded = load({ injected: app }, page);
+      yield* Effect.flatten(initialize(reloaded, { isMobileWallet: true }));
+
+      expect(app.requests).toHaveLength(asked);
+      expect(getConnection(reloaded).status).toBe("disconnected");
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("leaves a Safe's own wallet connecting", () =>
+    Effect.gen(function* () {
+      const page = makePage();
+      const config = load(extensions(), page);
+      yield* start(config);
+      yield* wagmiOperations.disconnect(config);
+
+      // The same site opened as a Safe app, and then on its own again.
+      const safe = makeFakeExtension({ accounts: [secondAddress] });
+      const inSafe = load({ safe }, page);
+      Object.assign(connector(inSafe, "safe"), { type: "safe" });
+      yield* start(inSafe);
+      expect(getConnection(inSafe).address).toBe(secondAddress);
 
       expect(yield* reloadedStatus(page)).toBeUndefined();
     }).pipe(Effect.scoped)

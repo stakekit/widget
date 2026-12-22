@@ -45,7 +45,8 @@ export const makeInitializeWallet = Effect.gen(function* () {
     queryParamsInitChainId,
     wagmiConfig,
   }: WalletInitialConnectionInput) {
-    const { connected, settled } = yield* operations.restore(wagmiConfig);
+    const { connected, offered, settled } =
+      yield* operations.restore(wagmiConfig);
 
     const requestLinkedChain = Effect.gen(function* () {
       const { chainId, connections, current } = wagmiConfig.state;
@@ -77,7 +78,7 @@ export const makeInitializeWallet = Effect.gen(function* () {
         !hasExternalProvider &&
         !isLedgerDappBrowser &&
         isMobileWallet
-          ? wagmiConfig.connectors.find(
+          ? offered.find(
               ({ id }) => id === "injected" || id === safeConfigMeta.id
             )
           : undefined;

@@ -33,6 +33,7 @@ import type {
   WalletSwitchChainInput,
 } from "../../wallet-commands.ts";
 import type { WalletEvmTransactionInput } from "../../wallet-transactions.ts";
+import { canDisconnect } from "../runtime/capabilities.ts";
 
 export class WagmiOperationsError extends Schema.TaggedError<
   WagmiOperationsError,
@@ -69,6 +70,8 @@ export type WalletRestore = Readonly<{
   connected: boolean;
   /** Whether one connected in the end: a late one, or none. */
   settled: Effect.Effect<boolean>;
+  /** The wallets that may connect without the user choosing them. */
+  offered: ReadonlyArray<Connector>;
 }>;
 
 type ConnectionOwner = {
@@ -174,6 +177,34 @@ const withStorage = <A>(
  */
 const endedKey = ({ id }: Pick<Connector, "id">) => `${id}.disconnected`;
 
+/**
+ * Set by the user's Disconnect until they connect a wallet: no wallet of
+ * theirs connects by itself meanwhile, whatever the extensions approved.
+ */
+const loggedOutKey = "loggedOut";
+
+/**
+ * The wallets the last page had connected. wagmi reads them after the config
+ * is made, and an unreadable store never reports back.
+ */
+const storedWallets = Effect.fn("storedWallets")(function* (config: Config) {
+  if (config.storage === null) return [];
+  // wagmi's own type for its store resolves to `never`.
+  const store: {
+    readonly persist: {
+      readonly hasHydrated: () => boolean;
+      readonly onFinishHydration: (listener: () => void) => () => void;
+    };
+  } = config._internal.store;
+  const { persist } = store;
+  yield* Effect.callback<void>((resume) => {
+    if (persist.hasHydrated()) return resume(Effect.void);
+    const stop = persist.onFinishHydration(() => resume(Effect.void));
+    return Effect.sync(stop);
+  }).pipe(Effect.timeoutOption(answerLimit));
+  return connectedWallets(config);
+});
+
 /** Makes `connection` the only one, and its wallet the one used last. */
 const hold = (config: Config, connection: HeldConnection) =>
   Effect.suspend(() => {
@@ -261,6 +292,10 @@ export const wagmiOperations = {
         chainId: result.chainId,
         connector: input.connector,
       });
+      if (!background)
+        yield* withStorage(config, (storage) =>
+          storage.removeItem(loggedOutKey)
+        );
       return result;
     }).pipe(
       Effect.ensuring(
@@ -276,7 +311,8 @@ export const wagmiOperations = {
     );
   }),
   /**
-   * Ends the connection of `connector`, or every one without it. The widget
+   * Ends the connection of `connector`. Without it the user logs out: every
+   * connection ends, and none is restored until they connect again. The widget
    * lets go of the wallet first, so a wallet or relay that fails or never
    * answers changes nothing for the user; that is only logged.
    */
@@ -300,7 +336,10 @@ export const wagmiOperations = {
       Promise.all([
         ...ended.map((wallet) => storage.setItem(endedKey(wallet), true)),
         ...(connector === undefined
-          ? [storage.removeItem("recentConnectorId")]
+          ? [
+              storage.removeItem("recentConnectorId"),
+              storage.setItem(loggedOutKey, true),
+            ]
           : []),
       ])
     );
@@ -327,14 +366,16 @@ export const wagmiOperations = {
    * or the widget no longer offers it, every wallet is asked at once and the
    * first to connect is kept, so a silent one holds up nobody. After
    * `answerLimit` the start goes on: a wallet that answers later still
-   * connects, until `connect` or `disconnect` decides otherwise.
+   * connects, until `connect` or `disconnect` decides otherwise. After a
+   * logout only the wallets the user cannot disconnect are asked.
    */
   restore: Effect.fn("restore")(function* (
     config: Config
   ): Effect.fn.Return<WalletRestore, never, Scope.Scope> {
     const owner = connectionOwner(config);
     for (const connector of config.connectors) ownConnector(config, connector);
-    // wagmi hydrates the last page's connection, whose connector is gone.
+    // The last page's connections, whose connectors are gone.
+    const stored = yield* storedWallets(config);
     config.setState((state) => ({
       ...state,
       connections: new Map(),
@@ -377,11 +418,25 @@ export const wagmiOperations = {
     const lastId = yield* withStorage(config, (storage) =>
       storage.getItem("recentConnectorId")
     );
-    const last = config.connectors.filter(({ id }) =>
-      Option.contains(lastId, id)
+    const loggedOut = yield* withStorage(config, (storage) =>
+      storage.getItem(loggedOutKey)
     );
+    const offered = Option.exists(loggedOut, Boolean)
+      ? config.connectors.filter((connector) => !canDisconnect(connector))
+      : config.connectors;
+    const last = offered.filter(({ id }) => Option.contains(lastId, id));
+    // An earlier version kept several connections: only one goes on.
+    const retireOthers = (kept: string) =>
+      withStorage(config, (storage) =>
+        Promise.all(
+          stored
+            .filter(({ id }) => id !== kept)
+            .map(async (wallet) => storage.setItem(endedKey(wallet), true))
+        )
+      );
+    for (const { id } of last) yield* retireOthers(id);
     const restoring = yield* Effect.raceAll([
-      ...(last.length > 0 ? last : config.connectors).map(restoreFrom),
+      ...(last.length > 0 ? last : offered).map(restoreFrom),
       // A race without contenders never ends.
       Effect.fail(notRestored),
     ]).pipe(
@@ -389,7 +444,11 @@ export const wagmiOperations = {
         // Only what the user did not ask for can still be pending.
         Effect.sync(() => (owner.pending = undefined))
       ),
-      Effect.flatMap((connection) => hold(config, connection)),
+      Effect.flatMap((connection) =>
+        hold(config, connection).pipe(
+          Effect.andThen(retireOthers(connection.connector.id))
+        )
+      ),
       Effect.as(true),
       Effect.orElseSucceed(() => false),
       Effect.forkScoped({ startImmediately: true })
@@ -399,7 +458,11 @@ export const wagmiOperations = {
       Effect.map((exit) => Exit.isSuccess(exit) && exit.value)
     );
     const connected = yield* settled.pipe(Effect.timeoutOption(answerLimit));
-    return { connected: Option.getOrElse(connected, () => false), settled };
+    return {
+      connected: Option.getOrElse(connected, () => false),
+      settled,
+      offered,
+    };
   }),
   sendTransaction: Effect.fn("sendTransaction")(function* (
     config: Config,
