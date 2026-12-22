@@ -125,6 +125,26 @@ The package exports the supported chain constants, yield categories, wallet
 types, Wallet Policy, transaction metadata types and `SKAppearance`. Prefer
 those exports over copying their shapes into host code.
 
+### URL parameters
+
+The widget reads these query parameters from the page's URL once, when the
+element connects, so a link can open it at a yield, a position or an action.
+Later URL changes have no effect until you replace the element. They share the
+URL with your page: avoid these names for your own parameters. An invalid value
+is ignored.
+
+| Parameter       | Effect                                                                                                                                  |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `embed`         | `true` or `1` runs the widget in Ledger Live mode, with the Ledger Live wallet in place of the wallet list. Any other value is ignored. |
+| `tab`           | The first page: `earn`, `positions` or `manage` (the same page), `activity`, or `borrow` where Borrow is enabled.                       |
+| `token`         | The token to select in Earn: `${network}-${address}` (`${network}-` for a native token), or a symbol together with `network`.           |
+| `network`       | The network to start on. Defaults to the one `token` starts with.                                                                       |
+| `yieldId`       | The yield to select in Earn, with its token and network.                                                                                |
+| `validator`     | The address of the validator to select.                                                                                                 |
+| `balanceId`     | With `yieldId`, opens that position.                                                                                                    |
+| `pendingaction` | With `yieldId`, opens that action of the wallet's position, such as `CLAIM_REWARDS`; `balanceId` and `validator` narrow which one.      |
+| `accountId`     | In Ledger Live mode, the Ledger account to select.                                                                                      |
+
 ## Events, methods and slots
 
 | Event                              | `detail`                                                                                                                         |
@@ -529,6 +549,12 @@ yourself: while the request stays invalid, every later write is rejected too
 and dispatches `yield-config-error` again. An `update()` patch that is invalid
 by itself, and adding or removing `externalProviders`, still leave nothing
 behind.
+
+Only `embed=true` and `embed=1` in the page's URL turn on Ledger Live mode.
+Any other value, such as `embed=false`, used to turn it on too and replaced
+the wallet list. If you open the page from Ledger Live with another value, use
+`embed=true`. The README now lists the
+[URL parameters](#url-parameters) the widget reads.
 
 A wallet connected on a network your project doesn't enable now stays visible.
 The header shows its account and an "Unsupported network" control that opens
