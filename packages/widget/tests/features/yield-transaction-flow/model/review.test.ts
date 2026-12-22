@@ -268,6 +268,25 @@ describe("Yield review header", () => {
     expect(view.destination).toBeUndefined();
   });
 
+  it("shows the symbol's initials for a receive token the yield does not list", () => {
+    const exit = exitFlow();
+    const { facts } = reviewView(
+      input({
+        flow: {
+          ...exit,
+          intake: {
+            ...exit.intake,
+            receiveToken: { address: vault.token.address!, symbol: "USDC" },
+          },
+        },
+      })
+    );
+
+    expect(
+      facts.find((fact) => fact.testId === "review-receive")
+    ).toMatchObject({ value: "USDC", logo: { name: "USDC" } });
+  });
+
   it("doesn't invent a claim amount or expose a hidden one on a failed load", () => {
     const claim = claimFlow();
     expect(pendingReviewView({ ...cold, flow: claim }).amount).toBe("ETH");

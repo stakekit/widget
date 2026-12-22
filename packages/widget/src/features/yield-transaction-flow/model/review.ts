@@ -608,7 +608,8 @@ const exitReceiveFact = (
     label: t("position_details.receive_token.label"),
     testId: "review-receive",
     value: receiveToken.symbol,
-    ...(received ? { logo: tokenLogo(received) } : {}),
+    // Its symbol's initials, for a token the yield does not list.
+    logo: received ? tokenLogo(received) : { name: receiveToken.symbol },
   };
 };
 
