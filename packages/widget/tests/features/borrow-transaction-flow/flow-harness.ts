@@ -199,7 +199,7 @@ type WalletAnswer = Effect.Effect<
 >;
 
 /** The wallet broadcasts the transaction it signed. */
-const broadcast: WalletAnswer = Effect.succeed({
+export const broadcast: WalletAnswer = Effect.succeed({
   broadcasted: true,
   signedTx:
     "0x1111111111111111111111111111111111111111111111111111111111111111" as never,

@@ -199,8 +199,8 @@ const supplyAndBorrowAction = ({
 }: {
   readonly status: string;
   readonly transactions: ReadonlyArray<Transaction>;
-}) =>
-  Schema.decodeUnknownSync(Action)({
+}) => ({
+  ...Schema.decodeUnknownSync(Action)({
     address: owner.address,
     action: "supplyAndBorrow",
     createdAt: "2026-07-10T12:00:00.000Z",
@@ -211,10 +211,10 @@ const supplyAndBorrowAction = ({
     rawArguments: { amount: "1", amountRaw: "1000000", marketId: "market-1" },
     status,
     totalSteps: 1,
-    transactions: transactions.map((transaction) =>
-      Schema.encodeSync(Transaction)(transaction)
-    ),
-  });
+    transactions: [],
+  }),
+  transactions,
+});
 
 const borrowResourceKeyTags = [
   "WalletBalancesInvalidationKey",
