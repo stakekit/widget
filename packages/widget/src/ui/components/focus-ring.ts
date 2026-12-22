@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import { focusRing } from "../tokens/border.stylex.ts";
 import { color } from "../tokens/color.stylex.ts";
+import { forcedColors } from "../tokens/forced-colors.stylex.ts";
 
 /**
  * The keyboard focus ring every control draws on `:focus-visible`: a line
@@ -14,7 +15,10 @@ import { color } from "../tokens/color.stylex.ts";
  */
 export const focusRingStyles = stylex.create({
   visible: {
-    outlineColor: color.focusRing,
+    outlineColor: {
+      default: color.focusRing,
+      [forcedColors.active]: forcedColors.text,
+    },
     outlineOffset: focusRing.offset,
     outlineStyle: { default: "none", ":focus-visible": "solid" },
     outlineWidth: focusRing.width,

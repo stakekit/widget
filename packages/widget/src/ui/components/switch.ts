@@ -4,7 +4,9 @@ import { Switch as KitSwitch } from "effect/ui/kit";
 
 import { VisuallyHidden } from "../primitives/visually-hidden.ts";
 import { sx } from "../sx.ts";
+import { borderWidth } from "../tokens/border.stylex.ts";
 import { color } from "../tokens/color.stylex.ts";
+import { forcedColors } from "../tokens/forced-colors.stylex.ts";
 import { motion } from "../tokens/motion.stylex.ts";
 import { opacity } from "../tokens/opacity.stylex.ts";
 import { radius } from "../tokens/radius.stylex.ts";
@@ -75,19 +77,30 @@ const styles = stylex.create({
   labelFirst: { flexDirection: "row-reverse", justifyContent: "space-between" },
   // Off is a muted track and on the accent; the thumb's position says it too.
   // Disabled, it keeps its on or off look at the disabled opacity.
+  // Under forced colors an edge bounds the track, inside its size.
   track: {
     margin: 0,
-    padding: space[2],
+    padding: {
+      default: space[2],
+      [forcedColors.active]: `calc(${space[2]} - ${borderWidth.thin})`,
+    },
+    borderColor: forcedColors.text,
     borderRadius: radius.pill,
-    borderStyle: "none",
+    borderStyle: { default: "none", [forcedColors.active]: "solid" },
+    borderWidth: borderWidth.thin,
     backgroundColor: {
       default: color.textMuted,
       ":is([data-checked])": color.accent,
+      [forcedColors.active]: {
+        default: forcedColors.canvas,
+        ":is([data-checked])": forcedColors.highlight,
+      },
     },
     boxSizing: "border-box",
     cursor: { default: "pointer", ":is([data-disabled])": "not-allowed" },
     display: "inline-flex",
     flexShrink: 0,
+    forcedColorAdjust: { default: null, [forcedColors.active]: "none" },
     opacity: { default: 1, ":is([data-disabled])": opacity.disabled },
     transitionDuration: motion.fast,
     transitionProperty: "background-color, opacity",
@@ -100,6 +113,10 @@ const styles = stylex.create({
     backgroundColor: {
       default: color.background,
       ":is([data-checked])": color.onAccent,
+      [forcedColors.active]: {
+        default: forcedColors.text,
+        ":is([data-checked])": forcedColors.onHighlight,
+      },
     },
     display: "block",
     transform: {
