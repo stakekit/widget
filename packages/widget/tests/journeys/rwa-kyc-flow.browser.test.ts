@@ -230,7 +230,9 @@ describe("RWA KYC flow", () => {
             timeout: 5_000,
           })
           .toBeInTheDocument();
-        await expect.poll(kycStatus.getRequestedAddress).toBe(account);
+        await expect
+          .poll(kycStatus.getRequestedAddress)
+          .toBe(account.toLowerCase());
       } finally {
         await app.unmount();
       }
@@ -256,7 +258,9 @@ describe("RWA KYC flow", () => {
     await expect
       .element(app.getByText("Identity verification required"))
       .toBeInTheDocument();
-    await expect.poll(kycStatus.getRequestedAddress).toBe(account);
+    await expect
+      .poll(kycStatus.getRequestedAddress)
+      .toBe(account.toLowerCase());
 
     await app.unmount();
   });
@@ -437,6 +441,37 @@ describe("RWA KYC flow", () => {
     await earn.click();
     await expect.element(app.getByTestId("select-opportunity")).toBeVisible();
     await expect.element(card).not.toBeInTheDocument();
+    await app.unmount();
+  });
+
+  it("keeps an opened verification when the host reports the same address in lowercase", async ({
+    worker,
+  }) => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    onTestFinished(() => openSpy.mockRestore());
+    const kycStatus = mockKycStatus({ status: "not_started" });
+    worker.use(...mockKycRequiredDefaultYield(), kycStatus.handler);
+    const app = await mountWidget(config);
+    await userEvent.click(app.getByTestId("kyc-gate-verify"));
+    const checkStatus = app.getByTestId("kyc-gate-check-status");
+    await expect.element(checkStatus).toBeVisible();
+
+    await app.update({
+      externalProviders: {
+        ...config.externalProviders,
+        currentAddress: account.toLowerCase(),
+      },
+    });
+    await expect
+      .element(app.getByText(formatAddress(account.toLowerCase())))
+      .toBeInTheDocument();
+    await expect.element(checkStatus).toBeVisible();
+
+    kycStatus.setStatus("approved");
+    returnToPage();
+    await expect
+      .poll(() => app.getByTestId(/^kyc-gate-card/).elements().length)
+      .toBe(0);
     await app.unmount();
   });
 

@@ -11,7 +11,11 @@ import {
   WalletAddress,
   YieldId,
 } from "../../../domain/identity/identifiers.ts";
-import type { ApiReadError } from "../../../queries/conventions.ts";
+import { isWalletNetwork } from "../../../domain/wallet/network.ts";
+import {
+  type ApiReadError,
+  walletScopeOwnerArgs,
+} from "../../../queries/conventions.ts";
 
 export type KycStatusResult = AsyncResult.AsyncResult<KycStatus, ApiReadError>;
 
@@ -21,10 +25,20 @@ export type KycSubject = Readonly<{
   yieldDto: EarnYieldWithProvider | null;
 }>;
 
-export const kycStatusArgs = ({ address, yieldDto }: KycSubject) =>
-  address && yieldDto?.mechanics.requirements?.kycRequired === true
-    ? { address, yieldId: yieldDto.id }
-    : undefined;
+/** The status query's args: one entry per wallet and yield, whatever the EVM
+ * address's casing. An opened verification is remembered by the same ones. */
+export const kycStatusArgs = ({ address, yieldDto }: KycSubject) => {
+  if (!address || yieldDto?.mechanics.requirements?.kycRequired !== true) {
+    return undefined;
+  }
+  const { id: yieldId, network } = yieldDto;
+  return {
+    address: isWalletNetwork(network)
+      ? walletScopeOwnerArgs({ address, network }).address
+      : address,
+    yieldId,
+  };
+};
 
 export const KycNoticeProps = Schema.Struct({
   address: WalletAddress,

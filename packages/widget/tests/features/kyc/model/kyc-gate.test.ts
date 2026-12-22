@@ -3,7 +3,10 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
 import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
-import { yieldKycGate } from "../../../../src/features/kyc/model/kyc-gate.ts";
+import {
+  kycStatusArgs,
+  yieldKycGate,
+} from "../../../../src/features/kyc/model/kyc-gate.ts";
 import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
 import { unreachable } from "../../../support/queries.ts";
 
@@ -18,6 +21,23 @@ const kycYield = {
 
 const subject = { address: WalletAddress.make("wallet"), yieldDto: kycYield };
 const offline = Cause.fail(unreachable("kyc-status"));
+
+describe("kycStatusArgs", () => {
+  const args = (network: typeof kycYield.network, address: string) =>
+    kycStatusArgs({
+      address: WalletAddress.make(address),
+      yieldDto: { ...kycYield, network },
+    })?.address;
+
+  it("names an EVM wallet the same however its address is cased", () => {
+    expect(args("ethereum", "0xAbC")).toBe("0xabc");
+    expect(args("ethereum", "0xabc")).toBe("0xabc");
+  });
+
+  it("keeps the address's case on other networks", () => {
+    expect(args("solana", "AbC")).toBe("AbC");
+  });
+});
 
 describe("yieldKycGate", () => {
   it("keeps the known KYC status when a status refresh fails", () => {
