@@ -2,36 +2,50 @@
 
 Every non-EVM WalletConnect wallet (Solana, Stellar, Tron, Cosmos, and
 Substrate) uses one Widget-owned WalletConnect Protocol Client: a single
-`@walletconnect/sign-client` instance with the `stakekit-walletconnect` storage
-prefix, created lazily on first use and shared by every Wallet Runtime in the
-document for the page's lifetime. A SignClient holds its relayer subscription
-until the page unloads, and its metadata is constant for the page, so runtimes
-do not initialize their own. Each Wallet Runtime still scopes its own
-session listeners and connect attempts and releases them when it closes.
+`@walletconnect/sign-client` instance, created lazily on first use and shared
+by every Wallet Runtime in the document for the page's lifetime. A SignClient
+holds its relayer subscription until the page unloads, and its metadata is
+constant for the page, so runtimes do not initialize their own. Each Wallet
+Runtime still scopes its own session listeners and connect attempts and
+releases them when it closes.
+
 Family libraries, where a family uses one, own only its extension and injected
 wallets. A family's WalletConnect wallet is a small owned adapter that maps the
 family's account and signing interface to that namespace's JSON-RPC methods,
 restores unexpired sessions on reload, and disconnects only its own session
 topic.
 
-Library-provided WalletConnect clients each created their own client with
-different SDK versions and storage prefixes, and each carried its own defects:
-default-prefix storage shared with unrelated clients, sessions that could not be
-restored, blanket pairing deletion, URI polling, and remote session ends that
-never reached wagmi. Owning the protocol costs a few hundred lines of adapter
-code per family. It makes session isolation, restoration, and cancellation one
+Library-provided WalletConnect clients each create their own client with
+different SDK versions and storage prefixes, and each carries its own defects:
+storage shared with unrelated clients, sessions that cannot be restored,
+blanket pairing deletion, URI polling, and remote session ends that never reach
+wagmi. Owning the protocol costs a few hundred lines of adapter code per
+family. It makes session isolation, restoration, and cancellation one
 implementation instead of one per library.
 
-EVM WalletConnect stays on wagmi's `walletConnect` connector logic with the
-`clientTwo` prefix. It already handles chain switching and EIP-1193 events, and
-keeping the prefix preserves existing sessions. The widget keeps a copy of
-that connector which takes its `EthereumProvider` rather than initializing
-one, so every mount on a page shares one provider. Move EVM onto the owned
-client only if that connector becomes a source of defects.
+## EVM stays on wagmi's connector logic
 
-Reown AppKit is only the WalletConnect presentation: it shows the pairing URI
+wagmi's `walletConnect` connector already handles chain switching and EIP-1193
+events. The Widget keeps a copy of it that takes its `EthereumProvider` rather
+than initializing one, so mounts with the same options share one provider. Move
+EVM onto the owned client only if that connector becomes a source of defects.
+
+## Each client has its own storage
+
+The non-EVM client (`stakekit-walletconnect`), the EVM provider
+(`stakekit-evm-walletconnect`) and AppKit's provider
+(`stakekit-appkit-presentation`) each keep their sessions and records under
+their own prefix. With an SDK or wagmi default, the Widget and a host's own
+WalletConnect integration would read and delete each other's sessions. The
+accepted cost is that a session stored under another prefix, wagmi's default
+`clientTwo` included, is not restored: its user connects once more. Changing a
+prefix has that same cost.
+
+## AppKit only presents
+
+Reown AppKit is only the WalletConnect Presentation: it shows the pairing URI
 and wallet explorer through manual WalletConnect control. It receives its own
-inert `UniversalProvider` with the `stakekit-appkit-presentation` prefix,
-because AppKit otherwise creates a default-prefix provider, observes and
-patches the provider it is given, and refuses to open while it believes it is
-connected. No protocol session ever passes through AppKit.
+inert `UniversalProvider`, because AppKit otherwise creates a default-prefix
+provider, observes and patches the provider it is given, and refuses to open
+while it believes it is connected. No protocol session ever passes through
+AppKit.

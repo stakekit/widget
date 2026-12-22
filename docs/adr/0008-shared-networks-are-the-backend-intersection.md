@@ -4,52 +4,40 @@ A Network used in shared Widget domain data must be declared by both the Legacy
 and Yield backends. The domain Network module composes their generated schemas
 as an intersection rather than trusting either backend alone or admitting their
 union, so a one-sided rollout cannot enter shared domain state before both
-required product-data sources support it. The public interface imports the
-Network type through the Domain Network contract rather than declaring a
-mirror.
+required product-data sources support it.
 
 Wallet Bootstrap obtains the current project's enabled network IDs from the
 Yield API and narrows them to Wallet Networks. It does not consult or fall back
 to the Legacy enabled-networks endpoint.
 
+## Wallet Networks
+
 One wallet-domain catalogue declares Wallet Network support. Its keys define
-Wallet Network, and its values provide each Wallet Network's protocol family,
-Wallet Routing ID, and a discriminated Protocol Chain Identity. Every Wallet
-Network has a routing ID; Protocol Chain Identity may be explicitly unmodelled
-when the Widget does not currently possess a genuine protocol-native identity.
-Synthetic routing IDs are not treated as native identities. Protocol family is
-intrinsic; adapter ownership and transaction-driver selection are not. `misc`
-is an aggregation bucket rather than a protocol family, adapter, or transaction
-driver.
+Wallet Network, and its values provide each one's protocol family, Wallet
+Routing ID and Protocol Chain Identity. Every Wallet Network has a routing ID;
+its Protocol Chain Identity is explicitly unmodelled when the Widget has no
+genuine protocol-native identity for it. A synthetic routing ID is never
+treated as a native identity.
 
-Individual adapters own their full chain and connector configuration and
-declare their supported-network coverage independently. Existing EVM chain IDs,
-Cosmos `chain_id` values, Substrate genesis hashes, and Widget-assigned routing
-IDs move into the catalogue and feed adapter configuration. RPC endpoints,
-currency metadata, icons, address configuration, and connector construction
-remain adapter-owned. Connector modes such as Ledger Live and External Provider
-may route across protocol families. The Widget does not maintain an exhaustive
-category mapping for Networks that are not Wallet Networks.
+Protocol family is intrinsic to a Network; which adapter connects it and which
+Wallet Signer signs for it are not. Connector Modes such as Ledger Live and
+External Provider route across families. Adapters therefore take chain
+identities from the catalogue, but own their RPC endpoints, currency metadata,
+icons, connector construction and supported-network coverage. A Network that is
+not a Wallet Network gets no family or category.
 
-Existing public chain-ID names and values remain compatibility interfaces and
-are exported through the Domain contract as dependency-free `as const` objects
-with same-name value-union types. Forward access such as
-`EvmChainIds.Ethereum` and exhaustive chain-ID typing remain supported. Numeric
-enum reverse lookup is intentionally removed. `MiscChainIds` remains a
-compatibility name and does not define the Domain taxonomy. `initialChain`
-remains numeric; broadening it to non-numeric Wallet Routing IDs is a separate
+## Host-facing chain IDs
+
+The public chain-ID names and values are compatibility interfaces: `as const`
+objects with same-name value-union types, exported through the Domain contract.
+`MiscChainIds` is one such name, not a protocol family. `initialChain` is
+numeric; accepting non-numeric Wallet Routing IDs would be a separate
 product-interface change.
 
-External Provider transaction support remains an adapter-owned capability set.
 The chain IDs a host wallet reports are any numbers: one that is no Wallet
 Routing ID is an unsupported network, never a Wallet Network.
-`SupportedSKChainIds` stays the public type of the IDs the Widget itself uses.
+`SupportedSKChainIds` is the public type of the IDs the Widget itself uses.
 
-Stellar mainnet is the only Wallet Network in the `stellar` protocol family.
-Its Stellar Network Passphrase is its Protocol Chain Identity. Backend schemas
-may still enumerate Stellar testnet, but Wallet Bootstrap narrows it out because
-the wallet-domain catalogue does not declare it. The Widget-assigned numeric
-routing ID remains a private adapter detail rather than an addition to
-`MiscChainIds`, `SupportedSKChainIds`, `initialChain`, or External Provider
-contracts. Built-in Stellar wallet support does not imply Stellar support for
-host-supplied External Providers.
+Built-in support for a Wallet Network does not imply support in host-supplied
+External Providers. Stellar is the case in point: its numeric routing ID is
+private to the Widget and stays out of the public chain-ID contracts.

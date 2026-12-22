@@ -1,7 +1,5 @@
 # The Design System owns every visual decision
 
-Amends: 0015 (same decision; Effect UI's headless kit replaces Base UI, the shadow root replaces the portal container, and Motion, Recharts and TanStack Virtual are removed).
-
 The Widget's visual decisions belong to one Owned Module, the Design System
 (`src/ui/`): tokens, themes, the scoped reset, primitives, components, patterns,
 icons and artwork. Only the Design System uses StyleX, `effect/ui/kit`, raw
@@ -27,53 +25,42 @@ leaving page or a modal's opener.
 ## Styling: StyleX in the shadow root
 
 The Widget styles with StyleX because `stylex.props` merges per property and the
-last argument wins, whatever file declared the style. It keeps a class-name
-prefix unique to the Widget and no CSS layers.
+last argument wins, whatever file declared the style.
 
 The Widget renders in an open shadow root, so host CSS does not reach it and
-its CSS does not reach the host. The build splits StyleX's output in two: a
-shadow-root stylesheet, adopted by the element, whose token defaults sit on
-`:host` and whose reset is scoped to the shadow tree; and a page-level part,
-registered once per page, holding what browsers only honor at document level
-(`@property` registrations, any `@font-face`). The theme root is a wrapper
-inside the shadow root carrying the theme classes, Presentation Settings and
-Appearance variables. Hosts style the Widget's frame through `::part(frame)`
-only; the Design System's custom properties are not a host contract.
+its CSS does not reach the host. Only what browsers honor at document level,
+such as `@property` registrations, is registered on the page. Hosts style the
+Widget's frame through `::part(frame)` only; the Design System's custom
+properties are not a host contract.
 
 ## Behavior: the Effect UI kit
 
-`effect/ui/kit` provides every interactive behavior (dialogs, drawers,
-selects, tabs, popovers, tooltips and the other controls), bundled with the
-Widget. Popups open in the browser's top layer from inside the shadow tree, so
-they inherit the theme and need no portal. Kit parts that look nodes up on the
-document instead of their own root (Menu, Combobox with its input in the
-popup, NumberField's wheel scrubbing) are not used; the Tabs indicator is
-measured by the Design System. The modal is one Drawer, shown as a centered
-dialog above 520px, where no swipe closes it, and as a sheet below, with the
-Drawer's own dismiss thresholds: two parts would rebuild an open modal's content
-as the viewport crosses that width. Every popup registers in an
-overlay stack owned by the theme root: the element stops Escape at its
-boundary and closes only the top popup, so a host dialog around the Widget
-never closes first. While a wallet SDK's own modal is open, every Widget
-modal closes, because the SDK renders in the page body beneath the top layer.
+`effect/ui/kit` provides the interactive behavior of dialogs, selects, tabs,
+popovers and the other controls. Kit parts that look nodes up on the document
+instead of their own root are not used, since the document cannot see into the
+shadow root.
 
-Animation uses CSS keyframes and transitions from motion tokens, the Web
-Animations API for measured heights, and frame-driven tweens for figures;
-exits wait for their animations before the leaving element goes. View
-Transitions are not used. Reduced motion turns animation off.
+Popups open in the browser's top layer from inside the shadow tree, so they
+inherit the theme and need no portal. Two consequences follow:
+
+- The element stops Escape at its boundary and closes only the top popup, so a
+  host dialog around the Widget never closes first.
+- A wallet SDK's own modal renders in the page body, beneath the top layer.
+  While one is open, every open Widget modal steps aside: it is hidden but
+  stays open, keeps its opener and shows again afterwards.
 
 ## Appearance
 
-Hosts theme the Widget through `appearance`: Color Roles for light and dark, a
-color scheme of `light`, `dark` or `system`, and radius, control-height, font
-and weight settings. Changes apply live (ADR 0004). Invalid values are dropped
-with a `yield-config-warning`; the rest of the Host Configuration still
-applies. Precedence, lowest to highest: the base scheme, the Host Profile's
-Appearance Preset, then `appearance`, which wins key by key.
+Hosts theme the Widget through `appearance`, a semantic description rather than
+access to tokens, so the Design System can change its internals without
+breaking a host. Changes apply live (ADR 0004). Precedence, lowest to highest:
+the base scheme, the Host Profile's Appearance Preset, then `appearance`, which
+wins key by key; a preset may still fix the color scheme. An invalid value is
+dropped with a `yield-config-warning`, and the rest of the Host Configuration
+applies.
 
 ## Considered options
 
-- **Keeping Base UI.** Not possible without React.
 - **Storybook's web-components renderer.** Rejected: component states would be
   defined twice, as stories and as Effect UI Cases.
 - **A global `document` shim for kit lookups.** Rejected: it changes what the
@@ -83,12 +70,8 @@ Appearance Preset, then `appearance`, which wins key by key.
 
 ## Consequences
 
-dependency-cruiser allows StyleX and `effect/ui/kit` only inside the Design
-System and restricts Features and Layouts to its main interface. oxlint rejects
-raw `h.*` elements, classes, styles and `sx` outside the Design System, raw
-design values inside it outside its tokens and artwork, and imports of the
-unsupported kit parts. Every part names each variant and state as an Effect UI
-`Case`; one browser test mounts every Case in every color scheme and Appearance
-Preset and fails on accessibility violations or console errors, and a gallery
-page shows them for review. A contrast test checks every text/surface Color
-Role pair in every scheme and Appearance Preset but Utila.
+dependency-cruiser and oxlint enforce the boundary, so a Feature that needs a
+new look must extend the Design System first. Every part names each variant and
+state as an Effect UI `Case`, which the accessibility test and the review
+gallery both read. How to use and extend the parts is in
+[the design system guide](../design-system.md).
