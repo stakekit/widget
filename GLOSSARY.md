@@ -154,6 +154,11 @@ sessions. Each session belongs to one namespace and one topic.
 **WalletConnect Presentation**: The display of a pending pairing URI as a QR
 code, wallet explorer, or wallet deep link. It never owns protocol sessions.
 
+**Wallet Signer**: What a connected wallet provides to the Widget: signing,
+recognizing its own **Cancelled Wallet Request**, reporting account changes and
+disconnection, and releasing its listeners.
+_Avoid_: driver, adapter
+
 **External Provider Snapshot**: The latest host-supplied external wallet
 identity, supported networks, and operations.
 
@@ -208,7 +213,9 @@ Earn Selection from prior selection, Entry Intent, initialization, preferences,
 Wallet Scope Owner, and Earn Catalog.
 
 **Earn Initialization**: The one-time capture of host or deep-link parameters
-for the first Earn Selection after Wallet Bootstrap settles.
+for the first Earn Selection after Wallet Bootstrap settles. Connecting a
+wallet where none was connected keeps what it selected, as far as the
+wallet's Network offers it.
 
 **Earn Readiness**: The condition in which every authoritative fact required by
 the resolved Earn path has a usable value.
@@ -399,18 +406,21 @@ one integration and network.
 **Market Risk Position**: A Risk Position owned by one isolated market.
 
 **Risk Unavailable**: A typed absence of consistent inputs for a risk
-projection. It is not a warning, blocker, or substitute metric: the Borrow
-form keeps its LTV and health factor rows, reading "—" with a caption saying
-the projection couldn't be computed.
+projection. It never describes a position's current figures, which are always
+the API's, and it is not a blocker or substitute metric: the Borrow form keeps
+its LTV and health factor rows, reading "—" with a caption saying the
+projection couldn't be computed.
 
 **Borrow Constraint Warning**: A known liquidity, balance, debt-minimum, or
-capacity violation attached to a constructible Action Command for review. It
-never blocks; the provider or blockchain remains authoritative at execution.
+capacity violation, or added risk that is Risk Unavailable on a position whose
+Risk Band is caution or danger, attached to a constructible Action Command for
+review. It never blocks; the provider or blockchain remains authoritative at
+execution.
 
 **Risk Gate**: The single allow, warn, or block decision for a proposed Borrow
 change, made from its Risk Position projection. It is the only widget-side
 block and blocks only changes the protocol would reject; Risk Unavailable
-allows.
+never blocks.
 
 **Risk Band**: How close a position with debt sits to liquidation: safe,
 caution (health factor below 1.5, or LTV within 90% of max LTV) or danger
@@ -450,8 +460,13 @@ Catalog lacks an identity.
 ### Portfolio
 
 **Portfolio Completeness**: Whether every position source active for the current
-Wallet Scope has usable data. An incomplete portfolio may retain positions but
-is neither empty nor fully known.
+Wallet Scope, and every yield those sources cover, has usable data. An
+incomplete portfolio may retain positions but is neither empty nor fully known.
+
+**Unchecked Yield**: A yield whose balance the API could not read, so whether
+the **Wallet Scope Owner** holds it now is unknown. It leaves **Portfolio
+Completeness** unmet; it is never a zero balance.
+_Avoid_: failed position, missing position
 
 **Pending Action**: An action a position balance currently offers, such as
 claiming rewards, withdrawing, or cancelling a pending deposit.
@@ -470,12 +485,15 @@ _Avoid_: Restake, Move stake
 ### Transactions
 
 **Entry Intent**: User-authored pre-execution values retained for an active entry
-surface and Wallet Scope Owner.
+surface and Wallet Scope Owner. Values entered with no wallet connected pass to
+the first Wallet Scope Owner that connects. An Earn amount, validator or
+provider belongs to the token and yield it was entered for, which it makes the
+user's own choice; it never moves to another.
 
 **Transaction Flow**: A Wallet Scope-bound journey through Review, Steps, and
-Complete. Yield and Borrow Transaction Flows share the lifecycle machinery
-(handoff, Execution start, Session mount); each owns its payloads,
-destinations and completion rule.
+Complete. Yield and Borrow Transaction Flows share one lifecycle, from handoff
+to how the flow is left or finished; each owns its payloads, destinations and
+completion rule.
 
 **Yield Transaction Flow**: A Transaction Flow that enters, exits, or manages a
 yield position through a Yield Action.
