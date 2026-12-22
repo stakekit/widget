@@ -236,6 +236,7 @@ export const validatorSheetOf = (current: ValidatorCurrent) => {
     viewMore: current.model.validatorsViewMore,
     directory: current.queries.directoryValidators,
     searched: current.queries.searchedValidators,
+    named: current.queries.namedValidators,
     items: view.resources.validators.items,
     loading: view.loading.validators,
   });

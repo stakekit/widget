@@ -31,6 +31,7 @@ import {
   MountAnimationShare,
 } from "../../../../src/features/mount-animation/index.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
+import { RetryValidatorReads } from "../../../../src/features/validator-selection/views.ts";
 import { WalletShareSchema } from "../../../../src/features/wallet/components/wallet-key.ts";
 import type { WalletShare } from "../../../../src/features/wallet/index.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
@@ -109,6 +110,8 @@ export type EarnReads = {
   balances: Read<ReadonlyArray<BalanceInput>>;
   /** The API's Preferred Validators; none by default. */
   preferred?: ReadonlyArray<EarnValidator>;
+  /** The validators at the addresses the host names; none by default. */
+  named?: Read<ReadonlyArray<EarnValidator>>;
   /** A page of the validators a search finds; none by default. */
   search?: (page: number) => Read<ValidatorPage>;
   /** USD prices by token symbol. */
@@ -157,6 +160,7 @@ const Shares = (wallet: WalletShare) =>
 
 const Page = Component.provide(EarnPageNoDeps, [
   RetryEarn.layer,
+  RetryValidatorReads.layer,
   ConfidentialEntryBalance.toLayer(
     Effect.succeed(() => Effect.die("no confidential balance"))
   ),
@@ -224,7 +228,11 @@ const queriesOf = (reads: EarnReads) =>
         }));
       })
     ),
-    ValidatorsAtAddresses.toLayer(answering([])),
+    ValidatorsAtAddresses.toLayer(
+      Effect.succeed(() =>
+        Effect.suspend(() => reads.named ?? Effect.succeed([]))
+      )
+    ),
     WalletCampaignRewards.toLayer(Effect.succeed(() => Effect.never)),
     YieldKycStatus.toLayer(Effect.succeed(() => Effect.never)),
     YieldOpportunity.toLayer(Effect.succeed(() => Effect.never)),

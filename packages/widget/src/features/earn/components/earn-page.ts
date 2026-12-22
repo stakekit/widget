@@ -57,6 +57,7 @@ import type { KycStatusResult } from "../../kyc/index.ts";
 import { KycGate } from "../../kyc/views.ts";
 import { MountAnimationKey } from "../../mount-animation/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
+import { RetryValidatorReads } from "../../validator-selection/views.ts";
 import { showsChainPickerSlot, type WalletShare } from "../../wallet/index.ts";
 import {
   ChainPickerSlot,
@@ -411,8 +412,17 @@ export const EarnPageNoDeps = Html.component({
           ? viewed.loadMore("directoryValidators")
           : viewed;
       }
-      case "ReachedValidatorsEnd":
       case "PressedRetryValidators": {
+        const { failed } = validatorSheetOf(current);
+        if (!failed) return $.model;
+        const retried = failed.page ? $.loadMore(failed.page) : $.evolve({});
+        return failed.reads
+          ? retried.run(
+              RetryValidatorReads.make(failed.reads).pipe(Command.asNoop)
+            )
+          : retried;
+      }
+      case "ReachedValidatorsEnd": {
         const { nextPage } = validatorSheetOf(current);
         return nextPage ? $.loadMore(nextPage) : $.model;
       }
@@ -1157,5 +1167,6 @@ const sheetOpenedEvents = {
 /** The Earn page with its Commands. */
 export const EarnPage = Component.provide(EarnPageNoDeps, [
   RetryEarn.layer,
+  RetryValidatorReads.layer,
   EntryAmountPanel.layer,
 ] as const);

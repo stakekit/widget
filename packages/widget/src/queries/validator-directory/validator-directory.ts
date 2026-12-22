@@ -219,12 +219,12 @@ const listedAt = (
   );
 };
 
-const ValidatorsAtAddressesArgs = Schema.Struct({
+export const ValidatorsAtAddressesArgs = Schema.Struct({
   addresses: Schema.Array(ValidatorAddress),
   status: ValidatorStatus,
   yieldId: YieldId,
 });
-type ValidatorsAtAddressesArgs = typeof ValidatorsAtAddressesArgs.Type;
+export type ValidatorsAtAddressesArgs = typeof ValidatorsAtAddressesArgs.Type;
 
 /**
  * The batches that look these addresses up, each as many as one request

@@ -27,7 +27,10 @@ import { Stack, Tabs, Text } from "../../../ui/index.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
 import { trackEvent } from "../../tracking/views.ts";
 import type { PositionValidatorQueries } from "../../validator-selection/index.ts";
-import { positionValidatorPicker } from "../../validator-selection/views.ts";
+import {
+  positionValidatorPicker,
+  RetryValidatorReads,
+} from "../../validator-selection/views.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import {
@@ -543,8 +546,17 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       const { missingPage } = picker.resolve(current);
       return missingPage ? $.loadMore(missingPage) : $.model;
     }
-    case "ReachedValidatorsEnd":
     case "PressedRetryValidators": {
+      const { failed } = picker.resolve(current);
+      if (!failed) return $.model;
+      const retried = failed.page ? $.loadMore(failed.page) : $.evolve({});
+      return failed.reads
+        ? retried.run(
+            RetryValidatorReads.make(failed.reads).pipe(Command.asNoop)
+          )
+        : retried;
+    }
+    case "ReachedValidatorsEnd": {
       const { nextPage } = picker.resolve(current);
       return nextPage ? $.loadMore(nextPage) : $.model;
     }
@@ -675,5 +687,9 @@ export const PositionActions = Component.provide(
         model,
       }),
   }),
-  [EntryAmountPanel.layer, RetryTokenBalances.layer] as const
+  [
+    EntryAmountPanel.layer,
+    RetryTokenBalances.layer,
+    RetryValidatorReads.layer,
+  ] as const
 );
