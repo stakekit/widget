@@ -82,7 +82,6 @@ export const workflowRequestLayers = ({
       ExternalRequests,
       externalRequests ??
         ExternalRequests.of({
-          enabled: Effect.succeed(false),
           awaitOutcome: () =>
             unexpectedWorkflowCall("ExternalRequests.awaitOutcome"),
           refresh: unexpectedWorkflowCall("ExternalRequests.refresh"),

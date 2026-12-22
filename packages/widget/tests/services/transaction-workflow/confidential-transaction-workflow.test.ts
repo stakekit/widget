@@ -158,16 +158,18 @@ const capabilities = ({
   evmRpc,
   signTransaction = () => Effect.succeed(signedPayload),
   yieldOperations,
+  yieldResources,
   zama = { decryptCommand: () => Effect.succeed(decryptedCommand) },
 }: Pick<
   TransactionWorkflowTestKitOptions,
-  "evmRpc" | "yieldOperations" | "zama"
+  "evmRpc" | "yieldOperations" | "yieldResources" | "zama"
 > & {
   readonly signTransaction?: NonNullable<
     NonNullable<TransactionWorkflowTestKitOptions["wallet"]>["signTransaction"]
   >;
 }): TransactionWorkflowTestKitOptions => ({
   ...(evmRpc ? { evmRpc } : {}),
+  ...(yieldResources ? { yieldResources } : {}),
   initialWalletState: makeConnectedWalletState(walletScope),
   wallet: { signTransaction },
   yieldOperations: {
@@ -1267,6 +1269,26 @@ describe("confidential transaction workflow", () => {
                     hash: `0x${transactionId}`,
                     status: "BROADCASTED",
                   } as never),
+              },
+              yieldResources: {
+                getActivityAction: (id) =>
+                  Effect.succeed(
+                    Option.some(
+                      yieldApiActionFixture({
+                        address,
+                        id,
+                        status: "WAITING_FOR_NEXT",
+                        transactions: [
+                          {
+                            ...step("withdraw", "WITHDRAW", 0),
+                            status: "CONFIRMED",
+                          },
+                          step("redeem", "REDEEM", 1),
+                        ],
+                        yieldId,
+                      })
+                    )
+                  ),
               },
               zama: {
                 decryptCommand: (preparation) =>

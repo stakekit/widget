@@ -134,7 +134,9 @@ const openWaitingStake = Effect.fn("openWaitingStake")(function* (
   answers: ReadonlyArray<WalletAnswer> = [],
   placement: "page" | "pane" = "page"
 ) {
-  const workflows = yield* scriptedWorkflows(answers, scope);
+  const workflows = yield* scriptedWorkflows(answers, scope, {
+    action: waitingStake,
+  });
   const external = yield* pendingExternalRequestsStub();
   const seed = yield* instanceSeed({ apiKey: "key" });
   const play = yield* HtmlPlay.make(
