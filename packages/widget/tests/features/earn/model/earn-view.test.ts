@@ -17,6 +17,7 @@ import { resolveEarnView } from "../../../../src/features/earn/model/earn-select
 const entry: EarnEntry = {
   categoryGrouping: false,
   categoryOrder: [],
+  initParams: null,
   walletResolution: "settled",
   walletScope: null,
 };

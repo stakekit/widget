@@ -41,6 +41,7 @@ import {
   type EarnEntryState,
   sameOwner,
   startEarnEntryOver,
+  withEarnSeed,
 } from "../model/earn-selection/entry-state.ts";
 import {
   type EarnSelectionInputs,
@@ -193,15 +194,16 @@ export const entryState = (current: Current): EarnEntryState =>
 
 /**
  * The entry the selection on screen belongs to: started over once the Earn
- * Catalog no longer offers the user's choice, and with the yield an amount was
- * typed for before it had loaded.
+ * Catalog no longer offers the user's choice, without what it doesn't offer of
+ * the seed, and with the yield an amount was typed for before it had loaded.
  */
 export const shownEntryState = (current: Current): EarnEntryState => {
-  const { state, view } = reconciliation(current);
-  if (view.loading.wallet) return state;
-  return view.choiceLeft
-    ? startEarnEntryOver(state)
-    : pinShownYield(state, view.selection);
+  const { evaluation, state, view } = reconciliation(current);
+  if (!evaluation || view.loading.wallet) return state;
+  if (view.choiceLeft) return startEarnEntryOver(state);
+  return evaluation.seed === state.seed
+    ? pinShownYield(state, view.selection)
+    : withEarnSeed(state, evaluation.seed);
 };
 
 /** The token catalog has settled: tokens to list or none to list. */

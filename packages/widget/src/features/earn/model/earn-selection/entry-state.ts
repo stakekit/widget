@@ -55,6 +55,16 @@ export const startEarnEntryOver = (state: EarnEntryState): EarnEntryState => ({
   seed: null,
 });
 
+/** The entry with what the Earn Catalog offers of its unspent seed. */
+export const withEarnSeed = (
+  state: EarnEntryState,
+  seed: InitParams | null
+): EarnEntryState => ({
+  ...state,
+  seed,
+  entered: { ...state.entered, requestedValidator: seed?.validator ?? null },
+});
+
 export const reconcileEarnEntryOwner = (
   previous: EarnEntryState | null,
   {
@@ -89,8 +99,8 @@ export const reconcileEarnEntryOwner = (
     return startEarnEntryOver({ ...previous, owner, categoryGrouping });
   }
   if (sameOwner(previous.owner, owner)) return previous;
-  // Values entered with no wallet connected pass to the first owner; the
-  // selection drops them if its Network doesn't offer the choice.
+  // A seed and values entered with no wallet connected pass to the first owner;
+  // the selection drops what its Network doesn't offer.
   return previous.owner === null
     ? { ...previous, owner }
     : startEarnEntryOver({ ...previous, owner });

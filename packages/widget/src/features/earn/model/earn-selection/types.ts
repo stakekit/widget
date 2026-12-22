@@ -77,7 +77,7 @@ export type EarnEntry = {
   /** Yields are grouped and selected by Yield Category. */
   readonly categoryGrouping: boolean;
   readonly categoryOrder: ReadonlyArray<YieldCategory>;
-  readonly initParams?: InitParams | null;
+  readonly initParams: InitParams | null;
   readonly preferredTokenYieldsPerNetwork?: PreferredTokenYieldsPerNetwork | null;
   /** Empty unless yields are grouped by Yield Category. */
   readonly yieldProviderOrder?: YieldProviderOrder;
