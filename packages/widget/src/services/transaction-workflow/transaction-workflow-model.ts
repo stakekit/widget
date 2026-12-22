@@ -18,7 +18,7 @@ import type {
 } from "../../domain/identity/identifiers.ts";
 import type { Network } from "../../domain/network/network.ts";
 import { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
-import type { EvmRpcError } from "../evm-rpc/evm-rpc.ts";
+import type { EvmRpcError, EvmSender } from "../evm-rpc/evm-rpc.ts";
 import { ExternalProviderError } from "../wallet/external-provider.ts";
 import type {
   WalletBroadcastError,
@@ -33,6 +33,8 @@ import type { YieldActionMeta } from "../wallet/wallet-transactions.ts";
 export type DirectTransactionRecord = Readonly<{
   readonly _tag: "Confirmed" | "Sent";
   readonly hash: TransactionHash;
+  /** Who sent it, to follow it when the user replaced it; missing if unread. */
+  readonly sender?: EvmSender | undefined;
   /** What was sent, so a later confirm can resume it without planning again. */
   readonly transaction: DirectTransaction;
 }>;

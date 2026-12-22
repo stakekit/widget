@@ -150,6 +150,7 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
         broadcast: () => unexpectedWorkflowCall("EvmRpc.broadcast"),
         estimateFee: () => unexpectedWorkflowCall("EvmRpc.estimateFee"),
         explorerUrl: () => null,
+        findSender: () => Effect.succeed(null),
         prepare: () => unexpectedWorkflowCall("EvmRpc.prepare"),
         readAllowance: () => unexpectedWorkflowCall("EvmRpc.readAllowance"),
         ...options.evmRpc,

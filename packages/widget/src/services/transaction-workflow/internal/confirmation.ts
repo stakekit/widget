@@ -21,7 +21,7 @@ import {
   type TransactionWorkflowInput,
 } from "../transaction-workflow-model.ts";
 import { requireCurrentWorkflow } from "./current.ts";
-import { recordDirectTransaction } from "./ledger.ts";
+import { recordDirectTransaction, rememberSender } from "./ledger.ts";
 import {
   confirmCurrentTransactionWorkflowTransaction,
   describeBorrowActionMismatch,
@@ -107,7 +107,7 @@ export const makeConfirmCurrent = Effect.gen(function* () {
 
     if (current._tag === "Direct") {
       const direct = current.transaction.source.transaction;
-      const { chainId } = direct;
+      const { chainId, data, to } = direct;
       const { state } = current.transaction;
       const hash = state._tag === "Broadcast" ? state.hash : null;
       if (!hash) return yield* fail("The transaction hash is not available.");
@@ -115,8 +115,9 @@ export const makeConfirmCurrent = Effect.gen(function* () {
       if (!isHex(hash)) {
         return yield* fail("The transaction hash is not EVM hex.");
       }
+      const sender = yield* rememberSender(evmRpc, ledger, direct, hash);
       const outcome = yield* evmRpc
-        .awaitOutcome({ chainId, hash })
+        .awaitOutcome({ chainId, data, hash, sender, to })
         .pipe(
           Effect.mapError((cause) =>
             fail("The transaction receipt could not be read.", cause)

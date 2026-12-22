@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Fiber, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import {
   type Chain,
   type Client,
@@ -27,6 +28,7 @@ import { makeTestWallet } from "../support/services/wallet-service.ts";
 
 const rpc = vi.hoisted(() => ({
   getTransaction: vi.fn(),
+  getTransactionCount: vi.fn(),
   sendRawTransaction: vi.fn(),
   waitForTransactionReceipt: vi.fn(),
 }));
@@ -34,6 +36,7 @@ const rpc = vi.hoisted(() => ({
 vi.mock("viem/actions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("viem/actions")>()),
   getTransaction: rpc.getTransaction,
+  getTransactionCount: rpc.getTransactionCount,
   sendRawTransaction: rpc.sendRawTransaction,
   waitForTransactionReceipt: rpc.waitForTransactionReceipt,
 }));
@@ -61,6 +64,15 @@ const provideEvmRpc = <A, E>(
       Effect.provide(EvmRpc.layer.pipe(Layer.provide(wallet.layer)))
     );
   });
+
+/** What the widget sent, by the account's sixth transaction. */
+const data = "0xea598cb0";
+const to = "0x00000000000000000000000000000000000000c0";
+const sender = {
+  from: "0x0000000000000000000000000000000000000001",
+  nonce: 5,
+} as const;
+const sentTransaction = { chainId: 1, data, hash, sender, to } as const;
 
 const timeout = () =>
   Promise.reject(new WaitForTransactionReceiptTimeoutError({ hash }));
@@ -146,22 +158,68 @@ describe("EvmRpc", () => {
       )
   );
 
-  it.effect(
-    "reports a transaction the node lost after the timeout as dropped",
-    () =>
+  it.effect.each([
+    [
+      "dropped while its nonce is unspent",
+      sender,
+      () => Promise.resolve(5),
+      { _tag: "Dropped" },
+    ],
+    // Mined or pending under a hash nobody found: it may have gone through.
+    [
+      "unknown once its nonce is spent",
+      sender,
+      () => Promise.resolve(6),
+      { _tag: "EvmRpcError" },
+    ],
+    [
+      "unknown when its nonce cannot be read",
+      sender,
+      () => Promise.reject(new Error("offline")),
+      { _tag: "EvmRpcError" },
+    ],
+    [
+      "unknown when its nonce was never known",
+      null,
+      () => Promise.resolve(0),
+      { _tag: "EvmRpcError" },
+    ],
+  ] as const)(
+    "calls a transaction the node forgot %s",
+    ([, knownSender, count, outcome]) =>
       provideEvmRpc(
         Effect.gen(function* () {
           rpc.waitForTransactionReceipt.mockImplementationOnce(timeout);
           rpc.getTransaction.mockRejectedValueOnce(
             new TransactionNotFoundError({ hash })
           );
+          rpc.getTransactionCount.mockReset().mockImplementation(count);
           const rpcService = yield* EvmRpc;
 
-          expect(yield* rpcService.awaitOutcome({ chainId: 1, hash })).toEqual({
-            _tag: "Dropped",
-          });
+          expect(
+            yield* rpcService
+              .awaitOutcome({ ...sentTransaction, sender: knownSender })
+              .pipe(Effect.catch(Effect.succeed))
+          ).toMatchObject(outcome);
         })
       )
+  );
+
+  it.effect("finds the sender of a transaction the node learns of late", () =>
+    provideEvmRpc(
+      Effect.gen(function* () {
+        rpc.getTransaction
+          .mockRejectedValueOnce(new TransactionNotFoundError({ hash }))
+          .mockResolvedValueOnce({ from: sender.from, hash, nonce: 5 });
+        const rpcService = yield* EvmRpc;
+
+        const found = yield* Effect.forkChild(
+          rpcService.findSender({ chainId: 1, hash })
+        );
+        yield* TestClock.adjust("1 second");
+        expect(yield* Fiber.join(found)).toEqual(sender);
+      })
+    )
   );
 
   it.effect("keeps waiting on a pending transaction after the timeout", () =>
@@ -172,7 +230,7 @@ describe("EvmRpc", () => {
         const rpcService = yield* EvmRpc;
 
         const error = yield* rpcService
-          .awaitOutcome({ chainId: 1, hash })
+          .awaitOutcome(sentTransaction)
           .pipe(Effect.flip);
 
         expect(error.operation).toBe("wait-receipt");
@@ -188,7 +246,7 @@ describe("EvmRpc", () => {
         });
         const rpcService = yield* EvmRpc;
 
-        expect(yield* rpcService.awaitOutcome({ chainId: 1, hash })).toEqual({
+        expect(yield* rpcService.awaitOutcome(sentTransaction)).toEqual({
           _tag: "Reverted",
         });
       })
@@ -197,15 +255,14 @@ describe("EvmRpc", () => {
 
   describe("a transaction the user replaced in the wallet", () => {
     const finalHash = `0x${"cd".repeat(32)}` as const;
-    const wrapper = "0x00000000000000000000000000000000000000c0";
     const sent = {
       blockHash: null,
       blockNumber: null,
       from: owner,
       hash,
-      input: "0xea598cb0",
+      input: data,
       nonce: "0x5",
-      to: wrapper,
+      to,
       transactionIndex: null,
       type: "0x2",
       value: "0x0",
@@ -214,7 +271,10 @@ describe("EvmRpc", () => {
     /** A node that mined `replacement` in place of `sent`, for real viem. */
     const nodeThatMined = (
       replacement: Partial<typeof sent>,
-      status: "0x0" | "0x1" = "0x1"
+      {
+        forgotten = false,
+        status = "0x1",
+      }: { forgotten?: boolean; status?: "0x0" | "0x1" } = {}
     ) =>
       createClient({
         chain: mainnet,
@@ -226,7 +286,14 @@ describe("EvmRpc", () => {
               case "eth_blockNumber":
                 return Promise.resolve("0x10");
               case "eth_getTransactionByHash":
-                return Promise.resolve(sent);
+                return Promise.resolve(forgotten ? null : sent);
+              case "eth_getTransactionBySenderAndNonce":
+                return Promise.resolve({
+                  ...sent,
+                  blockNumber: "0x10",
+                  hash: finalHash,
+                  ...replacement,
+                });
               case "eth_getTransactionReceipt":
                 return Promise.resolve(
                   asked === finalHash
@@ -265,7 +332,7 @@ describe("EvmRpc", () => {
       ],
       [
         "is reverted when its faster copy reverted",
-        nodeThatMined({}, "0x0"),
+        nodeThatMined({}, { status: "0x0" }),
         { _tag: "Reverted" },
       ],
       [
@@ -276,6 +343,16 @@ describe("EvmRpc", () => {
       [
         "is dropped once another transaction took its place",
         nodeThatMined({ input: "0xdeadbeef" }),
+        { _tag: "Dropped" },
+      ],
+      [
+        "is confirmed by its final hash when the node forgot the first",
+        nodeThatMined({}, { forgotten: true }),
+        { _tag: "Confirmed", hash: finalHash },
+      ],
+      [
+        "is dropped once cancelled, even if the node forgot it",
+        nodeThatMined({ input: "0x", to: owner }, { forgotten: true }),
         { _tag: "Dropped" },
       ],
     ] as const)("%s", ([, node, outcome]) =>
@@ -289,7 +366,7 @@ describe("EvmRpc", () => {
           );
           const rpcService = yield* EvmRpc;
 
-          expect(yield* rpcService.awaitOutcome({ chainId: 1, hash })).toEqual(
+          expect(yield* rpcService.awaitOutcome(sentTransaction)).toEqual(
             outcome
           );
         }),
