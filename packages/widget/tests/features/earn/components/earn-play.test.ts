@@ -132,6 +132,41 @@ describe("A wallet balance that can't be read", () => {
     );
   });
 
+  it.effect(
+    "states no amount or value for a yield that takes all of it",
+    () => {
+      const { mechanics } = yieldApiYieldDtoFixture();
+      const whole = yieldApiYieldFixture({
+        mechanics: {
+          ...mechanics,
+          arguments: {
+            enter: {
+              fields: [
+                {
+                  name: "amount",
+                  type: "string",
+                  label: "Amount",
+                  required: true,
+                  minimum: "-1",
+                  maximum: "-1",
+                },
+              ],
+            },
+            exit: { fields: [] },
+          },
+        },
+      });
+      return earnPlay(
+        { ...failing(), catalog: Effect.succeed([whole]) },
+        ({ play }) =>
+          Effect.gen(function* () {
+            yield* play.expect(amountInput).toHaveValue("");
+            yield* play.expect(amountSection).toHaveText(/^[^$]*$/);
+          })
+      );
+    }
+  );
+
   it.effect("doesn't stop a visitor without a wallet", () =>
     earnPlay(
       failing(),
