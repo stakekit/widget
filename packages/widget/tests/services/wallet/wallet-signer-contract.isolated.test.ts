@@ -140,8 +140,9 @@ const mounted = Effect.fn("mountedSignerWallet")(function* (
     ...wallet,
     config,
     connector: connector as Connector,
-    instance,
     service,
+    /** Ends the Widget Instance. */
+    unmount: Scope.close(instance, Exit.void),
   };
 });
 
@@ -149,7 +150,7 @@ const mounted = Effect.fn("mountedSignerWallet")(function* (
 const connected = Effect.fn("connectedSignerWallet")(function* (
   make: wallets.MakeSignerWallet
 ) {
-  const { config, instance, service, ...wallet } = yield* mounted(make);
+  const { config, service, ...wallet } = yield* mounted(make);
   const { connector } = wallet;
 
   const connection = (
@@ -192,8 +193,6 @@ const connected = Effect.fn("connectedSignerWallet")(function* (
     state: service.state,
     connection,
     reconnect: connect,
-    /** Ends the Widget Instance. */
-    unmount: Scope.close(instance, Exit.void),
     sign: (owner: WalletScopeOwner = { address, network: wallet.network }) =>
       service.signTransaction({ ...command, expectedOwner: owner }),
   };
@@ -620,7 +619,46 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
         expect(wallet.listeners()).toBe(0);
       }).pipe(Effect.scoped)
   );
+
+  it.live.skipIf(row.noRelease !== undefined)(
+    `attaches no listener for a connect that outlives the Widget Instance (${row.noRelease ?? "released"})`,
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* mounted(row.wallet);
+        const prompt = wallet.holdConnect?.();
+        const connecting = wallet.connector.connect().catch(() => undefined);
+        yield* Effect.promise(async () => prompt?.asked);
+        yield* wallet.unmount;
+        const reported = vi.fn();
+        wallet.connector.emitter.on("change", reported);
+        wallet.connector.emitter.on("disconnect", reported);
+
+        prompt?.approve();
+        // Some connectors leave a connect they no longer follow pending.
+        yield* Effect.promise(() => connecting).pipe(
+          Effect.timeoutOption("50 millis")
+        );
+        wallet.switchAccount?.();
+        wallet.disconnect?.();
+
+        expect(reported).not.toHaveBeenCalled();
+        expect(wallet.listeners()).toBe(0);
+      }).pipe(Effect.scoped)
+  );
 });
+
+it.live("leaves no listener on a TronLink found after the Widget ended", () =>
+  Effect.gen(function* () {
+    const found = Promise.withResolvers<void>();
+    const wallet = yield* mounted(wallets.tronLinkFound(found.promise));
+    yield* wallet.unmount;
+
+    found.resolve();
+    yield* Effect.sleep("20 millis");
+
+    expect(wallet.listeners()).toBe(0);
+  }).pipe(Effect.scoped)
+);
 
 it.live(
   "disconnects when Phantom moves to an account the site may not see",

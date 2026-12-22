@@ -220,6 +220,7 @@ export const makeExtensionWallet = (
       )
     );
 
+  let released = false;
   // One connect or disconnect at a time: a second connect then finds the
   // first's connection, and a disconnect waits for a pending enable to end.
   const permit = Semaphore.makeUnsafe(1);
@@ -235,6 +236,12 @@ export const makeExtensionWallet = (
               extension,
               extension.name
             );
+            if (released) {
+              return yield* new WalletIntegrationError({
+                message: "The Widget Instance has ended",
+                operation: "substrate-connect",
+              });
+            }
             const connection = { injected, accounts, unsubscribe: () => {} };
             state.connection = connection;
             connection.unsubscribe = yield* subscribe(injected);
@@ -245,7 +252,10 @@ export const makeExtensionWallet = (
       ),
     disconnect: () => runWalletEffect(permit.withPermit(Effect.sync(release))),
     getAccounts: () => state.connection?.accounts ?? [],
-    releaseListeners: release,
+    releaseListeners: () => {
+      released = true;
+      release();
+    },
     canRestore: async () => true,
     signPayload: (payload: SignerPayloadJSON) => {
       const signer = state.connection?.injected.signer;

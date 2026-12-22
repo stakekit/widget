@@ -63,6 +63,14 @@ const BitgetProvider = Schema.Struct({
   tronLink: Schema.Struct({}),
 });
 
+/**
+ * Forgets the account in this adapter only, and with it TronLink's listeners
+ * on the page's provider.
+ */
+const forget = (adapter: TronAdapter) => {
+  void adapter.disconnect().catch(() => undefined);
+};
+
 const adapterWallet = (
   /** None before the wallet's SDK has loaded. */
   adapter: () => TronAdapter | undefined,
@@ -73,6 +81,7 @@ const adapterWallet = (
     report(address ? [address] : []);
   const onDisconnect = () => report([]);
 
+  let released = false;
   let followed: TronAdapter | undefined;
   const unfollow = () => {
     followed?.off("accountsChanged", onAccountsChanged);
@@ -81,6 +90,7 @@ const adapterWallet = (
   };
   /** Follows the adapter in use, which replaces one that gave up. */
   const follow = () => {
+    if (released) return;
     const next = adapter();
     if (next === followed) return;
     unfollow();
@@ -88,7 +98,11 @@ const adapterWallet = (
     next?.on("accountsChanged", onAccountsChanged);
     next?.on("disconnect", onDisconnect);
   };
+  const requireLive = () => {
+    if (released) throw new Error("The Widget Instance has ended");
+  };
   const current = () => {
+    requireLive();
     follow();
     if (!followed) throw new Error("Tron wallet is not loaded");
     return followed;
@@ -96,15 +110,21 @@ const adapterWallet = (
 
   return {
     address: () => current().address,
-    connect: () =>
-      current()
-        .connect()
-        .catch((error: unknown) => {
-          if (error instanceof WalletNotFoundError) {
-            throw new WalletNotAvailableError({ walletId });
-          }
-          throw asTronRejection(error);
-        }),
+    connect: async () => {
+      const connecting = current();
+      try {
+        await connecting.connect();
+      } catch (error) {
+        if (error instanceof WalletNotFoundError) {
+          throw new WalletNotAvailableError({ walletId });
+        }
+        throw asTronRejection(error);
+      } finally {
+        // An answer after the release makes the adapter listen again.
+        if (released) forget(connecting);
+      }
+      requireLive();
+    },
     disconnect: () => current().disconnect(),
     signTransaction: (transaction) => current().signTransaction(transaction),
     isAuthorized: async () => current().connected && !!current().address,
@@ -112,12 +132,14 @@ const adapterWallet = (
       report = listener;
       follow();
       return () => {
-        const released = followed;
+        const last = followed;
+        released = true;
         unfollow();
         report = () => {};
-        // Forgets the account in this adapter only, and with it TronLink's
-        // listeners on the page's provider.
-        void released?.disconnect().catch(() => undefined);
+        if (!last) return;
+        forget(last);
+        // TronLink's adapter also listens once it finds the extension.
+        last.on("readyStateChanged", () => forget(last));
       };
     },
   };

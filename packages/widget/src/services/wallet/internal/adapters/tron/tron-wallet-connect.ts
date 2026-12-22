@@ -52,6 +52,7 @@ export const makeTronWalletConnect = ({
 }): TronWallet => {
   let report: (accounts: ReadonlyArray<string>) => void = () => {};
   let connection: Connection | undefined;
+  let released = false;
   const attempts = makeWalletConnectAttempts(
     () =>
       new WalletIntegrationError({
@@ -118,6 +119,12 @@ export const makeTronWalletConnect = ({
                 operation: "tron-connect",
               });
             }
+            if (released) {
+              return yield* new WalletIntegrationError({
+                message: "The Widget Instance has ended",
+                operation: "tron-connect",
+              });
+            }
             release();
             connection = {
               session,
@@ -169,6 +176,7 @@ export const makeTronWalletConnect = ({
     followAccounts: (listener) => {
       report = listener;
       return () => {
+        released = true;
         report = () => {};
         release();
       };
