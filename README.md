@@ -630,7 +630,9 @@ the total says what it excludes. If you translate
 `portfolio.summary.excludes_confidential`, replace it with
 `portfolio.summary.left_out` and the `portfolio.summary.left_out_*` keys.
 Borrow does the same for a lending provider it can't read: positions at the
-others stay usable, and Manage names the provider.
+others stay usable, and Manage names the provider. A Borrow form whose figures
+come from an earlier read says so, offers a retry, and warns about risk without
+blocking.
 
 The widget no longer waits for a wallet while it loads. A wallet that doesn't
 answer delays the start by five seconds at most, and one that answers later
@@ -639,10 +641,13 @@ still connects unless the user has chosen another. With `?network=` or
 the wallet switches, so `yield-chain-state` can report the old network first.
 It keeps one wallet connected at a time: connecting another replaces it, and a
 reload restores only the one used last. **Disconnect** always ends the
-connection in the widget, even when the wallet can't be reached. If the widget
-can't start, its notice offers **Try again**, and it tries by itself when
-maintenance ends; each failed start dispatches `yield-error`. A TON wallet on a
-test network is refused with a message.
+connection in the widget, even when the wallet can't be reached. After it, no
+page load connects a wallet until the user connects one again, even when an
+extension still approves your page; Ledger Live, Safe and `externalProviders`
+wallets still connect by themselves. If the widget can't start, its notice
+offers **Try again**, and it tries by itself when maintenance ends; each failed
+start dispatches `yield-error`. A TON wallet on a test network is refused with
+a message.
 
 The widget has one open wallet request per transaction at a time. A user who
 leaves and comes back while the wallet still asks waits for that request, so
@@ -656,7 +661,8 @@ anything.
 Confirming a Review whose transaction has expired, or a Solana one older than
 60 seconds, prepares it again first. If anything the user saw has changed, they
 confirm once more. This can create a second action through the API; the first
-one is never sent.
+one is never sent. On the steps page too, a Solana transaction can be signed
+only within 60 seconds of its preview; after that, the user reviews it again.
 
 Activity continues only actions paid to the connected wallet. The details of
 any other action show its receiver in full. If you create exits to another
@@ -674,14 +680,16 @@ read, and offers a retry. A network without yields says so and leads to another
 network, or to **Connect wallet** without a wallet; in the Dashboard, one
 "Earn" tab replaces the category tabs meanwhile. A token without a price shows
 no fiat value instead of "$0.00". Validator search follows `validatorsConfig`
-in every layout; the Dashboard used to list validators you had blocked.
+in every layout; the Dashboard used to list validators you had blocked. When
+validators can't be loaded, the list says so and offers a retry.
 
 Where the page can't use storage, such as a sandboxed iframe without
 `allow-same-origin`, the widget now starts and keeps its state in memory until
-the page reloads. Revealed confidential balances are forgotten when the
-wallet's account changes and when the widget is removed. Dialogs keep their
-content when a phone is rotated, and controls show their state in high-contrast
-(forced colors) mode.
+the page reloads. When storage is full, accepted terms of use count for the
+page, and the widget asks again after a reload. Revealed confidential balances
+are forgotten when the wallet's account changes and when the widget is removed.
+Dialogs keep their content when a phone is rotated, and controls show their
+state in high-contrast (forced colors) mode.
 
 ## Development
 
