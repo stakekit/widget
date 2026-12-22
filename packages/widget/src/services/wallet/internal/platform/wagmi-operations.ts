@@ -1,24 +1,32 @@
 import {
   type Config,
-  type Connection,
   type Connector,
   ConnectorAlreadyConnectedError,
 } from "@wagmi/core";
 import {
   disconnect,
-  reconnect,
   sendTransaction,
   signMessage,
   signTypedData,
   switchChain,
 } from "@wagmi/core/actions";
-import { Context, Array as EArray, Effect, Layer, Schema } from "effect";
+import {
+  Context,
+  Duration,
+  Array as EArray,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schema,
+  type Scope,
+} from "effect";
 import type { Address, Hash, Hex } from "viem";
 
 import type {
   WalletConnectInput,
   WalletDisconnectInput,
-  WalletReconnectInput,
   WalletSignMessageInput,
   WalletSignTypedDataInput,
   WalletSwitchChainInput,
@@ -33,7 +41,6 @@ export class WagmiOperationsError extends Schema.TaggedError<
   operation: Schema.Literals([
     "connect",
     "disconnect",
-    "reconnect",
     "send-transaction",
     "sign-message",
     "sign-typed-data",
@@ -41,8 +48,27 @@ export class WagmiOperationsError extends Schema.TaggedError<
   ]),
 }) {}
 
+/** The wallet was not connected here before, or cannot connect by itself. */
+class WalletNotRestored extends Schema.TaggedError<
+  WalletNotRestored,
+  { readonly brand: unique symbol }
+>()("WalletNotRestored", {}) {}
+const notRestored = WalletNotRestored.make({});
+
+/** How long a start waits for the wallets to answer. */
+const restoreLimit = Duration.seconds(5);
+
+export type WalletRestore = Readonly<{
+  /** Whether a wallet connected in time. */
+  connected: boolean;
+  /** Whether one connected in the end: a late one, or none. */
+  settled: Effect.Effect<boolean>;
+}>;
+
 type ConnectionOwner = {
   pending: symbol | undefined;
+  /** The restore, until the user's own choice ends it. */
+  restoring: Fiber.Fiber<boolean> | undefined;
   readonly connectors: Map<Connector, () => void>;
 };
 
@@ -53,6 +79,7 @@ const connectionOwner = (config: Config) => {
   if (current) return current;
   const owner: ConnectionOwner = {
     pending: undefined,
+    restoring: undefined,
     connectors: new Map(),
   };
   connectionOwners.set(config, owner);
@@ -115,6 +142,28 @@ export const ownWagmiConnections = (config: Config) => {
   };
 };
 
+type HeldConnection = Readonly<{
+  accounts: readonly [Address, ...Address[]];
+  chainId: number;
+  connector: Connector;
+}>;
+
+/** Makes `connection` the current one. */
+const hold = (config: Config, connection: HeldConnection) =>
+  config.setState((state) => ({
+    ...state,
+    connections: new Map(state.connections).set(
+      connection.connector.uid,
+      connection
+    ),
+    current: connection.connector.uid,
+    status: "connected",
+  }));
+
+/** The user chose or disconnected a wallet: a late answer no longer counts. */
+const endRestore = ({ restoring }: ConnectionOwner) =>
+  restoring ? Fiber.interrupt(restoring) : Effect.void;
+
 export const wagmiOperations = {
   connect: Effect.fn("connect")(function* (
     config: Config,
@@ -131,6 +180,7 @@ export const wagmiOperations = {
       });
     }
 
+    yield* endRestore(owner);
     const attempt = Symbol();
     owner.pending = attempt;
     for (const connector of config.connectors) ownConnector(config, connector);
@@ -171,16 +221,11 @@ export const wagmiOperations = {
           operation: "connect",
         });
       }
-      config.setState((state) => ({
-        ...state,
-        connections: new Map(state.connections).set(input.connector.uid, {
-          accounts,
-          chainId: result.chainId,
-          connector: input.connector,
-        }),
-        current: input.connector.uid,
-        status: "connected",
-      }));
+      hold(config, {
+        accounts,
+        chainId: result.chainId,
+        connector: input.connector,
+      });
       return result;
     }).pipe(
       Effect.ensuring(
@@ -199,6 +244,7 @@ export const wagmiOperations = {
     config: Config,
     input?: WalletDisconnectInput
   ): Effect.fn.Return<void, WagmiOperationsError> {
+    yield* endRestore(connectionOwner(config));
     return yield* Effect.tryPromise({
       try: () => disconnect(config, input),
       catch: (cause) =>
@@ -212,22 +258,61 @@ export const wagmiOperations = {
       )
     );
   }),
-  reconnect: Effect.fn("reconnect")(function* (
-    config: Config,
-    input?: WalletReconnectInput
-  ): Effect.fn.Return<ReadonlyArray<Connection>, WagmiOperationsError> {
-    return yield* Effect.tryPromise({
-      try: () => reconnect(config, input),
-      catch: (cause) =>
-        WagmiOperationsError.make({ cause, operation: "reconnect" }),
-    }).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          for (const connector of config.connectors)
-            ownConnector(config, connector);
-        })
-      )
+  /**
+   * Restores a wallet without asking the user. Every wallet is asked at once
+   * and the first to connect is kept, so a silent one holds up nobody. After
+   * `restoreLimit` the start goes on: a wallet that answers later still
+   * connects, until `connect` or `disconnect` decides otherwise.
+   */
+  restore: Effect.fn("restore")(function* (
+    config: Config
+  ): Effect.fn.Return<WalletRestore, never, Scope.Scope> {
+    const owner = connectionOwner(config);
+    for (const connector of config.connectors) ownConnector(config, connector);
+    // wagmi hydrates the last page's connection, whose connector is gone.
+    config.setState((state) => ({
+      ...state,
+      connections: new Map(),
+      current: null,
+      status: "disconnected",
+    }));
+
+    // Connectors can share one extension or WalletConnect provider.
+    const claimed = new Set<unknown>();
+    const answer = <A>(ask: () => Promise<A>) =>
+      Effect.tryPromise({ try: ask, catch: () => notRestored });
+    const restoreFrom = Effect.fnUntraced(function* (connector: Connector) {
+      if (!(yield* answer(() => connector.isAuthorized())))
+        return yield* notRestored;
+      const provider = yield* answer(() => connector.getProvider());
+      if (!provider || claimed.has(provider)) return yield* notRestored;
+      claimed.add(provider);
+      const { accounts, chainId } = yield* answer(() =>
+        connector.connect({ isReconnecting: true })
+      );
+      return EArray.isReadonlyArrayNonEmpty(accounts)
+        ? { accounts, chainId, connector }
+        : yield* notRestored;
+    });
+
+    const restoring = yield* Effect.raceAll([
+      ...config.connectors.map(restoreFrom),
+      // A race without contenders never ends.
+      Effect.fail(notRestored),
+    ]).pipe(
+      Effect.map((connection) => {
+        hold(config, connection);
+        return true;
+      }),
+      Effect.orElseSucceed(() => false),
+      Effect.forkScoped({ startImmediately: true })
     );
+    owner.restoring = restoring;
+    const settled = Fiber.await(restoring).pipe(
+      Effect.map((exit) => Exit.isSuccess(exit) && exit.value)
+    );
+    const connected = yield* settled.pipe(Effect.timeoutOption(restoreLimit));
+    return { connected: Option.getOrElse(connected, () => false), settled };
   }),
   sendTransaction: Effect.fn("sendTransaction")(function* (
     config: Config,

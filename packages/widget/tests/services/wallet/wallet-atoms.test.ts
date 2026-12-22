@@ -54,11 +54,16 @@ const unusedWalletConnectPresentation = {
 
 type InitialConnectionOperations = Pick<
   WagmiOperationsService,
-  "connect" | "reconnect" | "switchChain"
+  "connect" | "restore" | "switchChain"
 >;
 
 const operationFailure = (cause: unknown) =>
-  new WagmiOperationsError({ cause, operation: "reconnect" });
+  new WagmiOperationsError({ cause, operation: "connect" });
+
+const restored = (connected: boolean) => ({
+  connected,
+  settled: Effect.succeed(connected),
+});
 
 const makeInitializer = (operations: InitialConnectionOperations) =>
   makeInitializeWallet.pipe(
@@ -225,7 +230,7 @@ describe("wallet Effect Atom boundaries", () => {
   );
 
   it.effect(
-    "runs reconnect, mobile fallback, and requested chain switching in order",
+    "runs restore, mobile fallback, and requested chain switching in order",
     () =>
       Effect.gen(function* () {
         const calls: string[] = [];
@@ -235,10 +240,10 @@ describe("wallet Effect Atom boundaries", () => {
           state: { chainId: 1 },
         } as unknown as ReturnType<typeof createConfig>;
         const operations: InitialConnectionOperations = {
-          reconnect: vi.fn(() =>
+          restore: vi.fn(() =>
             Effect.sync(() => {
-              calls.push("reconnect");
-              return [];
+              calls.push("restore");
+              return restored(false);
             })
           ),
           connect: vi.fn(() =>
@@ -264,15 +269,15 @@ describe("wallet Effect Atom boundaries", () => {
           wagmiConfig,
         });
 
-        expect(calls).toEqual(["reconnect", "connect", "switch"]);
-        expect(operations.reconnect).toHaveBeenCalledOnce();
+        expect(calls).toEqual(["restore", "connect", "switch"]);
+        expect(operations.restore).toHaveBeenCalledOnce();
         expect(operations.connect).toHaveBeenCalledOnce();
         expect(operations.switchChain).toHaveBeenCalledOnce();
       })
   );
 
   it.effect(
-    "continues after reconnect, fallback connect, and initial switch failures",
+    "continues after fallback connect and initial switch failures",
     () =>
       Effect.gen(function* () {
         const injectedConnector = { id: "injected" } as Connector;
@@ -283,7 +288,7 @@ describe("wallet Effect Atom boundaries", () => {
         const cause = new Error("initialization failed");
         const baseOperations: InitialConnectionOperations = {
           connect: vi.fn(() => Effect.succeed({ accounts: [], chainId: 1 })),
-          reconnect: vi.fn(() => Effect.succeed([{} as never])),
+          restore: vi.fn(() => Effect.succeed(restored(true))),
           switchChain: vi.fn(() => Effect.succeed({ id: 2 })),
         };
         const run = (
@@ -297,19 +302,16 @@ describe("wallet Effect Atom boundaries", () => {
             wagmiConfig,
           });
 
-        const reconnectFailure = vi.fn(() =>
-          Effect.fail(operationFailure(cause))
-        );
-        const reconnectConnect = vi.fn(() =>
+        const fallbackConnect = vi.fn(() =>
           Effect.succeed({ accounts: [], chainId: 1 })
         );
-        const reconnectSwitch = vi.fn(() => Effect.succeed({ id: 2 }));
+        const fallbackSwitch = vi.fn(() => Effect.succeed({ id: 2 }));
         yield* run(
           {
             ...baseOperations,
-            connect: reconnectConnect,
-            reconnect: reconnectFailure,
-            switchChain: reconnectSwitch,
+            connect: fallbackConnect,
+            restore: vi.fn(() => Effect.succeed(restored(false))),
+            switchChain: fallbackSwitch,
           },
           true
         );
@@ -320,7 +322,7 @@ describe("wallet Effect Atom boundaries", () => {
           {
             ...baseOperations,
             connect: fallbackConnectFailure,
-            reconnect: vi.fn(() => Effect.succeed([])),
+            restore: vi.fn(() => Effect.succeed(restored(false))),
           },
           true
         );
@@ -330,10 +332,9 @@ describe("wallet Effect Atom boundaries", () => {
           switchChain: switchFailure,
         });
 
-        expect(reconnectFailure).toHaveBeenCalledOnce();
-        expect(reconnectSwitch).toHaveBeenCalledOnce();
-        expect(reconnectConnect).toHaveBeenCalledOnce();
-        expect(reconnectConnect).toHaveBeenCalledWith(wagmiConfig, {
+        expect(fallbackSwitch).toHaveBeenCalledOnce();
+        expect(fallbackConnect).toHaveBeenCalledOnce();
+        expect(fallbackConnect).toHaveBeenCalledWith(wagmiConfig, {
           chainId: 2,
           connector: injectedConnector,
         });

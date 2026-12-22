@@ -1,6 +1,6 @@
 import { Data } from "effect";
 
-type WalletConnectionCommand = "connect" | "disconnect" | "reconnect";
+type WalletConnectionCommand = "connect" | "disconnect";
 type WalletSwitchCommand = "account" | "chain";
 type WalletSigningCommand = "message" | "transaction" | "typed-data";
 
