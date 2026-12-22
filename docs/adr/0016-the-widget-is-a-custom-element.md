@@ -2,9 +2,9 @@
 
 Hosts embed the Widget as `<yield-widget>`, a custom element the Widget
 defines itself (`YieldWidgetElement`) over Effect UI's `BrowserHost`, rendering
-into an open shadow root. The Widget neither depends on nor exports a host UI
-framework, so React, Angular, Vue and plain HTML hosts embed it the same way
-and no framework version of the Widget's can conflict with the host's.
+into an open shadow root. React, Angular, Vue and plain HTML hosts embed it
+the same way. The Widget neither bundles nor requires React at runtime.
+The opt-in `/react` entry supplies JSX declarations only.
 
 The element is the whole host contract:
 

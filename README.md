@@ -2,8 +2,8 @@
 
 `@stakekit/widget` embeds staking, yield positions and borrowing in your app.
 Use the `<yield-widget>` custom element in any framework or plain HTML. It
-renders into its own shadow root, with no React dependency or stylesheet to
-import.
+renders into its own shadow root. There's no stylesheet to import and no
+React runtime required.
 
 Replacing `SKApp` or `renderSKWidget`? See [Migrating from 0.0.x to 1.0](packages/widget/MIGRATION.md).
 
