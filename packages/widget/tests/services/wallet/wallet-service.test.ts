@@ -92,7 +92,10 @@ const observeConfig = (wagmiConfig: Config): WagmiCoreObservation => {
 };
 
 /** A controller for a connected EVM wallet on Ethereum or Optimism. */
-const makeEvmController = (actions: Record<string, unknown>) =>
+const makeEvmController = (
+  actions: Record<string, unknown>,
+  wagmiConfig: Config = makeDefaultConfig()
+) =>
   makeWalletTestController({
     actions,
     evmConfig: {
@@ -103,7 +106,7 @@ const makeEvmController = (actions: Record<string, unknown>) =>
       },
     },
     queryParamsInitChainId: undefined,
-    wagmiConfig: makeDefaultConfig(),
+    wagmiConfig,
   });
 
 const ownerAddress = "0x0000000000000000000000000000000000000001";
@@ -1363,10 +1366,12 @@ describe("WalletService acquisition", () => {
 const makeLogoutLayer = ({
   cleanup,
   close,
+  config = makeDefaultConfig(),
   disconnect,
 }: {
   readonly cleanup: Effect.Effect<void, WalletStorageCleanupError>;
   readonly close: Effect.Effect<void>;
+  readonly config?: Config;
   readonly disconnect: Effect.Effect<void>;
 }) =>
   makeWalletServiceLayer({
@@ -1374,14 +1379,30 @@ const makeLogoutLayer = ({
     storageCleanup: Layer.succeed(WalletStorageCleanup, {
       clearOwnedStorage: cleanup,
     }),
-    wagmi: servingWagmi(makeEvmController({ disconnect: () => disconnect }), {
-      current: Effect.succeed({
-        connection: connection(),
-        connectors: [connector],
-      }),
-      states: Stream.never,
-    }),
+    wagmi: servingWagmi(
+      makeEvmController({ disconnect: () => disconnect }, config),
+      {
+        current: Effect.succeed({
+          connection: connection(),
+          connectors: [connector],
+        }),
+        states: Stream.never,
+      }
+    ),
   });
+
+const showConnected = (config: Config, connected: Connector) =>
+  config.setState((state) => ({
+    ...state,
+    connections: new Map([
+      [
+        connected.uid,
+        { accounts: [ownerAddress], chainId: mainnet.id, connector: connected },
+      ],
+    ]),
+    current: connected.uid,
+    status: "connected",
+  }));
 
 const runLogout = (layer: ReturnType<typeof makeLogoutLayer>) =>
   Effect.scoped(
@@ -1447,6 +1468,37 @@ describe("WalletService logout", () => {
         expect(cleanup).toHaveBeenCalledOnce();
       }).pipe(Effect.scoped, Effect.provide(layer));
     })
+  );
+
+  it.effect.each([
+    {
+      newer: "connected",
+      connect: (config: Config) => showConnected(config, connector),
+    },
+    {
+      newer: "is connecting",
+      connect: (config: Config) =>
+        config.setState((state) => ({ ...state, status: "connecting" })),
+    },
+  ])(
+    "leaves storage and dialogs to a wallet that $newer meanwhile",
+    ({ connect }) =>
+      Effect.gen(function* () {
+        const config = makeDefaultConfig();
+        const cleanup = vi.fn();
+        const close = vi.fn();
+        yield* runLogout(
+          makeLogoutLayer({
+            cleanup: Effect.sync(cleanup),
+            close: Effect.sync(close),
+            config,
+            disconnect: Effect.sync(() => connect(config)),
+          })
+        );
+
+        expect(cleanup).not.toHaveBeenCalled();
+        expect(close).not.toHaveBeenCalled();
+      })
   );
 
   it.effect("shares concurrent calls and permits a later one", () =>

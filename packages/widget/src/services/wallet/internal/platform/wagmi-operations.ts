@@ -291,19 +291,23 @@ export const wagmiOperations = {
       current: null,
       status: "disconnected",
     }));
+    // Written before the wallets answer: by then another one can be connected.
+    yield* withStorage(config, (storage) =>
+      Promise.all([
+        ...ended.map((wallet) => storage.setItem(endedKey(wallet), true)),
+        ...(connector === undefined
+          ? [storage.removeItem("recentConnectorId")]
+          : []),
+      ])
+    );
     yield* Effect.forEach(
       ended,
       (wallet) =>
-        withStorage(config, (storage) =>
-          storage.setItem(endedKey(wallet), true)
-        ).pipe(
-          Effect.andThen(
-            Effect.tryPromise({
-              try: () => wallet.disconnect(),
-              catch: (cause) =>
-                WagmiOperationsError.make({ cause, operation: "disconnect" }),
-            })
-          ),
+        Effect.tryPromise({
+          try: () => wallet.disconnect(),
+          catch: (cause) =>
+            WagmiOperationsError.make({ cause, operation: "disconnect" }),
+        }).pipe(
           Effect.timeout(answerLimit),
           Effect.catch((cause) =>
             Effect.logWarning("The wallet was not told to disconnect").pipe(

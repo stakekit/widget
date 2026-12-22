@@ -321,16 +321,16 @@ that take no namespace share theirs with the page and keep them: AppKit
 (`@appkit/*`), TON Connect UI (`ton-connect-ui_*`) and Stellar Wallets Kit
 (`@StellarWalletsKit/*`).
 
-Logout never fails. The widget first lets go of its connection and marks the
-wallet disconnected, then tells the wallet, for five seconds at most: a
-wallet or relay that cannot be told is only logged. A non-EVM WalletConnect
-session that stays in the SDK then has no owner, so it is never restored.
-Next logout runs `WalletStorageCleanup`, to its end even when the disconnect
-unmounts the view that asked for it. It deletes the entries of each widget
-WalletConnect client that holds no session, and
-`sk-widget@1//wagmi.recentConnectorId`. The disconnect markers stay, so the
-wallet stays disconnected on the next page load; no other database or key is
-touched.
+Logout never fails. The widget first lets go of its connection, marks the
+wallet disconnected and removes `sk-widget@1//wagmi.recentConnectorId`, then
+tells the wallet, for five seconds at most: a wallet or relay that cannot be
+told is only logged. A non-EVM WalletConnect session that stays in the SDK
+then has no owner, so it is never restored. Next logout runs
+`WalletStorageCleanup`, to its end even when the disconnect unmounts the view
+that asked for it. It deletes the entries of each widget WalletConnect client
+that holds no session; no other database or key is touched. A wallet connected
+or connecting by then keeps its storage and dialogs: the next logout clears
+them.
 
 ## Tests
 

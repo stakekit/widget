@@ -415,8 +415,6 @@ describe("Disconnecting", () => {
   /** Whether a page load after `page`'s last one restores a wallet. */
   const reloadedStatus = (page: ReturnType<typeof makePage>) =>
     Effect.gen(function* () {
-      // Logout forgets the wallet used last.
-      page.entries.delete("wagmi.recentConnectorId");
       const reloaded = load(extensions(), page);
       yield* start(reloaded);
       return getConnection(reloaded).connector?.id;
@@ -479,9 +477,10 @@ describe("Disconnecting", () => {
 
   it.effect("ends the connection at once when the wallet never answers", () =>
     Effect.gen(function* () {
+      const page = makePage();
       const config = load(
         extensions(),
-        makePage(),
+        page,
         () => Promise.withResolvers<void>().promise
       );
       yield* start(config);
@@ -491,9 +490,16 @@ describe("Disconnecting", () => {
         .pipe(Effect.forkChild({ startImmediately: true }));
       yield* settle;
       expect(getConnection(config).status).toBe("disconnected");
+      expect(page.entries.has("wagmi.recentConnectorId")).toBe(false);
 
+      // The wallet chosen meanwhile stays the one used last.
+      yield* wagmiOperations.connect(config, {
+        connector: connector(config, "second"),
+      });
       yield* TestClock.adjust("5 seconds");
       yield* Fiber.join(disconnecting);
+      expect(getConnection(config).address).toBe(secondAddress);
+      expect(page.entries.get("wagmi.recentConnectorId")).toBe('"second"');
     }).pipe(Effect.scoped)
   );
 });
