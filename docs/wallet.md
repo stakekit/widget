@@ -168,6 +168,16 @@ or `Recovery`), not instructions to switch or add a Ledger account.
   confirmation after 400 ms. The header picker closes when the wallet
   reports the requested network. If switching fails, select the row again
   to retry.
+- **Unsupported network.** A wallet on a network the project doesn't enable
+  stays connected. The header keeps its account control and shows an
+  "Unsupported network" control that opens the network picker, with
+  Disconnect for a wallet the user can disconnect from the Widget. Earn's
+  main button, Manage and Activity offer the same way back:
+  `walletNetworkRecovery` decides between a switch, networks to choose in
+  the wallet, and no supported network. Settings that hide the header's
+  controls still hide them here, so Earn's button remains the way back.
+  Choosing the connected wallet again in the wallet picker counts as
+  connected, and opens the network picker if its network is unsupported.
 - **Borrow recovery.** Borrow narrows the choices to Borrow Networks and
   puts `initialChain` first if eligible. With one switchable network, the
   button requests it directly; with several, it opens a picker. Both use

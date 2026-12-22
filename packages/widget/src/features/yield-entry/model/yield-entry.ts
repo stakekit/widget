@@ -302,6 +302,7 @@ const getYieldEntryCta = ({
   ledgerAccountPlaceholder,
   preparationAvailable,
   readiness,
+  unsupportedNetwork,
 }: {
   readonly blocker: YieldEntryCtaBlocker | null;
   readonly connected: boolean;
@@ -311,6 +312,8 @@ const getYieldEntryCta = ({
   readonly ledgerAccountPlaceholder: boolean;
   readonly preparationAvailable: boolean;
   readonly readiness: YieldEntryReadiness;
+  /** The wallet is connected on a network the Widget does not support. */
+  readonly unsupportedNetwork: boolean;
 }): YieldEntryCta => {
   if (connected && readiness === "Empty") return { _tag: "Hidden" };
   if (connected && !ledgerAccountPlaceholder) {
@@ -325,7 +328,8 @@ const getYieldEntryCta = ({
       loading,
     };
   }
-  if (externalProviders) return { _tag: "Hidden" };
+  // The host connects its own wallet, but the user can still switch it.
+  if (externalProviders && !unsupportedNetwork) return { _tag: "Hidden" };
   const appLoading = readiness === "Loading";
   return {
     _tag: ledgerAccountPlaceholder ? "AddLedgerAccount" : "ConnectWallet",
@@ -746,6 +750,7 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
       connected && connection.isLedgerLiveAccountPlaceholder,
     preparationAvailable: request !== null && !validation.errors.tronResource,
     readiness,
+    unsupportedNetwork: connection.status === "unsupported",
   });
   const gasToken =
     !forceMax &&
