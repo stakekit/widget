@@ -4,6 +4,7 @@ import { Schema } from "effect";
 import { sumExact } from "../finance/exact.ts";
 import type {
   BorrowAccountSnapshot,
+  DebtBalance,
   SupplyBalance,
 } from "./borrow-account-snapshot.ts";
 import { IntegrationId, type MarketId, type TokenAddress } from "./ids.ts";
@@ -40,7 +41,22 @@ type BorrowAccountTotals = {
   readonly totalSuppliedUsd: BigNumber;
 };
 
+/**
+ * A balance in a market the API no longer lists. Without the market it has no
+ * position: it can be shown, not managed.
+ */
+export type ClosedMarketBalance = {
+  readonly _tag: "ClosedMarketBalance";
+  readonly integration: Integration;
+  readonly network: BorrowNetwork;
+} & (
+  | { readonly balance: DebtBalance; readonly side: "debt" }
+  | { readonly balance: SupplyBalance; readonly side: "supply" }
+);
+
 export type BorrowPositions = {
+  /** Balances no position in `items` holds. `totals` count them already. */
+  readonly closedMarketBalances: ReadonlyArray<ClosedMarketBalance>;
   readonly items: ReadonlyArray<MarketPosition>;
   readonly riskFor: (market: Market) => RiskPosition;
   readonly totals: BorrowAccountTotals;
@@ -131,9 +147,15 @@ export const deriveBorrowPositions = ({
     return risk;
   };
   const positionsByMarketId = new Map<MarketId, MarketPosition>();
+  const closedMarketBalances: ClosedMarketBalance[] = [];
 
   for (const { accountSnapshot, integration } of integrationAccountSnapshots) {
     const debtBalances = accountSnapshot.debtBalances;
+    const closedMarket = {
+      _tag: "ClosedMarketBalance",
+      integration,
+      network: accountSnapshot.network,
+    } as const;
     const supplyBalances = accountSnapshot.supplyBalances;
     // The API keys every Aave balance by its own reserve, and every enabled
     // collateral backs every debt in the pool, so pool collateral is matched
@@ -176,6 +198,11 @@ export const deriveBorrowPositions = ({
     for (const debtBalance of debtBalances) {
       const market = marketsById.get(debtBalance.marketId);
       if (!market) {
+        closedMarketBalances.push({
+          ...closedMarket,
+          balance: debtBalance,
+          side: "debt",
+        });
         continue;
       }
 
@@ -211,6 +238,11 @@ export const deriveBorrowPositions = ({
 
       const market = marketsById.get(supplyBalance.marketId);
       if (!market) {
+        closedMarketBalances.push({
+          ...closedMarket,
+          balance: supplyBalance,
+          side: "supply",
+        });
         continue;
       }
 
@@ -255,6 +287,7 @@ export const deriveBorrowPositions = ({
   }
 
   return {
+    closedMarketBalances,
     items: [...positionsByMarketId.values()],
     riskFor,
     totals: deriveBorrowAccountTotals(
@@ -264,6 +297,7 @@ export const deriveBorrowPositions = ({
 };
 
 export const emptyBorrowPositions: BorrowPositions = {
+  closedMarketBalances: [],
   items: [],
   riskFor: (market) =>
     market.type === "pool"

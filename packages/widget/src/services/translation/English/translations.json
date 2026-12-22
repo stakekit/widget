@@ -858,6 +858,7 @@
     "unchecked_body": "If you have a position there, it isn't shown.",
     "unchecked_more_one": "{{count}} more",
     "unchecked_more_other": "{{count}} more",
+    "market_closed": "This market is closed",
     "title": "My positions",
     "via_one": "via {{providerName}}",
     "via_other": "via {{providerName}} + {{count}} more",

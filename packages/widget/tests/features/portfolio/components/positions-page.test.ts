@@ -19,6 +19,7 @@ import type { HostInput } from "../../../../src/services/config/host-configurati
 import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
 import {
   makeBorrowAccountSnapshot,
+  makeBorrowDebtBalanceDto,
   makeBorrowIntegration,
   makeBorrowMarket,
 } from "../../../fixtures/borrow.ts";
@@ -190,6 +191,50 @@ describe("Dashboard Manage page", () => {
           .loaded("yields", yields)
           .expect(positionLink)
           .toExist();
+      })
+  );
+
+  it.effect(
+    "lists a balance in a closed market once, with nothing to open or repay",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(ManagePageNoDeps, {
+          apiKey: "key",
+          layout: "dashboard",
+          borrowEnabled: true,
+        });
+        s.loaded("positions", { items: [] })
+          .loaded("yields", { items: [], missingYieldIds: [] })
+          .loaded("positionMarkets", [])
+          .loaded("positionData", [
+            {
+              integration: makeBorrowIntegration(),
+              position: makeBorrowAccountSnapshot({
+                debtBalances: [
+                  makeBorrowDebtBalanceDto({
+                    balance: "820",
+                    balanceUsd: "820",
+                  }),
+                ],
+                totalBorrowedUsd: "820",
+              }),
+            },
+          ])
+          .expect(Locator.text("This market is closed"))
+          .toExist()
+          .expect(Locator.text("820 USDC"))
+          .toExist()
+          .expect(Locator.text("1 active"))
+          .toExist()
+          // The summary's debt is the account's, not added to by the row.
+          .expect(summary)
+          .toHaveText(/Debt\$820\.00/)
+          .expect(Locator.testId("positions-empty"))
+          .toBeAbsent()
+          .expect(HtmlLocator.role("link", { name: /USDC/ }))
+          .toBeAbsent()
+          .expect(HtmlLocator.role("button", { name: "Repay" }))
+          .toBeAbsent();
       })
   );
 

@@ -2,6 +2,7 @@ import { Route } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
+import type { ClosedMarketBalance } from "../../../domain/borrow/borrow-positions.ts";
 import type { MarketPosition } from "../../../domain/borrow/market-position.ts";
 import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
@@ -19,9 +20,10 @@ import {
   Text,
   TokenAvatar,
 } from "../../../ui/index.ts";
-import { tokenLogo } from "../../widget-instance/index.ts";
+import { networkLogo, tokenLogo } from "../../widget-instance/index.ts";
 import {
   borrowPositionRow,
+  closedMarketRow,
   type EarnPositionRow,
   positionToken,
 } from "../model/position-row.ts";
@@ -174,6 +176,28 @@ export const BorrowPositionListItem = <M>(
       figure: { text: row.borrowApy, from: "sm" },
       value: row.value,
       subvalue: row.subvalue,
+    })
+  );
+};
+
+/** A balance in a closed market: nothing to open, as nothing can manage it. */
+export const ClosedMarketListItem = <M>(
+  h: Html.H<M>,
+  { t, locale, configuration }: RowCopy,
+  closed: ClosedMarketBalance
+) => {
+  const row = closedMarketRow({ closed, t, locale });
+  return Box(h, { paddingBlock: 4 }).children(
+    ListRow(h, {
+      leading: TokenAvatar(h, {
+        name: row.title,
+        networkSrc: networkLogo(configuration, closed.network) ?? undefined,
+      }),
+      title: row.title,
+      subtitle: row.subtitle,
+      value: row.value,
+      subvalue: row.subvalue,
+      note: { text: row.note, tone: "warning" },
     })
   );
 };

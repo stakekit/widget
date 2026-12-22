@@ -95,6 +95,67 @@ describe("borrow position items", () => {
     });
   });
 
+  it("keeps each balance in a market the API no longer lists, outside the positions", () => {
+    const morpho = makeBorrowIntegration({
+      id: "morpho-blue-borrow",
+      name: "Morpho Blue Borrow",
+    });
+    const positions = deriveBorrowPositions({
+      integrationAccountSnapshots: [
+        {
+          accountSnapshot: makeBorrowAccountSnapshot({
+            debtBalances: [
+              makeBorrowDebtBalanceDto({
+                balance: "820",
+                balanceUsd: "820",
+                marketId: "delisted",
+              }),
+            ],
+            supplyBalances: [
+              makeBorrowSupplyBalanceDto({ marketId: "delisted" }),
+            ],
+            totalBorrowedUsd: "820",
+            totalSuppliedUsd: "1000",
+          }),
+          integration: morpho,
+        },
+      ],
+      markets: [makeBorrowMarket()],
+    });
+
+    expect(positions.items).toEqual([]);
+    expect(
+      positions.closedMarketBalances.map(({ balance, side }) => [
+        side,
+        balance.balance.toFixed(),
+        balance.tokenSymbol,
+      ])
+    ).toEqual([
+      ["debt", "820", "USDC"],
+      ["supply", "0.5", "WETH"],
+    ]);
+    expect(positions.totals).toEqual({
+      totalBorrowedUsd: new BigNumber(820),
+      totalSuppliedUsd: new BigNumber(1000),
+    });
+  });
+
+  it("shows a closed reserve's collateral once, with the pool debt it backs", () => {
+    // WETH's own market is gone, but it still backs the USDC debt.
+    const positions = deriveBorrowPositions({
+      integrationAccountSnapshots: [
+        {
+          integration: makeBorrowIntegration(),
+          accountSnapshot: aaveAccountSnapshot,
+        },
+      ],
+      markets: [makeBorrowMarket()],
+    });
+
+    expect(positions.items[0]?.balances.supply).toHaveLength(1);
+    expect(positions.closedMarketBalances).toEqual([]);
+  });
+
   it("builds semantic descriptors for borrow position pending actions", () => {
     const [position] = deriveItems({
       integrationAccountSnapshots: [
