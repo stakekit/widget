@@ -17,6 +17,7 @@ import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.t
 import {
   CompletePage,
   OpenLedgerLiveEarn,
+  RefreshPositions,
 } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
 import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
@@ -58,7 +59,8 @@ const completeOf = (ledgerLive: boolean) =>
         WalletKey,
         walletShare({ ...connectedWallet(), isLedgerLive: ledgerLive })
       )
-      .loaded("positions", walletPositions([]));
+      .loaded("positions", walletPositions([]))
+      .resolve(RefreshPositions, Component.noop);
     return s;
   });
 
@@ -122,12 +124,41 @@ describe("Complete", () => {
         .shared(WalletKey, walletShare(connectedWallet()));
     });
 
-    it.effect("leads to it once a read has it", () =>
+    it.effect("leads to it once a read after the transaction has it", () =>
       Effect.gen(function* () {
         const s = yield* settled;
         s.loaded("positions", walletPositions([position]))
+          // Cached: it may predate the transaction.
+          .expect(viewPosition)
+          .toBeAbsent()
+          .loaded("positions", walletPositions([position]), { waiting: true })
+          .expect(viewPosition)
+          .toBeAbsent()
+          .loaded("positions", walletPositions([position]))
+          .resolve(RefreshPositions, Component.noop)
           .expect(viewPosition)
           .toExist();
+      })
+    );
+
+    it.effect("keeps it while later reads run, fail or can't check it", () =>
+      Effect.gen(function* () {
+        const s = yield* settled;
+        s.loaded("positions", walletPositions([position]))
+          .resolve(RefreshPositions, Component.noop)
+          .loaded("positions", walletPositions([position]), { waiting: true })
+          .expect(viewPosition)
+          .toExist()
+          .loadFailed("positions", unreachable("yield-positions"))
+          .expect(viewPosition)
+          .toExist()
+          .loaded("positions", walletPositions([], { kept: [position] }))
+          .expect(viewPosition)
+          .toExist()
+          // A later read replaces it.
+          .loaded("positions", walletPositions([]))
+          .expect(viewPosition)
+          .toBeAbsent();
       })
     );
 
@@ -136,14 +167,18 @@ describe("Complete", () => {
       () =>
         Effect.gen(function* () {
           const s = yield* settled;
-          s.loaded("positions", walletPositions([], { kept: [position] }))
+          s.loaded("positions", walletPositions([position]))
+            .loadFailed("positions", unreachable("yield-positions"))
+            .resolve(RefreshPositions, Component.noop)
             .expect(viewPosition)
             .toBeAbsent()
-            // Nor one a failed refresh left behind.
-            .loaded("positions", walletPositions([position]))
-            .loadFailed("positions", unreachable("yield-positions"))
+            .loaded("positions", walletPositions([], { kept: [position] }))
             .expect(viewPosition)
-            .toBeAbsent();
+            .toBeAbsent()
+            // The next read that has it settles it.
+            .loaded("positions", walletPositions([position]))
+            .expect(viewPosition)
+            .toExist();
         })
     );
   });

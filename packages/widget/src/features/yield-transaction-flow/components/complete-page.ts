@@ -1,15 +1,20 @@
 import { DateTime, Effect, Schedule, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Subscription, UiSchema } from "effect/ui";
+import { Command, Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { EarnPosition } from "../../../domain/earn/balance.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   BalanceDataKey,
   getPositionData,
   toPositionsData,
 } from "../../../domain/portfolio/positions.ts";
 import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
-import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
+import {
+  WalletScopeOwnerArgs,
+  walletScopeOwnerArgs,
+} from "../../../queries/conventions.ts";
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
 /**
@@ -47,7 +52,32 @@ export class OpenLedgerLiveEarn extends Command.Service<OpenLedgerLiveEarn>()(
   );
 }
 
+/**
+ * Reads the owner's positions afresh: cached ones may predate the
+ * transaction, and the workflow's own invalidation can land after Complete
+ * shows. A failed read settles on a later refresh.
+ */
+export class RefreshPositions extends Command.Service<RefreshPositions>()(
+  "@stakekit/widget/features/yield-transaction-flow/RefreshPositions",
+  { args: WalletScopeOwnerArgs }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      // The Widget Instance's query cache and the positions' fetcher.
+      const context = yield* Effect.context<Query.Cache | YieldPositions>();
+      return (owner) =>
+        YieldPositions.invalidate(owner).pipe(
+          Effect.andThen(YieldPositions.get(owner)),
+          Effect.ignore,
+          Effect.provide(context)
+        );
+    })
+  );
+}
+
 const CompleteMessage = UiSchema.TaggedEnum({
+  Refreshed: {},
+  ChangedPositions: {},
   Ticked: { now: Schema.DateTimeUtc },
   PressedDone: {},
   ApproachedPage: PageIntent,
@@ -66,6 +96,21 @@ const CompleteEvents = UiSchema.TaggedEnum({
 /** How often the presentation clock ticks: a batch or an unlock comes closer. */
 const clockInterval = "1 minute";
 
+/**
+ * The Yield's position in a read that settled and checked it, null when the
+ * wallet holds none; undefined while a read runs, after one failed, and for
+ * an Unchecked Yield.
+ */
+const settledPosition = (
+  positions: Query.Result<typeof YieldPositions>,
+  yieldId: YieldId
+): EarnPosition | null | undefined =>
+  AsyncResult.isSuccess(positions) &&
+  !positions.waiting &&
+  !positions.value.uncheckedYieldIds.includes(yieldId)
+    ? (positions.value.items.find((item) => item.yieldId === yieldId) ?? null)
+    : undefined;
+
 export const CompletePage = Html.component({
   name: "YieldCompletePage",
   props: Schema.Struct({
@@ -78,7 +123,13 @@ export const CompletePage = Html.component({
     position: Schema.NullOr(BalanceDataKey),
     owner: WalletScopeKeySchema,
   }),
-  model: Schema.Struct({ now: Schema.NullOr(Schema.DateTimeUtc) }),
+  model: Schema.Struct({
+    now: Schema.NullOr(Schema.DateTimeUtc),
+    /** The positions were read after the transaction, or that read failed. */
+    refreshed: Schema.Boolean,
+    /** The position last read since, which only a settled read replaces. */
+    position: Schema.NullOr(Schema.toType(EarnPosition)),
+  }),
   message: CompleteMessage,
   events: CompleteEvents,
   reads: {
@@ -87,16 +138,33 @@ export const CompletePage = Html.component({
     pageIntents: { provider: PageIntentKey, optional: true },
   },
   queries: {
-    // The workflow refreshes positions as it completes, so the balance
-    // shows up here once the portfolio holds it.
     positions: {
       query: YieldPositions,
       args: ({ props }) => walletScopeOwnerArgs(props.owner),
+      onChange: () => CompleteMessage.ChangedPositions(),
     },
   },
 }).make({
-  init: () => ({ now: null }),
+  init: ($) =>
+    $.set({ now: null, refreshed: false, position: null }).run(
+      RefreshPositions.make(walletScopeOwnerArgs($.props.owner)).pipe(
+        Command.map(() => CompleteMessage.Refreshed())
+      )
+    ),
   update: {
+    Refreshed: ($) =>
+      $.evolve({
+        refreshed: true,
+        position:
+          settledPosition($.queries.positions, $.props.subject.yieldDto.id) ??
+          null,
+      }),
+    ChangedPositions: ($) => {
+      const position = $.model.refreshed
+        ? settledPosition($.queries.positions, $.props.subject.yieldDto.id)
+        : undefined;
+      return position === undefined ? $.model : $.evolve({ position });
+    },
     Ticked: ($, { now }) => $.evolve({ now }),
     PressedDone: ($) =>
       // Ledger Live desktop leaves for its Earn dashboard; elsewhere the
@@ -123,15 +191,13 @@ export const CompletePage = Html.component({
     const { configuration, translator } = instance;
     const { t } = translator;
     const { flow, subject } = h.props;
-    // Only a position read now is the transaction's result: not one an
-    // Unchecked Yield keeps, nor one a failed refresh left.
-    const { positions } = h.queries;
-    const positionData = AsyncResult.isSuccess(positions)
-      ? getPositionData(
-          toPositionsData(positions.value.items),
-          subject.yieldDto.id
-        )
-      : null;
+    const positionData =
+      model.position === null
+        ? null
+        : getPositionData(
+            toPositionsData([model.position]),
+            subject.yieldDto.id
+          );
     const balanceId =
       positionData === null
         ? null
