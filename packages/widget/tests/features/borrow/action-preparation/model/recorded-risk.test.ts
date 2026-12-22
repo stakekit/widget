@@ -776,6 +776,53 @@ describe("an isolated position under 1% LTV", () => {
   );
 });
 
+describe("isolated headroom priced at more places than the market shows", () => {
+  // Lista prices headroom at $0.996, and the market's loan price at $1.00.
+  const holding = (
+    collateralUsd: number,
+    liquidity: string,
+    headroom: string
+  ) => {
+    const market = isolatedMarket({
+      availableLiquidity: liquidity,
+      availableLiquidityRaw: new BigNumber(liquidity).shiftedBy(6).toFixed(),
+    });
+    const positions = isolatedAccount(market, {
+      availableToBorrowUsd: headroom,
+      collateralUsd,
+      currentLtv: "0",
+      debt: "0",
+      healthFactor: null,
+    });
+    return (amount: string) => borrow(positions, market, amount);
+  };
+
+  it("estimates when the market's 20,000 of liquidity may cap it", () => {
+    const result = holding(30_000, "20000", "19920.00")("19980");
+
+    expect(riskOf(result)).toEqual({
+      healthFactor: "1.2913",
+      ltv: "0.666",
+      verdict: allow,
+    });
+    expect(result._tag === "Ready" && result.review.summary).toMatchObject({
+      riskIsEstimate: true,
+    });
+  });
+
+  it.each([
+    // $10,000 of headroom is 10,040 tokens at $0.996.
+    ["10030", warn],
+    ["10100", blockHealthFactor],
+  ])(
+    "gives a borrow of %s the rounding of a loan price at one dollar",
+    (amount, verdict) => {
+      const propose = holding(11_628, "5000000", "10000.00");
+      expect(riskOf(propose(amount)).verdict).toEqual(verdict);
+    }
+  );
+});
+
 describe("a first borrow on an isolated market", () => {
   const market = isolatedMarket();
   const nothing = deriveBorrowPositions({
