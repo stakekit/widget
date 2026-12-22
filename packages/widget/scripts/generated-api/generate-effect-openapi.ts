@@ -157,8 +157,16 @@ const specs: SpecConfig[] = [
     // NestJS URI versioning appends `_v1` to Swagger operationIds
     // (e.g. `YieldsController_getYields_v1`). Strip the suffix so openapigen
     // generates stable client method and DTO names without `V1` suffixes.
+    //
+    // A spec from a backend branch can predate the WRAP and UNWRAP action
+    // types; add them to every action type enum that ends without them.
     prepareSpec: (contents) =>
-      contents.replace(/operationId:\s*(.+?)_v\d+\b/g, "operationId: $1"),
+      contents
+        .replace(/operationId:\s*(.+?)_v\d+\b/g, "operationId: $1")
+        .replace(
+          /^([ \t]*- )MERGE\n\1CANCEL_PENDING\n(?!\1WRAP\n)/gm,
+          "$&$1WRAP\n$1UNWRAP\n"
+        ),
     prune: {
       operations: [
         "ActionsController_enterYield",

@@ -8,11 +8,8 @@ import { Effect, Stream } from "effect";
 import { type Query, Subscription } from "effect/ui";
 
 import type { WalletScopeKey } from "../domain/wallet/wallet-scope.ts";
-import { feedStatuses } from "../features/activity/index.ts";
-import {
-  ActivityHistory,
-  activityHistoryArgs,
-} from "../queries/activity-history/activity-history.ts";
+import { feedArgs } from "../features/activity/index.ts";
+import { ActivityHistory } from "../queries/activity-history/activity-history.ts";
 import { walletScopeOwnerArgs } from "../queries/conventions.ts";
 import { YieldPositions } from "../queries/yield-positions/yield-positions.ts";
 import { borrowRoutes, yieldRoutes } from "../services/navigation/routes.ts";
@@ -73,34 +70,30 @@ export const shouldWarmTabs = ({
 
 /**
  * Prefetches the Wallet Scope's Manage positions and its Activity "All"
- * feed (Borrow actions too when Borrow is on). Filter chips wait until
- * Activity opens.
+ * feed, as Activity reads it. Filter chips wait until Activity opens.
  */
 export const warmTabs = ({
   borrowEnabled,
   scope,
+  tracksExternalRequests,
 }: {
   readonly borrowEnabled: boolean;
   readonly scope: WalletScopeKey;
+  readonly tracksExternalRequests: boolean;
 }): Effect.Effect<
   void,
   never,
   ActivityHistory | YieldPositions | Query.Cache
-> =>
-  Effect.all(
+> => {
+  const feed = feedArgs(scope, "all", borrowEnabled, tracksExternalRequests);
+  return Effect.all(
     [
       YieldPositions.prefetch(walletScopeOwnerArgs(scope)),
-      ActivityHistory.prefetch(
-        activityHistoryArgs({
-          includeBorrow: borrowEnabled,
-          includeYield: true,
-          scope,
-          statuses: feedStatuses,
-        })
-      ),
+      feed === undefined ? Effect.void : ActivityHistory.prefetch(feed),
     ],
     { discard: true }
   );
+};
 
 /**
  * The Layout shell's tab warming: runs `warmTabs` once per Wallet Scope while
@@ -110,10 +103,12 @@ export const warmTabs = ({
 export const tabWarming = ({
   borrowEnabled,
   scope,
+  tracksExternalRequests,
   ...gate
 }: Readonly<{
   borrowEnabled: boolean;
   scope: WalletScopeKey | undefined;
+  tracksExternalRequests: boolean;
   borrowMarketsReady: boolean;
   earnTokensReady: boolean;
   landing: TabPrefetchLanding;
@@ -122,11 +117,11 @@ export const tabWarming = ({
     ? [
         Subscription.make(
           "warm-tabs",
-          [scope.network, scope.address, borrowEnabled],
+          [scope.network, scope.address, borrowEnabled, tracksExternalRequests],
           () =>
-            Stream.fromEffect(warmTabs({ borrowEnabled, scope })).pipe(
-              Stream.drain
-            )
+            Stream.fromEffect(
+              warmTabs({ borrowEnabled, scope, tracksExternalRequests })
+            ).pipe(Stream.drain)
         ),
       ]
     : [];

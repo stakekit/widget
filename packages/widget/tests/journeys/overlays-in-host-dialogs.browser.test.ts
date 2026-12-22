@@ -83,7 +83,7 @@ describe.each(hostDialogLibraries)(
       }
 
       await userEvent.click(
-        app.getByRole("heading", {
+        modal.getByRole("heading", {
           level: 2,
           name: geoBlockTitle,
         })
@@ -147,7 +147,7 @@ describe("Widget popups", () => {
     });
     await expect.element(modal).toBeVisible();
     await expect
-      .element(app.getByText("This feature is not available in Austria."))
+      .element(modal.getByText("This feature is not available in Austria."))
       .toBeInTheDocument();
     const root = modal.element().closest("[data-sk-root]");
     expect(root).not.toBeNull();

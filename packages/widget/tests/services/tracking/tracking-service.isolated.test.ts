@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import { vi } from "vitest";
 
 import { HostEvents } from "../../../src/services/host-events/host-events.ts";
@@ -12,13 +12,20 @@ const variantTracking = vi.hoisted(() => ({
   trackPageView: vi.fn(),
 }));
 
-vi.mock("../../../src/services/tracking/tracking-variants.ts", () => ({
+const variantModule = {
   initMixpanel: variantTracking.initMixpanel,
   tracking: {
     trackEvent: variantTracking.trackEvent,
     trackPageView: variantTracking.trackPageView,
   },
-}));
+};
+
+/** Registers a load of the Mixpanel chunk for the next import of it. */
+const mockVariantLoad = (load: () => Promise<typeof variantModule>) =>
+  vi.doMock("../../../src/services/tracking/tracking-variants.ts", load);
+
+const eventually = (assertion: () => void) =>
+  Effect.promise(() => vi.waitFor(assertion));
 
 const transaction = (txId: string) => ({
   network: "ethereum" as const,
@@ -29,6 +36,7 @@ const transaction = (txId: string) => ({
 describe("tracking service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockVariantLoad(() => Promise.resolve(variantModule));
   });
 
   it.effect(
@@ -102,6 +110,9 @@ describe("tracking service", () => {
             properties: transaction("second"),
           }),
           tracking.trackPageView({ page: "Positions", properties: {} }),
+          eventually(() =>
+            expect(variantTracking.trackPageView).toHaveBeenCalled()
+          ),
         ])
       ).pipe(Effect.provide(layer));
 
@@ -119,6 +130,90 @@ describe("tracking service", () => {
       expect(variantTracking.trackPageView).toHaveBeenCalledWith(
         "Positions",
         {}
+      );
+    })
+  );
+
+  it.effect(
+    "reports a page view the user left before the Mixpanel chunk loaded",
+    () =>
+      Effect.gen(function* () {
+        const chunk = Promise.withResolvers<typeof variantModule>();
+        mockVariantLoad(() => chunk.promise);
+        const element = new EventTarget();
+        const pages: Array<unknown> = [];
+        element.addEventListener("yield-page-view", (event) => {
+          if (event instanceof CustomEvent) pages.push(event.detail);
+        });
+        const layer = TrackingService.layer.pipe(
+          Layer.provide([
+            widgetConfigLayer({ apiKey: "test-api-key", variant: "zerion" }),
+            HostEvents.layer(element),
+          ])
+        );
+
+        yield* TrackingService.use((tracking) =>
+          Effect.gen(function* () {
+            const page = yield* tracking
+              .trackPageView({ page: "Positions", properties: {} })
+              .pipe(Effect.forkChild({ startImmediately: true }));
+            // The page unmounts, which ends what it runs.
+            yield* Fiber.interrupt(page);
+            expect(pages).toEqual([{ page: "Positions", properties: {} }]);
+            expect(variantTracking.trackPageView).not.toHaveBeenCalled();
+
+            chunk.resolve(variantModule);
+            yield* eventually(() =>
+              expect(variantTracking.trackPageView).toHaveBeenCalledWith(
+                "Positions",
+                {}
+              )
+            );
+          })
+        ).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect("loads the Mixpanel chunk again after a failed load", () =>
+    Effect.gen(function* () {
+      const load = vi
+        .fn<() => Promise<typeof variantModule>>()
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValue(variantModule);
+      mockVariantLoad(load);
+      const layer = TrackingService.layer.pipe(
+        Layer.provide([
+          widgetConfigLayer({ apiKey: "test-api-key", variant: "zerion" }),
+          HostEvents.layer(new EventTarget()),
+        ])
+      );
+
+      yield* TrackingService.use((tracking) =>
+        Effect.gen(function* () {
+          yield* tracking.trackEvent({
+            event: "Transaction signed",
+            properties: transaction("first"),
+          });
+          yield* eventually(() => expect(load).toHaveBeenCalledTimes(1));
+          // Later events, however many it takes for the failure to settle.
+          yield* tracking
+            .trackEvent({
+              event: "Transaction submitted",
+              properties: transaction("second"),
+            })
+            .pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.repeat({
+                until: () => variantTracking.trackEvent.mock.calls.length > 0,
+              })
+            );
+        })
+      ).pipe(Effect.provide(layer));
+
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(variantTracking.trackEvent).toHaveBeenCalledWith(
+        "Transaction submitted",
+        transaction("second")
       );
     })
   );

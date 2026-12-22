@@ -3,6 +3,7 @@ import { Effect, Layer, Schema } from "effect";
 
 import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../src/domain/wallet/wallet-scope.ts";
+import { feedArgs } from "../../src/features/activity/index.ts";
 import {
   shouldWarmTabs,
   tabPrefetchLanding,
@@ -103,11 +104,24 @@ describe("shouldWarmTabs", () => {
 });
 
 describe("warmTabs", () => {
-  it.effect("warms the Manage positions and the Activity All feed", () => {
-    const getPositions = vi.fn<GetPositions>(() =>
+  /** The tabs' queries over `sources`. */
+  const tabQueries = (
+    sources: Parameters<typeof yieldResourceSourceLayer>[0]
+  ) =>
+    queryTestLayer(
+      Layer.mergeAll(ActivityHistory.layer, YieldPositions.layer).pipe(
+        Layer.provide([
+          yieldResourceSourceLayer(sources),
+          borrowResourceSourceLayer({}),
+        ])
+      )
+    );
+  const emptyPositions = () =>
+    vi.fn<GetPositions>(() =>
       Effect.succeed({ items: [], uncheckedYieldIds: [] })
     );
-    const listActivity = vi.fn<ListActivity>((request) =>
+  const emptyActivity = () =>
+    vi.fn<ListActivity>((request) =>
       Effect.succeed({
         items: [],
         limit: request.limit ?? 50,
@@ -115,25 +129,46 @@ describe("warmTabs", () => {
         total: 0,
       })
     );
+
+  it.effect(
+    "warms the feed Activity reads for a host that tracks requests",
+    () => {
+      const listActivity = emptyActivity();
+      return Effect.gen(function* () {
+        yield* warmTabs({
+          borrowEnabled: false,
+          scope,
+          tracksExternalRequests: true,
+        });
+        yield* flush;
+        const warmed = listActivity.mock.calls.length;
+        expect(warmed).toBeGreaterThan(0);
+
+        yield* ActivityHistory.get(feedArgs(scope, "all", false, true)!);
+        expect(listActivity).toHaveBeenCalledTimes(warmed);
+      }).pipe(
+        Effect.provide(
+          tabQueries({ getPositions: emptyPositions(), listActivity })
+        )
+      );
+    }
+  );
+
+  it.effect("warms the Manage positions and the Activity All feed", () => {
+    const getPositions = emptyPositions();
+    const listActivity = emptyActivity();
     return Effect.gen(function* () {
-      yield* warmTabs({ borrowEnabled: false, scope });
+      yield* warmTabs({
+        borrowEnabled: false,
+        scope,
+        tracksExternalRequests: false,
+      });
       yield* flush;
 
       expect(getPositions).toHaveBeenCalledOnce();
       expect(listActivity).toHaveBeenCalledOnce();
       expect(listActivity.mock.calls[0]?.[0]).toMatchObject({ limit: 50 });
       expect(listActivity.mock.calls[0]?.[0]).not.toHaveProperty("yieldTypes");
-    }).pipe(
-      Effect.provide(
-        queryTestLayer(
-          Layer.mergeAll(ActivityHistory.layer, YieldPositions.layer).pipe(
-            Layer.provide([
-              yieldResourceSourceLayer({ getPositions, listActivity }),
-              borrowResourceSourceLayer({}),
-            ])
-          )
-        )
-      )
-    );
+    }).pipe(Effect.provide(tabQueries({ getPositions, listActivity })));
   });
 });

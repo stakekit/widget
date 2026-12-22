@@ -23,7 +23,6 @@ import {
   yieldApiYieldFixture,
 } from "../../fixtures/index.ts";
 import {
-  advance,
   flush,
   queryTestLayer,
   unreachable,
@@ -301,7 +300,7 @@ describe("YieldDirectory", () => {
   });
 
   it.effect(
-    "asks again with backoff, then fails with the request's error and retries the exact directory",
+    "fails with the request's error and retries the exact directory",
     () => {
       let offline = true;
       const requestError = unreachable("yield-directory");
@@ -315,10 +314,7 @@ describe("YieldDirectory", () => {
         });
         const directory = yield* watch(YieldDirectory.changes(args));
 
-        // An unreachable API is asked again 1 s and then 2 s later.
-        expect(AsyncResult.isInitial(directory.latest())).toBe(true);
-        yield* advance("3 seconds");
-        expect(listYields).toHaveBeenCalledTimes(3);
+        expect(listYields).toHaveBeenCalledTimes(1);
         expect(Option.getOrThrow(AsyncResult.error(directory.latest()))).toBe(
           requestError
         );
@@ -331,7 +327,7 @@ describe("YieldDirectory", () => {
           items: [],
           missingYieldIds: ["yield-retry"],
         });
-        expect(listYields).toHaveBeenCalledTimes(4);
+        expect(listYields).toHaveBeenCalledTimes(2);
       }).pipe(provideDirectory({ listYields }));
     }
   );

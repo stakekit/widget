@@ -53,12 +53,13 @@ export interface YieldWidgetElement
   set config(value: YieldWidgetConfiguration);
   /**
    * Patches only the supplied live fields, in the same batch as property
-   * writes. A patch that is invalid by itself leaves nothing behind.
+   * writes. A patch that is invalid by itself is reported and leaves nothing
+   * behind; the batch's other writes apply.
    */
   update(patch: YieldWidgetUpdate): void;
   /** Switches the connected wallet to `chainId`, one of `yield-chain-state`'s `chainIds`. */
   switchChain(chainId: number): void;
-  /** Opens the widget's help dialog. */
+  /** Opens the widget's help dialog, also over its maintenance and unavailable notices. */
   openHelp(type: YieldWidgetHelpType): void;
   addEventListener<K extends keyof YieldWidgetEventMap>(
     type: K,

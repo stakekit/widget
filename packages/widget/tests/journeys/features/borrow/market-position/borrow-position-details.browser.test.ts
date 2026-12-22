@@ -953,7 +953,7 @@ describe("Borrow position details", () => {
       .not.toBeInTheDocument();
 
     await expect
-      .element(app.getByText("Withdrawal complete"))
+      .element(app.getByRole("heading", { name: "Withdrawal complete" }))
       .toBeInTheDocument();
     await expect
       .element(app.getByText("No open position in this market."))

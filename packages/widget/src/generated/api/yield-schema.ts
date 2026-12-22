@@ -2456,7 +2456,9 @@ export type PendingActionDto = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly passthrough: string;
   readonly arguments?: {
     readonly fields: ReadonlyArray<ArgumentFieldDto>;
@@ -2492,6 +2494,8 @@ export const PendingActionDto = Schema.Struct({
     "DELEGATE",
     "MERGE",
     "CANCEL_PENDING",
+    "WRAP",
+    "UNWRAP",
   ]),
   passthrough: Schema.String,
   arguments: Schema.optionalKey(
@@ -3642,7 +3646,9 @@ export type CreateManageActionDto = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly passthrough: string;
 };
 export const CreateManageActionDto = Schema.Struct({
@@ -3677,6 +3683,8 @@ export const CreateManageActionDto = Schema.Struct({
     "DELEGATE",
     "MERGE",
     "CANCEL_PENDING",
+    "WRAP",
+    "UNWRAP",
   ]),
   passthrough: Schema.String,
 }).annotate({ identifier: "CreateManageActionDto" });
@@ -3881,7 +3889,9 @@ export type ActionDto = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly yieldId: string;
   readonly address: string;
   readonly amount: string | null;
@@ -4191,6 +4201,8 @@ export const ActionDto = Schema.Struct({
     "DELEGATE",
     "MERGE",
     "CANCEL_PENDING",
+    "WRAP",
+    "UNWRAP",
   ]),
   yieldId: Schema.String,
   address: Schema.String,
@@ -6548,7 +6560,9 @@ export type ActionsControllerGetActionsParams = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly yieldId?: string;
   readonly yieldTypes?: ReadonlyArray<
     | "staking"
@@ -6748,6 +6762,8 @@ export const ActionsControllerGetActionsParams = Schema.Struct({
       "DELEGATE",
       "MERGE",
       "CANCEL_PENDING",
+      "WRAP",
+      "UNWRAP",
     ])
   ),
   yieldId: Schema.optionalKey(Schema.String),

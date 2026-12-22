@@ -334,6 +334,7 @@
       "canceled": "Annulée",
       "collateral_fee": "Frais de garantie",
       "completed": "Terminée",
+      "continuation_wallet_unsupported": "Cette action ne peut pas encore continuer dans {{wallet}}. Vous pouvez gérer cette position avec le même compte dans une autre application de portefeuille.",
       "continuation_expired_title": "Étape suivante expirée",
       "continuation_expired": "La transaction suivante a expiré avant d'être signée. Commencez une nouvelle vérification depuis Earn pour continuer.",
       "start_again": "Aller à Earn",
@@ -415,6 +416,8 @@
       "instant_withdrawal_finalized": "Retrait instantané de {{token}} finalisé",
       "instant_withdrawal_finalized_without_token": "Retrait instantané finalisé",
       "rewards": "Récompenses",
+      "other": "Autre action sur {{token}}",
+      "other_without_token": "Autre action",
       "generic": "{{action}} {{token}}",
       "generic_without_token": "{{action}}",
       "borrow": {
@@ -613,10 +616,12 @@
         "below_minimum_title": "Pas encore de récompenses de campagne",
         "below_minimum": "Déposez encore {{shortfall}} pour commencer à gagner. Les récompenses de campagne demandent au moins {{minimum}} dans cette position.",
         "below_minimum_unknown": "Cette position détient moins que le minimum de la campagne : elle ne rapporte pas encore de récompenses de campagne.",
+        "deposit_pending": "Cette position détient maintenant assez. Votre dernier dépôt comptera dès la prochaine mise à jour de la campagne : vous n'avez rien de plus à déposer.",
+        "nothing_held": "Cette position ne détient rien que la campagne puisse récompenser pour le moment. Tout dépôt commence à rapporter des récompenses de campagne.",
         "not_eligible_title": "Non éligible aux récompenses de campagne",
         "not_eligible": "Ce portefeuille ne gagne pas de récompenses de campagne. Si vous pensez qu'il s'agit d'une erreur, contactez le support.",
         "not_eligible_earn": "Ce portefeuille ne peut pas gagner de récompenses de campagne. Votre dépôt rapportera tout de même le rendement propre de ce placement.",
-        "unavailable": "Les récompenses de campagne ne peuvent pas être chargées pour le moment. Vos récompenses sont en sécurité et continuent de s'accumuler.",
+        "unavailable": "Les récompenses de campagne ne peuvent pas être chargées pour le moment. Vos récompenses sont en sécurité.",
         "retry": "Réessayer"
       },
       "compound_payouts": "Les versements sont ajoutés à votre position en {{symbol}}. {{amount}} de votre solde provient des récompenses de campagne.",
@@ -659,8 +664,14 @@
       "insufficient_token": "{{symbol}} insuffisant",
       "select_provider": "Sélectionnez un fournisseur",
       "select_validator": "Sélectionnez un validateur",
+      "too_many_validators": "Trop de validateurs",
       "verify_identity": "Vérifiez d'abord votre identité",
+      "wallet_unsupported": "Pas encore disponible dans ce portefeuille",
       "yield_closed": "Fermé aux dépôts"
+    },
+    "wallet_unsupported": {
+      "top_up": "L'ajout à un staking existant n'est pas encore disponible dans {{wallet}}. Vous pouvez le faire avec le même compte dans une autre application de portefeuille.",
+      "yield": "Ce rendement n'est pas encore disponible dans {{wallet}}. Vous pouvez l'utiliser avec le même compte dans une autre application de portefeuille."
     },
     "network_fee": {
       "estimate": "Frais de réseau ≈ {{fee}}",
@@ -760,8 +771,7 @@
       "batch": "Retraits : {{timing}}."
     },
     "native_staking": {
-      "earn_after_warmup_one": "Vous commencerez à être récompensé {{count}} jour après avoir fourni vos actifs.",
-      "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir fourni vos actifs.",
+      "earn_after_warmup": "Vous commencerez à être récompensé {{duration}} après avoir fourni vos actifs.",
       "earn_rewards_auto": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et cumulées à votre position automatiquement.",
       "earn_rewards_manual": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et doivent être réclamées manuellement. Vos gains se cumulent si vous les réclamez et restakez rapidement."
     },
@@ -776,8 +786,7 @@
       "earn_after_batch": "Vous commencerez à être récompensé une fois votre dépôt réglé par le batcher lors du prochain lot.",
       "earn_after_batch_imminent": "Vous commencerez à être récompensé une fois votre dépôt réglé par le batcher lors du prochain lot, attendu d'un instant à l'autre.",
       "earn_after_batch_timed": "Vous commencerez à être récompensé une fois votre dépôt réglé par le batcher lors du prochain lot, dans {{duration}}.",
-      "earn_after_warmup_one": "Vous commencerez à être récompensé {{count}} jour après avoir fourni vos actifs.",
-      "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir fourni vos actifs.",
+      "earn_after_warmup": "Vous commencerez à être récompensé {{duration}} après avoir fourni vos actifs.",
       "earn_yield_auto": "Le yield gagné est mis à jour chaque {{rewardSchedule}} et se cumule automatiquement.",
       "earn_yield_manual": "Le yield gagné est mis à jour chaque {{rewardSchedule}} et doit être réclamé manuellement.",
       "withdrawn_time_confidential": "Retirez en privé au règlement du prochain lot, ou instantanément avec un montant public.",
@@ -791,16 +800,14 @@
       "description_without_receipt": "Fournissez du {{stakeToken}} pour percevoir des intérêts. Vous pouvez emprunter contre les actifs fournis sur {{providerName}}.",
       "description_without_receipt_with_fee_configuration": "Votre {{stakeToken}} fourni accumule du rendement et représente votre part dans le vault.",
       "description_compound_without_receipt": "Fournissez du {{stakeToken}} pour percevoir des intérêts.",
-      "earn_after_warmup_one": "Vous commencerez à être récompensé {{count}} jour après avoir fourni vos actifs.",
-      "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir fourni vos actifs.",
+      "earn_after_warmup": "Vous commencerez à être récompensé {{duration}} après avoir fourni vos actifs.",
       "earn_interest_auto": "Les intérêts gagnés sont distribués chaque {{rewardSchedule}} et se cumulent automatiquement.",
       "earn_interest_manual": "Les intérêts gagnés sont distribués chaque {{rewardSchedule}} et doivent être réclamés manuellement."
     },
     "restake": {
       "description": "En déposant du {{stakeToken}} vous recevrez des {{rewardTokens}}. Vous pouvez trader cet actif liquide à tout moment.",
       "description_without_receipt": "Déposez du {{stakeToken}} pour percevoir des récompenses de restaking.",
-      "earn_after_warmup_one": "Vous commencerez à être récompensé {{count}} jour après avoir staké.",
-      "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir staké.",
+      "earn_after_warmup": "Vous commencerez à être récompensé {{duration}} après avoir staké.",
       "earn_rewards_auto": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et cumulées à votre position automatiquement.",
       "earn_rewards_manual": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et doivent être réclamées manuellement.",
       "withdrawn_not_available": "Les retraits ne sont pas disponibles pour le moment. Vous pouvez éventuellement vendre vos {{rewardTokens}} sur une plateforme d’échange décentralisée."
@@ -859,7 +866,7 @@
       "campaign_apr": "APR de campagne",
       "total": "APY total",
       "total_apr": "APR total",
-      "up_to": "Jusqu'a {{value}}"
+      "up_to": "Jusqu'à {{value}}"
     }
   },
   "review": {
@@ -940,7 +947,7 @@
     "submitted": "Envoyée",
     "pending": "En cours",
     "completed": "Complétée",
-    "failed": "Echouée",
+    "failed": "Échouée",
     "tx_of_one": "{{type}}",
     "tx_of_other": "Étape {{current}} sur {{count}} · {{type}}",
     "skipped": "Ignorée",
@@ -968,8 +975,11 @@
       "not_sent": "La transaction n'a pas pu être envoyée. Réessayez.",
       "outcome_unknown": "Nous ne savons pas encore si la transaction est passée. Réessayez pour vérifier.",
       "submission_ended": "La transaction a échoué et ne peut pas être renvoyée. Revenez en arrière et recommencez.",
-      "failed": "La transaction a échoué. Réessayez.",
-      "failed_on_chain": "La transaction a échoué sur la blockchain : {{reason}}.",
+      "submission_expired": "Cette étape a expiré avant que nous sachions si elle est passée. Vérifiez l'historique de votre portefeuille, puis revenez en arrière et recommencez.",
+      "failed": "La transaction a échoué. Revenez en arrière et recommencez.",
+      "failed_on_chain": "La transaction a échoué sur la blockchain : {{reason}}. Revenez en arrière et recommencez.",
+      "reverted": "La transaction a échoué. Réessayez.",
+      "approved_too_little": "Vous avez approuvé moins que ce dépôt n'exige. Réessayez en gardant le montant proposé.",
       "unconfirmed": "Nous n'avons pas pu confirmer la transaction. Réessayez pour vérifier son statut.",
       "dropped": "La transaction a été annulée ou abandonnée avant d'aboutir. Réessayez pour l'envoyer.",
       "advance_failed": "L'étape suivante n'a pas pu être préparée. Réessayez.",
@@ -1030,10 +1040,10 @@
       "STAKE": "Mise",
       "SET_OPERATOR": "Définir l'opérateur",
       "STAKE_ETHENA_USDE": "Dépôt",
-      "CLAIM_UNSTAKED": "Réclamer non mis",
+      "CLAIM_UNSTAKED": "Réclamer les fonds déstakés",
       "CLAIM_UNSTAKED_ETHENA_USDE": "Réclamer",
       "CLAIM_REWARDS": "Réclamer les récompenses",
-      "RESTAKE_REWARDS": "Remise des récompenses",
+      "RESTAKE_REWARDS": "Restaker les récompenses",
       "UNSTAKE": "Retirer",
       "UNSTAKE_ETHENA_USDE": "Refroidissement",
       "SPLIT": "Diviser",
@@ -1046,8 +1056,8 @@
       "BRIDGE": "Pont",
       "VOTE": "Voter",
       "REVOKE": "Révoquer",
-      "RESTAKE": "Remise",
-      "REBOND": "Relier",
+      "RESTAKE": "Restaker",
+      "REBOND": "Re-staker",
       "WITHDRAW": "Retirer",
       "WITHDRAW_ALL": "Retirer tout",
       "CREATE_ACCOUNT": "Créer un compte",
@@ -1084,7 +1094,8 @@
       "COMPLETE_QUEUED_WITHDRAWALS": "Compléter les retraits en file",
       "LZ_DEPOSIT": "Dépôt LZ",
       "LZ_WITHDRAW": "Retrait LZ",
-      "BATCH": "Lot"
+      "BATCH": "Lot",
+      "REFUND_REQUEST": "Rembourser la demande"
     }
   },
   "complete": {
@@ -1144,7 +1155,7 @@
       "auto_sweep_unstake_rewards": "récompenses retirées",
       "auto_sweep_withdraw_rewards": "récompenses retirées",
       "restake_rewards": "récompenses restakées",
-      "withdraw": "reitré",
+      "withdraw": "retiré",
       "restake": "restaké",
       "restake_redelegation": "redélégué",
       "restake_share_recovery": "récupéré",
@@ -1154,15 +1165,17 @@
       "unlock_locked_legacy": "bloqués débloqués",
       "stake_locked": "bloqués stakés",
       "vote": "voté",
-      "revoke": "Révoquer",
-      "vote_locked": "Voter bloqué",
-      "revote": "Revoter",
-      "rebond": "Re-staker",
-      "migrate": "Migrer",
+      "revoke": "révoqué",
+      "vote_locked": "bloqués votés",
+      "revote": "revoté",
+      "rebond": "re-staké",
+      "migrate": "migré",
       "merge": "comptes de stake fusionnés",
-      "withdraw_all": "Retirer tout",
+      "withdraw_all": "retiré",
       "verify_withdraw_credentials": "identifiants de retrait vérifiés",
       "delegate": "délégué",
+      "wrap": "enveloppé",
+      "unwrap": "désenveloppé",
       "cancel_pending": "demande en attente annulée",
       "refund_request": "demande expirée remboursée",
       "cancel_pending_deposit": "dépôt annulé",
@@ -1190,12 +1203,12 @@
       "dismiss": "Compris",
       "ofac": "{{countryName}} figure sur la liste des pays sanctionnés par l'Office of Foreign Assets Control (OFAC) : cette fonctionnalité n'y est donc pas disponible. En savoir plus sur les <link0>sanctions de l'OFAC</link0>.",
       "ofsi": "{{countryName}} figure sur la liste des pays sanctionnés par l'Office of Financial Sanctions Implementation (OFSI) britannique : cette fonctionnalité n'y est donc pas disponible. En savoir plus sur les <link0>sanctions de l'OFSI</link0>.",
-      "pending_litigation": "Cette fonctionnalité n'est pas disponible en {{nameOfRegion}} tant que des litiges au sujet du staking des cryptomonnaies sont en cours.",
-      "crypto_ban": "{{countryName}} applique une régulation stricte à l'usage des cryptomonnaies : cette fonctionnalité n'y est donc pas disponible. Consultez les ressources officielles de {{countryName}} pour en savoir plus.",
+      "pending_litigation": "Cette fonctionnalité n'est pas disponible dans votre région ({{nameOfRegion}}) tant que des litiges au sujet du staking des cryptomonnaies sont en cours.",
+      "crypto_ban": "{{countryName}} applique une régulation stricte à l'usage des cryptomonnaies : cette fonctionnalité n'y est donc pas disponible. Consultez les ressources officielles ({{countryName}}) pour en savoir plus.",
       "staking_ban": "La Securities and Exchange Commission (SEC) de {{countryName}} interdit aux opérateurs d'actifs numériques d'offrir des services de staking : cette fonctionnalité n'y est donc pas disponible. En savoir plus dans l'<link0>avis de la SEC</link0>.",
       "ofsi_crypto_ban": "{{countryName}} figure sur la liste des pays sanctionnés par l'Office of Financial Sanctions Implementation (OFSI) britannique et applique une régulation stricte à l'usage des cryptomonnaies : cette fonctionnalité n'y est donc pas disponible. En savoir plus sur les <link0>sanctions de l'OFSI</link0>.",
       "ofac_ofsi": "{{countryName}} figure sur les listes des pays sanctionnés par l'Office of Foreign Assets Control (OFAC) et par l'Office of Financial Sanctions Implementation (OFSI) britannique : cette fonctionnalité n'y est donc pas disponible. En savoir plus sur les <link0>sanctions de l'OFAC</link0> et les <link1>sanctions de l'OFSI</link1>.",
-      "default": "Cette fonctionnalité n'est pas disponible en {{countryName}}."
+      "default": "Cette fonctionnalité n'est pas disponible dans votre pays ({{countryName}})."
     },
     "get_in_touch": {
       "title": "Besoin d'aide ?",
@@ -1232,8 +1245,9 @@
   },
   "positions": {
     "title": "Mes positions",
-    "via_one": "via {{providerName}}",
-    "via_other": "via {{providerName}} + {{count}} autres",
+    "via": "via {{providerName}}",
+    "via_more_one": "via {{providerName}} + {{count}} autre",
+    "via_more_other": "via {{providerName}} + {{count}} autres",
     "connect_wallet_manage": "Connectez un portefeuille pour gérer vos positions",
     "empty_title": "Aucune position pour l'instant",
     "empty_description": "Commencez à gagner et vos positions s'afficheront ici.",
@@ -1384,7 +1398,7 @@
     "available": "{{amount}} {{symbol}} disponibles",
     "amount_above_maximum": "Saisissez au plus {{amount}} {{symbol}}",
     "underlying_amount": "≈ {{amount}} {{symbol}}",
-    "personalized_apy": "APY personnalise",
+    "personalized_apy": "APY personnalisé",
     "receive_token": {
       "label": "Jeton reçu",
       "select_title": "Sélectionner le jeton reçu",
@@ -1466,7 +1480,7 @@
     },
     "unstaking_duration": "{{duration}} restant",
     "next_batch_in": "Prochain lot dans {{duration}}",
-    "unstaking_imminent": "Prochain",
+    "unstaking_imminent": "Imminent",
     "estimated_unlock": "Déblocage estimé : {{date}}",
     "awaiting_finalization": "En attente de finalisation par {{provider}}",
     "pending_action_button": {
@@ -1497,6 +1511,8 @@
       "merge": "Fusionner les comptes de stake",
       "verify_withdraw_credentials": "Vérifier identifiants de retrait",
       "delegate": "Déléguer",
+      "wrap": "Envelopper",
+      "unwrap": "Désenvelopper",
       "cancel_pending": "Annuler la demande en attente",
       "refund_request": "Rembourser la demande expirée",
       "cancel_pending_deposit": "Annuler le dépôt",
@@ -1506,6 +1522,7 @@
     "copy_address": "Copier {{label}}",
     "copied": "Copié",
     "shares": "Parts",
+    "wallet_limited": "Certaines actions ne sont pas encore disponibles dans {{wallet}}. Vous pouvez les effectuer avec le même compte dans une autre application de portefeuille.",
     "no_actions": "Aucune action disponible"
   },
   "select_token": {
@@ -1570,10 +1587,18 @@
     "capacity_unknown": "Limite indisponible",
     "type": "Type",
     "reward_schedule": "Fréquence des récompenses",
+    "reward_schedules": {
+      "block": "bloc",
+      "hour": "heure",
+      "day": "jour",
+      "week": "semaine",
+      "month": "mois",
+      "era": "ère",
+      "epoch": "époque",
+      "campaign": "période de campagne"
+    },
     "cooldown": "Temps de rachat",
     "no_cooldown": "Aucun délai",
-    "cooldown_days_one": "{{count}} jour",
-    "cooldown_days_other": "{{count}} jours",
     "daily_batch": "Lot quotidien · {{time}} {{timezone}}",
     "warmup": "Délai d'activation",
     "lockup": "Blocage",
@@ -1873,7 +1898,7 @@
       },
       "intellectual_property": {
         "title": "Droits de propriété intellectuelle",
-        "content_1": "L'application et les sites Web StakeKit, ainsi que l'intégralité de leur contenu, fonctionnalités et fonctionnalités (y compris les logiciels, textes, images, vidéos, audio, design et informations) appartiennent à StakeKit LLC, ses concédants de licence, affiliés ou autres fournisseurs de ce matériel et sont protégés par les lois américaines et internationales sur la propriété intellectuelle (y compris les lois sur le droit d'auteur, les marques de commerce, les brevets, les secrets commerciaux et autres droits de propriété intellectuelle ou propriétaires).",
+        "content_1": "L'application et les sites Web StakeKit, ainsi que l'intégralité de leur contenu, caractéristiques et fonctionnalités (y compris les logiciels, textes, images, vidéos, audio, design et informations) appartiennent à StakeKit LLC, ses concédants de licence, affiliés ou autres fournisseurs de ce matériel et sont protégés par les lois américaines et internationales sur la propriété intellectuelle (y compris les lois sur le droit d'auteur, les marques de commerce, les brevets, les secrets commerciaux et autres droits de propriété intellectuelle ou propriétaires).",
         "content_2": "Sous ces Conditions, vous êtes autorisé à utiliser l'application StakeKit pour votre usage personnel et non commercial uniquement."
       },
       "user_content": {

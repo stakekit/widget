@@ -28,6 +28,7 @@ import {
 } from "../../../src/services/api/resource-sources.ts";
 import {
   confidentialFixture,
+  yieldApiActionDtoFixture,
   yieldApiProviderFixture,
   yieldBalanceFixture,
 } from "../../fixtures/index.ts";
@@ -275,6 +276,75 @@ describe("application API services", () => {
         });
         expect(page.items.map((provider) => provider.id)).toEqual(["lido"]);
         expect(page).toMatchObject({ limit: 100, offset: 100, total: 102 });
+      })
+  );
+
+  it.effect("lists an action of a type the widget does not know", () =>
+    Effect.gen(function* () {
+      const source = makeYieldResourceSource({
+        ActionsControllerGetActions: () =>
+          Effect.succeed({
+            items: ["WRAP", "ADDED_LATER"].map((type) => ({
+              ...yieldApiActionDtoFixture(),
+              intent: "manage",
+              type,
+            })),
+            limit: 20,
+            offset: 0,
+            total: 2,
+          }),
+      } as never);
+
+      const page = yield* source.listActivity({ address });
+
+      expect(page.items?.map(({ type }) => type)).toEqual(["WRAP", "unknown"]);
+    })
+  );
+
+  it.effect(
+    "reads the tokens of an action the legacy API recorded as their addresses",
+    () =>
+      Effect.gen(function* () {
+        const native = {
+          decimals: 18,
+          name: "Ethereum",
+          network: "ethereum",
+          symbol: "ETH",
+        };
+        const inputToken = {
+          address: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+          decimals: 18,
+          name: "Dai",
+          network: "ethereum",
+          symbol: "DAI",
+        };
+        const recorded = {
+          ...yieldApiActionDtoFixture(),
+          rawArguments: { amount: "1", inputToken, outputToken: native },
+        };
+        const source = makeYieldResourceSource({
+          ActionsControllerGetAction: () => Effect.succeed(recorded),
+          ActionsControllerGetActions: () =>
+            Effect.succeed({
+              items: [recorded],
+              limit: 20,
+              offset: 0,
+              total: 1,
+            }),
+        } as never);
+        const rawArguments = {
+          amount: "1",
+          inputToken: inputToken.address,
+          outputToken: "0x",
+        };
+
+        const page = yield* source.listActivity({ address });
+        const action = yield* source.getActivityAction(
+          yield* Schema.decodeEffect(ActionId)("legacy-action")
+        );
+
+        expect(page.items).toMatchObject([{ rawArguments }]);
+        expect(Option.getOrThrow(action)).toMatchObject({ rawArguments });
       })
   );
 

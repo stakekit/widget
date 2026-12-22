@@ -1,4 +1,4 @@
-import { Duration, Effect, Schedule, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
@@ -59,32 +59,6 @@ const YieldDirectoryResult = Schema.Struct({
   missingYieldIds: Schema.Array(YieldId),
 });
 type YieldDirectoryResult = typeof YieldDirectoryResult.Type;
-
-/**
- * A failure the API may not repeat: it was unreachable, was rate limited or
- * failed on its side. An answer it gave for the request itself, such as a
- * 400, or a body that could not be read, would fail again.
- */
-const isTransientFailure = (error: ApiReadError) => {
-  if (error._tag !== "ApiRequestError") return false;
-  const { failure } = error;
-  if (failure._tag === "Unreachable") return true;
-  return (
-    failure._tag === "ErrorStatus" &&
-    (failure.status === 429 || failure.status >= 500)
-  );
-};
-
-/**
- * Past the transport's immediate retries, the directory asks again twice,
- * 1 s and then 2 s later, so a brief outage settles before the page shows
- * its failure.
- */
-const transientBackoff = {
-  schedule: Schedule.exponential(Duration.seconds(1)),
-  times: 2,
-  while: isTransientFailure,
-} as const;
 
 /**
  * The Yields matching a token, or with the given IDs (with the IDs the API
@@ -149,7 +123,7 @@ export class YieldDirectory extends Query.Service<YieldDirectory>()(
               (yieldId) => !returnedIds.has(yieldId)
             ),
           };
-        }).pipe(Effect.retry(transientBackoff));
+        });
     })
   );
 }

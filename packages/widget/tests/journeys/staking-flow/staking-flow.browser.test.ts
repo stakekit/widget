@@ -219,9 +219,9 @@ describe("Staking flow", () => {
 
     await expect
       .element(
-        app.getByText(
-          `Successfully staked ${stakeAmount} ${yieldOp.token.symbol}`
-        )
+        app.getByRole("heading", {
+          name: `Successfully staked ${stakeAmount} ${yieldOp.token.symbol}`,
+        })
       )
       .toBeInTheDocument();
     await expect

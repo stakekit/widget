@@ -7,6 +7,9 @@ import {
   settle,
   withoutMountAnimation,
 } from "../../support/mount-yield-widget.ts";
+import { leaveApiUnanswered } from "../../support/unanswered-api.ts";
+
+leaveApiUnanswered();
 
 const base = { apiKey: "key" };
 
@@ -198,6 +201,23 @@ describe("Host Configuration properties and attributes", () => {
     expect(
       widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
     ).toBe("fr");
+  });
+
+  it("takes the box the page gives it, and hides with `hidden`", async () => {
+    const container = document.body.appendChild(document.createElement("div"));
+    container.style.width = "700px";
+    const style = document.createElement("style");
+    style.textContent = "yield-widget { width: 360px; margin: 24px auto }";
+    container.append(style);
+    const { element } = await mountYieldWidget(base, { container });
+
+    const box = element.getBoundingClientRect();
+    expect(box.width).toBe(360);
+    expect(box.left - container.getBoundingClientRect().left).toBe(170);
+    expect(box.height).toBeGreaterThan(0);
+
+    element.hidden = true;
+    expect(element.checkVisibility()).toBe(false);
   });
 
   it("mounts once, after the writes of the task that connected it", async () => {

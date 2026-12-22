@@ -90,7 +90,7 @@ export type SKTrackEventProperties<
   readonly "Transaction submitted": TransactionProperties;
   readonly "Position details page max clicked": { readonly yieldId: YieldId };
   readonly "Position details page min clicked": { readonly yieldId: YieldId };
-  /** `amount`: absent when the exit names no amount. */
+  /** `amount`: absent when the exit names none, or keeps it confidential. */
   readonly "Unstake clicked": {
     readonly amount?: string;
     readonly yieldId: YieldId;

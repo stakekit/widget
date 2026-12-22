@@ -11,6 +11,7 @@ import {
   WidgetInstanceShareSchema,
 } from "../features/widget-instance/index.ts";
 import { GlobalModals } from "../features/widget-shell/pages.ts";
+import { pathInLayout } from "../layouts/layout-path.ts";
 import { CompactLayout, DashboardLayout } from "../layouts/layouts.ts";
 import { CompactRoute, initialRoutePath } from "../layouts/routes.ts";
 import { ProjectCampaigns } from "../queries/project-campaigns/project-campaigns.ts";
@@ -23,11 +24,13 @@ import type { InitParams } from "../services/config/init-params.ts";
 import type { WidgetConfig } from "../services/config/widget-config-model.ts";
 import { WidgetConfigService } from "../services/config/widget-config.ts";
 import { GeoBlockService, GeoBlockState } from "../services/geoblocking.ts";
+import { WidgetHistory } from "../services/navigation/router.ts";
 import { TransactionWorkflowService } from "../services/transaction-workflow/transaction-workflow-service.ts";
 import {
   type Translator,
   WidgetTranslation,
 } from "../services/translation/widget-translation.ts";
+import { canTrackExternalRequests } from "../services/wallet/external-provider.ts";
 import { WalletModal } from "../services/wallet/wallet-modal.ts";
 import { walletScopeFromState } from "../services/wallet/wallet-scope-adapter.ts";
 import { WalletService } from "../services/wallet/wallet-service.ts";
@@ -286,6 +289,9 @@ export const WalletScopeNoDeps = Html.component({
         brandName: t("shared.stake_kit"),
         walletScope: walletScopeFromState(wallet.connection),
         borrowEnabled: configuration.borrowEnabled,
+        tracksExternalRequests: canTrackExternalRequests(
+          configuration.externalProviders
+        ),
       },
       onFailure: () => WalletScopeMessage.FailedLayout(),
     };
@@ -426,6 +432,7 @@ export const WidgetInstanceMessage = UiSchema.TaggedEnum({
   RequestedWalletStart: {},
   ChangedChainState: { chainState: Schema.NullOr(ChainStateSchema) },
   ChangedLayout: { layout: WidgetLayoutSchema },
+  ChangedPath: { path: Schema.String },
 });
 
 const initialPath = ({
@@ -481,6 +488,8 @@ export const WidgetInstanceNoDeps = Html.component({
   model: Schema.Struct({
     /** The Layout the root knows of: the mounted one, then each reported. */
     layout: WidgetLayoutSchema,
+    /** The page shown, which the next Layout starts on. */
+    path: Schema.String,
     underMaintenance: Schema.Boolean,
     /** Which start of the wallets this is; it keys the wallet scope. */
     walletStart: Schema.Number,
@@ -508,6 +517,7 @@ export const WidgetInstanceNoDeps = Html.component({
 }).make({
   init: ($) => ({
     layout: $.props.seed.configuration.layout,
+    path: initialPath($.props.seed),
     underMaintenance: false,
     walletStart: 0,
     walletStartFailed: false,
@@ -517,6 +527,7 @@ export const WidgetInstanceNoDeps = Html.component({
       layout === $.model.layout
         ? $.model
         : $.evolve({ layout }).emit(InstanceEvents.ChangedLayout({ layout })),
+    ChangedPath: ($, { path }) => $.evolve({ path }),
     PressedCheckHealth: ($) => $.run(CheckHealth.make().pipe(Command.asNoop)),
     // An outage that failed the wallets' start is over with the maintenance.
     ChangedHealth: ($, { underMaintenance }) =>
@@ -533,8 +544,14 @@ export const WidgetInstanceNoDeps = Html.component({
     !model.underMaintenance &&
       initialPath(props.seed) === CompactRoute.Earn.href() &&
       prefetchEarn,
+    Subscription.make(
+      "path",
+      Stream.unwrap(WidgetHistory.useSync((history) => history.current)).pipe(
+        Stream.map((path) => WidgetInstanceMessage.ChangedPath({ path }))
+      )
+    ),
   ],
-  view: (h, { underMaintenance, walletStart }) => {
+  view: (h, { path, underMaintenance, walletStart }) => {
     const { configuration, translator } = h.reads.instance;
     const { t } = translator;
     return Box(h).children(
@@ -542,7 +559,7 @@ export const WidgetInstanceNoDeps = Html.component({
         key: `wallets:${walletStart}`,
         props: {
           layout: configuration.layout,
-          initialPath: initialPath(h.reads.instance),
+          initialPath: pathInLayout(configuration.layout, path),
           switchRequest: h.props.switchRequest,
           underMaintenance,
         },
@@ -558,23 +575,24 @@ export const WidgetInstanceNoDeps = Html.component({
         onFailure: () =>
           WidgetInstanceMessage.Failed({ message: walletFailure }),
       }),
-      underMaintenance
-        ? ShellNotice(h, {
-            translator,
-            layout: configuration.layout,
-            testId: "under-maintenance",
-            icon: "WrenchIcon",
-            title: t("help_modals.under_maintenance.title"),
-            description: t("help_modals.under_maintenance.description"),
-            action: {
-              label: t("shared.retry"),
-              onPress: WidgetInstanceMessage.PressedCheckHealth(),
-            },
-          })
-        : // Beside the wallet scope, whose services build in the background
-          // and may fail, as when the API refuses the user's region: the
-          // geo-block notice, help and rich errors work meanwhile.
-          GlobalModals(h, { key: "global-modals" })
+      underMaintenance &&
+        ShellNotice(h, {
+          translator,
+          layout: configuration.layout,
+          testId: "under-maintenance",
+          icon: "WrenchIcon",
+          title: t("help_modals.under_maintenance.title"),
+          description: t("help_modals.under_maintenance.description"),
+          action: {
+            label: t("shared.retry"),
+            onPress: WidgetInstanceMessage.PressedCheckHealth(),
+          },
+        }),
+      // Beside the wallet scope, whose services build in the background and
+      // may fail, as when the API refuses the user's region: the geo-block
+      // notice, help and rich errors work meanwhile. It stays through
+      // maintenance, which opens help too, and remembers what was dismissed.
+      GlobalModals(h, { key: "global-modals", props: { underMaintenance } })
     );
   },
 });
@@ -595,6 +613,11 @@ export const WidgetInstance = Component.provide(
   ({ seed }) =>
     Layer.mergeAll(CheckKycStatus.layer, CheckHealth.layer).pipe(
       Layer.provideMerge(instanceLayer),
-      Layer.provideMerge(Layer.succeed(WidgetConfigService, seed.service))
+      Layer.provideMerge(
+        Layer.merge(
+          Layer.succeed(WidgetConfigService, seed.service),
+          WidgetHistory.layer(initialPath(seed))
+        )
+      )
     )
 );

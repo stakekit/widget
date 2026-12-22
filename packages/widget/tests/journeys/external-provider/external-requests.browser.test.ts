@@ -170,7 +170,11 @@ describe("External Transaction Requests", () => {
     const { app, confirm, duplicateReports, registrations, sendTransaction } =
       await stakeWithHeldRequest(worker);
     await expect
-      .element(app.getByText("Approved. Waiting for your wallet to send it"))
+      .element(
+        app
+          .getByTestId("yield-steps")
+          .getByText("Approved. Waiting for your wallet to send it")
+      )
       .toBeVisible();
     expect(registrations).toEqual([{ externalId, status: "PENDING" }]);
     await expect.element(app.getByText("Transaction status")).toBeVisible();
@@ -203,7 +207,9 @@ describe("External Transaction Requests", () => {
     confirm();
     returnToPage();
     await expect
-      .element(app.getByText("Successfully staked 0.1 AVAX"))
+      .element(
+        app.getByRole("heading", { name: "Successfully staked 0.1 AVAX" })
+      )
       .toBeVisible();
     expect(duplicateReports).not.toHaveBeenCalled();
     expect(sendTransaction).toHaveBeenCalledTimes(1);

@@ -1,4 +1,5 @@
 import { Equal, Result, Struct } from "effect";
+import { dedupe } from "effect/Array";
 
 import {
   mountFixedFields,
@@ -232,7 +233,7 @@ const warningOf = (warning: HostConfigurationWarning): ConfigurationIssue => {
  *   stays;
  * - an `externalProviders` without a chain the widget supports applies, with
  *   an error;
- * - an invalid update is rejected whole; the caller keeps what it applied and
+ * - an invalid request is rejected whole; the caller keeps what it applied and
  *   checks the request again with the next write.
  *
  * The first accepted check reads `connect`: Ledger Live mode and the init
@@ -313,6 +314,19 @@ export const checkHostConfiguration = (
   };
 };
 
+/** What a notice shown without a Widget Configuration takes from the host. */
+export type HostPresentation = Pick<
+  WidgetConfig,
+  "appearance" | "hostProfile" | "language" | "layout"
+>;
+
+const presentationFields = [
+  "appearance",
+  "language",
+  "layout",
+  "variant",
+] as const satisfies ReadonlyArray<HostConfigurationField>;
+
 const fixedFields = new Set<HostConfigurationField>([
   ...mountFixedFields,
   ...walletTopologyFields,
@@ -330,22 +344,46 @@ type HostConfigurationFlush =
 type Write = Readonly<{ fields: HostInput; patch: boolean }>;
 
 /**
- * Whether a patch is invalid whatever it is applied to: a value that does not
- * decode, or fields that contradict each other.
+ * What makes fields invalid whatever they are applied to: a value that does
+ * not decode, or fields that contradict each other.
  */
-const isInvalidAlone = (patch: HostInput) =>
-  Result.isFailure(decodeHostConfiguration({ apiKey: "patch", ...patch }));
+const ownIssuesOf = (fields: HostInput): ReadonlyArray<ConfigurationIssue> => {
+  const host = { apiKey: "patch", ...fields };
+  const decoded = decodeHostConfiguration(host);
+  return Result.isFailure(decoded) ? issuesOf(decoded.failure, host) : [];
+};
+
+/**
+ * The presentation a rejected request asks for: each of its fields is read
+ * alone, and one that is invalid itself keeps its default.
+ */
+export const rejectedPresentation = (
+  requested: HostInput
+): HostPresentation => {
+  const fields = presentationFields.filter(
+    (field) => ownIssuesOf({ [field]: requested[field] }).length === 0
+  );
+  const { configuration } = Result.getOrThrow(
+    decodeHostConfiguration({
+      apiKey: "presentation",
+      ...Struct.pick(requested, fields),
+    })
+  );
+  return normalizeWidgetConfig(configuration, false);
+};
 
 /**
  * One element's requested fields: they survive disconnection, and an update
  * the check rejects. The Widget Instance keeps what it last accepted, and the
- * next write is checked with everything the host asked for. Each Widget
- * Instance gets its own connection context, accepted inputs and warning
- * history.
+ * next write is checked with everything the host asked for. A write that can
+ * never apply is discarded and reported, and the rest is checked without it.
+ * Each Widget Instance gets its own connection context, accepted inputs and
+ * warning history.
  */
 export class HostConfigurationStore {
   #requested: HostInput = {};
-  #invalidWrite: ConfigurationIssue | undefined;
+  /** Why the batch's objects and patches that are invalid as writes are. */
+  #invalidWrites: Array<ConfigurationIssue> = [];
   /** The request before the batch's first patch, and the writes from it on. */
   #beforeWrites: HostInput = {};
   #writes: Array<Write> = [];
@@ -383,10 +421,10 @@ export class HostConfigurationStore {
   /** An object or patch that is invalid as a write leaves nothing behind. */
   writeFields(source: "config" | "update", value: HostInput): void {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      this.#invalidWrite = {
+      this.#invalidWrites.push({
         path: source,
         message: "expected a configuration object",
-      };
+      });
       return;
     }
     const fields = hostConfigurationFields.filter((field) =>
@@ -395,62 +433,82 @@ export class HostConfigurationStore {
     const written: HostInput = Struct.pick(value, fields);
     if (source === "config") {
       this.#requested = written;
-      this.#invalidWrite = undefined;
+      this.#invalidWrites = [];
       this.#writes = [];
       return;
     }
     const fixed = fields.find((field) => fixedFields.has(field));
     if (fixed !== undefined) {
-      this.#invalidWrite = {
+      this.#invalidWrites.push({
         path: fixed,
         message: "not a live field; use config instead",
-      };
+      });
       return;
     }
     this.#apply({ fields: written, patch: true });
   }
 
-  /**
-   * Keeps a rejected request for the next write to complete, but for what can
-   * never apply: a patch invalid by itself, and adding or removing the host
-   * wallet.
-   */
-  #keepRejected(writes: ReadonlyArray<Write>): void {
-    const kept = writes.filter(
-      ({ fields, patch }) => !patch || !isInvalidAlone(fields)
-    );
-    if (kept.length < writes.length) {
-      this.#requested = kept.reduce<HostInput>(
-        (requested, { fields }) => ({ ...requested, ...fields }),
+  /** Takes the patches invalid by themselves out of the request: their issues. */
+  #discardInvalidPatches(
+    writes: ReadonlyArray<Write>
+  ): ReadonlyArray<ConfigurationIssue> {
+    const checked = writes.map((write) => ({
+      fields: write.fields,
+      issues: write.patch ? ownIssuesOf(write.fields) : [],
+    }));
+    const issues = checked.flatMap((write) => write.issues);
+    if (issues.length > 0) {
+      this.#requested = checked.reduce<HostInput>(
+        (requested, write) =>
+          write.issues.length > 0
+            ? requested
+            : { ...requested, ...write.fields },
         this.#beforeWrites
       );
     }
-    if (this.#mounted) {
-      const { externalProviders } = this.#mounted.host;
-      if (
-        (this.#requested.externalProviders === undefined) !==
-        (externalProviders === undefined)
-      ) {
-        this.#requested = { ...this.#requested, externalProviders };
-      }
+    return issues;
+  }
+
+  /**
+   * A rejected request is kept for the next write to complete, but for adding
+   * or removing the host wallet, which can never apply.
+   */
+  #keepHostWalletPresence(): void {
+    if (this.#mounted === undefined) return;
+    const { externalProviders } = this.#mounted.host;
+    if (
+      (this.#requested.externalProviders === undefined) !==
+      (externalProviders === undefined)
+    ) {
+      this.#requested = { ...this.#requested, externalProviders };
     }
   }
 
   flush(): HostConfigurationFlush {
     // Capture even on an invalid first batch: recovery is not a reconnect.
-    this.#connect ??= this.#readConnect();
-    const check = this.#invalidWrite
-      ? { _tag: "Rejected" as const, issues: [this.#invalidWrite] }
-      : checkHostConfiguration(this.#requested, this.#mounted, this.#connect);
-    this.#invalidWrite = undefined;
+    const connect = (this.#connect ??= this.#readConnect());
+    const invalidWrites = this.#invalidWrites;
+    this.#invalidWrites = [];
     const writes = this.#writes;
     this.#writes = [];
+    const whole = checkHostConfiguration(
+      this.#requested,
+      this.#mounted,
+      connect
+    );
+    const invalidPatches =
+      whole._tag === "Rejected" ? this.#discardInvalidPatches(writes) : [];
+    const check =
+      invalidPatches.length === 0
+        ? whole
+        : checkHostConfiguration(this.#requested, this.#mounted, connect);
+    const discarded = [...invalidWrites, ...invalidPatches];
     if (check._tag === "Rejected") {
-      this.#keepRejected(writes);
+      this.#keepHostWalletPresence();
       return {
         _tag: "Rejected",
         initial: this.#mounted === undefined,
-        issues: check.issues,
+        issues: dedupe([...discarded, ...check.issues]),
       };
     }
 
@@ -473,9 +531,12 @@ export class HostConfigurationStore {
       _tag: "Accepted",
       configuration,
       initParams,
-      errors: reportedNoSupportedChain
-        ? errors.filter((error) => error !== noSupportedChainError)
-        : errors,
+      errors: dedupe([
+        ...discarded,
+        ...(reportedNoSupportedChain
+          ? errors.filter((error) => error !== noSupportedChainError)
+          : errors),
+      ]),
       warnings:
         warnings.length === 0
           ? warnings

@@ -3,7 +3,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { Box } from "../../../ui/index.ts";
-import { HelpRequestKey } from "../../preferences/index.ts";
+import { closedHelpRequest, HelpRequestKey } from "../../preferences/index.ts";
 import {
   geoBlockOf,
   type HelpContent,
@@ -26,13 +26,13 @@ const GlobalModalsMessage = UiSchema.TaggedEnum({
  * refuses the user's region, until "Got it"; then the terms of use while a
  * host requiring them has not had them acknowledged on this device; the help
  * dialog the host asked for with `openHelp`, until closed; and, when no
- * notice or terms show, the rich error dialog.
+ * notice or terms show, the rich error dialog. Under maintenance only help
+ * shows, over the maintenance notice.
  */
 export const GlobalModals = Html.component({
   name: "GlobalModals",
+  props: Schema.Struct({ underMaintenance: Schema.Boolean }),
   model: Schema.Struct({
-    /** The last help request the user closed; 0 before any. */
-    closedHelp: Schema.Number,
     closedGeoBlock: Schema.Boolean,
     /** Whether this device acknowledged the terms; `null` until known. */
     termsAcknowledged: Schema.NullOr(Schema.Boolean),
@@ -41,12 +41,12 @@ export const GlobalModals = Html.component({
   reads: { instance: WidgetInstanceKey, help: HelpRequestKey },
 }).make({
   init: () => ({
-    closedHelp: 0,
     closedGeoBlock: false,
     termsAcknowledged: null,
   }),
   update: {
-    ClosedHelp: ($, { request }) => $.evolve({ closedHelp: request }),
+    ClosedHelp: ($, { request }) =>
+      $.send(HelpRequestKey, closedHelpRequest(request)),
     ClosedGeoBlock: ($) => $.evolve({ closedGeoBlock: true }),
     ChangedTerms: ($, { acknowledged }) =>
       $.evolve({ termsAcknowledged: acknowledged }),
@@ -56,7 +56,8 @@ export const GlobalModals = Html.component({
       GlobalModalsMessage.ChangedTerms({ acknowledged })
     ),
   ],
-  view: (h, { closedHelp, closedGeoBlock, termsAcknowledged }) => {
+  view: (h, { closedGeoBlock, termsAcknowledged }) => {
+    const { underMaintenance } = h.props;
     const { configuration, translator } = h.reads.instance;
     const geoBlock = geoBlockOf(h.reads.instance.geoBlock);
     const help = h.reads.help;
@@ -76,9 +77,11 @@ export const GlobalModals = Html.component({
         onEmit: { Closed: () => onClose },
       });
     // The geo-block notice shows over everything else until "Got it".
-    const geoBlockShown = geoBlock !== null && !closedGeoBlock;
+    const geoBlockShown =
+      geoBlock !== null && !closedGeoBlock && !underMaintenance;
     const termsShown =
       !geoBlockShown &&
+      !underMaintenance &&
       configuration.hostProfile.requiresTermsAcknowledgement &&
       termsAcknowledged === false;
     return Box(h).children(
@@ -97,12 +100,15 @@ export const GlobalModals = Html.component({
         // Keyed by the request: each `openHelp` opens and records it again.
         dialog(
           `help-${help.request}`,
-          help.request !== closedHelp,
+          help.open,
           { _tag: "Help", topic: help.topic },
           GlobalModalsMessage.ClosedHelp({ request: help.request })
         ),
       termsShown && TermsDialog(h, { key: "terms" }),
-      !geoBlockShown && !termsShown && RichErrorModal(h, { key: "rich-error" })
+      !geoBlockShown &&
+        !termsShown &&
+        !underMaintenance &&
+        RichErrorModal(h, { key: "rich-error" })
     );
   },
 });

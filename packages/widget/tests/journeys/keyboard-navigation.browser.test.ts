@@ -43,6 +43,43 @@ describe("Keyboard navigation", () => {
           .poll(() => focusedElement()?.contains(title.element()))
           .toBe(true);
         expect(focusedElement()).not.toBe(document.body);
+
+        // Back sits in the header and leaves with the page.
+        app
+          .getByRole("button", { name: "Back", exact: true })
+          .element()
+          .focus();
+        await userEvent.keyboard("{Enter}");
+        const amount = app.getByTestId("number-input");
+        await expect.element(amount).toHaveValue("0.1");
+        await expect
+          .poll(() =>
+            focusedElement()?.closest("[data-page]")?.contains(amount.element())
+          )
+          .toBe(true);
+
+        await expect.element(stake).toBeEnabled();
+        stake.element().focus();
+        await userEvent.keyboard("{Enter}");
+        const confirm = app.getByRole("button", {
+          name: "Confirm",
+          exact: true,
+        });
+        await expect.element(confirm).toBeEnabled();
+        const announced = app
+          .getByRole("status")
+          .elements()
+          .filter((status) => !review.element().contains(status));
+        confirm.element().focus();
+        await userEvent.keyboard("{Enter}");
+        await expect
+          .element(app.getByRole("heading", { name: /^Successfully staked/ }))
+          .toHaveFocus();
+        // The region that heard the flow start hears it end.
+        expect(announced.map((status) => status.textContent)).toEqual([
+          "Successfully staked 0.1 AVAX",
+        ]);
+        expect(announced.every((status) => status.isConnected)).toBe(true);
       } else {
         await expect
           .element(app.getByRole("heading", { name: /Review/ }))

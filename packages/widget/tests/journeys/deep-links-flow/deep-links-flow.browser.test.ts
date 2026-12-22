@@ -127,7 +127,9 @@ describe("Deep links flow", () => {
     );
 
     await expect
-      .element(app.getByText("Successfully claimed rewards", { exact: false }))
+      .element(
+        app.getByRole("heading", { name: /^Successfully claimed rewards/ })
+      )
       .toBeInTheDocument();
 
     await expect

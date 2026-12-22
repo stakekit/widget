@@ -324,7 +324,7 @@ describe("RWA KYC flow", () => {
     await userEvent.click(checkStatus);
     await expect
       .element(app.getByTestId("kyc-gate-card-rejected"))
-      .toBeInTheDocument();
+      .toHaveAttribute("role", "status");
     await expect.element(checkStatus).toBeVisible();
 
     // Back from the provider's tab, moments after the last read.

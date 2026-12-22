@@ -55,17 +55,6 @@ export const dashboardWalletGuard = (tag: DashboardRoute["_tag"]) => {
   return guard === null ? undefined : guards[guard];
 };
 
-export const disabledBorrowFallback = (route: DashboardRoute) => {
-  switch (routeIdentities[route._tag].surface) {
-    case "borrow":
-      return DashboardRoute.Earn();
-    case "market":
-      return DashboardRoute.Positions();
-    default:
-      return null;
-  }
-};
-
 /**
  * The Dashboard page a route shows: its page from the route table, Earn's
  * under the count of its category openings, each a new page.
@@ -93,7 +82,6 @@ type PageContext = Readonly<{
   pageOptions: LazyPageOptions<DashboardMessage>;
   owner: WalletScopeKey | null;
   intake: DashboardModel["earnFlowIntake"];
-  selectedCategory: DashboardModel["categories"]["selected"];
   trail: TransactionFlowTrail;
 }>;
 
@@ -130,19 +118,17 @@ const dashboardPositionPage = (
  * against, under a trail back to the tab it started from.
  */
 const dashboardEarnPage = (
-  { h, pageOptions, owner, intake, selectedCategory, trail }: PageContext,
+  { h, pageOptions, owner, intake, trail }: PageContext,
   route: DashboardRoute,
+  /** The Yield Category a tab asks this page for, until it takes it. */
+  category: DashboardModel["pendingCategory"],
   leavingFlow: DashboardRoute | null
 ) =>
   DashboardEarnPage(h, {
     key: "earn-form",
-    // The header observes the active category even while the form is absent.
-    // A remount has no catalog yet, so it cannot distinguish a return from
-    // choosing a different category (which should reset the amount).
-    category:
-      route._tag === "Earn" && route.search.category !== selectedCategory
-        ? (route.search.category ?? null)
-        : null,
+    category,
+    onTookCategory: (taken) =>
+      DashboardMessage.EarnTookCategory({ category: taken }),
     review: route._tag === "Earn" ? undefined : { intake },
     flow: yieldFlowPage(h, pageOptions, leavingFlow ?? route, owner, { trail }),
     onTokensReady: DashboardMessage.EarnTokensReady(),
@@ -178,7 +164,6 @@ export const drawDashboardPage = (
     pageOptions,
     owner,
     intake: model.earnFlowIntake,
-    selectedCategory: model.categories.selected,
     trail,
   };
   /** A tab's page, or why the region has none. */
@@ -194,11 +179,21 @@ export const drawDashboardPage = (
   return (key: string): DashboardPage => {
     const shown = model.pageRoutes[key] ?? model.route;
     switch (dashboardPages[shown._tag]) {
-      case "earn":
+      case "earn": {
+        // The page a tab opens takes its category, not the one it leaves.
+        const opened =
+          model.route._tag === "Earn" &&
+          key === dashboardPageKey(model.route, model.earnVisit);
         return tabPage(
           "Earn",
-          dashboardEarnPage(context, shown, model.leavingFlow)
+          dashboardEarnPage(
+            context,
+            shown,
+            opened ? model.pendingCategory : null,
+            model.leavingFlow
+          )
         );
+      }
       case "manage":
         return tabPage(
           "Positions",
