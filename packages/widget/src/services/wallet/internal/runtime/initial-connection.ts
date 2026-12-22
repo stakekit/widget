@@ -48,9 +48,13 @@ export const makeInitializeWallet = Effect.gen(function* () {
     const { connected, settled } = yield* operations.restore(wagmiConfig);
 
     const requestLinkedChain = Effect.gen(function* () {
+      const { chainId, connections, current } = wagmiConfig.state;
+      // wagmi keeps its default chain for a wallet on one it does not know.
+      const connection =
+        current === null ? undefined : connections.get(current);
       if (
         !queryParamsInitChainId ||
-        wagmiConfig.state.chainId === queryParamsInitChainId
+        (connection?.chainId ?? chainId) === queryParamsInitChainId
       )
         return;
       yield* operations
