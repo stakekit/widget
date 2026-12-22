@@ -1260,6 +1260,8 @@
     "unchecked_body": "Si vous y avez une position, elle n'est pas affichée.",
     "unchecked_more_one": "{{count}} autre",
     "unchecked_more_other": "{{count}} autres",
+    "borrow_unchecked_title": "Nous n'avons pas pu vérifier {{names}}",
+    "borrow_unchecked_body": "Vos positions y sont peut-être absentes ou pas à jour.",
     "market_closed": "Ce marché est fermé",
     "market_unreadable": "Détails du marché indisponibles"
   },
@@ -1834,6 +1836,8 @@
       "left_out_unpriced_other": "{{count}} soldes sans prix",
       "left_out_unchecked_one": "{{count}} rendement que nous n'avons pas pu vérifier",
       "left_out_unchecked_other": "{{count}} rendements que nous n'avons pas pu vérifier",
+      "left_out_unchecked_borrow_one": "{{count}} fournisseur d'emprunt que nous n'avons pas pu vérifier",
+      "left_out_unchecked_borrow_other": "{{count}} fournisseurs d'emprunt que nous n'avons pas pu vérifier",
       "left_out_hidden_one": "{{count}} solde confidentiel masqué",
       "left_out_hidden_other": "{{count}} soldes confidentiels masqués"
     }

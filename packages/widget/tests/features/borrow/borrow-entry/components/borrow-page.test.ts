@@ -30,6 +30,8 @@ import {
   makeBorrowIntegration,
   makeBorrowMarket,
   wethTokenAddress,
+  readBorrowAccount,
+  emptyBorrowAccount,
 } from "../../../../fixtures/borrow.ts";
 import { instanceShare } from "../../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../../support/wallet.ts";
@@ -91,7 +93,7 @@ const page = (form: BorrowFormState | null = null) =>
       .shared(WalletKey, connected)
       .shared(BorrowEntryKey, { form })
       .loaded("integrations", [integration])
-      .loaded("positionData", [])
+      .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
       .loaded("positionMarkets", borrowMarkets(market, otherMarket))
       .loaded("tokenBalances", balances)
       .loaded("markets", borrowMarkets(market, otherMarket))
@@ -284,7 +286,7 @@ describe("BorrowEntryPage view", () => {
           .toBeDisabled()
           .expect(Locator.text("— WETH in wallet"))
           .toExist()
-          .loaded("positionData", [])
+          .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
           .expect(
             HtmlLocator.role("button", { name: "Checking your balance…" })
           )
@@ -292,6 +294,58 @@ describe("BorrowEntryPage view", () => {
           .loaded("tokenBalances", balances)
           .expect(HtmlLocator.role("button", { name: "Review borrow" }))
           .toBeDisabled(false);
+      })
+  );
+
+  it.effect.each(["pool", "isolated"] as const)(
+    "borrows on an integration that was read, not in a %s market of one that wasn't",
+    (type) =>
+      Effect.gen(function* () {
+        const unread = makeBorrowIntegration({ id: "other", name: "Other" });
+        const unreadMarket = makeBorrowMarket({
+          id: "other-usdc",
+          integrationId: unread.id,
+          type,
+        });
+        const amounts = { borrowAmount: "25", collateralAmount: "1" };
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        const markets = borrowMarkets(market, unreadMarket);
+        const accounts = [
+          readBorrowAccount(emptyBorrowAccount()),
+          { _tag: "Unread" as const, integration: unread },
+        ];
+        const retry = HtmlLocator.role("button", { name: "Try again" });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({ selectedMarketId: market.id, ...amounts }),
+          })
+          .loaded("integrations", [integration, unread])
+          .loaded("positionData", accounts)
+          .loaded("positionMarkets", markets)
+          .loaded("tokenBalances", balances)
+          .loaded("markets", markets)
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expect(HtmlLocator.role("button", { name: "Review borrow" }))
+          .toBeDisabled(false)
+          .expect(retry)
+          .toBeAbsent()
+          .shared(BorrowEntryKey, {
+            form: formWith({ selectedMarketId: unreadMarket.id, ...amounts }),
+          })
+          .expect(
+            HtmlLocator.role("button", { name: "Couldn't load your position" })
+          )
+          .toBeDisabled()
+          .expect(retry)
+          .toExist()
+          .loaded("positionData", accounts, { waiting: true })
+          .expect(
+            HtmlLocator.role("button", { name: "Checking your position…" })
+          )
+          .toBeDisabled()
+          .expect(retry)
+          .toBeAbsent();
       })
   );
 
@@ -307,7 +361,7 @@ describe("BorrowEntryPage view", () => {
           ),
         })
         .loaded("integrations", [integration])
-        .loaded("positionData", [])
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
         .loaded("markets", borrowMarkets(market))
@@ -337,7 +391,7 @@ describe("BorrowEntryPage view", () => {
           }),
         })
         .loaded("integrations", [integration])
-        .loaded("positionData", [])
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(isolated))
         .loaded("tokenBalances", balances)
         .loaded("markets", borrowMarkets(isolated))
@@ -370,7 +424,7 @@ describe("BorrowEntryPage view", () => {
             }),
           })
           .loaded("integrations", [integration])
-          .loaded("positionData", [])
+          .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
           .loaded("positionMarkets", borrowMarkets(isolated))
           .loaded("tokenBalances", balances)
           .loaded("markets", borrowMarkets(isolated))
@@ -404,13 +458,15 @@ describe("BorrowEntryPage view", () => {
           }),
         })
         .loaded("integrations", [integration])
-        .loaded("positionData", [])
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
         .loaded("markets", borrowMarkets(market))
         .emitted(BorrowPageEvents.MarketsReady())
         .loaded("markets", borrowMarkets(market), { waiting: true })
-        .loaded("positionData", [], { waiting: true })
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())], {
+          waiting: true,
+        })
         .expect(borrowed)
         .toHaveValue("25")
         // The market falls under the liquidity new borrows are offered at.
@@ -458,7 +514,7 @@ describe("BorrowEntryPage view", () => {
             }),
           })
           .loaded("integrations", [integration])
-          .loaded("positionData", [])
+          .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
           .loaded("positionMarkets", borrowMarkets(isolated))
           .loaded("tokenBalances", balances)
           .loaded("markets", borrowMarkets(isolated, otherMarket))
@@ -493,7 +549,7 @@ describe("BorrowEntryPage view", () => {
         .shared(BorrowEntryKey, {
           form: formWith({ selectedMarketId: market.id }),
         })
-        .loaded("positionData", [])
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
         .loaded("markets", borrowMarkets(market))

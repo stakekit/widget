@@ -66,6 +66,8 @@ import {
   makeBorrowIntegration,
   makeBorrowMarket,
   wethTokenAddress,
+  readBorrowAccount,
+  emptyBorrowAccount,
 } from "../../fixtures/borrow.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import { queryTestLayer } from "../../support/queries.ts";
@@ -198,9 +200,9 @@ const queriesOf = (account: BorrowAccountSnapshot | undefined) =>
       BorrowMarkets.toLayer(answering({ items: [market], rejected: [] })),
       BorrowIntegrations.toLayer(answering([integration])),
       BorrowPositionData.toLayer(
-        answering(
-          account === undefined ? [] : [{ integration, position: account }]
-        )
+        answering([
+          readBorrowAccount(account ?? emptyBorrowAccount(), integration),
+        ])
       ),
       TokenBalances.toLayer(answering(balances)),
       GasTokenBalances.toLayer(answering([]))

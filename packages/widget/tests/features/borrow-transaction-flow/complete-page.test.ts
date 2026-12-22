@@ -24,9 +24,11 @@ import {
   borrowMarkets,
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,
-  makeBorrowIntegration,
   makeBorrowMarket,
   makeBorrowSupplyBalanceDto,
+  readBorrowAccount,
+  emptyBorrowAccount,
+  makeBorrowIntegration,
 } from "../../fixtures/borrow.ts";
 import { instanceShare } from "../../support/instance-share.ts";
 import { executionFixture } from "../../support/transaction-workflow.ts";
@@ -38,7 +40,6 @@ import {
 } from "./fixtures.ts";
 
 const market = makeBorrowMarket();
-const integration = makeBorrowIntegration();
 const owner = new WalletScopeKey({
   address: withdrawReview.command.address,
   network: "ethereum",
@@ -48,6 +49,7 @@ const onMarket = (review: BorrowReview): BorrowReview =>
     ...review,
     command: {
       ...review.command,
+      integrationId: market.integrationId,
       args: { ...review.command.args, marketId: market.id },
     },
     summary: { ...review.summary, network: "ethereum" },
@@ -103,7 +105,7 @@ describe("Borrow Complete", () => {
   it.effect("estimates the position until it is read after the action", () =>
     Effect.gen(function* () {
       const s = yield* completeOf(withdrawal);
-      s.loaded("positionData", [{ integration, position: account }])
+      s.loaded("positionData", [readBorrowAccount(account)])
         .expect(Locator.text("Estimated position"))
         .toExist()
         // The cached positions may predate the action: no way back yet.
@@ -122,7 +124,7 @@ describe("Borrow Complete", () => {
   it.effect("keeps the settled position through a scheduled refetch", () =>
     Effect.gen(function* () {
       const s = yield* completeOf(newBorrow);
-      const settled = [{ integration, position: account }];
+      const settled = [readBorrowAccount(account)];
       s.loaded("positionData", settled)
         .resolve(RefreshSettledPosition, Component.noop)
         .loaded("positionData", settled, { waiting: true })
@@ -139,7 +141,7 @@ describe("Borrow Complete", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* completeOf(newBorrow);
-        s.loaded("positionData", [{ integration, position: account }])
+        s.loaded("positionData", [readBorrowAccount(account)])
           .resolve(RefreshSettledPosition, Component.noop)
           .loadFailed("positionData", offline)
           .expect(Locator.text("Updated position"))
@@ -156,7 +158,7 @@ describe("Borrow Complete", () => {
         .resolve(RefreshSettledPosition, Component.noop)
         .expect(Locator.text("Estimated position"))
         .toExist()
-        .loaded("positionData", [{ integration, position: account }])
+        .loaded("positionData", [readBorrowAccount(account)])
         .expect(Locator.text("Updated position"))
         .toExist();
     })
@@ -165,7 +167,7 @@ describe("Borrow Complete", () => {
   it.effect("drops the position once a settled read has no such market", () =>
     Effect.gen(function* () {
       const s = yield* completeOf(newBorrow);
-      s.loaded("positionData", [{ integration, position: account }])
+      s.loaded("positionData", [readBorrowAccount(account)])
         .resolve(RefreshSettledPosition, Component.noop)
         .expect(button("View position"))
         .toExist()
@@ -184,9 +186,50 @@ describe("Borrow Complete", () => {
   it.effect("leads back to the positions once the action closed it", () =>
     Effect.gen(function* () {
       const s = yield* completeOf(withdrawal);
-      s.loaded("positionData", [])
+      s.loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .resolve(RefreshSettledPosition, Component.noop)
         .expect(button("Back to positions"))
+        .toExist();
+    })
+  );
+
+  it.effect(
+    "never calls a position closed when its integration couldn't be read",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* completeOf(withdrawal);
+        s.loaded("positionData", [
+          { _tag: "Unread", integration: makeBorrowIntegration() },
+        ])
+          .resolve(RefreshSettledPosition, Component.noop)
+          .expect(Locator.text("Estimated position"))
+          .toExist()
+          .expect(button("Back to positions"))
+          .toBeAbsent()
+          // The account from before the action settles nothing either.
+          .loaded("positionData", [
+            { ...readBorrowAccount(account), _tag: "Kept" },
+          ])
+          .expect(Locator.text("Estimated position"))
+          .toExist()
+          .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
+          .expect(button("Back to positions"))
+          .toExist();
+      })
+  );
+
+  it.effect("settles while another integration can't be read", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf(newBorrow);
+      s.loaded("positionData", [
+        readBorrowAccount(account),
+        {
+          _tag: "Unread",
+          integration: makeBorrowIntegration({ id: "morpho-blue" }),
+        },
+      ])
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(Locator.text("Updated position"))
         .toExist();
     })
   );
@@ -194,7 +237,7 @@ describe("Borrow Complete", () => {
   it.effect("offers a new loan's position beside Done", () =>
     Effect.gen(function* () {
       const s = yield* completeOf(newBorrow);
-      s.loaded("positionData", [{ integration, position: account }])
+      s.loaded("positionData", [readBorrowAccount(account)])
         .resolve(RefreshSettledPosition, Component.noop)
         .expect(button("View position"))
         .toExist()
@@ -216,7 +259,7 @@ describe("Borrow Complete", () => {
           },
         } as BorrowReview,
       });
-      s.loaded("positionData", [{ integration, position: account }])
+      s.loaded("positionData", [readBorrowAccount(account)])
         .resolve(RefreshSettledPosition, Component.noop)
         .expect(Locator.text("WETH enabled as collateral"))
         .toExist()

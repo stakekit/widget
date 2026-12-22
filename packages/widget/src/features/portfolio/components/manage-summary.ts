@@ -171,7 +171,7 @@ export const ManageSummarySkeleton = <M>(h: Html.H<M>, copy: Copy) =>
       claimableRewards: loadingFigure,
       borrow: null,
       isPartial: false,
-      leftOut: { unpriced: 0, unchecked: 0, hidden: 0 },
+      leftOut: { unpriced: 0, unchecked: 0, uncheckedBorrow: 0, hidden: 0 },
     },
     undefined
   );

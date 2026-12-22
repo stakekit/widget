@@ -39,7 +39,7 @@ const verdictOn = (
     ],
     markets: [only],
   });
-  return riskFor(only).propose([
+  return riskFor(only)!.propose([
     action === "borrow" || action === "repay"
       ? { amount: new BigNumber(amount), marketId: only.id, type: action }
       : {

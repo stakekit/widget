@@ -340,35 +340,32 @@ describe("Semantic invalidation", () => {
         })
       );
       const getPositionData = vi.fn(() =>
-        Effect.succeed([
-          {
-            integration,
-            position: makeBorrowAccountSnapshot({
-              debtBalances: [
-                makeBorrowDebtBalanceDto(
-                  updated
-                    ? {
-                        balance: "100",
-                        balanceRaw: "100000000",
-                        balanceUsd: "100",
-                      }
-                    : {
-                        pendingActions: [
-                          {
-                            args: {
-                              marketId: market.id,
-                              tokenAddress: market.loanToken.address,
-                            },
-                            label: "Repay",
-                            type: "repay",
+        Effect.succeed(
+          makeBorrowAccountSnapshot({
+            debtBalances: [
+              makeBorrowDebtBalanceDto(
+                updated
+                  ? {
+                      balance: "100",
+                      balanceRaw: "100000000",
+                      balanceUsd: "100",
+                    }
+                  : {
+                      pendingActions: [
+                        {
+                          args: {
+                            marketId: market.id,
+                            tokenAddress: market.loanToken.address,
                           },
-                        ],
-                      }
-                ),
-              ],
-            }),
-          },
-        ])
+                          label: "Repay",
+                          type: "repay",
+                        },
+                      ],
+                    }
+              ),
+            ],
+          })
+        )
       );
       const scope = new WalletScopeKey({
         address: address("1"),

@@ -117,7 +117,7 @@ export const BorrowCompletePage = Html.component({
     /** The first read after the action ended, whether it succeeded or not. */
     refreshed: Schema.Boolean,
     /**
-     * A read since then succeeded, so whatever the positions show from now
+     * A read of the action's integration since then succeeded, so whatever the positions show from now
      * on, through a refetch or a failed one, is from after the action.
      */
     settled: Schema.Boolean,
@@ -144,12 +144,18 @@ export const BorrowCompletePage = Html.component({
     Refreshed: ($) =>
       $.evolve({
         refreshed: true,
-        settled: borrowPositionsAreFresh($.queries),
+        settled: borrowPositionsAreFresh(
+          $.queries,
+          $.props.intake.review.command.integrationId
+        ),
       }),
     ChangedPositions: ($) =>
       $.model.refreshed &&
       !$.model.settled &&
-      borrowPositionsAreFresh($.queries)
+      borrowPositionsAreFresh(
+        $.queries,
+        $.props.intake.review.command.integrationId
+      )
         ? $.evolve({ settled: true })
         : $.model,
     PressedDone: ($) => $.emit(CompleteEvents.Done()),

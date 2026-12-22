@@ -77,7 +77,12 @@ const makePosition = ({
   return { item, yieldDto };
 };
 
-const nothingLeftOut = { unpriced: 0, unchecked: 0, hidden: 0 };
+const nothingLeftOut = {
+  unpriced: 0,
+  unchecked: 0,
+  uncheckedBorrow: 0,
+  hidden: 0,
+};
 
 /** What the summary of loaded `positions` leaves out of its total. */
 const leftOutOf = (
