@@ -1396,6 +1396,76 @@ describe("transaction workflow leave guard", () => {
   );
 });
 
+describe("live transaction workflows", () => {
+  const signing = new YieldTransactionWorkflowInput({
+    actionMeta,
+    transactions: [yieldTransaction("live")],
+    walletScope: yieldWalletScope,
+    yieldId,
+  });
+  const liveWorkflows = Effect.gen(function* () {
+    const kit = yield* makeTransactionWorkflowTestKit(
+      makeCapabilities({ wallet: { signTransaction: () => Effect.never } })
+    );
+    const workflows = yield* TransactionWorkflowService.pipe(
+      Effect.provide(yield* Layer.build(kit.layer))
+    );
+    return {
+      make: workflows.make,
+      isLive: Stream.runHead(workflows.live).pipe(
+        Effect.map(Option.getOrThrow)
+      ),
+    };
+  });
+
+  it.effect("is live as soon as it is made, until its Scope closes", () =>
+    Effect.gen(function* () {
+      const { make, isLive } = yield* liveWorkflows;
+      expect(yield* isLive).toBe(false);
+
+      const scope = yield* Scope.make();
+      yield* make(signing).pipe(Effect.provideService(Scope.Scope, scope));
+      expect(yield* isLive).toBe(true);
+
+      yield* Scope.close(scope, Exit.void);
+      expect(yield* isLive).toBe(false);
+    })
+  );
+
+  it.effect("is never live with an input it refuses", () =>
+    Effect.gen(function* () {
+      const { make, isLive } = yield* liveWorkflows;
+      const refused = yield* make(
+        new YieldTransactionWorkflowInput({
+          actionMeta: { ...actionMeta, address: otherAddress },
+          transactions: signing.transactions,
+          walletScope: yieldWalletScope,
+          yieldId,
+        })
+      ).pipe(Effect.exit);
+
+      expect(Exit.isFailure(refused)).toBe(true);
+      expect(yield* isLive).toBe(false);
+    })
+  );
+
+  it.effect("is not live once interrupted while it is made", () =>
+    Effect.gen(function* () {
+      const { make, isLive } = yield* liveWorkflows;
+      for (let steps = 0; steps < 20; steps += 1) {
+        const making = yield* make(signing).pipe(
+          Effect.andThen(Effect.never),
+          Effect.scoped,
+          Effect.forkChild
+        );
+        for (let step = 0; step < steps; step += 1) yield* Effect.yieldNow;
+        yield* Fiber.interrupt(making);
+        expect(yield* isLive).toBe(false);
+      }
+    })
+  );
+});
+
 describe("held broadcast hash registration", () => {
   const hashRequest = HttpClientRequest.post(
     "https://borrow.test/v1/transactions/borrow-1/submit"

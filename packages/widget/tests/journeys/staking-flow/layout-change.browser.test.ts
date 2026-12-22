@@ -2,6 +2,7 @@ import { avalanche } from "viem/chains";
 import { userEvent } from "vitest/browser";
 
 import { formatAddress } from "../../../src/shared/lib/general.ts";
+import { skSelector } from "../../../src/ui/sk-attributes.ts";
 import { type MountedWidget, mountWidget } from "../support/mount-widget.ts";
 import { describe, expect, it } from "../support/test-extend.ts";
 import type { TestWorker } from "../support/test-extend.ts";
@@ -41,12 +42,49 @@ const stakeInWallet = async (worker: TestWorker) => {
 const shown = (app: MountedWidget) => ({
   layout: app.frame()?.dataset.layout,
   tabsIndicator: app.root
-    .querySelector("[data-sk-root]")
+    .querySelector(skSelector("data-sk-root"))
     ?.getAttribute("data-sk-tabs-indicator"),
 });
 
 const compact = { layout: "Compact", tabsIndicator: "underline" };
 const dashboard = { layout: "Dashboard", tabsIndicator: "pill" };
+
+/** Every look painted, once per run of equal frames, until `stop`. */
+const recordShown = (app: MountedWidget) => {
+  const looks: Array<ReturnType<typeof shown>> = [];
+  const state = { recording: true };
+  const onFrame = () => {
+    const look = shown(app);
+    const last = looks.at(-1);
+    if (
+      look.layout !== undefined &&
+      (look.layout !== last?.layout ||
+        look.tabsIndicator !== last.tabsIndicator)
+    ) {
+      looks.push(look);
+    }
+    if (state.recording) requestAnimationFrame(onFrame);
+  };
+  onFrame();
+  return () => {
+    state.recording = false;
+    return looks;
+  };
+};
+
+describe("A layout the host changes with no transaction running", () => {
+  it("applies at once, the theme in the same frame", async () => {
+    const app = await mountWidget();
+    const stop = recordShown(app);
+
+    await app.update({ layout: "dashboard" });
+    await expect.poll(() => shown(app)).toEqual(dashboard);
+    await app.update({ layout: "compact" });
+    await expect.poll(() => shown(app)).toEqual(compact);
+
+    expect(stop()).toEqual([compact, dashboard, compact]);
+  });
+});
 
 describe("A layout the host changes while the wallet is signing", () => {
   it("applies once the user leaves the result, the rest of the update at once", async ({
@@ -66,8 +104,10 @@ describe("A layout the host changes while the wallet is signing", () => {
     await expect.element(done).toBeInTheDocument();
     expect(shown(app)).toEqual(compact);
 
+    const stop = recordShown(app);
     await userEvent.click(done);
     await expect.poll(() => shown(app)).toEqual(dashboard);
+    expect(stop()).toEqual([compact, dashboard]);
     await expect.element(app.getByTestId("number-input")).toBeInTheDocument();
   });
 

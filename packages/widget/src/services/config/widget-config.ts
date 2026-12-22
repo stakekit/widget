@@ -64,8 +64,6 @@ const layoutConfig = (
   };
 };
 
-const widgetLayouts: ReadonlyArray<WidgetLayout> = ["Compact", "Dashboard"];
-
 type ConfigState = Readonly<{
   /** The latest configuration the element applied. */
   applied: WidgetConfig;
@@ -77,10 +75,7 @@ type ConfigState = Readonly<{
 const shown = ({ applied, heldLayout }: ConfigState): WidgetConfig =>
   heldLayout === null
     ? applied
-    : {
-        ...applied,
-        ...applied.layouts.find(({ layout }) => layout === heldLayout),
-      };
+    : { ...applied, ...applied.layouts[heldLayout] };
 
 /** A decoded Host Configuration with every default applied. */
 export const normalizeWidgetConfig = (
@@ -113,8 +108,12 @@ export const normalizeWidgetConfig = (
     })
   );
   const { externalProviders } = host;
+  const layouts = {
+    ["Compact"]: layoutConfig(host, "Compact"),
+    ["Dashboard"]: layoutConfig(host, "Dashboard"),
+  };
   return {
-    ...layoutConfig(host, hostLayout(host)),
+    ...layouts[hostLayout(host)],
     ...Struct.pick(host, [
       "customTranslations",
       "initialChain",
@@ -154,7 +153,7 @@ export const normalizeWidgetConfig = (
     institutionalWallets: host.institutionalWallets ?? false,
     isLedgerLive,
     isSafe: host.isSafe ?? false,
-    layouts: widgetLayouts.map((layout) => layoutConfig(host, layout)),
+    layouts,
     mapWalletFn: host.mapWalletFn,
     ...(host.preferredTokenYieldsPerNetwork !== undefined && {
       preferredTokenYieldsPerNetwork: host.preferredTokenYieldsPerNetwork,

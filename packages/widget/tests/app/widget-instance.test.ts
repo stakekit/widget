@@ -127,6 +127,28 @@ describe("WidgetInstance", () => {
     })
   );
 
+  it.effect("tells the root the Layout it shows, once per change", () =>
+    Effect.gen(function* () {
+      const seed = yield* instanceSeed({ apiKey: "key" });
+      const dashboard = yield* instanceSeed({
+        apiKey: "key",
+        layout: "dashboard",
+      });
+      const s = yield* Story.make(WidgetInstanceNoDeps, {
+        seed,
+        translator,
+        switchRequest: null,
+      });
+
+      s.shared(WidgetInstanceKey, share(seed))
+        .loaded("health", healthy)
+        .shared(WidgetInstanceKey, share(dashboard))
+        .emitted(InstanceEvents.ChangedLayout({ layout: "Dashboard" }))
+        // Another shared value in the same Layout: nothing left to acknowledge.
+        .shared(WidgetInstanceKey, share(dashboard));
+    })
+  );
+
   it.effect("checks the API's health again on Try again", () =>
     Effect.gen(function* () {
       const seed = yield* instanceSeed({ apiKey: "key" });

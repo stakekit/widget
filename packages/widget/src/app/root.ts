@@ -1,5 +1,5 @@
-import { Schema, Stream } from "effect";
-import { Component, Subscription, UiSchema } from "effect/ui";
+import { Schema } from "effect";
+import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import type { ChainState } from "../domain/host-events/contract.ts";
@@ -107,7 +107,7 @@ const RootModel = Schema.Struct({
   ),
   /** The host's latest `openHelp`, shared with the shell's global modals. */
   help: HelpRequest,
-  /** The Layout the Widget Instance shows; null until it reports one. */
+  /** The Layout the Widget Instance changed to; null in the one it mounted. */
   layout: Schema.NullOr(WidgetLayoutSchema),
   /** The copy of the notices shown without a Widget Instance. */
   translator: TranslatorSchema,
@@ -199,7 +199,7 @@ const themeSettingsOf = (
       presentation: defaultPresentation,
     };
   }
-  const { appearance, hostProfile, layout } = state.configuration;
+  const { appearance, hostProfile } = state.configuration;
   return {
     appearance,
     appearancePreset: hostProfile.appearancePreset,
@@ -207,7 +207,10 @@ const themeSettingsOf = (
       appearance.colorScheme === "system"
         ? systemColorScheme
         : appearance.colorScheme,
-    presentation: presentationSettings(shownLayout ?? layout, hostProfile),
+    presentation: presentationSettings(
+      shownLayout ?? state.seed.configuration.layout,
+      hostProfile
+    ),
   };
 };
 
@@ -276,17 +279,6 @@ const RootNoDeps = Html.component({
     FailedInstance: ($, { message }) => $.emit(RootEvents.Failed({ message })),
     MountAnimationComplete: ($) => $.emit(RootEvents.CompletedMountAnimation()),
   },
-  subscriptions: ({ props: { state } }) => [
-    state._tag === "Ready" &&
-      Subscription.make(
-        "layout",
-        state.seed.service.values.pipe(
-          Stream.map(({ layout }) => layout),
-          Stream.changes,
-          Stream.map((layout) => RootMessage.ChangedLayout({ layout }))
-        )
-      ),
-  ],
   view: (h, { translator, help, layout, switchRequest }) => {
     const { state } = h.props;
     const content = () => {
@@ -315,6 +307,8 @@ const RootNoDeps = Html.component({
                         RootMessage.FailedInstance({ message }),
                       ChangedChainState: ({ chainState }) =>
                         RootMessage.ChangedChainState({ chainState }),
+                      ChangedLayout: ({ layout }) =>
+                        RootMessage.ChangedLayout({ layout }),
                     },
                     onFailure: () =>
                       RootMessage.FailedInstance({
@@ -327,7 +321,7 @@ const RootNoDeps = Html.component({
                         ? unavailableNotice(
                             h,
                             translator,
-                            layout ?? state.configuration.layout
+                            layout ?? mounted.layout
                           )
                         : Box(h),
                   }),

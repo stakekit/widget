@@ -79,11 +79,19 @@ const SwitchRequestSchema = Schema.NullOr(
   Schema.Struct({ id: Schema.Number, chainId: Schema.Number })
 );
 
-export const InstanceEvents = UiSchema.TaggedEnum({
+const walletScopeEvents = {
   /** Something the widget cannot recover from: the root shows the notice. */
   Failed: { message: Schema.String },
   /** The wallet's chain state (`yield-chain-state`); null without one. */
   ChangedChainState: { chainState: Schema.NullOr(ChainStateSchema) },
+};
+
+const WalletScopeEvents = UiSchema.TaggedEnum(walletScopeEvents);
+
+export const InstanceEvents = UiSchema.TaggedEnum({
+  ...walletScopeEvents,
+  /** The Layout shown changed: the root's theme follows it. */
+  ChangedLayout: { layout: WidgetLayoutSchema },
 });
 
 export const WalletScopeMessage = UiSchema.TaggedEnum({
@@ -150,7 +158,7 @@ export const WalletScopeNoDeps = Html.component({
     networkPickerOpen: Schema.Boolean,
   }),
   message: WalletScopeMessage,
-  events: InstanceEvents,
+  events: WalletScopeEvents,
   reads: {
     instance: WidgetInstanceKey,
     wallet: {
@@ -193,17 +201,17 @@ export const WalletScopeNoDeps = Html.component({
   update: {
     FailedWallets: ($) =>
       $.evolve({ failed: true }).emit(
-        InstanceEvents.Failed({ message: walletFailure })
+        WalletScopeEvents.Failed({ message: walletFailure })
       ),
     FailedLayout: ($) =>
       $.evolve({ failed: true }).emit(
-        InstanceEvents.Failed({ message: unexpectedFailure })
+        WalletScopeEvents.Failed({ message: unexpectedFailure })
       ),
     ChangedWallet: ($, { chainState }) =>
       Equal.equals(chainState, $.model.chainState)
         ? $.model
         : $.evolve({ chainState }).emit(
-            InstanceEvents.ChangedChainState({ chainState })
+            WalletScopeEvents.ChangedChainState({ chainState })
           ),
     RequestedSwitchChain: ($, { chainId }) =>
       $.run(SwitchChainForHost.make({ chainId })),
@@ -413,6 +421,7 @@ export const WidgetInstanceMessage = UiSchema.TaggedEnum({
   PressedCheckHealth: {},
   FailedWallets: { message: Schema.String },
   ChangedChainState: { chainState: Schema.NullOr(ChainStateSchema) },
+  ChangedLayout: { layout: WidgetLayoutSchema },
 });
 
 const initialPath = ({
@@ -456,14 +465,27 @@ export const WidgetInstanceNoDeps = Html.component({
     /** The host's latest `switchChain`, which the wallet scope runs. */
     switchRequest: SwitchRequestSchema,
   }),
-  model: Schema.Null,
+  model: Schema.Struct({
+    /** The Layout the root knows of: the mounted one, then each reported. */
+    layout: WidgetLayoutSchema,
+  }),
   message: WidgetInstanceMessage,
   events: InstanceEvents,
-  reads: { instance: WidgetInstanceKey },
+  reads: {
+    instance: {
+      provider: WidgetInstanceKey,
+      onChange: ({ configuration: { layout } }) =>
+        WidgetInstanceMessage.ChangedLayout({ layout }),
+    },
+  },
   queries: { health: { query: WidgetHealth, args: () => ({}) } },
 }).make({
-  init: () => null,
+  init: ($) => ({ layout: $.props.seed.configuration.layout }),
   update: {
+    ChangedLayout: ($, { layout }) =>
+      layout === $.model.layout
+        ? $.model
+        : $.evolve({ layout }).emit(InstanceEvents.ChangedLayout({ layout })),
     PressedCheckHealth: ($) => $.run(CheckHealth.make().pipe(Command.asNoop)),
     FailedWallets: ($, { message }) =>
       $.emit(InstanceEvents.Failed({ message })),

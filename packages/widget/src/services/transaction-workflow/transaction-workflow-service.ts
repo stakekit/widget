@@ -61,6 +61,17 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
         const inputError = validateTransactionWorkflowInput(input);
         if (inputError) return yield* inputError;
 
+        // Live before anything forks, and the first finalizer registered, so
+        // the last to run: whatever could mark it leave-guarded has ended.
+        const workflow = {};
+        yield* Effect.acquireRelease(setLeaveGuarded(workflow, false), () =>
+          SubscriptionRef.update(live, (current) => {
+            const next = new Map(current);
+            next.delete(workflow);
+            return next;
+          })
+        );
+
         const queue = yield* Queue.dropping<TransactionWorkflowState>(16);
         const stateRef = yield* SubscriptionRef.make(
           initializeTransactionWorkflow(
@@ -92,16 +103,6 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
           )
         );
 
-        // Registered before the tracker forks, so it runs after the tracker is
-        // interrupted: an ended workflow never stays leave-guarded.
-        const workflow = {};
-        yield* Effect.addFinalizer(() =>
-          SubscriptionRef.update(live, (current) => {
-            const next = new Map(current);
-            next.delete(workflow);
-            return next;
-          })
-        );
         yield* SubscriptionRef.changes(stateRef).pipe(
           Stream.map(isTransactionWorkflowLeaveGuarded),
           Stream.changes,

@@ -16,6 +16,16 @@ update, and reports the ignored keys as a `yield-config-warning`; adding or
 removing `externalProviders` is a `yield-config-error`. Applying such a change
 means replacing the `<yield-widget>` element.
 
+The Layout is live but never changes under a running Execution, whose
+Transaction Flow is mounted in it: replacing the Layout would end the
+Execution. From the moment the Transaction Workflow starts until the user
+leaves Steps or Complete, the Widget Configuration service keeps the Layout
+shown, together with everything derived from it: yield grouping, the condensed
+Earn presentation, the mount animation and the Presentation Settings. The rest
+of an update still applies at once. When the Execution ends, the latest
+accepted `layout` applies; earlier held values are never shown. A held change
+is not reported to the host, since it is delayed, not ignored.
+
 The element batches property and attribute writes within a task and passes
 them to the Widget Configuration service as one Host Configuration. The root
 component provides every service Layer once per Widget Instance; Layers are

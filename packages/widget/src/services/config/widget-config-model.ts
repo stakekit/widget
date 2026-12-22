@@ -64,7 +64,7 @@ export type LayoutConfig = Readonly<{
 
 /** A configuration in its `layout`; `layouts` has what each Layout decides. */
 export type WidgetConfig = LayoutConfig & {
-  readonly layouts: ReadonlyArray<LayoutConfig>;
+  readonly layouts: Readonly<Record<WidgetLayout, LayoutConfig>>;
   readonly apiKey: string;
   readonly baseUrl: string;
   readonly borrowApiUrl: string;

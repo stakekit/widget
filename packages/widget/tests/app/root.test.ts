@@ -151,6 +151,31 @@ describe("Root view", () => {
     })
   );
 
+  it.effect("themes the Layout shown, not the one the host asked for", () =>
+    Effect.gen(function* () {
+      const seed = yield* instanceSeed({ apiKey: "key" });
+      const { configuration } = yield* instanceSeed({
+        apiKey: "key",
+        layout: "dashboard",
+      });
+      const s = yield* HtmlScene.make(Root, {
+        state: { _tag: "Ready", seed, configuration },
+      });
+      const indicator = (value: "pill" | "underline") =>
+        Locator.attr("data-sk-tabs-indicator", value);
+
+      s.expect(indicator("underline"))
+        .toExist()
+        .childEmit(
+          WidgetInstance,
+          "instance",
+          InstanceEvents.ChangedLayout({ layout: "Dashboard" })
+        )
+        .expect(indicator("pill"))
+        .toExist();
+    })
+  );
+
   it.effect("shows nothing while the Widget Instance's services build", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Root, {
