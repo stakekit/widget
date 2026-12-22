@@ -18,6 +18,7 @@ import {
   BorrowPageEvents,
   BorrowPageMessage,
   RetryBorrowCatalog,
+  RetryBorrowRead,
 } from "../../../../../src/features/borrow/borrow-entry/components/borrow-page.ts";
 import type { BorrowFormState } from "../../../../../src/features/borrow/borrow-entry/model/borrow-form.ts";
 import { TrackEvent } from "../../../../../src/features/tracking/views.ts";
@@ -345,6 +346,58 @@ describe("BorrowEntryPage view", () => {
           )
           .toBeDisabled()
           .expect(retry)
+          .toBeAbsent();
+      })
+  );
+
+  it.effect(
+    "marks the chosen integration's figures as last read, still open to Review, until a retry",
+    () =>
+      Effect.gen(function* () {
+        const other = makeBorrowIntegration({ id: "other", name: "Other" });
+        const otherMarket = makeBorrowMarket({
+          id: "other-usdc",
+          integrationId: other.id,
+        });
+        const amounts = { borrowAmount: "25", collateralAmount: "1" };
+        const markets = borrowMarkets(market, otherMarket);
+        const read = readBorrowAccount(emptyBorrowAccount());
+        const otherRead = readBorrowAccount(
+          emptyBorrowAccount({ integrationId: other.id }),
+          other
+        );
+        const mark = Locator.testId("borrow-form-not-up-to-date");
+        const review = HtmlLocator.role("button", { name: "Review borrow" });
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({ selectedMarketId: market.id, ...amounts }),
+          })
+          .loaded("integrations", [integration, other])
+          .loaded("positionData", [read, { ...otherRead, _tag: "Kept" }])
+          .loaded("positionMarkets", markets)
+          .loaded("tokenBalances", balances)
+          .loaded("markets", markets)
+          .emitted(BorrowPageEvents.MarketsReady())
+          // Another integration's failure says nothing of this form.
+          .expect(mark)
+          .toBeAbsent()
+          .loaded("positionData", [{ ...read, _tag: "Kept" }, otherRead])
+          .expect(mark)
+          .toHaveText(/Not up to date/)
+          .expect(review)
+          .toBeDisabled(false)
+          .click(HtmlLocator.role("button", { name: "Try again" }))
+          .expectExact(
+            RetryBorrowRead.make({
+              owner: owner,
+              read: "position",
+            })
+          )
+          .resolve(RetryBorrowRead, Component.noop)
+          .loaded("positionData", [read, otherRead])
+          .expect(mark)
           .toBeAbsent();
       })
   );
