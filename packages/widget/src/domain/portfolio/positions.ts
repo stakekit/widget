@@ -352,10 +352,6 @@ export const sortBalancesByPriority = <
 export const getTokenSumsUsd = (sums: ReadonlyArray<PositionTokenSum>) =>
   sums.reduce((total, sum) => total.plus(sum.amountUsd), exactZero());
 
-/** Whether a sum holds an amount its USD value leaves out. */
-export const isUnpricedSum = ({ amount, amountUsd }: PositionTokenSum) =>
-  amount.isGreaterThan(0) && amountUsd.isZero();
-
 /**
  * Whether the USD value of these balances leaves some of them out for want of
  * a price. The API sends no USD value or zero for a token it has no price of;
@@ -368,7 +364,7 @@ export const hasUnpricedBalance = (balances: ReadonlyArray<EarnBalance>) => {
   );
   return (
     valued.some((balance) => balance.amountUsd == null) ||
-    sumBalancesByToken(valued).some(isUnpricedSum)
+    sumBalancesByToken(valued).some(({ amountUsd }) => amountUsd.isZero())
   );
 };
 
