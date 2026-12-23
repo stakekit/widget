@@ -38,7 +38,7 @@ import {
 } from "../../../src/services/wallet/internal/runtime/wallet-storage-cleanup.ts";
 import { WalletBootstrapSourceReadError } from "../../../src/services/wallet/wallet-bootstrap-source.ts";
 import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-selection.ts";
-import { walletChoices } from "../../../src/services/wallet/wallet-choices.ts";
+import { walletCommandIdentity } from "../../../src/services/wallet/wallet-command-identity.ts";
 import type { WalletSwitchChainInput } from "../../../src/services/wallet/wallet-commands.ts";
 import {
   WalletConnectorSource,
@@ -240,9 +240,9 @@ const changeWallet = (
     const changed = yield* wallet.states.pipe(
       Stream.filter(
         (state) =>
-          state.connection.status === "connected" &&
-          state.connection.address === next.address &&
-          state.connection.chain.id === next.chainId
+          state.status === "connected" &&
+          state.address === next.address &&
+          state.chain.id === next.chainId
       ),
       Stream.runHead,
       Effect.map(Option.getOrThrow),
@@ -266,7 +266,6 @@ const signEach = Effect.gen(function* () {
         execution: Symbol("Execution"),
         expectedOwner,
         family: "yield",
-        ledgerHwAppId: null,
         network: "ethereum",
         tx: transaction,
         txMeta: {} as never,
@@ -454,8 +453,8 @@ describe("wallet service contract", () => {
           const changed = yield* wallet.states.pipe(
             Stream.filter(
               (state) =>
-                state.connection.status === "connected" &&
-                state.connection.connector.uid === secondConnector.uid
+                state.status === "connected" &&
+                state.connector.uid === secondConnector.uid
             ),
             Stream.runHead,
             Effect.map(Option.getOrThrow),
@@ -577,13 +576,11 @@ describe("Wallet network selection", () => {
     core: SubscriptionRef.SubscriptionRef<WalletCoreState>,
     switchChain: (
       input: WalletSwitchChainInput
-    ) => Effect.Effect<{ id: number }>,
-    events = new EventTarget()
+    ) => Effect.Effect<{ id: number }>
   ) =>
     WalletChainSelection.layer.pipe(
       Layer.provideMerge(
         makeWalletServiceLayer({
-          events,
           wagmi: servingWagmi(makeEvmController({ switchChain }), {
             current: SubscriptionRef.get(core),
             states: SubscriptionRef.changes(core),
@@ -591,61 +588,6 @@ describe("Wallet network selection", () => {
         })
       )
     );
-
-  /** Ledger Live without an account on either network. */
-  const ledgerConnector = (
-    requestAndSwitchAccount: (
-      chain: typeof mainnet | typeof optimism
-    ) => Effect.Effect<typeof mainnet | typeof optimism>
-  ) => ({
-    ...connector,
-    id: "ledgerLive",
-    switchChain: async () => optimism,
-    noAccountPlaceholder: ownerAddress,
-    $filteredChains: Stream.succeed([mainnet, optimism]),
-    $accountsOnCurrentChain: Stream.succeed([]),
-    $currentAccountId: Stream.succeed(undefined),
-    $disabledChains: Stream.succeed([mainnet, optimism]),
-    requestAndSwitchAccount,
-  });
-
-  it.effect(
-    "closes the network picker when Wallet State follows an added Ledger account after its answer",
-    () =>
-      Effect.gen(function* () {
-        const answered = yield* Deferred.make<void>();
-        const ledger = ledgerConnector((chain) =>
-          Deferred.succeed(answered, undefined).pipe(Effect.as(chain))
-        );
-        const core = yield* SubscriptionRef.make<WalletCoreState>({
-          connection: connection({ connector: ledger }),
-          connectors: [ledger],
-        });
-        yield* Effect.gen(function* () {
-          const selection = yield* WalletChainSelection;
-          const modal = yield* WalletModal;
-          yield* modal.chainOpen.set(true);
-          const pending = yield* Effect.forkChild(
-            selection.select(optimism.id)
-          );
-          yield* Deferred.await(answered);
-          yield* TestClock.adjust("100 millis");
-
-          yield* changeWallet(
-            core,
-            connection({
-              connector: ledger,
-              address: otherAddress,
-              chain: optimism,
-            })
-          );
-          yield* Fiber.join(pending);
-          expect(yield* modal.chainOpen.current).toBe(false);
-        }).pipe(
-          Effect.provide(selectionLayer(core, () => Effect.succeed(optimism)))
-        );
-      })
-  );
 
   it.effect(
     "does not close a replacement account's network dialog after a stale switch",
@@ -688,85 +630,35 @@ describe("Wallet network selection", () => {
   );
 
   it.effect(
-    "switches only for host and direct recovery, adds a missing Ledger account for a picker or placeholder",
+    "switches for the host and for the wallet the user chose it for, to a network it has",
     () =>
       Effect.gen(function* () {
-        const events = new EventTarget();
-        const clicks: string[] = [];
-        events.addEventListener("yield-track", (event) => {
-          const detail = (event as CustomEvent<{ event: string }>).detail;
-          if (detail.event === "Add ledger account clicked")
-            clicks.push(detail.event);
-        });
         const switchChain = vi.fn((_input: WalletSwitchChainInput) =>
           Effect.succeed(optimism)
         );
-        const started = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        const requestAndSwitchAccount = vi.fn(
-          (chain: typeof mainnet | typeof optimism) =>
-            chain.id === mainnet.id
-              ? Effect.succeed(chain)
-              : Deferred.succeed(started, undefined).pipe(
-                  Effect.andThen(Deferred.await(release)),
-                  Effect.as(chain)
-                )
-        );
-        const ledger = ledgerConnector(requestAndSwitchAccount);
+        const connected = { ...connector, switchChain: async () => optimism };
         const core = yield* SubscriptionRef.make<WalletCoreState>({
-          connection: connection({ connector: ledger }),
-          connectors: [ledger],
+          connection: connection({ connector: connected }),
+          connectors: [connected],
         });
         yield* Effect.gen(function* () {
           const wallet = yield* WalletService;
-          const modal = yield* WalletModal;
-          const { addAccount } = walletChoices(yield* wallet.state);
-          if (!addAccount)
-            return yield* Effect.die("Expected a placeholder account");
-          yield* modal.chainOpen.set(true);
-          yield* wallet.selectNetwork({ intent: "Host", chainId: optimism.id });
+          const expected = walletCommandIdentity(yield* wallet.state);
+          yield* wallet.selectNetwork({ chainId: 137 });
           yield* wallet.selectNetwork({
-            intent: "Recovery",
             chainId: optimism.id,
-            expected: addAccount,
+            expected: { ...expected, address: otherAddress },
           });
-          yield* wallet.selectNetwork({ intent: "Host", chainId: 137 });
+          expect(switchChain).not.toHaveBeenCalled();
+
+          yield* wallet.selectNetwork({ chainId: optimism.id });
+          yield* wallet.selectNetwork({ chainId: optimism.id, expected });
           expect(switchChain).toHaveBeenCalledTimes(2);
           expect(switchChain).toHaveBeenCalledWith({
-            connector: ledger,
+            connector: connected,
             chainId: optimism.id,
           });
-          expect(requestAndSwitchAccount).not.toHaveBeenCalled();
-          expect(clicks).toEqual([]);
-
-          // The placeholder request doesn't own the header's dialog.
-          yield* wallet.addAccount(addAccount);
-          expect(yield* modal.chainOpen.current).toBe(true);
-          const selection = yield* WalletChainSelection;
-          const pending = yield* Effect.forkChild(
-            selection.select(optimism.id)
-          );
-          yield* Deferred.await(started);
-          yield* changeWallet(
-            core,
-            connection({
-              connector: ledger,
-              address: otherAddress,
-              chain: optimism,
-            })
-          );
-          yield* Deferred.succeed(release, undefined);
-          yield* Fiber.join(pending);
-          expect(requestAndSwitchAccount.mock.calls).toEqual([
-            [mainnet],
-            [optimism],
-          ]);
-          expect(clicks).toEqual([
-            "Add ledger account clicked",
-            "Add ledger account clicked",
-          ]);
-          expect(yield* modal.chainOpen.current).toBe(false);
-        }).pipe(Effect.provide(selectionLayer(core, switchChain, events)));
+        }).pipe(Effect.provide(selectionLayer(core, switchChain)));
       })
   );
 });
@@ -1158,12 +1050,7 @@ describe("WalletService acquisition", () => {
       expect((yield* wallet.getEvmClient(mainnet.id)).chain.id).toBe(
         mainnet.id
       );
-      expect(state.connection.status).toBe("disconnected");
-      expect(state.ledger).toEqual({
-        accounts: [],
-        currentAccountId: undefined,
-        disabledChains: [],
-      });
+      expect(state.status).toBe("disconnected");
 
       yield* Deferred.succeed(releaseScope, undefined);
       yield* Fiber.join(fiber);
@@ -1195,7 +1082,7 @@ describe("WalletService acquisition", () => {
         Effect.gen(function* () {
           const wallet = yield* WalletService;
           yield* Deferred.await(asked);
-          expect((yield* wallet.state).connection.status).toBe("disconnected");
+          expect((yield* wallet.state).status).toBe("disconnected");
         }).pipe(Effect.provide(layer))
       );
       yield* Deferred.await(ended);

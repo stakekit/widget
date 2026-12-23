@@ -83,7 +83,6 @@ export type WidgetConfig = LayoutConfig & {
   readonly hideNetworkLogo: boolean;
   readonly initialChain?: SupportedSKChainIds;
   readonly institutionalWallets: boolean;
-  readonly isLedgerLive: boolean;
   readonly isSafe: boolean;
   readonly language?: WidgetLanguage;
   readonly mapWalletFn?: YieldWidgetConfiguration["mapWalletFn"];

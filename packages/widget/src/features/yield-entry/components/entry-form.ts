@@ -82,15 +82,6 @@ const amountMessage = (
       symbol,
     });
   };
-  // No amount helps, so nothing about the amount shows.
-  if (entry.walletLimit) {
-    return {
-      warning: t(
-        `details.wallet_unsupported.${entry.walletLimit.reason}` as const,
-        { wallet: entry.walletLimit.wallet }
-      ),
-    };
-  }
   if (warnBeforeTyping && entry.amountValue === "")
     return { warning: warning() };
   if (errors.stakeAmountGreaterThanAvailableAmount)

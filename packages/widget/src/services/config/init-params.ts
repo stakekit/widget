@@ -1,4 +1,4 @@
-import { Effect, Schema, SchemaGetter, SchemaTransformation } from "effect";
+import { Effect, Schema, SchemaTransformation } from "effect";
 
 import { YieldPendingActionType } from "../../domain/earn/action-models.ts";
 import {
@@ -43,13 +43,6 @@ const SupportedNetwork = Network.pipe(
   })
 );
 
-const AccountId = Schema.String.pipe(
-  Schema.decodeTo(Schema.String, {
-    decode: SchemaGetter.decodeUriComponent(),
-    encode: SchemaGetter.encodeUriComponent(),
-  })
-);
-
 // Longest first, so `avalanche-c-0x…` resolves to `avalanche-c`, not a shorter
 // network that happens to prefix it.
 const networksLongestFirst = [...Network.literals].sort(
@@ -90,7 +83,6 @@ const InitToken = Schema.String.pipe(
 );
 
 export const InitParams = Schema.Struct({
-  accountId: invalidAsNull(AccountId),
   balanceId: invalidAsNull(BalanceIdParam),
   network: invalidAsNull(SupportedNetwork),
   pendingaction: invalidAsNull(YieldPendingActionType),
@@ -113,7 +105,6 @@ export const decodeInitParams = ({
     url.searchParams.get("token") ?? externalProviderInitToken ?? null;
 
   return Schema.decodeUnknownSync(InitParams)({
-    accountId: url.searchParams.get("accountId"),
     balanceId: url.searchParams.get("balanceId"),
     network: url.searchParams.get("network") ?? (token && networkPrefix(token)),
     pendingaction: url.searchParams.get("pendingaction"),

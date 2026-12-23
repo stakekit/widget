@@ -368,7 +368,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
       const described = yield* describe(input);
       const { failWallet, requester } = described;
       const { source } = requester;
-      const { connection } = yield* wallet.state.pipe(Effect.catch(failWallet));
+      const connection = yield* wallet.state.pipe(Effect.catch(failWallet));
       if (
         source._tag !== "Yield" ||
         connection.status !== "connected" ||
@@ -435,7 +435,6 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
                           execution,
                           expectedOwner,
                           family: "yield",
-                          ledgerHwAppId: null,
                           network: direct.network,
                           tx,
                           txMeta: {
@@ -508,7 +507,6 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
                         // A host may accept the request before broadcasting it.
                         externalRequest: true,
                         family: "yield",
-                        ledgerHwAppId: null,
                         network,
                         tx: serialized,
                         txMeta: {
@@ -582,7 +580,6 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
                       execution,
                       expectedOwner,
                       family: "borrow",
-                      ledgerHwAppId: null,
                       network,
                       tx,
                       txMeta,

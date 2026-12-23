@@ -4,7 +4,6 @@ type ConnectorMode =
   | "institutional"
   | "external-provider"
   | "safe"
-  | "ledger-live"
   | "custom-wallet-list"
   | "ecosystem";
 
@@ -13,7 +12,6 @@ type ConnectorModeInput = {
   readonly hasExternalProviders: boolean;
   /** Includes institutional wallets forced by the Host Profile. */
   readonly institutionalWallets: boolean;
-  readonly isLedgerDappBrowser: boolean;
   readonly isSafe: boolean;
 };
 
@@ -25,7 +23,6 @@ const resolveConnectorMode = (input: ConnectorModeInput): ConnectorMode =>
       () => "external-provider" as const
     ),
     Match.when({ isSafe: true }, () => "safe" as const),
-    Match.when({ isLedgerDappBrowser: true }, () => "ledger-live" as const),
     Match.when(
       { hasCustomWalletList: true },
       () => "custom-wallet-list" as const

@@ -460,12 +460,9 @@ const makeExternalRequests = Effect.gen(function* () {
     "ExternalRequests.awaitOutcome"
   )(function* (txId, externalId, onProgress) {
     const initial = yield* wallet.state.pipe(Effect.option);
-    if (
-      Option.isNone(initial) ||
-      initial.value.connection.status !== "connected"
-    )
+    if (Option.isNone(initial) || initial.value.status !== "connected")
       return yield* Effect.interrupt;
-    const owner = walletScopeOwnerKey(initial.value.connection);
+    const owner = walletScopeOwnerKey(initial.value);
     /** Yield's receipt, once it says how the request ended. */
     const readReceipt = operations
       .getTransactionStatus({ transactionId: txId }, { background: true })

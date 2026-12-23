@@ -10,9 +10,9 @@ import {
   yieldApiYieldFixture,
   yieldBalanceFixture,
 } from "../fixtures/index.ts";
-import { connectedWallet, mockConnector, walletShare } from "./wallet.ts";
+import { connectedWallet, walletShare } from "./wallet.ts";
 
-export const tronAddress = "TXRqZPuvcZMGwzZyJpekueL6nPa6uPPNTW";
+const tronAddress = "TXRqZPuvcZMGwzZyJpekueL6nPa6uPPNTW";
 
 const trx = {
   name: "Tron",
@@ -65,22 +65,9 @@ export const tronStaking = yieldApiYieldFixture({
   },
 });
 
-/** JustLend's staked TRX, each of whose steps is a contract call. */
-export const tronLiquidStaking = yieldApiYieldFixture({
-  id: "tron-trx-strx-staking",
-  token: trx,
-  mechanics: {
-    ...yieldApiYieldDtoFixture({ token: trx }).mechanics,
-    arguments: {
-      enter: { fields: [amountField] },
-      exit: { fields: [amountField] },
-    },
-  },
-});
-
 type BalanceInput = typeof EarnBalance.Encoded;
 
-export const tronBalance = (overrides: Partial<BalanceInput>): BalanceInput =>
+const tronBalance = (overrides: Partial<BalanceInput>): BalanceInput =>
   yieldBalanceFixture({ address: tronAddress, token: trx, ...overrides });
 
 const manage = (
@@ -139,25 +126,14 @@ export const rewardsBalance = tronBalance({
   pendingActions: [manage("CLAIM_REWARDS")],
 });
 
-export const tronPosition = (
-  balances: ReadonlyArray<BalanceInput>,
-  yieldId: string = tronStaking.id
-) =>
+export const tronPosition = (balances: ReadonlyArray<BalanceInput>) =>
   Schema.decodeSync(EarnPosition)({
-    yieldId,
+    yieldId: tronStaking.id,
     balances,
     outputTokenBalance: null,
   });
 
-const tronWallet = {
+export const tronWallet = walletShare({
   ...connectedWallet({ address: tronAddress }),
   network: "tron",
-} as const;
-
-/** A Tron account in Ledger Live, and the same one in another wallet. */
-export const ledgerLiveTron = walletShare({
-  ...tronWallet,
-  isLedgerLive: true,
-  connector: { ...mockConnector, id: "ledgerLive", name: "Ledger Live" },
 });
-export const otherTronWallet = walletShare(tronWallet);

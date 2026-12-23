@@ -20,7 +20,6 @@ export const makeWalletTestController = (
   ({
     cosmosConfig: { cosmosChainsMap: {} },
     evmConfig: { evmChains: [], evmChainsMap: {} },
-    isLedgerLive: false,
     miscConfig: { miscChainsMap: {} },
     substrateConfig: { substrateChainsMap: {} },
     ...controller,

@@ -53,7 +53,7 @@ import {
 } from "../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import { WalletService } from "../../src/services/wallet/wallet-service.ts";
-import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
+import type { NormalizedWalletState } from "../../src/services/wallet/wallet-state.ts";
 import { RevealedBalances } from "../../src/services/zama/revealed-balances.ts";
 import { ZamaService } from "../../src/services/zama/zama-service.ts";
 import { workflowRequestLayers } from "./transaction-workflow-test-kit.ts";
@@ -65,20 +65,14 @@ const unexpected = <A>(method: string): Effect.Effect<A> =>
 export const ownerWalletState = (
   scope: WalletScopeKey,
   connector: Connector = {} as never
-): WalletState => ({
-  connection: {
-    status: "connected",
-    additionalAddresses: scope.additionalAddresses,
-    address: scope.address,
-    chain: {} as never,
-    connector,
-    connectorChains: [],
-    isLedgerLive: false,
-    isLedgerLiveAccountPlaceholder: false,
-    ledgerAccounts: [],
-    network: scope.network,
-  },
-  ledger: { accounts: [], currentAccountId: undefined, disabledChains: [] },
+): NormalizedWalletState => ({
+  status: "connected",
+  additionalAddresses: scope.additionalAddresses,
+  address: scope.address,
+  chain: {} as never,
+  connector,
+  connectorChains: [],
+  network: scope.network,
 });
 
 /** The wallet requests a test scripts; any other dies naming it. */
@@ -96,12 +90,11 @@ export type ScriptedWallet = Partial<
 
 /** A wallet service whose state the test sets and whose requests it scripts. */
 export const makeScriptedWallet = Effect.fn("makeScriptedWallet")(function* (
-  initialState: WalletState,
+  initialState: NormalizedWalletState,
   script: ScriptedWallet = {}
 ) {
   const state = yield* SubscriptionRef.make(initialState);
   const service = WalletService.of({
-    addAccount: () => unexpected("addAccount"),
     connect: () => unexpected("connect"),
     connectHost: unexpected("connectHost"),
     connectionAttempt: Effect.succeed({ _tag: "Idle" }),
@@ -119,7 +112,6 @@ export const makeScriptedWallet = Effect.fn("makeScriptedWallet")(function* (
     signTransaction: () => unexpected("signTransaction"),
     state: SubscriptionRef.get(state),
     states: SubscriptionRef.changes(state),
-    switchAccount: () => unexpected("switchAccount"),
     selectNetwork: () => unexpected("selectNetwork"),
     getEvmChain: () => undefined,
     getEvmClient: () => unexpected("getEvmClient"),
@@ -127,7 +119,7 @@ export const makeScriptedWallet = Effect.fn("makeScriptedWallet")(function* (
   });
   return {
     layer: Layer.succeed(WalletService, service),
-    setState: (next: WalletState) => SubscriptionRef.set(state, next),
+    setState: (next: NormalizedWalletState) => SubscriptionRef.set(state, next),
   } as const;
 });
 
@@ -153,7 +145,7 @@ const makeDomainEvents = Effect.fn("makeDomainEvents")(function* () {
 });
 
 export type TransactionWorkflowKitOptions = Readonly<{
-  wallet: WalletState;
+  wallet: NormalizedWalletState;
   signing?: ScriptedWallet;
   yieldOperations?: Partial<YieldOperations["Service"]>;
   borrow?: Partial<BorrowOperations["Service"]>;

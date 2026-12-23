@@ -20,11 +20,11 @@ genuine protocol-native identity for it. A synthetic routing ID is never
 treated as a native identity.
 
 Protocol family is intrinsic to a Network; which adapter connects it and which
-Wallet Signer signs for it are not. Connector Modes such as Ledger Live and
-External Provider route across families. Adapters therefore take chain
-identities from the catalogue, but own their RPC endpoints, currency metadata,
-icons, connector construction and supported-network coverage. A Network that is
-not a Wallet Network gets no family or category.
+Wallet Signer signs for it are not. The External Provider Connector Mode routes
+across families. Adapters therefore take chain identities from the catalogue,
+but own their RPC endpoints, currency metadata, icons, connector construction
+and supported-network coverage. A Network that is not a Wallet Network gets no
+family or category.
 
 ## Host-facing chain IDs
 

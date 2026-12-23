@@ -72,10 +72,6 @@ import {
   hostClosesYield,
 } from "../../../services/config/external-provider-snapshot.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
-import {
-  type YieldEntrySupport,
-  yieldActionSupport,
-} from "../../../services/wallet/yield-action-support.ts";
 import { toPresentable } from "../../../shared/effect/async-result.ts";
 import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
 import type { WalletShare } from "../../wallet/index.ts";
@@ -170,7 +166,7 @@ const campaignStandingOf = (
   if (!campaign || !connected) return { _tag: "Counted", held: exactZero() };
   const rewards = valueOf(queries.campaignRewards);
   if (!rewards) return { _tag: "Unknown" };
-  const { balances } = heldInYield(queries.positions, selectedYield.id);
+  const balances = heldInYield(queries.positions, selectedYield.id);
   const standing = getWalletCampaignStanding({
     liveBalance: getLiveCampaignBalance(
       balances,
@@ -291,9 +287,6 @@ const entryCommands = (
         arguments: {
           amount: amount.toFixed(),
           inputToken: getTokenArgumentAddress(token),
-          ...(connection.isLedgerLive
-            ? { ledgerWalletApiCompatible: true }
-            : {}),
           ...(input.tronResource ? { tronResource: input.tronResource } : {}),
           ...(useMaxAmount ? { useMaxAmount: true } : {}),
           ...(input.selectedProviderOption
@@ -313,7 +306,6 @@ type YieldEntryCtaActionOf<Tag extends string> = Readonly<{
 }>;
 
 type YieldEntryCtaAction =
-  | YieldEntryCtaActionOf<"AddLedgerAccount">
   | YieldEntryCtaActionOf<"ConnectWallet">
   | (YieldEntryCtaActionOf<"Submit"> &
       Readonly<{
@@ -340,37 +332,8 @@ export type YieldEntryCtaBlocker =
   | "BelowMinimum"
   | "EnterAmount"
   | "InsufficientBalance"
-  /** The wallet can't sign every entry, and its positions couldn't be read. */
-  | "PositionUnavailable"
   | "VerifyIdentity"
-  | "WalletUnsupported"
   | YieldEntrySelectionBlocker;
-
-/** What of the entry the named wallet can't sign, for the form to say. */
-type YieldEntryWalletLimit = Readonly<{
-  reason: "top_up" | "yield";
-  wallet: string;
-}>;
-
-const walletLimitReason = {
-  Supported: null,
-  TopUpUnsupported: "top_up",
-  Unknown: null,
-  YieldUnsupported: "yield",
-} as const satisfies Record<
-  YieldEntrySupport,
-  YieldEntryWalletLimit["reason"] | null
->;
-
-const getWalletLimit = (
-  support: YieldEntrySupport,
-  { connector }: WalletShare["connection"]
-): YieldEntryWalletLimit | null => {
-  const reason = walletLimitReason[support];
-  return reason === null || connector === null
-    ? null
-    : { reason, wallet: connector.name };
-};
 
 const getYieldEntryCta = ({
   blocker,
@@ -378,7 +341,6 @@ const getYieldEntryCta = ({
   hostConnects,
   kycBlocking,
   kycLoading,
-  ledgerAccountPlaceholder,
   preparationAvailable,
   readiness,
   unsupportedNetwork,
@@ -389,14 +351,13 @@ const getYieldEntryCta = ({
   readonly hostConnects: boolean;
   readonly kycBlocking: boolean;
   readonly kycLoading: boolean;
-  readonly ledgerAccountPlaceholder: boolean;
   readonly preparationAvailable: boolean;
   readonly readiness: YieldEntryReadiness;
   /** The wallet is connected on a network the Widget does not support. */
   readonly unsupportedNetwork: boolean;
 }): YieldEntryCta => {
   if (connected && readiness === "Empty") return { _tag: "Hidden" };
-  if (connected && !ledgerAccountPlaceholder) {
+  if (connected) {
     const disabled =
       readiness !== "Ready" || !preparationAvailable || kycBlocking;
     const loading = readiness === "Refreshing" || kycLoading;
@@ -412,7 +373,7 @@ const getYieldEntryCta = ({
   if (hostConnects && !unsupportedNetwork) return { _tag: "Hidden" };
   const appLoading = readiness === "Loading";
   return {
-    _tag: ledgerAccountPlaceholder ? "AddLedgerAccount" : "ConnectWallet",
+    _tag: "ConnectWallet",
     disabled: appLoading,
     loading: appLoading,
   };
@@ -548,11 +509,11 @@ const getYieldEntryValidation = ({
 };
 
 /**
- * The first reason, in the order the user can act on them: a wallet that can't
- * sign the entry or a yield closed to deposits first, as nothing else helps,
- * then identity, an Unknown Earn Balance, the amount, and last a provider or
- * validator still to choose. The limits hold for a hidden confidential balance
- * too, as submission checks them either way.
+ * The first reason, in the order the user can act on them: a yield closed to
+ * deposits first, as nothing else helps, then identity, an Unknown Earn
+ * Balance, the amount, and last a provider or validator still to choose. The
+ * limits hold for a hidden confidential balance too, as submission checks them
+ * either way.
  */
 const getYieldEntryCtaBlocker = ({
   amountValidation,
@@ -561,7 +522,6 @@ const getYieldEntryCtaBlocker = ({
   forceMax,
   kycBlocking,
   selectionBlocker,
-  support,
 }: {
   readonly amountValidation: ReturnType<typeof validateEntryAmount>;
   readonly balanceUnavailable: boolean;
@@ -569,10 +529,7 @@ const getYieldEntryCtaBlocker = ({
   readonly forceMax: boolean;
   readonly kycBlocking: boolean;
   readonly selectionBlocker: YieldEntrySelectionBlocker | null;
-  readonly support: YieldEntrySupport;
 }): YieldEntryCtaBlocker | null => {
-  if (support === "Unknown") return "PositionUnavailable";
-  if (support !== "Supported") return "WalletUnsupported";
   if (selectionBlocker === "YieldClosed") return "YieldClosed";
   if (kycBlocking) return "VerifyIdentity";
   if (balanceUnavailable) return "BalanceUnavailable";
@@ -689,7 +646,6 @@ const getYieldEntryCampaignNotice = (
 type Submission =
   | Readonly<{
       _tag:
-        | "AddLedgerAccount"
         | "ConnectWallet"
         | "Invalid"
         | "KycBlocked"
@@ -748,13 +704,7 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     connected &&
     selectedYield !== null &&
     connection.network !== selectedYield.network;
-  const owner =
-    ready &&
-    connected &&
-    !wrongNetwork &&
-    !connection.isLedgerLiveAccountPlaceholder
-      ? connection.address
-      : null;
+  const owner = ready && connected && !wrongNetwork ? connection.address : null;
   const balance = resolveYieldEntryTokenBalance({
     owner,
     publicAmount: owner ? input.publicAmount : null,
@@ -763,13 +713,6 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     values: confidential ? valueOf(input.queries.revealed) : null,
   });
   const { availableAmount } = balance;
-  const support =
-    owner && selectedYield
-      ? yieldActionSupport(connection).entry(
-          selectedYield,
-          heldInYield(input.queries.positions, selectedYield.id)
-        )
-      : "Supported";
   const balanceUnavailable =
     owner !== null && availableAmount === null && !confidential;
   const constraints = getYieldAmountConstraints({
@@ -817,15 +760,14 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
   const selectedValidators = new Map(
     input.validators.map((validator) => [validator.key, validator])
   );
-  const commands =
-    owner && support === "Supported"
-      ? entryCommands(
-          input,
-          selectedValidators.size === input.validators.length
-            ? input.validators
-            : [...selectedValidators.values()]
-        )
-      : null;
+  const commands = owner
+    ? entryCommands(
+        input,
+        selectedValidators.size === input.validators.length
+          ? input.validators
+          : [...selectedValidators.values()]
+      )
+    : null;
   const command = commands?._tag === "Ready" ? commands.command : null;
   const blocker = getYieldEntryCtaBlocker({
     amountValidation,
@@ -834,15 +776,12 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     forceMax,
     kycBlocking: input.kyc.blocking,
     selectionBlocker: commands?._tag === "Blocked" ? commands.blocker : null,
-    support,
   });
   const readiness = ((): YieldEntryReadiness => {
     if (input.readiness === "Empty") return "Empty";
     if (!ready || connection.status === "connecting" || !token)
       return "Loading";
     if (input.readiness !== "Ready") return input.readiness;
-    if (support === "Unknown" && input.queries.positions?.waiting !== false)
-      return "Refreshing";
     if (connected && availableAmount === null && !confidential)
       return "Ineligible";
     return "Ready";
@@ -859,8 +798,6 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
       !canAskHostToConnect(externalProviders),
     kycBlocking: input.kyc.blocking,
     kycLoading: input.kyc.loading,
-    ledgerAccountPlaceholder:
-      connected && connection.isLedgerLiveAccountPlaceholder,
     preparationAvailable: request !== null && !validation.errors.tronResource,
     readiness,
     unsupportedNetwork: connection.status === "unsupported",
@@ -910,7 +847,6 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     selectedValidators,
     simulations,
     validation,
-    walletLimit: getWalletLimit(support, connection),
     wrongNetwork,
   };
 };
@@ -1049,7 +985,6 @@ const formOf = <T extends Token | null>(
     token,
     tronResource: input.tronResource,
     validation,
-    walletLimit: resolved.walletLimit,
   } as const;
 };
 

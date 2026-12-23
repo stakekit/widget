@@ -262,14 +262,12 @@ describe("Choosing a network in the rendered sheet", () => {
     it.effect(`does the same in a ${family} wallet's own picker`, () =>
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(WalletChainPicker, {
-          chains: wallet.choices.chains,
+          chains: wallet.connection.connectorChains,
         });
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .shared(WalletKey, wallet)
           .click(Locator.testId(`wallet-chain-${other}`))
-          .expectExact(
-            SelectChainHere.make({ chainId: other, intent: "Picker" })
-          )
+          .expectExact(SelectChainHere.make({ chainId: other }))
           .resolve(SelectChainHere, Component.noop)
           .click(Locator.testId(`wallet-chain-${connected}`))
           .emitted(WalletChainPickerEvents.Closed());
@@ -295,9 +293,7 @@ describe("WalletChainPicker", () => {
             })
           )
           .send(WalletChainPickerMessage.ChoseChain({ chainId: avalanche.id }))
-          .expectExact(
-            SelectChainHere.make({ chainId: avalanche.id, intent: "Picker" })
-          )
+          .expectExact(SelectChainHere.make({ chainId: avalanche.id }))
           .send(WalletChainPickerMessage.ChoseChain({ chainId: mainnet.id }))
           .emitted(WalletChainPickerEvents.Closed())
           .send(WalletChainPickerMessage.RequestedClose())

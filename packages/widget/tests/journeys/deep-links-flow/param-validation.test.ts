@@ -98,17 +98,14 @@ describe("Deep link param validation", () => {
     });
   });
 
-  it("Decodes accountId and derives network from the effective token", () => {
+  it("derives network from the effective token", () => {
     expect(
       decodeInitParams({
         externalProviderInitToken:
           "ethereum-0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-        href: hostHref({
-          accountId: encodeURIComponent("js:live:eth:0x123"),
-        }),
+        href: hostHref({}),
       })
     ).toMatchObject({
-      accountId: "js:live:eth:0x123",
       network: "ethereum",
       token: {
         _tag: "HostKey",

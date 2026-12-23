@@ -29,7 +29,6 @@ import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
 import { stubWalletModal } from "../../support/wallet-modal.ts";
 
 const emptyInitParams = {
-  accountId: null,
   balanceId: null,
   network: null,
   pendingaction: null,
@@ -204,7 +203,6 @@ describe("wallet Effect Atom boundaries", () => {
                 disableInjectedProviderDiscovery: true,
                 enabledNetworks: new Set(["ethereum"]),
                 institutionalWallets: false,
-                isLedgerLive: false,
                 isSafe: false,
                 persistPublicKey: () => Effect.void,
                 queryParams,
@@ -254,7 +252,6 @@ describe("wallet Effect Atom boundaries", () => {
             disableInjectedProviderDiscovery: true,
             enabledNetworks: new Set(["solana"]),
             institutionalWallets: false,
-            isLedgerLive: false,
             isSafe: false,
             persistPublicKey: () => Effect.void,
             queryParams,
@@ -303,7 +300,6 @@ describe("wallet Effect Atom boundaries", () => {
                 disableInjectedProviderDiscovery: true,
                 enabledNetworks: new Set(),
                 institutionalWallets: false,
-                isLedgerLive: false,
                 isSafe: false,
                 persistPublicKey: () => Effect.void,
                 queryParams,

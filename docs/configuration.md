@@ -130,17 +130,15 @@ The widget reads the document URL once, right after the task that connects it:
 set the URL you want in that same task. Later changes have no effect. Avoid
 these names for unrelated page parameters. Invalid values are ignored.
 
-| Parameter       | Effect                                                                                                                              |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `embed`         | `true` or `1` enables Ledger Live mode. Institutional, external and Safe connectors take precedence over the Ledger Live connector. |
-| `tab`           | Initial page: `earn`, `positions` or its alias `manage`, `activity`, or `borrow` when enabled.                                      |
-| `token`         | `${network}-${address}` (`${network}-` for native tokens), or a symbol with `network`. Overrides `externalProviders.initToken`.     |
-| `network`       | Initial network; defaults to the network prefix of the token key.                                                                   |
-| `yieldId`       | Select a yield, its token and network.                                                                                              |
-| `validator`     | Validator address to select.                                                                                                        |
-| `balanceId`     | With `yieldId`, open this position once the wallet is on the yield's network.                                                       |
-| `pendingaction` | With `yieldId`, open a position action such as `CLAIM_REWARDS`. Narrow it with `balanceId` and `validator`.                         |
-| `accountId`     | Ledger account to select in Ledger Live mode.                                                                                       |
+| Parameter       | Effect                                                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `tab`           | Initial page: `earn`, `positions` or its alias `manage`, `activity`, or `borrow` when enabled.                                  |
+| `token`         | `${network}-${address}` (`${network}-` for native tokens), or a symbol with `network`. Overrides `externalProviders.initToken`. |
+| `network`       | Initial network; defaults to the network prefix of the token key.                                                               |
+| `yieldId`       | Select a yield, its token and network.                                                                                          |
+| `validator`     | Validator address to select.                                                                                                    |
+| `balanceId`     | With `yieldId`, open this position once the wallet is on the yield's network.                                                   |
+| `pendingaction` | With `yieldId`, open a position action such as `CLAIM_REWARDS`. Narrow it with `balanceId` and `validator`.                     |
 
 ## Events, methods and slots
 

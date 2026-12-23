@@ -83,7 +83,7 @@ const watchConnection = (
 ) =>
   Effect.gen(function* () {
     const latest: { connection?: NormalizedWalletState } = {};
-    yield* Stream.runForEach(service.states, ({ connection }) =>
+    yield* Stream.runForEach(service.states, (connection) =>
       Effect.sync(() => {
         latest.connection = connection;
       })
@@ -163,7 +163,7 @@ describe("The Widget Instance's wallet", () => {
         expect.poll(() => connection()?.status).toBe("connected")
       );
 
-      yield* service.selectNetwork({ intent: "Host", chainId: optimism.id });
+      yield* service.selectNetwork({ chainId: optimism.id });
       yield* poll(() =>
         expect.poll(() => connection()?.chain?.id).toBe(optimism.id)
       );
@@ -204,7 +204,7 @@ describe("The Widget Instance's wallet", () => {
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
         const service = yield* buildWallet(source, scope);
-        expect((yield* service.state).connection.status).toBe("disconnected");
+        expect((yield* service.state).status).toBe("disconnected");
         expect(service.enabledNetworks.size).toBe(0);
         expect(service.getEvmChain(mainnet.id)).toBeUndefined();
         expect(

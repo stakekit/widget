@@ -10,7 +10,7 @@ describe("Position details while prices are pending", () => {
   it("opens a Manage position without waiting for prices", async ({
     worker,
   }) => {
-    const { account, customConnectors, setUrl } = await setup(worker, {
+    const { customConnectors } = await setup(worker, {
       editableAmounts: true,
     });
     const prices = Promise.withResolvers<void>();
@@ -22,7 +22,6 @@ describe("Position details while prices are pending", () => {
         });
       })
     );
-    setUrl({ accountId: account });
 
     const app = await mountWidget(
       { layout: "dashboard" },

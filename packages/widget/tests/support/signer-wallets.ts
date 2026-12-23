@@ -29,7 +29,6 @@ import {
   injectedWallet,
 } from "../../src/services/wallet/internal/adapters/evm/wallets.ts";
 import { externalProviderConnector } from "../../src/services/wallet/internal/adapters/external-provider/index.ts";
-import { ledgerLiveConnector } from "../../src/services/wallet/internal/adapters/ledger/ledger-connector.ts";
 import { safeConnector } from "../../src/services/wallet/internal/adapters/safe/safe-connector.ts";
 import { getSolanaConnectors } from "../../src/services/wallet/internal/adapters/solana/solana-connector.ts";
 import { getStellarConnectors } from "../../src/services/wallet/internal/adapters/stellar/stellar-connector.ts";
@@ -330,111 +329,6 @@ export const safeWallet: MakeSignerWallet = Effect.sync(() => {
     switchAccount: undefined,
     disconnect: undefined,
     listeners: noListeners,
-  };
-});
-
-/** Ledger Live's side of the Wallet API: answers over the page's messages. */
-export const ledgerLive: MakeSignerWallet = Effect.gen(function* () {
-  const answer = makeAnswer();
-  let listeners = 0;
-  const add = window.addEventListener.bind(window);
-  const remove = window.removeEventListener.bind(window);
-  const reply = async (method: string): Promise<unknown> => {
-    switch (method) {
-      case "currency.list":
-        return {
-          currencies: [
-            {
-              type: "CryptoCurrency",
-              id: "ethereum",
-              family: "ethereum",
-              name: "Ethereum",
-              ticker: "ETH",
-              color: "#000",
-              decimals: 18,
-            },
-          ],
-        };
-      case "account.list":
-        return {
-          rawAccounts: [
-            {
-              id: "ledger-account",
-              name: "Ethereum 1",
-              address: evmAccount,
-              currency: "ethereum",
-              balance: "1",
-              spendableBalance: "1",
-              blockHeight: 1,
-              lastSyncDate: "2026-12-22T00:00:00.000Z",
-            },
-          ],
-        };
-      case "transaction.signAndBroadcast":
-        return answer.give({ transactionHash: evmHash });
-      default:
-        throw new Error(`Unexpected ${method}`);
-    }
-  };
-  yield* injectPage({
-    addEventListener: (...args: Parameters<typeof add>) => {
-      listeners += 1;
-      add(...args);
-    },
-    removeEventListener: (...args: Parameters<typeof remove>) => {
-      listeners -= 1;
-      remove(...args);
-    },
-    top: {
-      postMessage: (message: string) => {
-        const { id, method } = JSON.parse(message) as {
-          id: string;
-          method: string;
-        };
-        const send = (response: object) =>
-          window.dispatchEvent(
-            new MessageEvent("message", {
-              data: JSON.stringify({ jsonrpc: "2.0", id, ...response }),
-            })
-          );
-        void reply(method).then(
-          (result) => send({ result }),
-          // As Ledger Live's Wallet API server sends a handler's error.
-          (error: Error) =>
-            send({
-              error: {
-                code: -32_000,
-                message: "server error",
-                data: {
-                  code: "UNKNOWN_ERROR",
-                  message: "something unexpected happened",
-                  data: { name: error.name, message: error.message },
-                },
-              },
-            })
-        );
-      },
-    },
-  });
-  const list = yield* ledgerLiveConnector({
-    enabledChainsMap: {
-      cosmos: {},
-      evm: evmChainMaps.evmConfig.evmChainsMap as never,
-      misc: {},
-      substrate: {},
-    },
-    isLedgerDappBrowser: true,
-    queryParams: {} as never,
-    runWalletEffect,
-  });
-  return {
-    ...evmWallet,
-    connector: onlyConnector(list),
-    decline: answer.decline,
-    requests: answer.requests,
-    switchAccount: undefined,
-    disconnect: undefined,
-    listeners: () => listeners,
   };
 });
 

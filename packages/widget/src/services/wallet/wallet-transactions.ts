@@ -115,7 +115,6 @@ type WalletSignTransactionInputFields = {
    * remembers what it proposed asks its user again only for another one.
    */
   readonly execution: symbol;
-  readonly ledgerHwAppId: string | null;
   readonly network: Network;
   readonly tx: NonNullable<LegacyTransaction["unsignedTransaction"]>;
 };

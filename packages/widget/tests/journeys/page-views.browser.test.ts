@@ -273,10 +273,9 @@ describe.each(layouts)("Page views in the %s Layout", (layout) => {
   });
 
   it("reports each step of a pending action", async ({ worker }) => {
-    const { customConnectors, setUrl, account, avaxLiquidStaking } =
+    const { customConnectors, setUrl, avaxLiquidStaking } =
       await deepLinkSetup(worker);
     setUrl({
-      accountId: account,
       yieldId: avaxLiquidStaking.id,
       pendingaction: "CLAIM_REWARDS",
     });

@@ -104,8 +104,8 @@ const makeZamaService = Effect.fn("makeZamaService")(function* () {
 
   // Cleartexts, keys and permits belong to one account.
   yield* Stream.concat(
-    Stream.succeed((yield* wallet.state).connection.address),
-    wallet.states.pipe(Stream.map((state) => state.connection.address))
+    Stream.succeed((yield* wallet.state).address),
+    wallet.states.pipe(Stream.map(({ address }) => address))
   ).pipe(
     Stream.map((address) => address?.toLowerCase() ?? null),
     Stream.changes,

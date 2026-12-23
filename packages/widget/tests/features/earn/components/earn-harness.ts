@@ -82,7 +82,6 @@ import {
 import { WalletChainSelection } from "../../../../src/services/wallet/wallet-chain-selection.ts";
 import { WalletModal } from "../../../../src/services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../../src/services/wallet/wallet-service.ts";
-import { disconnectedLedgerConnectorState } from "../../../../src/services/wallet/wallet-state.ts";
 import { DisplayPreferences } from "../../../../src/ui/composition.ts";
 import {
   catalogOf,
@@ -90,7 +89,7 @@ import {
   scanOf,
   type BalanceInput,
 } from "../../../support/earn-reads.ts";
-import { instanceSeed, plainConnect } from "../../../support/instance-seed.ts";
+import { instanceSeed } from "../../../support/instance-seed.ts";
 import { queryTestLayer } from "../../../support/queries.ts";
 import { testRouterLayer } from "../../../support/router.ts";
 import { walletPositions } from "../../../support/wallet-positions.ts";
@@ -304,15 +303,11 @@ export const earnPlay = <A, E, R>(
 ) =>
   Effect.gen(function* () {
     const selected: Array<string | number> = [];
-    const state = {
-      connection: wallet.connection,
-      ledger: disconnectedLedgerConnectorState,
-    };
     const wallets = Layer.mock(WalletService, {
       enabledNetworks: new Set<WalletNetwork>(),
       getEvmChain: () => undefined,
-      state: Effect.succeed(state),
-      states: Stream.concat(Stream.make(state), Stream.never),
+      state: Effect.succeed(wallet.connection),
+      states: Stream.concat(Stream.make(wallet.connection), Stream.never),
       selectNetwork: ({ chainId }) =>
         Effect.sync(() => selected.push(chainId)).pipe(
           Effect.andThen(Effect.never)
@@ -358,10 +353,7 @@ const openPage = Effect.fn("openPage")(function* (
   wallet: WalletShare,
   href: string | undefined
 ) {
-  const seed = yield* instanceSeed(
-    { apiKey: "key", ...host },
-    { ...plainConnect, ...(href === undefined ? {} : { href }) }
-  );
+  const seed = yield* instanceSeed({ apiKey: "key", ...host }, href);
   const translator = standaloneTranslator();
   return yield* HtmlPlay.make(
     Component.provide(

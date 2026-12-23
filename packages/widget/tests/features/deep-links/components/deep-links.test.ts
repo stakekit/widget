@@ -20,9 +20,6 @@ import {
   DeepLinks,
   type DeepLinksProps,
 } from "../../../../src/features/deep-links/views.ts";
-import { WalletShareSchema } from "../../../../src/features/wallet/components/wallet-key.ts";
-import type { WalletShare } from "../../../../src/features/wallet/index.ts";
-import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import {
   WidgetInstanceKey,
   WidgetInstanceShareSchema,
@@ -52,16 +49,13 @@ import {
 } from "../../../support/queries.ts";
 import { testRouterLayer } from "../../../support/router.ts";
 import {
-  ledgerLiveTron,
-  otherTronWallet,
   rewardsBalance,
   tronPosition,
   tronStaking,
+  tronWallet,
   votedBalance,
-  withdrawableBalance,
 } from "../../../support/tron-wallets.ts";
 import { walletPositions } from "../../../support/wallet-positions.ts";
-import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 const integration = yieldApiYieldFixture();
 const walletOf = (address: string) =>
@@ -89,19 +83,6 @@ const claimable = Schema.decodeSync(EarnPosition)({
     }),
   ],
 });
-
-/** The wallet scope's owner, sharing one wallet. */
-const Wallet = (wallet: WalletShare) =>
-  Component.define({
-    name: "Wallet",
-    model: WalletShareSchema,
-    message: UiSchema.TaggedEnum({ Never: {} }),
-    shares: {
-      key: WalletKey,
-      value: ({ model }) => model,
-      schema: WalletShareSchema,
-    },
-  }).make({ init: () => wallet, update: ($) => $.model });
 
 /** The Widget Instance the Layout runs in. */
 const TestInstance = Effect.map(instanceShare(), (instance) =>
@@ -185,10 +166,7 @@ const ledBySwitching = (
   return Effect.gen(function* () {
     const play = yield* HtmlPlay.make(
       Component.provide(
-        Component.provide(Layout, [
-          Wallet(walletShare(connectedWallet())),
-          yield* TestInstance,
-        ]),
+        Component.provide(Layout, [yield* TestInstance]),
         DeepLinkCoordinator.layer
       ),
       {}
@@ -277,11 +255,8 @@ describe("DeepLinks", () => {
     );
   });
 
-  /** Where a link to `type` leads on a wallet's Tron stake; none for nowhere. */
-  const followed = (
-    wallet: WalletShare,
-    type: "CLAIM_REWARDS" | "REVOTE" | "WITHDRAW"
-  ) => {
+  /** Where a link to `type` leads on a Tron stake. */
+  const followed = (type: "CLAIM_REWARDS" | "REVOTE") => {
     const history = Router.memoryHistory("/");
     const LinkedLayout = Html.component({
       name: "Layout",
@@ -301,7 +276,7 @@ describe("DeepLinks", () => {
               validator: null,
             },
             closedYield: false,
-            wallet: walletScopeFromState(wallet.connection),
+            wallet: walletScopeFromState(tronWallet.connection),
             ready: true,
           },
           slots: { pages: h.div("Pages") },
@@ -310,10 +285,7 @@ describe("DeepLinks", () => {
     return Effect.gen(function* () {
       yield* HtmlPlay.make(
         Component.provide(
-          Component.provide(LinkedLayout, [
-            Wallet(wallet),
-            yield* TestInstance,
-          ]),
+          Component.provide(LinkedLayout, [yield* TestInstance]),
           DeepLinkCoordinator.layer
         ),
         {}
@@ -323,24 +295,19 @@ describe("DeepLinks", () => {
     }).pipe(
       Effect.provide(
         services(history, Effect.succeed(tronStaking), () =>
-          Effect.succeed(
-            tronPosition([votedBalance, withdrawableBalance, rewardsBalance])
-          )
+          Effect.succeed(tronPosition([votedBalance, rewardsBalance]))
         )
       ),
       Effect.scoped
     );
   };
 
-  it.effect("leads nowhere for an action the wallet can't sign", () =>
+  it.effect("leads to the Review, or first to the validators to choose", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* followed(ledgerLiveTron, "WITHDRAW"), []);
-      const claim = yield* followed(ledgerLiveTron, "CLAIM_REWARDS");
+      const claim = yield* followed("CLAIM_REWARDS");
       assert.include(claim[0], "/pending-action/review");
-      const revote = yield* followed(ledgerLiveTron, "REVOTE");
+      const revote = yield* followed("REVOTE");
       assert.include(revote[0], "selectValidator");
-      const other = yield* followed(otherTronWallet, "WITHDRAW");
-      assert.include(other[0], "/pending-action/review");
     })
   );
 
@@ -395,10 +362,7 @@ describe("DeepLinks", () => {
       return Effect.gen(function* () {
         const play = yield* HtmlPlay.make(
           Component.provide(
-            Component.provide(LinkedLayout, [
-              Wallet(walletShare(connectedWallet())),
-              yield* TestInstance,
-            ]),
+            Component.provide(LinkedLayout, [yield* TestInstance]),
             DeepLinkCoordinator.layer
           ),
           {}

@@ -318,7 +318,7 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
 
   /** The wallet refuses another account's request; so does joining one. */
   const checkOwner = ({ expectedOwner, operation }: WalletRequester) =>
-    Effect.flatMap(wallet.state, ({ connection }) =>
+    Effect.flatMap(wallet.state, (connection) =>
       requireWalletOwner(operation, connection, expectedOwner)
     );
 
@@ -450,8 +450,8 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
         Effect.flatMap((send) => {
           if (request.holders.size > 0) {
             const asking = askWallet(request, send, execution);
-            return Effect.flatMap(wallet.state, ({ connection }) =>
-              isRawExternalProvider(connection.connector)
+            return Effect.flatMap(wallet.state, ({ connector }) =>
+              isRawExternalProvider(connector)
                 ? askRawHost(requester.expectedOwner, asking)
                 : asking
             );
@@ -510,7 +510,7 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     });
 
   yield* wallet.states.pipe(
-    Stream.map(({ connection }) =>
+    Stream.map((connection) =>
       connection.status === "connected" &&
       isConnectorWithProposals(connection.connector)
         ? {

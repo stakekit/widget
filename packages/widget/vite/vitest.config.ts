@@ -46,7 +46,7 @@ const nodeTest = {
   testTimeout: 5_000,
   server: {
     deps: {
-      inline: [/@ledgerhq/, /@solana\/wallet-adapter/, /@tronweb3/, /@zondax/],
+      inline: [/@solana\/wallet-adapter/, /@tronweb3/, /@zondax/],
     },
   },
 } satisfies InlineConfig;

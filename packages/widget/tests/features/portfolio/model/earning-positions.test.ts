@@ -14,7 +14,6 @@ import {
   getPositionsAverageRate,
   getPositionsTotal,
 } from "../../../../src/features/portfolio/model/summary.ts";
-import { yieldActionSupport } from "../../../../src/services/wallet/yield-action-support.ts";
 import {
   yieldApiYieldFixture,
   yieldBalanceFixture,
@@ -42,8 +41,7 @@ describe("earning position amounts", () => {
   it("keeps a non-earning position in total value but out of average APY", () => {
     const items = toPositionItems(
       toPositionsData([position(false, "900")]),
-      false,
-      yieldActionSupport({ connector: null })
+      false
     );
     const yields = new Map([[yieldDto.id, yieldDto]]);
     expect(getPositionsTotal(items).toFixed()).toBe("900");
@@ -68,8 +66,7 @@ describe("earning position amounts", () => {
         },
         { ...active, yieldId: otherYield.id },
       ]),
-      false,
-      yieldActionSupport({ connector: null })
+      false
     );
     const yields = new Map([
       [yieldDto.id, yieldDto],
@@ -88,8 +85,7 @@ describe("earning position amounts", () => {
         { ...position(true, "100"), yieldId: earningYieldId },
         position(false, "900"),
       ]),
-      false,
-      yieldActionSupport({ connector: null })
+      false
     );
 
     expect(

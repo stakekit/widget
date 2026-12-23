@@ -15,14 +15,14 @@ import {
   InstanceWallet,
 } from "../../support/host-wallet.ts";
 
-/** A document without init params, outside Ledger Live. */
-const connect = { href: "https://host.test/", isLedgerLive: false };
+/** A document without init params. */
+const href = "https://host.test/";
 
 const accepted = (
   host: HostConfiguration,
-  context: typeof connect = connect
+  documentHref = href
 ): MountedConfiguration => {
-  const check = checkHostConfiguration(host, undefined, context);
+  const check = checkHostConfiguration(host, undefined, documentHref);
   if (check._tag !== "Accepted") throw new Error("expected Accepted");
   return {
     host: check.host,
@@ -42,7 +42,7 @@ const other = { ...provider, currentAddress: "0xdef" };
 
 /** A store whose first configuration was accepted. */
 const mountedStore = (host: HostInput) => {
-  const store = new HostConfigurationStore(() => connect);
+  const store = new HostConfigurationStore(() => href);
   store.writeFields("config", { apiKey: "key", ...host });
   expect(store.flush()).toMatchObject({ _tag: "Accepted", errors: [] });
   return store;
@@ -50,7 +50,7 @@ const mountedStore = (host: HostInput) => {
 
 describe("HostConfigurationStore", () => {
   it("restores the latest accepted wallet after removal, but allows removal on reconnect", () => {
-    const store = new HostConfigurationStore(() => connect);
+    const store = new HostConfigurationStore(() => href);
     store.writeFields("config", { apiKey: "key", externalProviders: provider });
     expect(store.flush()).toMatchObject({ _tag: "Accepted", errors: [] });
 
@@ -118,7 +118,7 @@ describe("HostConfigurationStore", () => {
   });
 
   it("leaves nothing of a patch that is invalid by itself", () => {
-    const store = new HostConfigurationStore(() => connect);
+    const store = new HostConfigurationStore(() => href);
     const configuration = { apiKey: "key", language: "en" };
     store.writeFields("config", configuration);
     store.flush();
@@ -155,7 +155,7 @@ describe("HostConfigurationStore", () => {
   });
 
   it("reports an invalid patch that a config replaces, but not an invalid config", () => {
-    const store = new HostConfigurationStore(() => connect);
+    const store = new HostConfigurationStore(() => href);
     store.writeFields("config", null as never);
     store.writeFields("update", { language: "de" });
     store.writeFields("config", { apiKey: "key" });
@@ -191,7 +191,7 @@ describe("HostConfigurationStore", () => {
   ])(
     "mounts with the valid configuration when a patch in the first batch %s",
     (_, patch, path) => {
-      const store = new HostConfigurationStore(() => connect);
+      const store = new HostConfigurationStore(() => href);
       store.writeFields("config", { apiKey: "key" });
       store.writeFields("update", patch);
       expect(store.flush()).toMatchObject({
@@ -203,7 +203,7 @@ describe("HostConfigurationStore", () => {
   );
 
   it("reports a discarded patch beside what still makes the request invalid", () => {
-    const store = new HostConfigurationStore(() => connect);
+    const store = new HostConfigurationStore(() => href);
     store.write("language", "de");
     store.writeFields("update", { language: "de" });
     store.writeFields("update", { layout: "wide" });
@@ -232,7 +232,7 @@ describe("HostConfigurationStore", () => {
   });
 
   it("remembers a patch that only the rest of the configuration makes invalid", () => {
-    const store = new HostConfigurationStore(() => connect);
+    const store = new HostConfigurationStore(() => href);
     store.writeFields("config", {
       apiKey: "key",
       borrowEnabled: true,
@@ -252,7 +252,7 @@ describe("HostConfigurationStore", () => {
   });
 
   it("does not remember removing the host wallet in a rejected update", () => {
-    const store = new HostConfigurationStore(() => connect);
+    const store = new HostConfigurationStore(() => href);
     store.writeFields("config", { apiKey: "key", externalProviders: provider });
     store.flush();
 
@@ -268,7 +268,7 @@ describe("HostConfigurationStore", () => {
   });
 
   it("applies the other writes of a batch with a fixed field in a patch", () => {
-    const store = new HostConfigurationStore(() => connect);
+    const store = new HostConfigurationStore(() => href);
     store.writeFields("config", { apiKey: "key", language: "fr" });
     store.flush();
     store.writeFields("update", { language: "en" });
@@ -641,7 +641,7 @@ describe("HostConfigurationStore after a reset", () => {
 
 describe("HostConfigurationStore with a wallet the widget can use no chain of", () => {
   it("reports the error once while it lasts, and again after a recovery", () => {
-    const store = new HostConfigurationStore(() => connect);
+    const store = new HostConfigurationStore(() => href);
     const errorsAfter = (write: HostConfiguration) => {
       store.writeFields("update", write);
       const flushed = store.flush();
@@ -669,7 +669,7 @@ describe("checkHostConfiguration", () => {
     const check = checkHostConfiguration(
       { apiKey: "key", language: "fr", layout: "dashboard" },
       undefined,
-      connect
+      href
     );
     expect(check).toMatchObject({
       _tag: "Accepted",
@@ -684,7 +684,7 @@ describe("checkHostConfiguration", () => {
       checkHostConfiguration(
         { apiKey: "key", language: "de" as "en" },
         undefined,
-        connect
+        href
       )
     ).toEqual({
       _tag: "Rejected",
@@ -693,21 +693,21 @@ describe("checkHostConfiguration", () => {
   });
 
   it("tells an API key it never received from an invalid one", () => {
+    expect(checkHostConfiguration({ language: "de" }, undefined, href)).toEqual(
+      {
+        _tag: "Rejected",
+        issues: [
+          {
+            path: "apiKey",
+            message:
+              "not received; set it in the browser, as React sets no properties while hydrating server-rendered HTML",
+          },
+          { path: "language", message: "invalid value" },
+        ],
+      }
+    );
     expect(
-      checkHostConfiguration({ language: "de" }, undefined, connect)
-    ).toEqual({
-      _tag: "Rejected",
-      issues: [
-        {
-          path: "apiKey",
-          message:
-            "not received; set it in the browser, as React sets no properties while hydrating server-rendered HTML",
-        },
-        { path: "language", message: "invalid value" },
-      ],
-    });
-    expect(
-      checkHostConfiguration({ apiKey: 1 }, undefined, connect)
+      checkHostConfiguration({ apiKey: 1 }, undefined, href)
     ).toMatchObject({
       issues: [{ path: "apiKey", message: "invalid value" }],
     });
@@ -718,7 +718,7 @@ describe("checkHostConfiguration", () => {
       checkHostConfiguration(
         { apiKey: "key", borrowEnabled: true },
         undefined,
-        connect
+        href
       )
     ).toEqual({
       _tag: "Rejected",
@@ -736,7 +736,7 @@ describe("checkHostConfiguration", () => {
           layout: "dashboard",
         },
         undefined,
-        connect
+        href
       )
     ).toEqual({
       _tag: "Rejected",
@@ -758,7 +758,7 @@ describe("checkHostConfiguration", () => {
       checkHostConfiguration(
         { apiKey: "key", variant: "zerion" },
         undefined,
-        connect
+        href
       )
     ).toMatchObject({ _tag: "Accepted", configuration: { variant: "zerion" } });
   });
@@ -770,7 +770,7 @@ describe("checkHostConfiguration", () => {
         appearance: { colors: { light: { accent: 3 as unknown as string } } },
       },
       undefined,
-      connect
+      href
     );
     expect(check).toMatchObject({
       _tag: "Accepted",
@@ -798,7 +798,7 @@ describe("checkHostConfiguration", () => {
         hideGasFee: true,
       },
       mounted,
-      connect
+      href
     );
     expect(check).toMatchObject({
       _tag: "Accepted",
@@ -829,7 +829,7 @@ describe("checkHostConfiguration", () => {
     // Porto lists its own wallet catalogue; Finery forces institutional wallets.
     for (const variant of ["porto", "finery"] as const) {
       expect(
-        checkHostConfiguration({ apiKey: "key", variant }, mounted, connect)
+        checkHostConfiguration({ apiKey: "key", variant }, mounted, href)
       ).toMatchObject({
         _tag: "Accepted",
         // The rest of the Host Profile follows the new variant.
@@ -842,7 +842,7 @@ describe("checkHostConfiguration", () => {
       checkHostConfiguration(
         { apiKey: "key", variant: "zerion" },
         mounted,
-        connect
+        href
       )
     ).toMatchObject({ _tag: "Accepted", warnings: [] });
   });
@@ -854,7 +854,7 @@ describe("checkHostConfiguration", () => {
       checkHostConfiguration(
         { apiKey: "key", borrowEnabled: true },
         mounted,
-        connect
+        href
       )
     ).toMatchObject({
       _tag: "Accepted",
@@ -867,7 +867,7 @@ describe("checkHostConfiguration", () => {
     const added = checkHostConfiguration(
       { apiKey: "key", externalProviders: provider as never },
       without,
-      connect
+      href
     );
     expect(added).toMatchObject({
       _tag: "Accepted",
@@ -886,7 +886,7 @@ describe("checkHostConfiguration", () => {
       externalProviders: provider as never,
     });
     expect(
-      checkHostConfiguration({ apiKey: "key" }, withProvider, connect)
+      checkHostConfiguration({ apiKey: "key" }, withProvider, href)
     ).toMatchObject({
       _tag: "Accepted",
       configuration: { externalProviders: { currentAddress: "0xabc" } },
@@ -894,27 +894,19 @@ describe("checkHostConfiguration", () => {
     });
   });
 
-  it("decodes the init params and Ledger Live mode once, at connect", () => {
+  it("decodes the init params once, at connect", () => {
     const mounted = accepted(
       { apiKey: "key" },
-      {
-        href: "https://host.test/?embed=true&tab=positions",
-        isLedgerLive: true,
-      }
+      "https://host.test/?tab=positions"
     );
-    expect(mounted.configuration.isLedgerLive).toBe(true);
     expect(mounted.initParams.tab).toBe("positions");
 
     // A later check keeps the mount's, whatever the document says now.
     expect(
-      checkHostConfiguration(
-        { apiKey: "key", hideGasFee: true },
-        mounted,
-        connect
-      )
+      checkHostConfiguration({ apiKey: "key", hideGasFee: true }, mounted, href)
     ).toMatchObject({
       _tag: "Accepted",
-      configuration: { isLedgerLive: true, hideGasFee: true },
+      configuration: { hideGasFee: true },
       initParams: { tab: "positions" },
     });
   });
@@ -927,7 +919,7 @@ describe("checkHostConfiguration", () => {
           externalProviders: { ...provider, currentChain: 324 },
         },
         undefined,
-        connect
+        href
       )
     ).toMatchObject({
       _tag: "Accepted",
@@ -948,7 +940,7 @@ describe("checkHostConfiguration", () => {
           },
         },
         undefined,
-        connect
+        href
       )
     ).toMatchObject({
       _tag: "Accepted",
@@ -981,7 +973,7 @@ describe("checkHostConfiguration", () => {
             },
           },
           undefined,
-          connect
+          href
         )
       ).toMatchObject({
         // The wallet still applies: its chain is unsupported, not the last one.
@@ -1011,7 +1003,7 @@ describe("checkHostConfiguration", () => {
           },
         },
         undefined,
-        connect
+        href
       )
     ).toEqual({
       _tag: "Rejected",
@@ -1054,7 +1046,7 @@ describe("a Raw External Provider's configuration", () => {
         ...host,
       },
       undefined,
-      connect
+      href
     );
 
   it("takes networks by name, also those no generic host is offered", () => {

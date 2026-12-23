@@ -64,7 +64,7 @@ import {
   WalletRequestCancelledError,
   WalletSigningError,
 } from "../../../src/services/wallet/wallet-errors.ts";
-import type { WalletState } from "../../../src/services/wallet/wallet-state.ts";
+import type { NormalizedWalletState } from "../../../src/services/wallet/wallet-state.ts";
 import type {
   WalletBroadcastResult,
   WalletSignedPayloadResult,
@@ -111,7 +111,7 @@ const actionMeta = {
 
 type WorkflowTestCapabilityOverrides = {
   readonly borrow?: Partial<BorrowOperations["Service"]>;
-  readonly initialWalletState?: WalletState;
+  readonly initialWalletState?: NormalizedWalletState;
   readonly wallet?: TestWalletBehaviorOptions;
   readonly yieldOperations?: Partial<YieldOperations["Service"]>;
   readonly yieldResources?: Partial<YieldResourceSource["Service"]>;

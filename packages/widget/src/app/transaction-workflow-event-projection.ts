@@ -12,7 +12,7 @@ import {
 } from "../services/events/widget-domain-events.ts";
 import { resourceInvalidationKeys } from "../services/resource-invalidation.ts";
 import { WalletService } from "../services/wallet/wallet-service.ts";
-import type { WalletState } from "../services/wallet/wallet-state.ts";
+import type { NormalizedWalletState } from "../services/wallet/wallet-state.ts";
 
 /**
  * Facts after which wallet-owned resources may differ: a workflow's
@@ -93,11 +93,10 @@ const RECONCILIATION_ROUND_COUNT = 4;
 const RECONCILIATION_SCHEDULE = Schedule.spaced("10 seconds");
 
 const isCurrentWalletScopeOwner = (
-  state: WalletState,
+  connection: NormalizedWalletState,
   owner: WalletScopeOwnerKey
 ) =>
-  state.connection.status === "connected" &&
-  sameWalletScopeOwner(state.connection, owner);
+  connection.status === "connected" && sameWalletScopeOwner(connection, owner);
 
 /**
  * Refreshes what a Transaction Workflow or an External Transaction Request
@@ -135,7 +134,9 @@ export const transactionWorkflowResourceEventProjection = Stream.unwrap(
       Stream.tap((event) => invalidate({ _tag: "Immediate", event })),
       Stream.filterEffect((event) =>
         wallet.state.pipe(
-          Effect.map((state) => isCurrentWalletScopeOwner(state, event.owner)),
+          Effect.map((connection) =>
+            isCurrentWalletScopeOwner(connection, event.owner)
+          ),
           Effect.catchCause((cause) =>
             reportCause(cause).pipe(Effect.as(false))
           )
@@ -148,7 +149,8 @@ export const transactionWorkflowResourceEventProjection = Stream.unwrap(
           Stream.interruptWhen(
             wallet.states.pipe(
               Stream.filter(
-                (state) => !isCurrentWalletScopeOwner(state, event.owner)
+                (connection) =>
+                  !isCurrentWalletScopeOwner(connection, event.owner)
               ),
               Stream.take(1),
               Stream.runDrain,

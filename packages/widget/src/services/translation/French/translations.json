@@ -271,7 +271,6 @@
     }
   },
   "chain_modal": {
-    "disabled_chain_info": "Ajoutez un portefeuille",
     "search": "Rechercher un réseau",
     "no_results": "Aucun réseau trouvé",
     "groups": {
@@ -281,8 +280,7 @@
     }
   },
   "init": {
-    "connect_wallet": "Connectez un portefeuille",
-    "ledger_add_account": "Ajoutez un portefeuille"
+    "connect_wallet": "Connectez un portefeuille"
   },
   "wallet_modal": {
     "account": "Compte",
@@ -309,11 +307,8 @@
     "connection_error": "Impossible de connecter le portefeuille. Réessayez.",
     "wallet_not_available": "Ce portefeuille n'est plus disponible. Activez ou installez son extension, puis réessayez.",
     "testnet_wallet": "Ce portefeuille est sur un réseau de test. Passez-le sur le réseau principal, puis réessayez.",
-    "add_account_error": "Impossible d'ajouter le compte. Réessayez.",
-    "switch_account_error": "Impossible de changer de compte. Réessayez.",
     "disconnect": "Déconnecter",
     "connected_to": "Connecté à {{network}}",
-    "other_accounts": "Autres comptes",
     "view_on_explorer": "Voir dans l'explorateur",
     "network": "Changer de réseau",
     "install": "Installer",
@@ -336,7 +331,6 @@
       "canceled": "Annulée",
       "collateral_fee": "Frais de garantie",
       "completed": "Terminée",
-      "continuation_wallet_unsupported": "Cette action ne peut pas encore continuer dans {{wallet}}. Vous pouvez gérer cette position avec le même compte dans une autre application de portefeuille.",
       "continuation_expired_title": "Étape suivante expirée",
       "continuation_expired": "La transaction suivante a expiré avant d'être signée. Recommencez pour en vérifier une nouvelle.",
       "start_again": "Recommencer",
@@ -668,12 +662,7 @@
       "select_validator": "Sélectionnez un validateur",
       "too_many_validators": "Trop de validateurs",
       "verify_identity": "Vérifiez d'abord votre identité",
-      "wallet_unsupported": "Pas encore disponible dans ce portefeuille",
       "yield_closed": "Fermé aux dépôts"
-    },
-    "wallet_unsupported": {
-      "top_up": "L'ajout à un staking existant n'est pas encore disponible dans {{wallet}}. Vous pouvez le faire avec le même compte dans une autre application de portefeuille.",
-      "yield": "Ce rendement n'est pas encore disponible dans {{wallet}}. Vous pouvez l'utiliser avec le même compte dans une autre application de portefeuille."
     },
     "network_fee": {
       "estimate": "Frais de réseau ≈ {{fee}}",
@@ -1121,7 +1110,6 @@
     "view_transaction": "Voir la transaction {{type}}",
     "via": "via {{providerName}}",
     "continue": "Terminé",
-    "continue_ledger": "Aller au tableau de bord Earn",
     "position": {
       "heading": "Votre position",
       "yearly_earnings": "Gains annuels estimés"
@@ -1537,7 +1525,6 @@
     "copy_address": "Copier {{label}}",
     "copied": "Copié",
     "shares": "Parts",
-    "wallet_limited": "Certaines actions ne sont pas encore disponibles dans {{wallet}}. Vous pouvez les effectuer avec le même compte dans une autre application de portefeuille.",
     "no_actions": "Aucune action disponible"
   },
   "select_token": {

@@ -114,7 +114,6 @@ const setupJailedPosition = async (worker: TestWorker) => {
     )
   );
   base.setUrl({
-    accountId: base.account,
     balanceId: `validator::${jailedAddress}`,
     yieldId: base.yieldId,
   });

@@ -422,10 +422,11 @@ export const earnReads = ({
   href?: string;
   wallet?: NormalizedWalletState;
 }> = {}): EarnResolver => {
-  const check = checkHostConfiguration({ apiKey: "key", ...host }, undefined, {
-    href,
-    isLedgerLive: false,
-  });
+  const check = checkHostConfiguration(
+    { apiKey: "key", ...host },
+    undefined,
+    href
+  );
   if (check._tag !== "Accepted") throw new Error("Rejected configuration");
   const { configuration, initParams } = check;
   const instance = { configuration, initParams };

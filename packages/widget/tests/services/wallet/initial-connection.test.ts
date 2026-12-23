@@ -75,7 +75,6 @@ const initialize = (
       run({
         evmChains: config.chains,
         hasExternalProvider: false,
-        isLedgerDappBrowser: false,
         isMobileWallet: options.isMobileWallet ?? false,
         lateListing: Effect.void,
         queryParamsInitChainId: options.initialChainId,

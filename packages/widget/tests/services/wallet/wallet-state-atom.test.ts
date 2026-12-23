@@ -1,4 +1,3 @@
-import type { Account } from "@ledgerhq/wallet-api-client";
 import type { Connector } from "@wagmi/core";
 import { mainnet, optimism } from "viem/chains";
 import { describe, expect, it } from "vitest";
@@ -10,7 +9,6 @@ import {
   type WalletStateController,
 } from "../../../src/services/wallet/internal/runtime/state-projection.ts";
 import type { WalletCoreState } from "../../../src/services/wallet/wallet-state.ts";
-import { disconnectedLedgerConnectorState } from "../../../src/services/wallet/wallet-state.ts";
 
 type WalletConnectionSnapshot = WalletCoreState["connection"];
 
@@ -33,7 +31,6 @@ const connector = { id: "mock" } as Connector;
 const controller: WalletStateController = {
   cosmosConfig: { cosmosChainsMap: {} },
   evmConfig: { evmChainsMap: { ethereum: evmChainsMap.ethereum } },
-  isLedgerLive: false,
   miscConfig: { miscChainsMap: {} },
   substrateConfig: { substrateChainsMap: {} },
 };
@@ -59,7 +56,6 @@ const normalize = (
     connectorChains: [mainnet],
     controller,
     forceAddress: undefined,
-    ledgerState: disconnectedLedgerConnectorState,
     ...overrides,
   });
 
@@ -121,7 +117,6 @@ describe("normalized wallet state atom", () => {
       address,
       chain: mainnet,
       connector: externalConnector,
-      ledgerAccounts: null,
       network: null,
       status: "unsupported",
     });
@@ -132,7 +127,6 @@ describe("normalized wallet state atom", () => {
         connectorChains: [mainnet],
         controller,
         forceAddress: undefined,
-        ledgerState: disconnectedLedgerConnectorState,
         previous: excluded,
       })
     ).toMatchObject({
@@ -153,7 +147,6 @@ describe("normalized wallet state atom", () => {
       )
     ).toMatchObject({
       additionalAddresses: null,
-      ledgerAccounts: null,
       network: null,
       status: "unsupported",
     });
@@ -171,16 +164,10 @@ describe("normalized wallet state atom", () => {
   });
 
   it("normalizes supported state, force address, chains, and auxiliary data", () => {
-    const account = { id: "ledger-account" } as Account;
     const additionalAddresses = { cosmosPubKey: "A".repeat(44) };
     const state = normalize(connected, {
       additionalAddresses,
       forceAddress,
-      ledgerState: {
-        accounts: [account],
-        currentAccountId: account.id,
-        disabledChains: [],
-      },
     });
 
     expect(state).toMatchObject({
@@ -189,31 +176,7 @@ describe("normalized wallet state atom", () => {
       chain: mainnet,
       connector,
       connectorChains: [mainnet],
-      isLedgerLiveAccountPlaceholder: false,
-      ledgerAccounts: [account],
       network: "ethereum",
-      status: "connected",
-    });
-  });
-
-  it("recognizes Ledger mode and its no-account placeholder", () => {
-    const ledgerConnector = {
-      id: "ledgerLive",
-      noAccountPlaceholder: "N/A",
-    } as unknown as Connector;
-    const state = normalize(
-      {
-        ...connected,
-        address: "N/A",
-        addresses: ["N/A"],
-        connector: ledgerConnector,
-      } as unknown as WalletConnectionSnapshot,
-      { controller: { ...controller, isLedgerLive: true } }
-    );
-
-    expect(state).toMatchObject({
-      isLedgerLive: true,
-      isLedgerLiveAccountPlaceholder: true,
       status: "connected",
     });
   });
@@ -225,7 +188,6 @@ describe("normalized wallet state atom", () => {
       connectorChains: [mainnet],
       controller,
       forceAddress: undefined,
-      ledgerState: disconnectedLedgerConnectorState,
     });
 
     expect(overlay).toMatchObject({

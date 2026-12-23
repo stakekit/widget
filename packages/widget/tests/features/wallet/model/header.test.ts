@@ -58,7 +58,6 @@ describe("headerWalletControls", () => {
 
   it.each([
     ["the host's", "externalProviderConnector"],
-    ["Ledger Live's", "ledgerLive"],
     ["Safe's", "safe"],
   ])("offers %s wallet no disconnect on an unsupported network", (_, id) => {
     expect(
@@ -70,20 +69,6 @@ describe("headerWalletControls", () => {
         configuration,
       })
     ).toEqual({ network: true, account: true, disconnect: false });
-  });
-
-  it("shows no account for Ledger Live's placeholder", () => {
-    expect(
-      headerWalletControls({
-        placement: "row",
-        wallet: walletShare({
-          ...connectedWallet({ address: "N/A" }),
-          isLedgerLive: true,
-          isLedgerLiveAccountPlaceholder: true,
-        }),
-        configuration,
-      })
-    ).toMatchObject({ network: true, account: false });
   });
 
   it("shows nothing for a wallet still connecting without a network", () => {

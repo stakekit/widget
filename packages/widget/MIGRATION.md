@@ -117,8 +117,13 @@ Use `layout: "dashboard"` instead of `dashboardVariant`. For Borrow, also set
   `tracking`, `onMountAnimationComplete`, `portalContainer` and `chainModal`
   without a warning. Search your code for each name.
 
-For Ledger Live links, use `embed=true` or `embed=1`. Other values, including
-`embed=false`, no longer enable Ledger Live mode.
+Ledger Live mode is gone: the `embed` and `accountId` URL parameters have no
+effect. A host inside Ledger Live connects its wallet through a
+[raw external provider](https://github.com/stakekit/widget/blob/main/docs/external-providers.md).
+**Done** no longer opens `ledgerlive://earn`: listen for `yield-done` and
+[leave the page yourself](https://github.com/stakekit/widget/blob/main/docs/configuration.md#leaving-the-page-yourself).
+The `Add ledger account clicked` tracking event and
+`rawArguments.ledgerWalletApiCompatible` have no replacement.
 
 ## Styling and host content
 
@@ -284,6 +289,9 @@ These keys changed in other ways:
 | `dashboard.details.tabs.overview` and `dashboard.details.tabs.rewards`                       | Removed.                                                                                                                        |
 | `details.lockup_period_one`, `_other` and `details.rewards.usd_per_year`                     | Removed.                                                                                                                        |
 | `details.restake.withdrawn_not_available_without_receipt`                                    | Removed.                                                                                                                        |
+| `complete.continue_ledger`                                                                   | Removed. Use `complete.continue`, and `activity.complete.continue` for actions continued from Activity.                         |
+| `init.ledger_add_account`, `chain_modal.disabled_chain_info`                                 | Removed. A raw external provider's account buttons use `init.connect_wallet`.                                                   |
+| `wallet_modal.other_accounts`                                                                | Removed.                                                                                                                        |
 | `help_modals.network_not_supported.switch_network`                                           | Removed.                                                                                                                        |
 
 Check any remaining overrides and interpolation variables against the

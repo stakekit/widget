@@ -2,7 +2,6 @@ import { Schema } from "effect";
 
 import { TokenAddress } from "../../../domain/identity/identifiers.ts";
 import { ActionSimulation } from "../../../queries/action-simulation/action-simulation.ts";
-import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import {
@@ -64,18 +63,11 @@ type ExitCurrent = Readonly<{
   queries: Readonly<{ kycStatus?: KycStatusResult }>;
 }>;
 
-/** The exit's form; null also when the wallet can't sign one. */
 export const exitOf = (
   current: ExitCurrent,
   gate = positionKyc.resolve(current)
 ) => {
   const { integration, balancesByType, upToDate } = current.props.position;
-  if (
-    integration !== null &&
-    !yieldActionSupport(current.reads.wallet.connection).exit(integration)
-  ) {
-    return null;
-  }
   return positionExit({
     integration,
     balancesByType,

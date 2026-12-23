@@ -17,7 +17,6 @@ type WidgetWalletSnapshot = {
   readonly externalProviderInitToken: ExternalProviderSnapshot["initToken"];
   readonly hasExternalProvider: boolean;
   readonly institutionalWallets: boolean;
-  readonly isLedgerLive: boolean;
   readonly isSafe: boolean;
   readonly mapWalletFn: WidgetConfig["mapWalletFn"];
   readonly tonConnectManifestUrl: string | undefined;
@@ -48,7 +47,6 @@ export const selectWidgetBootstrapSnapshot = (
     institutionalWallets:
       settings.institutionalWallets ||
       settings.hostProfile.forcesInstitutionalWallets,
-    isLedgerLive: settings.isLedgerLive,
     isSafe: settings.isSafe,
     mapWalletFn: settings.mapWalletFn,
     tonConnectManifestUrl: settings.tonConnectManifestUrl,
@@ -63,7 +61,6 @@ const walletSnapshotKeys = [
   "externalProviderInitToken",
   "hasExternalProvider",
   "institutionalWallets",
-  "isLedgerLive",
   "isSafe",
   "mapWalletFn",
   "tonConnectManifestUrl",

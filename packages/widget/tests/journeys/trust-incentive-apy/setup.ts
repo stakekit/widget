@@ -25,19 +25,13 @@ import { waitForMs } from "../support/wait.ts";
 type YieldApiYieldDto = typeof EarnYield.Encoded;
 
 const setUrl = ({
-  accountId,
   balanceId,
   yieldId,
 }: {
-  accountId?: string;
   balanceId?: string;
   yieldId?: string;
 }) => {
   const searchParams = new URLSearchParams();
-
-  if (accountId) {
-    searchParams.set("accountId", accountId);
-  }
 
   if (balanceId) {
     searchParams.set("balanceId", balanceId);

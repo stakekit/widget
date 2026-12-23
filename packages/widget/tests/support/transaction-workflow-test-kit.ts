@@ -14,7 +14,7 @@ import { ExternalRequests } from "../../src/services/external-requests/external-
 import { HostEvents } from "../../src/services/host-events/host-events.ts";
 import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import { WalletService } from "../../src/services/wallet/wallet-service.ts";
-import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
+import type { NormalizedWalletState } from "../../src/services/wallet/wallet-state.ts";
 import type { ZamaService } from "../../src/services/zama/zama-service.ts";
 import { yieldResourceSourceLayer } from "./queries.ts";
 import { borrowOperationsLayer } from "./services/borrow-operations.ts";
@@ -44,7 +44,7 @@ export type TransactionWorkflowTestKitOptions =
   TransactionWorkflowTestKitBehavior &
     (
       | Readonly<{
-          readonly initialWalletState: WalletState;
+          readonly initialWalletState: NormalizedWalletState;
           readonly wallet?: TestWalletBehaviorOptions;
           readonly walletService?: never;
         }>

@@ -17,20 +17,15 @@ import {
 import { heldEarnPositions } from "../../../queries/earn-positions/earn-positions.ts";
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import { HostEvents } from "../../../services/host-events/host-events.ts";
-import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
 /**
  * A Yield flow's Complete (spec §5, §7): the success summary of the
  * Execution that finished, the position it left once the portfolio holds
  * it, and its calls to action. The host hears of Done first (`yield-done`) and
- * may take over. In Ledger Live's desktop app, Done leaves for Ledger Live's
- * own Earn dashboard (`ledgerlive://earn`) through `ExternalNavigation`
- * instead of finishing in the widget.
+ * may take over.
  */
 import { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
-import { isMobile } from "../../../shared/lib/general.ts";
 import { CompleteSummary } from "../../../ui/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
-import { WalletKey } from "../../wallet/views.ts";
 import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
@@ -38,21 +33,6 @@ import { positionBalanceIdOf } from "../model/completion.ts";
 import { FlowIntake, trackedTag } from "../model/continuation.ts";
 import { completeView, trackedPages } from "../model/execution-view.ts";
 import { ExecutionSubjectSchema } from "./execution-schemas.ts";
-
-/** Where Ledger Live's desktop app shows its Earn dashboard. */
-const ledgerLiveEarn = "ledgerlive://earn";
-
-/** Leaves the widget for Ledger Live's Earn dashboard. */
-export class OpenLedgerLiveEarn extends Command.Service<OpenLedgerLiveEarn>()(
-  "@stakekit/widget/features/yield-transaction-flow/OpenLedgerLiveEarn"
-) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      ExternalNavigation,
-      (navigation) => () => navigation.assign(ledgerLiveEarn)
-    )
-  );
-}
 
 /**
  * Tells the host that the user is done with a yield flow; it may then leave the
@@ -153,7 +133,6 @@ export const CompletePage = Html.component({
   events: CompleteEvents,
   reads: {
     instance: WidgetInstanceKey,
-    wallet: WalletKey,
     pageIntents: { provider: PageIntentKey, optional: true },
   },
   queries: {
@@ -192,14 +171,8 @@ export const CompletePage = Html.component({
           Command.map((finish) => CompleteMessage.ReportedDone({ finish }))
         )
       ),
-    ReportedDone: ($, { finish }) => {
-      if (!finish) return $.model;
-      // Ledger Live desktop leaves for its Earn dashboard; elsewhere the
-      // flow finishes in the widget.
-      return $.reads.wallet.connection.isLedgerLive && !isMobile()
-        ? $.run(OpenLedgerLiveEarn.make())
-        : $.emit(CompleteEvents.Done());
-    },
+    ReportedDone: ($, { finish }) =>
+      finish ? $.emit(CompleteEvents.Done()) : $.model,
     ApproachedPage: ($, message) => $.send(PageIntentKey, message),
     PressedViewPosition: ($, { balanceId }) =>
       $.emit(CompleteEvents.ViewPosition({ balanceId })),
@@ -215,8 +188,7 @@ export const CompletePage = Html.component({
     ),
   ],
   view: (h, model) => {
-    const { instance, wallet } = h.reads;
-    const { configuration, translator } = instance;
+    const { configuration, translator } = h.reads.instance;
     const { t } = translator;
     const { flow, subject } = h.props;
     const positionData =
@@ -249,7 +221,6 @@ export const CompletePage = Html.component({
       locale: translator.language,
       tokenLogo: (token) => tokenLogo(configuration, token, { badge: "none" }),
     });
-    const ledgerLive = wallet.connection.isLedgerLive && !isMobile();
     const done = {
       disabled: false,
       loading: false,
@@ -257,13 +228,12 @@ export const CompletePage = Html.component({
       label:
         flow._tag === "Continue"
           ? t("activity.complete.continue")
-          : t("complete.continue", ledgerLive ? { context: "ledger" } : {}),
+          : t("complete.continue"),
       onPress: CompleteMessage.PressedDone(),
     };
-    // Once the portfolio holds the position the flow acted on, it leads
-    // there; Ledger Live's own dashboard shows positions instead.
+    // Once the portfolio holds the position the flow acted on, it leads there.
     const viewPosition =
-      balanceId === null || ledgerLive
+      balanceId === null
         ? null
         : {
             disabled: false,

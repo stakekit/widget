@@ -29,8 +29,7 @@ import {
 } from "../../../services/navigation/routes.ts";
 import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
 import { canTrackExternalRequests } from "../../../services/wallet/external-provider.ts";
-import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
-import { Card, Notice, Stack } from "../../../ui/index.ts";
+import { Card, Stack } from "../../../ui/index.ts";
 import { PendingApprovalsNotice } from "../../preferences/views.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import {
@@ -65,12 +64,7 @@ import {
 } from "../model/execution.ts";
 import { ReviewStatusKey } from "../model/review.ts";
 import { plannedStepsOf, workflowInputOf } from "../model/workflow-input.ts";
-import {
-  CompletePage,
-  OpenLedgerLiveEarn,
-  ReportDone,
-  RefreshPositions,
-} from "./complete-page.ts";
+import { CompletePage, ReportDone, RefreshPositions } from "./complete-page.ts";
 import {
   PlanConfidentialHandoff,
   PlanReviewConversion,
@@ -376,20 +370,14 @@ export const YieldFlowNoDeps = flow.component(
             : $.model;
         }
         // A continuation hands off the action itself: nothing is previewed.
-        // Only an action that pays its owner, and whose steps the wallet can
-        // sign, reaches signing.
+        // Only an action that pays its owner reaches signing.
         case "PressedContinue": {
           const { intake } = $.model;
           if (intake?._tag !== "Continue" || $.model.handoff !== null) {
             return $.model;
           }
           const { action, yieldDto, validators, owner } = intake.intake;
-          if (
-            otherReceiver(action, owner) !== null ||
-            !yieldActionSupport($.reads.wallet.connection).continuation(action)
-          ) {
-            return $.model;
-          }
+          if (otherReceiver(action, owner) !== null) return $.model;
           return flow.handOff(
             $.evolve({
               subject: {
@@ -479,35 +467,24 @@ export const YieldFlowNoDeps = flow.component(
             };
           }
           // A continuation's Review is the action's receipt, which Activity
-          // draws: the flow adds its call to continue under it, or why the
-          // wallet can't.
+          // draws: the flow adds its call to continue under it.
           if (intake._tag === "Continue") {
-            const { connection } = wallet;
             const label = t("activity.review.continue");
-            const actions = yieldActionSupport(connection).continuation(
-              intake.intake.action
-            )
-              ? Stack(h, { gap: 12 }).children(
-                  PageCtaButton(h, {
-                    cta: {
-                      label,
-                      disabled: false,
-                      loading: model.handoff !== null,
-                      onPress: YieldFlowMessage.PressedContinue(),
-                    },
-                  }),
-                  TransactionTerms(h, {
-                    action: label,
-                    onTermsPress: YieldFlowMessage.PressedContinuationTerms(),
-                    translator,
-                  })
-                )
-              : Notice(h, {
-                  tone: "neutral",
-                  body: t("activity.details.continuation_wallet_unsupported", {
-                    wallet: connection.connector?.name,
-                  }),
-                });
+            const actions = Stack(h, { gap: 12 }).children(
+              PageCtaButton(h, {
+                cta: {
+                  label,
+                  disabled: false,
+                  loading: model.handoff !== null,
+                  onPress: YieldFlowMessage.PressedContinue(),
+                },
+              }),
+              TransactionTerms(h, {
+                action: label,
+                onTermsPress: YieldFlowMessage.PressedContinuationTerms(),
+                translator,
+              })
+            );
             return {
               content: pane
                 ? ReceiptPane(h, { receipt: h.slots.receipt, actions })
@@ -650,7 +627,6 @@ export const YieldFlow = Component.provide(YieldFlowNoDeps, [
   ...reviewPageLayers,
   PlanReviewConversion.layer,
   PlanConfidentialHandoff.layer,
-  OpenLedgerLiveEarn.layer,
   ReportDone.layer,
   RefreshPositions.layer,
 ]);

@@ -8,16 +8,16 @@ import type { WidgetConfig as WidgetConfiguration } from "../../src/services/con
 import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
 
 type ConnectOptions = {
-  readonly isLedgerLive?: boolean;
   /** The document URL as the element connected. */
   readonly href?: string;
 };
 
 const accepted = (host: HostConfiguration, options: ConnectOptions) => {
-  const check = checkHostConfiguration(host, undefined, {
-    href: options.href ?? "https://host.test/",
-    isLedgerLive: options.isLedgerLive ?? false,
-  });
+  const check = checkHostConfiguration(
+    host,
+    undefined,
+    options.href ?? "https://host.test/"
+  );
   if (check._tag !== "Accepted") {
     throw new Error(
       `expected an accepted configuration: ${JSON.stringify(check.issues)}`

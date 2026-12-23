@@ -24,18 +24,6 @@ const walletOptions = { appName: "Yield", projectId: "test" };
 /** Loads `module` as the wallet services do: lazily. */
 const load = <A>(module: () => Promise<A>) => Effect.promise(module);
 
-const evmTransaction = JSON.stringify({
-  data: "0xa9059cbb",
-  to: "0x0000000000000000000000000000000000000001",
-  from: "0x0000000000000000000000000000000000000002",
-  gasLimit: "21000",
-  value: "1",
-  type: 2,
-  maxFeePerGas: "3",
-  maxPriorityFeePerGas: "2",
-  chainId: 1,
-});
-
 /** A bag of cells holding one empty cell, and that cell's hash. */
 const emptyCellBoc = "te6cckEBAQEAAgAAAEysuc0=";
 const emptyCellHash =
@@ -70,32 +58,6 @@ describe("wallet families without Node polyfills", () => {
       );
 
       expect(yield* tonCellHash(emptyCellBoc)).toBe(emptyCellHash);
-    })
-  );
-
-  it.effect("prepares an EVM transaction for Ledger Live", () =>
-    Effect.gen(function* () {
-      yield* load(
-        () =>
-          import("../../src/services/wallet/internal/adapters/ledger/ledger-connector.ts")
-      );
-      const { makePrepareLedgerLiveTransaction } = yield* load(
-        () =>
-          import("../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction.ts")
-      );
-
-      const prepare = yield* makePrepareLedgerLiveTransaction;
-      const prepared = yield* prepare({
-        family: "yield",
-        network: "ethereum",
-        tx: evmTransaction,
-      });
-
-      expect(prepared).toMatchObject({
-        family: "ethereum",
-        data: "a9059cbb",
-        recipient: "0x0000000000000000000000000000000000000001",
-      });
     })
   );
 

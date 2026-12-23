@@ -539,7 +539,6 @@ export const EarnPageNoDeps = Html.component({
             );
           }
           // The CTA connects a wallet through `ConnectButton` meanwhile.
-          case "AddLedgerAccount":
           case "ConnectWallet":
           case "KycBlocked":
           case "WrongNetwork":

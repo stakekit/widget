@@ -35,7 +35,6 @@ import type { TransactionFlowTrail } from "../../../src/features/transaction-flo
 import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
 import { WalletKey } from "../../../src/features/wallet/views.ts";
 import {
-  OpenLedgerLiveEarn,
   ReportDone,
   RefreshPositions,
 } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
@@ -207,7 +206,6 @@ export const flowOf = (
   Component.provide(YieldFlowNoDeps, [
     preview,
     ...reviewPageLayers,
-    OpenLedgerLiveEarn.layer,
     ReportDone.layer,
     RefreshPositions.layer,
     plans,
@@ -312,10 +310,7 @@ export const scenarioOver =
           HostEvents.layer(new EventTarget()),
           Layer.succeed(
             ExternalNavigation,
-            ExternalNavigation.of({
-              assign: () => Effect.void,
-              openTab: () => Effect.void,
-            })
+            ExternalNavigation.of({ openTab: () => Effect.void })
           ),
           TrackEvent.layer.pipe(
             Layer.provideMerge(

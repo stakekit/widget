@@ -106,7 +106,7 @@ describe("Wallet State runtime", () => {
           });
           const connected = yield* state.contexts.pipe(
             Stream.filter(
-              (context) => context.state.connection.status === "connected"
+              (context) => context.routing.state.status === "connected"
             ),
             Stream.runHead,
             Effect.map(Option.getOrThrow),
@@ -126,14 +126,14 @@ describe("Wallet State runtime", () => {
         })
       );
 
-      expect(result.whileEnriching.state.connection).toMatchObject({
+      expect(result.whileEnriching.routing.state).toMatchObject({
         address,
         chain: mainnet,
         connector,
         network: "ethereum",
         status: "connecting",
       });
-      expect(result.connected.state.connection).toMatchObject({
+      expect(result.connected.routing.state).toMatchObject({
         connectorChains: [optimism],
         status: "connected",
       });
@@ -170,7 +170,7 @@ describe("Wallet State runtime", () => {
         readStoredPublicKeys: Effect.succeed({}),
       });
       const connection = state.context.pipe(
-        Effect.map((context) => context.state.connection)
+        Effect.map((context) => context.routing.state)
       );
       expect(yield* connection).toMatchObject({
         address,
@@ -178,7 +178,7 @@ describe("Wallet State runtime", () => {
       });
 
       const connected = yield* state.contexts.pipe(
-        Stream.map((context) => context.state.connection),
+        Stream.map((context) => context.routing.state),
         Stream.filter(({ status }) => status === "connected"),
         Stream.runHead,
         Effect.map(Option.getOrThrow),
@@ -200,13 +200,10 @@ describe("Wallet State runtime", () => {
       const iconUrl = "https://host.test/eth.svg";
       const connector = {
         $filteredChains: Stream.succeed([mainnet, optimism]),
-        id: "ledgerLive",
-        name: "Ledger Live",
-        type: "ledgerLive",
-        uid: "ledger",
-        $accountsOnCurrentChain: Stream.succeed([]),
-        $currentAccountId: Stream.succeed(undefined),
-        $disabledChains: Stream.succeed([mainnet]),
+        id: "controlled",
+        name: "Controlled",
+        type: "controlled",
+        uid: "controlled-uid",
       } as unknown as Connector;
       const controller = makeController(
         createConfig({
@@ -222,7 +219,7 @@ describe("Wallet State runtime", () => {
         connectors: [connector],
       };
 
-      const { state } = yield* Effect.scoped(
+      const { routing } = yield* Effect.scoped(
         makeWalletStateRuntime({
           controller,
           core: { current: Effect.succeed(core), states: Stream.never },
@@ -230,11 +227,10 @@ describe("Wallet State runtime", () => {
         }).pipe(Effect.flatMap((runtime) => runtime.context))
       );
 
-      expect(state.connection.connectorChains).toMatchObject([
+      expect(routing.state.connectorChains).toMatchObject([
         { id: mainnet.id, iconUrl },
         { id: optimism.id },
       ]);
-      expect(state.ledger.disabledChains).toMatchObject([{ iconUrl }]);
     })
   );
 
@@ -269,7 +265,7 @@ describe("Wallet State runtime", () => {
             });
             const excluded = yield* state.contexts.pipe(
               Stream.filter(
-                (context) => context.state.connection.status === "unsupported"
+                (context) => context.routing.state.status === "unsupported"
               ),
               Stream.runHead,
               Effect.map(Option.getOrThrow),
@@ -279,7 +275,7 @@ describe("Wallet State runtime", () => {
             const unsupported = yield* Fiber.join(excluded);
             const restored = yield* state.contexts.pipe(
               Stream.filter(
-                (context) => context.state.connection.status === "connected"
+                (context) => context.routing.state.status === "connected"
               ),
               Stream.runHead,
               Effect.map(Option.getOrThrow),
@@ -295,17 +291,16 @@ describe("Wallet State runtime", () => {
           chainId: mainnet.id,
           status: "connected",
         });
-        expect(result.unsupported.state.connection).toMatchObject({
+        expect(result.unsupported.routing.state).toMatchObject({
           additionalAddresses: null,
           address,
           chain: mainnet,
           connector,
           connectorChains: [optimism],
-          ledgerAccounts: null,
           network: null,
           status: "unsupported",
         });
-        expect(result.restored.state.connection).toMatchObject({
+        expect(result.restored.routing.state).toMatchObject({
           address,
           chain: mainnet,
           connector,
@@ -342,7 +337,7 @@ describe("Wallet State runtime", () => {
           });
           const connecting = yield* state.contexts.pipe(
             Stream.filter(
-              (context) => context.state.connection.status === "connecting"
+              (context) => context.routing.state.status === "connecting"
             ),
             Stream.runHead,
             Effect.map(Option.getOrThrow),
@@ -356,7 +351,7 @@ describe("Wallet State runtime", () => {
         })
       );
 
-      expect(result.state.connection).toMatchObject({
+      expect(result.routing.state).toMatchObject({
         address,
         chain: mainnet,
         connector,
@@ -395,8 +390,8 @@ describe("Wallet State runtime", () => {
             const changed = yield* state.contexts.pipe(
               Stream.filter(
                 (context) =>
-                  context.state.connection.status === "connecting" &&
-                  context.state.connection.address === nextAddress
+                  context.routing.state.status === "connecting" &&
+                  context.routing.state.address === nextAddress
               ),
               Stream.runHead,
               Effect.map(Option.getOrThrow),
@@ -416,7 +411,7 @@ describe("Wallet State runtime", () => {
           })
         );
 
-        expect(result.state.connection).toMatchObject({
+        expect(result.routing.state).toMatchObject({
           address: nextAddress,
           chain: mainnet,
           connector,
@@ -486,7 +481,7 @@ describe("Wallet State runtime", () => {
           })
         );
 
-        expect(result.state.connection).toMatchObject({
+        expect(result.routing.state).toMatchObject({
           connector,
           status: "connected",
         });
@@ -537,8 +532,8 @@ describe("Wallet State runtime", () => {
             const connected = yield* state.contexts.pipe(
               Stream.filter(
                 (context) =>
-                  context.state.connection.status === "connected" &&
-                  context.state.connection.connector.uid === cosmosConnector.uid
+                  context.routing.state.status === "connected" &&
+                  context.routing.state.connector.uid === cosmosConnector.uid
               ),
               Stream.runHead,
               Effect.map(Option.getOrThrow),
@@ -561,10 +556,8 @@ describe("Wallet State runtime", () => {
           })
         );
 
-        expect(result.whileEnriching.state.connection.status).toBe(
-          "connecting"
-        );
-        expect(result.connected.state.connection).toMatchObject({
+        expect(result.whileEnriching.routing.state.status).toBe("connecting");
+        expect(result.connected.routing.state).toMatchObject({
           additionalAddresses: { cosmosPubKey: publicKey },
           status: "connected",
         });

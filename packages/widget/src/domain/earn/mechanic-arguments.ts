@@ -40,7 +40,6 @@ const SupportedActionArguments: Record<
     amount: true,
     inputToken: true,
     useMaxAmount: true,
-    ledgerWalletApiCompatible: true,
     tronResource: true,
     providerId: true,
     validatorAddress: true,

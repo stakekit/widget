@@ -9,7 +9,6 @@ import type { WalletShare } from "../../src/features/wallet/index.ts";
 import { walletChoices } from "../../src/services/wallet/wallet-choices.ts";
 import type { Chain } from "../../src/services/wallet/wallet-descriptors.ts";
 import {
-  disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
   type NormalizedWalletState,
 } from "../../src/services/wallet/wallet-state.ts";
@@ -51,9 +50,6 @@ export const connectedWallet = ({
   connector: mockConnector,
   connectorChains,
   network: "ethereum",
-  isLedgerLive: false,
-  isLedgerLiveAccountPlaceholder: false,
-  ledgerAccounts: [],
 });
 
 /** A wallet connected through `connector` on a chain the Widget does not know. */
@@ -78,10 +74,7 @@ export const walletShare = (
   ready: true,
   unavailable: false,
   connection,
-  choices: walletChoices({
-    connection,
-    ledger: disconnectedLedgerConnectorState,
-  }),
+  choices: walletChoices(connection),
   noEnabledNetworks: false,
   externalProviderChainsEnabled: true,
 });

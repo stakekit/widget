@@ -1,5 +1,4 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { Account } from "@ledgerhq/wallet-api-client";
 import { Effect } from "effect";
 import { Component } from "effect/ui";
 import { HtmlScene } from "effect/ui/html/testing";
@@ -10,7 +9,6 @@ import {
   AccountModal,
   AccountModalMessage,
   CopyAddress,
-  SwitchAccount,
   TrackAccountDialog,
 } from "../../../../src/features/wallet/components/account-dialog.ts";
 import { DisconnectWallet } from "../../../../src/features/wallet/components/chain-dialog.ts";
@@ -218,54 +216,6 @@ describe("AccountModal", () => {
       s.send(AccountModalMessage.PressedDisconnect())
         .expectExact(DisconnectWallet)
         .resolve(DisconnectWallet, Component.noop);
-    })
-  );
-
-  it.effect("stays open and says so when the account cannot be switched", () =>
-    Effect.gen(function* () {
-      const other = "0x3333333333333333333333333333333333333333";
-      const ledger = {
-        ...first,
-        ledgerAccounts: [{ address: other } as Account],
-      };
-      const s = yield* HtmlScene.make(AccountModal, { size: "sm" });
-      const alert = Locator.attr("role", "alert");
-      const account = Locator.testId(`wallet-account-${other}`);
-      s.shared(WidgetInstanceKey, yield* instanceShare())
-        .shared(WalletKey, walletShare(ledger))
-        .given(opened)
-        .loaded("balances", [])
-        .click(account)
-        .resolve(SwitchAccount, AccountModalMessage.FailedSwitch())
-        .expect(alert)
-        .toHaveText(/switch accounts/)
-        .click(account)
-        .expect(alert)
-        .toBeAbsent()
-        .resolve(SwitchAccount, AccountModalMessage.SwitchedAccount());
-    })
-  );
-
-  it.effect("closes once the account switched", () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(AccountModal, { size: "sm" });
-      s.shared(WidgetInstanceKey, yield* instanceShare())
-        .shared(WalletKey, walletShare(first))
-        .send(AccountModalMessage.PressedTrigger())
-        .resolve(TrackAccountDialog, Component.noop)
-        .loaded("balances", [])
-        .send(AccountModalMessage.SwitchedAccount());
-      assert.isFalse(s.model.open);
-    })
-  );
-
-  it.effect("switches nothing for an account the wallet does not hold", () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(AccountModal, { size: "sm" });
-      s.shared(WidgetInstanceKey, yield* instanceShare())
-        .shared(WalletKey, walletShare(first))
-        .send(AccountModalMessage.PressedAccount({ address: "0x3" }))
-        .expectNone();
     })
   );
 });

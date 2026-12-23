@@ -53,8 +53,6 @@ catalog:
   "@effect/tsgo": 0.81.1
   "@effect/ui-devtools": 4.2.3
   "@effect/vitest": 4.2.3
-  "@ledgerhq/wallet-api-client": ^1.19.1
-  "@ledgerhq/wallet-api-core": ^2.6.0
   "@msw/playwright": ^0.7.0
   # Imported by the Chromium tests' mocked network. Must equal the version msw depends on,
   # so the interceptors patch the same fetch msw resolves frames for; upgrade them together.

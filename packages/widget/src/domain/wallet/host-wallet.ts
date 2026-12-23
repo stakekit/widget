@@ -165,7 +165,6 @@ export type SKActionArguments = {
   readonly cAddressBech?: string;
   readonly pAddressBech?: string;
   readonly executionMode?: "individual" | "batched";
-  readonly ledgerWalletApiCompatible?: boolean;
   readonly useMaxAmount?: boolean;
   readonly useInstantExecution?: boolean;
   readonly useAutoClaim?: boolean;

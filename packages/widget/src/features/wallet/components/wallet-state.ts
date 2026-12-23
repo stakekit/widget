@@ -4,23 +4,22 @@ import { Component, Subscription, UiSchema } from "effect/ui";
 import { walletChoices } from "../../../services/wallet/wallet-choices.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import {
-  disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
-  type WalletState as WalletServiceState,
+  type NormalizedWalletState,
 } from "../../../services/wallet/wallet-state.ts";
 import { opaque } from "../../../shared/effect/held-schema.ts";
 import { WalletKey, WalletShareSchema } from "./wallet-key.ts";
 
-const WalletServiceStateSchema = opaque(
-  "WalletServiceState",
-  (value: unknown): value is WalletServiceState =>
+const ConnectionSchema = opaque(
+  "NormalizedWalletState",
+  (value: unknown): value is NormalizedWalletState =>
     Predicate.isObjectOrArray(value) &&
-    "connection" in value &&
-    "ledger" in value
+    "connector" in value &&
+    "status" in value
 );
 
 export const WalletStateMessage = UiSchema.TaggedEnum({
-  ChangedWallet: { state: WalletServiceStateSchema },
+  ChangedWallet: { connection: ConnectionSchema },
   ChangedExternalProviderChains: { enabled: Schema.Boolean },
   ReadEnabledNetworks: { none: Schema.Boolean },
   StartedWithoutWallet: {},
@@ -47,20 +46,17 @@ export const WalletState = Component.define({
     ready: false,
     unavailable: false,
     connection: disconnectedNormalizedWalletState,
-    choices: walletChoices({
-      connection: disconnectedNormalizedWalletState,
-      ledger: disconnectedLedgerConnectorState,
-    }),
+    choices: walletChoices(disconnectedNormalizedWalletState),
     noEnabledNetworks: false,
     externalProviderChainsEnabled: true,
   }),
   update: {
-    ChangedWallet: ($, { state }) =>
+    ChangedWallet: ($, { connection }) =>
       $.evolve({
         ready: true,
         unavailable: false,
-        connection: state.connection,
-        choices: walletChoices(state),
+        connection,
+        choices: walletChoices(connection),
       }),
     ChangedExternalProviderChains: ($, { enabled }) =>
       $.evolve({ externalProviderChainsEnabled: enabled }),
@@ -73,7 +69,9 @@ export const WalletState = Component.define({
       Stream.unwrap(WalletService.useSync((wallet) => wallet.states)).pipe(
         // A broken Wallet Runtime invariant is a widget failure, as today.
         Stream.orDie,
-        Stream.map((state) => WalletStateMessage.ChangedWallet({ state }))
+        Stream.map((connection) =>
+          WalletStateMessage.ChangedWallet({ connection })
+        )
       )
     ),
     Subscription.make(

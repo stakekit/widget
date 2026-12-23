@@ -45,7 +45,6 @@ export type SKTrackEventProperties<
       | YieldCategory;
   };
   readonly "Connect wallet clicked": SKNoTrackProperties;
-  readonly "Add ledger account clicked": SKNoTrackProperties;
   readonly "Select token modal opened": SKNoTrackProperties;
   readonly "Exit receive token modal opened": SKNoTrackProperties;
   /** `token`: the selected token's symbol. */

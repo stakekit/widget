@@ -1,12 +1,11 @@
 import { Effect, Layer, Stream, SubscriptionRef } from "effect";
 
 import { WalletService } from "../../../src/services/wallet/wallet-service.ts";
-import type { WalletState } from "../../../src/services/wallet/wallet-state.ts";
+import type { NormalizedWalletState } from "../../../src/services/wallet/wallet-state.ts";
 
 type TestWalletService = WalletService["Service"];
 
 export type TestWalletBehaviorOptions = Readonly<{
-  readonly addAccount?: TestWalletService["addAccount"];
   readonly connect?: TestWalletService["connect"];
   readonly connectHost?: TestWalletService["connectHost"];
   readonly connectionAttempt?: TestWalletService["connectionAttempt"];
@@ -18,7 +17,6 @@ export type TestWalletBehaviorOptions = Readonly<{
   readonly signPermit?: TestWalletService["signPermit"];
   readonly signTypedData?: TestWalletService["signTypedData"];
   readonly signTransaction?: TestWalletService["signTransaction"];
-  readonly switchAccount?: TestWalletService["switchAccount"];
   readonly selectNetwork?: TestWalletService["selectNetwork"];
   readonly getEvmChain?: TestWalletService["getEvmChain"];
   readonly getEvmClient?: TestWalletService["getEvmClient"];
@@ -27,12 +25,12 @@ export type TestWalletBehaviorOptions = Readonly<{
 export type TestWalletOptions = TestWalletBehaviorOptions &
   (
     | Readonly<{
-        readonly initialState: WalletState;
+        readonly initialState: NormalizedWalletState;
         readonly state?: never;
       }>
     | Readonly<{
         readonly initialState?: never;
-        readonly state: SubscriptionRef.SubscriptionRef<WalletState>;
+        readonly state: SubscriptionRef.SubscriptionRef<NormalizedWalletState>;
       }>
   );
 
@@ -46,8 +44,6 @@ export const makeTestWallet = Effect.fn("makeTestWallet")(function* (
     ? options.state
     : yield* SubscriptionRef.make(options.initialState);
   const service = WalletService.of({
-    addAccount:
-      options.addAccount ?? (() => unexpectedWalletCommand("addAccount")),
     connect: options.connect ?? (() => unexpectedWalletCommand("connect")),
     connectHost: options.connectHost ?? unexpectedWalletCommand("connectHost"),
     connectionAttempt:
@@ -72,8 +68,6 @@ export const makeTestWallet = Effect.fn("makeTestWallet")(function* (
       (() => unexpectedWalletCommand("signTransaction")),
     state: SubscriptionRef.get(state),
     states: SubscriptionRef.changes(state),
-    switchAccount:
-      options.switchAccount ?? (() => unexpectedWalletCommand("switchAccount")),
     selectNetwork:
       options.selectNetwork ?? (() => unexpectedWalletCommand("selectNetwork")),
     getEvmChain: options.getEvmChain ?? (() => undefined),
@@ -84,7 +78,7 @@ export const makeTestWallet = Effect.fn("makeTestWallet")(function* (
   return {
     layer: Layer.succeed(WalletService, service),
     service,
-    setState: (next: WalletState) => SubscriptionRef.set(state, next),
+    setState: (next: NormalizedWalletState) => SubscriptionRef.set(state, next),
     walletState: SubscriptionRef.get(state),
   } as const;
 });

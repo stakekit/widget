@@ -772,7 +772,6 @@ describe("late Cardano wallets", () => {
     Effect.gen(function* () {
       const buildActions = yield* makeWagmiActions;
       const queryParams = yield* Schema.decodeEffect(InitParams)({
-        accountId: null,
         balanceId: null,
         network: null,
         pendingaction: null,
@@ -787,7 +786,6 @@ describe("late Cardano wallets", () => {
           disableInjectedProviderDiscovery: true,
           enabledNetworks: new Set(["cardano"]),
           institutionalWallets: false,
-          isLedgerLive: false,
           isSafe: false,
           persistPublicKey: () => Effect.void,
           queryParams,

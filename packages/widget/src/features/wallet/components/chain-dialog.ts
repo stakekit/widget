@@ -119,7 +119,6 @@ const chainSheet = <M>(
     open: boolean;
     chains: ReadonlyArray<Chain>;
     currentChainId: number | null;
-    accountRequired: ReadonlySet<number> | undefined;
     selection: typeof WalletChainSelectionState.Type;
     /** Unset without networks to choose here: only the notice shows. */
     query: string | undefined;
@@ -147,7 +146,6 @@ const chainSheet = <M>(
     Testnets: t("chain_modal.groups.testnets"),
   } as const;
   const option = (chain: Chain, prompted: boolean) => {
-    const selected = currentChainId === chain.id;
     const endStatus = (() => {
       if (pendingChainId === chain.id) {
         return {
@@ -177,10 +175,6 @@ const chainSheet = <M>(
         },
       }),
       endStatus,
-      subtitle:
-        options.accountRequired?.has(chain.id) && !selected
-          ? t("chain_modal.disabled_chain_info")
-          : undefined,
     };
   };
   return ConfirmPrompt(h, {
@@ -282,7 +276,7 @@ export class SelectChain extends Command.Service<SelectChain>()(
 }
 
 const selectionOf = (wallet: WalletShare, chainId: WalletRoutingId) =>
-  wallet.choices.chains.some(({ id }) => id === chainId)
+  wallet.connection.connectorChains.some(({ id }) => id === chainId)
     ? SelectChain.make({ chainId })
     : null;
 
@@ -509,9 +503,8 @@ const ChainModalNoDeps = Html.component({
       chainSheet(h, {
         translator,
         open: model.open,
-        chains: recovery === null ? choices.chains : recoverable,
+        chains: recovery === null ? connection.connectorChains : recoverable,
         currentChainId: chain?.id ?? null,
-        accountRequired: choices.accountRequired,
         selection: model.selection,
         query: listed ? model.query : undefined,
         notice: wrongNetwork
@@ -566,18 +559,16 @@ export const ChainModal = Component.provide(
 export class SelectChainHere extends Command.Service<SelectChainHere>()(
   "@stakekit/widget/features/wallet/SelectChainHere",
   {
-    args: {
-      chainId: WalletRoutingId,
-      intent: Schema.Literals(["Picker", "Recovery"]),
-    },
+    args: { chainId: WalletRoutingId },
     mode: "switch",
   }
 ) {
   static readonly layer = this.toLayer(
     Effect.map(
       WalletChainSelection,
-      (selection) => (request) =>
-        selection.selectScoped(request).pipe(Effect.ignore({ log: true }))
+      (selection) =>
+        ({ chainId }) =>
+          selection.selectScoped(chainId).pipe(Effect.ignore({ log: true }))
     )
   );
 }
@@ -624,7 +615,7 @@ const WalletChainPickerNoDeps = Html.component({
         return $.emit(WalletChainPickerEvents.Closed());
       }
       return $.props.chains.some(({ id }) => id === chainId)
-        ? $.run(SelectChainHere.make({ chainId, intent: "Picker" }))
+        ? $.run(SelectChainHere.make({ chainId }))
         : $.model;
     },
   },
@@ -647,7 +638,6 @@ const WalletChainPickerNoDeps = Html.component({
       open: true,
       chains: h.props.chains,
       currentChainId: h.reads.wallet.connection.chain?.id ?? null,
-      accountRequired: h.reads.wallet.choices.accountRequired,
       selection: model.selection,
       query: model.query,
       onQuery: (query) => WalletChainPickerMessage.ChangedQuery({ query }),

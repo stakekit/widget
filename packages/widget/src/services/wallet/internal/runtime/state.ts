@@ -12,16 +12,14 @@ import { WalletAddress } from "../../../../domain/identity/identifiers.ts";
 import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope.ts";
 import type { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
 import type { WalletRuntimeInvariantError } from "../../wallet-errors.ts";
-import {
-  disconnectedLedgerConnectorState,
-  type NormalizedWalletState,
-  type WalletCoreState,
-  type WalletState,
+import type {
+  NormalizedWalletState,
+  WalletCoreState,
 } from "../../wallet-state.ts";
 import type { WagmiCoreObservation } from "../platform/wagmi-platform.ts";
 import type { WalletRoutingContext } from "./router.ts";
 import {
-  makeCompleteWalletStateStream,
+  makeWalletRoutingStream,
   transitionalWalletState,
 } from "./state-projection.ts";
 import type { WalletController } from "./wagmi-config.ts";
@@ -34,7 +32,6 @@ class WalletStateInitializationError extends Schema.TaggedError<
 export type WalletStateContext = {
   readonly core: WalletCoreState;
   readonly routing: WalletRoutingContext;
-  readonly state: WalletState;
 };
 
 export type WalletStateRuntime = {
@@ -59,21 +56,15 @@ const makeContextStream = ({
 }: {
   readonly controller: WalletController;
   readonly core: WalletCoreState;
-  readonly previous?: WalletState["connection"];
+  readonly previous?: NormalizedWalletState;
   readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
 }) =>
-  makeCompleteWalletStateStream({
+  makeWalletRoutingStream({
     controller,
     ...(previous === undefined ? {} : { previous }),
     projection: core,
     readStoredPublicKeys,
-  }).pipe(
-    Stream.map(({ routing, state }): WalletStateContext => ({
-      core,
-      routing,
-      state,
-    }))
-  );
+  }).pipe(Stream.map((routing): WalletStateContext => ({ core, routing })));
 
 const makeTransitionContext = ({
   controller,
@@ -83,29 +74,20 @@ const makeTransitionContext = ({
   readonly controller: WalletController;
   readonly current: WalletStateContext;
   readonly core: WalletCoreState;
-}): WalletStateContext => {
-  const connection = transitionalWalletState({
-    additionalAddresses: null,
-    connection: core.connection,
-    connectorChains: controller.evmConfig.evmChains,
-    controller,
-    forceAddress: undefined,
-    ledgerState: disconnectedLedgerConnectorState,
-    previous: current.state.connection,
-  });
-
-  return {
-    core,
-    routing: {
-      actions: controller.actions,
-      state: connection,
-    },
-    state: {
-      connection,
-      ledger: disconnectedLedgerConnectorState,
-    },
-  };
-};
+}): WalletStateContext => ({
+  core,
+  routing: {
+    actions: controller.actions,
+    state: transitionalWalletState({
+      additionalAddresses: null,
+      connection: core.connection,
+      connectorChains: controller.evmConfig.evmChains,
+      controller,
+      forceAddress: undefined,
+      previous: current.routing.state,
+    }),
+  },
+});
 
 const isWalletAddress = Schema.is(WalletAddress);
 
@@ -113,7 +95,7 @@ const hasSameCommandIdentity = (
   current: WalletStateContext,
   next: WalletCoreState
 ): boolean => {
-  const currentConnection = current.state.connection;
+  const currentConnection = current.routing.state;
   const nextConnection = next.connection;
   if (
     currentConnection.status !== "connected" ||
@@ -193,7 +175,7 @@ export const makeWalletStateRuntime = Effect.fn("makeWalletStateRuntime")(
                   current: result.success,
                 });
             return [
-              { next, previous: context.state.connection },
+              { next, previous: context.routing.state },
               Result.succeed(context),
             ];
           }

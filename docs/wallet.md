@@ -32,14 +32,13 @@ wallet answer cannot close a newer opening or report an error in it.
 
 Wallet Bootstrap picks the first Connector Mode that applies:
 
-| Mode              | Trigger                                             | Who owns the connection                | Disconnect in the Widget |
-| ----------------- | --------------------------------------------------- | -------------------------------------- | ------------------------ |
-| Institutional     | `institutionalWallets`, or a variant that forces it | The Widget                             | Yes                      |
-| External Provider | `externalProviders`                                 | The host; the Widget follows it        | No                       |
-| Safe              | `isSafe`                                            | The Safe app                           | No                       |
-| Ledger Live       | `embed=true` or `embed=1` on the page URL           | Ledger Live; the Widget picks accounts | No                       |
-| Custom list       | The element's internal seam for tests               | The Widget                             | Yes                      |
-| Ecosystem         | None of the above                                   | The Widget                             | Yes                      |
+| Mode              | Trigger                                             | Who owns the connection         | Disconnect in the Widget |
+| ----------------- | --------------------------------------------------- | ------------------------------- | ------------------------ |
+| Institutional     | `institutionalWallets`, or a variant that forces it | The Widget                      | Yes                      |
+| External Provider | `externalProviders`                                 | The host; the Widget follows it | No                       |
+| Safe              | `isSafe`                                            | The Safe app                    | No                       |
+| Custom list       | The element's internal seam for tests               | The Widget                      | Yes                      |
+| Ecosystem         | None of the above                                   | The Widget                      | Yes                      |
 
 Configuration rejects institutional wallets with `externalProviders`.
 `canDisconnect` (`runtime/capabilities.ts`) is the one rule for the last
@@ -155,16 +154,16 @@ or no shared account as a `disconnect`. A flow the account owned then ends.
 | TON       | no: a session holds one account                  | yes                                         |
 | Stellar   | WalletConnect                                    | WalletConnect                               |
 
-Safe, Ledger Live, Cardano extensions, Bitget and Ledger on Tron, and the
-Stellar extensions send no such event. A Cardano extension refuses to sign after
-an account change; its signer then enables it again and reports the new account.
+Safe, Cardano extensions, Bitget and Ledger on Tron, and the Stellar
+extensions send no such event. A Cardano extension refuses to sign after an
+account change; its signer then enables it again and reports the new account.
 External Provider synchronization reports the host's changes.
 
 ## Choosing a network
 
-Callers pass `WalletService.selectNetwork` a chain ID and an intent. Only
-`Picker` may add a Ledger Live account; `Host` and `Recovery` only switch.
-Wallet State confirms a picker's switch, not the connector's answer. A wallet
+Callers pass `WalletService.selectNetwork` a chain ID and, for a user's choice,
+the wallet it was made for: a choice made for another wallet does nothing.
+Wallet State confirms the user's switch, not the connector's answer. A wallet
 on an unsupported network stays connected so it can switch back, and
 `walletNetworkRecovery` decides how from the networks a feature accepts.
 A Raw External Provider may bring another account with the network, so its
@@ -181,20 +180,6 @@ started command keeps its Wallet Command Context. A wallet can change account a
 moment before Wallet State does, so a signer whose wallet reports its account
 compares it again right before asking. The External Provider signer also
 compares the host's current and supported chains.
-
-**Actions a wallet can't sign.** `yieldActionSupport`
-(`wallet/yield-action-support.ts`) is the one rule for which of a yield's
-actions the connected wallet signs as the API built them. Earn, a position's
-actions, what its row and the Manage tab's count ask for, pending-action links
-and Continue read it, never the wallet's identity.
-Only Ledger Live has limits, on Tron: its transactions are rebuilt from the
-action's arguments, which lack the votes already cast and each unstaking step's
-resource. It offers a first native stake, votes and claims. It doesn't offer
-adding to a stake, which waits for a current read of the positions to rule out,
-nor unstaking, unlocking, withdrawing or any other Tron yield. Continue still
-signs a legacy bandwidth unfreeze that already exists: without a resource, Tron
-takes bandwidth. A change to
-`prepare-ledger-live-transaction.ts` that fixes one lifts its limit here.
 
 **Cancellations.** A declined request is a Cancelled Wallet Request and leaves
 the wallet connected. The shared check knows only codes 4001 and 5000; each
@@ -230,12 +215,6 @@ a rejected Promise is a failure, whatever its code.
   outcome is then unknown, as it is when no hash can be read from the answer, or
   the wallet answers with an error that doesn't surely come before the send:
   Tonkeeper sends TonConnect's `UnknownError` when a broadcast's answer was lost.
-- Ledger Live: it signs and broadcasts in one request. A failure is unknown
-  unless the user refused it or it is one that surely came before the broadcast
-  (`wasNotSent` in `ledger/signer.ts`). Ledger Live builds a TON message body
-  itself, from the fields `ton-ledger-body.ts` reads: a comment, Tonstakers'
-  deposit or a jetton burn. Any other body fails before the wallet is asked, as
-  the pool would receive the amount without its instruction.
 - An unknown outcome (`WalletOutcomeUnknownError`) means the wallet may have
   sent the transaction and can no longer say. It offers no Retry, which could
   send a second one.

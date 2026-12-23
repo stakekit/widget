@@ -14,7 +14,7 @@ import {
   type Translator,
   WidgetTranslation,
 } from "../../../src/services/translation/widget-translation.ts";
-import { plainConnect } from "../../support/instance-seed.ts";
+import { plainHref } from "../../support/instance-seed.ts";
 
 type Host = Omit<HostInput, "apiKey">;
 
@@ -23,7 +23,7 @@ const configurationOf = (host: Host = {}) => {
   const check = checkHostConfiguration(
     { apiKey: "test-key", ...host },
     undefined,
-    plainConnect
+    plainHref
   );
   if (check._tag !== "Accepted") throw new Error("rejected configuration");
   return check;

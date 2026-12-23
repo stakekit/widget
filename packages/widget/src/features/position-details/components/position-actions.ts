@@ -22,7 +22,6 @@ import { YieldId } from "../../../domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
-import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import { opaque } from "../../../shared/effect/held-schema.ts";
 import { Stack, Tabs, Text } from "../../../ui/index.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
@@ -54,6 +53,7 @@ import {
   ValidatorSelection,
 } from "../model/pending-actions.ts";
 import { PositionForms } from "../model/position-draft.ts";
+import { canEnterPosition } from "../model/position-enter.ts";
 import {
   exitReviewIntake,
   manageReviewIntake,
@@ -87,7 +87,6 @@ import {
   initialEnter,
   enterOf,
   enterQueries,
-  enterSupport,
   RetryTokenBalances,
   selectEnterToken,
   type EntryQueries,
@@ -164,29 +163,8 @@ type Current = Readonly<{
     Readonly<{ kycStatus?: KycStatusResult; exitFee?: ExitFee }>;
 }>;
 
-const offersOf = ({ props, model, reads }: Current) =>
-  offersFor(props.position, model.pendingAmounts, reads.wallet);
-
-/** Whether the wallet can't sign something the position would offer. */
-const isLimitedByWallet = (
-  { position }: Props,
-  wallet: WalletShare
-): boolean => {
-  const { balances, integration } = position;
-  if (integration === null) return false;
-  const support = yieldActionSupport(wallet.connection);
-  return (
-    enterSupport(position, wallet) === "WalletUnsupported" ||
-    (integration.status.exit &&
-      !support.exit(integration) &&
-      balances.some(({ type }) => type === "active")) ||
-    balances.some(({ pendingActions }) =>
-      pendingActions.some(
-        ({ type }) => !support.pendingAction(integration, type)
-      )
-    )
-  );
-};
+const offersOf = ({ props, model }: Current) =>
+  offersFor(props.position, model.pendingAmounts);
 
 /** The selection showing: the user's, else a deep-linked one. */
 const selectionOf = (
@@ -684,20 +662,12 @@ const positionActionsView = (h: H, current: Current) => {
   const gate = positionKyc.resolve(current);
   const exit = exitOf(current, gate);
   const actions = resolvePositionDetailsAmountActions({
-    canEnter: enterSupport(position, current.reads.wallet) === "Open",
+    canEnter: canEnterPosition(integration, position.balances),
     canExit: integration.status.exit && exit !== null,
   });
-  const walletLimit =
-    isLimitedByWallet(current.props, current.reads.wallet) &&
-    Text(h, { variant: "caption", tone: "muted", icon: "InfoIcon" }).children(
-      t("position_details.wallet_limited", {
-        wallet: current.reads.wallet.connection.connector?.name,
-      })
-    );
   if (actions.length === 0 && offers.length === 0) {
-    return (
-      walletLimit ||
-      Text(h, { tone: "muted" }).children(t("position_details.no_actions"))
+    return Text(h, { tone: "muted" }).children(
+      t("position_details.no_actions")
     );
   }
   const action =
@@ -758,7 +728,6 @@ const positionActionsView = (h: H, current: Current) => {
       translator,
       shrink: !configuration.disableResizingInputFontSize,
     }),
-    walletLimit,
     offers.length > 0 && actions.length > 0
       ? Stack(h, { gap: 8, grow: true }).children(
           Text(h, { variant: "label", tone: "muted" }).children(

@@ -4,10 +4,9 @@ import { setup } from "./setup.ts";
 
 describe("Trust incentive APY", () => {
   it("shows APY composition during discovery", async ({ worker }) => {
-    const { account, customConnectors, yieldId, setUrl } = await setup(worker);
+    const { customConnectors, yieldId, setUrl } = await setup(worker);
 
     setUrl({
-      accountId: account,
       yieldId,
     });
 
@@ -59,12 +58,11 @@ describe("Trust incentive APY", () => {
   it("shows personalized APY on the position details page under a per-wallet cap", async ({
     worker,
   }) => {
-    const { account, customConnectors, yieldId, setUrl } = await setup(worker, {
+    const { customConnectors, yieldId, setUrl } = await setup(worker, {
       cappedCampaign: true,
     });
 
     setUrl({
-      accountId: account,
       balanceId: "default",
       yieldId,
     });
@@ -108,12 +106,11 @@ describe("Trust incentive APY", () => {
   it("leads with the balance rate, leaving out the yield's campaign part, when the balance has no campaign component", async ({
     worker,
   }) => {
-    const { account, customConnectors, yieldId, setUrl } = await setup(worker, {
+    const { customConnectors, yieldId, setUrl } = await setup(worker, {
       useRewardRateWithoutCampaign: true,
     });
 
     setUrl({
-      accountId: account,
       balanceId: "default",
       yieldId,
     });

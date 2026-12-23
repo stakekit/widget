@@ -29,7 +29,6 @@ import {
   type PositionValidators,
   unpricedBalances,
 } from "../../../domain/portfolio/positions.ts";
-import type { YieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 
 /**
  * One balance group of an Earn position, with what it asks of the user
@@ -55,15 +54,10 @@ export type PositionItem = PositionAttention & {
     | { readonly type: "default" }
   );
 
-/**
- * Each position's rows, in Manage order. What a row asks of the user leaves out
- * the actions `support` says the wallet can't sign, and a locked balance
- * offering nothing else: its page doesn't offer them either.
- */
+/** Each position's rows, in Manage order. */
 export const toPositionItems = (
   positions: ReadonlyMap<YieldId, PositionData>,
-  prioritizePendingClaims: boolean,
-  support: Pick<YieldActionSupport, "pendingAction">
+  prioritizePendingClaims: boolean
 ): PositionItem[] => {
   const rows = [...positions.values()].reduce<PositionItem[]>(
     (items, position) => {
@@ -77,29 +71,15 @@ export const toPositionItems = (
 
         if (balancesWithAmount.length === 0) continue;
 
-        const asking = balancesWithAmount.map((balance) => ({
-          balance,
-          signable: balance.pendingActions.filter(({ type }) =>
-            support.pendingAction(
-              { id: position.yieldId, network: balance.token.network },
-              type
-            )
-          ),
-        }));
-
         items.push({
           ...value,
           ...getPositionAttention({
             // Unpaid campaign rewards pay out on their own; nothing to unlock.
-            balanceTypes: asking
-              .filter(
-                ({ balance, signable }) =>
-                  !isCampaignRewardsBalance(balance) &&
-                  (signable.length > 0 || balance.pendingActions.length === 0)
-              )
-              .map(({ balance }) => balance.type),
-            pendingActions: asking.flatMap(({ balance, signable }) =>
-              signable.map(({ type }) => ({ type, balance }))
+            balanceTypes: balancesWithAmount
+              .filter((balance) => !isCampaignRewardsBalance(balance))
+              .map(({ type }) => type),
+            pendingActions: balancesWithAmount.flatMap((balance) =>
+              balance.pendingActions.map(({ type }) => ({ type, balance }))
             ),
           }),
           integrationId: position.yieldId,

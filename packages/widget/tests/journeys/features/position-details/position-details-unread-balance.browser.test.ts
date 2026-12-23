@@ -16,13 +16,12 @@ describe.for([
   it("says the balance couldn't be loaded until Retry reads it", async ({
     worker,
   }) => {
-    const { account, customConnectors, setUrl } = await setup(worker, {
+    const { customConnectors } = await setup(worker, {
       editableAmounts: true,
     });
     worker.use(
       http.get(balances, () => new HttpResponse(null, { status: 400 }))
     );
-    setUrl({ accountId: account });
     const app = await mountWidget({ layout }, { wallets: customConnectors });
     await app.getByRole("tab", { name: "Manage", exact: true }).click();
     await app.getByText("Trust USDA Earn").first().click();

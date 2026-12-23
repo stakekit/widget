@@ -134,13 +134,11 @@ const gateInput = (
   hasCustomWalletList: false,
   hasExternalProviders: false,
   institutionalWallets: false,
-  isLedgerDappBrowser: false,
   isSafe: false,
   ...overrides,
 });
 
 const emptyInitParams = {
-  accountId: null,
   balanceId: null,
   network: null,
   pendingaction: null,
@@ -183,7 +181,6 @@ const buildControllerEffect = (
         disableInjectedProviderDiscovery: true,
         enabledNetworks: new Set(["ethereum", "cosmos", "polkadot", "tron"]),
         institutionalWallets: false,
-        isLedgerLive: false,
         isSafe: false,
         persistPublicKey: () => Effect.void,
         queryParams,
@@ -240,9 +237,6 @@ describe("ecosystem connector gate", () => {
     ).toBe(false);
     expect(buildsEcosystemConnectors(gateInput({ isSafe: true }))).toBe(false);
     expect(
-      buildsEcosystemConnectors(gateInput({ isLedgerDappBrowser: true }))
-    ).toBe(false);
-    expect(
       buildsEcosystemConnectors(gateInput({ hasCustomWalletList: true }))
     ).toBe(false);
   });
@@ -254,7 +248,6 @@ describe("ecosystem connector gate", () => {
           hasCustomWalletList: true,
           hasExternalProviders: true,
           institutionalWallets: true,
-          isLedgerDappBrowser: true,
           isSafe: true,
         })
       )
@@ -473,15 +466,6 @@ describe("ecosystem connector gate", () => {
       const controller = yield* buildController({ isSafe: true });
 
       expect(controller.safeConnector).not.toBeNull();
-      expectEcosystemConnectorsSkipped(controller);
-    })
-  );
-
-  it.effect("skips ecosystem connectors for a captured Ledger generation", () =>
-    Effect.gen(function* () {
-      const controller = yield* buildController({ isLedgerLive: true });
-
-      expect(controller.ledgerLiveConnector).not.toBeNull();
       expectEcosystemConnectorsSkipped(controller);
     })
   );

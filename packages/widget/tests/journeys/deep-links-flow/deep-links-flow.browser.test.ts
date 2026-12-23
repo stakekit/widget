@@ -11,7 +11,6 @@ describe("Deep links flow", () => {
     const {
       customConnectors,
       setUrl,
-      account,
       avaxLiquidStaking,
       avaxLiquidStakingRewardRate,
       avaxNativeStaking,
@@ -19,7 +18,7 @@ describe("Deep links flow", () => {
       outputToken,
     } = await setup(worker);
 
-    setUrl({ accountId: account, yieldId: avaxLiquidStaking.id });
+    setUrl({ yieldId: avaxLiquidStaking.id });
 
     const withAvaxLiquidStakingApp = await mountWidget(
       {},
@@ -44,7 +43,7 @@ describe("Deep links flow", () => {
 
     await withAvaxLiquidStakingApp.unmount();
 
-    setUrl({ accountId: account, yieldId: avaxNativeStaking.id });
+    setUrl({ yieldId: avaxNativeStaking.id });
 
     const withAvaxNativeStakingApp = await mountWidget(
       {},
@@ -77,11 +76,10 @@ describe("Deep links flow", () => {
   it("Works correctly with pending action query param without validator address requirement", async ({
     worker,
   }) => {
-    const { customConnectors, setUrl, account, avaxLiquidStaking, requestFn } =
+    const { customConnectors, setUrl, avaxLiquidStaking, requestFn } =
       await setup(worker);
 
     setUrl({
-      accountId: account,
       yieldId: avaxLiquidStaking.id,
       pendingaction: "CLAIM_REWARDS",
     });
@@ -147,13 +145,11 @@ describe("Deep links flow", () => {
     const {
       customConnectors,
       setUrl,
-      account,
       avaxLiquidStaking,
       avaxLiquidStakingValidators,
     } = await setup(worker, { withValidatorAddressesRequired: true });
 
     setUrl({
-      accountId: account,
       yieldId: avaxLiquidStaking.id,
       pendingaction: "CLAIM_REWARDS",
     });
@@ -222,7 +218,6 @@ describe("Deep links flow", () => {
     worker,
   }) => {
     const {
-      account,
       avaxLiquidStaking,
       outputToken,
       customConnectors,
@@ -233,7 +228,7 @@ describe("Deep links flow", () => {
     } = await setup(worker);
     setCurrentChainId(1);
     const answerSwitch = holdSwitch();
-    setUrl({ accountId: account, yieldId: avaxLiquidStaking.id });
+    setUrl({ yieldId: avaxLiquidStaking.id });
 
     const app = await mountWidget({}, { wallets: customConnectors });
 
@@ -271,7 +266,6 @@ describe("Deep links flow", () => {
       layout: "compact" | "dashboard"
     ) => {
       const {
-        account,
         avaxLiquidStaking,
         customConnectors,
         holdSwitch,
@@ -282,7 +276,6 @@ describe("Deep links flow", () => {
       setCurrentChainId(1);
       const answerSwitch = holdSwitch();
       setUrl({
-        accountId: account,
         balanceId: "default",
         yieldId: avaxLiquidStaking.id,
       });

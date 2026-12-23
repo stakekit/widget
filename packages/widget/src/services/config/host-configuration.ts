@@ -17,7 +17,7 @@ import {
 } from "./host-decode.ts";
 import { decodeInitParams, type InitParams } from "./init-params.ts";
 import type { WidgetConfig } from "./widget-config-model.ts";
-import { type ConnectContext, normalizeWidgetConfig } from "./widget-config.ts";
+import { normalizeWidgetConfig } from "./widget-config.ts";
 
 /**
  * The Host Configuration fields of `<yield-widget>`, one property each (spec
@@ -261,13 +261,13 @@ const warningOf = (warning: HostConfigurationWarning): ConfigurationIssue => {
  * - an invalid request is rejected whole; the caller keeps what it applied, but
  *   for the host wallet, and checks the request again with the next write.
  *
- * The first accepted check reads `connect`: Ledger Live mode and the init
- * params (spec §7). Later checks keep the mount's.
+ * The first accepted check reads the init params from `href` (spec §7). Later
+ * checks keep the mount's.
  */
 export const checkHostConfiguration = (
   requested: HostInput,
   mounted: MountedConfiguration | undefined,
-  connect: ConnectContext
+  href: string
 ): ConfigurationCheck => {
   const warnings: Array<ConfigurationIssue> = [];
   const errors: Array<ConfigurationIssue> = [];
@@ -306,10 +306,7 @@ export const checkHostConfiguration = (
       issues: [...errors, ...issuesOf(decoded.failure, host)],
     };
   }
-  const configuration = normalizeWidgetConfig(
-    decoded.success.configuration,
-    mounted?.configuration.isLedgerLive ?? connect.isLedgerLive
-  );
+  const configuration = normalizeWidgetConfig(decoded.success.configuration);
   const { externalProviders } = configuration;
   const changesWallets =
     mounted !== undefined &&
@@ -325,7 +322,7 @@ export const checkHostConfiguration = (
       mounted?.initParams ??
       decodeInitParams({
         externalProviderInitToken: externalProviders?.initToken,
-        href: connect.href,
+        href,
       }),
     host,
     warnings: [
@@ -398,7 +395,7 @@ export const rejectedPresentation = (
       ...Struct.pick(requested, fields),
     })
   );
-  return normalizeWidgetConfig(configuration, false);
+  return normalizeWidgetConfig(configuration);
 };
 
 /** The last accepted inputs, and the configuration they gave. */
@@ -439,7 +436,7 @@ const afterInvalidWallet = <Wallet extends object>(
 const checkWalletAlone = (
   wallet: unknown,
   mounted: AppliedConfiguration,
-  connect: ConnectContext
+  href: string
 ): AcceptedConfiguration | undefined => {
   const { applied, host, initParams } = mounted;
   const last = applied.externalProviders;
@@ -449,7 +446,7 @@ const checkWalletAlone = (
   const check = checkHostConfiguration(
     { ...host, externalProviders: wallet },
     mounted,
-    connect
+    href
   );
   if (check._tag === "Accepted") {
     const next = check.configuration.externalProviders;
@@ -483,8 +480,8 @@ const checkWalletAlone = (
  * the check rejects. The Widget Instance keeps what it last accepted, but for
  * the host wallet, and the next write is checked with everything the host
  * asked for. A write that can never apply is discarded as it arrives and
- * reported with the next flush. Each Widget Instance gets its own connection
- * context, accepted inputs and warning history.
+ * reported with the next flush. Each Widget Instance gets its own document
+ * URL, accepted inputs and warning history.
  */
 export class HostConfigurationStore {
   #requested: HostInput = {};
@@ -492,15 +489,16 @@ export class HostConfigurationStore {
   #checked: HostInput | undefined;
   /** Why the batch's objects and patches that are invalid as writes are. */
   #invalidWrites: ReadonlyArray<ConfigurationIssue> = [];
-  #connect: ConnectContext | undefined;
+  /** The document URL as the element connected. */
+  #href: string | undefined;
   #mounted: AppliedConfiguration | undefined;
   readonly #reported = new Set<string>();
   /** Whether the accepted host wallet has no chain the widget supports. */
   #noSupportedChain = false;
-  readonly #readConnect: () => ConnectContext;
+  readonly #readHref: () => string;
 
-  constructor(readConnect: () => ConnectContext) {
-    this.#readConnect = readConnect;
+  constructor(readHref: () => string) {
+    this.#readHref = readHref;
   }
 
   read(field: HostConfigurationField): unknown {
@@ -587,14 +585,10 @@ export class HostConfigurationStore {
 
   flush(): HostConfigurationFlush {
     // Capture even on an invalid first batch: recovery is not a reconnect.
-    const connect = (this.#connect ??= this.#readConnect());
+    const href = (this.#href ??= this.#readHref());
     const discarded = this.#invalidWrites;
     this.#invalidWrites = [];
-    const check = checkHostConfiguration(
-      this.#requested,
-      this.#mounted,
-      connect
-    );
+    const check = checkHostConfiguration(this.#requested, this.#mounted, href);
     if (check._tag === "Rejected") {
       this.#keepHostWalletPresence();
       this.#checked = this.#requested;
@@ -604,7 +598,7 @@ export class HostConfigurationStore {
         checkWalletAlone(
           this.#requested.externalProviders,
           this.#mounted,
-          connect
+          href
         );
       return wallet === undefined
         ? {
@@ -680,7 +674,7 @@ export class HostConfigurationStore {
       }
       this.#requested = this.#mounted.host;
     }
-    this.#connect = undefined;
+    this.#href = undefined;
     this.#mounted = undefined;
     this.#reported.clear();
     this.#noSupportedChain = false;

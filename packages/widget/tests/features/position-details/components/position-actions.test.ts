@@ -53,14 +53,11 @@ import {
 import { instanceShare } from "../../../support/instance-share.ts";
 import { unreachable } from "../../../support/queries.ts";
 import {
-  ledgerLiveTron,
   lockedBalance,
-  otherTronWallet,
   rewardsBalance,
-  tronBalance,
-  tronLiquidStaking,
   tronPosition,
   tronStaking,
+  tronWallet,
   votedBalance,
   withdrawableBalance,
 } from "../../../support/tron-wallets.ts";
@@ -1151,150 +1148,63 @@ describe("PositionActions view", () => {
   );
 });
 
-describe("PositionActions the wallet signs wrongly", () => {
-  const limited = Locator.text(
-    "Some actions aren't available in Ledger Live yet. You can do them with the same account in another wallet app."
-  );
-  const enterAmount = Locator.testId("position-details-enter-amount");
-  /** What an empty exit form's button says. */
-  const exitForm = button("Enter an amount");
-
+describe("PositionActions of a Tron stake", () => {
   const tronActions = (
-    wallet: typeof ledgerLiveTron,
     position: EarnPosition,
     {
       balanceId = "default",
       integration = tronStaking,
-      selectValidator = null,
-    }: Partial<Pick<Input, "balanceId" | "selectValidator">> &
+    }: Partial<Pick<Input, "balanceId">> &
       Readonly<{ integration?: typeof stakingYield }> = {}
   ) =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(
         PositionActions,
         actionProps(
-          {
-            ...props,
-            integrationId: integration.id,
-            balanceId,
-            selectValidator,
-          },
+          { ...props, integrationId: integration.id, balanceId },
           integration,
           position
         )
       );
       return s
         .shared(WidgetInstanceKey, yield* instanceShare())
-        .shared(WalletKey, wallet);
+        .shared(WalletKey, tronWallet);
     });
 
-  /** Votes and what the wallet can still do with them, apart from the rest. */
-  const voted = tronPosition([votedBalance]);
-  const votedId = getPositionBalanceDataKey(voted.balances[0]!);
-  const unvoted = tronPosition([
-    lockedBalance("25"),
-    withdrawableBalance,
-    rewardsBalance,
-  ]);
-
-  it.effect("keeps only Revote on a Tron stake in Ledger Live", () =>
+  it.effect("offers votes a Revote, an exit and a top-up", () =>
     Effect.gen(function* () {
-      const s = yield* tronActions(ledgerLiveTron, voted, {
-        balanceId: votedId,
-      });
-      s.expect(button("Revote"))
-        .toExist()
-        .expect(HtmlLocator.role("tab"))
-        .toBeAbsent()
-        .expect(exitForm)
-        .toBeAbsent()
-        .expect(enterAmount)
-        .toBeAbsent()
-        .expect(limited)
-        .toExist();
-    })
-  );
-
-  it.effect("offers the same stake in full in another wallet", () =>
-    Effect.gen(function* () {
-      const exits = yield* tronActions(otherTronWallet, voted, {
-        balanceId: votedId,
+      const voted = tronPosition([votedBalance]);
+      const balanceId = getPositionBalanceDataKey(voted.balances[0]!);
+      const exits = yield* tronActions(voted, {
+        balanceId,
         integration: { ...tronStaking, status: { enter: false, exit: true } },
       });
       exits
         .expect(button("Revote"))
         .toExist()
-        .expect(exitForm)
-        .toExist()
-        .expect(limited)
-        .toBeAbsent();
-      const enters = yield* tronActions(otherTronWallet, voted, {
-        balanceId: votedId,
+        // What an empty exit form's button says.
+        .expect(button("Enter an amount"))
+        .toExist();
+      const enters = yield* tronActions(voted, {
+        balanceId,
         integration: { ...tronStaking, status: { enter: true, exit: false } },
       });
       enters
         .keepPending("tokenBalances")
         .keepPending("entryPrices")
-        .expect(enterAmount)
-        .toExist()
-        .expect(limited)
-        .toBeAbsent();
-    })
-  );
-
-  it.effect("keeps claiming and voting, not unlocking and withdrawing", () =>
-    Effect.gen(function* () {
-      const s = yield* tronActions(ledgerLiveTron, unvoted);
-      s.expect(button("Claim"))
-        .toExist()
-        .expect(button("Vote locked"))
-        .toExist()
-        .expect(button("Unlock"))
-        .toBeAbsent()
-        .expect(button("Withdraw"))
-        .toBeAbsent()
-        .expect(limited)
+        .expect(Locator.testId("position-details-enter-amount"))
         .toExist();
-
-      const other = yield* tronActions(otherTronWallet, unvoted);
-      other
-        .expect(button("Unlock"))
-        .toExist()
-        .expect(button("Withdraw"))
-        .toExist()
-        .expect(limited)
-        .toBeAbsent();
     })
   );
 
-  it.effect("says nothing when every action offered works", () =>
+  it.effect("offers the pending actions of what isn't voted", () =>
     Effect.gen(function* () {
       const s = yield* tronActions(
-        ledgerLiveTron,
-        tronPosition([rewardsBalance])
+        tronPosition([lockedBalance("25"), withdrawableBalance, rewardsBalance])
       );
-      s.expect(button("Claim")).toExist().expect(limited).toBeAbsent();
-    })
-  );
-
-  it.effect("explains a Tron contract's position without any action", () =>
-    Effect.gen(function* () {
-      const s = yield* tronActions(
-        ledgerLiveTron,
-        tronPosition(
-          [tronBalance({ amount: "10", type: "active" })],
-          tronLiquidStaking.id
-        ),
-        { integration: tronLiquidStaking }
-      );
-      s.expect(limited)
-        .toExist()
-        .expect(Locator.text("No actions available", { exact: false }))
-        .toBeAbsent()
-        .expect(exitForm)
-        .toBeAbsent()
-        .expect(enterAmount)
-        .toBeAbsent();
+      for (const action of ["Claim", "Vote locked", "Unlock", "Withdraw"]) {
+        s.expect(button(action)).toExist();
+      }
     })
   );
 });

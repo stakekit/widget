@@ -147,7 +147,7 @@ const openPage = Effect.fn("test.openPage")(function* (
   const kit = yield* makeTransactionWorkflowTestKit({
     initialWalletState: {
       ...connected,
-      connection: { ...connected.connection, connector: signer as never },
+      connector: signer as never,
     },
     wallet: {
       signTransaction: ({ expectedOwner, ...input }) =>

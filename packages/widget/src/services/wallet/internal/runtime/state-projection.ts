@@ -17,12 +17,9 @@ import { config } from "../../../../shared/config/widget-defaults.ts";
 import type { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
 import { connectorChainsStream } from "../../wallet-connectors.ts";
 import {
-  disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
-  type LedgerConnectorState,
   type NormalizedWalletState,
   type WalletCoreState,
-  type WalletState,
 } from "../../wallet-state.ts";
 import type { MiscChainsMap } from "../adapters/configured-chains.ts";
 import type { CosmosChainsMap } from "../adapters/cosmos/chains.ts";
@@ -35,7 +32,6 @@ import {
   type HostAccount,
   isExternalProviderConnector,
 } from "../adapters/external-provider/index.ts";
-import { isLedgerLiveConnector } from "../adapters/ledger/ledger-live-connector-meta.ts";
 import type { SubstrateChainsMap } from "../adapters/substrate/chains.ts";
 import { answerLimit } from "../platform/wagmi-operations.ts";
 import type { WalletRoutingContext } from "./router.ts";
@@ -46,7 +42,6 @@ export type WalletStateController = {
   readonly evmConfig: {
     readonly evmChainsMap: Partial<EvmChainsMap>;
   };
-  readonly isLedgerLive: boolean;
   readonly miscConfig: { readonly miscChainsMap: Partial<MiscChainsMap> };
   readonly substrateConfig: {
     readonly substrateChainsMap: Partial<SubstrateChainsMap>;
@@ -70,7 +65,6 @@ type WalletProjectionInput = {
   readonly connectorChains: Chain[];
   readonly controller: WalletStateController;
   readonly forceAddress: string | undefined;
-  readonly ledgerState: LedgerConnectorState;
   readonly previous?: NormalizedWalletState;
 };
 
@@ -80,13 +74,8 @@ const decodeProjectionFacts = ({
   connectorChains,
   controller,
   forceAddress,
-  ledgerState,
   previous,
 }: WalletProjectionInput) => {
-  const isLedgerLive =
-    controller.isLedgerLive ||
-    !!(connection.connector && isLedgerLiveConnector(connection.connector));
-  const common = { connectorChains, isLedgerLive };
   const rawAddress = forceAddress || connection.address || null;
   const address = rawAddress
     ? Schema.decodeSync(WalletAddress)(rawAddress)
@@ -107,9 +96,8 @@ const decodeProjectionFacts = ({
     additionalAddresses,
     address,
     chain,
-    common,
     connector,
-    ledgerState,
+    connectorChains,
     network,
     previous,
   };
@@ -122,22 +110,19 @@ const connectingWalletState = (
     additionalAddresses,
     address,
     chain,
-    common,
     connector,
-    ledgerState,
+    connectorChains,
     network,
     previous,
   } = facts;
 
   if (chain && !network) {
     return {
-      ...common,
       additionalAddresses: null,
       address,
       chain,
       connector,
-      isLedgerLiveAccountPlaceholder: false,
-      ledgerAccounts: null,
+      connectorChains,
       network: null,
       status: "unsupported",
     };
@@ -152,47 +137,31 @@ const connectingWalletState = (
         address,
         network,
       });
-    const samePreviousConnector =
-      samePreviousOwner && previous.connector?.uid === connectingConnector.uid;
 
     return {
-      ...common,
       additionalAddresses: samePreviousOwner
         ? previous.additionalAddresses
         : additionalAddresses,
       address,
       chain,
       connector: connectingConnector,
-      isLedgerLiveAccountPlaceholder:
-        isLedgerLiveConnector(connectingConnector) &&
-        address === connectingConnector.noAccountPlaceholder,
-      ledgerAccounts: samePreviousConnector
-        ? (previous.ledgerAccounts ?? ledgerState.accounts)
-        : ledgerState.accounts,
+      connectorChains,
       network,
       status: "connecting",
     };
   }
 
-  if (
-    previous?.address &&
-    previous.network &&
-    previous.chain &&
-    previous.connector &&
-    previous.ledgerAccounts
-  ) {
+  if (previous?.network) {
     if (
       isExternalProviderConnector(previous.connector) &&
-      !common.connectorChains.some(
+      !connectorChains.some(
         (supportedChain) => supportedChain.id === previous.chain.id
       )
     ) {
       return {
         ...previous,
-        ...common,
         additionalAddresses: null,
-        isLedgerLiveAccountPlaceholder: false,
-        ledgerAccounts: null,
+        connectorChains,
         network: null,
         status: "unsupported",
       };
@@ -200,14 +169,14 @@ const connectingWalletState = (
 
     return {
       ...previous,
-      ...common,
+      connectorChains,
       status: "connecting",
     };
   }
 
   return {
     ...disconnectedNormalizedWalletState,
-    ...common,
+    connectorChains,
     status: "connecting",
   };
 };
@@ -215,18 +184,14 @@ const connectingWalletState = (
 export const normalizeWalletState = (
   input: WalletProjectionInput
 ): NormalizedWalletState => {
-  const { connection } = input;
-  const isLedgerLive =
-    input.controller.isLedgerLive ||
-    !!(connection.connector && isLedgerLiveConnector(connection.connector));
-  const common = { connectorChains: input.connectorChains, isLedgerLive };
+  const { connection, connectorChains } = input;
 
   if (
     connection.status !== "connected" &&
     connection.status !== "connecting" &&
     connection.status !== "reconnecting"
   ) {
-    return { ...disconnectedNormalizedWalletState, ...common };
+    return { ...disconnectedNormalizedWalletState, connectorChains };
   }
 
   const facts = decodeProjectionFacts(input);
@@ -238,24 +203,15 @@ export const normalizeWalletState = (
     return connectingWalletState(facts);
   }
 
-  const {
-    additionalAddresses,
-    address,
-    chain,
-    connector,
-    ledgerState,
-    network,
-  } = facts;
+  const { additionalAddresses, address, chain, connector, network } = facts;
 
   if (!network) {
     return {
-      ...common,
       additionalAddresses: null,
       address,
       chain,
       connector,
-      isLedgerLiveAccountPlaceholder: false,
-      ledgerAccounts: null,
+      connectorChains,
       network: null,
       status: "unsupported",
     };
@@ -264,21 +220,17 @@ export const normalizeWalletState = (
   if (!address || !chain || !connector) {
     return {
       ...disconnectedNormalizedWalletState,
-      ...common,
+      connectorChains,
       status: "connecting",
     };
   }
 
   return {
-    ...common,
     additionalAddresses,
     address,
     chain,
     connector,
-    isLedgerLiveAccountPlaceholder:
-      isLedgerLiveConnector(connector) &&
-      address === connector.noAccountPlaceholder,
-    ledgerAccounts: ledgerState.accounts,
+    connectorChains,
     network,
     status: "connected",
   };
@@ -302,30 +254,6 @@ export const transitionalWalletState = (
 
   return connectingWalletState(
     decodeProjectionFacts({ ...input, connectorChains })
-  );
-};
-
-const makeLedgerConnectorStateStream = (
-  connector: WalletCoreState["connection"]["connector"]
-) => {
-  if (!connector || !isLedgerLiveConnector(connector)) {
-    return Stream.succeed(disconnectedLedgerConnectorState);
-  }
-
-  return Stream.zipLatestAll(
-    connector.$accountsOnCurrentChain,
-    connector.$currentAccountId,
-    connector.$disabledChains
-  ).pipe(
-    Stream.map(
-      ([accounts, currentAccountId, disabledChains]) =>
-        ({
-          accounts,
-          currentAccountId,
-          disabledChains,
-        }) satisfies LedgerConnectorState
-    ),
-    Stream.changes
   );
 };
 
@@ -461,11 +389,6 @@ const hostAdditionalAddresses = (
     : null;
 };
 
-type CompleteWalletState = {
-  readonly routing: WalletRoutingContext;
-  readonly state: WalletState;
-};
-
 const recoverWalletStateSlice = <A>(slice: string, fallback: A) =>
   Stream.catchCause((cause) =>
     Stream.fromEffect(logDegradedSlice(slice, cause).pipe(Effect.as(fallback)))
@@ -476,7 +399,7 @@ const recoverWalletStateSlice = <A>(slice: string, fallback: A) =>
  * which a wallet that has to be asked for its public key does not hold up: it
  * gets a connecting state, and the states after it ask the wallet.
  */
-export const makeCompleteWalletStateStream = ({
+export const makeWalletRoutingStream = ({
   controller,
   previous,
   projection,
@@ -486,7 +409,7 @@ export const makeCompleteWalletStateStream = ({
   readonly previous?: NormalizedWalletState;
   readonly projection: WalletCoreState;
   readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
-}): Stream.Stream<CompleteWalletState> => {
+}): Stream.Stream<WalletRoutingContext> => {
   const connector = projection.connection.connector;
   // Connectors hold their family's chains; wagmi's carry the host's icons.
   const configuredChains = new Map<Chain["id"], Chain>(
@@ -503,34 +426,27 @@ export const makeCompleteWalletStateStream = ({
     ),
     Stream.map(asConfigured)
   );
-  const ledgerState = makeLedgerConnectorStateStream(connector).pipe(
-    recoverWalletStateSlice("ledger-state", disconnectedLedgerConnectorState),
-    Stream.map((ledger): LedgerConnectorState => ({
-      ...ledger,
-      disabledChains: asConfigured(ledger.disabledChains),
-    }))
-  );
   const cosmosChainWallet = makeCosmosChainWalletStream(connector).pipe(
     recoverWalletStateSlice("cosmos-chain-wallet", null)
   );
   return Stream.zipLatestAll(
     connectorChains,
-    ledgerState,
     cosmosChainWallet,
     makeHostAccountStream(connector)
   ).pipe(
-    Stream.switchMap(([chains, ledger, chainWallet, hostAccount]) => {
+    Stream.switchMap(([chains, chainWallet, hostAccount]) => {
       const input = {
         connection: projection.connection,
         connectorChains: chains,
         controller,
         forceAddress: config.env.forceAddress,
-        ledgerState: ledger,
         ...(previous === undefined ? {} : { previous }),
       };
-      const complete = (state: NormalizedWalletState): CompleteWalletState => ({
-        routing: { actions: controller.actions, state },
-        state: { connection: state, ledger },
+      const complete = (
+        state: NormalizedWalletState
+      ): WalletRoutingContext => ({
+        actions: controller.actions,
+        state,
       });
       return Stream.unwrap(
         readAdditionalAddresses({

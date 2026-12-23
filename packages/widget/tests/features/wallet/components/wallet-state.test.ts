@@ -6,7 +6,6 @@ import {
   WalletState,
   WalletStateMessage,
 } from "../../../../src/features/wallet/components/wallet-state.ts";
-import { disconnectedLedgerConnectorState } from "../../../../src/services/wallet/wallet-state.ts";
 import { connectedWallet } from "../../../support/wallet.ts";
 
 describe("WalletState", () => {
@@ -24,11 +23,7 @@ describe("WalletState", () => {
       const s = yield* Story.make(WalletState, {});
       const connection = connectedWallet();
 
-      s.send(
-        WalletStateMessage.ChangedWallet({
-          state: { connection, ledger: disconnectedLedgerConnectorState },
-        })
-      );
+      s.send(WalletStateMessage.ChangedWallet({ connection }));
 
       assert.isTrue(s.model.ready);
       assert.strictEqual(s.model.connection, connection);
@@ -61,12 +56,7 @@ describe("WalletState", () => {
         assert.isFalse(s.model.ready);
 
         s.send(
-          WalletStateMessage.ChangedWallet({
-            state: {
-              connection: connectedWallet(),
-              ledger: disconnectedLedgerConnectorState,
-            },
-          })
+          WalletStateMessage.ChangedWallet({ connection: connectedWallet() })
         );
         assert.isFalse(s.model.unavailable);
       })

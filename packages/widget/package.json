@@ -81,8 +81,6 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui-devtools": "catalog:",
     "@effect/vitest": "catalog:",
-    "@ledgerhq/wallet-api-client": "catalog:",
-    "@ledgerhq/wallet-api-core": "catalog:",
     "@msw/playwright": "catalog:",
     "@mswjs/interceptors": "catalog:",
     "@polkadot/types": "catalog:",
