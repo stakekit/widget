@@ -245,6 +245,7 @@ describe("Wallet State runtime", () => {
         const chains = yield* SubscriptionRef.make<Chain[]>([mainnet]);
         const connector = {
           $filteredChains: SubscriptionRef.changes(chains),
+          $hostAccount: Stream.succeed({ address, publicKeys: undefined }),
           id: "externalProviderConnector",
           name: "External Provider",
           type: "externalProvider",

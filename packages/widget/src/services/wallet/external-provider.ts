@@ -7,11 +7,19 @@ import {
 } from "../../domain/identity/identifiers.ts";
 import type {
   SKBorrowTx,
+  SKRawTx,
   SKTx,
   SKWallet,
   SKZamaPermitMeta,
 } from "../../domain/wallet/contract.ts";
-import type { ExternalProviderSnapshot } from "../config/external-provider-snapshot.ts";
+import {
+  walletNetworkOf,
+  type WalletRoutingId,
+} from "../../domain/wallet/network.ts";
+import type {
+  ExternalProviderSnapshot,
+  RawExternalProviderSnapshot,
+} from "../config/external-provider-snapshot.ts";
 import type { Eip712TypedData } from "./wallet-commands.ts";
 import { WalletOutcomeUnknownError } from "./wallet-errors.ts";
 import type {
@@ -33,6 +41,19 @@ export class ExternalProviderCancelled extends Data.TaggedError(
   "ExternalProviderCancelled"
 ) {}
 
+/** The host can never sign the request; `customMessage` is its own words. */
+class ExternalProviderUnsupported extends Data.TaggedError(
+  "ExternalProviderUnsupported"
+)<{
+  readonly customMessage: string | null;
+}> {}
+
+/** Why a host call gave no hash or signature. */
+export type ExternalProviderFailure =
+  | ExternalProviderCancelled
+  | ExternalProviderError
+  | ExternalProviderUnsupported;
+
 export type CurrentRef<A> = {
   readonly current: A;
 };
@@ -48,6 +69,12 @@ type HostSendOutcome<A> = Effect.Effect<
   A,
   ExternalProviderError | ExternalProviderCancelled | WalletOutcomeUnknownError
 >;
+/** What a `generic` provider does and a Raw External Provider never does. */
+const unavailable = (capability: string) =>
+  new ExternalProviderError({
+    customMessage: null,
+    message: `${capability} capability is unavailable`,
+  });
 
 export class ExternalProvider {
   constructor(private variantProvider: CurrentRef<ExternalProviderSnapshot>) {}
@@ -66,7 +93,11 @@ export class ExternalProvider {
     options?: { readonly externalRequest?: boolean }
   ): HostSendOutcome<TransactionHash | WalletExternalRequestResult> {
     return Effect.suspend(() => {
-      const { provider } = this.variantProvider.current;
+      const host = this.variantProvider.current;
+      if (host.type === "raw") {
+        return Effect.fail(unavailable("Decoded transaction"));
+      }
+      const { provider } = host;
       if (
         options?.externalRequest === true &&
         hasTransactionStatusLookup(provider)
@@ -96,6 +127,83 @@ export class ExternalProvider {
     });
   }
 
+  /** Whether the host takes Unsigned Payloads instead of an `SKTx`. */
+  takesUnsignedPayloads(): boolean {
+    return this.variantProvider.current.type === "raw";
+  }
+
+  /**
+   * Hands an Unsigned Payload to the live Raw External Provider. The host may
+   * have broadcast it whenever it does not say otherwise: a rejected promise
+   * and a result of another shape are an unknown outcome, never a failure to
+   * retry.
+   */
+  sendUnsignedPayload(
+    tx: SKRawTx,
+    txMeta: YieldTransactionMeta
+  ): Effect.Effect<
+    TransactionHash,
+    ExternalProviderFailure | WalletOutcomeUnknownError
+  > {
+    return Effect.suspend(() => {
+      const host = this.variantProvider.current;
+      if (host.type !== "raw") {
+        return Effect.fail(unavailable("Unsigned payload"));
+      }
+      const outcomeUnknown = (cause: unknown) =>
+        new WalletOutcomeUnknownError({ cause });
+      return Effect.tryPromise({
+        try: () => host.provider.sendTransaction(tx, txMeta),
+        catch: outcomeUnknown,
+      }).pipe(
+        Effect.flatMap((result) =>
+          Schema.decodeUnknownEffect(RawTransactionOutcome)(result).pipe(
+            Effect.mapError(outcomeUnknown)
+          )
+        ),
+        Effect.flatMap(
+          (
+            result
+          ): Effect.Effect<
+            TransactionHash,
+            ExternalProviderFailure | WalletOutcomeUnknownError
+          > => {
+            switch (result.type) {
+              case "unknown":
+                return Effect.fail(
+                  new WalletOutcomeUnknownError({
+                    cause: "The host could not say",
+                  })
+                );
+              case "unsupported":
+                return Effect.fail(
+                  new ExternalProviderUnsupported({
+                    customMessage: result.message || null,
+                  })
+                );
+              default:
+                return toTransactionHash("yield")(result);
+            }
+          }
+        )
+      );
+    });
+  }
+
+  /** Asks the live Raw External Provider to let the user choose an account. */
+  connect(): Effect.Effect<void, ExternalProviderError> {
+    return Effect.tryPromise({
+      try: () => {
+        const host = this.variantProvider.current;
+        return (
+          (host.type === "raw" ? host.provider.connect?.() : undefined) ??
+          Promise.resolve()
+        );
+      },
+      catch: toExternalProviderError,
+    });
+  }
+
   /**
    * The live host wallet's status of an External Transaction Request. A
    * rejection or an invalid answer is an error, never an outcome.
@@ -107,16 +215,12 @@ export class ExternalProvider {
     ExternalProviderError
   > {
     return Effect.suspend(() => {
-      const { provider } = this.variantProvider.current;
-      if (!hasTransactionStatusLookup(provider)) {
-        return Effect.fail(
-          new ExternalProviderError({
-            customMessage: null,
-            message: "Transaction status capability is unavailable",
-          })
-        );
+      const host = this.variantProvider.current;
+      if (!canTrackExternalRequests(host)) {
+        return Effect.fail(unavailable("Transaction status"));
       }
 
+      const { provider } = host;
       return Effect.tryPromise({
         try: () => provider.getTransactionStatus(externalId),
         catch: toExternalProviderError,
@@ -131,12 +235,7 @@ export class ExternalProvider {
     return Effect.suspend(() => {
       const config = this.variantProvider.current;
       if (!config.borrow) {
-        return Effect.fail(
-          new ExternalProviderError({
-            customMessage: null,
-            message: "Borrow transaction capability is unavailable",
-          })
-        );
+        return Effect.fail(unavailable("Borrow transaction"));
       }
 
       return callHost(
@@ -147,9 +246,19 @@ export class ExternalProvider {
     });
   }
 
-  switchChain({ chainId }: { chainId: number }) {
+  /** Switches the live host wallet: a raw one is told the network's name. */
+  switchChain({ chainId }: { chainId: WalletRoutingId }) {
     return Effect.tryPromise({
-      try: () => this.variantProvider.current.provider.switchChain(chainId),
+      try: () => {
+        const host = this.variantProvider.current;
+        if (host.type === "raw") {
+          const network = walletNetworkOf(chainId);
+          if (network === undefined) throw new Error("Network not found");
+          return host.provider.switchNetwork(network);
+        }
+        if (typeof chainId !== "number") throw new Error("Chain not found");
+        return host.provider.switchChain(chainId);
+      },
       catch: (cause) =>
         new ExternalProviderError({
           cause,
@@ -159,13 +268,23 @@ export class ExternalProvider {
     });
   }
 
-  signMessage(messageHash: string): HostOutcome<WalletSignature> {
-    return Effect.suspend(() =>
-      callHost(
-        () => this.variantProvider.current.provider.signMessage(messageHash),
-        SignatureOutcome,
-        invalidResult
-      ).pipe(Effect.flatMap(toSignature))
+  signMessage(
+    messageHash: string
+  ): Effect.Effect<WalletSignature, ExternalProviderFailure> {
+    return Effect.suspend(
+      (): Effect.Effect<WalletSignature, ExternalProviderFailure> => {
+        const { provider } = this.variantProvider.current;
+        if (provider.signMessage === undefined) {
+          return Effect.fail(
+            new ExternalProviderUnsupported({ customMessage: null })
+          );
+        }
+        return callHost(
+          () => provider.signMessage?.(messageHash) ?? Promise.resolve(),
+          SignatureOutcome,
+          invalidResult
+        ).pipe(Effect.flatMap(toSignature));
+      }
     );
   }
 
@@ -176,12 +295,7 @@ export class ExternalProvider {
     return Effect.suspend(() => {
       const config = this.variantProvider.current;
       if (!config.borrow) {
-        return Effect.fail(
-          new ExternalProviderError({
-            customMessage: null,
-            message: "Borrow typed-data signing capability is unavailable",
-          })
-        );
+        return Effect.fail(unavailable("Borrow typed-data signing"));
       }
 
       return callHost(
@@ -193,7 +307,7 @@ export class ExternalProvider {
   }
 
   canSignZamaPermit(): boolean {
-    return hasZamaPermitSigner(this.variantProvider.current.provider);
+    return hasZamaPermitSigner(this.variantProvider.current);
   }
 
   signZamaPermit(
@@ -201,18 +315,13 @@ export class ExternalProvider {
     meta: SKZamaPermitMeta
   ): HostOutcome<WalletSignature> {
     return Effect.suspend(() => {
-      const provider = this.variantProvider.current.provider;
-      if (!hasZamaPermitSigner(provider)) {
-        return Effect.fail(
-          new ExternalProviderError({
-            customMessage: null,
-            message: "Zama permit signing capability is unavailable",
-          })
-        );
+      const host = this.variantProvider.current;
+      if (!hasZamaPermitSigner(host)) {
+        return Effect.fail(unavailable("Zama permit signing"));
       }
 
       return callHost(
-        () => provider.signZamaPermit(typedData, meta),
+        () => host.provider.signZamaPermit(typedData, meta),
         SignatureOutcome,
         invalidResult
       ).pipe(Effect.flatMap(toSignature));
@@ -227,22 +336,30 @@ const hasTransactionStatusLookup = <
 ): provider is P & Required<Pick<SKWallet, "getTransactionStatus">> =>
   typeof provider.getTransactionStatus === "function";
 
+/** A host whose wallet takes an `SKTx`, as opposed to an Unsigned Payload. */
+type GenericSnapshot = Exclude<
+  ExternalProviderSnapshot,
+  RawExternalProviderSnapshot
+>;
+
 /**
  * Whether the host wallet, as configured now, can follow External
  * Transaction Requests (`getTransactionStatus`): the one gate for the
- * reconciliation, the Layouts' banner and the Steps notice.
+ * reconciliation, the Layouts' banner and the Steps notice. A Raw External
+ * Provider never can.
  */
-export const canTrackExternalRequests = <
-  H extends Readonly<{ provider: Pick<SKWallet, "getTransactionStatus"> }>,
->(
-  host: H | undefined
-): host is H => host !== undefined && hasTransactionStatusLookup(host.provider);
+export const canTrackExternalRequests = (
+  host: ExternalProviderSnapshot | undefined
+): host is GenericSnapshot & {
+  readonly provider: Required<Pick<SKWallet, "getTransactionStatus">>;
+} => host?.type === "generic" && hasTransactionStatusLookup(host.provider);
 
 const hasZamaPermitSigner = (
-  provider: ExternalProviderSnapshot["provider"]
-): provider is ExternalProviderSnapshot["provider"] &
-  Required<Pick<SKWallet, "signZamaPermit">> =>
-  typeof provider.signZamaPermit === "function";
+  host: ExternalProviderSnapshot
+): host is GenericSnapshot & {
+  readonly provider: Required<Pick<SKWallet, "signZamaPermit">>;
+} =>
+  host.type === "generic" && typeof host.provider.signZamaPermit === "function";
 
 const HostCancelled = Schema.Struct({ type: Schema.Literal("cancelled") });
 
@@ -275,6 +392,15 @@ const TransactionOutcome = Schema.Union([
   TransactionSuccess,
   HostCancelled,
   TransactionError,
+]);
+
+const RawTransactionOutcome = Schema.Union([
+  ...TransactionOutcome.members,
+  Schema.Struct({
+    type: Schema.Literal("unsupported"),
+    message: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({ type: Schema.Literal("unknown") }),
 ]);
 
 const ExternalRequestTransactionOutcome = Schema.Union([

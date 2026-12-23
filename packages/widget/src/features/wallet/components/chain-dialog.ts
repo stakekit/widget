@@ -9,6 +9,7 @@ import {
 import { Html } from "effect/ui/html";
 
 import { WalletRoutingId } from "../../../domain/wallet/network.ts";
+import { canAskHostToConnect } from "../../../services/config/external-provider-snapshot.ts";
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
 import { trackEventDetail } from "../../../services/tracking/types.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
@@ -40,6 +41,7 @@ import {
 } from "../model/network-recovery.ts";
 import { resolveWalletIcon } from "../model/wallet-icon.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
+import { ConnectHostWallet } from "./connect-host-wallet.ts";
 import { pairingLinkSubscription } from "./pairing-link.ts";
 import { WalletIcon } from "./wallet-icon.ts";
 import { WalletKey } from "./wallet-key.ts";
@@ -319,8 +321,9 @@ export const ChainModalMessage = UiSchema.TaggedEnum({
   CancelledLeave: {},
 });
 
-/** What the network dialog does once the user answers its Leave Confirmation. */
+/** What the network pill or dialog does once the user answers its Leave Confirmation. */
 const HeldChainAction = Schema.Union([
+  Schema.TaggedStruct("ConnectHost", {}),
   Schema.TaggedStruct("Disconnect", {}),
   Schema.TaggedStruct("SelectChain", { chainId: WalletRoutingId }),
 ]);
@@ -332,7 +335,8 @@ const HeldChainAction = Schema.Union([
  * wallet the user can disconnect. `size` sizes the pill to its header's
  * row. The wallet modal service keeps whether the dialog is open. Switching
  * networks or disconnecting would end a leave-guarded Execution, so it asks
- * first (Leave Confirmation); staying returns to the dialog.
+ * first (Leave Confirmation); staying returns to the dialog. A host that can
+ * be asked for an account (`canAskHostToConnect`) is, in place of the dialog.
  */
 const ChainModalNoDeps = Html.component({
   name: "ChainModal",
@@ -397,7 +401,15 @@ const ChainModalNoDeps = Html.component({
     ChangedSelection: ($, { selection }) => $.evolve({ selection }),
     ResolvedIcon: ($, { chainId, src }) => $.evolve({ icon: { chainId, src } }),
     ChangedPairing: ($, { pairing }) => $.evolve({ pairing }),
-    PressedTrigger: ($) => $.run(OpenChainDialog.make()),
+    PressedTrigger: ($) => {
+      const { externalProviders } = $.reads.instance.configuration;
+      if (!canAskHostToConnect(externalProviders)) {
+        return $.run(OpenChainDialog.make());
+      }
+      return $.model.guarded
+        ? $.evolve({ held: { _tag: "ConnectHost" } })
+        : $.run(ConnectHostWallet.make());
+    },
     RequestedClose: ($) => $.run(CloseChainDialog.make()),
     ChangedQuery: ($, { query }) => $.evolve({ query }),
     ChoseChain: ($, { chainId }) => {
@@ -425,6 +437,9 @@ const ChainModalNoDeps = Html.component({
       const { held } = $.model;
       if (held === null) return $.model;
       const answered = $.evolve({ held: null });
+      if (held._tag === "ConnectHost") {
+        return answered.run(ConnectHostWallet.make());
+      }
       if (held._tag === "Disconnect") {
         return answered.run(DisconnectWallet.make());
       }
@@ -538,6 +553,7 @@ export const ChainModal = Component.provide(
     OpenChainDialog.layer,
     CloseChainDialog.layer,
     SelectChain.layer,
+    ConnectHostWallet.layer,
     DisconnectWallet.layer
   )
 );

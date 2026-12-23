@@ -23,6 +23,7 @@ const hostEventTypes = [
   "yield-track",
   "yield-page-view",
   "yield-mount-animation-complete",
+  "yield-done",
   "yield-chain-state",
   "yield-config-error",
   "yield-config-warning",

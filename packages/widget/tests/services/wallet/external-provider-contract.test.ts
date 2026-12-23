@@ -97,8 +97,10 @@ const borrowTransactionMeta = {
 } satisfies BorrowTransactionMeta;
 
 const makeProviderRef = (
-  provider: Extract<ExternalProviderSnapshot, { borrow: false }>["provider"]
-): { current: ExternalProviderSnapshot } => ({
+  provider: SKWallet
+): {
+  current: Extract<ExternalProviderSnapshot, { type: "generic" }>;
+} => ({
   current: {
     type: "generic",
     currentAddress: "solana-address",
@@ -111,7 +113,9 @@ const makeProviderRef = (
 
 const makeBorrowProviderRef = (
   provider: SKBorrowWallet
-): { current: ExternalProviderSnapshot } => ({
+): {
+  current: Extract<ExternalProviderSnapshot, { type: "generic" }>;
+} => ({
   current: {
     type: "generic",
     currentAddress: "solana-address",

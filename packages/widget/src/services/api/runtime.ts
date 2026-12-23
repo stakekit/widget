@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 
+import { enterableYieldsOf } from "../config/external-provider-snapshot.ts";
 import { WidgetConfigService } from "../config/widget-config.ts";
 import { RichErrorService } from "../errors/rich-error-service.ts";
 import { GeoBlockService } from "../geoblocking.ts";
@@ -10,6 +11,10 @@ import {
 } from "../wallet/wallet-bootstrap-source.ts";
 import { makeBorrowOperations } from "./internal/borrow-operations.ts";
 import { makeBorrowResourceSource } from "./internal/borrow-resource-source.ts";
+import {
+  withClosedYields,
+  withOfferedTokens,
+} from "./internal/enterable-yields.ts";
 import { makeLegacyResourceSource } from "./internal/legacy-resource-source.ts";
 import { ApiTransportService } from "./internal/transport.ts";
 import { makeYieldOperations } from "./internal/yield-operations.ts";
@@ -49,10 +54,22 @@ const borrowResourceSourceLayer = Layer.effect(
   })
 );
 
+const currentEnterableYields = Effect.map(WidgetConfigService, (config) =>
+  Effect.map(config.current, ({ externalProviders }) =>
+    enterableYieldsOf(externalProviders)
+  )
+);
+
 const legacyResourceSourceLayer = Layer.effect(
   LegacyResourceSource,
-  Effect.map(ApiTransportService, (transport) =>
-    makeLegacyResourceSource(transport.legacy)
+  Effect.zipWith(
+    ApiTransportService,
+    currentEnterableYields,
+    (transport, enterableYields) =>
+      withOfferedTokens(
+        makeLegacyResourceSource(transport.legacy),
+        enterableYields
+      )
   )
 );
 
@@ -74,8 +91,14 @@ const yieldOperationsLayer = Layer.effect(
 
 const yieldResourceSourceLayer = Layer.effect(
   YieldResourceSource,
-  Effect.map(ApiTransportService, (transport) =>
-    makeYieldResourceSource(transport.yield.read)
+  Effect.zipWith(
+    ApiTransportService,
+    currentEnterableYields,
+    (transport, enterableYields) =>
+      withClosedYields(
+        makeYieldResourceSource(transport.yield.read),
+        enterableYields
+      )
   )
 );
 

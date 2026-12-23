@@ -167,6 +167,7 @@ const noWallet = Layer.sync(WalletService, () => {
   return WalletService.of({
     addAccount: () => Effect.void,
     connect: () => Effect.void,
+    connectHost: Effect.void,
     connectionAttempt: Effect.succeed({ _tag: "Idle" } as const),
     connectors: Stream.make([]),
     availability: Stream.make(new Map()),

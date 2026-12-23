@@ -57,7 +57,15 @@ const signerFor = (
   provider: object,
   current: () => HostWalletNow = () => ({ currentAddress: zeroAddress })
 ) =>
-  makeExternalProviderSigner(provider as unknown as ExternalProvider, current);
+  makeExternalProviderSigner(
+    provider instanceof ExternalProvider
+      ? provider
+      : ({
+          takesUnsignedPayloads: () => false,
+          ...provider,
+        } as unknown as ExternalProvider),
+    current
+  );
 
 /** The command fields the host never sees. */
 const signingAs = (address: string, network: WalletNetwork = "ethereum") => ({

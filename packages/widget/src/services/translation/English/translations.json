@@ -1534,6 +1534,7 @@
       "rejected_expired": "Nothing was sent. This step has expired, so go back and review it again.",
       "wallet_failed": "Your wallet couldn't complete the request. Try again.",
       "wallet_outcome_unknown": "Your wallet didn't say whether it sent the transaction. Check your wallet's history before you start again.",
+      "wallet_unsupported": "Your wallet doesn't support this transaction. Nothing was sent.",
       "network_changed": "Your wallet switched networks. Switch back and try again.",
       "account_changed": "Your wallet switched accounts. Switch back and try again.",
       "disconnected": "Your wallet disconnected. Reconnect it and try again.",

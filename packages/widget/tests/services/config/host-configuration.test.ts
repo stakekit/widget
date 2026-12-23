@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { MiscChainIds } from "../../../src/domain/wallet/chain-ids.ts";
 import {
   checkHostConfiguration,
   type HostConfiguration,
@@ -10,6 +11,7 @@ import {
 } from "../../../src/services/config/host-configuration.ts";
 import {
   decliningHostWallet,
+  decliningRawWallet,
   InstanceWallet,
 } from "../../support/host-wallet.ts";
 
@@ -554,6 +556,40 @@ describe("HostConfigurationStore after a reset", () => {
     });
   });
 
+  it("keeps a raw wallet's networks and yields through a disconnect", () => {
+    const raw = {
+      type: "raw",
+      currentAddress: "cosmos1abc",
+      currentNetwork: "cosmos",
+      enterableYieldIds: ["cosmos-atom-native-staking"],
+      supportedNetworks: ["cosmos", "near"],
+      provider: decliningRawWallet,
+    };
+    const store = mountedStore({ externalProviders: raw });
+    const before = store.flush();
+    if (before._tag !== "Accepted") throw new Error("expected Accepted");
+    const disconnected = {
+      _tag: "Accepted",
+      configuration: {
+        externalProviders: {
+          ...before.configuration.externalProviders,
+          currentAddress: "",
+        },
+      },
+    };
+
+    // Another network can bring another account, so the old one goes.
+    store.write("externalProviders", {
+      ...raw,
+      currentNetwork: "near",
+      supportedNetworks: "near",
+    });
+    expect(store.flush()).toMatchObject(disconnected);
+
+    store.reset();
+    expect(store.flush()).toMatchObject({ ...disconnected, errors: [] });
+  });
+
   it("reports an invalid write that no flush checked", () => {
     const store = mountedStore({ language: "en", externalProviders: provider });
     store.write("language", "de");
@@ -998,5 +1034,119 @@ describe("checkHostConfiguration", () => {
       } as never,
     });
     expect(mounted.initParams.network).toBe("ethereum");
+  });
+});
+
+describe("a Raw External Provider's configuration", () => {
+  const raw = {
+    provider: decliningRawWallet,
+    type: "raw",
+    currentAddress: "cosmos1account",
+  } as const;
+  const check = (
+    externalProviders: Record<string, unknown>,
+    host: Record<string, unknown> = {}
+  ) =>
+    checkHostConfiguration(
+      {
+        apiKey: "key",
+        externalProviders: { ...raw, ...externalProviders },
+        ...host,
+      },
+      undefined,
+      connect
+    );
+
+  it("takes networks by name, also those no generic host is offered", () => {
+    const { configuration } = accepted({
+      apiKey: "key",
+      externalProviders: {
+        ...raw,
+        currentNetwork: "cosmos",
+        supportedNetworks: ["tezos", "stellar", "cosmos", "ethereum", "cosmos"],
+        publicKeys: { cosmosPubKey: "cosmos-key" },
+        enterableYieldIds: ["cosmos-atom-native-staking"],
+      },
+    });
+
+    expect(configuration.externalProviders).toEqual({
+      ...raw,
+      borrow: false,
+      currentChain: "cosmoshub-4",
+      supportedChainIds: [1, "cosmoshub-4", MiscChainIds.Tezos, 148],
+      publicKeys: { cosmosPubKey: "cosmos-key" },
+      enterableYieldIds: new Set(["cosmos-atom-native-staking"]),
+    });
+  });
+
+  it("drops each unknown network with a warning", () => {
+    expect(
+      check({ supportedNetworks: ["ethereum", "dogecoin"] })
+    ).toMatchObject({
+      _tag: "Accepted",
+      configuration: { externalProviders: { supportedChainIds: [1] } },
+      warnings: [
+        {
+          path: "externalProviders.supportedNetworks",
+          message:
+            "dogecoin is not a network the widget supports; entry dropped",
+        },
+      ],
+      errors: [],
+    });
+  });
+
+  it.each([[[]], [["dogecoin"]]])(
+    "reports an error for networks the widget can use none of: %j",
+    (supportedNetworks) => {
+      expect(check({ supportedNetworks })).toMatchObject({
+        _tag: "Accepted",
+        configuration: { externalProviders: { supportedChainIds: [] } },
+        errors: [
+          {
+            path: "externalProviders.supportedNetworks",
+            message: "names no network the widget supports",
+          },
+        ],
+      });
+    }
+  );
+
+  it.each(["dogecoin", "1", ""])(
+    "keeps the current network %j as one no chain has",
+    (currentNetwork) => {
+      expect(check({ currentNetwork })).toMatchObject({
+        _tag: "Accepted",
+        configuration: {
+          externalProviders: { currentChain: `unsupported:${currentNetwork}` },
+        },
+      });
+    }
+  );
+
+  it("rejects Borrow with it", () => {
+    expect(check({}, { borrowEnabled: true, layout: "dashboard" })).toEqual({
+      _tag: "Rejected",
+      issues: [
+        {
+          path: "externalProviders.type",
+          message: 'Borrow needs an external provider of type "generic"',
+        },
+      ],
+    });
+  });
+
+  it("needs its own wallet functions, and lets it leave out only two", () => {
+    expect(check({ provider: { connect: "now" } })).toEqual({
+      _tag: "Rejected",
+      issues: ["connect", "sendTransaction", "switchNetwork"].map((method) => ({
+        path: `externalProviders.provider.${method}`,
+        message: "invalid value",
+      })),
+    });
+    expect(check({ provider: decliningHostWallet })).toMatchObject({
+      _tag: "Rejected",
+      issues: [{ path: "externalProviders.provider.switchNetwork" }],
+    });
   });
 });

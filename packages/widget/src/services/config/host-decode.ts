@@ -6,7 +6,6 @@ import {
   Schema,
   SchemaGetter,
   SchemaIssue,
-  Struct,
 } from "effect";
 
 import type { SKAppearance } from "../../domain/configuration/contract.ts";
@@ -25,8 +24,14 @@ import {
 import { isHostWalletChainId } from "../../domain/wallet/host-wallet-network.ts";
 import type {
   SKBorrowWallet,
+  SKRawWallet,
   SKWallet,
 } from "../../domain/wallet/host-wallet.ts";
+import {
+  getWalletRoutingId,
+  isWalletNetwork,
+  WalletNetwork,
+} from "../../domain/wallet/network.ts";
 import {
   type AppearanceDecodeWarning,
   decodeAppearance,
@@ -164,21 +169,49 @@ const IconMapping = Schema.Record(Schema.String, Schema.String);
 const LooseRecord = Schema.Record(Schema.String, Schema.Unknown);
 const PreferredYield = Schema.Union([Schema.Literal("*"), YieldId]);
 
-const ExternalProviderValues = Schema.Struct({
+const providerFields = {
   currentAddress: Schema.String,
-  currentChain: optional(Schema.Int),
   initToken: optional(
     Schema.TemplateLiteral([Schema.String, Schema.Literal("-"), Schema.String])
   ),
+};
+
+const GenericProviderValues = Schema.Struct({
+  ...providerFields,
+  currentChain: optional(Schema.Int),
   supportedChainIds: optional(Schema.Array(Schema.Int)),
   type: Schema.Literal("generic"),
 });
 
-/** The account and chain a host wallet names, whatever else of it is invalid. */
+const RawProviderValues = Schema.Struct({
+  ...providerFields,
+  currentNetwork: optional(Schema.String),
+  enterableYieldIds: optional(Schema.Array(YieldId)),
+  publicKeys: optional(
+    Schema.Struct({
+      cosmosPubKey: optional(Schema.String),
+      tezosPubKey: optional(Schema.String),
+    })
+  ),
+  supportedNetworks: optional(Schema.Array(Schema.String)),
+  type: Schema.Literal("raw"),
+});
+
+const ExternalProviderValues = Schema.Union([
+  GenericProviderValues,
+  RawProviderValues,
+]);
+
+/**
+ * The account and network a host wallet names, as the host writes them,
+ * whatever else of it is invalid.
+ */
 export const decodeWalletAccount = Schema.decodeUnknownOption(
-  ExternalProviderValues.mapFields(
-    Struct.pick(["currentAddress", "currentChain"])
-  )
+  Schema.Struct({
+    currentAddress: providerFields.currentAddress,
+    currentChain: GenericProviderValues.fields.currentChain,
+    currentNetwork: RawProviderValues.fields.currentNetwork,
+  })
 );
 
 const WalletPolicy = Schema.Struct({
@@ -266,6 +299,7 @@ export type DecodedHostConfiguration = Omit<
 
 export type InvalidHostConfigurationIssue =
   | "borrow-provider-capability-missing"
+  | "borrow-with-raw-external-provider"
   | "borrow-requires-category-grouping"
   | "borrow-requires-dashboard"
   | "host-configuration-decode-failed"
@@ -299,7 +333,9 @@ export type HostConfigurationWarning =
       readonly path: string;
     }>
   /** A chain the host wallet supports and the widget does not; only it is dropped. */
-  | Readonly<{ readonly _tag: "UnsupportedChain"; readonly chainId: number }>;
+  | Readonly<{ readonly _tag: "UnsupportedChain"; readonly chainId: number }>
+  /** The same for a network a Raw External Provider names. */
+  | Readonly<{ readonly _tag: "UnsupportedNetwork"; readonly network: string }>;
 
 export type HostConfigurationDecodeSuccess = Readonly<{
   configuration: DecodedHostConfiguration;
@@ -446,9 +482,9 @@ const keepProviderIds = (
  * other is a warning.
  */
 const keepSupportedChains = (
-  externalProviders: HostConfigurationValueData["externalProviders"]
+  externalProviders: typeof GenericProviderValues.Type
 ) => {
-  if (externalProviders?.supportedChainIds === undefined) {
+  if (externalProviders.supportedChainIds === undefined) {
     return { externalProviders, warnings: [] };
   }
   const chainIds = externalProviders.supportedChainIds;
@@ -465,6 +501,42 @@ const keepSupportedChains = (
       })),
   };
 };
+
+/**
+ * A Raw External Provider's values with its networks as Wallet Routing IDs, the
+ * supported ones once each and in the widget's order. A supported name that is
+ * no wallet network is a warning. The current one stays, as an id no chain has:
+ * the account is then on an unsupported network.
+ */
+const routeRawNetworks = ({
+  currentNetwork,
+  enterableYieldIds,
+  supportedNetworks,
+  ...values
+}: typeof RawProviderValues.Type) => ({
+  externalProviders: {
+    ...values,
+    ...(currentNetwork !== undefined && {
+      currentChain: isWalletNetwork(currentNetwork)
+        ? getWalletRoutingId(currentNetwork)
+        : `unsupported:${currentNetwork}`,
+    }),
+    ...(enterableYieldIds && {
+      enterableYieldIds: new Set(enterableYieldIds),
+    }),
+    ...(supportedNetworks && {
+      supportedChainIds: WalletNetwork.literals
+        .filter((network) => supportedNetworks.includes(network))
+        .map((network) => getWalletRoutingId(network)),
+    }),
+  },
+  warnings: (supportedNetworks ?? [])
+    .filter((network) => !isWalletNetwork(network))
+    .map((network): HostConfigurationWarning => ({
+      _tag: "UnsupportedNetwork",
+      network,
+    })),
+});
 
 /** The host's `appearance` over the light scheme with no values. */
 const resolveWidgetAppearance = (
@@ -523,30 +595,42 @@ const walletMethods = [
   "switchChain",
 ] as const;
 const borrowMethods = ["sendBorrowTransaction", "signTypedData"] as const;
+const rawMethods = [
+  "connect",
+  "sendTransaction",
+  "signMessage",
+  "switchNetwork",
+] as const;
 /** Callbacks a wallet may leave out; set, they must be functions. */
 const optionalMethods: Partial<Record<keyof SKBorrowWallet, true>> = {
   getTransactionStatus: true,
   signZamaPermit: true,
 };
+const optionalRawMethods: Partial<Record<keyof SKRawWallet, true>> = {
+  connect: true,
+  signMessage: true,
+};
 
 /** Inspect methods on the original receiver, including prototype methods. */
-const hasMethods = <Key extends keyof SKBorrowWallet>(
+const hasMethods = <Wallet, Key extends keyof Wallet & string>(
   provider: object,
   keys: ReadonlyArray<Key>,
+  optional: Partial<Record<Key, true>>,
   missing: string[]
-): provider is Pick<SKBorrowWallet, Key> => {
+): provider is Pick<Wallet, Key> => {
   const before = missing.length;
   for (const key of keys) {
     const method: unknown = Reflect.get(provider, key);
-    if (method === undefined && optionalMethods[key]) continue;
+    if (method === undefined && optional[key]) continue;
     if (typeof method !== "function") missing.push(`${providerPath}.${key}`);
   }
   return missing.length === before;
 };
 
 type WalletCapability =
-  | { borrow: false; provider: SKWallet }
-  | { borrow: true; provider: SKBorrowWallet };
+  | { type: "generic"; borrow: false; provider: SKWallet }
+  | { type: "generic"; borrow: true; provider: SKBorrowWallet }
+  | { type: "raw"; borrow: false; provider: SKRawWallet };
 
 /** Function capabilities are opaque to the data decode. Collect all missing
  * methods in one pass without copying a class instance or losing its `this`. */
@@ -570,10 +654,39 @@ const walletCapability = (
     );
   }
   const missing: string[] = [];
-  const staking = hasMethods(provider, walletMethods, missing);
-  const borrowing = borrow && hasMethods(provider, borrowMethods, missing);
-  if (staking && borrowing) return Result.succeed({ borrow: true, provider });
-  if (staking && !borrow) return Result.succeed({ borrow: false, provider });
+  if (Predicate.hasProperty(input, "type") && input.type === "raw") {
+    return hasMethods<SKRawWallet, (typeof rawMethods)[number]>(
+      provider,
+      rawMethods,
+      optionalRawMethods,
+      missing
+    )
+      ? Result.succeed({ type: "raw", borrow: false, provider })
+      : Result.fail(
+          new InvalidHostConfiguration({
+            issuePaths: missing,
+            issues: ["host-configuration-decode-failed"],
+          })
+        );
+  }
+  const staking = hasMethods<SKWallet, (typeof walletMethods)[number]>(
+    provider,
+    walletMethods,
+    optionalMethods,
+    missing
+  );
+  const borrowing =
+    borrow &&
+    hasMethods<SKBorrowWallet, (typeof borrowMethods)[number]>(
+      provider,
+      borrowMethods,
+      optionalMethods,
+      missing
+    );
+  if (staking && borrowing)
+    return Result.succeed({ type: "generic", borrow: true, provider });
+  if (staking && !borrow)
+    return Result.succeed({ type: "generic", borrow: false, provider });
   return Result.fail(
     new InvalidHostConfiguration({
       issuePaths: missing,
@@ -584,6 +697,25 @@ const walletCapability = (
       ],
     })
   );
+};
+
+/** The host's External Provider: its decoded values with its wallet. */
+const externalProviderSnapshot = (
+  values: HostConfigurationValueData["externalProviders"],
+  wallet: WalletCapability | undefined
+): Readonly<{
+  externalProviders: ExternalProviderSnapshot | undefined;
+  warnings: ReadonlyArray<HostConfigurationWarning>;
+}> => {
+  if (values?.type === "raw" && wallet?.type === "raw") {
+    const { externalProviders, warnings } = routeRawNetworks(values);
+    return { externalProviders: { ...externalProviders, ...wallet }, warnings };
+  }
+  if (values?.type === "generic" && wallet?.type === "generic") {
+    const { externalProviders, warnings } = keepSupportedChains(values);
+    return { externalProviders: { ...externalProviders, ...wallet }, warnings };
+  }
+  return { externalProviders: undefined, warnings: [] };
 };
 
 /** The Layout a decoded Host Configuration selects. */
@@ -615,6 +747,12 @@ const semanticIssues = (
   ) {
     issues.push("borrow-requires-category-grouping");
   }
+  if (
+    configuration.borrowEnabled === true &&
+    configuration.externalProviders?.type === "raw"
+  ) {
+    issues.push("borrow-with-raw-external-provider");
+  }
   // Institutional wallets replace the widget's wallet list, while an external
   // provider means the host owns the wallet and no list is shown.
   if (
@@ -632,6 +770,7 @@ const semanticIssues = (
 const semanticIssuePath: Record<SemanticHostConfigurationIssue, string> = {
   "borrow-requires-category-grouping": "yieldGrouping",
   "borrow-requires-dashboard": "layout",
+  "borrow-with-raw-external-provider": "externalProviders.type",
   "institutional-wallets-with-external-provider": "externalProviders",
 };
 
@@ -680,7 +819,10 @@ export const decodeHostConfiguration = (
     isNetwork,
     decodePreferredYields
   );
-  const hostWallet = keepSupportedChains(values.externalProviders);
+  const hostWallet = externalProviderSnapshot(
+    values.externalProviders,
+    wallet?.success
+  );
   const providerOrder = keepProviderIds(values.yieldProviderOrder);
   const validators = keepNetworkEntries(
     "validatorsConfig",
@@ -694,10 +836,7 @@ export const decodeHostConfiguration = (
     appearance: appearance.appearance,
     chainIconMapping:
       functionOf<ChainIconMapper>(host.chainIconMapping) ?? chainIcons.entries,
-    externalProviders:
-      hostWallet.externalProviders && wallet
-        ? { ...hostWallet.externalProviders, ...wallet.success }
-        : undefined,
+    externalProviders: hostWallet.externalProviders,
     mapWalletFn: functionOf(host.mapWalletFn),
     preferredTokenYieldsPerNetwork: preferredTokenYields.entries,
     tokenIconMapping:

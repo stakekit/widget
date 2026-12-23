@@ -6,6 +6,7 @@ import type {
   TransactionHash,
   TransactionId,
 } from "../../domain/identity/identifiers.ts";
+import type { WalletRoutingId } from "../../domain/wallet/network.ts";
 import type { WalletScopeOwner } from "../../domain/wallet/wallet-scope.ts";
 import type { WalletSignFailure } from "./wallet-errors.ts";
 import type { WalletBroadcastResult } from "./wallet-transactions.ts";
@@ -45,7 +46,14 @@ export type ConnectorWithHostChain = {
    * another account, or another chain than before it, as a host may report it
    * late or never.
    */
-  hostChainFor: (reported: number | undefined) => number | undefined;
+  hostChainFor: (
+    reported: WalletRoutingId | undefined
+  ) => WalletRoutingId | undefined;
+  /**
+   * Whether a network switch can bring another account with it, also between
+   * EVM networks, as a Raw External Provider's may.
+   */
+  accountFollowsNetwork: () => boolean;
 };
 
 export const isConnectorWithHostChain = (
@@ -53,6 +61,11 @@ export const isConnectorWithHostChain = (
 ): connector is Connector & ConnectorWithHostChain =>
   "hostChainFor" in connector && typeof connector.hostChainFor === "function";
 
+/** Whether switching `connector`'s network can bring another account with it. */
+export const accountFollowsNetwork = (connector: Connector | null): boolean =>
+  connector !== null &&
+  isConnectorWithHostChain(connector) &&
+  connector.accountFollowsNetwork();
 /** A Yield transaction the Safe's owners executed from its proposal. */
 export type ExecutedProposal = Readonly<{
   hash: TransactionHash;

@@ -59,6 +59,7 @@ import { plannedStepsOf, workflowInputOf } from "../model/workflow-input.ts";
 import {
   CompletePage,
   OpenLedgerLiveEarn,
+  ReportDone,
   RefreshPositions,
 } from "./complete-page.ts";
 import {
@@ -591,5 +592,6 @@ export const YieldFlow = Component.provide(YieldFlowNoDeps, [
   PlanReviewConversion.layer,
   PlanConfidentialHandoff.layer,
   OpenLedgerLiveEarn.layer,
+  ReportDone.layer,
   RefreshPositions.layer,
 ]);

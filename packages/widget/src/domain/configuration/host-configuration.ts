@@ -7,6 +7,7 @@ import type {
   SKBorrowExternalProviders,
   SKExternalProviders,
   SKNetwork,
+  SKRawExternalProviders,
   SKToken,
 } from "../wallet/contract.js";
 import type { SKAppearance } from "./appearance.js";
@@ -180,9 +181,12 @@ type ConfigurationFields = {
   /**
    * Connects the widget to a host-owned wallet. Adding or removing it after
    * mount is a `yield-config-error`; with `borrowEnabled`, the wallet must
-   * support Borrow.
+   * support Borrow, which a `raw` one never does.
    */
-  externalProviders?: SKExternalProviders | SKBorrowExternalProviders;
+  externalProviders?:
+    | SKExternalProviders
+    | SKBorrowExternalProviders
+    | SKRawExternalProviders;
   /** Host integration preset. Defaults to `"default"`. */
   variant?: SKHostVariant;
 };
@@ -240,5 +244,5 @@ export type YieldWidgetUpdate = {
     Key in Exclude<keyof ConfigurationFields, FixedField | "externalProviders">
   ]?: ConfigurationFields[Key] | undefined;
 } & {
-  externalProviders?: SKExternalProviders | SKBorrowExternalProviders;
+  externalProviders?: NonNullable<ConfigurationFields["externalProviders"]>;
 } & Partial<Record<FixedField, never>>;

@@ -24,6 +24,7 @@ import {
   type WalletOutcomeUnknownError,
   type WalletOwnerMismatchError,
   type WalletProposalPendingError,
+  type WalletRequestUnsupportedError,
   type WalletRuntimeInvariantError,
 } from "../../wallet/wallet-errors.ts";
 import { requireWalletOwner } from "../../wallet/wallet-owner-check.ts";
@@ -47,6 +48,7 @@ export type WalletRequestFailure =
   | WalletOutcomeUnknownError
   | WalletOwnerMismatchError
   | WalletProposalPendingError
+  | WalletRequestUnsupportedError
   | WalletRuntimeInvariantError;
 
 /** What the wallet is asked to sign. */

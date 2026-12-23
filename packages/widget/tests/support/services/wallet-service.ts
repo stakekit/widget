@@ -8,6 +8,7 @@ type TestWalletService = WalletService["Service"];
 export type TestWalletBehaviorOptions = Readonly<{
   readonly addAccount?: TestWalletService["addAccount"];
   readonly connect?: TestWalletService["connect"];
+  readonly connectHost?: TestWalletService["connectHost"];
   readonly connectionAttempt?: TestWalletService["connectionAttempt"];
   readonly connectionAttempts?: TestWalletService["connectionAttempts"];
   readonly enabledNetworks?: TestWalletService["enabledNetworks"];
@@ -48,6 +49,7 @@ export const makeTestWallet = Effect.fn("makeTestWallet")(function* (
     addAccount:
       options.addAccount ?? (() => unexpectedWalletCommand("addAccount")),
     connect: options.connect ?? (() => unexpectedWalletCommand("connect")),
+    connectHost: options.connectHost ?? unexpectedWalletCommand("connectHost"),
     connectionAttempt:
       options.connectionAttempt ?? Effect.succeed({ _tag: "Idle" }),
     connectionAttempts:

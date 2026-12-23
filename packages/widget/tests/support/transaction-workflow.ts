@@ -99,6 +99,7 @@ export const makeScriptedWallet = Effect.fn("makeScriptedWallet")(function* (
   const service = WalletService.of({
     addAccount: () => unexpected("addAccount"),
     connect: () => unexpected("connect"),
+    connectHost: unexpected("connectHost"),
     connectionAttempt: Effect.succeed({ _tag: "Idle" }),
     connectionAttempts: Stream.succeed({ _tag: "Idle" }),
     availability: Stream.succeed(new Map()),

@@ -41,7 +41,10 @@ const catalog = {
   success: EarnTokenOptions,
   error: ApiReadError,
   staleTime: "5 minutes",
-  reactivityKeys: () => resourceInvalidationKeys.yieldCatalog(),
+  reactivityKeys: () => [
+    ...resourceInvalidationKeys.yieldCatalog(),
+    ...resourceInvalidationKeys.enterableYields(),
+  ],
 } as const;
 
 const catalogScope = ({ network, category }: typeof CatalogArgs.Type) => ({

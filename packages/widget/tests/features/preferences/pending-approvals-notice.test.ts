@@ -6,6 +6,7 @@ import { Locator } from "effect/ui/testing";
 
 import { PendingApprovalsNotice } from "../../../src/features/preferences/views.ts";
 import { standaloneTranslator } from "../../../src/services/translation/widget-translation.ts";
+import { decliningHostWallet, genericHost } from "../../support/host-wallet.ts";
 
 const translator = standaloneTranslator();
 
@@ -30,11 +31,10 @@ const StepsNotice = Html.component({
         configuration: {
           hostProfile: h.props,
           externalProviders: h.props.tracksRequests
-            ? {
-                provider: {
-                  getTransactionStatus: async () => ({ status: "pending" }),
-                },
-              }
+            ? genericHost({
+                ...decliningHostWallet,
+                getTransactionStatus: async () => ({ status: "pending" }),
+              })
             : undefined,
         },
       })

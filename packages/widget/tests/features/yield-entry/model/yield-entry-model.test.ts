@@ -29,6 +29,7 @@ import {
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
+import { genericHost, rawHost } from "../../../support/host-wallet.ts";
 import { unreachable } from "../../../support/queries.ts";
 import {
   connectedWallet,
@@ -668,7 +669,26 @@ describe("Yield Entry call to action", () => {
       name: "external provider owns connection",
       input: {
         ...disconnected,
-        configuration: { hideGasFee: false, externalProviders: [] },
+        configuration: { hideGasFee: false, externalProviders: genericHost() },
+      },
+      expected: { _tag: "Hidden" },
+    },
+    {
+      name: "raw host can be asked to connect",
+      input: {
+        ...disconnected,
+        configuration: {
+          hideGasFee: false,
+          externalProviders: rawHost({ connect: async () => {} }),
+        },
+      },
+      expected: { _tag: "ConnectWallet", disabled: false, loading: false },
+    },
+    {
+      name: "raw host cannot be asked to connect",
+      input: {
+        ...disconnected,
+        configuration: { hideGasFee: false, externalProviders: rawHost() },
       },
       expected: { _tag: "Hidden" },
     },
@@ -676,7 +696,7 @@ describe("Yield Entry call to action", () => {
       name: "host's wallet is on an unsupported network",
       input: {
         ...disconnected,
-        configuration: { hideGasFee: false, externalProviders: [] },
+        configuration: { hideGasFee: false, externalProviders: genericHost() },
         wallet: walletShare(unsupportedWallet()),
       },
       expected: { _tag: "ConnectWallet", disabled: false, loading: false },

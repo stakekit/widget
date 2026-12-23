@@ -118,6 +118,11 @@ export const describeTransactionFailure = (
       detail,
       message: t("steps.failure.wallet_failed"),
     }),
+    WalletUnsupported: ({ detail }) => ({
+      cancelled: false,
+      detail,
+      message: t("steps.failure.wallet_unsupported"),
+    }),
     WalletUnavailable: ({ detail }) =>
       plain(
         Match.value(detail).pipe(

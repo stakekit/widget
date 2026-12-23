@@ -18,6 +18,7 @@ import {
   CompletePage,
   OpenLedgerLiveEarn,
   RefreshPositions,
+  ReportDone,
 } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
 import { yieldBalanceFixture } from "../../fixtures/index.ts";
@@ -62,13 +63,33 @@ const completeOf = (ledgerLive: boolean) =>
     return s;
   });
 
+/** Done, told to the host for the flow's yield. */
+const reportDone = ReportDone.make({ yieldId: subject.yieldDto.id });
+
 describe("Complete", () => {
-  it.effect("finishes the flow on Done", () =>
+  it.effect("tells the host of Done, then finishes the flow", () =>
     Effect.gen(function* () {
       const s = yield* completeOf(false);
 
-      s.send({ _tag: "PressedDone" }).expectNone().emitted({ _tag: "Done" });
+      s.send({ _tag: "PressedDone" })
+        .expectExact(reportDone)
+        .resolve(ReportDone, true)
+        .expectNone()
+        .emitted({ _tag: "Done" });
     })
+  );
+
+  it.effect.each([false, true])(
+    "stays on the page when the host leaves it itself (Ledger Live: %s)",
+    (ledgerLive) =>
+      Effect.gen(function* () {
+        const s = yield* completeOf(ledgerLive);
+
+        s.send({ _tag: "PressedDone" })
+          .resolve(ReportDone, false)
+          // An event emitted here would fail the Story.
+          .expectNone();
+      })
   );
 
   it.effect("leaves for Ledger Live's Earn dashboard on its desktop app", () =>
@@ -76,6 +97,7 @@ describe("Complete", () => {
       const s = yield* completeOf(true);
 
       s.send({ _tag: "PressedDone" })
+        .resolve(ReportDone, true)
         .expectExact(OpenLedgerLiveEarn)
         .resolve(OpenLedgerLiveEarn, Component.noop);
     })

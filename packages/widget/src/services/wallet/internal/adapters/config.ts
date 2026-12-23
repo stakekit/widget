@@ -15,6 +15,8 @@ import { loadStellarConnector } from "./stellar/config.ts";
 
 type GetConfigOptions = Readonly<{
   buildConnectors: boolean;
+  /** The host signs any chain's payload, so also Stellar's. */
+  hostTakesUnsignedPayloads?: boolean;
   enabledNetworks: ReadonlySet<Network>;
   /** Absent when the Wallet Topology offers no Solana wallets. */
   solana: Effect.Effect<SolanaWallets, WalletIntegrationError> | null;
@@ -51,6 +53,7 @@ export const getConfig = Effect.fn("getMiscWalletConfig")(function* (
   const {
     buildConnectors,
     enabledNetworks,
+    hostTakesUnsignedPayloads = false,
     runWalletEffect,
     solana,
     tonConnectManifestUrl,
@@ -62,7 +65,9 @@ export const getConfig = Effect.fn("getMiscWalletConfig")(function* (
     miscChainsMap,
     (value) =>
       enabledNetworks.has(value.network) &&
-      (value.protocolFamily !== "stellar" || buildConnectors)
+      (value.protocolFamily !== "stellar" ||
+        buildConnectors ||
+        hostTakesUnsignedPayloads)
   );
   const connectors: ReadonlyArray<WalletList[number] | null> =
     yield* Effect.all(

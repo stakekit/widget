@@ -72,6 +72,14 @@ class YieldCatalogInvalidationKey extends Data.TaggedClass(
   "YieldCatalogInvalidationKey"
 )<Record<never, never>> {}
 
+/**
+ * The yields and tokens the host lets the user enter shape: read again once it
+ * lets others.
+ */
+class EnterableYieldsInvalidationKey extends Data.TaggedClass(
+  "EnterableYieldsInvalidationKey"
+)<Record<never, never>> {}
+
 type OptionalWalletOwnerScope =
   | WalletScopeKey
   | WalletScopeOwnerKey
@@ -93,6 +101,7 @@ export const resourceInvalidationKeys = {
   borrowPositions: optionalWalletOwnerKeys(
     (scope) => new BorrowPositionsInvalidationKey({ scope })
   ),
+  enterableYields: () => [new EnterableYieldsInvalidationKey()],
   singleYieldBalances: optionalWalletOwnerKeys(
     (scope) => new SingleYieldBalancesInvalidationKey({ scope })
   ),

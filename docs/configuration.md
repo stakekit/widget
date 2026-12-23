@@ -84,7 +84,8 @@ widget with `borrowEnabled` runs only in `dashboard`: it rejects an update to
   callback that [returned a bare string](external-providers.md#signing-and-broadcasting).
 - `yield-config-warning` reports an ignored change or a dropped value. Valid
   siblings still apply. Examples include an invalid color, an unknown chain ID
-  in `supportedChainIds`, or invalid entries in `validatorsConfig`,
+  in `supportedChainIds`, an unknown network in a raw host wallet's
+  `supportedNetworks`, or invalid entries in `validatorsConfig`,
   `chainIconMapping`, `preferredTokenYieldsPerNetwork` or `yieldProviderOrder`.
   Identical configuration warnings are reported once per widget instance.
 
@@ -143,7 +144,8 @@ these names for unrelated page parameters. Invalid values are ignored.
 
 ## Events, methods and slots
 
-All events bubble and cross shadow roots. Listen before defining or appending
+All events bubble and cross shadow roots. Only `yield-done` can be canceled
+with `preventDefault()`. Listen before defining or appending
 an element to catch the first events. Narrow `detail.event` or `detail.page`
 before reading the corresponding `detail.properties`.
 
@@ -152,11 +154,27 @@ before reading the corresponding `detail.properties`.
 | `yield-track`                      | `{ event, properties }` for a tracked action.                                                                                                                                            |
 | `yield-page-view`                  | `{ page, properties }` for a tracked page.                                                                                                                                               |
 | `yield-mount-animation-complete`   | `null` when the initial animation completes.                                                                                                                                             |
+| `yield-done`                       | `{ yieldId }` when the user presses **Done** after a yield transaction, before the widget leaves the result. See [leaving the page yourself](#leaving-the-page-yourself).                |
 | `yield-chain-state`                | `{ selectedChainId, chainIds }` while the connected wallet can switch chains. A configuration write can repeat the same state. A deep link can report the old network before the switch. |
 | `yield-config-error`               | `{ issues }`, each with `path` and `message`. See [errors and warnings](#errors-and-warnings).                                                                                           |
 | `yield-config-warning`             | `{ path, message }` for an ignored setting, dropped value or invalid method argument.                                                                                                    |
 | `yield-external-request-untracked` | `{ externalId, transactionId, status }` when Yield refuses to register a [request your wallet holds](external-providers.md#external-transaction-requests).                               |
 | `yield-error`                      | `{ message }` on widget failure, each failed wallet start or refusal of a second widget.                                                                                                 |
+
+### Leaving the page yourself
+
+Call `preventDefault()` on `yield-done`, before the listener returns, to take
+the user elsewhere in your app. The widget then stays on the result. Without
+it, the widget finishes the flow as usual.
+
+```ts
+widget.addEventListener("yield-done", (event) => {
+  event.preventDefault();
+  openPortfolio(event.detail.yieldId);
+});
+```
+
+### Methods and slots
 
 - `update(patch)` changes [live settings](#which-changes-take-effect).
 - `switchChain(chainId)` requests a chain in the latest `chainIds`. In the

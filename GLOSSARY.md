@@ -106,6 +106,15 @@ through Host Configuration, in place of the Widget's own wallet connections.
 reports or accepts. The host's wallet can report one that is no **Wallet Routing
 ID**, and so an unsupported network.
 
+**Raw External Provider**: An **External Provider** that receives each
+transaction as its **Unsigned Payload** and names its networks by **Network**,
+not by **External Provider Chain ID**.
+_Avoid_: native provider
+
+**Unsigned Payload**: A transaction exactly as its API returned it for signing,
+before any conversion for a wallet.
+_Avoid_: native payload, raw transaction
+
 **External Provider Snapshot**: The latest host-supplied wallet identity,
 supported networks, and operations of an **External Provider**.
 

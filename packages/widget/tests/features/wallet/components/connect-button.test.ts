@@ -14,6 +14,7 @@ import {
   ConnectWalletState,
   OpenConnectDialog,
 } from "../../../../src/features/wallet/components/connect-button.ts";
+import { ConnectHostWallet } from "../../../../src/features/wallet/components/connect-host-wallet.ts";
 import {
   NetworkRecoveryAction,
   NetworkRecoveryMessage,
@@ -24,7 +25,10 @@ import { WalletKey } from "../../../../src/features/wallet/components/wallet-key
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { walletCommandIdentity } from "../../../../src/services/wallet/wallet-command-identity.ts";
 import { childOf } from "../../../support/child-locator.ts";
-import { decliningHostWallet } from "../../../support/host-wallet.ts";
+import {
+  decliningHostWallet,
+  decliningRawWallet,
+} from "../../../support/host-wallet.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
@@ -39,6 +43,17 @@ const hostWallet = {
     provider: decliningHostWallet,
   },
 } as const;
+
+/** A host that lets the user choose an account, or not. */
+const rawHostWallet = (connect?: () => Promise<void>) =>
+  ({
+    apiKey: "key",
+    externalProviders: {
+      type: "raw",
+      currentAddress: "",
+      provider: { ...decliningRawWallet, ...(connect && { connect }) },
+    },
+  }) as const;
 
 const ledgerPlaceholder = {
   ...connectedWallet(),
@@ -105,6 +120,39 @@ describe("ConnectButton", () => {
           .expect(alert)
           .toBeAbsent()
           .resolve(AddAccount, ConnectActionMessage.AddedAccount());
+      })
+    );
+  }
+});
+
+describe("a Raw External Provider's connect", () => {
+  const button = Locator.text("Connect wallet", { exact: true });
+
+  for (const [where, view] of [
+    ["the button", ConnectButton],
+    ["a section's state", ConnectWalletState],
+  ] as const) {
+    it.effect(`is asked from ${where}, in place of the wallet picker`, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(view, { title: "Connect" });
+        s.shared(
+          WidgetInstanceKey,
+          yield* instanceShare(rawHostWallet(async () => {}))
+        )
+          .shared(WalletKey, walletShare())
+          .click(button)
+          .expectExact(ConnectHostWallet)
+          .resolve(ConnectHostWallet, Component.noop);
+      })
+    );
+
+    it.effect(`leaves ${where} without a connect action when absent`, () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(view, { title: "Connect" });
+        s.shared(WidgetInstanceKey, yield* instanceShare(rawHostWallet()))
+          .shared(WalletKey, walletShare())
+          .expect(button)
+          .toBeAbsent();
       })
     );
   }

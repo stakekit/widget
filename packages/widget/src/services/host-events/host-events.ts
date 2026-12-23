@@ -8,17 +8,22 @@ import type {
 /**
  * Dispatches a host event on `target` (the element): a `CustomEvent` that
  * bubbles and crosses shadow roots, so a host listening on an ancestor hears
- * it too.
+ * it too. False when the host prevented what the widget does next, which only
+ * `yield-done` allows.
  */
 export const dispatchHostEvent = <K extends HostEventType>(
   target: EventTarget,
   type: K,
   detail: HostEventDetails[K]
-): void => {
+): boolean =>
   target.dispatchEvent(
-    new CustomEvent(type, { detail, bubbles: true, composed: true })
+    new CustomEvent(type, {
+      detail,
+      bubbles: true,
+      cancelable: type === "yield-done",
+      composed: true,
+    })
   );
-};
 
 /**
  * The host's sink for notifications: the element provides it per Widget
@@ -27,10 +32,11 @@ export const dispatchHostEvent = <K extends HostEventType>(
 export class HostEvents extends Context.Service<
   HostEvents,
   {
+    /** False when the host prevented what the widget does next. */
     readonly dispatch: <K extends HostEventType>(
       type: K,
       detail: HostEventDetails[K]
-    ) => Effect.Effect<void>;
+    ) => Effect.Effect<boolean>;
   }
 >()("@stakekit/widget/services/host-events/host-events/HostEvents") {
   /** Dispatches on `target`, the element of this Widget Instance. */

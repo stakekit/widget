@@ -75,7 +75,10 @@ export const workflowRequestLayers = ({
       HostEvents,
       HostEvents.of({
         dispatch: (type, detail) =>
-          Effect.sync(() => onHostEvent({ type, detail })),
+          Effect.sync(() => {
+            onHostEvent({ type, detail });
+            return true;
+          }),
       })
     ),
     Layer.succeed(

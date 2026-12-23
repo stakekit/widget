@@ -1,5 +1,6 @@
 import { Effect, Ref, Result, type Scope, Stream } from "effect";
 
+import type { WalletRoutingId } from "../../../../domain/wallet/network.ts";
 import {
   diffWidgetWalletConfig,
   selectWidgetBootstrapSnapshot,
@@ -138,7 +139,7 @@ export const installExternalProviderSynchronization = Effect.fn(
 
     const snapshot = bootstrap.externalProviders.current;
     const currentChain = connector.hostChainFor(snapshot.currentChain);
-    const currentChainId =
+    const currentChainId: WalletRoutingId =
       currentChain ??
       connection.chainId ??
       bootstrap.controller.wagmiConfig.state.chainId;
@@ -216,6 +217,36 @@ export const installExternalProviderSynchronization = Effect.fn(
       }));
     }
     const accountKey = `${connector.uid}:${connection.address ?? ""}:${snapshot.currentAddress}`;
+    const chainKey = `${connector.uid}:${connection.chainId ?? ""}:${
+      currentChain ?? ""
+    }`;
+    // A raw host's account belongs to its network: applied one by one, the new
+    // account would show, and be read, on the network before.
+    if (
+      snapshot.type === "raw" &&
+      snapshot.currentAddress &&
+      connection.address !== snapshot.currentAddress &&
+      currentChain !== undefined &&
+      connection.chainId !== currentChain
+    ) {
+      if (
+        currentMemory.accountNotification !== accountKey ||
+        currentMemory.chainNotification !== chainKey
+      ) {
+        yield* Ref.update(memory, (current) => ({
+          ...current,
+          accountNotification: accountKey,
+          chainNotification: chainKey,
+        }));
+        yield* runConnectorNotification(() =>
+          connector.onAccountMoved({
+            address: snapshot.currentAddress,
+            chainId: currentChain,
+          })
+        );
+      }
+      return;
+    }
     if (connection.address === snapshot.currentAddress) {
       yield* Ref.update(memory, (current) => ({
         ...current,
@@ -231,9 +262,6 @@ export const installExternalProviderSynchronization = Effect.fn(
       );
     }
 
-    const chainKey = `${connector.uid}:${connection.chainId ?? ""}:${
-      currentChain ?? ""
-    }`;
     if (currentChain === undefined || connection.chainId === currentChain) {
       yield* Ref.update(memory, (current) => ({
         ...current,

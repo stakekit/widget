@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { avalanche, mainnet } from "viem/chains";
@@ -289,6 +290,27 @@ const anotherAccount = {
 
 it.effect("does not close another account's network dialog", () =>
   settleSwitch({ answer: Effect.never, to: anotherAccount, closes: false })
+);
+
+it.effect(
+  "closes when a raw host brings another account with the network",
+  () =>
+    settleSwitch({
+      from: {
+        ...initialState,
+        connection: {
+          ...initialState.connection,
+          connector: {
+            ...mockConnector,
+            accountFollowsNetwork: () => true,
+            hostChainFor: (chain: WalletRoutingId | undefined) => chain,
+          } as Connector,
+        },
+      },
+      answer: Effect.never,
+      to: anotherAccount,
+      closes: true,
+    })
 );
 
 /** A wallet of another protocol on `network`, one of `networks`. */

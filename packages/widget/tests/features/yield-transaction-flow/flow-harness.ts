@@ -35,6 +35,7 @@ import { WalletShareSchema } from "../../../src/features/wallet/components/walle
 import { WalletKey } from "../../../src/features/wallet/views.ts";
 import {
   OpenLedgerLiveEarn,
+  ReportDone,
   RefreshPositions,
 } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
 import {
@@ -61,6 +62,7 @@ import { WidgetConfigService } from "../../../src/services/config/widget-config.
 import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
 import { ExternalRequests } from "../../../src/services/external-requests/external-requests.ts";
 import { GeoBlockService } from "../../../src/services/geoblocking.ts";
+import { HostEvents } from "../../../src/services/host-events/host-events.ts";
 import { ExternalNavigation } from "../../../src/services/navigation/external-navigation.ts";
 import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
 import { DirectTransactionLedgers } from "../../../src/services/transaction-workflow/direct-transaction-ledgers.ts";
@@ -204,6 +206,7 @@ export const flowOf = (
     preview,
     ...reviewPageLayers,
     OpenLedgerLiveEarn.layer,
+    ReportDone.layer,
     RefreshPositions.layer,
     plans,
   ]);
@@ -302,6 +305,8 @@ export const scenarioOver =
           pendingExecutions,
           DirectTransactionLedgers.layer,
           RichErrorService.layer,
+          // The host lets the widget go on.
+          HostEvents.layer(new EventTarget()),
           Layer.succeed(
             ExternalNavigation,
             ExternalNavigation.of({

@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Query, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import type { YieldId } from "../../../domain/identity/identifiers.ts";
+import { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   BalanceDataKey,
   getPositionData,
@@ -16,13 +16,15 @@ import {
 } from "../../../queries/conventions.ts";
 import { heldEarnPositions } from "../../../queries/earn-positions/earn-positions.ts";
 import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
+import { HostEvents } from "../../../services/host-events/host-events.ts";
 import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
 /**
  * A Yield flow's Complete (spec §5, §7): the success summary of the
  * Execution that finished, the position it left once the portfolio holds
- * it, and its calls to action. In Ledger Live's desktop app, Done leaves for
- * Ledger Live's own Earn dashboard (`ledgerlive://earn`) through
- * `ExternalNavigation` instead of finishing in the widget.
+ * it, and its calls to action. The host hears of Done first (`yield-done`) and
+ * may take over. In Ledger Live's desktop app, Done leaves for Ledger Live's
+ * own Earn dashboard (`ledgerlive://earn`) through `ExternalNavigation`
+ * instead of finishing in the widget.
  */
 import { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 import { isMobile } from "../../../shared/lib/general.ts";
@@ -48,6 +50,24 @@ export class OpenLedgerLiveEarn extends Command.Service<OpenLedgerLiveEarn>()(
     Effect.map(
       ExternalNavigation,
       (navigation) => () => navigation.assign(ledgerLiveEarn)
+    )
+  );
+}
+
+/**
+ * Tells the host that the user is done with a yield flow; it may then leave the
+ * page itself (`yield-done`, prevented).
+ */
+export class ReportDone extends Command.Service<ReportDone>()(
+  "@stakekit/widget/features/yield-transaction-flow/ReportDone",
+  { args: { yieldId: YieldId }, success: Schema.Boolean }
+) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      HostEvents,
+      (events) =>
+        ({ yieldId }) =>
+          events.dispatch("yield-done", { yieldId })
     )
   );
 }
@@ -80,6 +100,8 @@ const CompleteMessage = UiSchema.TaggedEnum({
   ChangedPositions: {},
   Ticked: { now: Schema.DateTimeUtc },
   PressedDone: {},
+  /** `finish` is false when the host leaves the page itself. */
+  ReportedDone: { finish: Schema.Boolean },
   ApproachedPage: PageIntent,
   PressedViewPosition: { balanceId: BalanceDataKey },
   OpenedTransaction: {},
@@ -165,11 +187,19 @@ export const CompletePage = Html.component({
         : $.model,
     Ticked: ($, { now }) => $.evolve({ now }),
     PressedDone: ($) =>
+      $.run(
+        ReportDone.make({ yieldId: $.props.subject.yieldDto.id }).pipe(
+          Command.map((finish) => CompleteMessage.ReportedDone({ finish }))
+        )
+      ),
+    ReportedDone: ($, { finish }) => {
+      if (!finish) return $.model;
       // Ledger Live desktop leaves for its Earn dashboard; elsewhere the
       // flow finishes in the widget.
-      $.reads.wallet.connection.isLedgerLive && !isMobile()
+      return $.reads.wallet.connection.isLedgerLive && !isMobile()
         ? $.run(OpenLedgerLiveEarn.make())
-        : $.emit(CompleteEvents.Done()),
+        : $.emit(CompleteEvents.Done());
+    },
     ApproachedPage: ($, message) => $.send(PageIntentKey, message),
     PressedViewPosition: ($, { balanceId }) =>
       $.emit(CompleteEvents.ViewPosition({ balanceId })),
