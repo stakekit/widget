@@ -883,7 +883,7 @@
     "preview_failed": "Impossible de préparer l’aperçu de la transaction. Rien n’a été envoyé.",
     "preview_invalid": "Cette transaction ne peut pas être confirmée. Revenez en arrière et vérifiez les détails.",
     "preview_changed": "Les détails ont changé depuis l’ouverture de cette page. Vérifiez-les, puis confirmez à nouveau.",
-    "wallet_unanswered": "Votre wallet n’a pas encore répondu à votre dernière demande. Répondez-y avant de confirmer à nouveau.",
+    "wallet_unanswered": "Votre portefeuille n’a pas encore répondu à votre dernière demande. Répondez-y avant de confirmer à nouveau.",
     "yield_closed": "Ce rendement est fermé aux dépôts. Rien n’a été envoyé.",
     "action_refused": "Cette action n’est pas disponible. Elle est peut-être restreinte dans votre région.",
     "gas_check_failed": "Impossible de vérifier si vous avez assez de fonds pour les frais de gas.",

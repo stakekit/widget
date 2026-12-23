@@ -358,17 +358,19 @@ describe("DeepLinks", () => {
     /** Where it leads the wallet, which holds `balances` in the yield. */
     const linked = (
       closedYield: boolean,
-      balances: ReadonlyArray<ReturnType<typeof yieldBalanceFixture>>
+      balances: ReadonlyArray<ReturnType<typeof yieldBalanceFixture>>,
+      /** What the account the user then switches to holds, if they switch. */
+      afterSwitch?: ReadonlyArray<ReturnType<typeof yieldBalanceFixture>>
     ) => {
       const history = Router.memoryHistory("/");
       const LinkedLayout = Html.component({
         name: "Layout",
-        model: Schema.Null,
-        message: UiSchema.TaggedEnum({ Never: {} }),
+        model: Schema.Struct({ switched: Schema.Boolean }),
+        message: UiSchema.TaggedEnum({ SwitchedAccount: {} }),
       }).make({
-        init: () => null,
-        update: ($) => $.model,
-        view: (h) =>
+        init: () => ({ switched: false }),
+        update: { SwitchedAccount: ($) => $.evolve({ switched: true }) },
+        view: (h, { switched }) =>
           DeepLinks(h, {
             key: "deep-links",
             props: {
@@ -379,14 +381,18 @@ describe("DeepLinks", () => {
                 validator: null,
               },
               closedYield,
-              wallet: first,
+              wallet: switched ? second : first,
               ready: true,
             },
-            slots: { pages: h.div("Pages") },
+            slots: {
+              pages: h.button
+                .on("click", { _tag: "SwitchedAccount" })
+                .children("Switch account"),
+            },
           }),
       });
       return Effect.gen(function* () {
-        yield* HtmlPlay.make(
+        const play = yield* HtmlPlay.make(
           Component.provide(
             Component.provide(LinkedLayout, [
               Wallet(walletShare(connectedWallet())),
@@ -397,14 +403,24 @@ describe("DeepLinks", () => {
           {}
         );
         yield* flush;
+        if (afterSwitch) {
+          yield* play.click(
+            HtmlLocator.role("button", { name: "Switch account" })
+          );
+          yield* flush;
+        }
         return history.entries().slice(1);
       }).pipe(
         Effect.provide(
-          services(history, Effect.succeed(integration), () =>
+          services(history, Effect.succeed(integration), ({ address }) =>
             Effect.succeed(
               Schema.decodeSync(EarnPosition)({
                 yieldId: integration.id,
-                balances: [...balances],
+                balances: [
+                  ...(address === first.address
+                    ? balances
+                    : (afterSwitch ?? [])),
+                ],
               })
             )
           )
@@ -432,6 +448,12 @@ describe("DeepLinks", () => {
       Effect.gen(function* () {
         assert.deepStrictEqual(yield* linked(true, []), []);
         assert.deepStrictEqual(yield* linked(false, [held("10")]), []);
+      })
+    );
+
+    it.effect("leads an account chosen later nowhere", () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* linked(true, [], [held("10")]), []);
       })
     );
   });

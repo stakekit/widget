@@ -895,9 +895,10 @@ export const reviewChecks = (input: ReviewChecks) => {
   });
   const { preview, kyc, closed, walletUnanswered } = input;
   const statusOf = (): ReviewStatus | null => {
-    if (closed) return { key: "review.yield_closed", tone: "danger" };
+    // First, because what it was asked for may have been sent.
     if (walletUnanswered)
       return { key: "review.wallet_unanswered", tone: "warning" };
+    if (closed) return { key: "review.yield_closed", tone: "danger" };
     if (shortfall === true)
       return { key: "review.gas_warning", tone: "warning" };
     if (kyc.blocking || kyc.checking) return null;

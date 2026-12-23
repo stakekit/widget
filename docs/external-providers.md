@@ -357,8 +357,8 @@ sent.
 
 Always settle the promise. The user can leave the steps while you are being
 asked, but can't confirm another action for that account until you answer. If
-the transaction was, or may have been, sent, the widget then closes the review
-they opened meanwhile, so that they don't confirm the same thing twice.
+the transaction was, or may have been, sent, the widget then leaves any review
+that is open for the account.
 
 `signMessage(message)` is optional and returns the same results as for
 `generic`. Nothing is broadcast, so a rejected promise can be retried. Without

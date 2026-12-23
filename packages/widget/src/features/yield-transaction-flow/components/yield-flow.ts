@@ -352,9 +352,9 @@ export const YieldFlowNoDeps = flow.component(
         case "ChangedWalletRequest": {
           const { handoff, walletRequest } = $.model;
           const next = $.evolve({ walletRequest: message.status });
-          // The user left its Steps, came to this Review, and only then let the
-          // wallet send it. Confirm would now ask for a second transaction,
-          // which they may think is the same one, so the flow ends.
+          // The user left its Steps, and only then let the wallet send it.
+          // Confirming the same on a new Review would send it twice, and another
+          // action's Review shows old balances, so the flow ends.
           return handoff === null &&
             walletRequest === "Unanswered" &&
             message.status === "Sent"

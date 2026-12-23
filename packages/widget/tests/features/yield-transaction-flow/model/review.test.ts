@@ -86,6 +86,13 @@ const withFees = (
 const rowLabels = (view: ReviewView) =>
   view.fees?.rows.map(({ label }) => label) ?? null;
 
+describe("Yield review status", () => {
+  it("doesn't say nothing was sent while the host still has a request", () => {
+    const view = reviewView(input({ closed: true, walletUnanswered: true }));
+    expect(view.status?.key).toBe("review.wallet_unanswered");
+  });
+});
+
 describe("Yield review fees", () => {
   it("offers to retry an unavailable gas balance without hiding the fee or blocking confirmation", () => {
     const view = reviewView(input({ gasBalances: null, gasUnavailable: true }));

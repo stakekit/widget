@@ -36,7 +36,10 @@ import {
   WalletScopeKeySchema,
 } from "../../../domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
-import { heldEarnPositions } from "../../../queries/earn-positions/earn-positions.ts";
+import {
+  heldEarnPositions,
+  heldInYield,
+} from "../../../queries/earn-positions/earn-positions.ts";
 import { SingleYieldBalances } from "../../../queries/single-yield-balances/single-yield-balances.ts";
 import {
   isUnderMaintenance,
@@ -219,6 +222,11 @@ const DeepLinksNoDeps = Html.component({
         yieldActionSupport($.reads.wallet.connection)
       );
       return $.evolve({
+        // Plain Earn it is: an account chosen later doesn't follow the link.
+        toClosedYield:
+          first !== undefined ||
+          link.yieldId === null ||
+          !heldInYield(positions, link.yieldId).upToDate,
         held: { scope, balanceId: first?.balanceId ?? null },
       });
     },
