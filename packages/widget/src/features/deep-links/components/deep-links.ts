@@ -6,7 +6,9 @@
  * Layout's Router, at most once per mount: a pending action to its Review
  * with the Manage intake in its search, or to its position's page with the
  * validator selection open; a position-only link to its position's page
- * once the wallet is on its yield's network.
+ * once the wallet is on its yield's network. A link to a yield the host
+ * closes to entering leads to the position the wallet holds in it, or to plain
+ * Earn.
  */
 import { Effect, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -25,9 +27,16 @@ import {
   ValidatorAddress,
   YieldId,
 } from "../../../domain/identity/identifiers.ts";
-import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
-import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
+import {
+  BalanceDataKey,
+  toPositionsData,
+} from "../../../domain/portfolio/positions.ts";
+import {
+  sameWalletScopeOwner,
+  WalletScopeKeySchema,
+} from "../../../domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
+import { heldEarnPositions } from "../../../queries/earn-positions/earn-positions.ts";
 import { SingleYieldBalances } from "../../../queries/single-yield-balances/single-yield-balances.ts";
 import {
   isUnderMaintenance,
@@ -37,11 +46,14 @@ import {
   enrichedYieldOpportunity,
   YieldOpportunity,
 } from "../../../queries/yield-opportunity/yield-opportunity.ts";
+import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
 import { DeepLinkCoordinator } from "../../../services/navigation/deep-link-coordinator.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
+import { toPositionItems } from "../../portfolio/index.ts";
 import { WalletKey } from "../../wallet/views.ts";
+import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import {
   type DeepLinkTarget,
   deepLinkObservation,
@@ -58,6 +70,7 @@ const DeepLinksMessage = UiSchema.TaggedEnum({
   /** The coordinator leads to `route`; `key` settles its claim. */
   Linked: { key: Schema.String, route: DeepLinkRoute },
   Settled: { key: Schema.String, followed: Schema.Boolean },
+  ReadPositions: {},
 });
 
 /** The route a deep link's target is. */
@@ -104,6 +117,8 @@ export const DeepLinksProps = Schema.Struct({
     pendingaction: Schema.NullOr(YieldPendingActionType),
     validator: Schema.NullOr(ValidatorAddress),
   }),
+  /** Whether the host, not the API, closes the link's yield to entering. */
+  closedYield: Schema.Boolean,
   wallet: Schema.NullOr(WalletScopeKeySchema),
   ready: Schema.Boolean,
 });
@@ -114,9 +129,22 @@ const DeepLinksNoDeps = Html.component({
   props: DeepLinksProps,
   /** The Layout's pages, which the deep links lead between. */
   slots: ["pages"],
-  model: Schema.Null,
+  model: Schema.Struct({
+    /**
+     * The link names a yield, alone, that the host closed as it was followed.
+     * One the host closes later leads nowhere: the user is past the link.
+     */
+    toClosedYield: Schema.Boolean,
+    /** The position `scope`'s wallet holds in it; null before it is read. */
+    held: Schema.NullOr(
+      Schema.Struct({
+        scope: WalletScopeKeySchema,
+        balanceId: Schema.NullOr(BalanceDataKey),
+      })
+    ),
+  }),
   message: DeepLinksMessage,
-  reads: { wallet: WalletKey },
+  reads: { wallet: WalletKey, instance: WidgetInstanceKey },
   queries: {
     health: { query: WidgetHealth, args: () => ({}) },
     providers: {
@@ -151,9 +179,23 @@ const DeepLinksNoDeps = Html.component({
           : { owner: walletScopeOwnerArgs(props.wallet), yieldId };
       },
     },
+    // Read as Manage reads them, which lists the position this leads to.
+    positions: {
+      query: YieldPositions,
+      dropPrevious: true,
+      onChange: () => DeepLinksMessage.ReadPositions(),
+      args: ({ model, props }) =>
+        model.toClosedYield && props.wallet !== null
+          ? walletScopeOwnerArgs(props.wallet)
+          : undefined,
+    },
   },
 }).make({
-  init: () => null,
+  init: ({ props: { closedYield, link } }) => ({
+    toClosedYield:
+      closedYield && link.balanceId === null && link.pendingaction === null,
+    held: null,
+  }),
   update: {
     Linked: ($, { key, route }) =>
       $.run(
@@ -163,10 +205,27 @@ const DeepLinksNoDeps = Html.component({
           )
         )
       ),
+    ReadPositions: ($) => {
+      const { link, wallet: scope } = $.props;
+      const { positions } = $.queries;
+      if (scope === null || positions === undefined) return $.model;
+      const held = heldEarnPositions(positions).filter(
+        ({ yieldId }) => yieldId === link.yieldId
+      );
+      // Of several positions in the yield, the one Manage lists first.
+      const [first] = toPositionItems(
+        toPositionsData(held),
+        $.reads.instance.configuration.hostProfile.prioritizePendingClaims,
+        yieldActionSupport($.reads.wallet.connection)
+      );
+      return $.evolve({
+        held: { scope, balanceId: first?.balanceId ?? null },
+      });
+    },
     Settled: ($, { key, followed }) =>
       $.run(SettleDeepLink.make({ key, followed }).pipe(Command.asNoop)),
   },
-  subscriptions: ({ props, queries }) => {
+  subscriptions: ({ model, props, queries }) => {
     const { link: initParams, wallet } = props;
     const integration =
       queries.opportunity === undefined || queries.providers === undefined
@@ -190,6 +249,12 @@ const DeepLinksNoDeps = Html.component({
           })
         : null;
     const observation = deepLinkObservation({
+      heldBalanceId:
+        wallet !== null &&
+        model.held !== null &&
+        sameWalletScopeOwner(model.held.scope, wallet)
+          ? model.held.balanceId
+          : null,
       initParams,
       maintenance: isUnderMaintenance(queries.health),
       opportunity: queries.opportunity,

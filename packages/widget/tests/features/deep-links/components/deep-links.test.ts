@@ -23,6 +23,10 @@ import {
 import { WalletShareSchema } from "../../../../src/features/wallet/components/wallet-key.ts";
 import type { WalletShare } from "../../../../src/features/wallet/index.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
+import {
+  WidgetInstanceKey,
+  WidgetInstanceShareSchema,
+} from "../../../../src/features/widget-instance/index.ts";
 import { YieldFlowRoute } from "../../../../src/features/yield-transaction-flow/views.ts";
 import type {
   ApiReadError,
@@ -31,13 +35,16 @@ import type {
 import { SingleYieldBalances } from "../../../../src/queries/single-yield-balances/single-yield-balances.ts";
 import { WidgetHealth } from "../../../../src/queries/widget-health/widget-health.ts";
 import { YieldOpportunity } from "../../../../src/queries/yield-opportunity/yield-opportunity.ts";
+import { YieldPositions } from "../../../../src/queries/yield-positions/yield-positions.ts";
 import { YieldProviders } from "../../../../src/queries/yield-provider/yield-provider.ts";
 import { DeepLinkCoordinator } from "../../../../src/services/navigation/deep-link-coordinator.ts";
 import { walletScopeFromState } from "../../../../src/services/wallet/wallet-scope-adapter.ts";
 import {
+  yieldApiValidatorFixture,
   yieldApiYieldFixture,
   yieldBalanceFixture,
 } from "../../../fixtures/index.ts";
+import { instanceShare } from "../../../support/instance-share.ts";
 import {
   flush,
   queryTestLayer,
@@ -53,6 +60,7 @@ import {
   votedBalance,
   withdrawableBalance,
 } from "../../../support/tron-wallets.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 const integration = yieldApiYieldFixture();
@@ -95,6 +103,20 @@ const Wallet = (wallet: WalletShare) =>
     },
   }).make({ init: () => wallet, update: ($) => $.model });
 
+/** The Widget Instance the Layout runs in. */
+const TestInstance = Effect.map(instanceShare(), (instance) =>
+  Component.define({
+    name: "WidgetInstance",
+    model: WidgetInstanceShareSchema,
+    message: UiSchema.TaggedEnum({ Never: {} }),
+    shares: {
+      key: WidgetInstanceKey,
+      value: ({ model }) => model,
+      schema: WidgetInstanceShareSchema,
+    },
+  }).make({ init: () => instance, update: ($) => $.model })
+);
+
 /** What the links read: a yield and the wallet's `balances` in it. */
 const services = (
   history: ReturnType<typeof Router.memoryHistory>,
@@ -117,6 +139,13 @@ const services = (
         YieldOpportunity.toLayer(Effect.succeed(() => opportunity)),
         SingleYieldBalances.toLayer(
           Effect.succeed(({ owner }) => balances(owner))
+        ),
+        YieldPositions.toLayer(
+          Effect.succeed((owner) =>
+            Effect.map(balances(owner), (position) =>
+              walletPositions([position])
+            )
+          )
         )
       )
     ),
@@ -144,7 +173,7 @@ const ledBySwitching = (
     view: (h, { wallet }) =>
       DeepLinks(h, {
         key: "deep-links",
-        props: { link, wallet, ready: true },
+        props: { link, closedYield: false, wallet, ready: true },
         slots: {
           pages: h.button
             .on("click", { _tag: "SwitchedWallet" })
@@ -155,7 +184,10 @@ const ledBySwitching = (
   return Effect.gen(function* () {
     const play = yield* HtmlPlay.make(
       Component.provide(
-        Component.provide(Layout, [Wallet(walletShare(connectedWallet()))]),
+        Component.provide(Layout, [
+          Wallet(walletShare(connectedWallet())),
+          yield* TestInstance,
+        ]),
         DeepLinkCoordinator.layer
       ),
       {}
@@ -267,6 +299,7 @@ describe("DeepLinks", () => {
               pendingaction: type,
               validator: null,
             },
+            closedYield: false,
             wallet: walletScopeFromState(wallet.connection),
             ready: true,
           },
@@ -276,7 +309,10 @@ describe("DeepLinks", () => {
     return Effect.gen(function* () {
       yield* HtmlPlay.make(
         Component.provide(
-          Component.provide(LinkedLayout, [Wallet(wallet)]),
+          Component.provide(LinkedLayout, [
+            Wallet(wallet),
+            yield* TestInstance,
+          ]),
           DeepLinkCoordinator.layer
         ),
         {}
@@ -306,4 +342,97 @@ describe("DeepLinks", () => {
       assert.include(other[0], "/pending-action/review");
     })
   );
+
+  describe("a link to a yield alone", () => {
+    const held = (amountUsd: string, validator?: string) =>
+      yieldBalanceFixture({
+        address: first.address,
+        amountUsd,
+        ...(validator && {
+          validator: yieldApiValidatorFixture({
+            address: validator,
+            name: validator,
+          }),
+        }),
+      });
+    /** Where it leads the wallet, which holds `balances` in the yield. */
+    const linked = (
+      closedYield: boolean,
+      balances: ReadonlyArray<ReturnType<typeof yieldBalanceFixture>>
+    ) => {
+      const history = Router.memoryHistory("/");
+      const LinkedLayout = Html.component({
+        name: "Layout",
+        model: Schema.Null,
+        message: UiSchema.TaggedEnum({ Never: {} }),
+      }).make({
+        init: () => null,
+        update: ($) => $.model,
+        view: (h) =>
+          DeepLinks(h, {
+            key: "deep-links",
+            props: {
+              link: {
+                yieldId: integration.id,
+                balanceId: null,
+                pendingaction: null,
+                validator: null,
+              },
+              closedYield,
+              wallet: first,
+              ready: true,
+            },
+            slots: { pages: h.div("Pages") },
+          }),
+      });
+      return Effect.gen(function* () {
+        yield* HtmlPlay.make(
+          Component.provide(
+            Component.provide(LinkedLayout, [
+              Wallet(walletShare(connectedWallet())),
+              yield* TestInstance,
+            ]),
+            DeepLinkCoordinator.layer
+          ),
+          {}
+        );
+        yield* flush;
+        return history.entries().slice(1);
+      }).pipe(
+        Effect.provide(
+          services(history, Effect.succeed(integration), () =>
+            Effect.succeed(
+              Schema.decodeSync(EarnPosition)({
+                yieldId: integration.id,
+                balances: [...balances],
+              })
+            )
+          )
+        ),
+        Effect.scoped
+      );
+    };
+
+    it.effect("opens the position held in one the host closes", () =>
+      Effect.gen(function* () {
+        const [only] = yield* linked(true, [held("10")]);
+        assert.include(only, `${integration.id}/default`);
+
+        // Of several, the one Manage lists first: here the most valuable.
+        const [largest] = yield* linked(true, [
+          held("10", "0xsmall"),
+          held("90", "0xlarge"),
+          held("50", "0xmiddle"),
+        ]);
+        assert.include(decodeURIComponent(largest ?? ""), "0xlarge");
+      })
+    );
+
+    it.effect("stays on Earn without a position, or where it is open", () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* linked(true, []), []);
+        assert.deepStrictEqual(yield* linked(false, [held("10")]), []);
+      })
+    );
+  });
 });

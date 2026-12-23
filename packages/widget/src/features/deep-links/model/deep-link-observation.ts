@@ -140,10 +140,12 @@ const isOnYieldNetwork = (
  * What the coordinator observes (spec §7): maintenance, the mount
  * animation's end, the connected wallet, a position-only link
  * (`yieldId` + `balanceId` without `pendingaction`) once the wallet is on its
- * yield's network, and the pending action a pending-action link resolved to,
+ * yield's network, the position a link to a yield the host closes resolved to
+ * (`heldBalanceId`), and the pending action a pending-action link resolved to,
  * for the wallet it resolved for.
  */
 export const deepLinkObservation = ({
+  heldBalanceId,
   initParams,
   maintenance,
   opportunity,
@@ -151,6 +153,7 @@ export const deepLinkObservation = ({
   ready,
   wallet,
 }: {
+  readonly heldBalanceId: BalanceDataKey | null;
   readonly initParams: LinkParams;
   readonly maintenance: boolean;
   /** The yield the link names, as far as it was read. */
@@ -164,21 +167,23 @@ export const deepLinkObservation = ({
   readonly wallet: WalletScopeKey | null;
 }): DeepLinkObservation<DeepLinkTarget> => {
   const { balanceId, pendingaction, validator, yieldId } = initParams;
+  const linkedBalanceId = balanceId ?? heldBalanceId;
   return {
     maintenance,
     ready,
     wallet,
     position:
       yieldId !== null &&
-      balanceId !== null &&
+      linkedBalanceId !== null &&
       pendingaction === null &&
-      isOnYieldNetwork(opportunity, wallet)
+      // The held one was read for this wallet, on its network.
+      (balanceId === null || isOnYieldNetwork(opportunity, wallet))
         ? {
             balanceId,
             yieldId,
             target: {
               _tag: "Position",
-              position: { integrationId: yieldId, balanceId },
+              position: { integrationId: yieldId, balanceId: linkedBalanceId },
             },
           }
         : null,

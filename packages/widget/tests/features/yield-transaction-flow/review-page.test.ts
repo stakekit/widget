@@ -60,13 +60,19 @@ const kycYield: EarnYieldWithProvider = {
   },
 };
 
+/** The owner's Review, with nothing outside it stopping Confirm. */
+const unblocked = { owner, closed: false, walletUnanswered: false };
+
 /** An entry's Review with its yield and the reads beside it loaded. */
 const reviewOf = (
   yieldDto: EarnYieldWithProvider,
   host: Parameters<typeof instanceShare>[0] = { apiKey: "key" }
 ) =>
   Effect.gen(function* () {
-    const s = yield* Story.make(ReviewPage, { flow: enterFlow(), owner });
+    const s = yield* Story.make(ReviewPage, {
+      flow: enterFlow(),
+      ...unblocked,
+    });
     s.shared(WidgetInstanceKey, yield* instanceShare(host))
       .loaded("opportunity", yieldDto)
       .loaded("providers", new Map())
@@ -80,7 +86,10 @@ describe("Yield Review", () => {
     "never previews a cached description or a refreshing opportunity",
     () =>
       Effect.gen(function* () {
-        const s = yield* Story.make(ReviewPage, { flow: enterFlow(), owner });
+        const s = yield* Story.make(ReviewPage, {
+          flow: enterFlow(),
+          ...unblocked,
+        });
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .keepPending("opportunity")
           .loaded("providers", new Map())
@@ -287,7 +296,10 @@ describe("Yield Review", () => {
 
   it.effect("previews a pending action without waiting for KYC", () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(ReviewPage, { flow: claimFlow(), owner });
+      const s = yield* Story.make(ReviewPage, {
+        flow: claimFlow(),
+        ...unblocked,
+      });
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .loaded("opportunity", kycYield)
         .loaded("providers", new Map())
@@ -330,7 +342,7 @@ describe("Yield Review", () => {
       Effect.gen(function* () {
         const s = yield* Story.make(ReviewPage, {
           flow: exitFlow("1.5"),
-          owner,
+          ...unblocked,
         });
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .loaded("opportunity", stake)
@@ -430,7 +442,7 @@ describe("the validators that run the action", () => {
         status: null,
         yieldId: stake.id,
       });
-      const s = yield* Story.make(ReviewPage, { flow, owner });
+      const s = yield* Story.make(ReviewPage, { flow, ...unblocked });
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .loaded("opportunity", stake)
         .loaded("providers", new Map())
@@ -551,7 +563,7 @@ describe("confidential vault Review", () => {
   const depositReview = Effect.gen(function* () {
     const s = yield* Story.make(ReviewPage, {
       flow: vaultEnterFlow("underlying"),
-      owner,
+      ...unblocked,
     });
     s.shared(WidgetInstanceKey, yield* instanceShare())
       .loaded("opportunity", vault)
@@ -591,7 +603,10 @@ describe("confidential vault Review", () => {
 
   it.effect("keeps an exit's amount out of its tracking", () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(ReviewPage, { flow: vaultExitFlow(), owner });
+      const s = yield* Story.make(ReviewPage, {
+        flow: vaultExitFlow(),
+        ...unblocked,
+      });
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .loaded("opportunity", vault)
         .loaded("providers", new Map())

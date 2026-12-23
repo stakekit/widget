@@ -180,6 +180,8 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
           Stream.changes
         ),
         make,
+        /** What became of a Wallet Scope Owner's latest requests to a raw host. */
+        walletRequest: walletRequests.statusOf,
       };
     }),
   }

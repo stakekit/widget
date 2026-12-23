@@ -193,7 +193,7 @@ export const externalProviderConnector = (
           const hostChainFor: ExtraProps["hostChainFor"] = (chain) =>
             chain === reported ? (switchedTo ?? chain) : chain;
 
-          const accountFollowsNetwork: ExtraProps["accountFollowsNetwork"] =
+          const isRawExternalProvider: ExtraProps["isRawExternalProvider"] =
             () => variant.current.type === "raw";
 
           const hostChain = () => hostChainFor(variant.current.currentChain);
@@ -246,18 +246,27 @@ export const externalProviderConnector = (
               if (!chain) throw new Error("Chain not found");
 
               onHostReported();
+              if (isRawExternalProvider()) {
+                await runWalletEffect(
+                  provider.switchChain({ chainId: fromWagmiChainId(chainId) })
+                );
+                onHostReported();
+                // The switch may bring another account, which only the host's
+                // next report names: until then the wallet is where it was. A
+                // host that reports no network resolves once it published it.
+                const { currentAddress } = variant.current;
+                if (reported === undefined && currentAddress) {
+                  onAccountMoved({
+                    address: currentAddress,
+                    chainId: fromWagmiChainId(chainId),
+                  });
+                }
+                return chain;
+              }
               const { signal } = untilReport;
               const adopt = Effect.sync(() => {
-                // The host may have reported just before it resolved.
-                onHostReported();
-                if (signal.aborted) return;
-                if (reported !== undefined) {
-                  // The switch may bring another account, which only the host's
-                  // next report names: until then the wallet is where it was.
-                  if (accountFollowsNetwork()) return;
-                  switchedTo = chainId;
-                }
                 // A host that reports no chain leaves the connection's in place.
+                if (reported !== undefined) switchedTo = chainId;
                 onChainChanged(chain.id.toString());
               });
               try {
@@ -363,7 +372,7 @@ export const externalProviderConnector = (
             }),
             $filteredChains: filteredChains.changes,
             $hostAccount: hostAccount.changes,
-            accountFollowsNetwork,
+            isRawExternalProvider,
             hostChainFor,
             onAccountMoved,
             onHostReported,

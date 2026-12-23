@@ -21,7 +21,7 @@ import {
   type WalletCommandIdentity,
   walletCommandIdentity,
 } from "./wallet-command-identity.ts";
-import { accountFollowsNetwork } from "./wallet-connectors.ts";
+import { isRawExternalProvider } from "./wallet-connectors.ts";
 import type { WalletRuntimeInvariantError } from "./wallet-errors.ts";
 import {
   makeScopedWalletModalOpening,
@@ -153,7 +153,7 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
           addsAccount:
             intent === "Picker" &&
             ledger.disabledChains.some(({ id }) => id === chainId),
-          changesAccount: accountFollowsNetwork(connection.connector),
+          changesAccount: isRawExternalProvider(connection.connector),
           failed: false,
         };
         yield* SubscriptionRef.set(attempt, current);

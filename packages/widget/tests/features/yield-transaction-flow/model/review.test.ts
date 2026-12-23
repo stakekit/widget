@@ -64,6 +64,8 @@ const input = (overrides: Partial<ReviewInput> = {}): ReviewInput => ({
   now: null,
   kyc: passed,
   gasBalances: balance("10"),
+  closed: false,
+  walletUnanswered: false,
   prices: new Prices(new Map()),
   campaign: null,
   hideGasFee: false,

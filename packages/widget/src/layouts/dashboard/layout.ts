@@ -381,6 +381,7 @@ export const DashboardLayoutNoDeps = Html.component({
       mountAnimation,
       walletConnected: hasWallet(wallet),
       initParams: instance.initParams,
+      configuration,
       header: Box(h)
         .attr("data-testid", "tabs-section")
         .children(

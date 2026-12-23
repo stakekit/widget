@@ -3,7 +3,10 @@ import type {
   SKRawWallet,
   SKWallet,
 } from "../../src/public-api/types.ts";
-import type { ExternalProviderSnapshot } from "../../src/services/config/external-provider-snapshot.ts";
+import type {
+  ExternalProviderSnapshot,
+  RawExternalProviderSnapshot,
+} from "../../src/services/config/external-provider-snapshot.ts";
 
 /** A host wallet in which the user declines every request. */
 export const decliningHostWallet: SKWallet = {
@@ -31,7 +34,7 @@ export const genericHost = (
 /** A disconnected Raw External Provider, as the Widget Configuration holds it. */
 export const rawHost = (
   provider: Partial<SKRawWallet> = {}
-): ExternalProviderSnapshot => ({
+): RawExternalProviderSnapshot => ({
   type: "raw",
   borrow: false,
   currentAddress: "",

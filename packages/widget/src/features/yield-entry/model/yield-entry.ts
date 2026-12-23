@@ -67,7 +67,10 @@ import {
   heldInYield,
   unseenYieldIds,
 } from "../../../queries/earn-positions/earn-positions.ts";
-import { canAskHostToConnect } from "../../../services/config/external-provider-snapshot.ts";
+import {
+  canAskHostToConnect,
+  hostClosesYield,
+} from "../../../services/config/external-provider-snapshot.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import {
   type YieldEntrySupport,
@@ -202,7 +205,12 @@ const resolveYieldEntrySelection = (
   entry: YieldEntryInput,
   validators: ReadonlyArray<EarnValidator>
 ) => {
-  if (!selectedYield.status.enter) return blockedSelection("YieldClosed");
+  // The yield read last can predate the host's latest list.
+  if (
+    !selectedYield.status.enter ||
+    hostClosesYield(entry.configuration.externalProviders, selectedYield.id)
+  )
+    return blockedSelection("YieldClosed");
   if (
     getYieldActionArg(selectedYield, "enter", "providerId")?.required &&
     !entry.selectedProviderOption

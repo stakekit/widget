@@ -50,10 +50,11 @@ export type ConnectorWithHostChain = {
     reported: WalletRoutingId | undefined
   ) => WalletRoutingId | undefined;
   /**
-   * Whether a network switch can bring another account with it, also between
-   * EVM networks, as a Raw External Provider's may.
+   * Whether the host is a Raw External Provider now: a network switch can
+   * bring another account with it, also between EVM networks, and its
+   * networks have no public chain ID.
    */
-  accountFollowsNetwork: () => boolean;
+  isRawExternalProvider: () => boolean;
 };
 
 export const isConnectorWithHostChain = (
@@ -61,11 +62,12 @@ export const isConnectorWithHostChain = (
 ): connector is Connector & ConnectorWithHostChain =>
   "hostChainFor" in connector && typeof connector.hostChainFor === "function";
 
-/** Whether switching `connector`'s network can bring another account with it. */
-export const accountFollowsNetwork = (connector: Connector | null): boolean =>
+/** Whether `connector` is a Raw External Provider's. */
+export const isRawExternalProvider = (connector: Connector | null): boolean =>
   connector !== null &&
   isConnectorWithHostChain(connector) &&
-  connector.accountFollowsNetwork();
+  connector.isRawExternalProvider();
+
 /** A Yield transaction the Safe's owners executed from its proposal. */
 export type ExecutedProposal = Readonly<{
   hash: TransactionHash;

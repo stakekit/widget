@@ -45,7 +45,8 @@ export type HostEventDetails = {
   readonly "yield-mount-animation-complete": null;
   /**
    * The chain the connected wallet is on and the chains it can switch to, for
-   * a host picker in the `chain-picker` slot. Dispatched when either changes.
+   * a host picker in the `chain-picker` slot. Dispatched when either changes,
+   * never for a Raw External Provider: its networks have no public chain ID.
    */
   readonly "yield-chain-state": ChainState;
   /**

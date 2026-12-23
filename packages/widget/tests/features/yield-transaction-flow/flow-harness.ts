@@ -5,6 +5,7 @@
  * at once, and Executions that never report unless a scenario provides its
  * own, such as `scriptedWorkflows`'.
  */
+import type { Connector } from "@wagmi/core";
 import { Effect, Layer, Option, Ref, Schema, Stream } from "effect";
 import { Command, Component, Router, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -72,6 +73,7 @@ import {
   WidgetTranslation,
 } from "../../../src/services/translation/widget-translation.ts";
 import {
+  type WalletOutcomeUnknownError,
   WalletProposalPendingError,
   WalletRequestCancelledError,
 } from "../../../src/services/wallet/wallet-errors.ts";
@@ -251,6 +253,7 @@ const pendingExecutions = Layer.succeed(
   TransactionExecutions.of({
     run: () => Stream.never,
     retry: () => Effect.void,
+    walletRequest: () => Stream.make("Unsent" as const),
   })
 );
 
@@ -338,7 +341,9 @@ export const scenario = scenarioOver(Layer.empty);
 /** How the wallet answers a signature request. */
 export type WalletAnswer = Effect.Effect<
   WalletTransactionResult,
-  WalletProposalPendingError | WalletRequestCancelledError
+  | WalletOutcomeUnknownError
+  | WalletProposalPendingError
+  | WalletRequestCancelledError
 >;
 
 /** The wallet signs, for the API to broadcast. */
@@ -378,11 +383,14 @@ export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
   {
     confirms = true,
     action = previewedAction(),
+    connector,
     ...confidential
   }: Readonly<{
     confirms?: boolean;
     /** The action signed, which the API reads back with what it confirmed. */
     action?: YieldAction;
+    /** The wallet's connector; one no reader looks at by default. */
+    connector?: Connector;
   }> &
     Pick<TransactionWorkflowKitOptions, "evmRpc" | "zama"> = {}
 ) {
@@ -393,7 +401,7 @@ export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
   const confirmed = yield* Ref.make<ReadonlyArray<string>>([]);
   const kit = yield* makeTransactionWorkflowKit({
     ...confidential,
-    wallet: ownerWalletState(scope),
+    wallet: ownerWalletState(scope, connector),
     yieldResources: {
       getActivityAction: (id) =>
         Effect.map(Ref.get(confirmed), (ids) =>

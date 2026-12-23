@@ -180,6 +180,7 @@ describe("deepLinkObservation", () => {
   it("names a position-only link's position", () => {
     expect(
       deepLinkObservation({
+        heldBalanceId: null,
         initParams: { ...link, yieldId, balanceId },
         maintenance: false,
         opportunity,
@@ -197,9 +198,30 @@ describe("deepLinkObservation", () => {
     });
   });
 
+  it("names the held position of a link to a yield the host closes", () => {
+    const observed = (heldBalanceId: BalanceDataKey | null) =>
+      deepLinkObservation({
+        heldBalanceId,
+        initParams: { ...link, yieldId },
+        maintenance: false,
+        // This link reads the position, not the yield.
+        opportunity: AsyncResult.initial(),
+        pendingAction: null,
+        ready: true,
+        wallet: walletScope,
+      }).position;
+
+    expect(observed(balanceId)?.target).toEqual({
+      _tag: "Position",
+      position: { integrationId: yieldId, balanceId },
+    });
+    expect(observed(null)).toBeNull();
+  });
+
   it("names no position for a pending-action link", () => {
     expect(
       deepLinkObservation({
+        heldBalanceId: null,
         initParams: {
           ...link,
           yieldId,

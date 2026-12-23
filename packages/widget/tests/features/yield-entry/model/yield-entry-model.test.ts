@@ -351,6 +351,25 @@ describe("Yield Entry simulations", () => {
   });
 });
 
+describe("A yield the host's list leaves out", () => {
+  it("can't be entered, though the yield last read is open", () => {
+    const cta = (enterable: ReadonlyArray<typeof nativeYield.id>) =>
+      projectYieldEntry({
+        ...entryInput({ amount: "1" }),
+        configuration: {
+          hideGasFee: false,
+          externalProviders: {
+            ...rawHost(),
+            enterableYieldIds: new Set(enterable),
+          },
+        },
+      }).form.cta;
+
+    expect(cta([])).toMatchObject({ disabled: true, blocker: "YieldClosed" });
+    expect(cta([nativeYield.id])).toMatchObject({ disabled: false });
+  });
+});
+
 describe("Enter input token", () => {
   const native: Token = {
     decimals: 18,

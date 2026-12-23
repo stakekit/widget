@@ -378,6 +378,15 @@ export const defineTransactionFlow = <
     );
   };
 
+  /** Ends the flow where it started, unless it is on its way out already. */
+  const leave = <Model extends Session, Msg, Events, R>(
+    $: Component.Step<Model, Msg | Message, Events, R>
+  ) => {
+    if ($.model.ending !== null) return $;
+    const next = end($.model, $.model.route, "base");
+    return $.set(next.model).run(...next.commands);
+  };
+
   const update = <Model extends Session, Msg, Events, R>(
     $: Component.Step<Model, Msg | Message, Events, R>,
     host: Host,
@@ -448,13 +457,11 @@ export const defineTransactionFlow = <
       case "CancelledLeave":
         return $.set({ ...model, leaving: null });
       case "PressedLeaveUnavailable":
+        return leave($);
       case "FinishedFlow": {
         // Pressed again while the page is on its way out.
         if (model.ending !== null) return $;
-        const next =
-          message._tag === "FinishedFlow"
-            ? end(model, model.route, "finish", message.open)
-            : end(model, model.route, "base");
+        const next = end(model, model.route, "finish", message.open);
         return $.set(next.model).run(...next.commands);
       }
     }
@@ -670,6 +677,7 @@ export const defineTransactionFlow = <
     pageOf,
     open,
     handOff,
+    leave,
     update,
     subscriptions,
     page,

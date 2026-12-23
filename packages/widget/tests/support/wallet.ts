@@ -1,9 +1,10 @@
 import { mock } from "@wagmi/connectors";
-import { createConfig, http } from "@wagmi/core";
+import { type Connector, createConfig, http } from "@wagmi/core";
 import { Schema } from "effect";
 import { mainnet } from "viem/chains";
 
 import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
+import type { WalletRoutingId } from "../../src/domain/wallet/network.ts";
 import type { WalletShare } from "../../src/features/wallet/index.ts";
 import { walletChoices } from "../../src/services/wallet/wallet-choices.ts";
 import type { Chain } from "../../src/services/wallet/wallet-descriptors.ts";
@@ -25,6 +26,13 @@ const config = createConfig({
 
 /** A wagmi mock connector, as the Widget's own wallets are. */
 export const mockConnector = config.connectors[0]!;
+
+/** A Raw External Provider's connector, as far as Wallet State readers see it. */
+export const rawConnector = {
+  ...mockConnector,
+  isRawExternalProvider: () => true,
+  hostChainFor: (chain: WalletRoutingId | undefined) => chain,
+} as Connector;
 
 /** A wallet connected to `chain` through the mock connector. */
 export const connectedWallet = ({

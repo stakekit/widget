@@ -9,7 +9,7 @@ import {
   type WalletCommandIdentity,
   walletCommandIdentity,
 } from "../../wallet-command-identity.ts";
-import { accountFollowsNetwork } from "../../wallet-connectors.ts";
+import { isRawExternalProvider } from "../../wallet-connectors.ts";
 import { toWagmiChainId } from "../wagmi-seam.ts";
 import { canSwitchNetwork } from "./capabilities.ts";
 import { routeWalletLedgerAccountRequest } from "./router.ts";
@@ -120,7 +120,7 @@ export const makeNetworkSelection = Effect.fn("makeNetworkSelection")(
         return (
           after.status === "connected" &&
           (after.address === input.expected.address ||
-            accountFollowsNetwork(connection.connector)) &&
+            isRawExternalProvider(connection.connector)) &&
           after.connectorUid === input.expected.connectorUid
         );
       }),

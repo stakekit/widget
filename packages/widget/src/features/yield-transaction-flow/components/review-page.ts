@@ -514,6 +514,7 @@ const executionSubjectOf = ({
 /** What Review queries, as its subscriptions see it too. */
 type ReviewQueries = Parameters<typeof reviewKyc.resolve>[0] &
   Readonly<{
+    props: Pick<ReviewChecks, "closed" | "walletUnanswered">;
     queries: Readonly<{
       providers?: Query.Result<typeof YieldProviders>;
       campaigns?: Query.Result<typeof ProjectCampaigns>;
@@ -526,7 +527,9 @@ type ReviewQueries = Parameters<typeof reviewKyc.resolve>[0] &
   }>;
 /** What Review reads, as its update and its view both see it. */
 type ReviewReads = ReviewQueries &
-  Readonly<{ reads: Readonly<{ instance: WidgetInstanceShare }> }>;
+  Readonly<{
+    reads: Readonly<{ instance: WidgetInstanceShare }>;
+  }>;
 type ReviewState = typeof ReviewModel.Type;
 /** What Review prepares and the user confirms. */
 type Prepared = Pick<ReviewState, "preview" | "conversion">;
@@ -639,6 +642,8 @@ const checksOf = (
     ),
     kyc: reviewKyc.resolve(current, yieldDto),
     ...gasCheck(queries.gasBalances, state.gasOverdue),
+    closed: props.closed,
+    walletUnanswered: props.walletUnanswered,
   };
 };
 
@@ -717,6 +722,10 @@ export const ReviewPage = Html.component({
     flow: YieldFlowIntake,
     /** The Wallet Scope the intake was made for. */
     owner: WalletScopeKeySchema,
+    /** The host doesn't let the user enter the yield now. */
+    closed: Schema.Boolean,
+    /** The host's wallet hasn't answered an earlier request of the owner. */
+    walletUnanswered: Schema.Boolean,
   }),
   model: ReviewModel,
   message: ReviewMessage,
@@ -833,6 +842,8 @@ export const ReviewPage = Html.component({
         preview: shown.preview,
         conversion: reviewConversion(preparation, shown.conversion),
         ...gasCheck($.queries.gasBalances, $.model.gasOverdue),
+        closed: $.props.closed,
+        walletUnanswered: $.props.walletUnanswered,
       });
       return { decision, preparation, validators, yieldDto: reviewed };
     };
@@ -913,7 +924,8 @@ export const ReviewPage = Html.component({
           !yieldDto ||
           !gate ||
           gate.blocking ||
-          gate.checking
+          gate.checking ||
+          $.props.closed
         )
           return $.model;
         const preparation = confidentialPreparationOf($.props.flow, yieldDto);
@@ -1080,10 +1092,12 @@ export const ReviewPage = Html.component({
           ).pipe(Stream.map((now) => ReviewMessage.Ticked({ now })))
         ),
       // The preview waits for the KYC gate: a blocked user is not previewed.
+      // Nor is an entry into a yield the host closed.
       model.preview._tag === "Idle" &&
         gate !== null &&
         !gate.blocking &&
         !gate.checking &&
+        !props.closed &&
         Subscription.make("preview", "allowed", () =>
           Stream.make(ReviewMessage.AllowedPreview())
         ),

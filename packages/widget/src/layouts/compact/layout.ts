@@ -175,6 +175,7 @@ export const CompactLayoutNoDeps = Html.component({
       mountAnimation,
       walletConnected: hasWallet(wallet),
       initParams: instance.initParams,
+      configuration,
       header: compactHeader(h, {
         translator,
         onBack: tab === null ? CompactMessage.PressedBack() : undefined,

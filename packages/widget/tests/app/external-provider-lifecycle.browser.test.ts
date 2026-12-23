@@ -923,6 +923,40 @@ describe("a Raw External Provider's runtime", () => {
     })
   );
 
+  it.live("counts the switch for a host that reports no network", () =>
+    Effect.gen(function* () {
+      const unnamed = (currentAddress: string) =>
+        Struct.omit(raw({ currentAddress }, { switchNetwork }), [
+          "currentNetwork",
+        ]);
+      const published = Promise.withResolvers<void>();
+      const switchNetwork = vi.fn<
+        SKRawExternalProviders["provider"]["switchNetwork"]
+      >(() => published.promise);
+      const mounted = yield* mountWallet(unnamed(firstAddress));
+      yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+
+      // The switch brings another account, which the host does publish.
+      const switching = yield* Effect.forkChild(
+        mounted.switchTo("cosmoshub-4")
+      );
+      yield* poll(() => expect.poll(() => switchNetwork).toHaveBeenCalled());
+      yield* mounted.updateProvider(unnamed("cosmos1second"));
+      published.resolve();
+      expect(yield* Fiber.join(switching)).toBe(true);
+      yield* waitForWallet(mounted, {
+        status: "connected",
+        network: "cosmos",
+        address: WalletAddress.make("cosmos1second"),
+      });
+
+      // It stays there as the host renders again.
+      yield* mounted.updateProvider(unnamed("cosmos1second"));
+      yield* Effect.sleep("50 millis");
+      expect(mounted.wallet()).toMatchObject({ network: "cosmos" });
+    })
+  );
+
   it.live("is unsupported on a network the widget does not know", () =>
     Effect.gen(function* () {
       const mounted = yield* mountWallet(
@@ -949,8 +983,13 @@ describe("a Raw External Provider's runtime", () => {
       yield* mounted.connectHost;
       expect(connect).toHaveBeenCalledOnce();
 
+      // The page of the button pressed goes, and its request with it.
+      yield* Fiber.interrupt(first);
+      yield* mounted.connectHost;
+      expect(connect).toHaveBeenCalledOnce();
+
       closed.reject(new Error("The user closed the account list"));
-      yield* Fiber.join(first);
+      yield* Effect.sleep("1 millis");
       yield* mounted.connectHost;
       expect(connect).toHaveBeenCalledTimes(2);
       yield* waitForDisconnected(mounted);

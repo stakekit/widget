@@ -190,7 +190,6 @@ const RawProviderValues = Schema.Struct({
   publicKeys: optional(
     Schema.Struct({
       cosmosPubKey: optional(Schema.String),
-      tezosPubKey: optional(Schema.String),
     })
   ),
   supportedNetworks: optional(Schema.Array(Schema.String)),

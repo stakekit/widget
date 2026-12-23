@@ -8,7 +8,11 @@ import {
   disconnectedNormalizedWalletState,
   type NormalizedWalletState,
 } from "../../../src/services/wallet/wallet-state.ts";
-import { connectedWallet, mockConnector } from "../../support/wallet.ts";
+import {
+  connectedWallet,
+  mockConnector,
+  rawConnector,
+} from "../../support/wallet.ts";
 
 const choices = (connection: NormalizedWalletState) =>
   walletChoices({ connection, ledger: disconnectedLedgerConnectorState });
@@ -44,6 +48,15 @@ describe("Wallet choices", () => {
     });
     expect(unsupported.host).toBeNull();
     expect(unsupported.chains).toEqual([avalanche]);
+  });
+
+  it("tells a raw host no chain state, and still offers its networks", () => {
+    const raw = choices({
+      ...connectedWallet({ connectorChains: [mainnet, optimism] }),
+      connector: rawConnector,
+    });
+    expect(raw.host).toBeNull();
+    expect(raw.chains).toEqual([mainnet, optimism]);
   });
 
   it("preserves full colliding Ledger addresses as account identities", () => {

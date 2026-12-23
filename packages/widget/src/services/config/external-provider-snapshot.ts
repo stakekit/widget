@@ -42,6 +42,12 @@ export const enterableYieldsOf = (
 ): ReadonlySet<YieldId> | undefined =>
   host?.type === "raw" ? host.enterableYieldIds : undefined;
 
+/** Whether the host, not the API, closes `yieldId` to entering, as it says now. */
+export const hostClosesYield = (
+  host: ExternalProviderSnapshot | undefined,
+  yieldId: YieldId
+): boolean => enterableYieldsOf(host)?.has(yieldId) === false;
+
 /**
  * Whether the user can ask the host to connect a wallet, or to choose another
  * account: a Raw External Provider with `connect`.

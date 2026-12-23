@@ -101,6 +101,37 @@ describe("Raw External Provider", () => {
     expect(done).toHaveBeenCalledTimes(2);
   });
 
+  it("lets the user leave a request it never answers, and starts no second one", async ({
+    worker,
+  }) => {
+    const { account } = await setupStaking(worker);
+    const sendTransaction = vi.fn(() => new Promise<never>(() => {}));
+    const app = await mountWidget({
+      externalProviders: rawHost(account, { sendTransaction }),
+    });
+    const stake = async () => {
+      await userEvent.click(app.getByTestId("number-input"));
+      await userEvent.keyboard("0.1");
+      await userEvent.click(app.getByText("Stake").last());
+    };
+    const confirm = app.getByRole("button", { exact: true, name: "Confirm" });
+    await stake();
+    await confirm.click();
+    await expect.poll(() => sendTransaction).toHaveBeenCalledOnce();
+
+    await app.getByRole("button", { exact: true, name: "Cancel" }).click();
+    await app.getByRole("button", { exact: true, name: "Leave" }).click();
+    await expect
+      .element(
+        app
+          .getByText("hasn’t answered your last request", { exact: false })
+          .first()
+      )
+      .toBeVisible();
+    await expect.element(confirm).toBeDisabled();
+    expect(sendTransaction).toHaveBeenCalledOnce();
+  });
+
   it("offers no connect action without connect", async ({ worker }) => {
     await setupStaking(worker);
     const app = await mountWidget({ externalProviders: rawHost("") });
@@ -149,6 +180,24 @@ describe("Raw External Provider", () => {
     await expect
       .element(app.getByTestId("earn-no-yields"))
       .not.toBeInTheDocument();
+  });
+
+  it("opens the position a link to a yield it closes is held in", async ({
+    worker,
+  }) => {
+    const { account, setUrl, yieldId } = await setupPosition(worker, {
+      editableAmounts: true,
+    });
+    setUrl({ accountId: account, yieldId });
+    const app = await mountWidget({
+      externalProviders: { ...rawHost(account), enterableYieldIds: [] },
+    });
+
+    await expect.element(app.getByTestId("position-summary")).toBeVisible();
+    await expect
+      .element(app.getByRole("textbox", { name: "Amount" }))
+      .toBeVisible();
+    expect(app.getByRole("tab", { name: "Deposit" }).query()).toBeNull();
   });
 
   it("follows the host to another account on the network it switches to", async ({

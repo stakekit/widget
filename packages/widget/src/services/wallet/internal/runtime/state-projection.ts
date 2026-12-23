@@ -455,9 +455,10 @@ const hostAdditionalAddresses = (
   }
   const network = wagmiNetworkToSKNetwork(chain, controller);
   if (network === null) return null;
-  const { cosmosPubKey, tezosPubKey } = host.publicKeys;
-  if (cosmosPubKey && isCosmosWalletNetwork(network)) return { cosmosPubKey };
-  return tezosPubKey && network === "tezos" ? { tezosPubKey } : null;
+  const { cosmosPubKey } = host.publicKeys;
+  return cosmosPubKey && isCosmosWalletNetwork(network)
+    ? { cosmosPubKey }
+    : null;
 };
 
 type CompleteWalletState = {

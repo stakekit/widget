@@ -440,6 +440,8 @@ export const ReviewStatusKey = Schema.Union([
     "review.preview_changed",
     "review.preview_failed",
     "review.preview_invalid",
+    "review.wallet_unanswered",
+    "review.yield_closed",
   ]),
   // A refusal the API has its own error for.
   Schema.TemplateLiteral(["errors.", Schema.String, ".title"]),
@@ -497,6 +499,10 @@ export type ReviewInput = Readonly<{
   /** The gas token balances; an unavailable check is advisory only. */
   gasBalances: ReadonlyArray<TokenBalance> | null;
   gasUnavailable?: boolean;
+  /** The host doesn't let the user enter this yield now. */
+  closed: boolean;
+  /** The host's wallet hasn't answered an earlier request of the account. */
+  walletUnanswered: boolean;
   prices: Prices | null;
   /** The yield's campaign now, for an entry's estimated rewards. */
   campaign: YieldCampaignView | null;
@@ -872,6 +878,8 @@ export type ReviewChecks = Pick<
   | "conversion"
   | "gasBalances"
   | "gasUnavailable"
+  | "closed"
+  | "walletUnanswered"
   | "validators"
 >;
 
@@ -885,8 +893,11 @@ export const reviewChecks = (input: ReviewChecks) => {
     gasAmount,
     gasToken: input.yieldDto.mechanics.gasFeeToken,
   });
-  const { preview, kyc } = input;
+  const { preview, kyc, closed, walletUnanswered } = input;
   const statusOf = (): ReviewStatus | null => {
+    if (closed) return { key: "review.yield_closed", tone: "danger" };
+    if (walletUnanswered)
+      return { key: "review.wallet_unanswered", tone: "warning" };
     if (shortfall === true)
       return { key: "review.gas_warning", tone: "warning" };
     if (kyc.blocking || kyc.checking) return null;
@@ -945,6 +956,8 @@ export const reviewReadiness = ({
   conversion,
   gasBalances,
   gasUnavailable,
+  closed,
+  walletUnanswered,
   validators,
 }: Pick<
   ReviewInput,
@@ -953,10 +966,13 @@ export const reviewReadiness = ({
   | "conversion"
   | "gasBalances"
   | "gasUnavailable"
+  | "closed"
+  | "walletUnanswered"
   | "validators"
 >) => {
   const action = preview._tag === "Loaded" ? preview.action : null;
   const previewLoading =
+    !closed &&
     !kyc.blocking &&
     !kyc.checking &&
     (preview._tag === "Idle" || preview._tag === "Loading");
@@ -968,12 +984,15 @@ export const reviewReadiness = ({
     conversionLoading ||
     validators === null ||
     (gasAmount !== null && gasBalances === null && !gasUnavailable);
-  const decision = decideConfirm({
-    kyc,
-    preview,
-    confidential: conversion !== null,
-    loading,
-  });
+  const decision: ConfirmDecision =
+    closed || walletUnanswered
+      ? { _tag: "Rejected" }
+      : decideConfirm({
+          kyc,
+          preview,
+          confidential: conversion !== null,
+          loading,
+        });
   return {
     action,
     previewLoading,

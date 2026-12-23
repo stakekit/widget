@@ -2,6 +2,7 @@ import { ConnectorAlreadyConnectedError } from "@wagmi/core";
 import {
   Context,
   Effect,
+  Fiber,
   Layer,
   Option,
   Semaphore,
@@ -242,8 +243,10 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
   yield* bootstrap.prompts.pipe(Effect.forkScoped);
 
   const hostChoice = yield* Semaphore.make(1);
+  const scope = yield* Effect.scope;
   // The host tells of the account chosen by publishing it, and words its own
-  // failures. A user who closes the choice can reject the promise too.
+  // failures. A user who closes the choice can reject the promise too. It runs
+  // in the service's scope: the button pressed can go before the host answers.
   const connectHost = bootstrap.externalProviders
     ? new ExternalProvider(bootstrap.externalProviders).connect().pipe(
         Effect.catch((cause) =>
@@ -252,6 +255,8 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
           )
         ),
         hostChoice.withPermitsIfAvailable(1),
+        Effect.forkIn(scope, { startImmediately: true }),
+        Effect.flatMap(Fiber.join),
         Effect.asVoid
       )
     : Effect.void;

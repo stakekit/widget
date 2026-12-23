@@ -632,10 +632,9 @@ export type SKRawExternalProviders = {
    * `yield-config-warning`; a list that leaves none is a `yield-config-error`.
    */
   readonly supportedNetworks?: ReadonlyArray<SKNetwork>;
-  /** Public keys of `currentAddress`, sent to the API as its additional addresses and action arguments. */
+  /** Public key of `currentAddress` on a Cosmos network, sent to the API with its reads and actions. */
   readonly publicKeys?: {
     readonly cosmosPubKey?: string;
-    readonly tezosPubKey?: string;
   };
   /**
    * Yields the user may enter. Omit for every yield the API opens. Never

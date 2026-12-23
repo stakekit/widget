@@ -263,19 +263,33 @@ const wallet: SKRawWallet = {
     await myWallet.selectAccountOn(network);
     // Publish the new currentNetwork and currentAddress before resolving.
   },
-  sendTransaction: async ({ network, unsignedTransaction }, { txId }) => {
+  sendTransaction: async ({ network, unsignedTransaction }, txMeta) => {
+    // Your wallet can have moved on since you published `currentAddress`.
+    if (myWallet.addressOn(network) !== txMeta.address) {
+      return { type: "error", error: "Switch back to the account you chose." };
+    }
+    // Asked before, maybe before a reload: answer as you did, never ask twice.
+    const recorded = await myRecords.resultOf(txMeta.txId);
+    if (recorded) return recorded;
     if (!myWallet.canSign(network)) {
       return {
         type: "unsupported",
         message: "Update your wallet to continue.",
       };
     }
-    const txHash = await myWallet.signAndSend(
-      network,
-      unsignedTransaction,
-      txId
-    );
-    return { type: "success", txHash };
+    // Until it answers, a reload leaves the outcome unknown.
+    await myRecords.save(txMeta.txId, { type: "unknown" });
+    try {
+      const txHash = await myWallet.signAndSend(network, unsignedTransaction);
+      const result = { type: "success", txHash } as const;
+      await myRecords.save(txMeta.txId, result);
+      return result;
+    } catch (error) {
+      if (!myWallet.isUserDecline(error)) return { type: "unknown" };
+      // Nothing was sent: the same transaction may be asked for again.
+      await myRecords.remove(txMeta.txId);
+      return { type: "cancelled" };
+    }
   },
   connect: () => myWallet.chooseAccount(),
 };
@@ -291,7 +305,12 @@ widget.externalProviders = {
 ```
 
 `unsignedTransaction` is the API's string for `network`, never parsed or
-encoded again.
+encoded again. `myWallet` and `myRecords` stand for your own code.
+
+**Remember each `txMeta.txId` across reloads and never ask the user to sign the
+same one twice**, unless you know that nothing was sent. The widget forgets
+unanswered requests when the page closes, and the user can continue the same
+transaction from Activity.
 
 ### Raw account and networks
 
@@ -306,15 +325,19 @@ differences:
 - `switchNetwork(network)` may bring another account, also between EVM
   networks. Publish `currentNetwork` and `currentAddress` in one snapshot, then
   resolve. When you report `currentNetwork`, the widget stays on the previous
-  network until you publish the new one. Reject the promise when the switch
-  failed.
-- `publicKeys` belong to `currentAddress`. The API needs `cosmosPubKey` on
-  Cosmos networks and `tezosPubKey` on Tezos. Replace or remove them in the
-  same snapshot as the address.
+  network until you publish the new one. If you never report it, publish the
+  new address before you resolve: the widget then takes the switch as done.
+  Reject the promise when the switch failed.
+- The widget sends no `yield-chain-state` event, and the element's
+  `switchChain` method doesn't apply: these networks have no public chain ID.
+- `publicKeys.cosmosPubKey` belongs to `currentAddress`. The API needs it on
+  Cosmos networks. Replace or remove it in the same snapshot as the address.
 - `connect()` is optional. With it, the connect buttons ask your app for an
   account, and so do the header's account and network controls while connected.
   Publish the chosen account. The widget ignores a rejected promise, so show
-  your own error. Without it, a disconnected user gets no connect button.
+  your own error. It isn't called again until the promise settles, so settle it
+  when the user closes the choice too. Without it, a disconnected user gets no
+  connect button.
 
 ### Raw transaction results
 
@@ -332,6 +355,11 @@ another shape: the transaction may have been broadcast. This differs from
 `generic`. Resolve with `cancelled` or `error` when you know that nothing was
 sent.
 
+Always settle the promise. The user can leave the steps while you are being
+asked, but can't confirm another action for that account until you answer. If
+the transaction was, or may have been, sent, the widget then closes the review
+they opened meanwhile, so that they don't confirm the same thing twice.
+
 `signMessage(message)` is optional and returns the same results as for
 `generic`. Nothing is broadcast, so a rejected promise can be retried. Without
 the callback, a step that is a message is `unsupported`.
@@ -341,7 +369,9 @@ the callback, a step that is a message is `unsupported`.
 `enterableYieldIds` lists the yields the user may enter. Omit it for every
 yield the API opens. Other yields, and tokens with no listed yield, are left
 out of Earn and can't be topped up. Positions, exits, pending actions and
-activity stay available. A changed list applies live.
+activity stay available. A link with only the `yieldId` of an unlisted yield
+opens the position the user holds in it, or else Earn. A changed list applies
+live, also to a deposit under review.
 
 ### What raw does not support
 

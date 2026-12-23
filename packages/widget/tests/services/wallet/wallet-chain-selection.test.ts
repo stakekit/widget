@@ -1,5 +1,4 @@
 import { expect, it } from "@effect/vitest";
-import type { Connector } from "@wagmi/core";
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { avalanche, mainnet } from "viem/chains";
@@ -21,7 +20,11 @@ import {
   makeTestWallet,
   type TestWalletBehaviorOptions,
 } from "../../support/services/wallet-service.ts";
-import { connectedWallet, mockConnector } from "../../support/wallet.ts";
+import {
+  connectedWallet,
+  mockConnector,
+  rawConnector,
+} from "../../support/wallet.ts";
 
 const initialState = {
   connection: connectedWallet({ connectorChains: [mainnet, avalanche] }),
@@ -300,11 +303,7 @@ it.effect(
         ...initialState,
         connection: {
           ...initialState.connection,
-          connector: {
-            ...mockConnector,
-            accountFollowsNetwork: () => true,
-            hostChainFor: (chain: WalletRoutingId | undefined) => chain,
-          } as Connector,
+          connector: rawConnector,
         },
       },
       answer: Effect.never,
