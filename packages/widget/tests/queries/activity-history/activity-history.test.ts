@@ -553,7 +553,7 @@ describe("ActivityCount", () => {
       });
       const listActivity: ListActivity = (request) => {
         const items =
-          request.includeExternalCancellations === true ? [canceled] : [];
+          request.statuses?.includes("CANCELED") === true ? [canceled] : [];
         return Effect.succeed({
           items,
           limit: request.limit ?? 1,

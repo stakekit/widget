@@ -2950,7 +2950,6 @@ export type ActionsControllerGetActionsParams = {
     | "ton-testnet"
     | "hyperliquid";
   readonly pendingExternal?: boolean;
-  readonly includeExternalCancellations?: boolean;
 };
 export type ActionsControllerGetActions200 = {
   readonly total: number;
@@ -3832,9 +3831,6 @@ export const make = <E, R>(
           yieldTypes: options.params["yieldTypes"] as any,
           network: options.params["network"] as any,
           pendingExternal: options.params["pendingExternal"] as any,
-          includeExternalCancellations: options.params[
-            "includeExternalCancellations"
-          ] as any,
         }),
         onRequest(options.config)(["2xx"], {
           "400": "ActionsControllerGetActions400",

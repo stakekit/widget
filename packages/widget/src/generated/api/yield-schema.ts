@@ -8960,7 +8960,6 @@ export type ActionsControllerGetActionsParams = {
     | "ton-testnet"
     | "hyperliquid";
   readonly pendingExternal?: boolean;
-  readonly includeExternalCancellations?: boolean;
 };
 export const ActionsControllerGetActionsParams = Schema.Struct({
   offset: Schema.optionalKey(
@@ -9175,7 +9174,6 @@ export const ActionsControllerGetActionsParams = Schema.Struct({
   pendingExternal: Schema.optionalKey(
     Schema.Boolean.annotate({ examples: [true] })
   ),
-  includeExternalCancellations: Schema.optionalKey(Schema.Boolean),
 });
 export type ActionsControllerGetActions200 = {
   readonly total: number;

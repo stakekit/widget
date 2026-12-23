@@ -150,17 +150,7 @@ const answerActions = (
               (tx.externalStatus === "BROADCASTED" &&
                 action.status === "WAITING_FOR_NEXT")
           );
-        return (
-          statuses.includes(action.status) ||
-          (params.get("includeExternalCancellations") === "true" &&
-            action.status === "CANCELED" &&
-            action.transactions.some(
-              ({ externalStatus }) =>
-                externalStatus === "REJECTED" ||
-                externalStatus === "CANCELLED" ||
-                externalStatus === "EXPIRED"
-            ))
-        );
+        return statuses.includes(action.status);
       });
       return HttpResponse.json({
         items: items.slice(offset, offset + limit),
@@ -380,12 +370,9 @@ describe("External Requests in Activity", () => {
     ["EXPIRED", "Request expired", "Expired in your wallet"],
     ["FAILED", "Request failed", "Failed in your wallet"],
   ] as const)(
-    "counts and shows a host outcome (%s) without ordinary cancellations",
+    "counts and shows a host outcome (%s)",
     async ([outcome, label, reason], { worker }) => {
-      answerActions(worker, [
-        ended(outcome),
-        yieldApiActionDtoFixture({ address, status: "CANCELED" }),
-      ]);
+      answerActions(worker, [ended(outcome)]);
       const { app: mounted } = mountTrackingHost();
       const app = await mounted;
 

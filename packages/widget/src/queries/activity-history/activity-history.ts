@@ -293,10 +293,10 @@ const activityRequest = (
   limit: pagination.limit,
   network: args.owner.network,
   offset: pagination.offset,
-  statuses: args.statuses,
-  ...(args.includeExternalCancellations
-    ? { includeExternalCancellations: true }
-    : {}),
+  // Yield cancels an action only when its External Request ends without a broadcast.
+  statuses: args.includeExternalCancellations
+    ? [...args.statuses, "CANCELED" as const]
+    : args.statuses,
   ...(args.yieldTypes.length > 0 ? { yieldTypes: args.yieldTypes } : {}),
 });
 
