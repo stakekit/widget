@@ -219,9 +219,8 @@ const finishOf = (route: YieldFlowRoute): YieldFlowRoute => {
 
 /**
  * Whether going back to `route`'s Review would offer an action that already
- * ran, or is running, as a new one. A Direct Transaction alone doesn't
- * count: the Session's ledger resumes it from Review. Nor does a continued
- * action, whose details show the action itself.
+ * ran, or that the host still holds a request for, as a new one. A continued
+ * action doesn't count: its details show the action itself.
  */
 const wouldSendAgain = (
   model: Pick<YieldFlowModel, "route" | "state">,
@@ -235,9 +234,7 @@ const wouldSendAgain = (
       return (
         continuedActionOf(route) === null &&
         model.state !== null &&
-        model.state.transactions.some(
-          ({ kind, sent }) => sent && kind !== "Direct"
-        )
+        model.state.transactions.some(({ external }) => external !== null)
       );
     default:
       return false;

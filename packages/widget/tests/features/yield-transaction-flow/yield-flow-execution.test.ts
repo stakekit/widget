@@ -362,38 +362,6 @@ const headerBack = Router.Back.make().effect;
 
 describe("Back from Steps, outside the flow's own controls", () => {
   it.effect.each(backCases)(
-    "leaves %s broadcast transaction confirming, never for a Review (%s)",
-    ([, placement, { start, finish }]) =>
-      scenario((history) =>
-        Effect.gen(function* () {
-          const flow = yield* withWorkflows([broadcast("0xsent")], undefined, {
-            start,
-            placement,
-            confirms: false,
-          });
-          const play = yield* flow.stakeAndConfirm;
-          yield* play.expect(steps).toHaveCount(1);
-          yield* TestHost.settle;
-
-          yield* headerBack;
-          yield* play.click(inDialog("Leave"));
-          yield* play.expect(stakeButton).toHaveCount(1);
-          yield* play.expect(confirm).toBeAbsent();
-          yield* TestHost.settle;
-
-          assert.strictEqual(history.index(), 0);
-          assert.strictEqual(
-            history.entries()[0],
-            YieldFlowRoute.print(finish)
-          );
-          assert.deepStrictEqual(yield* flow.requests, ["transaction-0"]);
-          assert.strictEqual(yield* flow.previewed, 1);
-          assert.strictEqual(yield* flow.ended, 1);
-        })
-      )
-  );
-
-  it.effect.each(backCases)(
     "leaves %s request with the host unasked, never for a Review (%s)",
     ([, placement, { start, finish }]) =>
       scenario((history) =>
@@ -430,6 +398,24 @@ describe("Back from Steps, outside the flow's own controls", () => {
     scenario((history) =>
       Effect.gen(function* () {
         const flow = yield* withWorkflows([Effect.never]);
+        const play = yield* flow.stakeAndConfirm;
+        yield* play.expect(steps).toHaveCount(1);
+        yield* TestHost.settle;
+
+        yield* headerBack;
+        yield* play.click(inDialog("Leave"));
+        yield* play.expect(confirm).toBeDisabled(false);
+        assert.strictEqual(history.index(), 1);
+      })
+    )
+  );
+
+  it.effect("returns to Review once nothing sent is with the host", () =>
+    scenario((history) =>
+      Effect.gen(function* () {
+        const flow = yield* withWorkflows([broadcast("0xsent")], undefined, {
+          confirms: false,
+        });
         const play = yield* flow.stakeAndConfirm;
         yield* play.expect(steps).toHaveCount(1);
         yield* TestHost.settle;
