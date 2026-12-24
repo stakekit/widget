@@ -6,6 +6,7 @@
 import {
   DateTime,
   Effect,
+  Equal,
   Option,
   Schedule,
   Schema,
@@ -244,9 +245,12 @@ export const ActivityPageNoDeps = Html.component({
   },
   queries: {
     ...feedQueries,
-    external: pendingExternalQuery(({ reads }: SourceReads) =>
-      walletScope(reads.wallet)
-    ),
+    external: {
+      ...pendingExternalQuery(({ reads }: SourceReads) =>
+        walletScope(reads.wallet)
+      ),
+      onChange: changedFeed,
+    },
     categoryCounts: {
       ...feedQueries.categoryCounts,
       onChange: () => Msg.ChangedCounts(),
@@ -288,7 +292,15 @@ export const ActivityPageNoDeps = Html.component({
 }).make({
   init: () => ({ now: null, heldList: null }),
   update: {
-    Ticked: ($, { now }) => $.evolve({ now }),
+    // A pending request's payload can expire with the clock alone.
+    Ticked: ($, { now }) => {
+      const next = $.evolve({ now });
+      if (!$.props.selectsNewest) return next;
+      const { newest } = selectable($, { ...$.model, now });
+      return Equal.equals(newest, selectable($, $.model).newest)
+        ? next
+        : next.emit(ActivityPageEvents.Listed({ newest }));
+    },
     SelectedFilter: ($, { filter }) =>
       $.send(ActivityFilterKey, SelectedActivityFilter.make({ filter })),
     ChangedListHold: ($, { key, holding }) => {
@@ -310,16 +322,10 @@ export const ActivityPageNoDeps = Html.component({
       // Where it selects its newest action, its parent shows its details.
       const listed = (() => {
         if (!$.props.selectsNewest) return $;
-        const view = pageView($, page);
-        const held =
-          $.model.heldList === page.listKey &&
-          view.status !== "failed" &&
-          view.status !== "connect-wallet";
+        const { held, newest } = selectable($, $.model);
         const next =
           held || $.model.heldList === null ? $ : $.evolve({ heldList: null });
-        return next.emit(
-          ActivityPageEvents.Listed({ newest: held ? null : newestOf(view) })
-        );
+        return next.emit(ActivityPageEvents.Listed({ newest }));
       })();
       return needsNextOtherPage(page) ? listed.loadMore("feed") : listed;
     },
@@ -591,6 +597,23 @@ const pageView = (
       ready: wallet.ready,
     }),
   });
+};
+
+/**
+ * The newest action the list lets its parent select: null while it shows
+ * none, or while the list is held back and its receipt must wait for it.
+ */
+const selectable = (
+  input: PageInput,
+  state: PageState & Readonly<{ heldList: string | null }>
+) => {
+  const page = pageProjection(input, state);
+  const view = pageView(input, page);
+  const held =
+    state.heldList === page.listKey &&
+    view.status !== "failed" &&
+    view.status !== "connect-wallet";
+  return { held, newest: held ? null : newestOf(view) };
 };
 
 /** Reloads the wallet's Activity; null without a wallet. */

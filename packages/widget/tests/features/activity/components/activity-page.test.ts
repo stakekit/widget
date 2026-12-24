@@ -335,6 +335,71 @@ describe("Activity page with External Requests", () => {
     })
   );
 
+  it.effect(
+    "selects the newest pending request as discovery finds and the clock expires it",
+    () =>
+      Effect.gen(function* () {
+        const at = (time: string) => DateTime.makeUnsafe(`2026-01-01T${time}Z`);
+        const waiting = (
+          id: string,
+          createdAt: string,
+          expiresAt?: DateTime.Utc
+        ) =>
+          yieldApiActionFixture({
+            id,
+            yieldId: stake.id,
+            status: "WAITING_FOR_NEXT",
+            amount: "1",
+            createdAt: at(createdAt),
+            transactions: [
+              yieldApiTransactionFixture({
+                id: `${id}-sent`,
+                type: "STAKE",
+                status: "CONFIRMED",
+                external: ExternalRequest.cases.Broadcast.make({
+                  id: `workspace:${id}`,
+                }),
+              }),
+              yieldApiTransactionFixture({
+                id: `${id}-next`,
+                type: "STAKE",
+                status: "WAITING_FOR_SIGNATURE",
+                stepIndex: 1,
+                unsignedTransaction: "payload",
+                ...(expiresAt && { expiresAt }),
+              }),
+            ],
+          });
+        const older = waiting("older", "09:00:00");
+        const newer = waiting("newer", "10:00:00", at("11:30:00"));
+        const listed = (id: string) =>
+          ActivityPageEvents.Listed({
+            newest: { _tag: "yield", actionId: ActionId.make(id) },
+          });
+        const s = yield* Story.make(ActivityPageNoDeps, {
+          selectsNewest: true,
+        });
+        s.shared(WidgetInstanceKey, yield* trackingInstanceShare(scope.address))
+          .shared(WalletKey, walletShare(wallet))
+          .shared(ActivityFilterKey, "pending")
+          .given((model) => ({ ...model, now: at("11:00:00") }))
+          .loaded("providers", new Map())
+          .loaded("allCount", 1)
+          .keepPending("categoryCounts")
+          .loaded("external", { actions: [older], progress: new Map() })
+          // Its row waits on its yield: it shows none yet.
+          .emitted(ActivityPageEvents.Listed({ newest: null }))
+          .loaded("feed", [page([])])
+          .emitted(ActivityPageEvents.Listed({ newest: null }))
+          .loaded("yields", { yieldId: stake.id }, stake)
+          .emitted(listed("older"))
+          .loaded("external", { actions: [older, newer], progress: new Map() })
+          .emitted(listed("newer"))
+          .send(ActivityPageMessage.Ticked({ now: at("11:31:00") }))
+          .emitted(listed("older"));
+      })
+  );
+
   it.effect("drops from Pending a request the feed saw end", () =>
     Effect.gen(function* () {
       const s = yield* tracked(
