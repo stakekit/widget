@@ -239,6 +239,9 @@ sign it again.
   `txMeta.externalRequest` is `true`. Handle `pending` in exhaustive switches
   over `SKTransactionResult`. Deduplicate concurrent calls and retries by
   `txMeta.txId`; see [External Transaction Requests](https://github.com/stakekit/widget/blob/main/docs/external-providers.md#external-transaction-requests).
+- `yield-external-request-untracked` is a new event. It names a request your
+  wallet holds that Yield refused to track: cancel it, or pass its IDs to
+  support.
 - `SKBorrowTxMeta.txType` gains `"UNWRAP"` and `"unknown"`, a type the Borrow
   API added after your widget version. Handle both in exhaustive switches
   and apply your usual signing checks to the transaction payload.
