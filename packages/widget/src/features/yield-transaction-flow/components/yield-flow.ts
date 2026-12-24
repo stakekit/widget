@@ -219,8 +219,8 @@ const finishOf = (route: YieldFlowRoute): YieldFlowRoute => {
 
 /**
  * Whether going back to `route`'s Review would offer an action that already
- * ran, or that the host still holds a request for, as a new one. A continued
- * action doesn't count: its details show the action itself.
+ * ran, or that the host holds or broadcast a request for, as a new one. A
+ * continued action doesn't count: its details show the action itself.
  */
 const wouldSendAgain = (
   model: Pick<YieldFlowModel, "route" | "state">,
@@ -234,7 +234,7 @@ const wouldSendAgain = (
       return (
         continuedActionOf(route) === null &&
         model.state !== null &&
-        model.state.transactions.some(({ external }) => external !== null)
+        model.state.transactions.some(({ sentByHost }) => sentByHost)
       );
     default:
       return false;

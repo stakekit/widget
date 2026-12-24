@@ -474,7 +474,7 @@ non-function `getTransactionStatus` now reports `yield-config-error`. Listen
 for `yield-external-request-untracked` to learn of a request your wallet holds
 that Yield refused to track, and cancel it or pass its IDs to support.
 
-While the host wallet holds a request for a stake, withdrawal or claim, Back
+Once the host wallet holds a request for a stake, withdrawal or claim, Back
 leaves for the page the user started from instead of Review, so they can't
 send it a second time by mistake. An action continued from Activity goes back
 there. Back is unchanged for other wallets. No host changes are needed.

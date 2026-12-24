@@ -350,6 +350,9 @@ describe("External Request execution", () => {
           "https://explorer.test/tx-1"
         );
         // The host sent the first step; the wallet signed only the second.
+        expect(
+          completed.transactions.map(({ sentByHost }) => sentByHost)
+        ).toEqual([true, false]);
         expect(signTransaction).toHaveBeenCalledTimes(2);
         expect(getActivityAction).toHaveBeenCalledExactlyOnceWith(actionId);
         expect(submitSigned).toHaveBeenCalledExactlyOnceWith({

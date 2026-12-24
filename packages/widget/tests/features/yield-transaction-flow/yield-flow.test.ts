@@ -319,6 +319,35 @@ describe("Steps", () => {
       })
   );
 
+  it.effect(
+    "goes on past Review on Back once the host broadcast its request",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* onSteps;
+        const { transactions, ...execution } = workflowState("signing");
+        s.send(
+          YieldFlowMessage.ChangedWorkflow({
+            state: {
+              ...execution,
+              sent: true,
+              transactions: transactions.map((transaction, index) => ({
+                ...transaction,
+                external: null,
+                sent: index === 0,
+                sentByHost: index === 0,
+              })),
+            },
+          })
+        );
+
+        s.send(YieldFlowMessage.ChangedRoute({ route: review })).expectExact(
+          FinishFlow
+        );
+        assert.isTrue(s.model.finishing);
+        s.resolve(FinishFlow, "navigated");
+      })
+  );
+
   it.effect("leaves a sent Execution running, out of the flow", () =>
     Effect.gen(function* () {
       const s = yield* onSteps;
