@@ -125,6 +125,13 @@ asks for confirmation before leaving the steps. Closing the page before the
 acknowledgement can lose the request. Afterwards an authorized user with the
 same wallet can resume on another device.
 
+If Yield still refuses the ID after the user left, for example because another
+transaction uses it, the widget dispatches `yield-external-request-untracked`
+with `{ externalId, transactionId, status }`, where `status` is 409 or 412.
+Yield doesn't track that request: cancel it in your wallet, or keep the IDs for
+support. No event is sent when the widget can't tell whether Yield registered
+the ID, for example offline.
+
 Resolve `getTransactionStatus` with an `SKTransactionStatus` object, using
 `status` rather than the signing callback's `type`:
 
@@ -138,7 +145,8 @@ Resolve `getTransactionStatus` with an `SKTransactionStatus` object, using
 Approval is not broadcast. A rejected lookup or malformed result is temporary,
 not permission to send again. The widget checks every 30 seconds while open
 for the wallet, or every 3 seconds for the first minute the steps wait for a
-request. It pauses while the page is hidden and checks when it becomes visible.
+request. While there are none it slows down, to once every 5 minutes. It pauses
+while the page is hidden and checks when it becomes visible.
 
 If the widget isn't open, Yield learns the outcome when someone reopens it.
 You can also report it directly with

@@ -135,15 +135,16 @@ All events bubble and cross shadow roots. Listen before defining or appending
 an element to catch the first events. Narrow `detail.event` or `detail.page`
 before reading the corresponding `detail.properties`.
 
-| Event                            | `detail`                                                                                                                                                                                 |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `yield-track`                    | `{ event, properties }` for a tracked action.                                                                                                                                            |
-| `yield-page-view`                | `{ page, properties }` for a tracked page.                                                                                                                                               |
-| `yield-mount-animation-complete` | `null` when the initial animation completes.                                                                                                                                             |
-| `yield-chain-state`              | `{ selectedChainId, chainIds }` while the connected wallet can switch chains. A configuration write can repeat the same state. A deep link can report the old network before the switch. |
-| `yield-config-error`             | `{ issues }`, each with `path` and `message`. See [errors and warnings](#errors-and-warnings).                                                                                           |
-| `yield-config-warning`           | `{ path, message }` for an ignored setting, dropped value or invalid method argument.                                                                                                    |
-| `yield-error`                    | `{ message }` on widget failure, each failed wallet start or refusal of a second widget.                                                                                                 |
+| Event                              | `detail`                                                                                                                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `yield-track`                      | `{ event, properties }` for a tracked action.                                                                                                                                            |
+| `yield-page-view`                  | `{ page, properties }` for a tracked page.                                                                                                                                               |
+| `yield-mount-animation-complete`   | `null` when the initial animation completes.                                                                                                                                             |
+| `yield-chain-state`                | `{ selectedChainId, chainIds }` while the connected wallet can switch chains. A configuration write can repeat the same state. A deep link can report the old network before the switch. |
+| `yield-config-error`               | `{ issues }`, each with `path` and `message`. See [errors and warnings](#errors-and-warnings).                                                                                           |
+| `yield-config-warning`             | `{ path, message }` for an ignored setting, dropped value or invalid method argument.                                                                                                    |
+| `yield-external-request-untracked` | `{ externalId, transactionId, status }` when Yield refuses to register a [request your wallet holds](external-providers.md#external-transaction-requests).                               |
+| `yield-error`                      | `{ message }` on widget failure, each failed wallet start or refusal of a second widget.                                                                                                 |
 
 - `update(patch)` changes [live settings](#which-changes-take-effect).
 - `switchChain(chainId)` requests a chain in the latest `chainIds`. In the
