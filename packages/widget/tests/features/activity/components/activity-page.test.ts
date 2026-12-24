@@ -516,7 +516,7 @@ describe("Activity page with External Requests", () => {
           .shared(ActivityFilterKey, "pending")
           .given((model) => ({ ...model, now: at("11:00:00") }))
           .loaded("providers", new Map())
-          .loaded("allCount", 1)
+          .loaded("allCount", { yield: 1, borrow: null })
           .keepPending("categoryCounts")
           .loaded("external", { actions: [older], progress: new Map() })
           // Its row waits on its yield: it shows none yet.
