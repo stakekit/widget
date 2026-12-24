@@ -21,6 +21,16 @@ export type ChainState = {
   readonly chainIds: ReadonlyArray<number>;
 };
 
+/** An External Transaction Request the host holds and Yield has no record of. */
+type UntrackedExternalRequest = {
+  /** The ID the host wallet returned for the request. */
+  readonly externalId: string;
+  /** The Yield transaction the request executes. */
+  readonly transactionId: string;
+  /** The HTTP status Yield refused it with; null when it gave no answer. */
+  readonly status: number | null;
+};
+
 /**
  * Every event the element dispatches, by DOM event name, with its `detail`.
  * Each is a `CustomEvent` that bubbles and crosses shadow roots.
@@ -47,6 +57,12 @@ export type HostEventDetails = {
   };
   /** A value was dropped or a change was ignored; the rest applies. */
   readonly "yield-config-warning": ConfigurationIssue;
+  /**
+   * Yield did not register a request the host wallet holds, so it will not
+   * track what the wallet broadcasts for it. The widget sends it after the
+   * user left the transaction, once it stops trying.
+   */
+  readonly "yield-external-request-untracked": UntrackedExternalRequest;
   /** The widget failed, or does not render (a second widget on the page). */
   readonly "yield-error": { readonly message: string };
 };

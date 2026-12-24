@@ -122,15 +122,16 @@ those exports over copying their shapes into host code.
 
 ## Events, methods and slots
 
-| Event                            | `detail`                                         |
-| -------------------------------- | ------------------------------------------------ |
-| `yield-track`                    | `{ event, properties }`: a tracked action        |
-| `yield-page-view`                | `{ page, properties }`: a tracked page           |
-| `yield-mount-animation-complete` | `null`                                           |
-| `yield-chain-state`              | `{ selectedChainId, chainIds }` of the wallet    |
-| `yield-config-error`             | `{ issues }`: the configuration was rejected     |
-| `yield-config-warning`           | `{ path, message }`: a value was dropped         |
-| `yield-error`                    | `{ message }`: the widget failed or does not run |
+| Event                              | `detail`                                                                                                                      |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `yield-track`                      | `{ event, properties }`: a tracked action                                                                                     |
+| `yield-page-view`                  | `{ page, properties }`: a tracked page                                                                                        |
+| `yield-mount-animation-complete`   | `null`                                                                                                                        |
+| `yield-chain-state`                | `{ selectedChainId, chainIds }` of the wallet                                                                                 |
+| `yield-config-error`               | `{ issues }`: the configuration was rejected                                                                                  |
+| `yield-config-warning`             | `{ path, message }`: a value was dropped                                                                                      |
+| `yield-external-request-untracked` | `{ externalId, transactionId, status }`: Yield did not register a [request your wallet holds](#external-transaction-requests) |
+| `yield-error`                      | `{ message }`: the widget failed or does not run                                                                              |
 
 Every event bubbles and crosses shadow roots; `YieldWidgetEventMap` types
 them. Listen before you append the element to catch the first ones.
@@ -233,6 +234,10 @@ registers it with Yield immediately and retries a failed registration with
 that ID; it never sends the transaction again while the request is
 unresolved. Until Yield acknowledges the ID, leaving the transaction steps
 asks for confirmation; closing the page before then can lose the request.
+If the user leaves and Yield still refuses the ID, for example because another
+transaction uses it, the widget dispatches `yield-external-request-untracked`
+with Yield's HTTP `status`, or `null` without an answer. Yield does not track
+that request: cancel it in your wallet, or keep the event's IDs for support.
 Afterwards, any user with the same wallet can reopen the widget, on any
 device, and continue the original action.
 
@@ -251,7 +256,7 @@ example a broadcast without a hash, is a temporary lookup failure: the widget
 retries later and never ends the request or asks to sign again for it. The
 widget checks outstanding requests while it is open for the same wallet: every
 30 seconds, or every 3 seconds for the first minute the transaction steps wait
-for one. It pauses while its page is hidden and checks at once when the page
+for one. While there are none it slows down, to once every 5 minutes. It pauses while its page is hidden and checks at once when the page
 shows again. When nobody has it open, Yield learns the outcome the next time
 someone does. To update Yield without the widget, report the outcome yourself
 with `PUT /v1/external-transactions/:externalId/outcome`
@@ -466,9 +471,9 @@ without `getTransactionStatus` need no changes. If your code switches
 exhaustively over `SKTransactionResult`, handle the new `pending` member. A
 non-function `getTransactionStatus` now reports `yield-config-error`.
 
-Once a stake, withdrawal or claim has a transaction sent or held by the host
-wallet, Back leaves for the page the user started from instead of Review, so
-they can't send it a second time by mistake. An action continued from Activity
+While the host wallet holds a request for a stake, withdrawal or claim, Back
+leaves for the page the user started from instead of Review, so they can't
+send it a second time by mistake. Other wallets keep their current Back. An action continued from Activity
 goes back there. No host changes are needed.
 
 ## Development

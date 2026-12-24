@@ -37,6 +37,8 @@ If the Widget Instance disappears between host acceptance and registration,
 Yield may never learn which request to track. Keep Leave Confirmation until
 Yield acknowledges the ID. Retry a failed registration with the same ID,
 never by sending the transaction again.
+If Yield still refuses it after the user left, tell the host, which holds a
+request Yield won't track.
 
 After registration, leaving ends the Execution, not the request. The host
 can report the outcome directly to Yield by External Request ID. Without

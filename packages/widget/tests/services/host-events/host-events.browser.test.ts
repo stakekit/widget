@@ -19,6 +19,11 @@ const details: HostEventDetails = {
     issues: [{ path: "layout", message: "invalid value" }],
   },
   "yield-config-warning": { path: "apiKey", message: "is read at mount" },
+  "yield-external-request-untracked": {
+    externalId: "workspace:request-28",
+    transactionId: "tx-1",
+    status: 412,
+  },
   "yield-error": { message: "failed" },
 };
 
@@ -55,6 +60,10 @@ describe("HostEvents", () => {
         yield* events.dispatch(
           "yield-config-warning",
           details["yield-config-warning"]
+        );
+        yield* events.dispatch(
+          "yield-external-request-untracked",
+          details["yield-external-request-untracked"]
         );
         yield* events.dispatch("yield-error", details["yield-error"]);
 

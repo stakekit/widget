@@ -66,6 +66,7 @@ const hostEventTypes = [
   "yield-chain-state",
   "yield-config-error",
   "yield-config-warning",
+  "yield-external-request-untracked",
   "yield-error",
 ] as const;
 
@@ -78,6 +79,7 @@ const hostEvents = {
   "yield-chain-state": Schema.Unknown,
   "yield-config-error": Schema.Unknown,
   "yield-config-warning": Schema.Unknown,
+  "yield-external-request-untracked": Schema.Unknown,
   "yield-error": Schema.Unknown,
 } satisfies Record<HostEventType, typeof Schema.Unknown>;
 

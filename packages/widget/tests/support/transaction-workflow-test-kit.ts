@@ -11,6 +11,7 @@ import {
 } from "../../src/services/events/widget-domain-events.ts";
 import { EvmRpc } from "../../src/services/evm-rpc/evm-rpc.ts";
 import { ExternalRequests } from "../../src/services/external-requests/external-requests.ts";
+import { HostEvents } from "../../src/services/host-events/host-events.ts";
 import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import { WalletService } from "../../src/services/wallet/wallet-service.ts";
 import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
@@ -57,15 +58,26 @@ export type TransactionWorkflowTestKitOptions =
 const unexpectedWorkflowCall = <A>(method: string): Effect.Effect<A> =>
   Effect.die(`makeTransactionWorkflowTestKit: unexpected call to ${method}`);
 
-/** The workflow's own reads and reconciliation, never a view's query sources. */
+/** The workflow's own reads, reconciliation and host sink, never a view's query sources. */
 export const workflowRequestLayers = ({
   externalRequests,
+  onHostEvent = () => {},
   yieldResources,
 }: Pick<
   TransactionWorkflowTestKitBehavior,
   "externalRequests" | "yieldResources"
-> = {}) =>
-  Layer.merge(
+> &
+  Readonly<{
+    onHostEvent?: (event: { type: string; detail: unknown }) => void;
+  }> = {}) =>
+  Layer.mergeAll(
+    Layer.succeed(
+      HostEvents,
+      HostEvents.of({
+        dispatch: (type, detail) =>
+          Effect.sync(() => onHostEvent({ type, detail })),
+      })
+    ),
     Layer.succeed(
       ExternalRequests,
       externalRequests ??
@@ -111,6 +123,7 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
   "makeTransactionWorkflowTestKit"
 )(function* (options: TransactionWorkflowTestKitOptions) {
   const events = yield* makeTestDomainEvents();
+  const hostEvents: Array<{ type: string; detail: unknown }> = [];
   const tracking = yield* makeTestTracking(options.tracking);
   const wallet = yield* Effect.gen(function* () {
     if (options.walletService) {
@@ -169,10 +182,20 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
 
   return {
     events,
+    /** What the host was told, in dispatch order. */
+    hostEvents: () => [...hostEvents],
     layer: Layer.merge(
       dependencies,
       TransactionWorkflowService.layer.pipe(
-        Layer.provide([dependencies, workflowRequestLayers(options)])
+        Layer.provide([
+          dependencies,
+          workflowRequestLayers({
+            ...options,
+            onHostEvent: (event) => {
+              hostEvents.push(event);
+            },
+          }),
+        ])
       )
     ),
     tracking,

@@ -19,6 +19,7 @@ import {
   YieldOperations,
 } from "../../api/operations.ts";
 import { ExternalRequests } from "../../external-requests/external-requests.ts";
+import { HostEvents } from "../../host-events/host-events.ts";
 import type { WalletTransactionResult } from "../../wallet/wallet-transactions.ts";
 import {
   getCurrentTransactionWorkflowTransaction,
@@ -79,10 +80,16 @@ export const registerPendingRequest = (
  * An External Request ID the host accepted is held the same way: until Yield
  * acknowledges it, nobody can resume the request, so it is registered with
  * the same ID — never by asking the wallet again — after the workflow ends.
+ * The host still holds a request Yield refuses, so the host is told.
  */
 export const makeHeldHashRegistration = Effect.gen(function* () {
-  const [borrowOperations, yieldOperations, externalRequests] =
-    yield* Effect.all([BorrowOperations, YieldOperations, ExternalRequests]);
+  const [borrowOperations, yieldOperations, externalRequests, hostEvents] =
+    yield* Effect.all([
+      BorrowOperations,
+      YieldOperations,
+      ExternalRequests,
+      HostEvents,
+    ]);
   const registrations = yield* FiberMap.make<string>();
   const walletRequests = yield* FiberSet.make();
 
@@ -145,7 +152,18 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
       Effect.matchEffect({
         onFailure: (cause) =>
           Effect.logWarning("Held External Request was not registered").pipe(
-            Effect.annotateLogs({ ...annotations, cause })
+            Effect.annotateLogs({ ...annotations, cause }),
+            Effect.andThen(
+              hostEvents.dispatch("yield-external-request-untracked", {
+                externalId,
+                transactionId: source.transaction.id,
+                status:
+                  cause._tag === "ApiRequestError" &&
+                  cause.failure._tag === "ErrorStatus"
+                    ? cause.failure.status
+                    : null,
+              })
+            )
           ),
         // Reconciliation tracks it from now on, as for any request it finds.
         onSuccess: () =>

@@ -22,6 +22,7 @@ import {
   HttpClientRequest,
   HttpClientResponse,
 } from "effect/http";
+import { TestClock } from "effect/testing";
 
 import type {
   ActionTransaction,
@@ -140,19 +141,21 @@ const registeredReceipt = receipt({ external: pending });
 const registrationRequest = HttpClientRequest.put(
   "https://api.test/v1/transactions/tx-1/external"
 );
-const rejectedRegistration = new ApiRequestError({
-  cause: new HttpClientError.HttpClientError({
-    reason: new HttpClientError.StatusCodeError({
-      request: registrationRequest,
-      response: HttpClientResponse.fromWeb(
-        registrationRequest,
-        new Response(null, { status: 400 })
-      ),
+const registrationRefusal = (status: number) =>
+  new ApiRequestError({
+    cause: new HttpClientError.HttpClientError({
+      reason: new HttpClientError.StatusCodeError({
+        request: registrationRequest,
+        response: HttpClientResponse.fromWeb(
+          registrationRequest,
+          new Response(null, { status })
+        ),
+      }),
     }),
-  }),
-  failure: { _tag: "ErrorStatus", body: null, status: 400 },
-  operation: "yield-transaction-external",
-} as never);
+    failure: { _tag: "ErrorStatus", body: null, status },
+    operation: "yield-transaction-external",
+  } as never);
+const rejectedRegistration = registrationRefusal(400);
 
 /** Answers `awaitOutcome` once the test settles the request. */
 const makeExternalRequests = Effect.fn("test.makeExternalRequests")(
@@ -224,6 +227,7 @@ const startWorkflow = Effect.fn("test.startWorkflow")(function* ({
     Effect.provideService(Scope.Scope, workflowScope)
   );
   return {
+    hostEvents: kit.hostEvents,
     leave: Scope.close(workflowScope, Exit.void),
     machine,
   } as const;
@@ -617,6 +621,35 @@ describe("External Request registration after leaving", () => {
         expect(report).toHaveBeenCalledTimes(2);
         expect(signTransaction).toHaveBeenCalledOnce();
       })
+  );
+});
+
+describe("External Request Yield refuses to register after leaving", () => {
+  it.effect.each([409, 412])("tells the host once (%d)", (status) =>
+    Effect.gen(function* () {
+      const requests = yield* makeExternalRequests();
+      const signTransaction = scriptedWallet([{ externalId }]);
+      const report = vi.fn(() => Effect.fail(registrationRefusal(status)));
+      const { hostEvents, leave, machine } = yield* startWorkflow({
+        externalRequests: requests.service,
+        key: input([transaction("tx-1", 0)]),
+        signTransaction,
+        yieldOperations: { reportExternalTransaction: report },
+      });
+
+      yield* reach(machine, tagged("SubmissionFailed"));
+      expect(hostEvents()).toEqual([]);
+      yield* leave;
+      yield* TestClock.adjust("1 minute");
+
+      expect(hostEvents()).toEqual([
+        {
+          type: "yield-external-request-untracked",
+          detail: { externalId, status, transactionId: "tx-1" },
+        },
+      ]);
+      expect(signTransaction).toHaveBeenCalledOnce();
+    })
   );
 });
 

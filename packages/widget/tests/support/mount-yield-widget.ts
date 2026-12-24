@@ -26,6 +26,7 @@ const hostEventTypes = [
   "yield-chain-state",
   "yield-config-error",
   "yield-config-warning",
+  "yield-external-request-untracked",
   "yield-error",
 ] as const satisfies ReadonlyArray<HostEventType>;
 
