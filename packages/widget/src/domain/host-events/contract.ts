@@ -27,8 +27,8 @@ type UntrackedExternalRequest = {
   readonly externalId: string;
   /** The Yield transaction the request executes. */
   readonly transactionId: string;
-  /** The HTTP status Yield refused it with; null when it gave no answer. */
-  readonly status: number | null;
+  /** The HTTP status Yield refused it with: 409 or 412. */
+  readonly status: number;
 };
 
 /**
@@ -58,9 +58,9 @@ export type HostEventDetails = {
   /** A value was dropped or a change was ignored; the rest applies. */
   readonly "yield-config-warning": ConfigurationIssue;
   /**
-   * Yield did not register a request the host wallet holds, so it will not
+   * Yield refused to register a request the host wallet holds, so it will not
    * track what the wallet broadcasts for it. The widget sends it after the
-   * user left the transaction, once it stops trying.
+   * user left the transaction, never for a failure that may pass.
    */
   readonly "yield-external-request-untracked": UntrackedExternalRequest;
   /** The widget failed, or does not render (a second widget on the page). */

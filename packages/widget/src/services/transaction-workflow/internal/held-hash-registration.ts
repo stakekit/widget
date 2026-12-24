@@ -31,6 +31,13 @@ import {
 const registrationRetries = 4;
 const registrationBackoff = Duration.seconds(1);
 
+/**
+ * What Yield answers once it checked the ID and refused it: another ID or
+ * transaction has the mapping, or the transaction takes no request. Any other
+ * failure, a lost answer or an expired key included, may follow a success.
+ */
+const refusedRegistrationStatuses: ReadonlySet<number> = new Set([409, 412]);
+
 /** A transaction whose broadcast hash an API records; Direct ones it does not. */
 export type ApiRecordedSource = TransactionWorkflowTransactionFor<
   "Borrow" | "Yield"
@@ -80,7 +87,8 @@ export const registerPendingRequest = (
  * An External Request ID the host accepted is held the same way: until Yield
  * acknowledges it, nobody can resume the request, so it is registered with
  * the same ID — never by asking the wallet again — after the workflow ends.
- * The host still holds a request Yield refuses, so the host is told.
+ * The host still holds a request Yield refuses, so the host is told; a failure
+ * that leaves open whether Yield registered it is only logged.
  */
 export const makeHeldHashRegistration = Effect.gen(function* () {
   const [borrowOperations, yieldOperations, externalRequests, hostEvents] =
@@ -154,15 +162,15 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
           Effect.logWarning("Held External Request was not registered").pipe(
             Effect.annotateLogs({ ...annotations, cause }),
             Effect.andThen(
-              hostEvents.dispatch("yield-external-request-untracked", {
-                externalId,
-                transactionId: source.transaction.id,
-                status:
-                  cause._tag === "ApiRequestError" &&
-                  cause.failure._tag === "ErrorStatus"
-                    ? cause.failure.status
-                    : null,
-              })
+              cause._tag === "ApiRequestError" &&
+                cause.failure._tag === "ErrorStatus" &&
+                refusedRegistrationStatuses.has(cause.failure.status)
+                ? hostEvents.dispatch("yield-external-request-untracked", {
+                    externalId,
+                    transactionId: source.transaction.id,
+                    status: cause.failure.status,
+                  })
+                : Effect.void
             )
           ),
         // Reconciliation tracks it from now on, as for any request it finds.

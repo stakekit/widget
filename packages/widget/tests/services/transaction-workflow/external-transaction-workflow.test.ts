@@ -625,6 +625,34 @@ describe("External Request registration after leaving", () => {
 });
 
 describe("External Request Yield refuses to register after leaving", () => {
+  const unreadable = new ApiRequestError({
+    cause: new Error("unreadable"),
+    failure: { _tag: "UnreadableResponse", status: 200 },
+    operation: "yield-transaction-external",
+  } as never);
+  it.effect.each([
+    ["an unreadable answer", unreadable],
+    ["an expired key", registrationRefusal(401)],
+  ] as const)("tells the host nothing after %s", ([, failure]) =>
+    Effect.gen(function* () {
+      const requests = yield* makeExternalRequests();
+      const { hostEvents, leave, machine } = yield* startWorkflow({
+        externalRequests: requests.service,
+        key: input([transaction("tx-1", 0)]),
+        signTransaction: scriptedWallet([{ externalId }]),
+        yieldOperations: {
+          reportExternalTransaction: () => Effect.fail(failure),
+        },
+      });
+
+      yield* reach(machine, tagged("SubmissionFailed"));
+      yield* leave;
+      yield* TestClock.adjust("1 minute");
+
+      expect(hostEvents()).toEqual([]);
+    })
+  );
+
   it.effect.each([409, 412])("tells the host once (%d)", (status) =>
     Effect.gen(function* () {
       const requests = yield* makeExternalRequests();

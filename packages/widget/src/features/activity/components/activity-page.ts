@@ -296,8 +296,10 @@ export const ActivityPageNoDeps = Html.component({
     Ticked: ($, { now }) => {
       const next = $.evolve({ now });
       if (!$.props.selectsNewest) return next;
-      const { newest } = selectable($, { ...$.model, now });
-      return Equal.equals(newest, selectable($, $.model).newest)
+      const newestAt = (state: ListState) =>
+        selectable($, state, pageProjection($, state)).newest;
+      const newest = newestAt({ ...$.model, now });
+      return Equal.equals(newest, newestAt($.model))
         ? next
         : next.emit(ActivityPageEvents.Listed({ newest }));
     },
@@ -322,7 +324,7 @@ export const ActivityPageNoDeps = Html.component({
       // Where it selects its newest action, its parent shows its details.
       const listed = (() => {
         if (!$.props.selectsNewest) return $;
-        const { held, newest } = selectable($, $.model);
+        const { held, newest } = selectable($, $.model, page);
         const next =
           held || $.model.heldList === null ? $ : $.evolve({ heldList: null });
         return next.emit(ActivityPageEvents.Listed({ newest }));
@@ -346,9 +348,17 @@ export const ActivityPageNoDeps = Html.component({
         );
         return args === undefined ? [] : [args];
       });
+      // Counts can end the chosen filter, which then lists All.
+      const next = $.props.selectsNewest
+        ? $.emit(
+            ActivityPageEvents.Listed({
+              newest: selectable($, $.model, pageProjection($, $.model)).newest,
+            })
+          )
+        : $;
       return feeds.length === 0
-        ? $.model
-        : $.run(PrefetchFeeds.make({ feeds }).pipe(Command.asNoop));
+        ? next
+        : next.run(PrefetchFeeds.make({ feeds }).pipe(Command.asNoop));
     },
     PressedYieldAction: ($, { actionId }) =>
       $.run(
@@ -599,15 +609,17 @@ const pageView = (
   });
 };
 
+type ListState = PageState & Readonly<{ heldList: string | null }>;
+
 /**
  * The newest action the list lets its parent select: null while it shows
  * none, or while the list is held back and its receipt must wait for it.
  */
 const selectable = (
   input: PageInput,
-  state: PageState & Readonly<{ heldList: string | null }>
+  state: ListState,
+  page: PageProjection
 ) => {
-  const page = pageProjection(input, state);
   const view = pageView(input, page);
   const held =
     state.heldList === page.listKey &&

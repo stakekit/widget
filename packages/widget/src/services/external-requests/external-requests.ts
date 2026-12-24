@@ -166,6 +166,8 @@ const makeExternalRequests = Effect.gen(function* () {
       const until = yield* Ref.get(waitingUntil);
       const waiting = until !== null && DateTime.isLessThan(now, until);
       const interval = waiting ? waitingInterval : idleInterval;
+      // A wake starts the pace over, and a failed read backs off from there.
+      if (forced) delay = null;
       if (forced || waiting) emptyReads = 0;
       const listed = yield* discover(api, owner).pipe(Effect.option);
       if (Option.isNone(listed)) {

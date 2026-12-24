@@ -400,6 +400,43 @@ describe("Activity page with External Requests", () => {
       })
   );
 
+  it.effect(
+    "offers the next step past an approval the host rejected late",
+    () =>
+      Effect.gen(function* () {
+        const action = yieldApiActionFixture({
+          id: "a1",
+          yieldId: stake.id,
+          status: "WAITING_FOR_NEXT",
+          amount: "1",
+          createdAt: DateTime.makeUnsafe("2026-01-01T10:00:00Z"),
+          transactions: [
+            yieldApiTransactionFixture({
+              id: "t1",
+              type: "APPROVAL",
+              status: "SKIPPED",
+              external: ExternalRequest.cases.Ended.make({
+                ...request,
+                outcome: "REJECTED",
+              }),
+            }),
+            yieldApiTransactionFixture({
+              id: "t2",
+              type: "STAKE",
+              status: "WAITING_FOR_SIGNATURE",
+              stepIndex: 1,
+              unsignedTransaction: "payload",
+            }),
+          ],
+        });
+        const s = yield* tracked("all", action);
+        s.expect(rows)
+          .toHaveCount(1)
+          .expect(rows)
+          .toHaveText(/Ready to continue/);
+      })
+  );
+
   it.effect("drops from Pending a request the feed saw end", () =>
     Effect.gen(function* () {
       const s = yield* tracked(

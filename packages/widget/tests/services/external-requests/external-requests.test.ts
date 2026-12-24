@@ -172,6 +172,36 @@ describe("ExternalRequests", () => {
       })
   );
 
+  it.effect("reads a new wait at its own pace after an idle spell", () =>
+    Effect.gen(function* () {
+      let reads = 0;
+      let actions: ReadonlyArray<YieldAction> | null = [];
+      const { layer } = yield* externalRequestsKit({
+        actions: () => {
+          reads += 1;
+          return actions;
+        },
+        getTransactionStatus: pending,
+        yieldOperations: {
+          getTransactionStatus: () =>
+            Effect.succeed({
+              ...broadcastReceipt,
+              external: ExternalRequest.cases.Pending.make({ id: "held" }),
+            }),
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* firstRead;
+        for (let i = 0; i < 40; i++) yield* advance("30 seconds");
+        actions = null;
+        yield* readAfter(awaitHeld);
+        const before = reads;
+        yield* advance("6 seconds");
+        expect(reads - before).toBe(1);
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    })
+  );
+
   it.effect(
     "reads nothing while the page is hidden, and at once when it shows again",
     () =>
@@ -267,6 +297,34 @@ describe("ExternalRequests", () => {
           expect(yield* events).toHaveLength(1);
         }).pipe(Effect.provide(layer));
       })
+  );
+
+  it.effect("lists an action that went on without a rejected step", () =>
+    Effect.gen(function* () {
+      const action = yieldApiActionFixture({
+        address: requestsOwner.address,
+        status: "WAITING_FOR_NEXT",
+        transactions: [
+          yieldApiTransactionFixture({
+            status: "SKIPPED",
+            external: ExternalRequest.cases.Ended.make({
+              id: "host-1",
+              outcome: "REJECTED",
+            }),
+          }),
+          yieldApiTransactionFixture({
+            stepIndex: 1,
+            unsignedTransaction: "next",
+          }),
+        ],
+      });
+      const { layer } = yield* externalRequestsKit({
+        actions: () => [action],
+        getTransactionStatus: pending,
+      });
+      const { actions } = yield* firstRead.pipe(Effect.provide(layer));
+      expect(actions).toEqual([action]);
+    })
   );
 
   it.effect("registers the hash of a request the host broadcast", () =>

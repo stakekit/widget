@@ -5,6 +5,7 @@ import {
   type ActionType,
   findYieldToken,
   getActionInputToken,
+  TransactionStatus,
 } from "../../../domain/action/rules.ts";
 import {
   isContinuableYieldAction,
@@ -333,8 +334,9 @@ const projectActivityStatusLabel = (
 ): ActivityStatusLabel | null => {
   if (settlement) return SETTLEMENT_STATUS_LABEL[settlement._tag];
   if (action.status !== ActionStatus.SUCCESS) {
-    for (const { external } of action.transactions) {
-      if (external?._tag === "Ended")
+    for (const { external, status } of action.transactions) {
+      // The action went on without a skipped step, whatever became of its request.
+      if (external?._tag === "Ended" && status !== TransactionStatus.SKIPPED)
         return REQUEST_OUTCOME_LABEL[external.outcome];
     }
   }

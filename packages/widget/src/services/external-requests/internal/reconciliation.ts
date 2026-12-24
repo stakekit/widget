@@ -17,7 +17,7 @@ import type { ExternalProvider } from "../../wallet/external-provider.ts";
 
 /**
  * The owner's Yield Actions with a pending External Transaction Request, or
- * with a next step after a broadcast one.
+ * with a next step after one that was broadcast or that it went on without.
  */
 export const discover = Effect.fn("ExternalRequests.discover")(function* (
   api: YieldResourceSource["Service"],
@@ -42,9 +42,9 @@ export const discover = Effect.fn("ExternalRequests.discover")(function* (
         action.transactions.some(
           ({ external, network }) =>
             network === owner.network &&
-            (external?._tag === "Pending" ||
-              (external?._tag === "Broadcast" &&
-                action.status === "WAITING_FOR_NEXT"))
+            external !== null &&
+            (external._tag === "Pending" ||
+              action.status === "WAITING_FOR_NEXT")
         )
       ) {
         found.set(action.id, action);
