@@ -136,6 +136,43 @@ describe("ExternalRequests", () => {
   );
 
   it.effect(
+    "slows down while the wallet has no requests, until one appears or a refresh",
+    () =>
+      Effect.gen(function* () {
+        let reads = 0;
+        let actions: ReadonlyArray<YieldAction> = [];
+        const { layer } = yield* externalRequestsKit({
+          actions: () => {
+            reads += 1;
+            return actions;
+          },
+          getTransactionStatus: pending,
+        });
+        yield* Effect.gen(function* () {
+          const readsOver = Effect.fnUntraced(function* (minutes: number) {
+            const before = reads;
+            for (let i = 0; i < minutes * 2; i++) yield* advance("30 seconds");
+            return reads - before;
+          });
+          yield* firstRead;
+          expect(yield* readsOver(1)).toBe(2);
+          yield* readsOver(14);
+          expect(yield* readsOver(60)).toBe(12);
+
+          yield* readAfter(
+            ExternalRequests.use((requests) => requests.refresh)
+          );
+          expect(yield* readsOver(1)).toBe(2);
+
+          yield* readsOver(14);
+          actions = [heldAction("held")];
+          yield* readsOver(5);
+          expect(yield* readsOver(5)).toBe(10);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
     "reads nothing while the page is hidden, and at once when it shows again",
     () =>
       Effect.gen(function* () {

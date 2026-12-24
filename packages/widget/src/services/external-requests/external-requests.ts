@@ -94,6 +94,15 @@ const idleInterval = Duration.seconds(30);
 const waitingInterval = Duration.seconds(3);
 const waitingWindow = Duration.minutes(1);
 const maxBackoff = Duration.minutes(2);
+/** Empty reads in a row at the idle pace before it halves with each, and the slowest it gets. */
+const emptyReadsAtIdlePace = 3;
+const slowestInterval = Duration.minutes(5);
+
+const intervalAfterEmpty = (reads: number) =>
+  Duration.min(
+    slowestInterval,
+    Duration.times(idleInterval, 2 ** Math.max(0, reads - emptyReadsAtIdlePace))
+  );
 
 const makeExternalRequests = Effect.gen(function* () {
   const [wallet, config, api, operations, events, visibility] =
@@ -140,6 +149,7 @@ const makeExternalRequests = Effect.gen(function* () {
     >();
     let previous = empty;
     let delay: Duration.Duration | null = null;
+    let emptyReads = 0;
     // On a hidden page only a wake reads again: the page showing, or a command.
     const wakeWithin = (interval: Duration.Duration) =>
       Queue.take(wake).pipe(
@@ -154,22 +164,23 @@ const makeExternalRequests = Effect.gen(function* () {
       const forced = Option.isSome(woken);
       const now = yield* DateTime.now;
       const until = yield* Ref.get(waitingUntil);
-      const interval =
-        until !== null && DateTime.isLessThan(now, until)
-          ? waitingInterval
-          : idleInterval;
+      const waiting = until !== null && DateTime.isLessThan(now, until);
+      const interval = waiting ? waitingInterval : idleInterval;
+      if (forced || waiting) emptyReads = 0;
       const listed = yield* discover(api, owner).pipe(Effect.option);
       if (Option.isNone(listed)) {
-        delay = Duration.min(
-          maxBackoff,
-          Duration.times(Duration.max(interval, delay ?? interval), 2)
+        const last = Duration.max(interval, delay ?? interval);
+        delay = Duration.max(
+          last,
+          Duration.min(maxBackoff, Duration.times(last, 2))
         );
         // Still a reading: a wait for a request it no longer lists checks
         // the receipt while the list fails.
         return previous;
       }
-      delay = interval;
       const actions = listed.value;
+      emptyReads = actions.length === 0 ? emptyReads + 1 : 0;
+      delay = waiting ? interval : intervalAfterEmpty(emptyReads);
       const pending = pendingRequests(actions, owner);
       // The host's last answer stands until it gives another.
       const progress = new Map<string, ExternalProgress>();
