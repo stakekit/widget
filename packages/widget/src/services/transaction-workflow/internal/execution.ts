@@ -117,40 +117,22 @@ type Transaction = TransactionExecution["transactions"][number];
 /**
  * What a transaction's state shows of it. It counts as sent while it is being
  * submitted and once a host accepted it, unless the host `ended` it: neither
- * can be cancelled here. A settled request leaves its record on the source.
+ * can be cancelled here.
  */
 const projectState = (
   { source, state }: TransactionWorkflowTransaction,
   sending: boolean,
   ended: boolean
-): Pick<
-  Transaction,
-  "explorerUrl" | "external" | "hash" | "sent" | "sentByHost"
-> => {
+): Pick<Transaction, "explorerUrl" | "external" | "hash" | "sent"> => {
   const explorerUrl = createdLink(source);
-  const sentByHost =
-    source._tag === "Yield" &&
-    source.transaction.external?._tag === "Broadcast";
   switch (state._tag) {
     case "Unsigned":
     case "Signed":
-      return {
-        explorerUrl,
-        external: null,
-        hash: null,
-        sent: sending,
-        sentByHost,
-      };
+      return { explorerUrl, external: null, hash: null, sent: sending };
     case "HostHeld": {
       const { progress, registered } = state;
       const external = ended ? null : { progress, registered };
-      return {
-        explorerUrl,
-        external,
-        hash: null,
-        sent: !ended,
-        sentByHost: !ended,
-      };
+      return { explorerUrl, external, hash: null, sent: !ended };
     }
     case "Broadcast":
       return {
@@ -158,7 +140,6 @@ const projectState = (
         external: null,
         hash: state.hash,
         sent: true,
-        sentByHost,
       };
     case "Confirmed":
       return {
@@ -166,16 +147,9 @@ const projectState = (
         external: null,
         hash: state.hash,
         sent: true,
-        sentByHost,
       };
     case "Skipped":
-      return {
-        explorerUrl,
-        external: null,
-        hash: null,
-        sent: false,
-        sentByHost: false,
-      };
+      return { explorerUrl, external: null, hash: null, sent: false };
   }
 };
 
