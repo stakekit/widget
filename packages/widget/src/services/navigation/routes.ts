@@ -92,7 +92,13 @@ export const yieldRoutes = {
     `${positionPath}/pending-action/complete`,
     { params: position }
   ),
-  Activity: Route.make("/activity"),
+  /**
+   * Activity; `filter` is the filter a link to the wallet's External Requests
+   * asks for. The filter's owner takes it once and drops it from the route.
+   */
+  Activity: Route.make("/activity", {
+    search: { filter: Schema.optional(Schema.Literal("pending")) },
+  }),
   /** An action's details, and the Review of its continuation. */
   ActivityAction: Route.make("/activity/:actionId", {
     params: activityAction,

@@ -4,7 +4,10 @@ import { projectBorrowExecution } from "../../../../src/features/borrow-transact
 import type { TransactionExecution } from "../../../../src/services/transaction-workflow/transaction-execution.ts";
 import { BorrowTransactionWorkflowInput } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
-import { WalletBroadcastError } from "../../../../src/services/wallet/wallet-errors.ts";
+import {
+  WalletBroadcastError,
+  WalletOutcomeUnknownError,
+} from "../../../../src/services/wallet/wallet-errors.ts";
 import {
   executionFailures,
   executionFixture,
@@ -85,6 +88,13 @@ describe("collateral supplied without its borrow", () => {
     [
       "confirmation never came",
       executionFailures.confirmation("Unconfirmed", null),
+    ],
+    [
+      "wallet never said whether it sent it",
+      executionFailures.sign({
+        _tag: "WalletOutcomeUnknown",
+        cause: new WalletOutcomeUnknownError({ cause: null }),
+      }),
     ],
     [
       // The wallet can fail after it broadcast, such as with an unreadable hash.

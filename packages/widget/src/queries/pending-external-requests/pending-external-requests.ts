@@ -2,6 +2,7 @@ import { Effect, Schema, Stream } from "effect";
 import { Query } from "effect/ui";
 
 import { YieldAction } from "../../domain/earn/action-models.ts";
+import { TransactionId } from "../../domain/identity/identifiers.ts";
 import {
   ExternalRequests,
   type ExternalRequestsSnapshot,
@@ -31,7 +32,7 @@ export class PendingExternalRequests extends Query.StreamService<PendingExternal
     server: false,
     success: Schema.Struct({
       actions: Schema.Array(Schema.toType(YieldAction)),
-      progress: Schema.ReadonlyMap(Schema.String, Progress),
+      progress: Schema.ReadonlyMap(TransactionId, Progress),
     }),
   }
 ) {

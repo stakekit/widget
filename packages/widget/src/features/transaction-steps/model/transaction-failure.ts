@@ -111,6 +111,8 @@ export const describeTransactionFailure = (
     Unsignable: () => plain(t("steps.failure.unsignable")),
     EstimateFailed: () => plain(t("steps.failure.estimate_failed")),
     Cancelled: ({ expired }) => declined(t, expired),
+    WalletOutcomeUnknown: () =>
+      plain(t("steps.failure.wallet_outcome_unknown")),
     WalletFailed: ({ detail }) => ({
       cancelled: false,
       detail,

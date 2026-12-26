@@ -20,6 +20,7 @@ import { makeConfirmCurrent } from "./confirmation.ts";
 import {
   makeAwaitExternalOutcome,
   makeCheckNextStep,
+  makeTrackHostBroadcast,
   settleExternalRequest,
   withExternalProgress,
 } from "./external-request.ts";
@@ -59,6 +60,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     yield* makeSignCurrent(requests);
   const reconcileSubmission = yield* makeReconcileSubmission;
   const submitCurrent = yield* makeSubmitCurrent(requests);
+  const trackHostBroadcast = yield* makeTrackHostBroadcast;
 
   return ({
     execution,
@@ -204,7 +206,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         continuation: input._tag === "Yield" && input.continuation === true,
         expectedOwner: input.walletScope,
       });
-      if (next._tag === "Await") return next;
+      if (next._tag === "Await" || next._tag === "Ended") return next;
       const check = yield* checkApproval(next.context);
       if (check._tag === "Continue") return check;
       const signed = yield* prepareAndSign({
@@ -226,6 +228,10 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           // Another session already handed this step to the host.
           if (result._tag === "Await") {
             return run({ _tag: "AwaitExternal" }, result.context);
+          }
+          // Its host already ended the request another session made.
+          if (result._tag === "Ended") {
+            return endExternal(result.context, result.outcome);
           }
           const { signed, unattended } = result;
           const current = getCurrentTransactionWorkflowTransaction(signed);
@@ -263,7 +269,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
             });
           // A payload the node refused cannot be sent again: it is not kept.
           return Predicate.isTagged(error.cause, "EvmBroadcastRejectedError")
-            ? requests.settle(execution).pipe(
+            ? requests.forget(execution).pipe(
                 Effect.andThen(
                   failed(
                     updateCurrentTransactionWorkflowTransaction({
@@ -280,6 +286,22 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         },
         onSuccess: continueFrom,
       });
+
+    /**
+     * What the API's record of an answer means for the wallet request: it is
+     * still to be sent if nothing changed, forgotten if the wallet is to sign
+     * again, and settled otherwise.
+     */
+    const releaseReconciled = (
+      held: TransactionWorkflowContext,
+      reconciled: TransactionWorkflowContext
+    ) => {
+      if (reconciled === held) return Effect.void;
+      return getCurrentTransactionWorkflowTransaction(reconciled)?.state
+        ._tag === "Unsigned"
+        ? requests.forget(execution)
+        : requests.settle(execution);
+    };
 
     const reconcile = (
       context: TransactionWorkflowContext,
@@ -301,12 +323,8 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
               settleFailed({ _tag: "SubmissionFailed", context, error })
             )
           ),
-        // The answer is only still to be sent if nothing about it changed.
         onSuccess: ({ context: reconciled, ended }) =>
-          (reconciled === context
-            ? Effect.void
-            : requests.settle(execution)
-          ).pipe(
+          releaseReconciled(context, reconciled).pipe(
             Effect.andThen(
               ended === null
                 ? continueFrom(reconciled)
@@ -347,7 +365,9 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
             );
           }
           return settled._tag === "Broadcast"
-            ? run({ _tag: "Confirm" }, settled.context)
+            ? trackHostBroadcast(settled.context).pipe(
+                Effect.andThen(run({ _tag: "Confirm" }, settled.context))
+              )
             : endExternal(context, settled.outcome);
         },
       });

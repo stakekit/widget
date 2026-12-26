@@ -12,7 +12,9 @@ type ExecutionFailure = NonNullable<TransactionExecution["failure"]>;
  */
 const mayHaveGoneThrough = (failure: ExecutionFailure) =>
   failure._tag === "OutcomeUnknown" ||
+  failure._tag === "SubmissionExpired" ||
   failure._tag === "WalletFailed" ||
+  failure._tag === "WalletOutcomeUnknown" ||
   (failure._tag === "ConfirmationFailed" && failure.outcome === "Unconfirmed");
 
 /**

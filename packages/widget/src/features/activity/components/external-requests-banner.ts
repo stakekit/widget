@@ -13,10 +13,7 @@ import { Box, Button, Notice } from "../../../ui/index.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { countExternalRequests } from "../model/external-requests.ts";
-import {
-  ActivityFilterKey,
-  SelectedActivityFilter,
-} from "./activity-filter-key.ts";
+import { ActivityFilterKey } from "./activity-filter-key.ts";
 import { type SourceReads, walletScope } from "./activity-source.ts";
 import {
   pendingExternalOf,
@@ -60,11 +57,13 @@ export const ExternalRequestsBanner = Html.component({
   init: () => ({ now: null }),
   update: {
     Ticked: ($, { now }) => $.evolve({ now }),
+    // Steps may ask before leaving, so the route carries the filter.
     PressedView: ($) =>
-      $.send(
-        ActivityFilterKey,
-        SelectedActivityFilter.make({ filter: "pending" })
-      ).run(navigation.Activity.push().pipe(Command.asNoop)),
+      $.run(
+        navigation.Activity.push({ search: { filter: "pending" } }).pipe(
+          Command.asNoop
+        )
+      ),
   },
   subscriptions: () => [
     Subscription.make("clock", clockInterval, (interval) =>

@@ -547,9 +547,11 @@ describe("wallet service contract", () => {
       new BaseError("Transaction failed.", {
         cause: new Error("insufficient funds for gas * price + value"),
       }),
+      "WalletBroadcastError",
     ],
-    ["a wallet failure without detail", undefined],
-  ])("keeps %s a failure", ([, cause]) =>
+    // It may have been sent.
+    ["a wallet failure without detail", undefined, "WalletOutcomeUnknownError"],
+  ] as const)("keeps %s a failure", ([, cause, unsent]) =>
     Effect.gen(function* () {
       const core = yield* SubscriptionRef.make<WalletCoreState>({
         connection: connection(),
@@ -563,7 +565,7 @@ describe("wallet service contract", () => {
         )
       ).toMatchObject({
         message: { failure: { _tag: "WalletSigningError" } },
-        transaction: { failure: { _tag: "WalletBroadcastError" } },
+        transaction: { failure: { _tag: unsent } },
         typedData: { failure: { _tag: "WalletSigningError" } },
       });
     })

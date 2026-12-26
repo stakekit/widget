@@ -184,8 +184,9 @@ const takeMergedBatch = (cursor: ActivityHistoryCursor) => {
  * One Activity feed of a Wallet Scope Owner (make its args with
  * `activityHistoryArgs`), Yield and Borrow actions merged newest first, a
  * batch at a time. Each source pages on its own; a batch holds only rows no
- * unread page can precede. Borrow is optional: unconfigured or failing, the
- * feed stays Yield-only, and its batches say when Borrow failed.
+ * unread page can precede. Borrow is optional: unconfigured, the feed stays
+ * Yield-only. A Borrow page that fails keeps its rows as last read this
+ * session, if it was, and the batches say that Borrow failed.
  */
 export class ActivityHistory extends Query.InfiniteService<ActivityHistory>()(
   "@stakekit/widget/queries/ActivityHistory",
@@ -205,6 +206,9 @@ export class ActivityHistory extends Query.InfiniteService<ActivityHistory>()(
     Effect.gen(function* () {
       const yieldSource = yield* YieldResourceSource;
       const borrowSource = yield* BorrowResourceSource;
+      // Each Borrow page by what it was asked for, for as long as the Widget
+      // Instance: a refresh starts from no rows.
+      const lastRead = new Map<string, SourceCursor>();
 
       const readYieldPage = (args: ActivityHistoryArgs, offset: number) =>
         yieldSource
@@ -224,18 +228,20 @@ export class ActivityHistory extends Query.InfiniteService<ActivityHistory>()(
         args: ActivityHistoryArgs,
         network: BorrowNetwork,
         cursor: SourceCursor & { readonly nextOffset: number }
-      ) =>
-        borrowSource
+      ) => {
+        const { address } = args.owner;
+        const asked = `${network}:${address}:${args.statuses.join()}:${cursor.nextOffset}`;
+        return borrowSource
           .listActions({
-            address: args.owner.address,
+            address,
             limit: PAGE_SIZE,
             network,
             offset: cursor.nextOffset,
             statuses: args.statuses,
           })
           .pipe(
-            Effect.map((page) => ({
-              borrow: {
+            Effect.map((page) => {
+              const borrow = {
                 buffered: (page.items ?? []).map((action) => ({
                   _tag: "borrow" as const,
                   action,
@@ -243,16 +249,23 @@ export class ActivityHistory extends Query.InfiniteService<ActivityHistory>()(
                 })),
                 nextOffset: Option.getOrNull(getNextPageOffset(page)),
                 total: page.total,
-              },
-              borrowUnavailable: false,
-            })),
+              };
+              lastRead.set(asked, borrow);
+              return { borrow, borrowUnavailable: false };
+            }),
             Effect.catch((error) =>
-              Effect.succeed({
-                borrow: { ...cursor, nextOffset: null },
-                borrowUnavailable: !isBorrowOff(error),
+              Effect.sync(() => {
+                const none = { ...cursor, nextOffset: null };
+                return isBorrowOff(error)
+                  ? { borrow: none, borrowUnavailable: false }
+                  : {
+                      borrow: lastRead.get(asked) ?? none,
+                      borrowUnavailable: true,
+                    };
               })
             )
           );
+      };
 
       /** Reads until every source with more rows has buffered one. */
       const fill = (
@@ -278,13 +291,17 @@ export class ActivityHistory extends Query.InfiniteService<ActivityHistory>()(
                 })
               : Effect.succeed({
                   borrow: borrowCursor,
-                  borrowUnavailable: cursor.borrowUnavailable,
+                  borrowUnavailable: false,
                 }),
           ],
           { concurrency: "unbounded" }
         ).pipe(
-          Effect.flatMap(([yieldNext, borrowNext]) =>
-            fill(args, { yield: yieldNext, ...borrowNext })
+          Effect.flatMap(([yieldNext, { borrow, borrowUnavailable }]) =>
+            fill(args, {
+              yield: yieldNext,
+              borrow,
+              borrowUnavailable: cursor.borrowUnavailable || borrowUnavailable,
+            })
           )
         );
       };

@@ -221,6 +221,15 @@ export const walletConnectConnector = (
     disconnect = undefined;
   };
 
+  /** Lets an ended session go, and hears the next one the provider opens. */
+  const awaitNextSession = (onConnect: Properties["onConnect"]) => {
+    stopFollowing();
+    walletAppChoice.forget(evmAppSession);
+    if (connect) return;
+    connect = onConnect;
+    listen("connect", connect);
+  };
+
   const releaseListeners: ReleasableListeners["releaseListeners"] = () => {
     released = true;
     stopFollowing();
@@ -327,12 +336,7 @@ export const walletConnectConnector = (
         const provider = await this.getProvider();
         // Let go before the relay answers: by then the listeners and the
         // requested chains can be a newer connection's.
-        stopFollowing();
-        walletAppChoice.forget(evmAppSession);
-        if (!connect) {
-          connect = this.onConnect.bind(this);
-          listen("connect", connect);
-        }
+        awaitNextSession(this.onConnect.bind(this));
         await Promise.all([
           endSession(provider),
           this.setRequestedChainsIds([]),
@@ -459,13 +463,7 @@ export const walletConnectConnector = (
         void this.setRequestedChainsIds([]);
         config.emitter.emit("disconnect");
 
-        if (!provider_) return;
-        stopFollowing();
-        walletAppChoice.forget(evmAppSession);
-        if (!connect) {
-          connect = this.onConnect.bind(this);
-          listen("connect", connect);
-        }
+        if (provider_) awaitNextSession(this.onConnect.bind(this));
       },
       onDisplayUri(uri) {
         config.emitter.emit("message", { type: "display_uri", data: uri });

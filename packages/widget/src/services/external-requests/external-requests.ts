@@ -48,6 +48,7 @@ import {
   pendingRequests,
   reconcile,
   uncheckedStepId,
+  yieldTimeout,
 } from "./internal/reconciliation.ts";
 import { PageVisibility } from "./page-visibility.ts";
 
@@ -63,7 +64,7 @@ export type ExternalRequestsSnapshot = {
    * (Solana) is given as Yield's own read of it, and left out without one.
    */
   readonly actions: ReadonlyArray<YieldAction>;
-  readonly progress: ReadonlyMap<string, ExternalProgress>;
+  readonly progress: ReadonlyMap<TransactionId, ExternalProgress>;
 };
 
 type ExternalRequestsApi = {
@@ -92,6 +93,8 @@ type ExternalRequestsApi = {
 /** What is read of one observer's requests; a null snapshot is not read yet. */
 type Reading = {
   readonly observer: Observer;
+  /** Yield's list could not be read since: a request in it may be over. */
+  readonly stale: boolean;
   readonly snapshot: ExternalRequestsSnapshot | null;
 };
 
@@ -111,8 +114,6 @@ type Known = {
 const idleInterval = Duration.seconds(30);
 const waitingInterval = Duration.seconds(3);
 const waitingWindow = Duration.minutes(1);
-/** How long a read of the list may take before it counts as failed. */
-const listTimeout = Duration.seconds(30);
 const maxBackoff = Duration.minutes(2);
 /** Empty reads in a row at the idle pace before it halves with each, and the slowest it gets. */
 const emptyReadsAtIdlePace = 3;
@@ -218,6 +219,7 @@ const makeExternalRequests = Effect.gen(function* () {
     const recorded = new Set<TransactionId>();
     // The host's last answer stands until it gives another.
     const progress = new Map<TransactionId, ExternalProgress>();
+    let stale = false;
     let delay: Duration.Duration | null = null;
     let emptyReads = 0;
 
@@ -229,6 +231,7 @@ const makeExternalRequests = Effect.gen(function* () {
       });
       yield* SubscriptionRef.set(readings, {
         observer,
+        stale,
         snapshot: { actions, progress: new Map(progress) },
       });
     });
@@ -271,7 +274,7 @@ const makeExternalRequests = Effect.gen(function* () {
     ) {
       const receipt = yield* operations
         .getTransactionStatus({ transactionId }, { background: true })
-        .pipe(Effect.option);
+        .pipe(Effect.timeout(yieldTimeout), Effect.option);
       if (!Option.exists(receipt, isSettled)) return;
       known.broadcast.delete(transactionId);
       known.changed = true;
@@ -311,7 +314,7 @@ const makeExternalRequests = Effect.gen(function* () {
           yield* changes.open;
           yield* show;
           return;
-        case "NotFound":
+        case "Undisclosed":
           // A host that no longer shows the request takes its progress back.
           if (progress.delete(transactionId)) yield* show;
           break;
@@ -327,6 +330,26 @@ const makeExternalRequests = Effect.gen(function* () {
       });
     });
 
+    /** Asks the host about each request that waits out no backoff. */
+    const askAbout = Effect.fnUntraced(function* (
+      requests: ReadonlyArray<PendingRequest>,
+      {
+        forced,
+        interval,
+        now,
+      }: Readonly<{
+        forced: boolean;
+        interval: Duration.Duration;
+        now: DateTime.Utc;
+      }>
+    ) {
+      for (const request of requests) {
+        const retry = retries.get(request.transactionId);
+        if (forced || !retry || !DateTime.isGreaterThan(retry.after, now))
+          yield* call(request.transactionId, askHost(request, now, interval));
+      }
+    });
+
     const read = Effect.gen(function* () {
       const woken =
         delay === null ? Option.none() : yield* wakeWithin(wake, delay);
@@ -339,9 +362,10 @@ const makeExternalRequests = Effect.gen(function* () {
       if (forced || waiting) emptyReads = 0;
       recorded.clear();
       const listed = yield* discover(api, owner).pipe(
-        Effect.timeout(listTimeout),
+        Effect.timeout(yieldTimeout),
         Effect.option
       );
+      stale = Option.isNone(listed);
       if (Option.isNone(listed)) {
         const last = Duration.max(interval, delay ?? interval);
         delay = Duration.max(
@@ -352,9 +376,14 @@ const makeExternalRequests = Effect.gen(function* () {
         for (const [id, action] of known.checked)
           if (nextYieldStep(action, now)._tag !== "Expired")
             known.checked.delete(id);
-        // Still a reading: a wait for a request it no longer lists checks
-        // the receipt while the list fails.
-        return yield* show;
+        // Still a reading: a wait checks the receipt while the list fails,
+        // and the host is still asked about the requests last listed.
+        yield* show;
+        return yield* askAbout(pendingRequests(known.actions, owner), {
+          forced,
+          interval,
+          now,
+        });
       }
       const actions = listed.value.filter(
         (action) => !action.transactions.some(({ id }) => recorded.has(id))
@@ -396,16 +425,13 @@ const makeExternalRequests = Effect.gen(function* () {
       for (const id of known.broadcast) yield* call(id, followBroadcast(id));
       for (const [stepId, action] of unchecked)
         yield* call(stepId, checkStep(action, stepId));
-      for (const request of pending) {
-        const retry = retries.get(request.transactionId);
-        if (forced || !retry || !DateTime.isGreaterThan(retry.after, now))
-          yield* call(request.transactionId, askHost(request, now, interval));
-      }
+      yield* askAbout(pending, { forced, interval, now });
       if (known.changed) yield* changes.open;
     });
 
     if (knownBefore) yield* show;
-    else yield* SubscriptionRef.set(readings, { observer, snapshot: null });
+    else
+      yield* SubscriptionRef.set(readings, { observer, stale, snapshot: null });
     yield* Effect.forkScoped(reportChanges);
     return yield* Effect.forever(read);
   });
@@ -444,6 +470,7 @@ const makeExternalRequests = Effect.gen(function* () {
     const readReceipt = operations
       .getTransactionStatus({ transactionId: txId }, { background: true })
       .pipe(
+        Effect.timeout(yieldTimeout),
         Effect.option,
         Effect.map(
           Option.filter(
@@ -492,10 +519,11 @@ const makeExternalRequests = Effect.gen(function* () {
         )
       ) {
         yield* onProgress(snapshot.progress.get(txId) ?? { approved: false });
-        return Option.none<ActionTransactionReceipt>();
+        if (!reading.stale) return Option.none<ActionTransactionReceipt>();
       }
-      // The host may have reported directly. An absent discovery row isn't
-      // proof of an outcome; only Yield's receipt for this request is.
+      // The host may have reported directly. A discovery row that is absent,
+      // or can't be read again, isn't proof of an outcome; only Yield's
+      // receipt for this request is.
       const receipt = yield* readReceipt;
       const latest = yield* current;
       return sameObserver(origin, latest) ? receipt : Option.none();

@@ -20,6 +20,7 @@ import {
 import { requireCurrentWorkflow } from "./current.ts";
 import { recordDirectTransaction, rememberSender } from "./ledger.ts";
 import {
+  borrowActionOutcome,
   confirmCurrentTransactionWorkflowTransaction,
   describeBorrowActionMismatch,
   isTransactionWorkflowDoneStatus,
@@ -277,12 +278,8 @@ export const makeConfirmCurrent = Effect.gen(function* () {
                   return Effect.fail(fail("Borrow action was not found."));
                 }
 
-                // A stale action's transaction may still be on its way, so
-                // the transaction's own status tells.
-                if (
-                  action.status === "FAILED" ||
-                  action.status === "CANCELED"
-                ) {
+                const outcome = borrowActionOutcome(action.status);
+                if (outcome === "FAILED") {
                   return Effect.fail(
                     failed(
                       `Borrow action ended with ${action.status} status.`,
@@ -295,7 +292,7 @@ export const makeConfirmCurrent = Effect.gen(function* () {
                   (candidate) => candidate.id === source.transaction.id
                 );
 
-                if (action.status === "SUCCESS") {
+                if (outcome === "CONFIRMED") {
                   return Effect.succeed({
                     _tag: "Borrow",
                     action,

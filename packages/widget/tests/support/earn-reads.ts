@@ -190,6 +190,7 @@ const validatorPages = (
   AsyncResult.map(answered(items), (list) => ({
     items: list,
     more: { _tag: more ? "Available" : "End" } as const,
+    pages: [],
   }));
 
 /** Use the page's actual query arguments, including normalized keys and batches. */
@@ -446,7 +447,6 @@ export const earnReads = ({
         previous,
         now: null,
         validatorSearch: "",
-        validatorSearchYieldId: null,
         validatorsViewMore: false,
       },
     };

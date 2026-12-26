@@ -144,7 +144,9 @@ export const isTransientApiFailure = (
  */
 export const isActionRefused = (
   error: ApiOperationFailure | InputValidationError
-): error is ApiRequestError =>
+): error is ApiRequestError & {
+  readonly failure: Extract<ApiFailure, { readonly _tag: "ErrorStatus" }>;
+} =>
   error._tag === "ApiRequestError" &&
   error.failure._tag === "ErrorStatus" &&
   error.failure.status === 403;

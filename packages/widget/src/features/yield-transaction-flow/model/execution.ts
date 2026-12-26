@@ -46,6 +46,12 @@ export const isYieldTransactionWorkflowFinished = ({
   phase,
 }: TransactionExecution) => phase === "completed" || phase === "disabled";
 
+/** A failure Retry can't fix ends the action: nothing continues it later. */
+export const hasExecutionEnded = ({
+  failure,
+  retryable,
+}: TransactionExecution) => failure !== null && !retryable;
+
 /** One row of Steps: a transaction, or the step that prepares the action. */
 export type YieldStepRow = Readonly<{
   readonly done: boolean;
@@ -158,9 +164,10 @@ export const getYieldTransactionStepsView = (
     numbered: preparation === null,
     // A previous confirmation cannot recover a request Yield hasn't saved.
     resumable:
-      transactions.find(({ external }) => external !== null)?.external
+      !hasExecutionEnded(execution) &&
+      (transactions.find(({ external }) => external !== null)?.external
         ?.registered ??
-      transactions.some(({ done, kind }) => kind === "Yield" && done),
+        transactions.some(({ done, kind }) => kind === "Yield" && done)),
     txStates,
     yieldId,
   } as const;

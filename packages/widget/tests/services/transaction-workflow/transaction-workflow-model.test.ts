@@ -6,6 +6,7 @@ import { Transaction } from "../../../src/domain/borrow/transaction.ts";
 import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
 import {
   SignedTransactionPayload,
+  TransactionHash,
   TransactionId,
   TransactionWorkflowId,
   WalletAddress,
@@ -216,6 +217,49 @@ describe("transaction workflow model", () => {
         .transaction.id
     ).toBe("third");
   });
+
+  it("runs a step without an index after the others, as Activity offers it", () => {
+    const { stepIndex: _, ...unindexed } = yieldTransaction(
+      "unindexed",
+      "CREATED",
+      0
+    );
+    const state = initializeTransactionWorkflow(
+      new YieldTransactionWorkflowInput({
+        actionMeta,
+        transactions: [unindexed, yieldTransaction("indexed", "CREATED", 1)],
+        walletScope: yieldWalletScope,
+        yieldId,
+      })
+    );
+
+    expect(
+      getCurrentTransactionWorkflowTransaction(state.context)?.source
+        .transaction.id
+    ).toBe("indexed");
+  });
+
+  it.each(["BROADCASTED", "CONFIRMED"] as const)(
+    "shows the hash Yield holds of a transaction it reports %s",
+    (status) => {
+      const hash = TransactionHash.make("0xsent-before");
+      const state = initializeTransactionWorkflow(
+        new YieldTransactionWorkflowInput({
+          actionMeta,
+          transactions: [
+            { ...yieldTransaction("sent", status, 0), hash },
+            yieldTransaction("next", "CREATED", 1),
+          ],
+          walletScope: yieldWalletScope,
+          yieldId,
+        })
+      );
+
+      expect(projectTransactionExecution(state).transactions[0]?.hash).toBe(
+        hash
+      );
+    }
+  );
 
   it("starts broadcast transactions in confirmation and disables completed fixed batches", () => {
     const makeKey = (status: ActionTransaction["status"]) =>

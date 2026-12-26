@@ -48,13 +48,21 @@ export const isExternallyExecutedYieldAction = (action: YieldAction): boolean =>
  * Whether only the action's own read can tell if it can continue. A Solana
  * step is valid while its recent blockhash is, which Yield checks when it
  * reads one action, never when it lists them: a listed step can look ready
- * after its blockhash expired.
+ * after its blockhash expired. Once Yield withheld the step's payload, there
+ * is nothing left to check.
  */
-export const needsBlockhashCheck = (action: YieldAction): boolean =>
-  action.status === ActionStatus.WAITING_FOR_NEXT &&
-  action.transactions.some(({ network }) => network === "solana") &&
-  isExternallyExecutedYieldAction(action) &&
-  !action.transactions.some(({ external }) => external?._tag === "Pending");
+export const needsBlockhashCheck = (action: YieldAction): boolean => {
+  if (
+    action.status !== ActionStatus.WAITING_FOR_NEXT ||
+    !action.transactions.some(({ network }) => network === "solana") ||
+    !isExternallyExecutedYieldAction(action) ||
+    action.transactions.some(({ external }) => external?._tag === "Pending")
+  ) {
+    return false;
+  }
+  const next = firstUnfinishedStep(action);
+  return next === undefined || !isPayloadWithheld(next);
+};
 
 /**
  * The action's next step at `now`, as far as signing goes:
@@ -88,8 +96,14 @@ export type NextYieldStep =
 
 const unavailable: NextYieldStep = { _tag: "Unavailable" };
 
-// Steps run in `stepIndex` order; the API does not guarantee array order.
-const byStep = (left: ActionTransaction, right: ActionTransaction) =>
+/**
+ * The order an action's steps run in: by `stepIndex`, those without one last
+ * and by their creation. The API does not guarantee array order.
+ */
+export const compareYieldSteps = (
+  left: ActionTransaction,
+  right: ActionTransaction
+) =>
   (left.stepIndex ?? Number.MAX_SAFE_INTEGER) -
     (right.stepIndex ?? Number.MAX_SAFE_INTEGER) ||
   DateTime.toEpochMillis(left.createdAt) -
@@ -106,6 +120,12 @@ const decodeTronExpiry = Schema.decodeUnknownOption(
   Schema.Union([TronExpiry, Schema.fromJsonString(TronExpiry)])
 );
 
+/** Whether Yield withholds the step's payload, as it found it expired. */
+const isPayloadWithheld = ({
+  expiresAt,
+  unsignedTransaction,
+}: ActionTransaction) => expiresAt !== undefined && unsignedTransaction == null;
+
 /**
  * Whether the step's payload expired by `now`: Yield's `expiresAt` (the
  * deadline its calldata carries) or a TRON payload's own expiry passed.
@@ -116,18 +136,19 @@ const decodeTronExpiry = Schema.decodeUnknownOption(
  * is expired whatever this device's clock says. Unknown is not expired.
  */
 export const isPayloadExpired = (
-  { createdAt, expiresAt, unsignedTransaction }: ActionTransaction,
+  transaction: ActionTransaction,
   previewedAt: DateTime.Utc | null,
   now: DateTime.Utc
 ): boolean => {
+  const { createdAt, expiresAt, unsignedTransaction } = transaction;
   const serverNow =
     previewedAt === null
       ? now
       : DateTime.addDuration(createdAt, DateTime.distance(previewedAt, now));
   return (
+    isPayloadWithheld(transaction) ||
     (expiresAt !== undefined &&
-      (unsignedTransaction == null ||
-        !DateTime.isGreaterThan(expiresAt, serverNow))) ||
+      !DateTime.isGreaterThan(expiresAt, serverNow)) ||
     Option.match(decodeTronExpiry(unsignedTransaction), {
       onNone: () => false,
       onSome: ({ raw_data }) =>
@@ -140,6 +161,11 @@ export const isPayloadExpired = (
 const isUnfinished = ({ status }: ActionTransaction) =>
   status !== TransactionStatus.CONFIRMED &&
   status !== TransactionStatus.SKIPPED;
+
+const firstUnfinishedStep = (
+  action: YieldAction
+): ActionTransaction | undefined =>
+  action.transactions.filter(isUnfinished).toSorted(compareYieldSteps)[0];
 
 /** How long a Solana step's recent blockhash is counted on. */
 const blockhashLifetime = Duration.seconds(60);
@@ -186,7 +212,7 @@ export const nextYieldStep = (
   ) {
     return unavailable;
   }
-  const next = action.transactions.filter(isUnfinished).toSorted(byStep)[0];
+  const next = firstUnfinishedStep(action);
   if (next === undefined) return unavailable;
   if (next.external?._tag === "Pending") {
     return {

@@ -474,6 +474,47 @@ describe("ActivityHistory", () => {
       )
   );
 
+  it.effect.each([true, false])(
+    "keeps the Borrow rows last read when a refresh of them fails (with Yield: %s)",
+    (includeYield) => {
+      let offline = false;
+      const borrow = borrowAction({
+        createdAt: "2026-07-10T09:00:00.000Z",
+        id: "borrow-1",
+      });
+      const args = feed({ includeYield });
+      return Effect.gen(function* () {
+        const history = yield* watch(ActivityHistory.changes(args));
+        const shown = [{ _tag: "borrow", action: { id: "borrow-1" } }];
+        expect(AsyncResult.getOrThrow(history.latest())).toMatchObject([
+          { actions: shown, borrowUnavailable: false, total: 1 },
+        ]);
+
+        offline = true;
+        yield* ActivityHistory.invalidate(args);
+        yield* flush;
+        expect(AsyncResult.getOrThrow(history.latest())).toMatchObject([
+          { actions: shown, borrowUnavailable: true, total: 1 },
+        ]);
+      }).pipe(
+        provideActivity({
+          listActivity: emptyYieldPage,
+          listActions: (request) =>
+            offline
+              ? failingBorrow(request)
+              : Effect.succeed(
+                  borrowPage({
+                    items: [borrow],
+                    limit: 50,
+                    offset: 0,
+                    total: 1,
+                  })
+                ),
+        })
+      );
+    }
+  );
+
   it.effect("tells a Borrow failure on a later page", () =>
     Effect.gen(function* () {
       yield* ActivityHistory.get(feed());

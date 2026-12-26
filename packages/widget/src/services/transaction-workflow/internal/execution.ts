@@ -63,7 +63,7 @@ export const projectTransactionFailure = (
                 detail: getTransactionSignCustomMessage(error),
               };
         case "WalletOutcomeUnknown":
-          return { _tag: "SubmissionExpired" };
+          return { _tag: "WalletOutcomeUnknown" };
         case "WalletUnavailable":
           return { _tag: "WalletUnavailable", detail: reason.detail };
         case "EstimateFailed":

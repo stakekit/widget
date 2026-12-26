@@ -104,6 +104,36 @@ describe("Borrow Review", () => {
     })
   );
 
+  it.effect("says what a repayment above the known debt should take", () =>
+    Effect.gen(function* () {
+      const s = yield* reviewScene({
+        ...borrowReview,
+        summary: {
+          action: "repay",
+          debtBalance: { before: "400", after: "0" },
+          amountUsd: "500",
+          borrowAmount: "500",
+          existingDebtUsd: "400",
+          loanTokenSymbol: "USDC",
+          marketLabel: "cbBTC / USDC",
+          network: "base",
+          projectedDebtUsd: "0",
+          providerName: "Morpho Blue",
+          riskStatus: "unavailable",
+          warnings: ["AmountExceedsPositionBalance"],
+        },
+      });
+      s.expect(Locator.text("500 USDC"))
+        .toExist()
+        .expect(Locator.text("$500.00"))
+        .toExist()
+        .expect(Locator.text("Expected to be repaid"))
+        .toExist()
+        .expect(Locator.text("≈ 400 USDC"))
+        .toExist();
+    })
+  );
+
   it.effect(
     "shows a small withdrawal exactly even when USD and risk are unavailable",
     () =>

@@ -867,7 +867,7 @@ describe("late Cardano wallets", () => {
       inject("begin", "Begin");
       page.complete();
 
-      expect(yield* Fiber.join(restoring)).toMatchObject({ connected: true });
+      yield* Fiber.join(restoring);
       expect(getConnection(wagmiConfig).connector?.id).toBe("begin");
     }).pipe(Effect.scoped)
   );
@@ -883,11 +883,9 @@ describe("late Cardano wallets", () => {
       });
 
       // The page never finishes loading.
-      expect(
-        yield* wagmiOperations
-          .restore(wagmiConfig, lateListing)
-          .pipe(Effect.timeout("2 seconds"))
-      ).toMatchObject({ connected: true });
+      yield* wagmiOperations
+        .restore(wagmiConfig, lateListing)
+        .pipe(Effect.timeout("2 seconds"));
       expect(getConnection(wagmiConfig).connector?.id).toBe("eternl");
     }).pipe(Effect.scoped)
   );

@@ -1,6 +1,6 @@
 import type { Connector, CreateConnectorFn } from "@wagmi/core";
 import { createConnector } from "@wagmi/core";
-import { Array as EArray, Option } from "effect";
+import { Array as EArray, Effect, Option } from "effect";
 import type { Chain } from "viem/chains";
 
 import { addressIdentity } from "../../../../../domain/identity/identifiers.ts";
@@ -128,11 +128,12 @@ export const externalProviderConnector = (
 
           const provider = new ExternalProvider(variant);
 
-          // The account and chain the host reports, how often either changed,
-          // and the chain the widget switched that account to since.
+          // The account and chain the host reports, and the chain the widget
+          // switched that account to since. Another report ends the switches
+          // asked for before it.
           let account = addressIdentity(variant.current.currentAddress);
           let reported = variant.current.currentChain;
-          let reports = 0;
+          let untilReport = new AbortController();
           let switchedTo: number | undefined;
 
           const onHostReported: ExtraProps["onHostReported"] = () => {
@@ -141,8 +142,9 @@ export const externalProviderConnector = (
             if (currentChain === reported && nextAccount === account) return;
             account = nextAccount;
             reported = currentChain;
-            reports += 1;
             switchedTo = undefined;
+            untilReport.abort();
+            untilReport = new AbortController();
           };
 
           const hostChainFor: ExtraProps["hostChainFor"] = (chain) =>
@@ -197,15 +199,21 @@ export const externalProviderConnector = (
 
               if (!chain) throw new Error("Chain not found");
 
-              onHostReported();
-              const reportsBefore = reports;
-              await runWalletEffect(provider.switchChain({ chainId }));
-              onHostReported();
-              // What the host reported meanwhile counts, not the switch.
-              if (reports !== reportsBefore) return chain;
-              // A host that reports no chain leaves the connection's in place.
-              if (reported !== undefined) switchedTo = chainId;
-              onChainChanged(chain.id.toString());
+              const { signal } = untilReport;
+              const adopt = Effect.sync(() => {
+                // A host that reports no chain leaves the connection's in place.
+                if (reported !== undefined) switchedTo = chainId;
+                onChainChanged(chain.id.toString());
+              });
+              try {
+                await runWalletEffect(
+                  provider.switchChain({ chainId }).pipe(Effect.andThen(adopt)),
+                  { signal }
+                );
+              } catch (error) {
+                // What the host reported meanwhile counts, not the switch.
+                if (!signal.aborted) throw error;
+              }
               return chain;
             };
 

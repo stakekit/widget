@@ -1,5 +1,6 @@
 import { DateTime, Duration, Effect, Equal, Option } from "effect";
 
+import { TransactionStatus } from "../../../domain/action/rules.ts";
 import {
   isBlockhashExpired,
   isExternallyExecutedYieldAction,
@@ -12,6 +13,7 @@ import {
   ExternalRequest,
   type UnsuccessfulExternalStatus,
 } from "../../../domain/earn/external-request.ts";
+import type { ExternalRequestId } from "../../../domain/identity/identifiers.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
@@ -21,11 +23,17 @@ import {
   ExternalRequests,
   type ExternalProgress,
 } from "../../external-requests/external-requests.ts";
+import { TrackingService } from "../../tracking/tracking-service.ts";
+import { trackEventDetail } from "../../tracking/types.ts";
 import {
   makeTransactionSignError,
   type TransactionSignFailureReason,
   TransactionWorkflowInvariantError,
 } from "../transaction-workflow-model.ts";
+import {
+  getCurrentWorkflowTrackingYieldId,
+  requireCurrentWorkflow,
+} from "./current.ts";
 import {
   getCurrentTransactionWorkflowTransactionFor,
   getTransactionWorkflowId,
@@ -99,6 +107,28 @@ export const settleExternalRequest = (
 };
 
 /**
+ * Tracks the current transaction as signed and submitted once its host
+ * broadcast it: accepting the request was neither.
+ */
+export const makeTrackHostBroadcast = Effect.gen(function* () {
+  const tracking = yield* TrackingService;
+
+  return Effect.fnUntraced(function* (context: TransactionWorkflowContext) {
+    const current = yield* requireCurrentWorkflow(context);
+    const { id, network } = current.transaction.source.transaction;
+    const detail = {
+      network,
+      txId: id,
+      yieldId: getCurrentWorkflowTrackingYieldId(current),
+    };
+    yield* tracking.trackEvent(trackEventDetail("Transaction signed", detail));
+    yield* tracking.trackEvent(
+      trackEventDetail("Transaction submitted", detail)
+    );
+  });
+});
+
+/**
  * Awaits the host's answer to a registered External Request through the
  * shared reconciliation, reporting its progress meanwhile.
  */
@@ -161,7 +191,7 @@ export const isCurrentStepExpired = (
  * unless its payload expired meanwhile.
  * The step is signed only while Yield still offers it, with the same payload, to
  * the same wallet; a request another session registered for it is awaited
- * instead.
+ * instead, or ends the action if its host already ended it.
  * A read that fails only stops this attempt: retrying reads again.
  */
 export const makeCheckNextStep = Effect.gen(function* () {
@@ -206,6 +236,14 @@ export const makeCheckNextStep = Effect.gen(function* () {
         transactionId: transaction.id,
         workflowId: getTransactionWorkflowId(context.domain),
       });
+    const heldByHost = (id: ExternalRequestId) =>
+      updateCurrentTransactionWorkflowTransaction({
+        context,
+        update: ({ source }) => ({
+          source,
+          state: { _tag: "HostHeld", id, progress: null, registered: true },
+        }),
+      });
     const now = yield* DateTime.now;
     if (!continuation && !later && transaction.external === null) {
       return isCurrentStepExpired(context, now)
@@ -231,6 +269,21 @@ export const makeCheckNextStep = Effect.gen(function* () {
       otherReceiver(action, expectedOwner) !== null
     ) {
       return yield* invalid;
+    }
+
+    const recorded = action.transactions.find(
+      ({ id }) => id === transaction.id
+    );
+    // The action went on without a skipped step, whatever became of its request.
+    if (
+      recorded?.external?._tag === "Ended" &&
+      recorded.status !== TransactionStatus.SKIPPED
+    ) {
+      return {
+        _tag: "Ended",
+        context: heldByHost(recorded.external.id),
+        outcome: recorded.external.outcome,
+      } as const;
     }
 
     // The read took a while: a deadline may have passed since.
@@ -267,20 +320,6 @@ export const makeCheckNextStep = Effect.gen(function* () {
         : ({ _tag: "Sign", context: offered } as const);
     }
 
-    return {
-      _tag: "Await",
-      context: updateCurrentTransactionWorkflowTransaction({
-        context,
-        update: ({ source }) => ({
-          source,
-          state: {
-            _tag: "HostHeld",
-            id: next.externalId,
-            progress: null,
-            registered: true,
-          },
-        }),
-      }),
-    } as const;
+    return { _tag: "Await", context: heldByHost(next.externalId) } as const;
   });
 });

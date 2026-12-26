@@ -218,6 +218,51 @@ describe("Borrow Complete", () => {
       })
   );
 
+  it.effect("never calls a position closed when its market can't be read", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf(withdrawal);
+      s.loaded("positionData", [readBorrowAccount(account)])
+        .loaded("positionMarkets", { items: [], rejected: [market.id] })
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(Locator.text("Estimated position"))
+        .toExist()
+        .expect(button("Back to positions"))
+        .toBeAbsent()
+        .loaded("positionMarkets", borrowMarkets(market))
+        .expect(Locator.text("Updated position"))
+        .toExist();
+    })
+  );
+
+  it.effect("says about what a repayment above the debt took", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf({
+        ...withdrawal,
+        review: {
+          ...withdrawal.review,
+          summary: {
+            action: "repay",
+            debtBalance: { before: "400", after: "0" },
+            amountUsd: "500",
+            borrowAmount: "500",
+            existingDebtUsd: "400",
+            loanTokenSymbol: "USDC",
+            marketLabel: "WETH / USDC",
+            network: "ethereum",
+            projectedDebtUsd: "0",
+            providerName: "Aave V3",
+            riskStatus: "unavailable",
+            warnings: ["AmountExceedsPositionBalance"],
+          },
+        },
+      });
+      s.keepPending("positionData")
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(Locator.testId("borrow-complete-amount"))
+        .toHaveText(/≈ 400 USDC[\s\S]*\$400\.00/);
+    })
+  );
+
   it.effect("settles while another integration can't be read", () =>
     Effect.gen(function* () {
       const s = yield* completeOf(newBorrow);

@@ -492,7 +492,7 @@ describe("Yield Steps page with an External Request", () => {
         });
 
         s.expect(step("Stake")).toHaveText(
-          /In progress[\s\S]*1 of 3 approvals received/
+          /In progress[\s\S]*Approvals received: 1 of 3/
         );
         s.expect(
           HtmlLocator.role("link", { name: /View the request in your wallet/ })
@@ -502,6 +502,31 @@ describe("Yield Steps page with an External Request", () => {
             "The request is saved. You can leave and continue from Activity."
           )
         ).toHaveCount(1);
+      })
+  );
+
+  it.effect(
+    "says under the steps why the action could not go on when no step failed",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* stepsScene({
+          failure: executionFailures.advance(),
+          numbered: true,
+          retryable: true,
+          sent: true,
+          txStates: [
+            {
+              ...row("APPROVAL"),
+              done: true,
+              phases: { broadcast: "done", confirm: "done", sign: "done" },
+            },
+          ],
+        });
+
+        const said = /The next step couldn't be prepared/;
+        s.expect(Locator.testId("steps-failure")).toHaveText(said);
+        s.expect(Locator.testId("announced")).toHaveText(said);
+        s.expect(HtmlLocator.role("button", { name: "Try again" })).toExist();
       })
   );
 

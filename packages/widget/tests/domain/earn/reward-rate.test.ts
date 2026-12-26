@@ -338,6 +338,7 @@ describe("withCampaignRate", () => {
     { mode: "combined", ceiling: null, added: 0.042 },
     { mode: "incentive", ceiling: 0.08, added: 0.042 },
     { mode: "incentive", ceiling: 0.03, added: 0.03 },
+    { mode: "a later mode", ceiling: 0.03, added: 0.042 },
   ])(
     "adds $added to a 5.8% rate under a $mode ceiling of $ceiling",
     ({ mode, ceiling, added }) => {

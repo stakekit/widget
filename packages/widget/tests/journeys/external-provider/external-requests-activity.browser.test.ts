@@ -276,7 +276,7 @@ describe("External Requests in Activity", () => {
     await expect
       .element(app.getByText("Approved, waiting for broadcast"))
       .toBeVisible();
-    await expect.element(app.getByText("2 of 3 approvals")).toBeVisible();
+    await expect.element(app.getByText("Approvals: 2 of 3")).toBeVisible();
     await expect
       .element(app.getByRole("button", { name: "Open request" }))
       .toBeVisible();

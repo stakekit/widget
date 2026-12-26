@@ -30,6 +30,7 @@ import {
   encodeExternalRequest,
   ExternalRequest,
   externalRequestFields,
+  identifiedRequest,
 } from "./external-request.ts";
 
 const PendingActionArgumentField = Schema.Struct({
@@ -120,6 +121,7 @@ export const ActionTransaction = Schema.Struct({
   ...actionTransactionFields,
   ...externalRequestFields,
 }).pipe(
+  Schema.check(identifiedRequest),
   Schema.decodeTo(
     Schema.Struct({
       ...Struct.map(actionTransactionFields, Schema.toType),
@@ -151,6 +153,7 @@ export const ActionTransactionReceipt = Schema.Struct({
   ...receiptFields,
   ...externalRequestFields,
 }).pipe(
+  Schema.check(identifiedRequest),
   Schema.decodeTo(
     Schema.Struct({
       ...Struct.map(receiptFields, Schema.toType),

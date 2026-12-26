@@ -44,6 +44,7 @@ import {
 } from "../model/execution-view.ts";
 import {
   getYieldTransactionStepsView,
+  hasExecutionEnded,
   isYieldTransactionWorkflowFinished,
 } from "../model/execution.ts";
 import { ReviewStatusKey } from "../model/review.ts";
@@ -280,14 +281,15 @@ export const YieldFlowNoDeps = flow.component(
       switch (message._tag) {
         case "ChangedRoute": {
           // A different action replaces the entire pane. Its route must not
-          // advance the outgoing action's Session or animate a second exit.
+          // advance the outgoing action's Session or animate a second exit,
+          // but the Execution ends as on any other way out.
           if (
             $.props.placement === "pane" &&
             flow.pageOf(message.route) !== null &&
             continuedActionOf(message.route) !==
               continuedActionOf($.model.shown)
           ) {
-            return $.model;
+            return $.evolve({ handoff: null });
           }
           // The next Review says its own status, not the one left here.
           const next =
@@ -513,7 +515,7 @@ export const YieldFlowNoDeps = flow.component(
                 : "steps.title"
             ),
             notice:
-              state.phase === "awaiting"
+              state.phase === "awaiting" || hasExecutionEnded(state)
                 ? null
                 : PendingApprovalsNotice(h, {
                     translator,

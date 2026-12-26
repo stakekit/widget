@@ -242,7 +242,7 @@ const makeWorkflowFromService = ({
 }) =>
   makeTransactionWorkflowTestKit(capabilities).pipe(
     // Built in the caller's Scope: the service outlives the workflow, as the
-    // Application Runtime Generation does.
+    // Widget Instance does.
     Effect.flatMap((kit) => Layer.build(kit.layer)),
     Effect.flatMap((services) =>
       TransactionWorkflowService.use(({ make }) => make(key)).pipe(
@@ -1398,6 +1398,59 @@ describe("transaction workflow runtime", () => {
       })
   );
 
+  it.effect.each(["BROADCASTED", "PENDING", "SIGNED"] as const)(
+    "only confirms a batch transaction the first poll reports %s, its payload still there",
+    (status) =>
+      Effect.gen(function* () {
+        const batch = (
+          first: "CONFIRMED" | "WAITING_FOR_SIGNATURE",
+          second: "CONFIRMED" | typeof status | "WAITING_FOR_SIGNATURE"
+        ) => [
+          borrowTransaction("borrow-1", { status: first }),
+          borrowTransaction("borrow-2", { status: second }),
+        ];
+        const polls = [
+          borrowAction({
+            status: "PROCESSING",
+            transactions: batch("CONFIRMED", status),
+          }),
+          borrowAction({
+            status: "SUCCESS",
+            transactions: batch("CONFIRMED", "CONFIRMED"),
+          }),
+        ];
+        const signTransaction = vi.fn(() =>
+          Effect.succeed({
+            broadcasted: false as const,
+            signedTx: signedPayload,
+          })
+        );
+        const { finalState } = yield* runToCompletion(
+          new BorrowTransactionWorkflowInput({
+            action: borrowAction({
+              transactions: batch(
+                "WAITING_FOR_SIGNATURE",
+                "WAITING_FOR_SIGNATURE"
+              ),
+            }),
+            walletScope: borrowWalletScope,
+          }),
+          makeCapabilities({
+            borrow: {
+              getAction: () => Effect.sync(() => polls.shift() ?? null),
+            },
+            initialWalletState: makeConnectedWalletState(borrowWalletScope),
+            wallet: { signTransaction },
+          })
+        );
+
+        expect(signTransaction).toHaveBeenCalledTimes(1);
+        expect(
+          projectTransactionExecution(finalState).transactions[1]
+        ).toMatchObject({ done: true, sent: true });
+      })
+  );
+
   it.effect(
     "stops signing when the first poll reports the borrow action succeeded",
     () =>
@@ -2103,6 +2156,62 @@ describe("a step after the first", () => {
       })
   );
 
+  it.effect(
+    "is signed once when another Execution sends it while this one still reads it",
+    () =>
+      Effect.gen(function* () {
+        const late = yield* Deferred.make<void>();
+        let reads = 0;
+        const signTransaction = vi.fn(() =>
+          Effect.succeed({
+            broadcasted: false as const,
+            signedTx: signedPayload,
+          })
+        );
+        let submissions = 0;
+        const kit = yield* makeTransactionWorkflowTestKit(
+          makeCapabilities({
+            wallet: { signTransaction },
+            yieldOperations: {
+              submitSignedTransaction: () =>
+                Effect.sync(() => {
+                  submissions++;
+                  return {
+                    explorerUrl: null,
+                    hash: transactionHash,
+                    status: "BROADCASTED",
+                  } as never;
+                }),
+            },
+            yieldResources: {
+              // Both reads left Yield before the step was sent.
+              getActivityAction: () =>
+                Effect.suspend(() =>
+                  ++reads === 1 ? Deferred.await(late) : Effect.void
+                ).pipe(Effect.as(Option.some(actionOf([approved, deposit()])))),
+            },
+          })
+        );
+        const services = yield* Layer.build(kit.layer);
+        const start = TransactionWorkflowService.use(({ make }) =>
+          make(continued([approved, deposit()]))
+        ).pipe(Effect.provide(services));
+        const completed = (machine: TransactionWorkflowHandle) =>
+          waitForState(machine, ({ _tag }) => _tag === "Completed").pipe(
+            Effect.flatMap(Fiber.join)
+          );
+        const slow = yield* start;
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        yield* completed(yield* start);
+
+        yield* Deferred.succeed(late, undefined);
+        yield* completed(slow);
+        expect(reads).toBe(2);
+        expect(signTransaction).toHaveBeenCalledOnce();
+        expect(submissions).toBe(1);
+      })
+  );
+
   it.effect("waits for a Retry while the API can't be read", () =>
     Effect.gen(function* () {
       let reads = 0;
@@ -2209,8 +2318,9 @@ describe("two Executions of one action", () => {
       })
     );
     const services = yield* Layer.build(kit.layer);
+    const testScope = yield* Scope.Scope;
     const start = Effect.gen(function* () {
-      const scope = yield* Scope.make();
+      const scope = yield* Scope.fork(testScope);
       const machine = yield* TransactionWorkflowService.use(({ make }) =>
         make(
           borrow
@@ -2491,26 +2601,30 @@ describe("two Executions of one action", () => {
     );
   });
 
-  it.effect("leave nothing to join once the API holds the hash", () =>
+  it.effect("give their answer to a later one once the API holds it", () =>
     Effect.gen(function* () {
       const wallet = yield* sharedWallet();
       const first = yield* wallet.start;
       yield* wallet.answer(Effect.succeed(hashAnswer));
       yield* first.reach("Completed");
-      yield* wallet.start;
-      expect(wallet.executions).toHaveLength(2);
+      yield* first.leave;
+      const later = yield* wallet.start;
+      yield* later.reach("Completed");
+      expect(wallet.executions).toHaveLength(1);
+      expect(wallet.submitted).toEqual(["flow"]);
     })
   );
 
-  it.effect("leave nothing to join once the background registered it", () =>
+  it.effect("give a later one the hash the background registered", () =>
     Effect.gen(function* () {
       const wallet = yield* sharedWallet();
       yield* (yield* wallet.start).leave;
       yield* wallet.answer(Effect.succeed(hashAnswer));
       yield* settle;
       expect(wallet.submitted).toEqual(["background"]);
-      yield* wallet.start;
-      expect(wallet.executions).toHaveLength(2);
+      yield* (yield* wallet.start).reach("Completed");
+      expect(wallet.executions).toHaveLength(1);
+      expect(wallet.submitted).toEqual(["background"]);
     })
   );
 
@@ -2569,6 +2683,47 @@ describe("two Executions of one action", () => {
       expect(transactions[0]?.external?.registered).toBe(true);
       expect(wallet.executions).toHaveLength(1);
     })
+  );
+
+  it.effect(
+    "register a request left behind that the background gave up on, never asking the wallet again",
+    () =>
+      Effect.gen(function* () {
+        let reports = 0;
+        let offline = true;
+        const pending = { _tag: "Pending", id: "host-request" };
+        const wallet = yield* sharedWallet({
+          getTransactionStatus: () => recordedAs("CREATED"),
+          reportExternalTransaction: () =>
+            Effect.suspend(() => {
+              reports += 1;
+              return offline
+                ? Effect.fail(
+                    new ApiRequestError({
+                      cause: null,
+                      failure: { _tag: "Unreachable" },
+                      operation: "report-external",
+                    })
+                  )
+                : recordedAs("CREATED", { external: pending });
+            }),
+        });
+        yield* (yield* wallet.start).leave;
+        yield* wallet.answer(
+          Effect.succeed({ externalId: "host-request" } as never)
+        );
+        yield* settle;
+        yield* TestClock.adjust("1 minute");
+        expect(reports).toBe(5);
+
+        offline = false;
+        const { transactions } = yield* (yield* wallet.start).reach(
+          "AwaitingExternal"
+        );
+        expect(transactions[0]?.external?.registered).toBe(true);
+        expect(reports).toBe(6);
+        expect(wallet.executions).toHaveLength(1);
+      })
   );
 
   it.effect("end with a request left behind that its host ended", () =>
@@ -3739,7 +3894,7 @@ describe("a transaction the wallet may have sent without answering", () => {
 
       const unknown = {
         // Its payload expired meanwhile, but not before it was sent.
-        failure: { _tag: "SubmissionExpired" },
+        failure: { _tag: "WalletOutcomeUnknown" },
         leaveGuarded: false,
         retryable: false,
         // Back must not reach a Review that would send another.

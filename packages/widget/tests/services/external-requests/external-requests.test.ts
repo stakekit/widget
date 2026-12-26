@@ -51,6 +51,7 @@ type HostStatus = NonNullable<SKWallet["getTransactionStatus"]>;
 
 const pending: HostStatus = async () => ({ status: "pending" });
 
+const heldId = TransactionId.make("tx-held");
 const hash = TransactionHash.make(`0x${"11".repeat(32)}`);
 const broadcastReceipt: ActionTransactionReceipt = {
   error: null,
@@ -65,10 +66,8 @@ const awaitHeld = Effect.gen(function* () {
   const requests = yield* ExternalRequests;
   const progress = yield* Queue.unbounded<ExternalProgress>();
   const outcome = yield* requests
-    .awaitOutcome(
-      TransactionId.make("tx-held"),
-      ExternalRequestId.make("held"),
-      (value) => Queue.offer(progress, value).pipe(Effect.asVoid)
+    .awaitOutcome(heldId, ExternalRequestId.make("held"), (value) =>
+      Queue.offer(progress, value).pipe(Effect.asVoid)
     )
     .pipe(Effect.forkScoped);
   return { outcome, progress } as const;
@@ -76,7 +75,7 @@ const awaitHeld = Effect.gen(function* () {
 
 describe("ExternalRequests", () => {
   it.effect(
-    "keeps the host's last progress while Yield or the host can't be read, until the host denies the request",
+    "keeps the host's last progress while Yield or the host doesn't answer, until the host denies the request",
     () =>
       Effect.gen(function* () {
         const progress = {
@@ -89,7 +88,7 @@ describe("ExternalRequests", () => {
             status: "approved",
             approvals: { received: 2, required: 2 },
           })
-          .mockRejectedValueOnce(new Error("host offline"))
+          .mockReturnValueOnce(Promise.withResolvers<never>().promise)
           .mockResolvedValue({ status: "not_found" });
         let actions: ReadonlyArray<YieldAction> | null = [heldAction("held")];
         const { layer } = yield* externalRequestsKit({
@@ -98,25 +97,128 @@ describe("ExternalRequests", () => {
         });
         yield* Effect.gen(function* () {
           const first = yield* firstRead;
-          expect(first.progress.get("tx-held")).toEqual(progress);
+          expect(first.progress.get(heldId)).toEqual(progress);
 
-          // The host fails, then its request waits out the backoff.
-          const failed = yield* readIn("30 seconds");
+          // The host takes too long, then its request waits out the backoff.
+          yield* readIn("30 seconds");
           expect(host).toHaveBeenCalledTimes(2);
-          expect(failed.progress.get("tx-held")).toEqual(progress);
-          const waiting = yield* readIn("30 seconds");
-          expect(waiting.progress.get("tx-held")).toEqual(progress);
+          const failed = yield* readIn("10 seconds");
+          expect(failed.progress.get(heldId)).toEqual(progress);
 
           actions = null;
-          const offline = yield* readIn("30 seconds");
+          const offline = yield* readIn("20 seconds");
           expect(offline.actions.map(({ id }) => id)).toEqual(["action-held"]);
-          expect(offline.progress.get("tx-held")).toEqual(progress);
+          expect(offline.progress.get(heldId)).toEqual(progress);
 
           actions = [heldAction("held")];
           const denied = yield* readIn("60 seconds");
           expect(host).toHaveBeenCalledTimes(3);
           expect(denied.progress.size).toBe(0);
         }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "takes the host's progress back once it refuses the lookup, and asks again later",
+    () =>
+      Effect.gen(function* () {
+        const shared = {
+          approvals: { received: 1, required: 2 },
+          url: "https://wallet.test/requests/held",
+        };
+        const host = vi
+          .fn<HostStatus>()
+          .mockResolvedValueOnce({ status: "pending", ...shared })
+          .mockRejectedValueOnce(new Error("Access denied"))
+          .mockResolvedValue({ status: "pending", ...shared });
+        const { layer } = yield* externalRequestsKit({
+          actions: () => [heldAction("held")],
+          getTransactionStatus: host,
+        });
+        yield* Effect.gen(function* () {
+          const first = yield* firstRead;
+          expect(first.progress.get(heldId)).toMatchObject(shared);
+
+          const refused = yield* readIn("30 seconds");
+          expect(refused.actions.map(({ id }) => id)).toEqual(["action-held"]);
+          expect(refused.progress.size).toBe(0);
+
+          yield* readIn("30 seconds");
+          expect(host).toHaveBeenCalledTimes(2);
+          const allowed = yield* readIn("30 seconds");
+          expect(allowed.progress.get(heldId)).toMatchObject(shared);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect("tries again to record a hash Yield never answered for", () =>
+    Effect.gen(function* () {
+      let actions = [heldAction("held")];
+      const submitted = vi
+        .fn(() =>
+          Effect.sync(() => {
+            actions = [];
+            return broadcastReceipt;
+          })
+        )
+        .mockReturnValueOnce(Effect.never as never);
+      const { layer } = yield* externalRequestsKit({
+        actions: () => actions,
+        getTransactionStatus: async () => ({
+          status: "broadcast",
+          txHash: hash,
+        }),
+        yieldOperations: { submitTransactionHashInBackground: submitted },
+      });
+      yield* Effect.gen(function* () {
+        yield* firstRead;
+        for (let read = 0; read < 3; read++) yield* readIn("30 seconds");
+        expect(submitted).toHaveBeenCalledTimes(2);
+        expect((yield* currentSnapshot)?.actions).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    })
+  );
+
+  it.effect(
+    "settles a wait for a request it last listed while the list can't be read, asking its host meanwhile",
+    () =>
+      Effect.gen(function* () {
+        let actions: ReadonlyArray<YieldAction> | null = [heldAction("held")];
+        let receipt: ActionTransactionReceipt = {
+          ...broadcastReceipt,
+          external: ExternalRequest.cases.Pending.make({ id: "held" }),
+          hash: null,
+          status: "WAITING_FOR_SIGNATURE",
+        };
+        const host = vi.fn(pending);
+        const { layer } = yield* externalRequestsKit({
+          actions: () => actions,
+          getTransactionStatus: host,
+          yieldOperations: {
+            getTransactionStatus: () => Effect.sync(() => receipt),
+          },
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          const { outcome } = yield* awaitHeld;
+          yield* flush;
+          actions = null;
+          const asked = host.mock.calls.length;
+          yield* advance("3 seconds");
+          expect(host.mock.calls.length).toBeGreaterThan(asked);
+          expect(outcome.pollUnsafe()).toBeUndefined();
+
+          receipt = {
+            ...receipt,
+            external: ExternalRequest.cases.Ended.make({
+              id: "held",
+              outcome: "REJECTED",
+            }),
+            status: "FAILED",
+          };
+          yield* advance("6 seconds");
+          expect(yield* Fiber.join(outcome)).toEqual(receipt);
+        }).pipe(Effect.scoped, Effect.provide(layer));
       })
   );
 
@@ -468,7 +570,7 @@ describe("ExternalRequests", () => {
           host.mockResolvedValue({ status: "approved" });
           const { progress } = yield* readIn("30 seconds");
           expect(host).toHaveBeenCalledTimes(2);
-          expect(progress.get("tx-held")).toEqual({ approved: true });
+          expect(progress.get(heldId)).toEqual({ approved: true });
         }).pipe(Effect.provide(layer));
       })
   );
@@ -551,7 +653,7 @@ describe("ExternalRequests", () => {
             const { progress } = yield* readAfter(
               replaceProvider(async () => ({ status: "approved" }))
             );
-            expect(progress.get("tx-held")).toEqual({ approved: true });
+            expect(progress.get(heldId)).toEqual({ approved: true });
           }
           expect(yield* events).toHaveLength(1);
         }).pipe(Effect.provide(layer));
@@ -616,9 +718,10 @@ describe("ExternalRequests", () => {
 
           approved = true;
           const { progress } = yield* readIn("30 seconds");
-          expect(progress.get("tx-held")).toEqual({ approved: true });
+          expect(progress.get(heldId)).toEqual({ approved: true });
+          // A read Yield never answers is given up, and made again.
           yield* readIn("30 seconds");
-          expect(readReceipt).toHaveBeenCalledTimes(1);
+          expect(readReceipt.mock.calls.length).toBeGreaterThan(1);
         }).pipe(Effect.provide(layer));
       })
   );
@@ -643,7 +746,7 @@ describe("ExternalRequests", () => {
         yield* readIn("30 seconds");
         // Counted as a failed read, it is followed by a backoff.
         const { progress } = yield* readIn("60 seconds");
-        expect(progress.get("tx-held")).toEqual({ approved: true });
+        expect(progress.get(heldId)).toEqual({ approved: true });
       }).pipe(Effect.provide(layer));
     })
   );
@@ -820,7 +923,7 @@ describe("ExternalRequests", () => {
             approved = true;
             yield* advance("30 seconds");
             const { progress } = yield* firstReadOf(owner);
-            expect(progress.get("tx-held")).toEqual({ approved: true });
+            expect(progress.get(heldId)).toEqual({ approved: true });
             expect(yield* ready).toBe(0);
             expect(mostInFlight).toBe(1);
           }).pipe(Effect.provide(layer));

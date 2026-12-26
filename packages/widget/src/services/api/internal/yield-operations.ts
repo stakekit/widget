@@ -15,7 +15,7 @@ import { hasErrorCopy } from "../../errors/error-copy.ts";
 import type { RichErrorService } from "../../errors/rich-error-service.ts";
 import type { GeoBlockService } from "../../geoblocking.ts";
 import type { WidgetTranslation } from "../../translation/widget-translation.ts";
-import type { ActionPreviewRequest } from "../operations.ts";
+import { type ActionPreviewRequest, isActionRefused } from "../operations.ts";
 import {
   actionRefusedRichError,
   ApiFailure,
@@ -50,14 +50,8 @@ export const makeYieldOperations = (
    */
   const nameRefusal = (blockedBefore: boolean) =>
     Effect.fnUntraced(function* (error: ApiRequestError | ResponseDecodeError) {
-      if (
-        error._tag !== "ApiRequestError" ||
-        error.failure._tag !== "ErrorStatus" ||
-        error.failure.status !== 403
-      ) {
-        return yield* error;
-      }
-      const { body } = error.failure;
+      if (!isActionRefused(error)) return yield* error;
+      const { body, status } = error.failure;
       if (body === null && !blockedBefore && (yield* isRegionBlocked)) {
         return yield* error;
       }
@@ -72,7 +66,7 @@ export const makeYieldOperations = (
         cause: error.cause,
         failure: ApiFailure.cases.ErrorStatus.make({
           body: actionRefusedRichError,
-          status: error.failure.status,
+          status,
         }),
         operation: error.operation,
       });
@@ -82,6 +76,13 @@ export const makeYieldOperations = (
     request: ActionPreviewRequest
   ) {
     const blockedBefore = yield* isRegionBlocked;
+    const present = <E extends ApiRequestError | ResponseDecodeError>(
+      created: Effect.Effect<YieldAction, E>
+    ) =>
+      created.pipe(
+        Effect.catch(nameRefusal(blockedBefore)),
+        presentRequestError
+      );
     switch (request.intent) {
       case "enter": {
         const payload = yield* encodeApiRequest(
@@ -92,8 +93,7 @@ export const makeYieldOperations = (
           .ActionsControllerEnterYield({ payload })
           .pipe(
             decodeApiResponse("action-enter-preview", YieldAction),
-            Effect.catch(nameRefusal(blockedBefore)),
-            presentRequestError
+            present
           );
       }
       case "exit": {
@@ -103,11 +103,7 @@ export const makeYieldOperations = (
         )(request.command);
         return yield* yieldApi.write
           .ActionsControllerExitYield({ payload })
-          .pipe(
-            decodeApiResponse("action-exit-preview", YieldAction),
-            Effect.catch(nameRefusal(blockedBefore)),
-            presentRequestError
-          );
+          .pipe(decodeApiResponse("action-exit-preview", YieldAction), present);
       }
       case "manage": {
         const payload = yield* encodeApiRequest(
@@ -118,8 +114,7 @@ export const makeYieldOperations = (
           .ActionsControllerManageYield({ payload })
           .pipe(
             decodeApiResponse("action-manage-preview", YieldAction),
-            Effect.catch(nameRefusal(blockedBefore)),
-            presentRequestError
+            present
           );
       }
     }

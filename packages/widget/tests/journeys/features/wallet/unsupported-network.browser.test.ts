@@ -8,6 +8,7 @@ import { avalanche, mainnet, polygon } from "viem/chains";
 import { onTestFinished } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { skSelector } from "../../../../src/ui/sk-attributes.ts";
 import { yieldApiRoute } from "../../../mocks/api-routes.ts";
 import { setup } from "../../external-provider/setup.ts";
 import type { WidgetConfigChanges } from "../../support/contract.ts";
@@ -408,7 +409,9 @@ describe.for(layouts)("Unsupported network in the %s Layout", ([, layout]) => {
     await expect
       .poll(() => focusedElement()?.contains(action.element()))
       .toBe(true);
-    expect(focusedElement()?.closest("[data-sk-frame]")).not.toBeNull();
+    expect(
+      focusedElement()?.closest(skSelector("data-sk-frame"))
+    ).not.toBeNull();
   });
 
   it("offers the switch when the wallet already connected is chosen again", async ({

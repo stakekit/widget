@@ -30,7 +30,10 @@ import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
 } from "../../../fixtures/index.ts";
-import { confidentialExecutionFixture } from "../../../support/transaction-workflow.ts";
+import {
+  confidentialExecutionFixture,
+  executionFailures,
+} from "../../../support/transaction-workflow.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"
@@ -247,6 +250,25 @@ describe("Yield Steps view", () => {
         (execution) => view(execution).resumable
       )
     ).toEqual([false, false, true]);
+  });
+
+  it("is not resumable once its next step expired", () => {
+    const execution = {
+      ...confidentialExecutionFixture(makeInput([]), {
+        prepared: preparedAction([
+          yieldApiTransactionFixture({
+            id: "approve",
+            status: "CONFIRMED",
+            stepIndex: 0,
+          }),
+          { ...deposit, stepIndex: 1 },
+        ]),
+      }),
+      failure: executionFailures.sign({ _tag: "NextStepExpired" }),
+    };
+
+    expect(view({ ...execution, retryable: true }).resumable).toBe(true);
+    expect(view({ ...execution, retryable: false }).resumable).toBe(false);
   });
 
   it("links a transaction once it is broadcast, and no longer offers to cancel", () => {

@@ -6,21 +6,28 @@ export type ConnectorWithFilteredChains = {
   $filteredChains: Stream.Stream<Chain[]>;
 };
 
-export const isConnectorWithFilteredChains = (
+const isConnectorWithFilteredChains = (
   connector: Connector
 ): connector is Connector & ConnectorWithFilteredChains =>
   "$filteredChains" in connector && Stream.isStream(connector.$filteredChains);
 
-/** The chains `connector` can use now: its own choice, or the EVM ones. */
+/** The chains `connector` can use: its own choice, or the EVM ones. */
+export const connectorChainsStream = (
+  connector: Connector | undefined,
+  evmChains: ReadonlyArray<Chain>
+): Stream.Stream<ReadonlyArray<Chain>> =>
+  connector !== undefined && isConnectorWithFilteredChains(connector)
+    ? connector.$filteredChains
+    : Stream.succeed(evmChains);
+
+/** The chains `connector` can use now. */
 export const connectorChains = (
   connector: Connector,
   evmChains: ReadonlyArray<Chain>
 ): Effect.Effect<ReadonlyArray<Chain>> =>
-  isConnectorWithFilteredChains(connector)
-    ? Stream.runHead(connector.$filteredChains).pipe(
-        Effect.map(Option.getOrElse(() => []))
-      )
-    : Effect.succeed(evmChains);
+  Stream.runHead(connectorChainsStream(connector, evmChains)).pipe(
+    Effect.map(Option.getOrElse(() => []))
+  );
 
 /** The External Provider's connector, which switches the host's wallet. */
 export type ConnectorWithHostChain = {

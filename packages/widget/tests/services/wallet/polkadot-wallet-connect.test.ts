@@ -690,8 +690,7 @@ describe("Substrate extension wallets", () => {
       injectedWeb3.talisman = fakeExtension({ accounts: [] }).injected;
 
       expect(yield* rejection(connector.connect())).toMatchObject({
-        _tag: "WalletIntegrationError",
-        operation: "substrate-connect",
+        _tag: "NoSharedAccountError",
       });
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
@@ -753,6 +752,21 @@ describe("Substrate extension wallets", () => {
         },
       };
       yield* rejection(reloaded.connect({ isReconnecting: true }));
+      expect(yield* Effect.promise(() => reloaded.isAuthorized())).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("does not ask again after a page load shared no account", () =>
+    Effect.gen(function* () {
+      const { connector, connectorOf, injectedWeb3 } = yield* talisman();
+      injectedWeb3.talisman = fakeExtension().injected;
+      yield* Effect.promise(() => connector.connect());
+
+      // The user hid every account while the page was closed.
+      const reloaded = connectorOf("talisman");
+      injectedWeb3.talisman = fakeExtension({ accounts: [] }).injected;
+      yield* rejection(reloaded.connect({ isReconnecting: true }));
+
       expect(yield* Effect.promise(() => reloaded.isAuthorized())).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );

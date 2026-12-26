@@ -543,6 +543,23 @@ describe("A flow's page while it leaves", () => {
   );
 });
 
+describe("A request the host holds", () => {
+  it.effect(
+    "stops being run once another page replaces the flow, still drawn",
+    () =>
+      yieldFlow(earn.review, { exiting: true })("held by the host", (world) =>
+        Effect.gen(function* () {
+          assert.strictEqual(yield* world.ended, 0);
+          yield* Router.push(YieldFlowRoute, YieldFlowRoute.Activity()).effect;
+          yield* TestHost.settle;
+
+          yield* world.play.expect(dialog).toBeAbsent();
+          assert.strictEqual(yield* world.ended, 1);
+        })
+      )
+  );
+});
+
 describe("View position", () => {
   it.effect("ends an Earn flow first, so Back skips it", () =>
     yieldFlow(earn.review)("complete", (world) =>

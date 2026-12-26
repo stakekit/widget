@@ -17,6 +17,7 @@ import {
 import { requireCurrentWorkflow } from "./current.ts";
 import { isCurrentStepExpired } from "./external-request.ts";
 import {
+  borrowActionOutcome,
   describeBorrowActionMismatch,
   updateCurrentTransactionWorkflowTransaction,
 } from "./model.ts";
@@ -161,22 +162,13 @@ export const makeReconcileSubmission = Effect.gen(function* () {
       ) {
         return null;
       }
-      const recorded = {
+      return {
         external: null,
         hash: null,
         link: null,
         reason: null,
+        status: borrowActionOutcome(read.status) ?? transaction.status,
       };
-      // A stale action resumes once its transaction is submitted.
-      switch (read.status) {
-        case "SUCCESS":
-          return { ...recorded, status: "CONFIRMED" } as const;
-        case "FAILED":
-        case "CANCELED":
-          return { ...recorded, status: "FAILED" } as const;
-        default:
-          return { ...recorded, status: transaction.status };
-      }
     });
     const read: Effect.Effect<
       RecordedTransaction | null,

@@ -88,8 +88,9 @@ type WalletRequest = {
   /** Nothing is left to deliver: an API acknowledged it or can't take it. */
   settled: boolean;
   /**
-   * Whether everyone left it answered. The background may have delivered it,
-   * so the API's record is read before it is sent again.
+   * Whether the API may hold the answer without `delivery` telling: everyone
+   * left it answered, so the background may have delivered it, or its record
+   * settled it. That record is read before the answer is sent again.
    */
   unattended: boolean;
 };
@@ -97,6 +98,8 @@ type WalletRequest = {
 /** An answer, and whether to read the API's record before sending it. */
 export type JoinedAnswer = Readonly<{
   readonly answer: WalletAnswer;
+  /** Nothing is left to deliver of it. */
+  readonly settled: boolean;
   readonly unattended: boolean;
 }>;
 
@@ -122,14 +125,16 @@ type Send = (
  * decline ends it for all of them. They share its answer too, which is sent to
  * its API or node once, for everyone.
  *
- * Requests run under the Application Runtime Generation, not the workflow: a
- * wallet can keep signing after the user leaves the Transaction Flow. An
- * answer that finds every Execution gone is registered, if it is a hash or an
- * External Request, and dropped if the wallet only signed. Until the API holds
- * a hash or an External Request, only this answer says that asking again would
- * send a second one, so it is kept until then, and no longer. A request the
- * wallet may have sent without an answer is kept for good: whoever joins it is
- * told the same.
+ * Requests run under the Widget Instance, not the workflow: a wallet can keep
+ * signing after the user leaves the Transaction Flow. An answer that finds
+ * every Execution gone is registered, if it is a hash or an External Request,
+ * and dropped if the wallet only signed.
+ *
+ * An API records one submission per transaction, so an answer it took is kept
+ * for good: an Execution that read the transaction before then would ask the
+ * wallet to send it again, and is given that answer instead. So is a request
+ * the wallet may have sent without an answer: whoever joins it is told the
+ * same. A Direct Transaction's answer is the Ledger's to keep.
  */
 export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
   heldHashes: HeldHashRegistration
@@ -161,7 +166,13 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     scoped?.delete(requester.source.transaction.id);
     if (scoped?.size === 0) requests.delete(scope);
   };
+  /** Nothing is left to deliver; whoever still asks is given its answer. */
   const settle = (request: WalletRequest) => {
+    request.settled = true;
+    if (request.requester.source._tag === "Direct") close(request);
+  };
+  /** The transaction is still to be sent: the next one to ask opens another. */
+  const forget = (request: WalletRequest) => {
     request.settled = true;
     close(request);
   };
@@ -199,7 +210,8 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
       request.holders.delete(holder);
       if (request.holders.size > 0) return Effect.void;
       const fiber = request.delivery?.fiber;
-      request.delivery = null;
+      // What a settled one was told still answers whoever joins it.
+      if (!request.settled) request.delivery = null;
       return (fiber ? Fiber.interrupt(fiber) : Effect.void).pipe(
         Effect.andThen(leaveUnattended(request))
       );
@@ -226,7 +238,11 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
       Effect.tapError(() => release(execution)),
       Effect.andThen(Ref.set(execution, request.execution)),
       Effect.andThen(Deferred.await(request.outcome)),
-      Effect.map((answer) => ({ answer, unattended: request.unattended }))
+      Effect.map((answer) => ({
+        answer,
+        settled: request.settled,
+        unattended: request.unattended,
+      }))
     );
   };
 
@@ -256,7 +272,7 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     if (!answer) return null;
     // What it held was for an earlier transaction.
     holding.delete(requester.execution);
-    return Effect.succeed({ answer, unattended: false });
+    return Effect.succeed({ answer, settled: false, unattended: false });
   };
 
   const open = (
@@ -281,13 +297,13 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
         // Everyone may leave while it is prepared: then nobody asked.
         Effect.flatMap((send) => {
           if (request.holders.size > 0) return send(execution);
-          settle(request);
+          forget(request);
           return Effect.interrupt;
         }),
         Effect.onExit((exit) =>
           Effect.suspend(() => {
             if (Exit.isSuccess(exit)) request.answer = exit.value;
-            else if (!mayHaveSent(exit)) settle(request);
+            else if (!mayHaveSent(exit)) forget(request);
             return leaveUnattended(request);
           }).pipe(Effect.andThen(Deferred.done(request.outcome, exit)))
         )
@@ -295,6 +311,7 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     );
     return Effect.map(Deferred.await(request.outcome), (answer) => ({
       answer,
+      settled: false,
       unattended: false,
     }));
   };
@@ -313,7 +330,10 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     delivery.fiber = run(
       send.pipe(
         Effect.onExit((exit) => {
-          if (Exit.isSuccess(exit)) settle(request);
+          if (Exit.isSuccess(exit)) {
+            request.unattended = false;
+            settle(request);
+          }
           return Deferred.done(delivery.result, exit);
         })
       )
@@ -368,11 +388,20 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     /** Who opened what `holder` holds, whose payload the wallet was shown. */
     openedBy: (holder: Holder): WalletRequester | undefined =>
       holding.get(holder)?.requester,
-    /** What `holder` holds is over, so nobody joins or registers it. */
+    /** The API's record says that what `holder` holds is over. */
     settle: (holder: Holder): Effect.Effect<void> =>
       Effect.sync(() => {
         const request = holding.get(holder);
-        if (request) settle(request);
+        if (!request) return;
+        request.delivery = null;
+        request.unattended = true;
+        settle(request);
+      }),
+    /** What `holder` holds can't be sent: the wallet may be asked again. */
+    forget: (holder: Holder): Effect.Effect<void> =>
+      Effect.sync(() => {
+        const request = holding.get(holder);
+        if (request) forget(request);
       }),
   } as const;
 });

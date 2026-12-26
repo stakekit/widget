@@ -248,9 +248,18 @@ export const defineTransactionFlow = <
     host: Host
   ) => {
     const place = places.get(route._tag);
+    // The last page still draws its exit, but its Execution ends here: it must
+    // not ask the wallet for another step once the user left.
     if (place === undefined) {
       return {
-        model: { ...model, route, ending: null, slowStep: null, leaving: null },
+        model: {
+          ...model,
+          route,
+          handoff: null,
+          ending: null,
+          slowStep: null,
+          leaving: null,
+        },
         commands: [],
       };
     }

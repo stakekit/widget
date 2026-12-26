@@ -46,8 +46,8 @@ export type BorrowSettledPosition = {
  * position, which for a pooled market is the whole account, so a collateral
  * reserve settles even though its supply shows under the debt it backs.
  * Repayment is the exception: Review projects the repaid reserve's own debt.
- * A market the API no longer has leaves no position and no figures; an
- * integration that wasn't read settles nothing.
+ * A market the API no longer has leaves no position and no figures; one that
+ * couldn't be read, or whose integration wasn't, settles nothing.
  */
 export const settleBorrowPosition = ({
   action,
@@ -63,6 +63,13 @@ export const settleBorrowPosition = ({
   readonly positionMarketId: MarketId;
   readonly positions: BorrowPositions;
 }): BorrowSettledPosition | null => {
+  if (
+    positions.unknownMarketIds.has(marketId) ||
+    positions.unknownMarketIds.has(positionMarketId)
+  ) {
+    return null;
+  }
+
   const market = markets.find((candidate) => candidate.id === marketId);
   if (!market) {
     return {
@@ -173,6 +180,25 @@ const getHeadlineUsd = (summary: Summary): string | null => {
     case "enableCollateral":
       return null;
   }
+};
+
+/**
+ * What a repayment that sends more than the known debt is expected to take:
+ * that debt, as last read. Null when all of what it sends is.
+ */
+export const getExpectedRepayment = (summary: Summary) => {
+  if (summary.action !== "repay") return null;
+  const sent = exactDecimal(summary.borrowAmount);
+  const debt = exactDecimal(summary.debtBalance.before);
+  return sent.isGreaterThan(debt)
+    ? {
+        amount: summary.debtBalance.before,
+        symbol: summary.loanTokenSymbol,
+        usd: positiveUsd(
+          exactDecimal(summary.amountUsd).multipliedBy(debt).dividedBy(sent)
+        ),
+      }
+    : null;
 };
 
 /**

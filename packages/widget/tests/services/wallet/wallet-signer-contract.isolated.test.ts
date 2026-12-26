@@ -231,6 +231,8 @@ type ContractRow = Readonly<{
   declines: Readonly<Record<string, unknown>>;
   /** How it ends a connect the user declined or dismissed. */
   connectDeclines?: Readonly<Record<string, unknown>>;
+  /** It sends by itself, so another error can follow a send. */
+  mayHaveSent?: true;
   /** Its failures worded much like a decline. */
   failures?: Readonly<Record<string, unknown>>;
   /** Why the wallet reports no account change. */
@@ -273,6 +275,7 @@ const ledgerRefusal = Object.assign(
 const rows: Readonly<Record<string, ContractRow>> = {
   "an EVM extension": {
     wallet: wallets.evmExtension,
+    mayHaveSent: true,
     declines: {
       "EIP-1193": { code: 4001, message: "User denied transaction signature." },
       ...wordedDeclines,
@@ -284,6 +287,7 @@ const rows: Readonly<Record<string, ContractRow>> = {
   },
   "EVM WalletConnect": {
     wallet: wallets.evmWalletConnect,
+    mayHaveSent: true,
     declines: walletConnectDeclines,
     connectDeclines: {
       ...walletConnectDeclines,
@@ -595,7 +599,9 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
       wallet.decline(new Error("The network rejected the fee"));
 
       expect((yield* Effect.flip(wallet.sign()))._tag).toMatch(
-        /^Wallet(Broadcast|Signing)Error$/
+        row.mayHaveSent
+          ? /^WalletOutcomeUnknownError$/
+          : /^Wallet(Broadcast|Signing)Error$/
       );
     }).pipe(Effect.scoped)
   );

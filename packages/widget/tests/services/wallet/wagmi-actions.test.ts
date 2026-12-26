@@ -35,7 +35,6 @@ const makeOperations = (): WagmiOperationsService => ({
   disconnect: vi.fn(() => Effect.void),
   restore: vi.fn(() =>
     Effect.succeed({
-      connected: false,
       settled: Effect.succeed(false),
       offered: [],
     })

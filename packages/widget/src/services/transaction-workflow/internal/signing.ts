@@ -299,32 +299,36 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
   /**
    * `context` once the wallet answered for its current transaction. A payload
    * only signed after its step expired is not worth sending, but one the
-   * wallet broadcast, or a host accepted, is always kept.
+   * wallet broadcast, a host accepted or an API took is always kept.
    */
   const signedBy = Effect.fnUntraced(function* (
     context: TransactionWorkflowContext,
-    { answer, unattended }: JoinedAnswer,
+    { answer, settled, unattended }: JoinedAnswer,
     { current, fail, requester }: Described
   ) {
     const { source } = current.transaction;
     const opened = asOpened(context, requester.execution);
     const now = yield* DateTime.now;
     if (
+      !settled &&
       !("externalId" in answer) &&
       !answer.broadcasted &&
       isCurrentStepExpired(opened, now)
     ) {
-      yield* requests.settle(requester.execution);
+      yield* requests.forget(requester.execution);
       return yield* fail({ _tag: "NextStepExpired" });
     }
-    const { id, network } = source.transaction;
-    yield* tracking.trackEvent(
-      trackEventDetail("Transaction signed", {
-        network,
-        txId: id,
-        yieldId: getCurrentWorkflowTrackingYieldId(current),
-      })
-    );
+    // A host that only accepted the request has not signed it yet.
+    if (!("externalId" in answer)) {
+      const { id, network } = source.transaction;
+      yield* tracking.trackEvent(
+        trackEventDetail("Transaction signed", {
+          network,
+          txId: id,
+          yieldId: getCurrentWorkflowTrackingYieldId(current),
+        })
+      );
+    }
     return { signed: withSignedTransaction(opened, answer), unattended };
   });
 

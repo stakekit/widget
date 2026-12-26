@@ -7,6 +7,7 @@ import {
   type Config,
   createConfig,
   type CreateConnectorFn,
+  createStorage,
   http,
 } from "@wagmi/core";
 import { getConnection } from "@wagmi/core/actions";
@@ -166,6 +167,32 @@ describe("Restoring a wallet", () => {
         status: "connected",
       });
       expect(silent.requests).not.toContain("eth_requestAccounts");
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("waits five seconds for a silent store and wallet together", () =>
+    Effect.gen(function* () {
+      const silent = makeFakeExtension({ accounts: [firstAddress] });
+      silent.silence("eth_accounts");
+      const entries = new Map<string, string>();
+      const storage = createStorage({
+        storage: {
+          getItem: (key) =>
+            key === "wagmi.store"
+              ? Promise.withResolvers<string | null>().promise
+              : (entries.get(key) ?? null),
+          removeItem: (key) => void entries.delete(key),
+          setItem: (key, value) => void entries.set(key, value),
+        },
+      });
+      const starting = yield* initialize(
+        load({ silent }, { entries, storage })
+      ).pipe(Effect.forkChild({ startImmediately: true }));
+      yield* settle;
+      yield* TestClock.adjust("5 seconds");
+      yield* settle;
+
+      expect(starting.pollUnsafe()).toBeDefined();
     }).pipe(Effect.scoped)
   );
 

@@ -9,6 +9,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { TestClock } from "effect/testing";
 import { type Chain, createClient } from "viem";
 import { mainnet, optimism } from "viem/chains";
 
@@ -137,6 +138,61 @@ describe("Wallet State runtime", () => {
         status: "connected",
       });
     })
+  );
+
+  it.effect("starts without a Cosmos wallet that never gives its key", () =>
+    Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>();
+      const requests = yield* Ref.make(0);
+      const connector = {
+        $chainWallet: Stream.succeed({
+          getAccount: Ref.update(requests, (count) => count + 1).pipe(
+            Effect.andThen(Deferred.succeed(asked, undefined)),
+            Effect.andThen(Effect.never)
+          ),
+        }),
+        id: "cosmos",
+        name: "Cosmos",
+        type: "cosmosProvider",
+        uid: "cosmos-uid",
+      } as unknown as Connector;
+      const core = yield* SubscriptionRef.make<WalletCoreState>({
+        connection: connectedConnection(connector),
+        connectors: [connector],
+      });
+      // The test clock stands still: the start waits for no answer.
+      const state = yield* makeWalletStateRuntime({
+        controller: makeController(makeDefaultConfig()),
+        core: {
+          current: SubscriptionRef.get(core),
+          states: SubscriptionRef.changes(core),
+        },
+        readStoredPublicKeys: Effect.succeed({}),
+      });
+      const connection = state.context.pipe(
+        Effect.map((context) => context.state.connection)
+      );
+      expect(yield* connection).toMatchObject({
+        address,
+        status: "connecting",
+      });
+
+      const connected = yield* state.contexts.pipe(
+        Stream.map((context) => context.state.connection),
+        Stream.filter(({ status }) => status === "connected"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.forkChild({ startImmediately: true })
+      );
+      yield* Deferred.await(asked);
+      // The limit starts after the request.
+      yield* TestClock.withLive(Effect.sleep("1 millis"));
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* Fiber.join(connected)).toMatchObject({
+        additionalAddresses: null,
+      });
+      expect(yield* Ref.get(requests)).toBe(1);
+    }).pipe(Effect.scoped)
   );
 
   it.effect("shows a connector's chains with the icons the host mapped", () =>

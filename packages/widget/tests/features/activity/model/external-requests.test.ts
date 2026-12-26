@@ -9,7 +9,10 @@ import { describe, expect, it } from "vitest";
 
 import type { ActionTransaction } from "../../../../src/domain/earn/action-models.ts";
 import { ExternalRequest } from "../../../../src/domain/earn/external-request.ts";
-import { TransactionHash } from "../../../../src/domain/identity/identifiers.ts";
+import {
+  TransactionHash,
+  type TransactionId,
+} from "../../../../src/domain/identity/identifiers.ts";
 import { projectActivityActionDetails } from "../../../../src/features/activity/model/activity-action-details.ts";
 import { projectActivityActionListItem } from "../../../../src/features/activity/model/activity-action-list-item.ts";
 import type { YieldActivityItem } from "../../../../src/features/activity/model/activity-action.ts";
@@ -64,7 +67,7 @@ const item = (
 });
 
 const progressOf = (
-  entries: ReadonlyArray<readonly [string, ExternalProgress]>
+  entries: ReadonlyArray<readonly [TransactionId, ExternalProgress]>
 ) => new Map(entries);
 
 const statusOf = (
@@ -145,7 +148,7 @@ describe("External Request status", () => {
     expect(details.canContinue).toBe(false);
     expect(details.transactions[1]?.externalRequest).toEqual({
       approved: false,
-      approvals: { received: 1, required: 2 },
+      approvals: { received: "1", required: "2" },
       url: "https://wallet.example/requests/2",
     });
     expect(details.transactions[0]?.externalRequest).toBeNull();

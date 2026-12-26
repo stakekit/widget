@@ -1,7 +1,8 @@
 import type BigNumber from "bignumber.js";
-import { DateTime } from "effect";
+import type { DateTime } from "effect";
 
 import {
+  compareYieldSteps,
   isContinuableYieldAction,
   nextYieldStep,
   otherReceiver,
@@ -16,6 +17,7 @@ import type { Token } from "../../../domain/token/token.ts";
 import { formatDateTime } from "../../../shared/lib/date.ts";
 import { formatAddress } from "../../../shared/lib/general.ts";
 import {
+  formatCompactNumber,
   formatFigureChange,
   formatTokenAmount,
 } from "../../../shared/lib/number-format.ts";
@@ -83,7 +85,8 @@ type ActivityDetailsTransactionFields = Readonly<{
  */
 type ActivityDetailsExternalRequest = Readonly<{
   readonly approved: boolean;
-  readonly approvals: Readonly<{ received: number; required: number }> | null;
+  /** The approvals received and required, formatted. */
+  readonly approvals: Readonly<{ received: string; required: string }> | null;
   /** The host's page for the request, an http(s) URL checked as the host gave it. */
   readonly url: string | null;
 }>;
@@ -199,16 +202,6 @@ const projectTransactionStatus = (
   }
 };
 
-// Steps run in `stepIndex` order; the API does not guarantee array order.
-const compareTransactionSteps = (
-  left: ActionTransaction,
-  right: ActionTransaction
-) =>
-  (left.stepIndex ?? Number.MAX_SAFE_INTEGER) -
-    (right.stepIndex ?? Number.MAX_SAFE_INTEGER) ||
-  DateTime.toEpochMillis(left.createdAt) -
-    DateTime.toEpochMillis(right.createdAt);
-
 const summarizeTransactions = (
   transactions: ReadonlyArray<ActivityDetailsTransaction>
 ): ActivityDetailsTransactionsSummary => {
@@ -276,7 +269,7 @@ const projectYieldActivityDetails = ({
     ? `${listItem.amountSign}${formatTokenAmount(action.amount, locale, "down")}`
     : null;
   const transactions = action.transactions
-    .toSorted(compareTransactionSteps)
+    .toSorted(compareYieldSteps)
     .map((transaction): ActivityDetailsTransaction => {
       const apiStatus = projectTransactionStatus(transaction.status);
       const { external } = transaction;
@@ -286,6 +279,7 @@ const projectYieldActivityDetails = ({
       const progress = requestPending
         ? (externalProgress.get(transaction.id) ?? null)
         : null;
+      const approvals = progress?.approvals;
       const error = transaction.error ?? null;
       // The host's outcome says why; a chain reason would misstate it.
       const errorReason =
@@ -316,7 +310,12 @@ const projectYieldActivityDetails = ({
         externalRequest: requestPending
           ? {
               approved: progress?.approved ?? false,
-              approvals: progress?.approvals ?? null,
+              approvals: approvals
+                ? {
+                    received: formatCompactNumber(approvals.received, locale),
+                    required: formatCompactNumber(approvals.required, locale),
+                  }
+                : null,
               url: progress?.url ?? null,
             }
           : null,

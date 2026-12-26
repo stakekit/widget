@@ -71,8 +71,8 @@ export const registerPendingRequest = (
  * Registers Held Hashes. A wallet that broadcast a transaction returns its
  * hash; until the API acknowledges it, the transaction can land on-chain with
  * no record. Leaving the Transaction Flow must not drop that hash, so
- * registration is owned by the service's Scope — the Application Runtime
- * Generation — rather than the workflow's.
+ * registration is owned by the service's Scope — the Widget Instance's —
+ * rather than the workflow's.
  *
  * This is an engine policy keyed by the hash, not a transport retry: one hash
  * registers once at a time, a bounded number of attempts, and only while the

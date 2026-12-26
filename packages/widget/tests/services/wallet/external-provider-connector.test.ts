@@ -417,6 +417,29 @@ describe("external-provider connector", () => {
     }
   );
 
+  it("ends a switch the host reports over, though its last report repeats the first", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { config, connector, variant } = makeHarness({
+      currentChain: 324,
+      provider: { ...decliningHostWallet, switchChain: () => answer.promise },
+    });
+    await connect(config, { connector });
+    try {
+      const switching = switchChain(config, { chainId: mainnet.id });
+      for (const currentChain of [polygon.id, 324]) {
+        variant.current = { ...variant.current, currentChain };
+        connector.onHostReported();
+      }
+      // It ends with the report, before the wallet answers.
+      await switching;
+      answer.resolve();
+      await answer.promise;
+      await expect(connector.getChainId()).resolves.toBe(324);
+    } finally {
+      await disconnect(config);
+    }
+  });
+
   it("keeps a switch only for the account that made it", async () => {
     const answer = Promise.withResolvers<void>();
     const address = "0xAbCdEf0000000000000000000000000000000001";

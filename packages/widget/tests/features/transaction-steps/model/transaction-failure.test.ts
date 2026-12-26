@@ -224,6 +224,7 @@ describe("Transaction step state", () => {
     getTransactionStepState(t, {
       done: false,
       failure: null,
+      locale: "en-US",
       phases: phases("idle"),
       slow: false,
       ...input,

@@ -7,6 +7,7 @@ import {
   solana,
   ton,
 } from "../../../../src/services/wallet/internal/adapters/configured-chains.ts";
+import { skSelector } from "../../../../src/ui/sk-attributes.ts";
 import { legacyApiRoute, yieldApiRoute } from "../../../mocks/api-routes.ts";
 import type { network } from "../../../mocks/network.ts";
 import { setup } from "../../external-provider/setup.ts";
@@ -666,7 +667,7 @@ it("moves keyboard focus into the page a connection leaves for", async ({
       focusedElement()?.contains(app.getByTestId("number-input").element())
     )
     .toBe(true);
-  expect(focusedElement()?.closest("[data-sk-frame]")).not.toBeNull();
+  expect(focusedElement()?.closest(skSelector("data-sk-frame"))).not.toBeNull();
 });
 
 /** Opens the `kind` dialog, then the host disconnects and reconnects. */

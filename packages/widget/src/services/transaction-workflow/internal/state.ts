@@ -93,8 +93,7 @@ export type TransactionWorkflowTransactionState =
     }
   /**
    * It is on its way and nothing is left to submit, only to confirm. The hash
-   * is null when the API that took its payload gave none, and for one created
-   * as BROADCASTED, whose own hash is not read.
+   * is null when the API that took its payload gave none.
    */
   | {
       readonly _tag: "Broadcast";

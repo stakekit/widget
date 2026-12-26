@@ -36,6 +36,8 @@ type ExecutionFailure =
       >["detail"];
     }
   | { readonly _tag: "WalletFailed"; readonly detail: string | null }
+  /** The wallet may have sent it without saying so: it is never asked again. */
+  | { readonly _tag: "WalletOutcomeUnknown" }
   | { readonly _tag: "NotSent" }
   /** It was submitted, but nobody could say yet whether it went through. */
   | { readonly _tag: "OutcomeUnknown" }

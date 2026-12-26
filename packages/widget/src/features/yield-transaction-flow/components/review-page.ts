@@ -679,7 +679,8 @@ const checkedReviewView = (current: ReviewReads, state: ReviewState) => {
     ...checks,
     now,
     showsAdditionalInfo:
-      current.reads.instance.configuration.hostProfile.earnPresentation.zerion,
+      current.reads.instance.configuration.hostProfile
+        .showsReviewAdditionalInfo,
     campaign:
       flow._tag === "Enter"
         ? yieldCampaignView(
