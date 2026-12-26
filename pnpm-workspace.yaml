@@ -159,9 +159,16 @@ overrides:
   "@reown/appkit": 1.8.24
   # Floors for Dependabot advisories in transitive dependencies; drop each once its dependents
   # move past it. The Tron adapters pin tronweb 6.2.2 and 6.4.0, which pin axios 1.13.5 and
-  # 1.18.0 into the widget's bundle. The advisories are fixed in 1.20.0, which
-  # @stellar/stellar-sdk pins; 1.21.0 leaves the bundle one axios.
-  "axios@<1.21.0": ^1.21.0
+  # 1.18.0 into the widget's bundle, and @stellar/stellar-sdk pins 1.20.0. GHSA-26pv-57r2-4g6r
+  # is fixed in 1.22.0.
+  "axios@<1.22.0": ^1.22.0
+  # GHSA-rfgr-cjwv-66j6. Babel uses semver 6; Tron, Reown, Ledger and
+  # Freighter pin vulnerable 7.x releases. Keep each on its own major.
+  "semver@>=6 <6.3.2": ^6.3.2
+  "semver@>=7 <7.8.6": ^7.8.6
+  # GHSA-mc5p-3gj7-h877. Every @walletconnect/core release in use pins an older 1.x into the
+  # widget's bundle.
+  "es-toolkit@<1.53.1": ^1.53.1
   # ethers (via tronweb) pins ws 8 exactly. The other ws dependents take ranges, which
   # resolve to the patched 7.5.14 and 8.23.1. A `ws@<range>` selector would also rewrite the
   # `ws: *` peer of isows and isomorphic-ws, so this selects the parent.
