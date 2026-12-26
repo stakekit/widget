@@ -90,8 +90,10 @@ Restoring never shows a QR.
    that is not offered may be injected late, so the page's load is waited for.
    If none is known or offered then, every connector is asked at once and the
    first to connect is kept.
-2. The start waits five seconds at most. A later answer still connects, unless
-   the user connected or disconnected a wallet meanwhile.
+2. The start waits five seconds at most, reading the stored state included. A
+   later answer still connects, unless the user connected or disconnected a
+   wallet meanwhile. A restored Cosmos wallet without a stored public key shows
+   as connecting for up to five seconds more, while the wallet is asked for it.
 3. On mobile, if none connected in time, the wallet app's own injected wallet
    or the Safe is asked to connect. This prompt holds up nothing.
 
@@ -186,7 +188,9 @@ a rejected Promise is a failure, whatever its code.
   outcome is then unknown, unless the app only signs.
 - EVM: the wallet broadcasts. The WalletConnect SDK gives a request up after
   five minutes, and loses the answer if the page was suspended for longer, so
-  the outcome is then unknown. The other WalletConnect families only sign:
+  the outcome is then unknown. So is any other failed send, or an answer without
+  a hash, unless the user refused it or the error shows it never left. A step
+  with an unknown outcome is not offered again. The other WalletConnect families only sign:
   nothing was sent, and Retry asks again.
 - TON: the wallet broadcasts. Closing TonConnect's dialog does not end the
   request: the signer waits until the wallet answers. TonConnect receives no

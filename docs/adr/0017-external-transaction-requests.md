@@ -22,7 +22,9 @@ resume the same Yield Action without keeping the initiating tab open.
   External Requests service reconciles requests for the current Wallet Scope
   Owner with the host and the Yield API, whether or not Steps is open, and
   follows each broadcast one until the chain confirms or fails it. A lookup
-  failure or loss of access is not permission to sign again.
+  failure or loss of access is not permission to sign again. A rejected lookup
+  may be a denial, so it hides the host's approvals and link; a timeout or a Yield
+  API failure keeps them.
 - Reconciliation belongs to a service (ADR 0002), not to a Resource, because
   it writes: it registers hashes, reports outcomes and publishes Widget
   Domain Events. It must also run while no component watches it, and the

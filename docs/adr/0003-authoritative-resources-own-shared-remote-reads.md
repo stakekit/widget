@@ -36,4 +36,6 @@ empty account. A Borrow Entry needs only its own market's integration.
 The same owner's last usable Borrow Positions can still be shown after a
 failed refresh. Complete cannot use them to decide whether a Market Position
 is still open: it requires a post-action account refresh of the action's
-integration and successful, settled results from both reads.
+integration and successful, settled results from both reads. A market the API
+lists but the widget can't read leaves its position unknown, not closed, and
+Complete doesn't settle on it.

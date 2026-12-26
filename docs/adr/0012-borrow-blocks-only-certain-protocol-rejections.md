@@ -45,7 +45,9 @@ Where a projection isn't sure, it warns at most:
   health factor to project from. An existing position's USD headroom anchors
   the projection when it is demonstrably below the market liquidity cap. That
   headroom was priced and capped at another moment than the market's own
-  figures. Without such an anchor the projection uses display prices and is
+  figures. Headroom more than 5% below what the collateral backs at display
+  prices may have been capped, so it is no anchor.
+  Without such an anchor the projection uses display prices and is
   labelled an estimate: the API may miss Morpho or Lista collateral supplied
   outside it.
 - **Fees the API only estimates.** An allocator's fee for one market can be
