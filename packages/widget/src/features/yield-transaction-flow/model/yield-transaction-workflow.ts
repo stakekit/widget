@@ -11,11 +11,12 @@ import type {
   TransactionPhaseProgress,
   TransactionWorkflowContext,
   TransactionWorkflowState,
+  TransactionWorkflowTransactionView,
   YieldTransactionWorkflowInput,
 } from "../../../services/transaction-workflow/transaction-workflow-model";
 import {
-  flattenTransactionWorkflowTransactions,
-  getTransactionWorkflowTransactionReference,
+  getCurrentTransactionWorkflowTransaction,
+  isTransactionWorkflowRetryable,
   isTransactionWorkflowSent,
   projectTransactionWorkflowTransactions,
 } from "../../../services/transaction-workflow/transaction-workflow-model";
@@ -72,21 +73,16 @@ export const getYieldFlowTransactionsToSign = (
 ];
 
 export const getYieldTransactionCompletionUrls = (
-  context: TransactionWorkflowContext
+  state: TransactionWorkflowState
 ): ReadonlyArray<YieldTransactionCompletionUrl> =>
-  flattenTransactionWorkflowTransactions(context).flatMap(
-    (transaction): ReadonlyArray<YieldTransactionCompletionUrl> =>
-      transaction.source._tag === "Yield" && transaction.meta.url
-        ? [
-            {
-              hash: getTransactionWorkflowTransactionReference(
-                context,
-                transaction
-              ).hash,
-              type: transaction.source.transaction.type,
-              url: transaction.meta.url,
-            },
-          ]
+  projectTransactionWorkflowTransactions(state).flatMap(
+    ({
+      explorerUrl,
+      hash,
+      source,
+    }): ReadonlyArray<YieldTransactionCompletionUrl> =>
+      source._tag === "Yield" && explorerUrl
+        ? [{ hash, type: source.transaction.type, url: explorerUrl }]
         : []
   );
 
@@ -103,6 +99,8 @@ export type YieldStepRow = Readonly<{
   readonly done: boolean;
   /** The transaction on a block explorer, once it has been sent. */
   readonly explorerUrl: string | null;
+  /** The External Request the host holds for a transaction, until broadcast. */
+  readonly external?: TransactionWorkflowTransactionView["external"];
   /** The sent transaction's hash, once it has one. */
   readonly hash: TransactionHash | null;
   readonly id: string;
@@ -167,6 +165,9 @@ export const getYieldTransactionStepsView = (
   }
 ) => {
   const { finalize, preparation } = machineState.context;
+  const current = getCurrentTransactionWorkflowTransaction(
+    machineState.context
+  );
   const preparationRows: ReadonlyArray<YieldStepRow> = preparation
     ? [
         toPreparationRow(machineState, {
@@ -193,6 +194,7 @@ export const getYieldTransactionStepsView = (
   const transactionRows = transactions.flatMap(
     ({
       explorerUrl,
+      external,
       done,
       hash,
       progress,
@@ -204,6 +206,7 @@ export const getYieldTransactionStepsView = (
             {
               done,
               explorerUrl,
+              external,
               hash,
               id: source.transaction.id,
               phases: progress.phases,
@@ -225,6 +228,13 @@ export const getYieldTransactionStepsView = (
       ]
     : transactionRows;
   return {
+    /** The host holds the registered request: nothing is left to sign here. */
+    awaitingExternal: machineState._tag === "AwaitingExternal",
+    /** The host ended the request, and the action with it. */
+    ended: machineState._tag === "ExternalEnded",
+    /** Only a Yield transaction, never a message or Direct Transaction. */
+    acceptsExternalRequest:
+      current?.source._tag === "Yield" && !current.source.transaction.isMessage,
     /** What failed, while the workflow waits on Retry. */
     error: "error" in machineState ? machineState.error : null,
     /** Headers count the steps only when the list is known upfront. */
@@ -232,19 +242,19 @@ export const getYieldTransactionStepsView = (
     /**
      * An API transaction confirmed, so the action waits for its next one
      * and Activity offers Continue. A preparation, a direct transaction or
-     * a skipped approval leaves the API action untouched.
+     * a skipped approval leaves the API action untouched. A request the
+     * host holds resumes once Yield recorded it, and not before, whatever
+     * confirmed earlier.
      */
-    resumable: transactions.some(
-      ({ done, source }) => source._tag === "Yield" && done
-    ),
-    retryable:
-      (machineState._tag === "PrepareFailed" && machineState.error.retryable) ||
-      machineState._tag === "SignFailed" ||
-      machineState._tag === "SubmissionFailed" ||
-      machineState._tag === "ConfirmationFailed" ||
-      machineState._tag === "AdvanceFailed",
+    resumable:
+      transactions.find(({ external }) => external !== null)?.external
+        ?.registered ??
+      transactions.some(({ done, source }) => source._tag === "Yield" && done),
+    retryable: isTransactionWorkflowRetryable(machineState),
     /** What is sent cannot be called back, so Steps no longer offers Cancel. */
     sent: isTransactionWorkflowSent(transactions),
+    /** The host holds or broadcast a request of the action. */
+    sentByHost: transactions.some(({ sentByHost }) => sentByHost),
     txStates: [...preparationRows, ...actionRows, ...plannedRows],
     yieldId,
   } as const;

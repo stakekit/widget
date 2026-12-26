@@ -1,10 +1,12 @@
-import { Data, Effect } from "effect";
+import { Data, Effect, Option } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import {
   isActivityActionOwnedByScope,
   isContinuableYieldAction,
+  needsBlockhashCheck,
 } from "../../../domain/activity/action-capabilities";
+import { newestYieldAction } from "../../../domain/activity/newest-action";
 import type { ActionId as BorrowActionId } from "../../../domain/borrow/ids";
 import type { ActionId } from "../../../domain/identity/identifiers";
 import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope";
@@ -176,44 +178,80 @@ const projectDetailsResult = (
   }
 };
 
-const activitySelectedActionAtom = Atom.family((key: ActivitySelectionKey) =>
-  Atom.make((context): ActivitySelectedActionView => {
-    const view = context(activityPageViewAtom);
-    const target = resolveActivitySelection(key.intent, view);
+const readSelectedAction = (
+  key: ActivitySelectionKey,
+  context: Atom.AtomContext
+): ActivitySelectedActionView => {
+  const view = context(activityPageViewAtom);
+  const target = resolveActivitySelection(key.intent, view);
 
-    if (target === "loading") return { status: "loading" };
-    if (target === null) return { status: "unavailable" };
+  if (target === "loading") return { status: "loading" };
+  if (target === null) return { status: "unavailable" };
 
-    const fromFeed = findActivityActionInFeed(target, view);
-    if (fromFeed) {
-      return { item: fromFeed, status: "ready" };
-    }
+  const fromFeed = findActivityActionInFeed(target, view);
+  // Only the action's own read tells whether a Solana step is still valid. A
+  // running Execution makes that check itself.
+  const checksOwnRead =
+    key.surface === "review" &&
+    fromFeed?._tag === "yield" &&
+    needsBlockhashCheck(fromFeed.actionData);
+  if (fromFeed && !checksOwnRead) {
+    return { item: fromFeed, status: "ready" };
+  }
 
-    if (target.source === "borrow") {
-      return projectDetailsResult(
-        toPresentable(
-          context(
-            borrowActivityActionDetailsAtom(
-              new BorrowActivityDetailsKey({
-                actionId: target.actionId,
-                scope: key.scope,
-              })
-            )
-          )
-        )
-      );
-    }
+  if (target.source === "borrow") {
     return projectDetailsResult(
       toPresentable(
         context(
-          activityActionDetailsAtom(
-            new ActivityDetailsKey({
+          borrowActivityActionDetailsAtom(
+            new BorrowActivityDetailsKey({
               actionId: target.actionId,
               scope: key.scope,
             })
           )
         )
       )
+    );
+  }
+  const own = projectDetailsResult(
+    toPresentable(
+      context(
+        activityActionDetailsAtom(
+          new ActivityDetailsKey({
+            actionId: target.actionId,
+            scope: key.scope,
+          })
+        )
+      )
+    )
+  );
+  // The list can be ahead of the action's own read, which then loads again.
+  return own.status === "ready" &&
+    own.item._tag === "yield" &&
+    fromFeed?._tag === "yield" &&
+    newestYieldAction(own.item.actionData, fromFeed.actionData) !==
+      own.item.actionData
+    ? { status: "loading" }
+    : own;
+};
+
+/**
+ * The selected action. A running Execution keeps the last one read while its
+ * own reads change: the route must not drop the Execution because its action
+ * left the Pending filter.
+ */
+const activitySelectedActionAtom = Atom.family((key: ActivitySelectionKey) =>
+  Atom.make((context): ActivitySelectedActionView => {
+    const selected = readSelectedAction(key, context);
+    if (key.surface !== "execution" || selected.status === "ready") {
+      return selected;
+    }
+    return Option.getOrElse(
+      Option.filter(
+        context.self<ActivitySelectedActionView>(),
+        ({ status }) => status === "ready"
+      ),
+      () => selected
     );
   }).pipe(Atom.withLabel("activitySelectedActionAtom"))
 );

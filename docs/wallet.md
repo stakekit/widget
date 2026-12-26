@@ -203,6 +203,27 @@ Transaction flows call `WalletService.signTransaction`, the router picks the
 connected family's driver, and the driver signs through its extension or
 through `WalletConnectProtocol.request` with the family's RPC method.
 
+### External Transaction Requests
+
+A host's External Provider may accept a transaction and broadcast it later
+([ADR 0017](adr/0017-external-transaction-requests.md)). The Transaction
+Workflow opts in per call with `externalRequest: true` on a `yield`
+`signTransaction` input, only for a transaction Yield records. The External
+Provider passes the host `txMeta.externalRequest: true` only when that call
+opted in and the live host wallet implements `getTransactionStatus`; every
+other call, a Direct Transaction or Borrow included, sends `txMeta`
+unchanged and treats a `pending` result as invalid. An accepted request comes
+back as `{ externalId }` instead of a broadcast hash.
+
+The External Requests service (`services/external-requests`) reconciles
+accepted requests while their wallet is connected; the
+`pending-external-requests` Resource only shows what it last read.
+Reconciliation reads the live host wallet through
+`ExternalProvider.getTransactionStatus`, which validates the host's answer
+(whole approval counts, an http(s) link, a non-empty broadcast hash). A
+rejection, an invalid answer and `not_found` are lookup failures, never
+outcomes. No lookup prompts the wallet.
+
 ## Wallet availability policy
 
 | Wallet                                                  | Picker shows                                                     |

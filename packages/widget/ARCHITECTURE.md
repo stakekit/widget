@@ -208,8 +208,11 @@ never reaches a child's private files.
 
 `services/api` is one Module with purpose-specific interfaces:
 
-- `resource-sources.ts` for Resources.
-- `operations.ts` for Feature `state/` and transaction internals.
+- `resource-sources.ts` for Resources, and for the services that act on what
+  they read: External Request reconciliation and the check of a next step
+  before it is signed.
+- `operations.ts` for Feature `state/`, transaction internals and External
+  Request reconciliation.
 - `runtime.ts` for the Application Runtime.
 
 Transport, generated clients, and capability implementations live in its

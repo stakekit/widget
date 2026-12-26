@@ -58,7 +58,11 @@ const connectedWallet = {
   status: "connected" as const,
 };
 const filterOptionsAtom = activityFilterOptionsAtom(
-  new ActivityFilterOptionsKey({ borrowEnabled: false, scope: walletScope })
+  new ActivityFilterOptionsKey({
+    borrowEnabled: false,
+    scope: walletScope,
+    tracksExternalRequests: false,
+  })
 );
 
 type ListActivity = YieldResourceSource["Service"]["listActivity"];
@@ -319,6 +323,7 @@ describe("Activity settlement polling", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(actionsAtom);

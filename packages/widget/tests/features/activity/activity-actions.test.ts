@@ -151,6 +151,7 @@ describe("activity action atom boundary", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -252,6 +253,7 @@ describe("activity action atom boundary", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -300,6 +302,7 @@ describe("activity action atom boundary", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -414,6 +417,7 @@ describe("activity enrichment per loaded page", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -489,6 +493,7 @@ describe("activity enrichment per loaded page", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -524,6 +529,7 @@ describe("activity enrichment per loaded page", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const details = activityDetailsViewAtom(
@@ -580,6 +586,7 @@ describe("activity enrichment per loaded page", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -681,7 +688,11 @@ describe("Activity filter options", () => {
     const options = AsyncResult.getOrThrow(
       registry.get(
         activityFilterOptionsAtom(
-          new ActivityFilterOptionsKey({ borrowEnabled, scope: walletScope })
+          new ActivityFilterOptionsKey({
+            borrowEnabled,
+            scope: walletScope,
+            tracksExternalRequests: false,
+          })
         )
       )
     );

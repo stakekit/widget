@@ -22,14 +22,17 @@ import type {
   BorrowTransactionMeta,
   WalletBroadcastResult,
   WalletSignedPayloadResult,
+  WalletTransactionResult,
 } from "../../wallet/wallet-transactions";
 import {
   type DirectTransactionLedger,
   makeTransactionSignError,
+  TransactionWorkflowInvariantError,
   type TransactionSignError,
   type TransactionSignFailureReason,
   type TransactionSignWalletOperationCause,
   type TransactionWorkflowContext,
+  type TransactionWorkflowTransactionState,
 } from "../transaction-workflow-model";
 import {
   getCurrentWorkflowTrackingYieldId,
@@ -89,11 +92,29 @@ const walletSignFailureReason = (
     }),
   });
 
-/** What the wallet returned: a broadcast hash, a signed payload, or a signature. */
+/**
+ * What the wallet returned: a broadcast hash, a signed payload, a signature,
+ * or the ID of an External Request the host accepted.
+ */
 type WorkflowSignedResult =
-  | WalletBroadcastResult
-  | WalletSignedPayloadResult
+  | WalletTransactionResult
   | { readonly broadcasted: false; readonly signedTx: WalletSignature };
+
+const signedState = (
+  signed: WorkflowSignedResult
+): TransactionWorkflowTransactionState => {
+  if ("externalId" in signed) {
+    return {
+      _tag: "HostHeld",
+      id: signed.externalId,
+      progress: null,
+      registered: false,
+    };
+  }
+  return signed.broadcasted
+    ? { _tag: "Broadcast", hash: signed.signedTx, link: null, submitted: false }
+    : { _tag: "Signed", payload: signed.signedTx };
+};
 
 /** `context` with its current transaction holding what the wallet returned. */
 export const withSignedTransaction = (
@@ -102,16 +123,27 @@ export const withSignedTransaction = (
 ): TransactionWorkflowContext =>
   updateCurrentTransactionWorkflowTransaction({
     context,
-    update: (current) => ({
-      ...current,
-      meta: {
-        ...current.meta,
-        ...signed,
-        confirmationError: null,
-        signError: null,
-      },
-    }),
+    update: ({ source }) => ({ source, state: signedState(signed) }),
   });
+
+/**
+ * Only an API-recorded Yield send opts in to External Requests, so any other
+ * wallet send returns a hash or a signed payload.
+ */
+const withoutExternalRequest = <E>(
+  sent: Effect.Effect<WalletTransactionResult, E>,
+  workflowId: TransactionWorkflowInvariantError["workflowId"]
+): Effect.Effect<WalletBroadcastResult | WalletSignedPayloadResult, E> =>
+  Effect.flatMap(sent, (result) =>
+    "externalId" in result
+      ? Effect.die(
+          new TransactionWorkflowInvariantError({
+            message: "A wallet send that did not opt in returned a request.",
+            workflowId,
+          })
+        )
+      : Effect.succeed(result)
+  );
 
 export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
   heldHashes: HeldHashRegistration
@@ -188,7 +220,7 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
     readonly ledger: DirectTransactionLedger;
     /** Records what the wallet returned in the workflow's state at once. */
     readonly recordSigned: (
-      signed: WalletBroadcastResult | WalletSignedPayloadResult
+      signed: WalletTransactionResult
     ) => Effect.Effect<void>;
   }) {
     const current = yield* requireCurrentWorkflow(context);
@@ -247,8 +279,8 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
               // workflow ends meanwhile.
               Effect.uninterruptibleMask((restore) =>
                 restore(
-                  wallet
-                    .signTransaction({
+                  withoutExternalRequest(
+                    wallet.signTransaction({
                       expectedOwner,
                       family: "yield",
                       ledgerHwAppId: null,
@@ -263,12 +295,13 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
                         // The wallet labels a reset as the approval it is.
                         txType: direct.type === "WRAP" ? "WRAP" : "APPROVAL",
                       },
-                    })
-                    .pipe(
-                      Effect.mapError((cause) =>
-                        fail(walletSignFailureReason(cause, "transaction"))
-                      )
+                    }),
+                    workflowId
+                  ).pipe(
+                    Effect.mapError((cause) =>
+                      fail(walletSignFailureReason(cause, "transaction"))
                     )
+                  )
                 ).pipe(
                   Effect.tap((signed) =>
                     signed.broadcasted
@@ -316,6 +349,8 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
                     )
                 : signRecordedTransaction(source, {
                     expectedOwner,
+                    // A host may accept the request before broadcasting it.
+                    externalRequest: true,
                     family: "yield",
                     ledgerHwAppId: null,
                     network,
@@ -377,14 +412,17 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
         return decodeBorrowTransactionForWallet(source.transaction).pipe(
           Effect.mapError((cause) => fail({ _tag: "DecodeFailed", cause })),
           Effect.flatMap((tx) =>
-            signRecordedTransaction(source, {
-              expectedOwner,
-              family: "borrow",
-              ledgerHwAppId: null,
-              network,
-              tx,
-              txMeta,
-            })
+            withoutExternalRequest(
+              signRecordedTransaction(source, {
+                expectedOwner,
+                family: "borrow",
+                ledgerHwAppId: null,
+                network,
+                tx,
+                txMeta,
+              }),
+              workflowId
+            )
           )
         );
       }),

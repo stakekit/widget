@@ -199,7 +199,7 @@ describe("Yield Steps view", () => {
         ...batch,
         transactions: batch.transactions.map((transaction) =>
           transaction.source._tag === "Direct"
-            ? { ...transaction, meta: { ...transaction.meta, done: true } }
+            ? { ...transaction, state: { _tag: "Skipped" as const } }
             : transaction
         ),
       })),
@@ -210,7 +210,7 @@ describe("Yield Steps view", () => {
         ...batch,
         transactions: batch.transactions.map((transaction) => ({
           ...transaction,
-          meta: { ...transaction.meta, done: true },
+          state: { _tag: "Confirmed" as const, hash: null, link: null },
         })),
       })),
     };
@@ -231,11 +231,11 @@ describe("Yield Steps view", () => {
         ...batch,
         transactions: batch.transactions.map((transaction) => ({
           ...transaction,
-          meta: {
-            ...transaction.meta,
-            broadcasted: true as const,
-            signedTx: hash,
-            url: "https://etherscan.io/tx/0xabc",
+          state: {
+            _tag: "Broadcast" as const,
+            hash,
+            link: "https://etherscan.io/tx/0xabc",
+            submitted: true as const,
           },
         })),
       })),
@@ -374,7 +374,7 @@ describe("Yield Steps view", () => {
         ...batch,
         transactions: batch.transactions.map((transaction) => ({
           ...transaction,
-          meta: { ...transaction.meta, done: true },
+          state: { _tag: "Confirmed" as const, hash: null, link: null },
         })),
       })),
     };

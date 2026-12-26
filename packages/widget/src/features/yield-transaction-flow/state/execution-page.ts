@@ -245,11 +245,15 @@ const makeYieldFlowExecutionPage = (
             yieldId,
           })
         : {
+            acceptsExternalRequest: false,
+            awaitingExternal: false,
+            ended: false,
             error: null,
             numbered: true,
             resumable: false,
             retryable: false,
             sent: false,
+            sentByHost: false,
             txStates: [],
             yieldId,
           },

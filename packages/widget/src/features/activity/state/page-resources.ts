@@ -11,8 +11,10 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { ActionStatus } from "../../../domain/action/rules";
 import { getActivityActionCapabilities } from "../../../domain/activity/action-capabilities";
+import { newestYieldAction } from "../../../domain/activity/newest-action";
 import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope";
 import {
+  type ActivityHistoryEntry,
   type ActivityHistoryError,
   ActivityHistoryKey,
   activityCountResourceAtom,
@@ -34,6 +36,7 @@ import {
   ActivityEnrichmentKey,
   activityEnrichmentFactsAtom,
 } from "./enrichment";
+import { externalRequestsAtom } from "./external-requests";
 
 const ACTIVITY_ACTION_STATUSES = Object.values(ActionStatus).filter(
   (status) => getActivityActionCapabilities(status).visibleInFeed
@@ -44,6 +47,8 @@ export class ActivityActionsKey extends Data.Class<{
   readonly borrowEnabled: boolean;
   readonly filter: ActivityFeedFilter;
   readonly scope: WalletScopeKey | null;
+  /** The host wallet tracks External Requests, so some may have ended. */
+  readonly tracksExternalRequests: boolean;
 }> {}
 
 export const getActivityHistoryKey = (
@@ -57,6 +62,7 @@ export const getActivityHistoryKey = (
 
   return new ActivityHistoryKey({
     includeBorrow,
+    includeExternalCancellations: key.tracksExternalRequests,
     includeYield,
     scope: key.scope,
     statuses: ACTIVITY_ACTION_STATUSES,
@@ -103,6 +109,24 @@ export const activityActionsPullAtom = Atom.family(
         AsyncResult.flatMap(
           mapAsyncResultError(context.get(source), toActivityActionsError),
           ({ done, items: batches }, historySuccess) => {
+            // Discovery polls, so its copy of an action wins a tie.
+            const discovered = new Map(
+              context
+                .get(externalRequestsAtom)
+                ?.actions.map((action) => [action.id, action])
+            );
+            const newestEntry = (
+              entry: ActivityHistoryEntry
+            ): ActivityHistoryEntry => {
+              if (entry._tag === "borrow") return entry;
+              const action = discovered.get(entry.action.id);
+              return action === undefined
+                ? entry
+                : {
+                    _tag: "yield",
+                    action: newestYieldAction(action, entry.action),
+                  };
+            };
             // Each page enriches under its own key, so a new page enriches only
             // its own actions and never hides the pages already on screen.
             const enriched: Array<ActivityActionsBatch> = [];
@@ -117,7 +141,11 @@ export const activityActionsPullAtom = Atom.family(
                 enriched.push({
                   ...batch,
                   actions: EArray.map(batch.actions, (entry) =>
-                    projectActivityActionItem(entry, walletScope, facts.value)
+                    projectActivityActionItem(
+                      newestEntry(entry),
+                      walletScope,
+                      facts.value
+                    )
                   ),
                 });
                 continue;
@@ -167,6 +195,7 @@ export const loadMoreActivityActionsAtom = Atom.family(
 export class ActivityFilterOptionsKey extends Data.Class<{
   readonly borrowEnabled: boolean;
   readonly scope: WalletScopeKey | null;
+  readonly tracksExternalRequests: boolean;
 }> {}
 
 export const activityFilterOptionsAtom = Atom.family(
@@ -181,6 +210,7 @@ export const activityFilterOptionsAtom = Atom.family(
               borrowEnabled: key.borrowEnabled,
               filter,
               scope,
+              tracksExternalRequests: key.tracksExternalRequests,
             })
           );
 

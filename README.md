@@ -140,11 +140,13 @@ export function ExternalWalletWidget({
 
 Implement `wallet` using your wallet SDK:
 
-| Method                        | Contract                                                                                                                                                                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signMessage(message)`        | Return the signature string, `{ type: "success", signature }`, `{ type: "cancelled" }` when the user declines, or `{ type: "error", error }`.                                                                                               |
-| `switchChain(chainId)`        | Switch the host wallet and resolve when the switch completes. Publish the new `currentChain` through props.                                                                                                                                 |
-| `sendTransaction(tx, txMeta)` | Sign and broadcast the transaction. Return its hash, `{ type: "success", txHash }`, `{ type: "cancelled" }` when the user declines, `{ type: "error", error }`, or `{ type: "error", error, txHash }` when it was broadcast before failing. |
+| Method                                           | Contract                                                                                                                                                                                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signMessage(message)`                           | Return the signature string, `{ type: "success", signature }`, `{ type: "cancelled" }` when the user declines, or `{ type: "error", error }`.                                                                                               |
+| `switchChain(chainId)`                           | Switch the host wallet and resolve when the switch completes. Publish the new `currentChain` through props.                                                                                                                                 |
+| `sendTransaction(tx, txMeta)`                    | Sign and broadcast the transaction. Return its hash, `{ type: "success", txHash }`, `{ type: "cancelled" }` when the user declines, `{ type: "error", error }`, or `{ type: "error", error, txHash }` when it was broadcast before failing. |
+| `getTransactionStatus(externalId)` (optional)    | Look up a request `sendTransaction` accepted as `{ type: "pending", externalId }`. See [External Transaction Requests](#external-transaction-requests).                                                                                     |
+| `onExternalRequestUntracked(request)` (optional) | Learn of a request your wallet holds that Yield refused to track.                                                                                                                                                                           |
 
 `{ type: "cancelled" }` shows a cancellation notice with a retry instead of an
 error. `error` text, and the message of a rejected Promise, is shown to the
@@ -164,6 +166,62 @@ functions if they depend on `this`.
 
 Reject callback promises when the wallet rejects an operation. Do not return
 an empty signature or a fabricated transaction hash to indicate failure.
+
+### External Transaction Requests
+
+A wallet that approves transactions before broadcasting them, for example
+after several signers approve, can implement the optional
+`getTransactionStatus(externalId)` callback. `sendTransaction` may then
+resolve as soon as the wallet accepts the request:
+
+```ts
+{ type: "pending", externalId: "workspace:request-28" }
+```
+
+Return `pending` only when `txMeta.externalRequest` is `true`. The widget sets
+it for staking transactions that Yield records, and only when your wallet
+implements `getTransactionStatus`. Other calls, including the approvals and
+conversions the widget sends for Zama confidential vaults, never receive it.
+For those, resolve with an immediate result; `pending` fails as an invalid
+result. Borrow and `signMessage` are unchanged.
+
+`externalId` is your permanent, non-secret ID for the request: 1 to 255
+characters, unique within your Yield project. Return the same ID when the
+widget calls `sendTransaction` again for the same `txMeta.txId`. The widget
+registers it with Yield immediately and retries a failed registration with
+that ID; it never sends the transaction again while the request is
+unresolved. Until Yield acknowledges the ID, leaving the transaction steps
+asks for confirmation; closing the page before then can lose the request.
+If the user leaves and Yield still refuses the ID, for example because another
+transaction uses it, the widget calls the wallet's optional
+`onExternalRequestUntracked({ externalId, transactionId, status })` with
+Yield's HTTP `status` (409 or 412). Yield does not track that request: cancel
+it in your wallet, or keep the IDs for support. The widget does not call it
+when it can't tell whether Yield registered the ID, for example offline.
+Afterwards, any user with the same wallet can reopen the widget, on any
+device, and continue the original action.
+
+`getTransactionStatus(externalId)` is read-only. Resolve with an
+`SKTransactionStatus`:
+
+| Status                                       | Meaning                                                                                                                 |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `pending`, `approved`                        | Waiting for approval, or approved but not broadcast. Optional `approvals: { received, required }` and an http(s) `url`. |
+| `broadcast`                                  | Broadcast with `txHash`. The widget submits the hash to Yield, which tracks the transaction on-chain.                   |
+| `rejected`, `cancelled`, `failed`, `expired` | Definitive. The widget reports it to Yield and the action ends.                                                         |
+| `not_found`                                  | The request is not visible to this user. Not an outcome: the widget keeps waiting.                                      |
+
+Approval alone is still pending. A rejected Promise or an invalid status, for
+example a broadcast without a hash, is a temporary lookup failure: the widget
+retries later and never ends the request or asks to sign again for it. The
+widget checks outstanding requests while it is open for the same wallet: every
+30 seconds, or every 3 seconds for the first minute the transaction steps wait
+for one. While there are none it slows down, to once every 5 minutes. It pauses while its page is hidden and checks at once when the page
+shows again. When nobody has it open, Yield learns the outcome the next time
+someone does. To update Yield without the widget, report the outcome yourself
+with `PUT /v1/external-transactions/:externalId/outcome`
+(`{ status: "BROADCASTED", hash }` or an unsuccessful status). It answers 404
+until the widget registered the ID; retry later.
 
 ### Live updates and browser hosts
 
@@ -351,6 +409,21 @@ default, customized values that have a Color Role or setting carry over, and
 once per legacy key that no longer applies, naming it.
 
 ## Upgrading
+
+### External Transaction Requests
+
+External providers can implement `getTransactionStatus(externalId)` and
+resolve `sendTransaction` with `{ type: "pending", externalId }` when
+`txMeta.externalRequest` is `true`; see
+[External Transaction Requests](#external-transaction-requests). Wallets
+without `getTransactionStatus` need no changes. If your code switches
+exhaustively over `SKTransactionResult`, handle the new `pending` member. Pass
+`onExternalRequestUntracked` to learn of a request your wallet holds that
+Yield refused to track.
+
+Once the host wallet holds a request for a stake, withdrawal or claim, Back
+leaves for the page the user started from instead of Review, so they can't
+send it a second time by mistake. Back is unchanged for other wallets.
 
 ### Help dialogs and in-text links
 

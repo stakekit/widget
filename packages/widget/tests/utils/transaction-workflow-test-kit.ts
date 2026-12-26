@@ -1,19 +1,27 @@
 import { Effect, Layer, PubSub, Ref, Stream } from "effect";
 
+import type {
+  SKUntrackedExternalRequest,
+  SKWallet,
+} from "../../src/public-api/types";
 import {
   type BorrowOperations,
   YieldOperations,
 } from "../../src/services/api/operations";
+import type { YieldResourceSource } from "../../src/services/api/resource-sources";
+import { WidgetConfigService } from "../../src/services/config/widget-config";
 import {
   type WidgetDomainEvent,
   WidgetDomainEvents,
 } from "../../src/services/events/widget-domain-events";
 import { EvmRpc } from "../../src/services/evm-rpc/evm-rpc";
+import { ExternalRequests } from "../../src/services/external-requests/external-requests";
 import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service";
 import { WalletService } from "../../src/services/wallet/wallet-service";
 import type { WalletState } from "../../src/services/wallet/wallet-state";
 import type { ZamaService } from "../../src/services/zama/zama-service";
 import { borrowOperationsLayer } from "./services/borrow-operations";
+import { yieldResourceSourceLayer } from "./services/resource-sources";
 import {
   makeTestTracking,
   type TestTrackingOptions,
@@ -27,6 +35,10 @@ import { makeTestZamaLayer } from "./services/zama-service";
 type TransactionWorkflowTestKitBehavior = Readonly<{
   readonly borrow?: Partial<BorrowOperations["Service"]>;
   readonly evmRpc?: Partial<EvmRpc["Service"]>;
+  /** The shared reconciliation an External Request is awaited through. */
+  readonly externalRequests?: ExternalRequests["Service"];
+  /** Yield reads, such as the action read again before its next step. */
+  readonly yieldResources?: Partial<YieldResourceSource["Service"]>;
   readonly tracking?: TestTrackingOptions;
   readonly yieldOperations?: Partial<YieldOperations["Service"]>;
   readonly zama?: Partial<ZamaService["Service"]>;
@@ -49,6 +61,53 @@ export type TransactionWorkflowTestKitOptions =
 
 const unexpectedWorkflowCall = <A>(method: string): Effect.Effect<A> =>
   Effect.die(`makeTransactionWorkflowTestKit: unexpected call to ${method}`);
+
+/** The workflow's own reads, reconciliation and host wallet, never a view's sources. */
+export const workflowRequestLayers = ({
+  externalRequests,
+  onUntracked = () => {},
+  yieldResources,
+}: Pick<
+  TransactionWorkflowTestKitBehavior,
+  "externalRequests" | "yieldResources"
+> &
+  Readonly<{
+    onUntracked?: NonNullable<SKWallet["onExternalRequestUntracked"]>;
+  }> = {}) =>
+  Layer.mergeAll(
+    WidgetConfigService.layer(
+      {
+        apiKey: "test-api-key",
+        variant: "default",
+        externalProviders: {
+          type: "generic",
+          currentAddress: "",
+          provider: {
+            onExternalRequestUntracked: onUntracked,
+            sendTransaction: async () => ({ type: "cancelled" }),
+            signMessage: async () => ({ type: "cancelled" }),
+            switchChain: async () => {},
+          },
+        },
+      },
+      {}
+    ).pipe(Layer.orDie),
+    Layer.succeed(
+      ExternalRequests,
+      externalRequests ??
+        ExternalRequests.of({
+          awaitOutcome: () =>
+            unexpectedWorkflowCall("ExternalRequests.awaitOutcome"),
+          enabled: Effect.succeed(false),
+          refresh: unexpectedWorkflowCall("ExternalRequests.refresh"),
+          snapshots: () =>
+            Stream.fromEffect(
+              unexpectedWorkflowCall("ExternalRequests.snapshots")
+            ),
+        })
+    ),
+    yieldResourceSourceLayer(yieldResources ?? {})
+  );
 
 export const makeTestDomainEvents = Effect.fn("makeTestDomainEvents")(
   function* () {
@@ -78,6 +137,7 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
   "makeTransactionWorkflowTestKit"
 )(function* (options: TransactionWorkflowTestKitOptions) {
   const events = yield* makeTestDomainEvents();
+  const untracked: Array<SKUntrackedExternalRequest> = [];
   const tracking = yield* makeTestTracking(options.tracking);
   const wallet = yield* Effect.gen(function* () {
     if (options.walletService) {
@@ -119,6 +179,8 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
           unexpectedWorkflowCall("YieldOperations.getYieldBalances"),
         previewAction: () =>
           unexpectedWorkflowCall("YieldOperations.previewAction"),
+        reportExternalTransaction: () =>
+          unexpectedWorkflowCall("YieldOperations.reportExternalTransaction"),
         submitSignedTransaction: () =>
           unexpectedWorkflowCall("YieldOperations.submitSignedTransaction"),
         submitTransactionHash: () =>
@@ -136,8 +198,25 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
     events,
     layer: Layer.merge(
       dependencies,
-      TransactionWorkflowService.layer.pipe(Layer.provide(dependencies))
+      TransactionWorkflowService.layer.pipe(
+        Layer.provide([
+          dependencies,
+          workflowRequestLayers({
+            ...(options.externalRequests && {
+              externalRequests: options.externalRequests,
+            }),
+            ...(options.yieldResources && {
+              yieldResources: options.yieldResources,
+            }),
+            onUntracked: (request) => {
+              untracked.push(request);
+            },
+          }),
+        ])
+      )
     ),
+    /** The requests the host wallet was told Yield won't track. */
+    untracked: () => [...untracked],
     tracking,
     wallet,
   } as const;

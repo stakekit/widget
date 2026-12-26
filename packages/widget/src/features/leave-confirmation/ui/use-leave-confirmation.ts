@@ -1,5 +1,5 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Blocker, useBlocker } from "react-router";
 
 import {
@@ -69,24 +69,44 @@ export const useLeaveConfirmation = () => {
  * before the page unloads, while its Execution is leave-guarded. Moving on to
  * `completePath` never asks. `confirm` asks before Steps' own exit, so
  * leaving asks once. `resumable` says the action can be finished later from
- * Activity.
+ * Activity. With an `exit`, going back leaves through it: the Review Steps came
+ * from would send again what a host already holds.
  */
 export const useExecutionLeaveConfirmation = (
   completePath: WidgetPath,
-  { resumable }: { readonly resumable: boolean }
+  {
+    exit,
+    resumable,
+  }: { readonly exit: (() => void) | null; readonly resumable: boolean }
 ) => {
   const { confirm, guarded, held, release } = useHeldLeave();
   useAtomMount(beforeUnloadLeaveGuardAtom);
   // Once the user chose to leave, this page never holds a navigation again,
   // even while it still animates out.
   const leaving = useRef(false);
+  // Whether the navigation held now goes back, and needs no question first.
+  const goesBack = useRef(false);
+  const exitsAtOnce = useRef(false);
   const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      guarded &&
-      !leaving.current &&
-      nextLocation.pathname !== currentLocation.pathname &&
-      !isWidgetPath(nextLocation.pathname, completePath)
+    ({ currentLocation, historyAction, nextLocation }) => {
+      if (
+        leaving.current ||
+        nextLocation.pathname === currentLocation.pathname ||
+        isWidgetPath(nextLocation.pathname, completePath)
+      ) {
+        return false;
+      }
+      goesBack.current = historyAction === "POP";
+      exitsAtOnce.current = goesBack.current && exit !== null && !guarded;
+      return guarded || exitsAtOnce.current;
+    }
   );
+  useEffect(() => {
+    if (blocker.state !== "blocked" || !exitsAtOnce.current || !exit) return;
+    leaving.current = true;
+    blocker.reset();
+    exit();
+  }, [blocker, exit]);
   // Each blocked attempt is a new Blocker; the same history entry is not.
   const heldNavigation = blocker.state === "blocked" ? blocker : null;
   // A navigation held while work was under way that no longer needs asking is
@@ -106,8 +126,14 @@ export const useExecutionLeaveConfirmation = (
       onLeave: () => {
         leaving.current = true;
         release();
-        if (asking) blocker.proceed?.();
-        else held?.leave();
+        if (!asking) {
+          held?.leave();
+        } else if (goesBack.current && exit) {
+          blocker.reset?.();
+          exit();
+        } else {
+          blocker.proceed?.();
+        }
       },
       onStay: () => {
         release();

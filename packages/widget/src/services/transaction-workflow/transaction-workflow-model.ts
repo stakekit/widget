@@ -10,8 +10,10 @@ import type {
 } from "../../domain/earn/action-models";
 import type { ConfidentialChainId } from "../../domain/earn/confidential";
 import type { ConfidentialPreparation } from "../../domain/earn/confidential-vault";
+import type { UnsuccessfulExternalStatus } from "../../domain/earn/external-request";
 import { toRepresentationNumber } from "../../domain/finance/exact";
 import type {
+  ExternalRequestId,
   SignedTransactionPayload,
   TransactionHash,
   TransactionWorkflowId,
@@ -20,6 +22,7 @@ import type {
 import type { Network } from "../../domain/network/network";
 import { WalletScopeKey } from "../../domain/wallet/wallet-scope";
 import type { EvmRpcError } from "../evm-rpc/evm-rpc";
+import type { ExternalProgress } from "../external-requests/external-requests";
 import { ExternalProviderError } from "../wallet/external-provider";
 import type {
   WalletBroadcastError,
@@ -53,6 +56,8 @@ export const makeDirectTransactionLedger = (): DirectTransactionLedger =>
 
 type YieldTransactionWorkflowInputFields = {
   readonly actionMeta: YieldActionMeta;
+  /** An action resumed from Activity, even if no prior step is in the list. */
+  readonly continuation?: boolean;
   readonly transactions: YieldAction["transactions"];
   readonly walletScope: WalletScopeKey;
   readonly yieldId: YieldAction["yieldId"];
@@ -64,6 +69,7 @@ export class YieldTransactionWorkflowInput extends Data.TaggedClass(
   constructor(input: YieldTransactionWorkflowInputFields) {
     super({
       actionMeta: { ...input.actionMeta },
+      continuation: input.continuation ?? false,
       transactions: [...input.transactions],
       walletScope: new WalletScopeKey(input.walletScope),
       yieldId: input.yieldId,
@@ -120,6 +126,7 @@ export const makeYieldTransactionWorkflowInput = ({
           logo: provider.logo,
         })) ?? [],
     },
+    continuation: action.status === "WAITING_FOR_NEXT",
     transactions: action.transactions,
     walletScope,
     yieldId: action.yieldId,
@@ -273,7 +280,19 @@ export type TransactionSignFailureReason =
       readonly _tag: "WalletOperationFailed";
       readonly cause: TransactionSignWalletOperationCause;
       readonly operation: "message" | "transaction" | "typed-data";
-    };
+    }
+  /**
+   * The action an External Request executed could not be read again before
+   * its next step is signed; retrying reads it again, never signs unread.
+   */
+  | { readonly _tag: "NextStepUnavailable"; readonly cause: unknown }
+  /**
+   * The action an External Request executed no longer offers this step to
+   * sign, or offers a changed payload: only a fresh Review can replace it.
+   */
+  | { readonly _tag: "NextStepInvalid" }
+  /** The step's payload expired while it waited: a fresh Review rebuilds it. */
+  | { readonly _tag: "NextStepExpired" };
 
 const transactionSignFailureMessage = (
   reason: TransactionSignFailureReason
@@ -307,6 +326,9 @@ const transactionSignFailureMessage = (
     DecodeFailed: () => "The transaction payload could not be decoded.",
     EstimateFailed: () => "The transaction could not be estimated.",
     WalletRequestCancelled: () => "The request was cancelled in the wallet.",
+    NextStepUnavailable: () => "The action could not be read before signing.",
+    NextStepInvalid: () => "The action's next step can no longer be signed.",
+    NextStepExpired: () => "The action's next step payload expired.",
     WalletOperationFailed: ({ operation }) =>
       Match.value(operation).pipe(
         Match.when("transaction", () => "Transaction signing failed."),
@@ -361,7 +383,18 @@ export const getTransactionSignCustomMessage = (
 
 export class TransactionSubmissionError extends Data.TaggedError(
   "TransactionSubmissionError"
-)<WorkflowErrorFields & { readonly broadcasted: boolean }> {}
+)<
+  WorkflowErrorFields & {
+    readonly broadcasted: boolean;
+    /** Yield did not acknowledge an External Request the host accepted. */
+    readonly external: boolean;
+  }
+> {}
+
+/** The host ended the External Request: the action ends with it. */
+export class TransactionExternalRequestError extends Data.TaggedError(
+  "TransactionExternalRequestError"
+)<WorkflowErrorFields & { readonly outcome: UnsuccessfulExternalStatus }> {}
 
 /**
  * The transaction did not confirm. `Failed`: the chain or the API says it
@@ -401,42 +434,89 @@ export type TransactionWorkflowError =
   | TransactionSignError
   | TransactionSubmissionError
   | TransactionConfirmationError
+  | TransactionExternalRequestError
   | TransactionAdvanceError;
 
+/** A transaction as it went out; the workflow logs them in send order. */
 export type TransactionWorkflowSubmission = {
-  readonly batchId: string;
   readonly hash: TransactionHash | null;
   readonly link: string | null;
   readonly signedPayload: SignedTransactionPayload | WalletSignature | null;
   readonly source: TransactionWorkflowSource;
-  readonly status: string | null;
-  readonly transactionId: TransactionWorkflowTransactionId;
 };
 
-/**
- * What the wallet returned. A broadcast transaction holds its hash, or none
- * when only its API status says it was broadcast; a signed one holds the
- * payload, or for a message or typed data the signature, an API submits.
- */
-type TransactionWorkflowSignedMeta =
-  | { readonly broadcasted: null; readonly signedTx: null }
-  | { readonly broadcasted: true; readonly signedTx: TransactionHash | null }
+/** How far one transaction got. */
+export type TransactionWorkflowTransactionState =
+  /** The wallet returned nothing that is kept. */
+  | { readonly _tag: "Unsigned" }
+  /**
+   * The wallet signed without broadcasting: an API, or for a Direct
+   * Transaction a node, still has to receive the payload or signature.
+   */
   | {
-      readonly broadcasted: false;
-      readonly signedTx: SignedTransactionPayload | WalletSignature;
-    };
+      readonly _tag: "Signed";
+      readonly payload: SignedTransactionPayload | WalletSignature;
+    }
+  /**
+   * The host accepted an External Transaction Request, so nothing is signed
+   * for it again. It is `registered` once Yield acknowledged its ID.
+   */
+  | {
+      readonly _tag: "HostHeld";
+      readonly id: ExternalRequestId;
+      /** What the host last reported. */
+      readonly progress: ExternalProgress | null;
+      readonly registered: boolean;
+    }
+  /**
+   * The wallet broadcast it and Submit has yet to succeed. Its hash is a Held
+   * Hash if the workflow ends now, except a Direct Transaction's, which the
+   * Direct Transaction Ledger already holds.
+   */
+  | {
+      readonly _tag: "Broadcast";
+      readonly hash: TransactionHash;
+      readonly link: null;
+      readonly submitted: false;
+    }
+  /**
+   * It is on its way and nothing is left to submit, only to confirm. The hash
+   * is null when the API that took its payload gave none, and for one created
+   * as BROADCASTED, whose own hash is not read.
+   */
+  | {
+      readonly _tag: "Broadcast";
+      readonly hash: TransactionHash | null;
+      readonly link: string | null;
+      readonly submitted: true;
+    }
+  | {
+      readonly _tag: "Confirmed";
+      readonly hash: TransactionHash | null;
+      readonly link: string | null;
+    }
+  /** Nothing needs it, so it was never sent. */
+  | { readonly _tag: "Skipped" };
 
-type TransactionWorkflowTransactionMeta = TransactionWorkflowSignedMeta & {
-  readonly confirmationError: TransactionConfirmationError | null;
-  readonly done: boolean;
-  readonly signError: TransactionSignError | null;
-  readonly submissionIndex: number | null;
-  readonly url: string | null;
+export type TransactionWorkflowTransaction = {
+  readonly source: TransactionWorkflowSource;
+  readonly state: TransactionWorkflowTransactionState;
 };
 
-type TransactionWorkflowTransaction = {
-  readonly meta: TransactionWorkflowTransactionMeta;
-  readonly source: TransactionWorkflowSource;
+/** Whether nothing is left to run for the transaction. */
+export const isTransactionDone = ({
+  state,
+}: TransactionWorkflowTransaction): boolean => {
+  switch (state._tag) {
+    case "Confirmed":
+    case "Skipped":
+      return true;
+    case "Unsigned":
+    case "Signed":
+    case "HostHeld":
+    case "Broadcast":
+      return false;
+  }
 };
 
 export type TransactionWorkflowTransactionFor<
@@ -511,6 +591,12 @@ export type TransactionWorkflowState =
   | (WorkflowState<"SubmissionFailed"> & {
       readonly error: TransactionSubmissionError;
     })
+  /** The host holds the registered External Request until it broadcasts. */
+  | WorkflowState<"AwaitingExternal">
+  /** The host ended the External Request without a broadcast. */
+  | (WorkflowState<"ExternalEnded"> & {
+      readonly error: TransactionExternalRequestError;
+    })
   | WorkflowState<"Confirming">
   | (WorkflowState<"ConfirmationFailed"> & {
       readonly error: TransactionConfirmationError;
@@ -545,36 +631,16 @@ export const flattenTransactionWorkflowTransactions = (
 ): ReadonlyArray<TransactionWorkflowTransaction> =>
   context.batches.flatMap((batch) => batch.transactions);
 
-/** Where a sent transaction is found, each part once it is known. */
-type TransactionWorkflowTransactionReference = Readonly<{
-  explorerUrl: string | null;
-  hash: TransactionHash | null;
-}>;
-
-/**
- * A transaction's hash and block explorer link: its submission's, or the
- * hash the wallet returned when it broadcast the transaction itself.
- */
-export const getTransactionWorkflowTransactionReference = (
-  context: TransactionWorkflowContext,
-  { meta }: TransactionWorkflowTransaction
-): TransactionWorkflowTransactionReference => {
-  const submission =
-    meta.submissionIndex === null
-      ? undefined
-      : context.submissions[meta.submissionIndex];
-
-  return {
-    explorerUrl: meta.url ?? submission?.link ?? null,
-    hash:
-      submission?.hash ?? (meta.broadcasted === true ? meta.signedTx : null),
-  };
-};
+/** The explorer link a Yield transaction was created with. */
+export const createdLink = (source: TransactionWorkflowSource): string | null =>
+  source._tag === "Yield" ? (source.transaction.explorerUrl ?? null) : null;
 
 /**
  * Whether ending the workflow now abandons work already under way: a wallet
  * request or broadcast in flight, or a transaction signed, sent, or done.
- * Nothing is lost by leaving before the first signature.
+ * Nothing is lost by leaving before the first signature, nor once Yield
+ * holds the External Request the host awaits approvals for: it resumes from
+ * Activity. Until Yield acknowledges it, Submitting keeps the guard.
  */
 export const isTransactionWorkflowLeaveGuarded = (
   state: TransactionWorkflowState
@@ -582,6 +648,8 @@ export const isTransactionWorkflowLeaveGuarded = (
   switch (state._tag) {
     case "Disabled":
     case "Completed":
+    case "AwaitingExternal":
+    case "ExternalEnded":
       return false;
     case "Signing":
     case "Submitting":
@@ -597,9 +665,41 @@ export const isTransactionWorkflowLeaveGuarded = (
       return (
         state.context.submissions.length > 0 ||
         flattenTransactionWorkflowTransactions(state.context).some(
-          ({ meta }) => meta.done || meta.broadcasted === true
+          (transaction) =>
+            transaction.state._tag === "Broadcast" ||
+            isTransactionDone(transaction)
         )
       );
+  }
+};
+
+/** Whether Retry can go on from here; some failures only a fresh Review replaces. */
+export const isTransactionWorkflowRetryable = (
+  state: TransactionWorkflowState
+): boolean => {
+  switch (state._tag) {
+    case "PrepareFailed":
+      return state.error.retryable;
+    case "SignFailed":
+      return (
+        state.error.reason._tag !== "NextStepInvalid" &&
+        state.error.reason._tag !== "NextStepExpired"
+      );
+    case "SubmissionFailed":
+    case "ConfirmationFailed":
+    case "AdvanceFailed":
+      return true;
+    case "Disabled":
+    case "Preparing":
+    case "Signing":
+    case "Submitting":
+    case "AwaitingExternal":
+    // The action ended with the request: a new attempt is a new action.
+    case "ExternalEnded":
+    case "Confirming":
+    case "Advancing":
+    case "Completed":
+      return false;
   }
 };
 
@@ -643,6 +743,11 @@ const getCurrentTransactionPhases = (
       return toPhaseProgress("done", "active", "idle");
     case "SubmissionFailed":
       return toPhaseProgress("done", "failed", "idle");
+    // Signed in the host; it broadcasts once its approvals are in.
+    case "AwaitingExternal":
+      return toPhaseProgress("done", "active", "idle");
+    case "ExternalEnded":
+      return toPhaseProgress("done", "failed", "idle");
     case "Confirming":
     case "Advancing":
       return toPhaseProgress("done", "done", "active");
@@ -659,7 +764,7 @@ export const getTransactionStepProgress = (
   transaction: TransactionWorkflowTransaction
 ): TransactionStepProgress => {
   const disabled = state._tag === "Disabled";
-  if (transaction.meta.done) return { disabled, phases: finished };
+  if (isTransactionDone(transaction)) return { disabled, phases: finished };
 
   const current = getCurrentTransactionWorkflowTransaction(state.context);
   return {
@@ -672,38 +777,105 @@ export const getTransactionStepProgress = (
 };
 
 /** A workflow transaction as Steps and Complete read it, whatever its flow. */
-export type TransactionWorkflowTransactionView =
-  TransactionWorkflowTransactionReference &
-    Readonly<{
-      done: boolean;
-      progress: TransactionStepProgress;
-      /**
-       * The transaction went to the network: being sent, sent with its hash,
-       * or one the API reports broadcast though no hash was recorded here.
-       */
-      sent: boolean;
-      source: TransactionWorkflowSource;
-    }>;
+export type TransactionWorkflowTransactionView = Readonly<{
+  done: boolean;
+  explorerUrl: string | null;
+  /**
+   * The External Request the host holds until it broadcasts: whether Yield
+   * recorded it yet, and the host's latest progress. Null once broadcast.
+   */
+  external: Readonly<{
+    progress: ExternalProgress | null;
+    registered: boolean;
+  }> | null;
+  hash: TransactionHash | null;
+  progress: TransactionStepProgress;
+  /**
+   * It went out: being submitted, sent, or with the host as an External
+   * Request. A request the host ended without a broadcast did not.
+   */
+  sent: boolean;
+  /** The host holds it as an External Request, or broadcast it from one. */
+  sentByHost: boolean;
+  source: TransactionWorkflowSource;
+}>;
+
+/** What a transaction's own state shows of it. */
+const projectTransactionState = (
+  { source, state }: TransactionWorkflowTransaction,
+  sending: boolean,
+  ended: boolean
+): Pick<
+  TransactionWorkflowTransactionView,
+  "explorerUrl" | "external" | "hash" | "sent" | "sentByHost"
+> => {
+  const explorerUrl = createdLink(source);
+  // A settled request leaves its record on the source.
+  const sentByHost =
+    source._tag === "Yield" &&
+    source.transaction.external?._tag === "Broadcast";
+  switch (state._tag) {
+    case "Unsigned":
+    case "Signed":
+      return {
+        explorerUrl,
+        external: null,
+        hash: null,
+        sent: sending,
+        sentByHost,
+      };
+    case "HostHeld": {
+      const { progress, registered } = state;
+      return {
+        explorerUrl,
+        external: ended ? null : { progress, registered },
+        hash: null,
+        sent: !ended,
+        sentByHost: !ended,
+      };
+    }
+    case "Broadcast":
+      return {
+        explorerUrl: explorerUrl ?? state.link,
+        external: null,
+        hash: state.hash,
+        sent: true,
+        sentByHost,
+      };
+    case "Confirmed":
+      return {
+        explorerUrl: state.link,
+        external: null,
+        hash: state.hash,
+        sent: true,
+        sentByHost,
+      };
+    case "Skipped":
+      return {
+        explorerUrl,
+        external: null,
+        hash: null,
+        sent: false,
+        sentByHost: false,
+      };
+  }
+};
 
 /** Every transaction of the workflow, in order, with its reference and progress. */
 export const projectTransactionWorkflowTransactions = (
   state: TransactionWorkflowState
 ): ReadonlyArray<TransactionWorkflowTransactionView> =>
   flattenTransactionWorkflowTransactions(state.context).map((transaction) => {
-    const reference = getTransactionWorkflowTransactionReference(
-      state.context,
-      transaction
-    );
     const progress = getTransactionStepProgress(state, transaction);
     return {
-      ...reference,
-      done: transaction.meta.done,
+      done: isTransactionDone(transaction),
       progress,
-      sent:
-        reference.hash !== null ||
-        transaction.meta.broadcasted === true ||
-        progress.phases.broadcast === "active",
       source: transaction.source,
+      ...projectTransactionState(
+        transaction,
+        progress.phases.broadcast === "active",
+        state._tag === "ExternalEnded"
+      ),
     };
   });
 

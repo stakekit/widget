@@ -9,6 +9,7 @@ import type {
   YieldAction,
 } from "../../domain/earn/action-models";
 import {
+  type ExternalRequestId,
   SignedTransactionPayload,
   TransactionHash,
   WalletSignature,
@@ -115,6 +116,13 @@ export type WalletSignTransactionInput = WalletSignTransactionInputFields &
   (
     | {
         readonly family: "yield";
+        /**
+         * Set only for a transaction Yield records: a host wallet that
+         * implements `getTransactionStatus` may then answer with a
+         * {@link WalletExternalRequestResult}. Never set for a Direct
+         * Transaction, which no Yield transaction records.
+         */
+        readonly externalRequest?: boolean;
         readonly txMeta: YieldTransactionMeta;
       }
     | {
@@ -122,6 +130,20 @@ export type WalletSignTransactionInput = WalletSignTransactionInputFields &
         readonly txMeta: BorrowTransactionMeta;
       }
   );
+
+/**
+ * A transaction the host wallet accepted as an External Transaction Request,
+ * to broadcast later. Only answered to an `externalRequest` input.
+ */
+export type WalletExternalRequestResult = {
+  readonly externalId: ExternalRequestId;
+};
+
+/** What a wallet answered for a transaction; tell them apart by `externalId` and `broadcasted`. */
+export type WalletTransactionResult =
+  | WalletBroadcastResult
+  | WalletSignedPayloadResult
+  | WalletExternalRequestResult;
 
 export type WalletSignedPayloadResult = {
   readonly broadcasted: false;

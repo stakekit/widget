@@ -94,6 +94,8 @@ type ActivityHistoryAttempt =
  */
 export class ActivityHistoryKey extends Data.TaggedClass("ActivityHistoryKey")<{
   readonly includeBorrow: boolean;
+  /** Also lists the Yield Actions an External Request ended. */
+  readonly includeExternalCancellations: boolean;
   readonly includeYield: boolean;
   readonly scope: WalletScopeOwnerKey;
   readonly statuses: ReadonlyArray<
@@ -105,6 +107,7 @@ export class ActivityHistoryKey extends Data.TaggedClass("ActivityHistoryKey")<{
 }> {
   constructor(input: {
     readonly includeBorrow: boolean;
+    readonly includeExternalCancellations?: boolean;
     readonly includeYield: boolean;
     readonly scope: WalletScopeKey;
     readonly statuses: ReadonlyArray<
@@ -116,6 +119,8 @@ export class ActivityHistoryKey extends Data.TaggedClass("ActivityHistoryKey")<{
   }) {
     super({
       includeBorrow: input.includeBorrow,
+      includeExternalCancellations:
+        input.includeYield && input.includeExternalCancellations === true,
       includeYield: input.includeYield,
       scope: walletScopeOwnerKey(input.scope),
       statuses: [...new Set(input.statuses)].sort(),
@@ -245,7 +250,10 @@ const activityRequest = (
   limit: pagination.limit,
   network: key.scope.network,
   offset: pagination.offset,
-  statuses: key.statuses,
+  // Yield cancels an action only when its External Request ends without a broadcast.
+  statuses: key.includeExternalCancellations
+    ? [...key.statuses, "CANCELED"]
+    : key.statuses,
   ...(key.yieldTypes.length > 0 ? { yieldTypes: key.yieldTypes } : {}),
 });
 

@@ -1,12 +1,17 @@
 import type BigNumber from "bignumber.js";
 import { DateTime } from "effect";
 
-import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities";
+import {
+  isContinuableYieldAction,
+  isExternallyExecutedYieldAction,
+  nextYieldStep,
+} from "../../../domain/activity/action-capabilities";
 import { getBorrowMarketPairLabel } from "../../../domain/borrow/market";
 import type { BorrowActivityAction } from "../../../domain/borrow/responses";
 import type { BorrowToken } from "../../../domain/borrow/token";
 import type { ActionTransaction } from "../../../domain/earn/action-models";
 import type { ConfidentialSettlement } from "../../../domain/earn/confidential";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request";
 import type { Token } from "../../../domain/token/token";
 import { formatDateTime } from "../../../shared/lib/date";
 import { formatAddress } from "../../../shared/lib/general";
@@ -35,6 +40,10 @@ import {
 } from "./activity-action-list-item";
 import { findBorrowMarketToken } from "./activity-enrichment";
 import {
+  type ExternalProgressById,
+  noExternalProgress,
+} from "./external-requests";
+import {
   type ActivityTransactionErrorReason,
   getTransactionErrorReason,
 } from "./transaction-error";
@@ -57,8 +66,26 @@ type ActivityDetailsTransactionFields = Readonly<{
   /** Why it failed, in words: for a failed transaction or one with an error. */
   readonly errorReason: ActivityTransactionErrorReason | null;
   readonly explorerUrl: string | null;
+  /**
+   * How the host ended the transaction's External Request without a
+   * broadcast, apart from any failure on chain.
+   */
+  readonly externalOutcome: UnsuccessfulExternalStatus | null;
+  /** The External Request the host still holds for the transaction. */
+  readonly externalRequest: ActivityDetailsExternalRequest | null;
   readonly hash: string | null;
   readonly status: ActivityDetailsTransactionStatus;
+}>;
+
+/**
+ * An External Request in the host: whether the host approved it, and the
+ * approvals and link the host shared, which only an authorized user gets.
+ */
+type ActivityDetailsExternalRequest = Readonly<{
+  readonly approved: boolean;
+  readonly approvals: Readonly<{ received: number; required: number }> | null;
+  /** The host's page for the request, an http(s) URL checked as the host gave it. */
+  readonly url: string | null;
 }>;
 
 /** Yield and Borrow name transactions from different vocabularies. */
@@ -98,6 +125,11 @@ export type ActivityActionDetailsProjection = Readonly<{
   /** When a confidential batch cancelled the request. */
   readonly canceledAt: string | null;
   readonly completedAt: string | null;
+  /**
+   * An External Request ran the action's last step, and its next step's
+   * payload expired since: only a fresh Review continues it.
+   */
+  readonly continuationExpired: boolean;
   readonly continuationUnavailable: boolean;
   readonly createdAt: string;
   /** What the action did, which badges the token heading the receipt. */
@@ -211,10 +243,12 @@ const projectCompletedAt = ({
 };
 
 const projectYieldActivityDetails = ({
+  externalProgress,
   item,
   locale,
   presentationTime,
 }: {
+  readonly externalProgress: ExternalProgressById;
   readonly item: YieldActivityItem;
   readonly locale: string;
   readonly presentationTime: ActivityPresentationTime;
@@ -222,6 +256,7 @@ const projectYieldActivityDetails = ({
   const action = item.actionData;
   const listItem = projectActivityActionListItem({
     action: item,
+    externalProgress,
     locale,
     presentationTime,
   });
@@ -241,15 +276,27 @@ const projectYieldActivityDetails = ({
     .toSorted(compareTransactionSteps)
     .map((transaction): ActivityDetailsTransaction => {
       const apiStatus = projectTransactionStatus(transaction.status);
+      const { external } = transaction;
+      const externalOutcome =
+        external?._tag === "Ended" ? external.outcome : null;
+      const requestPending = external?._tag === "Pending";
+      const progress = requestPending
+        ? (externalProgress.get(transaction.id) ?? null)
+        : null;
       const error = transaction.error ?? null;
+      // The host's outcome says why; a chain reason would misstate it.
       const errorReason =
-        error !== null || apiStatus === "failed"
+        externalOutcome === null && (error !== null || apiStatus === "failed")
           ? getTransactionErrorReason(error)
           : null;
-      const status =
-        apiStatus === "failed" && errorReason === "cancelled_in_wallet"
+      const status = (() => {
+        if (externalOutcome !== null) {
+          return externalOutcome === "CANCELLED" ? "cancelled" : "failed";
+        }
+        return apiStatus === "failed" && errorReason === "cancelled_in_wallet"
           ? "cancelled"
           : apiStatus;
+      })();
       return {
         _tag: "yield",
         broadcastedAt: transaction.broadcastedAt
@@ -262,6 +309,14 @@ const projectYieldActivityDetails = ({
         error,
         errorReason,
         explorerUrl: transaction.explorerUrl ?? null,
+        externalOutcome,
+        externalRequest: requestPending
+          ? {
+              approved: progress?.approved ?? false,
+              approvals: progress?.approvals ?? null,
+              url: progress?.url ?? null,
+            }
+          : null,
         hash: transaction.hash,
         id: transaction.id,
         status,
@@ -286,6 +341,10 @@ const projectYieldActivityDetails = ({
       settlement,
       timeZone: presentationTime.timeZone,
     }),
+    continuationExpired:
+      action.status === "WAITING_FOR_NEXT" &&
+      isExternallyExecutedYieldAction(action) &&
+      nextYieldStep(action, presentationTime.now)._tag === "Expired",
     continuationUnavailable:
       action.status === "WAITING_FOR_NEXT" &&
       item.yieldData === null &&
@@ -366,6 +425,8 @@ const projectBorrowActivityDetails = ({
         errorReason:
           status === "failed" ? getTransactionErrorReason(null) : null,
         explorerUrl: null,
+        externalOutcome: null,
+        externalRequest: null,
         hash: null,
         id: transaction.id,
         status,
@@ -413,6 +474,7 @@ const projectBorrowActivityDetails = ({
     canContinue: false,
     canceledAt: null,
     completedAt: null,
+    continuationExpired: false,
     continuationUnavailable: false,
     createdAt: formatDate(action.createdAt, locale, presentationTime.timeZone),
     direction: listItem.direction,
@@ -435,14 +497,22 @@ const projectBorrowActivityDetails = ({
 };
 
 export const projectActivityActionDetails = ({
+  externalProgress = noExternalProgress,
   item,
   locale,
   presentationTime,
 }: {
+  /** The host's progress on the wallet's External Requests. */
+  readonly externalProgress?: ExternalProgressById;
   readonly item: ActivityActionItem;
   readonly locale: string;
   readonly presentationTime: ActivityPresentationTime;
 }): ActivityActionDetailsProjection =>
   item._tag === "yield"
-    ? projectYieldActivityDetails({ item, locale, presentationTime })
+    ? projectYieldActivityDetails({
+        externalProgress,
+        item,
+        locale,
+        presentationTime,
+      })
     : projectBorrowActivityDetails({ item, locale, presentationTime });
