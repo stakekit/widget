@@ -46,7 +46,10 @@ finishes on.
 - **No way out reaches a Review that could send a transaction again**, Back
   included. Leaving Steps with nothing sent returns to Review; once a
   transaction was sent, the flow ends on the page it started from. A Direct
-  Transaction alone doesn't count, as its Ledger resumes it from Review.
+  Transaction alone doesn't count, as its Ledger resumes it from Review. The
+  Ledger belongs to the Review's history entry and Wallet Scope Owner, above
+  the Layout, so it also survives a Layout that mounts again on that Review.
+  Submitting an intake opens a new entry, and with it a new Ledger.
 - **Leaving ends the Execution before the Router moves.** Confirming a Leave
   Confirmation clears the Handoff in the update that resumes navigation. A
   wallet request already sent outlives the Execution, in the Transaction

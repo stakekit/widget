@@ -43,8 +43,9 @@ shadow root.
 Popups open in the browser's top layer from inside the shadow tree, so they
 inherit the theme and need no portal. Two consequences follow:
 
-- The element stops Escape at its boundary and closes only the top popup, so a
-  host dialog around the Widget never closes first.
+- The element stops Escape at its boundary, cancels the browser's own action
+  and closes only the top popup, so a host dialog around the Widget, a native
+  one included, never closes first.
 - A wallet SDK's own modal renders in the page body, beneath the top layer.
   While one is open, every open Widget modal steps aside: it is hidden but
   stays open, keeps its opener and shows again afterwards.

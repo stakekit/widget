@@ -55,7 +55,8 @@ fixed settings, even if wallet startup is still pending.
 
 `update()` accepts live fields only. Use `config` or properties to supply
 fixed settings initially. A successful settings change does not rerun
-initialization or reapply a deep link.
+initialization or reapply a deep link. A new `layout` keeps the user's page. In
+`compact`, which has no Borrow pages, Earn or Manage opens instead.
 
 ### Errors and warnings
 
@@ -65,7 +66,8 @@ initialization or reapply a deep link.
   batch. Once you repair the invalid field, **all** pending values apply.
   Restore any unwanted values explicitly. A patch invalid by itself (for
   example `update({ language: "de" })` in JavaScript or a patch containing a
-  fixed field) is discarded instead.
+  fixed field) is reported and discarded instead: the batch's other writes
+  apply as if you had never called it.
 - `yield-config-error` does **not** always mean the entire update was rejected.
   Adding or removing `externalProviders` restores the previous provider but
   other valid fields can apply. A wallet with no supported chain still replaces
@@ -150,11 +152,14 @@ before reading the corresponding `detail.properties`.
 - `switchChain(chainId)` requests a chain in the latest `chainIds`. In the
   `zerion` preset, use the `chain-picker` slot for your own picker on Earn and
   Positions. Without it, the widget supplies its own.
-- `openHelp("getInTouch" | "whatIsStakeKit")` opens the help dialog. Use the
-  `footer` slot for content such as a support button below the widget frame.
+- `openHelp("getInTouch" | "whatIsStakeKit")` opens the help dialog, during
+  maintenance and over the unavailable notice too. Use the `footer` slot for
+  content such as a support button below the widget frame. It keeps your page's
+  text styles.
 
 `switchChain` and `openHelp` run after preceding configuration writes. Invalid
-arguments produce a warning. Don't write settings back on every chain event:
+arguments, and `openHelp` on an element that is off the page or was refused as
+a second widget, produce a warning. Don't write settings back on every chain event:
 that can trigger another event with the same values.
 
 ## Styling
@@ -176,11 +181,13 @@ widget.appearance = {
 ```
 
 `appearance` overrides the preset by role and applies live. Use `light` (the
-base default), `dark` or `system`. Use CSS values and load fonts on the page.
+base default), `dark` or `system`. The `porto` preset is always dark and
+`utila` always light: they ignore `colorScheme`, so set their colors under
+that scheme. Use CSS values and load fonts on the page.
 `font.sans` also sets the font for figures. See `SKColorRole` for all roles.
-`accent` derives `accentHover`, `accentSoft`, `accentText` and `focusRing`;
-`success`, `warning`, `danger` and `info` each derive their soft tint. Explicit
-values win. `info` is independent of `accent`.
+`accent` derives `accentHover`, `onAccent`, `accentSoft`, `accentText` and
+`focusRing`; `success`, `warning`, `danger` and `info` each derive their soft
+tint. Explicit values win. `info` is independent of `accent`.
 
 Size and position the element as an ordinary box. Style the rounded canvas
 with `yield-widget::part(frame)` for its background, border, shadow, size or

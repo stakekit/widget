@@ -39,5 +39,8 @@ Routing ID is an unsupported network, never a Wallet Network.
 `SupportedSKChainIds` is the public type of the IDs the Widget itself uses.
 
 Built-in support for a Wallet Network does not imply support in host-supplied
-External Providers. Stellar is the case in point: its numeric routing ID is
-private to the Widget and stays out of the public chain-ID contracts.
+External Providers. A host wallet is offered only a `HostWalletNetwork`, one
+whose transactions `SKTx` can carry; Host Configuration, the External
+Provider's chains and its decoder share that definition. Stellar is outside it:
+its numeric routing ID is private to the Widget and stays out of the public
+chain-ID contracts.

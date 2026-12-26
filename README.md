@@ -70,8 +70,9 @@ Without a bundler, load the module from a CDN:
 ></script>
 ```
 
-If you self-host, deploy the matching chunks alongside `yield-widget.js`.
-With a bundler, deploy all emitted chunks. Some pages load on first use.
+If you self-host, deploy `yield-widget.js` with the `chunks/` and `assets/`
+folders from the same `dist`, keeping their layout. With a bundler, deploy all
+emitted chunks. Some pages load on first use.
 
 Supported browsers: Safari 17, Chrome 114, Firefox 125 and later. Only one
 widget runs per document. Remove it before mounting another; a second

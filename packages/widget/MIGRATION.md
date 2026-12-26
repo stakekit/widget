@@ -142,11 +142,12 @@ Replace callback props with DOM events. Attach listeners before appending the
 widget to catch startup events. In React 19, use JSX props such as
 `onyield-track={({ detail }) => console.log(detail.event)}`.
 
-| 0.0.x callback             | 1.0 event                        | `event.detail`          |
-| -------------------------- | -------------------------------- | ----------------------- |
-| `tracking.trackEvent`      | `yield-track`                    | `{ event, properties }` |
-| `tracking.trackPageView`   | `yield-page-view`                | `{ page, properties }`  |
-| `onMountAnimationComplete` | `yield-mount-animation-complete` | `null`                  |
+| 0.0.x callback                                  | 1.0 event                          | `event.detail`                          |
+| ----------------------------------------------- | ---------------------------------- | --------------------------------------- |
+| `tracking.trackEvent`                           | `yield-track`                      | `{ event, properties }`                 |
+| `tracking.trackPageView`                        | `yield-page-view`                  | `{ page, properties }`                  |
+| `onMountAnimationComplete`                      | `yield-mount-animation-complete`   | `null`                                  |
+| `onExternalRequestUntracked` on your `SKWallet` | `yield-external-request-untracked` | `{ externalId, transactionId, status }` |
 
 Use `YieldWidgetEventMap` instead of `SKTrackingConfig`. Listen for
 `yield-config-error` and `yield-config-warning` to catch invalid or ignored
@@ -166,6 +167,10 @@ bare string now fails. Wrap successful results as follows:
 Return `{ type: "cancelled" }` for a decline and `{ type: "error", error }`
 for a failure. If the wallet already broadcast the transaction, include `txHash`
 even on an error so the widget can follow it instead of asking for a new send.
+
+`getTransactionStatus` and the `pending` result work as in 0.0.x. The widget
+no longer calls `onExternalRequestUntracked`; listen for the
+`yield-external-request-untracked` event instead.
 
 To disconnect, keep `externalProviders` and set `currentAddress: ""`. To change
 accounts or networks, pass a new wallet snapshot without remounting. Check your

@@ -12,18 +12,17 @@ The Risk Gate is the only block based on risk:
   disable collateral). Withdrawing collateral behind any remaining debt,
   including interest dust the API rounds to `$0.00`, projects a health factor
   of 0 and blocks.
-- **Max LTV** bounds only changes that add debt. Aave checks LTV on borrow but
-  only the health factor on withdraw and collateral disable; Morpho's LLTV and
-  health factor are the same limit.
+- **Max LTV** blocks only changes that add debt to a pooled account. Aave
+  checks LTV on borrow but only the health factor on withdraw and collateral
+  disable. An isolated market enforces only its liquidation threshold: for
+  Morpho the two are the same limit, and Lista advertises a max LTV 2% lower
+  that neither its API nor the chain enforces, so passing it warns.
 - **Margins** keep an imprecise projection from blocking. Oracle-anchored
   (isolated) projections block once past the limit by 0.1%, absorbing a
   snapshot up to a minute old and a health factor the API rounds to four
-  places. An existing debt-free position can anchor even its first borrow
-  when positive USD headroom is demonstrably below the market liquidity cap.
-  The margin widens to account for rounding of headroom and the loan price.
-  Display-priced (pooled) projections
-  block once past by 5%, absorbing display prices that differ from the protocol
-  oracle. Overshoots inside the margin warn.
+  places. Display-priced (pooled) projections block once past by 5%, absorbing
+  display prices that differ from the protocol oracle. Overshoots inside the
+  margin warn.
 - **Debt at or above collateral** is the exception to the pooled margin: added
   debt that leaves the debt worth at least all the collateral blocks even
   within the 5%.
@@ -34,10 +33,26 @@ Where a projection isn't sure, it warns at most:
 
 - **Collateral it can't value exactly.** When it can't project a change that
   adds risk at all, it warns only on a position already in caution or danger.
-- **An isolated borrow without an oracle anchor.** With no existing position
-  or with headroom that market liquidity may cap, a debt-free projection uses
-  display prices and is labelled an estimate. It cannot block: the API may
-  miss Morpho or Lista collateral supplied outside it.
+- **Collateral that newly backs a pooled account.** It is valued at its base
+  limits, with or without debt. The account can be in e-mode, which lends more,
+  and nothing shows it: the API sends no limits for an account without
+  collateral, and collateral outside the category keeps its base limits. No
+  category lends more than collateral is worth, so a borrow still blocks when
+  it fails with the new collateral counted in full. A borrow against collateral
+  the account's own limits already describe, or more of it, blocks at those
+  limits.
+- **A first borrow on an isolated market.** With no debt yet, there is no
+  health factor to project from. An existing position's USD headroom anchors
+  the projection when it is demonstrably below the market liquidity cap. That
+  headroom was priced and capped at another moment than the market's own
+  figures. Without such an anchor the projection uses display prices and is
+  labelled an estimate: the API may miss Morpho or Lista collateral supplied
+  outside it.
+- **Fees the API only estimates.** An allocator's fee for one market can be
+  lower than the default the API publishes, and a project can charge its supply
+  fee on the first deposit only. The projection includes both fees, but the
+  gate blocks only what fails without them. BlueBundle's fee is charged as
+  published, so it counts.
 - **An account last read before its integration failed.** A debt repaid
   elsewhere since would make a block wrong for as long as the integration
   doesn't answer.

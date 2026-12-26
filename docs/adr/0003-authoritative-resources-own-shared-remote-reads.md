@@ -2,10 +2,11 @@
 
 Each canonical cacheable remote fact has one named Resource, a
 `Query.Service`, that owns request identity, caching, freshness, idle
-retention, polling, retry (inside its fetcher), pagination (`InfiniteService`),
-invalidation and stale-result suppression. Components declare the Resources
-they show and render their results; they never copy fetched data into a Model
-or build a parallel cache.
+retention, polling, pagination (`InfiniteService`), invalidation and
+stale-result suppression. Components declare the Resources they show and
+render their results; they never copy fetched data into a Model or build a
+parallel cache. The API transport retries every read's transient failures
+with backoff, so a Resource adds no retries of its own.
 
 Invalidation is by typed Reactivity keys on one Reactivity service per Widget
 Instance, so every writer reaches the entries components watch. The

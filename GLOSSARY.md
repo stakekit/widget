@@ -175,8 +175,13 @@ _Avoid_: base token, underlying token (for a balance's pricing)
 shares or a wrapped token, when that token differs from its Value Token.
 _Avoid_: holding, receipt balance
 
-**Exit Unit**: The token an exit amount is entered in: the share token when the
-exit accepts only **Shares**, otherwise the **Value Token**.
+**Exit Unit**: The token an exit amount is entered in: the **Exit Source** when
+the exit takes one, the share token when it accepts only **Shares**, otherwise
+the **Value Token**.
+
+**Exit Source**: The staked token an exit takes, for a yield whose position can
+hold several, such as Lido's stETH and wstETH. An exit takes one at a time.
+_Avoid_: input token (outside the action command)
 
 **Exit Receive Token**: The token an exit pays out, chosen from the exit's
 advertised options.
@@ -372,7 +377,9 @@ such as insufficient liquidity or balance, attached to its Action Command for
 review. It never blocks.
 
 **Risk Gate**: The single allow, warn, or block decision on the risk of a
-proposed Borrow change, made from its Risk Position projection.
+proposed Borrow change, made from its Risk Position projection. It blocks only
+what the protocol surely rejects; a projection that rests on an estimate warns
+at most.
 
 **Risk Band**: How close a position with debt sits to liquidation: safe,
 caution, or danger. It informs; the **Risk Gate** decides.
@@ -505,9 +512,10 @@ _Avoid_: engine, executor
 which no Yield Action records.
 _Avoid_: conversion step, widget transaction
 
-**Direct Transaction Ledger**: A Flow Session's record of the Direct
-Transactions it sent and confirmed, so a later Execution resumes them instead
-of sending them again.
+**Direct Transaction Ledger**: The record of the Direct Transactions sent and
+confirmed for one Review of one Wallet Scope Owner. It lasts as long as the
+user can return to that Review, so a later Execution resumes them instead of
+sending them again.
 
 **Held Hash**: A broadcast hash the API had not yet acknowledged when its
 Transaction Workflow ended, including one a wallet returns only after the
