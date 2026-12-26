@@ -6,8 +6,8 @@
  * Every glyph is drawn on one 24-unit grid (`glyphViewBox`), its live area
  * about 3 to 21, as open strokes with round caps and joins. `Icon` sets the
  * stroke in `currentColor` and its width, so every icon draws the same 1.5px
- * line at every size. Only status marks fill: the dot of an info, help or
- * warning mark (`dot`), and the Preferred seal (`filledPath`).
+ * line at every size. Only small details fill: a `dot`, such as an info,
+ * help or warning mark's, and the Preferred seal (`filledPath`).
  */
 
 /** The grid every glyph is drawn on. */

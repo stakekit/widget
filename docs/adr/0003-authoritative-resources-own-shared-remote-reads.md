@@ -1,17 +1,20 @@
 # Authoritative Resources own shared remote reads
 
-Amends: 0003 (same decision; the mechanism changes from Atom to `Query.Service`).
-
 Each canonical cacheable remote fact has one named Resource, a
 `Query.Service`, that owns request identity, caching, freshness, idle
-retention, polling, retry (inside its fetcher), pagination (`InfiniteService`),
-invalidation and stale-result suppression. Components declare the Resources
-they show and render their results; they never copy fetched data into a Model
-or build a parallel cache.
+retention, polling, pagination (`InfiniteService`), invalidation and
+stale-result suppression. Components declare the Resources they show and
+render their results; they never copy fetched data into a Model or build a
+parallel cache. The API transport retries every read's transient failures
+with backoff, so a Resource adds no retries of its own.
 
 Invalidation is by typed Reactivity keys on one Reactivity service per Widget
-Instance, so service writers, such as the transaction workflow, invalidate the
-same entries components watch. Each Widget Instance has its own query cache.
+Instance, so every writer reaches the entries components watch. The
+Transaction Workflow doesn't invalidate: it publishes Widget Domain Events,
+and one projection in application composition turns them into invalidations
+for the Wallet Scope Owner they name. The workflow so stays unaware of which
+Resources show what it changed. A service whose own write changes a Resource,
+such as revealing confidential balances, invalidates its keys directly.
 
 A read fails silently while a previous value is shown. Whether a failure with
 nothing to show opens the rich-error modal or an inline retry is the reading
@@ -33,5 +36,6 @@ empty account. A Borrow Entry needs only its own market's integration.
 The same owner's last usable Borrow Positions can still be shown after a
 failed refresh. Complete cannot use them to decide whether a Market Position
 is still open: it requires a post-action account refresh of the action's
-integration and successful, settled results from both reads. Once it had them, everything both Resources
-show is from after the action, so it follows them through later refetches.
+integration and successful, settled results from both reads. A market the API
+lists but the widget can't read leaves its position unknown, not closed, and
+Complete doesn't settle on it.

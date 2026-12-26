@@ -54,7 +54,7 @@ run = "pnpm --filter @stakekit/widget test:dist"
 sources = ["@group:widget"]
 outputs = []
 
-# The journeys (spec §9): the Widget mounted as a host mounts it.
+# The journeys: the Widget mounted as a host mounts it.
 ["test:journeys"]
 wait_for = ["test:browser", "test:dist"]
 run = "pnpm --filter @stakekit/widget test:journeys"

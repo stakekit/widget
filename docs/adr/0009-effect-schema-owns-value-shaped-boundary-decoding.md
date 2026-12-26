@@ -18,5 +18,6 @@ the widget branches on decodes to its known values plus `"unknown"`
 `string`; displayed metadata with a fallback that shows the raw value stays an
 open string. Execution-critical fields, such as transaction status, signing
 payloads, KYC status and health status, stay strict, and their failures are
-scoped to the owning flow. So does a Borrow Account Snapshot, scoped to its
-integration: a dropped account or balance would read as an absent loan.
+scoped to the owning flow. A Borrow Account Snapshot is strict too, its
+failure scoped to its integration: a dropped account or balance would read as
+an absent loan.

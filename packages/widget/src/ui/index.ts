@@ -1,7 +1,7 @@
 /**
- * The Design System's main interface, for Features and application
- * composition (spec §6): parts as view functions, and their finite option
- * types. Plain values in; Features format and translate.
+ * The Design System's main interface, for Features, Layouts and the root:
+ * parts as view functions, and their finite option types. Plain values in;
+ * Features format and translate.
  */
 export { Logo } from "./artwork/logo.ts";
 export { MorphoMark } from "./artwork/morpho-mark.ts";

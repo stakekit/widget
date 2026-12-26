@@ -1,7 +1,5 @@
 # Lifetimes are component instances; staleness is interruption
 
-Amends: 0011 (same principle; Atom subscriptions and family keys replaced by component instances).
-
 A unit of relevance (a page, a modal opening, a connect attempt, a transaction
 Execution, the Widget Instance) is a component instance, or a Command run
 within one when the latest attempt wins (`switch`) or the user cancels.
@@ -12,15 +10,15 @@ epoch, or generation counters and does not re-check `isCurrent` between steps
 to decide whether to continue.
 
 The owner of a lifetime is the component whose lifetime it is: a page owns its
-page work, the flow-group component spanning Review, Steps and Complete owns an
-Execution, and the root owns the Widget Instance's services. Long work is
-issued by the instance that must outlive it, never parked in a service's
+page work, the Transaction Flow component spanning Review, Steps and Complete
+owns an Execution, and the root owns the Widget Instance's services. Long work
+is issued by the instance that must outlive it, never parked in a service's
 "current" slot. The Layout decides which routes share a mounted page
-(ADR 0013). Back and Forward do not restore Models or query results
-(`restore: false`): a remounted page starts fresh.
+(ADR 0013). Back and Forward do not restore Models or query results: a
+remounted page starts fresh.
 
 Interruption cannot cancel work that has already left Effect. Side effects that
-must not be torn (navigation, a hand-off plus its navigation) run
+must not be torn, such as the navigation that ends a Transaction Flow, run
 uninterruptibly, so closing the Scope waits for them. Pass an `AbortSignal`
 where an external API accepts one.
 
@@ -29,34 +27,30 @@ comparing a wallet's current identity before acting on it may return a typed
 rejection. Value identity that distinguishes otherwise-equal instances, such as
 a component key, is allowed; it never decides whether work continues.
 
-One Transaction Flow component spans Review, Steps and Complete. Yield and
-Borrow share the rules for Flow Session ownership, Handoff, Execution,
-retry, Leave Confirmation and how a flow ends. Each decides what it hands
-off, when its Transaction Workflow is complete and which pages it starts
-from and finishes on.
+## In a Transaction Flow
 
-Leaving Steps with nothing sent returns to Review. Once a transaction was
-sent, no way out, Back included, reaches a Review that could send it again:
-the flow ends on the page it started from. A Direct Transaction alone doesn't
-count, as its Ledger resumes it from Review. Once a flow finished, Back never
-returns to its Review or Steps.
+Yield and Borrow share the rules below. Each decides what it hands off, when
+its Transaction Workflow is complete and which pages it starts from and
+finishes on.
 
-Review supplies the intake for a new Flow Session. Work that can produce a
-Handoff belongs to the active Review, not to the whole Transaction Flow or
-an outgoing pane. For example, switching collateral can replace Borrow
-Review while the old pane is still visible. Replacing Review or losing its
-Wallet Scope Owner interrupts action creation so its result cannot start
-Steps for a different attempt.
-
-Confirmation sets at most one Waiting Handoff and opens Steps. Blocked
-navigation releases the Waiting Handoff. Only arrival at Steps turns it
-Running and starts the Execution, a Subscription keyed by the Handoff, so
-rendering or arriving again cannot start a second Transaction Workflow.
-Steps and Complete share that Execution. Neither route carries the intake:
-entering either without a Flow Session leaves the flow.
-
-A leave-guarded Execution blocks navigation for Leave Confirmation.
-Confirming clears the Handoff in the same update that resumes navigation
-or finishes the flow, so the Execution ends before the Router moves. A
-wallet request already sent runs in the Transaction Workflow service's
-lifetime, which registers its late hash as a Held Hash.
+- **Work that can produce a Handoff belongs to the active Review**, not to the
+  whole Transaction Flow or an outgoing pane. Replacing Review, as switching
+  collateral does, or losing its Wallet Scope Owner interrupts it, so its
+  result cannot start Steps for a different attempt.
+- **One Handoff starts one Execution.** Confirmation sets a waiting Handoff and
+  opens Steps in the same update; only arrival at Steps starts the Execution,
+  a Subscription keyed by the Handoff. Rendering or arriving again cannot
+  start a second Transaction Workflow, and blocked navigation releases the
+  Handoff. Steps and Complete share the Execution, and entering either without
+  a Flow Session leaves the flow.
+- **No way out reaches a Review that could send a transaction again**, Back
+  included. Leaving Steps with nothing sent returns to Review; once a
+  transaction was sent, the flow ends on the page it started from. A Direct
+  Transaction alone doesn't count, as its Ledger resumes it from Review. The
+  Ledger belongs to the Review's history entry and Wallet Scope Owner, above
+  the Layout, so it also survives a Layout that mounts again on that Review.
+  Submitting an intake opens a new entry, and with it a new Ledger.
+- **Leaving ends the Execution before the Router moves.** Confirming a Leave
+  Confirmation clears the Handoff in the update that resumes navigation. A
+  wallet request already sent outlives the Execution, in the Transaction
+  Workflow service's lifetime, which registers its late hash as a Held Hash.

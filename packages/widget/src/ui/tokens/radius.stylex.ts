@@ -20,7 +20,7 @@ export const radius = stylex.defineVars({
 
 /**
  * A button's corners by its control height: `lg` is the preset's `control`
- * radius, `md` five sixths of it and `sm` two thirds (8, 10 and 12 by
+ * radius, `md` five sixths of it and `sm` two thirds (12, 10 and 8 by
  * default), so a small button keeps the same curve rather than reading as a
  * pill. The theme root derives them from `radius.control` beside the preset's
  * and host's radius, so they follow both; these defaults are the default
