@@ -151,7 +151,12 @@ widget to catch startup events. In React 19, use JSX props such as
 
 Use `YieldWidgetEventMap` instead of `SKTrackingConfig`. Listen for
 `yield-config-error` and `yield-config-warning` to catch invalid or ignored
-settings, and `yield-error` for widget failures. See
+settings, and `yield-error` for widget failures.
+
+`SKTrackEvent` no longer includes `"Yield selected"`, `"Transaction not
+confirmed"`, `"Validator imported"`, `"Import validator modal opened"`,
+`"system/initYield"` or `"system/initToken"`. The widget doesn't send them:
+remove their handlers. See
 [events, methods and slots](https://github.com/stakekit/widget/blob/main/docs/configuration.md#events-methods-and-slots).
 
 ## Host wallets
@@ -170,7 +175,20 @@ even on an error so the widget can follow it instead of asking for a new send.
 
 `getTransactionStatus` and the `pending` result work as in 0.0.x. The widget
 no longer calls `onExternalRequestUntracked`; listen for the
-`yield-external-request-untracked` event instead.
+`yield-external-request-untracked` event instead. Replace the
+`SKUntrackedExternalRequest` type with
+`YieldWidgetEventMap["yield-external-request-untracked"]["detail"]`.
+
+If you switch exhaustively over these types, handle their new members:
+
+| Type                                    | New members             |
+| --------------------------------------- | ----------------------- |
+| `SKActionType`, `ActionMeta.actionType` | `"WRAP"`, `"UNWRAP"`    |
+| `ActionMeta.actionType`                 | `"unknown"`             |
+| `SKBorrowTxMeta.txType`                 | `"UNWRAP"`, `"unknown"` |
+
+`"unknown"` is a type the API added after this widget version. Sign what `tx`
+contains and don't reject it for its label.
 
 To disconnect, keep `externalProviders` and set `currentAddress: ""`. To change
 accounts or networks, pass a new wallet snapshot without remounting. Check your
@@ -196,6 +214,15 @@ are ignored. Move plural forms with their key.
 | `dashboard.earn_details.*`                   | `earn_details.*`                  |
 | `dashboard.position_details.*`               | `position_details.*`              |
 | `dashboard.split_view.*`                     | `split_view.*`                    |
+
+These keys changed in other ways:
+
+| 0.0.x key                                                                                    | In 1.0                                                                                                                          |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `dashboard.overview.summary.excludes_confidential`                                           | Replaced by `portfolio.summary.left_out` and its `left_out_*` parts, which name each thing the total leaves out.                |
+| `positions.via_one`, `positions.via_other`                                                   | `positions.via` for one provider; `positions.via_more_one` and `positions.via_more_other`, where `{{count}}` counts the others. |
+| `earn_after_warmup_one` and `_other` in `details.native_staking`, `vault`, `lend`, `restake` | One `earn_after_warmup` key, with `{{duration}}` ("3 days") instead of `{{count}}`.                                             |
+| `unstake_time_*` and `withdrawn_time_immediately`, `_one`, `_other` in those same groups     | Removed. The yield's facts show its redemption time: `earn_details.cooldown` and `earn_details.no_cooldown`.                    |
 
 Check any remaining overrides and interpolation variables against the
 [English strings](https://github.com/stakekit/widget/blob/main/packages/widget/src/services/translation/English/translations.json)

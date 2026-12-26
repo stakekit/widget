@@ -49,9 +49,10 @@ the widget. Neither elapsed time nor a temporary outage ends a request.
 Only an active Execution automatically advances after confirmation.
 Background reconciliation never prompts the wallet. Activity offers Continue
 for an externally executed action's valid next step whatever its age, and for
-other actions only within seven days. An expired payload requires a fresh
-Review, not a silent replacement, so the user always confirms what the wallet
-will sign.
+other actions only within seven days. The user always confirms what the wallet
+will sign: a payload that expired in Steps or in a continued action requires a
+fresh Review, not a silent replacement. A preview that expired on Review itself
+is prepared again, and Review asks once more only if anything it shows changed.
 
 This decision does not change immediate wallet results, message signing,
 Borrow or Direct Transactions. Direct Transactions in particular have no Yield

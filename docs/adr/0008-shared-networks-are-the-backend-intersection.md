@@ -34,7 +34,7 @@ objects with same-name value-union types, exported through the Domain contract.
 numeric; accepting non-numeric Wallet Routing IDs would be a separate
 product-interface change.
 
-The chain IDs a host wallet reports are any numbers: one that is no Wallet
+The chain IDs a host wallet reports are any integers: one that is no Wallet
 Routing ID is an unsupported network, never a Wallet Network.
 `SupportedSKChainIds` is the public type of the IDs the Widget itself uses.
 

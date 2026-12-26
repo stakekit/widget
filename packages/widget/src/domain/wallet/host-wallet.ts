@@ -390,8 +390,10 @@ export type SKWallet = {
    * Signs and broadcasts a staking transaction. Resolve once it is broadcast,
    * or, when `txMeta.externalRequest` is `true`, once the host accepted it
    * as an External Transaction Request (`pending`). Calls and retries for
-   * the same `txMeta.txId` must resolve to the same request, unless the user
-   * declined it or it failed before it was broadcast: then ask again.
+   * the same `txMeta.txId` must resolve to the same request. Ask the user
+   * again only if the host never accepted one: the user declined, or it
+   * failed, before `pending` or a hash was returned. Once `pending` was
+   * returned, never create another, whatever its outcome.
    */
   sendTransaction(tx: SKTx, txMeta: SKTxMeta): Promise<SKTransactionResult>;
   /**

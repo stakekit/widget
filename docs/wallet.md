@@ -109,7 +109,9 @@ and Lace cannot say whether they still allow the site, so restoring one can
 prompt. Its record goes once the user declines, or the extension shares no
 account.
 WalletConnect families need a live session the Widget approved for that
-namespace, holding the stored account. WalletConnect's and Coinbase's SDKs load
+namespace. Tron takes the first one with a mainnet account, and Substrate the
+first that can sign on a configured chain, whichever account it holds.
+WalletConnect's and Coinbase's SDKs load
 only when a wallet needs them, so `isAuthorized` must answer from storage while
 there is nothing to restore.
 
@@ -162,7 +164,9 @@ Only Ledger Live has limits, on Tron: its transactions are rebuilt from the
 action's arguments, which lack the votes already cast and each unstaking step's
 resource. It offers a first native stake, votes and claims. It doesn't offer
 adding to a stake, which waits for a current read of the positions to rule out,
-nor unstaking, unlocking, withdrawing or any other Tron yield. A change to
+nor unstaking, unlocking, withdrawing or any other Tron yield. Continue still
+signs a legacy bandwidth unfreeze that already exists: without a resource, Tron
+takes bandwidth. A change to
 `prepare-ledger-live-transaction.ts` that fixes one lifts its limit here.
 
 **Cancellations.** A declined request is a Cancelled Wallet Request and leaves

@@ -51,7 +51,7 @@ Replace `widget.externalProviders` with a new, complete snapshot whenever
 These changes apply live. `initToken` is read only at mount, and only without
 a [`token` URL parameter](configuration.md#url-parameters).
 
-- Pass the actual numeric `currentChain`, including an unknown ID. If omitted,
+- Pass the actual `currentChain` as an integer, including an unknown ID. If omitted,
   the widget uses the first supported configured chain. On an unsupported
   network it shows the account but asks for no signature.
 - The widget offers a host wallet only networks it can hand over as an `SKTx`:
@@ -154,10 +154,15 @@ Resolve `getTransactionStatus` with an `SKTransactionStatus` object, using
 | `not_found`                                  | Not visible to this user. Keep waiting.                                                                                                |
 
 Approval is not broadcast. A rejected lookup or malformed result is temporary,
-not permission to send again. The widget checks every 30 seconds while open
-for the wallet, or every 3 seconds for the first minute the steps wait for a
-request. While there are none it slows down, to once every 5 minutes. It pauses
-while the page is hidden and checks when it becomes visible.
+not permission to send again. After a rejected lookup the widget stops showing
+the request's approvals and link until a later one succeeds.
+
+While open for the wallet, the widget lists its requests from Yield every
+30 seconds, or every 3 seconds for the first minute the steps wait for one.
+While there are none it slows down, to once every 5 minutes. It then calls
+`getTransactionStatus` for each request, waiting longer after `not_found` or a
+failed lookup, up to 2 minutes. It pauses while the page is hidden and checks
+when it becomes visible.
 
 If the widget isn't open, Yield learns the outcome when someone reopens it.
 You can also report it directly with

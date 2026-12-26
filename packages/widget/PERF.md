@@ -3,7 +3,7 @@
 `mise run perf:compare -- --label "<run>"` writes this report. Reuse a label
 to replace its run; use `--dry-run` for local experiments. Keep the runs
 that explain [current budgets](scripts/perf/report.ts) and sign-offs.
-The [runner](scripts/perf/compare.ts) builds the package,
+The task builds the package; its [runner](scripts/perf/compare.ts)
 serves the widget with the journeys' MSW fixtures and a 500-token wallet
 (`scripts/perf/scenario.ts`), and drives Chromium with 4× CPU
 throttling over the DevTools Protocol.
