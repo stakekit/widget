@@ -38,6 +38,14 @@ export type ActivityEnrichmentFacts = {
   readonly yieldsById: ReadonlyMap<YieldId, EarnYieldWithProvider | null>;
 };
 
+/** Facts for a row whose own could not be loaded: it shows without them. */
+export const noActivityEnrichmentFacts: ActivityEnrichmentFacts = {
+  borrowIntegrationsById: new Map(),
+  borrowMarketsById: new Map(),
+  validatorsByKey: new Map(),
+  yieldsById: new Map(),
+};
+
 export const validatorFactKey = ({
   address,
   yieldId,

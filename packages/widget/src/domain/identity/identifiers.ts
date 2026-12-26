@@ -27,6 +27,15 @@ export const TransactionId = Schema.NonEmptyString.pipe(
 );
 export type TransactionId = typeof TransactionId.Type;
 
+/**
+ * The host's opaque, project-unique identifier, not a chain hash or a Yield
+ * transaction ID. Yield counts its length in code points.
+ */
+export const ExternalRequestId = Schema.NonEmptyString.check(
+  Schema.isMaxCodePoints(255)
+).pipe(Schema.brand("ExternalRequestId"));
+export type ExternalRequestId = typeof ExternalRequestId.Type;
+
 export const TransactionWorkflowId = Schema.NonEmptyString.pipe(
   Schema.brand("TransactionWorkflowId")
 );

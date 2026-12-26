@@ -3,6 +3,7 @@ import BigNumber from "bignumber.js";
 import { Effect, Logger, References, Schema } from "effect";
 
 import {
+  ActionTransactionReceipt,
   PendingAction,
   TransactionGasEstimateJson,
   YieldAction,
@@ -34,6 +35,87 @@ const action = yieldApiActionDtoFixture({
 });
 
 describe("action application schemas", () => {
+  it.each(["", "x".repeat(256), "😀".repeat(256)])(
+    "never resumes a request with an invalid external ID",
+    (externalId) => {
+      expect(() =>
+        Schema.decodeSync(YieldAction)({
+          ...action,
+          transactions: [
+            { ...transaction, externalId, externalStatus: "PENDING" },
+          ],
+        })
+      ).toThrow();
+    }
+  );
+
+  it("reads an external ID of 255 characters outside the Basic Plane", () => {
+    const externalId = "😀".repeat(255);
+    expect(
+      Schema.decodeSync(ActionTransactionReceipt)({
+        ...transaction,
+        externalId,
+        externalStatus: "PENDING",
+      }).external
+    ).toEqual({ _tag: "Pending", id: externalId });
+  });
+
+  it("rejects a transaction whose external status names no request", () => {
+    const orphan = { ...transaction, externalStatus: "PENDING" } as const;
+
+    expect(() =>
+      Schema.decodeSync(YieldAction)({ ...action, transactions: [orphan] })
+    ).toThrow("externalId");
+    expect(() => Schema.decodeSync(ActionTransactionReceipt)(orphan)).toThrow(
+      "externalId"
+    );
+  });
+
+  it.each([
+    [{}, null, null],
+    [{ externalId: "host-1" }, null, { _tag: "Pending", id: "host-1" }],
+    [
+      { externalId: "host-1", externalStatus: "PENDING" },
+      null,
+      { _tag: "Pending", id: "host-1" },
+    ],
+    // Yield has no hash to confirm yet.
+    [
+      { externalId: "host-1", externalStatus: "BROADCASTED" },
+      null,
+      { _tag: "Pending", id: "host-1" },
+    ],
+    [
+      { externalId: "host-1", externalStatus: "BROADCASTED" },
+      "0xhash",
+      { _tag: "Broadcast", id: "host-1" },
+    ],
+    [
+      { externalId: "host-1", externalStatus: "REJECTED" },
+      null,
+      { _tag: "Ended", id: "host-1", outcome: "REJECTED" },
+    ],
+    // Evidence of a broadcast supersedes the host's report.
+    [
+      { externalId: "host-1", externalStatus: "CANCELLED" },
+      "0xhash",
+      { _tag: "Broadcast", id: "host-1" },
+    ],
+  ] as const)(
+    "reads the External Request of %o with hash %s",
+    (request, hash, external) => {
+      const read = { ...transaction, ...request, hash };
+      const [decoded] = Schema.decodeSync(YieldAction)({
+        ...action,
+        transactions: [read],
+      }).transactions;
+      expect(decoded?.external).toEqual(external);
+      expect(
+        Schema.decodeSync(ActionTransactionReceipt)(read).external
+      ).toEqual(external);
+    }
+  );
+
   it("strictly rejects a malformed nested transaction", () => {
     expect(() =>
       Schema.decodeSync(YieldAction)({

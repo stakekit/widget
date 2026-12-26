@@ -359,6 +359,7 @@ describe("semantic resource invalidation", () => {
               borrowEnabled: false,
               filter: "all",
               scope,
+              tracksExternalRequests: false,
             })
           )!;
         const actions = activityHistoryPullAtom(
@@ -368,6 +369,7 @@ describe("semantic resource invalidation", () => {
           new ActivityFilterOptionsKey({
             borrowEnabled: false,
             scope: sameWalletCachedScope,
+            tracksExternalRequests: false,
           })
         );
         const otherWalletActions = activityHistoryPullAtom(historyKey(scopeB));

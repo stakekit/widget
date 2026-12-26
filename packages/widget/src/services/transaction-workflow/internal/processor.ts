@@ -1,11 +1,13 @@
-import { Effect, Match, Queue, Ref, SubscriptionRef } from "effect";
+import { Effect, Match, Predicate, Queue, Ref, SubscriptionRef } from "effect";
 
 import {
   flattenTransactionWorkflowTransactions,
   getCurrentTransactionWorkflowBatch,
   getCurrentTransactionWorkflowTransaction,
   isFinalizePending,
+  isTransactionDone,
   makeDirectTransactionLedger,
+  type TransactionSignError,
   type TransactionWorkflowContext,
   type TransactionWorkflowInput,
   TransactionWorkflowInvariantError,
@@ -14,10 +16,16 @@ import {
 import { makeAdvanceBatch } from "./advancement";
 import { makeCheckApproval } from "./approval-check";
 import { makeConfirmCurrent } from "./confirmation";
+import {
+  makeAwaitExternalOutcome,
+  makeCheckNextStep,
+  withExternalProgress,
+} from "./external-request";
 import type { HeldHashRegistration } from "./held-hash-registration";
 import {
   getNextTransactionWorkflowStage,
   getTransactionWorkflowId,
+  makeExternalRequestEndedError,
   type TransactionWorkflowStage,
   updateCurrentTransactionWorkflowTransaction,
 } from "./model";
@@ -29,11 +37,13 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
   "makeTransactionWorkflowProcessor"
 )(function* (heldHashes: HeldHashRegistration) {
   const advanceBatch = yield* makeAdvanceBatch;
+  const awaitExternalOutcome = yield* makeAwaitExternalOutcome;
   const checkApproval = yield* makeCheckApproval;
+  const checkNextStep = yield* makeCheckNextStep;
   const confirmCurrent = yield* makeConfirmCurrent;
   const { finalizeUnwrap, prepareAction } = yield* makePrepareAction;
   const prepareAndSign = yield* makePrepareAndSign(heldHashes);
-  const submitCurrent = yield* makeSubmitCurrent;
+  const submitCurrent = yield* makeSubmitCurrent(heldHashes);
 
   return ({
     input,
@@ -62,13 +72,18 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     const settleFailed = (
       state: Extract<
         TransactionWorkflowState,
-        { readonly _tag: "AdvanceFailed" | "ConfirmationFailed" }
+        {
+          readonly _tag:
+            | "AdvanceFailed"
+            | "ConfirmationFailed"
+            | "ExternalEnded";
+        }
       >
     ) =>
       SubscriptionRef.set(stateRef, state).pipe(
         Effect.andThen(
           flattenTransactionWorkflowTransactions(state.context).some(
-            (transaction) => transaction.meta.done
+            isTransactionDone
           ) ||
             (state.context.domain._tag === "Borrow" &&
               state.context.domain.action.transactions.some(
@@ -96,6 +111,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
             | "Preparing"
             | "Signing"
             | "Submitting"
+            | "AwaitingExternal"
             | "Confirming"
             | "Advancing";
         }
@@ -141,49 +157,85 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
       });
     };
 
-    const sign = (context: TransactionWorkflowContext): Effect.Effect<void> =>
-      runStage({
+    const sign = (context: TransactionWorkflowContext): Effect.Effect<void> => {
+      // What the wallet accepted before the user left is only registered: the
+      // step may have expired since, but the host still holds it.
+      const current = getCurrentTransactionWorkflowTransaction(context);
+      const held =
+        current?.source._tag === "Yield"
+          ? heldHashes.acceptedRequest(
+              input.walletScope,
+              current.source.transaction.id
+            )
+          : null;
+      if (held) {
+        return run({ _tag: "Submit" }, withSignedTransaction(context, held));
+      }
+
+      return runStage({
         active: { _tag: "Signing", context },
-        operation: checkApproval(context).pipe(
-          Effect.filterOrElse(
-            (check) => check._tag === "Continue",
-            () =>
-              prepareAndSign({
-                context,
-                expectedOwner: input.walletScope,
-                ledger,
-                // The wallet's answer is the workflow's at once: a workflow
-                // ending before Submitting still holds a broadcast hash to
-                // register as a Held Hash.
-                recordSigned: (signed) =>
-                  SubscriptionRef.update(stateRef, (state) => ({
-                    ...state,
-                    context: withSignedTransaction(state.context, signed),
-                  })),
-              }).pipe(
-                Effect.map((signed) => ({ _tag: "Signed", signed }) as const)
-              )
+        operation: checkNextStep({
+          context,
+          continuation: input._tag === "Yield" && input.continuation === true,
+          expectedOwner: input.walletScope,
+        }).pipe(
+          Effect.flatMap(
+            (
+              next
+            ): Effect.Effect<
+              | {
+                  readonly _tag: "Await";
+                  readonly context: TransactionWorkflowContext;
+                }
+              | {
+                  readonly _tag: "Continue";
+                  readonly context: TransactionWorkflowContext;
+                }
+              | {
+                  readonly _tag: "Signed";
+                  readonly signed: TransactionWorkflowContext;
+                },
+              TransactionSignError
+            > =>
+              next._tag === "Await"
+                ? Effect.succeed(next)
+                : checkApproval(context).pipe(
+                    Effect.filterOrElse(
+                      (check) => check._tag === "Continue",
+                      () =>
+                        prepareAndSign({
+                          context,
+                          expectedOwner: input.walletScope,
+                          ledger,
+                          // The wallet's answer is the workflow's at once: a
+                          // workflow ending before Submitting still holds a
+                          // broadcast hash or External Request to register.
+                          recordSigned: (signed) =>
+                            SubscriptionRef.update(stateRef, (state) => ({
+                              ...state,
+                              context: withSignedTransaction(
+                                state.context,
+                                signed
+                              ),
+                            })),
+                        }).pipe(
+                          Effect.map(
+                            (signed) => ({ _tag: "Signed", signed }) as const
+                          )
+                        )
+                    )
+                  )
           )
         ),
         onFailure: (error) =>
-          SubscriptionRef.set(stateRef, {
-            _tag: "SignFailed",
-            context: updateCurrentTransactionWorkflowTransaction({
-              context,
-              update: (current) => ({
-                ...current,
-                meta: {
-                  ...current.meta,
-                  confirmationError: null,
-                  signError: error,
-                },
-              }),
-            }),
-            error,
-          }),
+          SubscriptionRef.set(stateRef, { _tag: "SignFailed", context, error }),
         onSuccess: (result) => {
           // An approval that was skipped, or now resets first, moves on.
           if (result._tag === "Continue") return continueFrom(result.context);
+          // Another session already handed this step to the host.
+          if (result._tag === "Await") {
+            return run({ _tag: "AwaitExternal" }, result.context);
+          }
           const { signed } = result;
           const current = getCurrentTransactionWorkflowTransaction(signed);
           const batch = getCurrentTransactionWorkflowBatch(signed);
@@ -200,19 +252,66 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           return run({ _tag: "Submit" }, signed);
         },
       });
+    };
 
     const submit = (context: TransactionWorkflowContext): Effect.Effect<void> =>
       runStage({
         active: { _tag: "Submitting", context },
-        operation: submitCurrent({ context, ledger }),
+        operation: submitCurrent({
+          context,
+          expectedOwner: input.walletScope,
+          ledger,
+        }),
         onFailure: (error) =>
           SubscriptionRef.set(stateRef, {
             _tag: "SubmissionFailed",
-            context,
+            // A payload the node refused cannot be sent again: it is not kept.
+            context: Predicate.isTagged(
+              error.cause,
+              "EvmBroadcastRejectedError"
+            )
+              ? updateCurrentTransactionWorkflowTransaction({
+                  context,
+                  update: ({ source }) => ({
+                    source,
+                    state: { _tag: "Unsigned" },
+                  }),
+                })
+              : context,
             error,
           }),
-        onSuccess: ({ context: submitted }) =>
-          run({ _tag: "Confirm" }, submitted),
+        onSuccess: continueFrom,
+      });
+
+    /**
+     * Awaits the host's answer to the registered External Request: its hash
+     * is confirmed like any other; a request it ended ends the action.
+     * Approval alone, a failed lookup or a lost request only keep waiting.
+     */
+    const awaitExternal = (
+      context: TransactionWorkflowContext
+    ): Effect.Effect<void> =>
+      runStage({
+        active: { _tag: "AwaitingExternal", context },
+        operation: awaitExternalOutcome(context, (progress) =>
+          SubscriptionRef.update(stateRef, (state) =>
+            state._tag === "AwaitingExternal"
+              ? {
+                  ...state,
+                  context: withExternalProgress(state.context, progress),
+                }
+              : state
+          )
+        ),
+        onFailure: Effect.die,
+        onSuccess: (settled) =>
+          settled._tag === "Broadcast"
+            ? run({ _tag: "Confirm" }, settled.context)
+            : settleFailed({
+                _tag: "ExternalEnded",
+                context,
+                error: makeExternalRequestEndedError(context, settled.outcome),
+              }),
       });
 
     const confirm = (
@@ -233,13 +332,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
                 Effect.flatMap((latestContext) =>
                   settleFailed({
                     _tag: "ConfirmationFailed",
-                    context: updateCurrentTransactionWorkflowTransaction({
-                      context: latestContext,
-                      update: (current) => ({
-                        ...current,
-                        meta: { ...current.meta, confirmationError: error },
-                      }),
-                    }),
+                    context: latestContext,
                     error,
                   })
                 )
@@ -303,6 +396,8 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           return sign(context);
         case "Submit":
           return submit(context);
+        case "AwaitExternal":
+          return awaitExternal(context);
         case "Confirm":
           return confirm(context);
         case "Advance":

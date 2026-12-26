@@ -28,6 +28,7 @@ import {
 import type {
   BorrowTransactionMeta,
   WalletBroadcastResult,
+  WalletExternalRequestResult,
   YieldTransactionMeta,
 } from "../../../wallet-transactions";
 import { decodeWalletPayload } from "../decode-wallet-payload";
@@ -176,6 +177,7 @@ type ExternalProviderTransactionInput = {
 } & (
   | {
       readonly family: "yield";
+      readonly externalRequest?: boolean;
       readonly txMeta: YieldTransactionMeta;
     }
   | {
@@ -257,7 +259,7 @@ export const makeExternalProviderWalletDriver = ({
   signTransaction: (
     input: ExternalProviderTransactionInput
   ): Effect.Effect<
-    WalletBroadcastResult,
+    WalletBroadcastResult | WalletExternalRequestResult,
     | WalletBroadcastError
     | WalletCapabilityUnavailableError
     | WalletDecodeError
@@ -288,9 +290,16 @@ export const makeExternalProviderWalletDriver = ({
         network: input.network,
         tx: input.tx,
       });
-      const signedTx = yield* connector
-        .sendTransaction(decodedTx, input.txMeta)
+      const sent = yield* connector
+        .sendTransaction(decodedTx, input.txMeta, {
+          externalRequest: input.externalRequest === true,
+        })
         .pipe(Effect.mapError(toSendError));
-      return { broadcasted: true, signedTx } satisfies WalletBroadcastResult;
+      return typeof sent === "string"
+        ? ({
+            broadcasted: true,
+            signedTx: sent,
+          } satisfies WalletBroadcastResult)
+        : sent;
     }),
 });

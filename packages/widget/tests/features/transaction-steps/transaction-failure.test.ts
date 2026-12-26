@@ -11,6 +11,7 @@ import {
   TransactionConfirmationError,
   type TransactionConfirmationOutcome,
   type TransactionSignFailureReason,
+  TransactionExternalRequestError,
   TransactionSubmissionError,
 } from "../../../src/services/transaction-workflow/transaction-workflow-model";
 import { createWidgetI18nInstance } from "../../../src/services/translation/widget-translation";
@@ -156,8 +157,24 @@ describe("Transaction failure copy", () => {
       "The transaction was dropped by the network. Try again to send it.",
     ],
     [
-      new TransactionSubmissionError({ ...common, broadcasted: false }),
+      new TransactionSubmissionError({
+        ...common,
+        broadcasted: false,
+        external: false,
+      }),
       "The transaction couldn't be sent. Try again.",
+    ],
+    [
+      new TransactionSubmissionError({
+        ...common,
+        broadcasted: false,
+        external: true,
+      }),
+      "Your wallet accepted the request, but it couldn't be saved. Try again to save it. Nothing is sent again.",
+    ],
+    [
+      new TransactionExternalRequestError({ ...common, outcome: "REJECTED" }),
+      "The request was rejected in your wallet. Nothing was sent.",
     ],
     [
       new TransactionAdvanceError(common),
@@ -185,6 +202,7 @@ describe("Transaction step state", () => {
     getTransactionStepState(t, {
       done: false,
       failure: null,
+      locale: "en",
       phases: phases("idle"),
       slow: false,
       ...input,
@@ -221,6 +239,23 @@ describe("Transaction step state", () => {
       });
     }
   );
+
+  it("groups the approvals a host reports", () => {
+    expect(
+      state({
+        external: {
+          progress: {
+            approved: false,
+            approvals: { received: 1, required: 1200 },
+          },
+          registered: true,
+        },
+      })
+    ).toEqual({
+      message: "Approvals received: 1 of 1,200",
+      state: "active",
+    });
+  });
 
   it("never calls a signature the user has yet to give slow", () => {
     expect(state({ phases: phases("active"), slow: true })).toEqual({

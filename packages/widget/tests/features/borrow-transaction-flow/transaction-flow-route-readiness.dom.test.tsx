@@ -185,7 +185,10 @@ const renderFlow = async ({ invalidInput = false, pathname }: FlowOptions) => {
       ),
   });
   const layer = Layer.mergeAll(
-    Layer.succeed(WidgetNavigation, navigation),
+    Layer.succeed(WidgetNavigation, {
+      ...navigation,
+      untilOff: () => Effect.never,
+    }),
     borrowOperationsLayer({ executeAction: () => Effect.succeed(action) }),
     Layer.succeed(
       TransactionWorkflowService,

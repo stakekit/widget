@@ -21,7 +21,16 @@ import {
   Transaction,
 } from "../../../src/domain/borrow/transaction";
 import { WalletAddress } from "../../../src/domain/identity/identifiers";
-import { ExternalProviderError } from "../../../src/services/wallet/external-provider";
+import type {
+  SKBorrowTxMeta,
+  SKBorrowWallet,
+  SKTransactionResult,
+  SKTxMeta,
+} from "../../../src/public-api/types";
+import {
+  ExternalProvider,
+  ExternalProviderError,
+} from "../../../src/services/wallet/external-provider";
 import { makeExternalProviderWalletDriver } from "../../../src/services/wallet/internal/adapters/external-provider/driver";
 import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions";
 
@@ -338,6 +347,185 @@ describe("external-provider wallet driver", () => {
 
         expect(failure._tag).toBe("WalletDecodeError");
         expect(calls).toBe(0);
+      })
+  );
+});
+
+describe("external-provider wallet driver: External Transaction Requests", () => {
+  const evmMeta = { txId: "yield-transaction-id" } as unknown as typeof txMeta;
+
+  const driverFor = (wallet: SKBorrowWallet) => {
+    const provider = new ExternalProvider({
+      current: {
+        type: "generic",
+        currentAddress: zeroAddress,
+        currentChain: 1,
+        borrow: true,
+        provider: wallet,
+      },
+    });
+    return makeExternalProviderWalletDriver({
+      connector: {
+        id: "externalProviderConnector",
+        sendBorrowTransaction: provider.sendBorrowTransaction.bind(provider),
+        sendTransaction: provider.sendTransaction.bind(provider),
+      } as unknown as Connector,
+    });
+  };
+
+  const hostWallet = (result: SKTransactionResult) => {
+    const metas: Array<SKTxMeta | SKBorrowTxMeta> = [];
+    const wallet: SKBorrowWallet = {
+      signMessage: async () => ({ type: "cancelled" }),
+      switchChain: async () => undefined,
+      sendTransaction: async (_tx, meta) => {
+        metas.push(meta);
+        return result;
+      },
+      sendBorrowTransaction: async (_tx, meta) => {
+        metas.push(meta);
+        return { type: "success", txHash: "borrow-hash" };
+      },
+      signTypedData: async () => ({ type: "cancelled" }),
+      getTransactionStatus: async () => ({ status: "pending" }),
+    };
+    return { metas, wallet };
+  };
+
+  it.effect(
+    "answers an accepted request's ID when the Yield transaction opts in",
+    () =>
+      Effect.gen(function* () {
+        const { metas, wallet } = hostWallet({
+          type: "pending",
+          externalId: "workspace:request-28",
+        });
+
+        expect(
+          yield* driverFor(wallet).signTransaction({
+            address: zeroAddress,
+            externalRequest: true,
+            family: "yield",
+            network: "ethereum",
+            tx,
+            txMeta: evmMeta,
+          })
+        ).toMatchObject({ externalId: "workspace:request-28" });
+        expect(metas).toEqual([{ ...evmMeta, externalRequest: true }]);
+      })
+  );
+
+  it.effect("still broadcasts immediately when an opted-in host does", () =>
+    Effect.gen(function* () {
+      const { wallet } = hostWallet({ type: "success", txHash: "hash" });
+
+      expect(
+        yield* driverFor(wallet).signTransaction({
+          address: zeroAddress,
+          externalRequest: true,
+          family: "yield",
+          network: "ethereum",
+          tx,
+          txMeta: evmMeta,
+        })
+      ).toEqual({ broadcasted: true, signedTx: "hash" });
+    })
+  );
+
+  it.effect(
+    "keeps metadata unchanged and refuses a pending result without the opt-in",
+    () =>
+      Effect.gen(function* () {
+        const { metas, wallet } = hostWallet({
+          type: "pending",
+          externalId: "workspace:request-28",
+        });
+        const driver = driverFor(wallet);
+
+        // A Direct Transaction: no Yield transaction to register against.
+        const failure = yield* Effect.flip(
+          driver.signTransaction({
+            address: zeroAddress,
+            family: "yield",
+            network: "ethereum",
+            tx,
+            txMeta: evmMeta,
+          })
+        );
+        yield* driver.signTransaction({
+          address: zeroAddress,
+          family: "borrow",
+          network: "ethereum",
+          tx,
+          txMeta: borrowTxMeta,
+        });
+
+        expect(failure._tag).toBe("WalletBroadcastError");
+        expect(metas).toEqual([evmMeta, borrowTxMeta]);
+        expect(metas.some((meta) => "externalRequest" in meta)).toBe(false);
+      })
+  );
+
+  it.effect("never opts in a wallet that cannot look up request statuses", () =>
+    Effect.gen(function* () {
+      const { metas, wallet } = hostWallet({
+        type: "pending",
+        externalId: "workspace:request-28",
+      });
+      const { getTransactionStatus: _, ...immediateWallet } = wallet;
+
+      const failure = yield* Effect.flip(
+        driverFor(immediateWallet).signTransaction({
+          address: zeroAddress,
+          externalRequest: true,
+          family: "yield",
+          network: "ethereum",
+          tx,
+          txMeta: evmMeta,
+        })
+      );
+
+      expect(failure._tag).toBe("WalletBroadcastError");
+      expect(metas).toEqual([evmMeta]);
+    })
+  );
+
+  it.effect("accepts an ID of 255 characters outside the Basic Plane", () =>
+    Effect.gen(function* () {
+      const externalId = "😀".repeat(255);
+      const { wallet } = hostWallet({ type: "pending", externalId });
+
+      expect(
+        yield* driverFor(wallet).signTransaction({
+          address: zeroAddress,
+          externalRequest: true,
+          family: "yield",
+          network: "ethereum",
+          tx,
+          txMeta: evmMeta,
+        })
+      ).toMatchObject({ externalId });
+    })
+  );
+
+  it.effect.each(["", "x".repeat(256), "😀".repeat(256)])(
+    "refuses an External Request ID outside 1 to 255 characters (%#)",
+    (externalId) =>
+      Effect.gen(function* () {
+        const { wallet } = hostWallet({ type: "pending", externalId });
+
+        const failure = yield* Effect.flip(
+          driverFor(wallet).signTransaction({
+            address: zeroAddress,
+            externalRequest: true,
+            family: "yield",
+            network: "ethereum",
+            tx,
+            txMeta: evmMeta,
+          })
+        );
+
+        expect(failure._tag).toBe("WalletBroadcastError");
       })
   );
 });

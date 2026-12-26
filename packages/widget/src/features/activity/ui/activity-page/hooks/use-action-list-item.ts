@@ -9,11 +9,13 @@ import {
 } from "../../../../yield-summary/index";
 import type { ActivityActionItem } from "../../../model/activity-action";
 import { projectActivityActionListItem } from "../../../model/activity-action-list-item";
+import { externalProgressAtom } from "../../../state/external-requests";
 import { useActivityActionTitle } from "./use-activity-action-title";
 
 export const useActionListItem = (action: ActivityActionItem) => {
   const { t, i18n } = useTranslation();
   const presentationTime = useAtomValue(presentationClockAtom);
+  const externalProgress = useAtomValue(externalProgressAtom);
   const locale = i18n.language;
   const yieldItem = action._tag === "yield" ? action : null;
   const providersDetails = useAtomValue(
@@ -26,6 +28,7 @@ export const useActionListItem = (action: ActivityActionItem) => {
   ).providers;
   const projection = projectActivityActionListItem({
     action,
+    externalProgress,
     locale,
     presentationTime,
   });

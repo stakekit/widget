@@ -19,14 +19,19 @@ import {
   DirectTransactionId,
   makeErc20Approval,
 } from "../../../src/domain/action/direct-transaction";
-import type { ActionTransaction } from "../../../src/domain/earn/action-models";
+import type {
+  ActionTransaction,
+  ActionTransactionReceipt,
+} from "../../../src/domain/earn/action-models";
 import {
   ConfidentialHandle,
   EarnPosition,
 } from "../../../src/domain/earn/balance";
 import { zeroEncryptedBalance } from "../../../src/domain/earn/confidential-balance";
 import type { ConfidentialPreparation } from "../../../src/domain/earn/confidential-vault";
+import { ExternalRequest } from "../../../src/domain/earn/external-request";
 import {
+  ExternalRequestId,
   SignedTransactionPayload,
   TransactionHash,
   WalletAddress,
@@ -39,6 +44,7 @@ import {
   EvmBroadcastRejectedError,
   EvmRpcError,
 } from "../../../src/services/evm-rpc/evm-rpc";
+import { ExternalRequests } from "../../../src/services/external-requests/external-requests";
 import {
   ConfidentialTransactionWorkflowInput,
   type DirectTransactionLedger,
@@ -58,6 +64,7 @@ import {
   yieldBalanceFixture,
 } from "../../fixtures";
 import { makeConnectedWalletState } from "../../fixtures/wallet-state";
+import { projectTransactionExecution } from "../../utils/transaction-execution";
 import {
   makeTransactionWorkflowTestKit,
   type TransactionWorkflowTestKitOptions,
@@ -206,6 +213,12 @@ const awaitState = (
     Effect.map(Option.getOrThrow)
   );
 
+const doneById = (state: TransactionWorkflowState) =>
+  projectTransactionExecution(state).transactions.map(({ done, id }) => [
+    id,
+    done,
+  ]);
+
 const failPreparation = (retryable: boolean) =>
   Effect.fail(
     new ConfidentialPreparationError({
@@ -244,14 +257,7 @@ describe("confidential transaction workflow", () => {
           done: true,
           step: "decrypt",
         });
-        expect(
-          completed.context.batches.flatMap((batch) =>
-            batch.transactions.map(({ meta, source }) => [
-              source.transaction.id,
-              meta.done,
-            ])
-          )
-        ).toEqual([["deposit", true]]);
+        expect(doneById(completed)).toEqual([["deposit", true]]);
       }).pipe(Effect.scoped)
   );
 
@@ -396,14 +402,7 @@ describe("confidential transaction workflow", () => {
         );
 
         expect(checked).toEqual([directDeposit]);
-        expect(
-          completed.context.batches.flatMap((batch) =>
-            batch.transactions.map(({ meta, source }) => [
-              source.transaction.id,
-              meta.done,
-            ])
-          )
-        ).toEqual([["deposit", true]]);
+        expect(doneById(completed)).toEqual([["deposit", true]]);
       }).pipe(Effect.scoped)
   );
 
@@ -538,9 +537,10 @@ describe("confidential transaction workflow", () => {
       );
 
       expect(signed).toEqual(["deposit"]);
-      expect(
-        completed.context.batches[0]?.transactions.map(({ meta }) => meta.done)
-      ).toEqual([true, true]);
+      expect(doneById(completed)).toEqual([
+        ["conversion-wrap", true],
+        ["deposit", true],
+      ]);
     }).pipe(Effect.scoped)
   );
 
@@ -681,6 +681,50 @@ describe("confidential transaction workflow", () => {
       }).pipe(Effect.scoped)
   );
 
+  it.effect(
+    "leaves a wrap the wallet broadcast to its Ledger when the workflow ends, never to Yield",
+    () =>
+      Effect.gen(function* () {
+        const registered: Array<unknown> = [];
+        const reporting = yield* Deferred.make<void>();
+        const ledger = makeDirectTransactionLedger();
+        const kit = yield* makeTransactionWorkflowTestKit({
+          ...capabilities({
+            evmRpc: { prepare: () => Effect.succeed("unsigned-wrap") },
+            signTransaction: () =>
+              Effect.succeed({
+                broadcasted: true,
+                signedTx: TransactionHash.make("0xeeee"),
+              }),
+            yieldOperations: {
+              submitTransactionHashInBackground: (request) =>
+                Effect.sync(() => registered.push(request)).pipe(
+                  Effect.as({} as never)
+                ),
+            },
+          }),
+          // The wallet has broadcast; the workflow is still reporting it.
+          tracking: {
+            trackEvent: () =>
+              Deferred.succeed(reporting, undefined).pipe(
+                Effect.andThen(Effect.never)
+              ),
+          },
+        });
+        const services = yield* Layer.build(kit.layer);
+        const workflowScope = yield* Scope.make();
+        yield* TransactionWorkflowService.use(({ make }) =>
+          make(makeInput({ conversion: [wrap], ledger }))
+        ).pipe(Effect.provide(services), Scope.provide(workflowScope));
+        yield* Deferred.await(reporting);
+        yield* Scope.close(workflowScope, Exit.void);
+        yield* Effect.yieldNow;
+
+        expect(registered).toEqual([]);
+        expect((yield* Ref.get(ledger)).get(wrap.id)?._tag).toBe("Sent");
+      }).pipe(Effect.scoped)
+  );
+
   it.effect("signs a wrap the node refused again on Retry", () =>
     Effect.gen(function* () {
       const signed: Array<string> = [];
@@ -712,6 +756,62 @@ describe("confidential transaction workflow", () => {
       expect(afterRefusal.size).toBe(0);
       expect(signed).toEqual(["conversion-wrap", "conversion-wrap", "deposit"]);
     }).pipe(Effect.scoped)
+  );
+
+  it.effect(
+    "signs an approval the node refused again after the reset its Retry adds",
+    () =>
+      Effect.gen(function* () {
+        const signed: Array<string> = [];
+        const broadcast: Array<string> = [];
+        let allowance = 0n;
+        const workflow = yield* startWorkflow(
+          capabilities({
+            evmRpc: {
+              awaitOutcome: () => Effect.succeed("Confirmed" as const),
+              broadcast: ({ signedTx }) =>
+                Effect.suspend(() => {
+                  if (broadcast.push(signedTx) > 1) return Effect.void;
+                  // Meanwhile another approval landed, short of the amount.
+                  allowance = 2n;
+                  return Effect.fail(
+                    new EvmBroadcastRejectedError({ cause: null })
+                  );
+                }),
+              prepare: () => Effect.succeed("unsigned-direct"),
+              readAllowance: () => Effect.sync(() => allowance),
+            },
+            signTransaction: (input) =>
+              Effect.sync(() => {
+                const { txId } = input.txMeta;
+                if (txId === "conversion-approval-reset") allowance = 0n;
+                return {
+                  broadcasted: false,
+                  signedTx: SignedTransactionPayload.make(
+                    `0x0${signed.push(txId)}`
+                  ),
+                } as const;
+              }),
+          }),
+          makeInput({ conversion: [approve, wrap] })
+        );
+
+        yield* awaitState(
+          workflow,
+          (state) => state._tag === "SubmissionFailed"
+        );
+        yield* workflow.dispatch({ _tag: "Retry" });
+        yield* awaitState(workflow, (state) => state._tag === "Completed");
+
+        expect(signed).toEqual([
+          "conversion-approval",
+          "conversion-approval-reset",
+          "conversion-approval",
+          "conversion-wrap",
+          "deposit",
+        ]);
+        expect(broadcast).toEqual(["0x01", "0x02", "0x03", "0x04"]);
+      }).pipe(Effect.scoped)
   );
 
   it.effect(
@@ -1203,14 +1303,7 @@ describe("confidential transaction workflow", () => {
             "exit",
             "manage",
           ]);
-          expect(
-            completed.context.batches.flatMap((batch) =>
-              batch.transactions.map(({ meta, source }) => [
-                source.transaction.id,
-                meta.done,
-              ])
-            )
-          ).toEqual([
+          expect(doneById(completed)).toEqual([
             ["unwrap", true],
             ["withdraw", true],
             ["redeem", true],
@@ -1225,6 +1318,96 @@ describe("confidential transaction workflow", () => {
             done: true,
             position: 1,
           });
+        }).pipe(Effect.scoped)
+    );
+
+    it.effect(
+      "signs the withdrawal of an unwrap its host broadcast as a fresh action, then reads it before the next step",
+      () =>
+        Effect.gen(function* () {
+          const externalId = ExternalRequestId.make("host-unwrap");
+          const signed: Array<string> = [];
+          const read: Array<readonly [string, ReadonlyArray<string>]> = [];
+          const receipt: ActionTransactionReceipt = {
+            external: ExternalRequest.cases.Broadcast.make({ id: externalId }),
+            hash: TransactionHash.make("0xunwrap"),
+            status: "BROADCASTED",
+          };
+          const withdrawal = (status: ActionTransaction["status"]) =>
+            yieldApiActionFixture({
+              address,
+              id: "withdraw-action",
+              status: status === "CREATED" ? "CREATED" : "WAITING_FOR_NEXT",
+              transactions: [
+                { ...step("withdraw", "WITHDRAW", 0), status },
+                step("redeem", "REDEEM", 1),
+              ],
+              type: "WITHDRAW",
+              yieldId,
+            });
+          const workflow = yield* startWorkflow(
+            {
+              ...capabilities({
+                yieldOperations: {
+                  getYieldBalances: () =>
+                    Effect.succeed(withdrawable(requestId)),
+                  previewAction: (request) =>
+                    Effect.succeed(
+                      request.intent === "exit"
+                        ? yieldApiActionFixture({
+                            address,
+                            id: "unwrap-action",
+                            transactions: [step("unwrap", "UNWRAP", 0)],
+                            type: "UNSTAKE",
+                            yieldId,
+                          })
+                        : withdrawal("CREATED")
+                    ),
+                  reportExternalTransaction: () => Effect.succeed(receipt),
+                },
+                zama: {
+                  decryptCommand: ({ command }) => Effect.succeed(command),
+                  encryptCommand: ({ command }) => Effect.succeed(command),
+                  readUnwrapRequest: () => Effect.succeed(requestId),
+                },
+                signTransaction: ({ txMeta }) =>
+                  Effect.sync(() => signed.push(txMeta.txId)).pipe(
+                    Effect.as(
+                      txMeta.txId === "unwrap"
+                        ? { externalId, reportUntracked: () => Effect.void }
+                        : signedPayload
+                    )
+                  ),
+              }),
+              externalRequests: ExternalRequests.of({
+                awaitOutcome: () => Effect.succeed(receipt),
+                enabled: Effect.succeed(true),
+                refresh: Effect.void,
+                snapshots: () => Stream.empty,
+              }),
+              yieldResources: {
+                getActivityAction: (id) =>
+                  Effect.sync(() => {
+                    read.push([id, [...signed]]);
+                    return Option.some(
+                      withdrawal(
+                        signed.includes("withdraw") ? "CONFIRMED" : "CREATED"
+                      )
+                    );
+                  }),
+              },
+            },
+            instantInput
+          );
+
+          const settled = yield* awaitState(
+            workflow,
+            ({ _tag }) => _tag === "Completed" || _tag === "SignFailed"
+          );
+
+          expect(settled._tag).toBe("Completed");
+          expect(signed).toEqual(["unwrap", "withdraw", "redeem"]);
+          expect(read).toEqual([["withdraw-action", ["unwrap", "withdraw"]]]);
         }).pipe(Effect.scoped)
     );
 

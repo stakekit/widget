@@ -1,17 +1,20 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { Cause, Effect, Layer, Schema } from "effect";
+import { Cause, DateTime, Effect, Layer, Schema } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { ActivityActionsPage } from "../../../src/domain/activity/models";
 import type { YieldAction } from "../../../src/domain/earn/action-models";
+import { ExternalRequest } from "../../../src/domain/earn/external-request";
 import { EarnValidator } from "../../../src/domain/earn/validator";
+import { ExternalRequestId } from "../../../src/domain/identity/identifiers";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope";
 import { ActivityExplicitIntent } from "../../../src/features/activity/model/selection";
 import {
   ActivitySelectionKey,
   activityDetailsViewAtom,
 } from "../../../src/features/activity/state/details";
+import { externalRequestsAtom } from "../../../src/features/activity/state/external-requests";
 import {
   ActivityActionsKey,
   ActivityFilterOptionsKey,
@@ -25,11 +28,13 @@ import {
   type ValidatorDirectoryRequest,
   type YieldResourceSource,
 } from "../../../src/services/api/resource-sources";
+import type { ExternalRequestsSnapshot } from "../../../src/services/external-requests/external-requests";
 import { toPresentable } from "../../../src/shared/effect/async-result";
 import { getPullResultItems } from "../../../src/shared/effect/pagination";
 import {
   yieldApiActionDtoFixture,
   yieldApiActionFixture,
+  yieldApiTransactionFixture,
   yieldApiValidatorFixture,
   yieldApiYieldFixture,
 } from "../../fixtures";
@@ -151,6 +156,7 @@ describe("activity action atom boundary", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -252,6 +258,7 @@ describe("activity action atom boundary", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -300,6 +307,7 @@ describe("activity action atom boundary", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -316,10 +324,12 @@ describe("activity action atom boundary", () => {
 });
 
 const makeEnrichmentRegistry = (
-  source: Partial<YieldResourceSource["Service"]>
+  source: Partial<YieldResourceSource["Service"]>,
+  externalRequests: ExternalRequestsSnapshot | null = null
 ) =>
   AtomRegistry.make({
     initialValues: [
+      Atom.initialValue(externalRequestsAtom, externalRequests),
       Atom.initialValue(
         appRuntime.layer,
         yieldResourceSourceLayer({
@@ -414,6 +424,7 @@ describe("activity enrichment per loaded page", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -489,6 +500,7 @@ describe("activity enrichment per loaded page", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -524,6 +536,7 @@ describe("activity enrichment per loaded page", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const details = activityDetailsViewAtom(
@@ -580,6 +593,7 @@ describe("activity enrichment per loaded page", () => {
         borrowEnabled: false,
         filter: "all",
         scope: walletScope,
+        tracksExternalRequests: false,
       })
     );
     const unmount = registry.mount(resource);
@@ -595,6 +609,75 @@ describe("activity enrichment per loaded page", () => {
 
     unmount();
     registry.dispose();
+  });
+
+  it("withdraws Continue from an open Solana receipt once a check found its step expired", async () => {
+    const yieldModel = yieldApiYieldFixture();
+    const broadcast = yieldApiTransactionFixture({
+      id: "first-step",
+      network: "solana",
+      status: "CONFIRMED",
+      stepIndex: 0,
+      external: ExternalRequest.cases.Broadcast.make({
+        id: ExternalRequestId.make("workspace:first-step"),
+      }),
+    });
+    const next = yieldApiTransactionFixture({
+      id: "next-step",
+      network: "solana",
+      status: "CREATED",
+      stepIndex: 1,
+      unsignedTransaction: "0xpayload",
+    });
+    const opened = yieldApiActionFixture({
+      address,
+      id: "expiring-action",
+      status: "WAITING_FOR_NEXT",
+      transactions: [broadcast, next],
+      yieldId: yieldModel.id,
+    });
+    const checked = {
+      ...opened,
+      transactions: [
+        broadcast,
+        {
+          ...next,
+          expiresAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+          unsignedTransaction: null,
+        },
+      ],
+    };
+    const continuable = async (discovered: YieldAction) => {
+      const registry = makeEnrichmentRegistry(
+        {
+          // The receipt's own read was made while the step was still valid.
+          getActivityAction: () => Effect.succeedSome(opened),
+          getOpportunity: () => Effect.succeed(yieldModel),
+        },
+        { actions: [discovered], progress: new Map() }
+      );
+      const details = activityDetailsViewAtom(
+        new ActivitySelectionKey({
+          intent: new ActivityExplicitIntent({ actionId: opened.id }),
+          scope: walletScope,
+          surface: "review",
+        })
+      );
+      const unmount = registry.mount(details);
+      await vi.waitFor(() =>
+        expect(registry.get(details)).toMatchObject({
+          item: { yieldData: { id: yieldModel.id } },
+          status: "ready",
+        })
+      );
+      const view = registry.get(details);
+      unmount();
+      registry.dispose();
+      return view.status === "ready" && view.canContinue;
+    };
+
+    expect(await continuable(opened)).toBe(true);
+    expect(await continuable(checked)).toBe(false);
   });
 
   it("recovers details continuation after the Yield Resource recovers", async () => {
@@ -681,7 +764,11 @@ describe("Activity filter options", () => {
     const options = AsyncResult.getOrThrow(
       registry.get(
         activityFilterOptionsAtom(
-          new ActivityFilterOptionsKey({ borrowEnabled, scope: walletScope })
+          new ActivityFilterOptionsKey({
+            borrowEnabled,
+            scope: walletScope,
+            tracksExternalRequests: false,
+          })
         )
       )
     );

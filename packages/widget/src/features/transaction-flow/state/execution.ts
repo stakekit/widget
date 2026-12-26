@@ -1,4 +1,4 @@
-import { Effect, type Scope, Stream } from "effect";
+import { Effect, Exit, Scope, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -7,6 +7,7 @@ import {
   WidgetNavigation,
   type WidgetNavigationCommand,
 } from "../../../services/navigation/widget-navigation";
+import type { WidgetPath } from "../../../services/navigation/widget-routes";
 import type {
   TransactionWorkflowCommand,
   TransactionWorkflowState,
@@ -32,10 +33,40 @@ export const navigateTransactionFlow = (command: WidgetNavigationCommand) =>
     Effect.uninterruptible(navigation.execute(command))
   );
 
+/** The pages that show an Execution. */
+type TransactionFlowExecutionPages = Readonly<{
+  readonly completePath: WidgetPath;
+  readonly stepsPath: WidgetPath;
+}>;
+
+/**
+ * Runs `start` in a Scope that closes as soon as the user left `pages`. A
+ * leaving page still reads the Execution while it animates out, and until
+ * then the workflow could ask the wallet for the next step.
+ */
+const endWithNavigation = <A, E, R>(
+  start: Effect.Effect<A, E, R>,
+  { completePath, stepsPath }: TransactionFlowExecutionPages
+) =>
+  Effect.gen(function* () {
+    const navigation = yield* WidgetNavigation;
+    const execution = yield* Scope.fork(yield* Effect.scope);
+    yield* navigation
+      .untilOff([stepsPath, completePath])
+      .pipe(
+        Effect.andThen(
+          Effect.uninterruptible(Scope.close(execution, Exit.void))
+        ),
+        Effect.forkScoped
+      );
+    return yield* start.pipe(Scope.provide(execution));
+  });
+
 /**
  * An Execution's workflow as Atoms: `start` runs while something reads
- * `workflowAtom` or `stateAtom`, and ends when nothing does. `stateAtom`
- * follows its states; `dispatchAtom` sends it commands one at a time.
+ * `workflowAtom` or `stateAtom`, and ends when nothing does or once the user
+ * left `pages`, keeping its last state. `stateAtom` follows its states;
+ * `dispatchAtom` sends it commands one at a time.
  * `executionStatusAtom` says whether it started, and `completionAtom` whether
  * `isFinished` holds for its state; it has none while a confidential
  * preparation runs first. `label` prefixes their labels.
@@ -49,13 +80,15 @@ export const makeTransactionFlowWorkflowAtoms = <E>(
   {
     isFinished,
     label,
+    pages,
   }: {
     readonly isFinished: (state: TransactionWorkflowState) => boolean;
     readonly label: string;
+    readonly pages: TransactionFlowExecutionPages;
   }
 ) => {
   const workflowAtom = walletRuntime
-    .atom(start)
+    .atom(endWithNavigation(start, pages))
     .pipe(Atom.withLabel(`${label}Workflow`));
   const stateAtom = walletRuntime
     .atom((get) =>

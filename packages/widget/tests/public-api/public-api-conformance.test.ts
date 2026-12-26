@@ -34,6 +34,7 @@ import type {
   SKExternalProviders,
   SKTx,
   SKTxMeta,
+  SKUntrackedExternalRequest,
   SKWallet,
 } from "../../src/public-api/types";
 
@@ -160,6 +161,41 @@ describe("public external-provider props", () => {
   });
 });
 
+describe("External Transaction Requests", () => {
+  const provider = {
+    sendTransaction: async () =>
+      ({ type: "pending", externalId: "request-1" }) as const,
+    signMessage: async () => "0xsignature",
+    switchChain: async () => {},
+  };
+
+  it("opts a wallet in with a status lookup", () => {
+    const getTransactionStatus = async (externalId: string) =>
+      externalId === "missing"
+        ? ({ status: "not_found" } as const)
+        : ({
+            status: "approved",
+            approvals: { received: 2, required: 3 },
+            url: "https://host.example/requests/1",
+          } as const);
+
+    expectTypeOf({
+      ...provider,
+      getTransactionStatus,
+    }).toMatchTypeOf<SKWallet>();
+    expectTypeOf({
+      ...provider,
+      getTransactionStatus: async () => ({ status: "broadcast" }) as const,
+    }).not.toMatchTypeOf<SKWallet>();
+  });
+
+  it("tells the wallet which request Yield won't track", () => {
+    expectTypeOf<
+      Parameters<NonNullable<SKWallet["onExternalRequestUntracked"]>>
+    >().toEqualTypeOf<[SKUntrackedExternalRequest]>();
+  });
+});
+
 describe("removed public surface", () => {
   it("does not expose implementation-shaped Host Configuration", () => {
     type RemovedConfigurationKey = "mapWalletListFn" | "wagmi";
@@ -241,6 +277,7 @@ describe("package and bundled entry contracts", () => {
         | { type: "success"; txHash: string }
         | { type: "cancelled" }
         | { type: "error"; error: string; txHash?: string }
+        | { type: "pending"; externalId: string }
       >
     >();
   });
@@ -295,10 +332,12 @@ const sharedEntryExports = [
   "SKTrackingConfig",
   "SKSignMessageResult",
   "SKTransactionResult",
+  "SKTransactionStatus",
   "SKTransactionType",
   "SKTranslationTree",
   "SKTx",
   "SKTxMeta",
+  "SKUntrackedExternalRequest",
   "SKWallet",
   "SKWalletPolicy",
   "SKYieldProviderOrder",

@@ -6,14 +6,13 @@ import type { YieldAction } from "../../../../../domain/earn/action-models";
 import { getConfidentialPreparationStep } from "../../../../../domain/earn/confidential-vault";
 import { isEthenaUsdeStaking } from "../../../../../domain/earn/yield";
 import type { YieldId } from "../../../../../domain/identity/identifiers";
-import { Notice, Text } from "../../../../../ui/index";
+import { Text } from "../../../../../ui/index";
 import { useTrackEvent, useTrackPage } from "../../../../tracking/index";
 import {
   type TransactionFlowStepsRow,
   TransactionFlowStepsPage,
 } from "../../../../transaction-flow/views";
 import { useConnectedWallet } from "../../../../wallet/index";
-import { useWidgetConfig } from "../../../../widget-configuration/index";
 import type { YieldPreviewIntake } from "../../../model/intake";
 import {
   formatTransactionTypeLabel,
@@ -27,6 +26,7 @@ import {
   useStepsDetails,
   useStepsSummary,
 } from "../hooks/use-steps-summary.hook";
+import { PendingApprovalsNotice } from "./pending-approvals-notice";
 
 /** A preparation runs in the browser: one phase, with its own messages. */
 const getPreparationStep = (
@@ -68,6 +68,7 @@ export const getYieldStepsRows = (
     return {
       done: row.done,
       explorerUrl: row.explorerUrl,
+      external: row.external ?? null,
       hash: row.hash,
       id: row.id,
       phases: row.phases,
@@ -113,21 +114,23 @@ export const StepsPage = () => {
   const summary = useStepsSummary();
   const details = useStepsDetails(execution);
   const wallet = useConnectedWallet();
-  const { showsPendingApprovalsNotice } = useWidgetConfig("hostProfile");
 
   return (
     <TransactionFlowStepsPage
       title={
         <Text variant="title" as="h1">
-          {t("steps.title")}
+          {t(
+            steps.awaitingExternal ? "steps.transaction_status" : "steps.title"
+          )}
         </Text>
       }
       notice={
-        showsPendingApprovalsNotice ? (
-          <Notice tone="warning" title={t("steps.pending_approvals")}>
-            {t("steps.pending_approvals_desc")}
-          </Notice>
-        ) : null
+        steps.awaitingExternal ? null : (
+          <PendingApprovalsNotice
+            acceptsExternalRequest={steps.acceptsExternalRequest}
+            awaitsWallet={steps.awaitsWallet}
+          />
+        )
       }
       rows={getYieldStepsRows(t, steps)}
       numbered={steps.numbered}
@@ -135,6 +138,12 @@ export const StepsPage = () => {
       retry={steps.retryable ? () => dispatch({ _tag: "Retry" }) : null}
       retryHostHook="footer-button-primary"
       sent={steps.sent}
+      // A continued action's details show the action itself, never a Review
+      // that could send it again.
+      sentByHost={
+        steps.sentByHost && execution._tag !== "YieldActionContinuation"
+      }
+      ended={steps.ended}
       resumable={steps.resumable}
       completePath={destination.completePath}
       onCancel={() => {
