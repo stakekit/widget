@@ -527,7 +527,7 @@ describe("Cosmos WalletConnect connector", () => {
         yield* Effect.tryPromise(() =>
           fixture.connector.connect({ chainId: chain as unknown as number })
         ).pipe(Effect.ignore, Effect.forkScoped);
-        yield* Effect.sleep("20 millis");
+        yield* Queue.take(fixture.opened);
         expect(fixture.signClient.state.proposals).toHaveLength(3 + index);
       }
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
