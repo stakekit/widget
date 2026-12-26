@@ -13,8 +13,8 @@ marked breaking (`!` or a `BREAKING CHANGE:` footer) a major. Hidden types
 own.
 
 The package config in `release-please-config.json` sets `release-as: 1.0.0`
-for the first release of the element: `0.0.302` was the last `0.0.x`
-(`SKApp`, `renderSKWidget`). Remove `release-as` once `1.0.0` is released;
+for the first release of the element: every `0.0.x` release is the React
+component (`SKApp`, `renderSKWidget`). Remove `release-as` once `1.0.0` is released;
 until then every release pull request proposes `1.0.0`.
 
 ## Publishing authority
